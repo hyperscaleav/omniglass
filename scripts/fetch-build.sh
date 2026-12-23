@@ -9,9 +9,10 @@
 # Either way the image is loaded as omniglass:dev-<build id> and the binary is
 # put at bin/omniglass, which is what `omniglass lab run` and the SKIP_BUILD=1
 # targets use. The shared omniglass:dev is left as it was. bin/omniglass.fetched
-# holds "<build id> <commit>", so make story can tell what it is recording.
+# holds "<build id> <commit> [image]", so make story can tell what it is
+# recording, and name the image to the lab when the lab would not take it.
 #
-# Needs docker, unzip, and an authenticated gh.
+# Needs docker, unzip, flock, and an authenticated gh.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -56,16 +57,13 @@ trap cleanup EXIT
 
 version_of() { "$1" --version | awk '{print $NF}'; }
 
-# install_build BINARY VERSION COMMIT: check the loaded image is that build's,
-# then put the binary in place.
+# install_build BINARY VERSION COMMIT [IMAGE]: put the binary in place and note
+# what it is. IMAGE is named when the lab must be told to run it.
 install_build() {
-  local bin=$1 version=$2 commit=$3 label
-  label=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "omniglass:dev-$version") ||
-    die "the image omniglass:dev-$version did not arrive with the binary"
-  [ "$label" = "$version" ] || die "the image omniglass:dev-$version is build $label, not the binary's $version"
+  local bin=$1 version=$2 commit=$3 image=${4:-}
   mkdir -p bin
   install -m 0755 "$bin" bin/omniglass
-  echo "$version $commit" >bin/omniglass.fetched
+  echo "$version $commit${image:+ $image}" >bin/omniglass.fetched
   echo "fetch-build: loaded omniglass:dev-$version and bin/omniglass (commit ${commit:0:7})"
 }
 
@@ -107,6 +105,10 @@ fetch_pr() {
   chmod +x "$tmp/omniglass"
   version=$(version_of "$tmp/omniglass")
 
+  # One fetch at a time moves the shared tag: two at once would each save and
+  # put back the other's.
+  exec 9<>"${TMPDIR:-/tmp}/omniglass-fetch-build-$(id -u).lock"
+  flock 9
   if docker image inspect "$shared" >/dev/null 2>&1; then
     docker tag "$shared" "$keep"
     had_shared=1
@@ -115,6 +117,11 @@ fetch_pr() {
   # docker load reads zstd itself, so no zstd tool is needed.
   docker load -q -i "$tmp/image.tar.zst"
   restore_shared
+  flock -u 9
+  local label
+  label=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "omniglass:dev-$version") ||
+    die "the image omniglass:dev-$version did not arrive with the binary"
+  [ "$label" = "$version" ] || die "the image omniglass:dev-$version is build $label, not the binary's $version"
   install_build "$tmp/omniglass" "$version" "$head"
 }
 
@@ -134,10 +141,14 @@ fetch_main() {
   docker rm "$cid" >/dev/null
   cid=""
   chmod +x "$tmp/omniglass"
-  # The published image is stamped with the full commit, so its binary runs
-  # omniglass:dev-<full commit>.
+  local version
+  version=$(version_of "$tmp/omniglass")
+  [ "$version" = "$sha" ] || die "the binary in $ref is build $version, not $sha"
+  # The published image's version label is "latest", not the commit (image.yml),
+  # so the lab would refuse it by default: it is run with --image.
   docker tag "$ref" "omniglass:dev-$sha"
-  install_build "$tmp/omniglass" "$(version_of "$tmp/omniglass")" "$sha"
+  install_build "$tmp/omniglass" "$sha" "$sha" "omniglass:dev-$sha"
+  echo "fetch-build: run it with ./bin/omniglass lab run --image omniglass:dev-$sha (make story does this itself)"
 }
 
 [ "$(uname -s)" = Linux ] || die "CI builds Linux binaries only; on this machine, build with make"

@@ -53,10 +53,14 @@ record)
   # A fetched build (make fetch-build, #3960) is one commit's: record it only
   # from that commit's checkout, so the clip names what the video shows.
   if [ -f bin/omniglass.fetched ] && [ -x bin/omniglass ]; then
-    read -r build commit <bin/omniglass.fetched
+    read -r build commit image <bin/omniglass.fetched
     if [ "$(bin/omniglass --version | awk '{print $NF}')" = "$build" ] && [ "$(git rev-parse HEAD)" != "$commit" ]; then
       echo "story: bin/omniglass is the fetched build of ${commit:0:7}, this checkout is at $(git rev-parse --short HEAD); check out ${commit:0:7}, or fetch again" >&2
       exit 1
+    fi
+    # An image the lab will not take by itself (main's) is named to it.
+    if [ "$(bin/omniglass --version | awk '{print $NF}')" = "$build" ] && [ -n "$image" ]; then
+      export OMNIGLASS_LAB_IMAGE="${OMNIGLASS_LAB_IMAGE:-$image}"
     fi
   fi
   git rev-parse HEAD >"$DIR/.recorded-$id"

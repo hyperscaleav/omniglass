@@ -49,7 +49,7 @@ case "$1 $2" in
 "load "*) echo "new $FAKE_VERSION" >"$(t omniglass:dev)"; echo "new $FAKE_VERSION" >"$(t "omniglass:dev-$FAKE_VERSION")" ;;
 "tag "*) cp "$(t "$2")" "$(t "$3")" ;;
 "rmi "*|"image rm") rm -- "$(t "${@: -1}")" ;;
-"pull "*) echo "main $FAKE_VERSION" >"$(t "${@: -1}")" ;;
+"pull "*) echo "main latest" >"$(t "${@: -1}")" ;;
 "create "*) echo cid ;;
 "cp "*) cp "$FAKE/main-binary" "$3" ;;
 "rm "*) ;;
@@ -248,8 +248,17 @@ func TestFetchBuildTakesMainsPublishedImage(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d:\n%s", code, out)
 	}
-	if got := e.tag("omniglass:dev-" + fetchMain); got != "main "+fetchMain {
+	// image.yml stamps the published image's version label "latest", not the
+	// commit, so the lab has to be told to run it with --image.
+	if got := e.tag("omniglass:dev-" + fetchMain); got != "main latest" {
 		t.Errorf("the private tag is %q:\n%s", got, out)
+	}
+	if !strings.Contains(out, "--image omniglass:dev-"+fetchMain) {
+		t.Errorf("the output does not say how to run it:\n%s", out)
+	}
+	marker, err := os.ReadFile(filepath.Join(e.ws, "bin/omniglass.fetched"))
+	if want := fetchMain + " " + fetchMain + " omniglass:dev-" + fetchMain; err != nil || strings.TrimSpace(string(marker)) != want {
+		t.Errorf("marker %q, %v", marker, err)
 	}
 	if _, err := os.Stat(filepath.Join(e.ws, "bin/omniglass")); err != nil {
 		t.Error(err)

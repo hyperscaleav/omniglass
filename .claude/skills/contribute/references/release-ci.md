@@ -131,7 +131,9 @@ make story ID=<id> SKIP_BUILD=1  # or ./bin/omniglass lab run
 ```
 
 `make fetch-build MAIN=1` takes the image `main` last published instead, with the binary inside it;
-check out the commit it names before you record.
+check out the commit it names before you record. That image's version label is `latest`, not the
+commit, so a lab runs it only when told: `./bin/omniglass lab run --image omniglass:dev-<commit>`
+(the fetch prints the line). `make story` passes it on its own.
 
 **Build** (plain `make`, or `make story` without `SKIP_BUILD`) when you changed the code. A fetched
 build is not your change.
@@ -147,7 +149,7 @@ What the fetch does and refuses:
   the head's.
 - It runs a binary CI built from the PR, on your machine. Treat a fork's PR as you would running its
   code.
-- It needs `docker`, `unzip` and `gh`. CI builds `linux/amd64` only, so `PR=` needs that machine and
+- It needs `docker`, `unzip`, `flock` and `gh`. CI builds `linux/amd64` only, so `PR=` needs that machine and
   `MAIN=1` needs Linux. The network must allow GitHub's file hosts (`*.blob.core.windows.net` for
   artifacts, `pkg-containers.githubusercontent.com` for `main`'s image), which a locked-down cloud
   session may not.

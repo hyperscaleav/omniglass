@@ -171,6 +171,12 @@ func TestStoryRecordRefusesAFetchedBuildOfAnotherHead(t *testing.T) {
 	if out, err := record(); err != nil || !strings.Contains(out, "recorded") {
 		t.Fatalf("%v: %s", err, out)
 	}
+	// main's image needs naming to the lab; the marker carries the name.
+	writeFile(t, e.ws, "web/e2e/walkthroughs.sh", "echo recorded on \"${OMNIGLASS_LAB_IMAGE:-default}\"\n")
+	writeFile(t, e.ws, "bin/omniglass.fetched", "abc1234 "+head+" omniglass:dev-abc1234\n")
+	if out, err := record(); err != nil || !strings.Contains(out, "recorded on omniglass:dev-abc1234") {
+		t.Fatalf("%v: %s", err, out)
+	}
 	// A marker left over from another binary is ignored.
 	writeFile(t, e.ws, "bin/omniglass.fetched", "other00 "+strings.Repeat("0", 40)+"\n")
 	if out, err := record(); err != nil {
