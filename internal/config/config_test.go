@@ -2,6 +2,8 @@ package config
 
 import (
 	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -11,8 +13,8 @@ func TestLoadDefaults(t *testing.T) {
 	t.Setenv("OMNIGLASS_ADDR", "")
 
 	got := Load()
-	if got.DSN != DefaultDSN {
-		t.Errorf("DSN = %q, want default %q", got.DSN, DefaultDSN)
+	if got.DSN != "" {
+		t.Errorf("DSN = %q, want none, so the program brings its own database", got.DSN)
 	}
 	if got.Addr != DefaultAddr {
 		t.Errorf("Addr = %q, want default %q", got.Addr, DefaultAddr)
@@ -34,6 +36,49 @@ func TestLoadFallsBackToDatabaseURL(t *testing.T) {
 
 	if got := Load().DSN; got != "postgres://b/other" {
 		t.Errorf("DSN = %q, want DATABASE_URL fallback", got)
+	}
+}
+
+// With no database configured everything the program keeps is under the user's
+// data folder, so a start from another folder finds the same database and the
+// same encryption key. With one configured nothing moves.
+func TestLoadDataDirFollowsTheDatabase(t *testing.T) {
+	t.Setenv("HOME", "/home/ana")
+	for _, key := range []string{"DATABASE_URL", "OMNIGLASS_DATA_DIR", "OMNIGLASS_EMBEDDED_DATA_DIR", "OMNIGLASS_EMBEDDED_PORT"} {
+		t.Setenv(key, "")
+	}
+	t.Setenv("OMNIGLASS_DSN", "postgres://a/og")
+	if got := Load().DataDir; got != DefaultDataDir {
+		t.Errorf("DataDir with a DSN = %q, want %q", got, DefaultDataDir)
+	}
+
+	t.Setenv("OMNIGLASS_DSN", "")
+	home := userDataDir(runtime.GOOS, "/home/ana", "")
+	if got := Load(); got.DataDir != home || got.EmbeddedDataDir != filepath.Join(home, "postgres") || got.EmbeddedPort != "15432" {
+		t.Errorf("no DSN: data %q, postgres %q, port %q", got.DataDir, got.EmbeddedDataDir, got.EmbeddedPort)
+	}
+
+	t.Setenv("OMNIGLASS_DATA_DIR", "/srv/og")
+	if got := Load(); got.DataDir != "/srv/og" || got.EmbeddedDataDir != filepath.Join("/srv/og", "postgres") {
+		t.Errorf("OMNIGLASS_DATA_DIR: data %q, postgres %q", got.DataDir, got.EmbeddedDataDir)
+	}
+	t.Setenv("OMNIGLASS_EMBEDDED_DATA_DIR", "/srv/pg")
+	if got := Load().EmbeddedDataDir; got != "/srv/pg" {
+		t.Errorf("OMNIGLASS_EMBEDDED_DATA_DIR: postgres %q", got)
+	}
+}
+
+func TestUserDataDir(t *testing.T) {
+	for _, tc := range []struct{ goos, home, local, want string }{
+		{"linux", "/home/ana", "", "/home/ana/.local/share/omniglass"},
+		{"darwin", "/Users/ana", "", "/Users/ana/Library/Application Support/omniglass"},
+		{"windows", "/Users/ana", "/local", "/local/omniglass"},
+		{"linux", "", "", ""},
+		{"windows", "/Users/ana", "", ""},
+	} {
+		if got := filepath.ToSlash(userDataDir(tc.goos, tc.home, tc.local)); got != tc.want {
+			t.Errorf("userDataDir(%q, %q, %q) = %q, want %q", tc.goos, tc.home, tc.local, got, tc.want)
+		}
 	}
 }
 

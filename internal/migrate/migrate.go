@@ -6,6 +6,8 @@ package migrate
 import (
 	"errors"
 	"fmt"
+	"io"
+	"os"
 
 	"github.com/amacneil/dbmate/v2/pkg/dbmate"
 	_ "github.com/amacneil/dbmate/v2/pkg/driver/postgres"
@@ -19,8 +21,11 @@ import (
 // migrations run under one advisory lock (withLock), so concurrent runs
 // against one database take turns: the first migrates, the rest wait, then
 // judge the schema the first left and find nothing to do (#1288).
-func Run(dsn string) error {
+func Run(dsn string) error { return run(dsn, os.Stdout) }
+
+func run(dsn string, log io.Writer) error {
 	return withDBMate(dsn, func(mate *dbmate.DB) error {
+		mate.Log = log
 		return withLock(mate, func() error {
 			if err := guardHead(mate); err != nil {
 				return err
@@ -28,6 +33,13 @@ func Run(dsn string) error {
 			return mate.Migrate()
 		})
 	})
+}
+
+// Create gives a database that was just made its tables. It is Run without the
+// line per migration, which on a first start is the whole history and tells
+// the person starting it nothing.
+func Create(dsn string) error {
+	return run(dsn, io.Discard)
 }
 
 // Check reports whether the database dsn names has the schema this binary

@@ -37,11 +37,16 @@ func newTokenCmd() *cobra.Command {
 // runToken checks the schema, mints a bearer token with a bounded lifetime,
 // and attaches it to the named user. It rejects a --ttl above the hard cap and
 // errors clearly if the username does not exist.
-func runToken(ctx context.Context, username string, ttl time.Duration, description string) error {
+func runToken(ctx context.Context, username string, ttl time.Duration, description string) (err error) {
 	if ttl > auth.MaxTokenLifetime {
 		return fmt.Errorf("--ttl %s exceeds the maximum token lifetime of %s", ttl, auth.MaxTokenLifetime)
 	}
 	c := cfg()
+	db, err := openDatabase(ctx, &c, "token", commandLogger())
+	if err != nil {
+		return err
+	}
+	defer closeDatabase(db, &err)
 	if err := migrate.Check(c.DSN); err != nil {
 		return err
 	}

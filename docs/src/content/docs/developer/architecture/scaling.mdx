@@ -23,13 +23,14 @@ database, outposts talk to the server only over the bus). It runs two ways:
 
 - **`omniglass server`**: the API, the console (embedded in the binary, not a separate service), an
   embedded NATS member, core NATS with no JetStream except to drain an upgraded install's old stream (the members of several servers can [cluster](/developer/architecture/messaging/#a-clustered-bus)), the landing pool, and the background loops (calc, rule
-  reconcile, settlement, retention). It runs against a Postgres the install brings
-  ([storage](/developer/architecture/storage/)).
+  reconcile, settlement, retention). It runs against the Postgres its DSN names, or starts one of its
+  own when none is set ([storage](/developer/architecture/storage/#the-postgres-the-binary-brings)).
 - **`omniglass outpost run`**: collection, at a site or centrally for cloud and SaaS sources. It
   connects out to the server's bus and needs nothing inbound ([outposts](/concepts/collection/outposts/)).
 
 `omniglass migrate` applies the schema, and is the only thing that does: the server refuses to boot on a
 schema that is behind it or newer than it knows ([ADR-3402](/developer/architecture/decisions/adr-3402/)).
+The one exception is a database the server has just made for itself, which gets its tables then.
 A release ships as binaries for each platform, a multi-arch container image and a Helm chart.
 
 The one-command way to run everything on a laptop is the
@@ -297,7 +298,7 @@ saturates. [Capacity](/concepts/platform/capacity/) is the model, and
 Configuration comes in two tiers:
 
 - **Bootstrap**, from the environment: what the process needs before the database exists, such as
-  the Postgres DSN, the listen address and the encryption key. The
+  the Postgres DSN (or where to keep the server's own), the listen address and the encryption key. The
   [server variables reference](/deployment/container-image/#configuration) is generated from the
   code.
 - **Everything else** is a [setting](/concepts/values/settings/): one typed declaration, resolved from
@@ -331,7 +332,6 @@ single-tenant in shape and multi-tenancy lives in orchestration.
 ## Limits today
 
 - **Classroom fleets fall behind on the system rule pass.** A calc tick serves due marks until none is due or it has spent half a second, so the calc drain is no longer the first limit. On one evaluation worker the bench's realistic university standards now fall behind on the system event pass instead: their system rule outcomes land past the 3 s limit at 1,000 systems for a large classroom, a lecture hall and a training room, and at 2,000 for a medium classroom, with the database far from busy. The corporate fleet is on time to 18,000 systems and falls behind on its calc rules at 24,000. Tracked in [#3552](https://github.com/hyperscaleav/omniglass/issues/3552).
-- **Embedded Postgres.** The server does not bring Postgres up itself: every install points at an external Postgres, and the lab runs one as a container. Tracked in [#19](https://github.com/hyperscaleav/omniglass/issues/19).
 - **One server in the chart.** The server tier can run as several replicas against one bus and one database, but rule evaluation is not yet held per system, so two replicas would each evaluate the samples they land, and the Helm chart runs one replica until it deploys several. Tracked in [#3218](https://github.com/hyperscaleav/omniglass/issues/3218) and [#3274](https://github.com/hyperscaleav/omniglass/issues/3274).
 - **The sweep has no live reading.** The capacity page forecasts the 5 s sweep from the bench, but the server does not report how long its passes take, so the sweep shows no actual. Tracked in [#3437](https://github.com/hyperscaleav/omniglass/issues/3437).
 - **A second replica adds failover, not evaluation.** With two replicas each server evaluates every system today, so a second replica adds failover, not evaluation throughput, and the capacity model reads its rate per system from the bench's one-replica run. Tracked in [#3269](https://github.com/hyperscaleav/omniglass/issues/3269).

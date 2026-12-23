@@ -1,8 +1,8 @@
 # Omniglass
 
 **Omniglass is an open observability and control plane for AV and IT fleets, and a
-place to learn how one is built.** It is a single Go binary over a BYO PostgreSQL
-database: collect telemetry from devices, type it into owned properties, model health
+place to learn how one is built.** It is a single Go binary over a PostgreSQL
+database, its own or yours: collect telemetry from devices, type it into owned properties, model health
 across systems and locations, alarm on it, and act.
 
 It is two things at once, on purpose:
@@ -24,7 +24,8 @@ It is two things at once, on purpose:
 ## Design principles
 
 - **Single binary, run modes.** One artifact runs as `server`, `outpost`, or `migrate`.
-- **BYO Postgres.** Standard managed PostgreSQL. No bespoke datastore.
+- **Postgres, and only Postgres.** Bring a standard managed PostgreSQL, or let the binary run
+  its own. No bespoke datastore.
 - **API first.** The Go API is the contract; the web app and CLI are generated clients.
 - **Test first.** A behavior change ships with the test that failed before it.
 - **Docs with everything.** A feature is not done until the docs that teach it ship

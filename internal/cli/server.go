@@ -51,7 +51,9 @@ func newServerCmd(version string) *cobra.Command {
 			"addresses it got there as JSON (addr, nats_addr, and the nats_url it advertises to outposts). " +
 			"A file already at that path is cleared first thing at boot, and the server removes its own at a " +
 			"graceful shutdown (SIGINT or SIGTERM). A supervisor or a test reads the ports from that file rather " +
-			"than picking one and hoping it stays free. The server never changes the schema: run `omniglass " +
+			"than picking one and hoping it stays free. With no OMNIGLASS_DSN set, a release " +
+			"binary starts a PostgreSQL of its own, keeps its data in the user's data folder, and stops it when the " +
+			"server stops. The server never changes the schema of a database that exists: run `omniglass " +
 			"migrate` first, or it stops and says so. Configured by environment; see the deployment guides.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := checkServerPresentation(lab, presentation); err != nil {
@@ -113,15 +115,20 @@ func bootServerIdentity(ctx context.Context, gw identityRecorder, log *slog.Logg
 	}
 }
 
-// runServer boots the control plane: check the schema, open the Storage
-// Gateway, serve the HTTP API, and shut down gracefully on SIGINT/SIGTERM.
-func runServer(ctx context.Context, version string, lab bool, presentation string) error {
+// runServer boots the control plane: start the database when none is
+// configured, check the schema, open the Storage Gateway, serve the HTTP API, and shut down gracefully on SIGINT/SIGTERM.
+func runServer(ctx context.Context, version string, lab bool, presentation string) (err error) {
 	c := cfg()
 	log := serverLogger(os.Stdout)
 
 	if err := clearReadyFile(c.ReadyFile); err != nil {
 		return err
 	}
+	db, err := openDatabase(ctx, &c, "server", log)
+	if err != nil {
+		return err
+	}
+	defer closeDatabase(db, &err)
 	if err := migrate.Check(c.DSN); err != nil {
 		return err
 	}
@@ -316,6 +323,8 @@ func runServer(ctx context.Context, version string, lab bool, presentation strin
 	select {
 	case err := <-errc:
 		return err
+	case <-db.Ended():
+		return fmt.Errorf("the database stopped on its own, so the server stops too: see postgres.log in %s", c.EmbeddedDataDir)
 	case <-stopCtx.Done():
 		log.Info("shutting down")
 		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

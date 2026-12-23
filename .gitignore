@@ -31,6 +31,8 @@
 # The Vite build output, embedded into the binary under -tags web.
 /internal/webui/dist/
 /web/dist/
+# The Postgres builds cmd/pgfetch downloads, bundled into the binary (#19).
+/internal/embeddedpg/bundle/*/*.txz
 /web/node_modules/
 
 # Docs site (Astro Starlight)

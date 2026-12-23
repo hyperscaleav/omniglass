@@ -70,7 +70,11 @@ arm64 hardware in the loop; this boot test is the substitute.
 
 ## Configuration
 
-The binary is configured by environment, BYO Postgres. The table renders from the declared
+The image needs a PostgreSQL database you run, named in `OMNIGLASS_DSN`. It does not carry the
+PostgreSQL that a [release binary](/deployment/install/#the-database-it-keeps) brings: that needs a C
+library and a shell, and this image has neither. Without `OMNIGLASS_DSN` the server says so and stops.
+
+It is configured by environment. The table renders from the declared
 environment registry (`make gen`), which the binary itself reads through, so a variable cannot
 exist without appearing here:
 

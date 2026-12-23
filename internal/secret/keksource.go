@@ -3,6 +3,7 @@ package secret
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -115,13 +116,29 @@ func loadOrCreateFallback(dataDir string, warn func(string)) ([]byte, string, er
 		return nil, "", fmt.Errorf("secret: create data dir: %w", err)
 	}
 	enc := base64.StdEncoding.EncodeToString(kek)
-	if err := os.WriteFile(path, []byte(enc), 0o600); err != nil {
+	if err := writeKey(path, enc); err != nil {
 		return nil, "", fmt.Errorf("secret: persist fallback key: %w", err)
 	}
 	warn(fmt.Sprintf("no %s or %s set: generated a random encryption key at %s. "+
 		"This is convenience, not security (a key on the data volume falls with the volume). "+
 		"Set %s (a mounted file) for any real deployment.", envKey, envKeyFile, path, envKeyFile))
 	return kek, SourceFallback, nil
+}
+
+// writeKey puts the key on disk for good, whole, before anything is sealed with
+// it. A plain write can sit in memory for half a minute, and a power cut then
+// leaves an empty file, which stops every later boot.
+func writeKey(path, enc string) error {
+	tmp := path + ".partial"
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(enc)
+	if err := errors.Join(err, f.Sync(), f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 // decodeKey accepts a base64 (std or raw) KEK and enforces the 32-byte length.

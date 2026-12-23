@@ -1,0 +1,2 @@
+The Postgres build Omniglass bundles for this platform goes here. It is not in git.
+Get it with: go generate ./internal/embeddedpg

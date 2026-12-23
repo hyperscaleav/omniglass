@@ -6,6 +6,8 @@
 bin/
 **/node_modules
 internal/webui/dist/
+# The image cannot run the bundled Postgres (no C library), so it never carries one.
+internal/embeddedpg/bundle/*/*.txz
 web/dist/
 web/test-results/
 web/playwright-report/

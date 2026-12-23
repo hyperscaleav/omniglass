@@ -65,10 +65,14 @@ var Families = []Family{
 // Registry declares every environment variable the binary reads, in the order
 // the reference renders them.
 var Registry = []Var{
-	{Key: "OMNIGLASS_DSN", Default: "local dev DSN", Scope: "server",
-		Doc: "Postgres connection string the Storage Gateway dials; wins over DATABASE_URL when both are set"},
+	{Key: "OMNIGLASS_DSN", Default: "none, the server starts its own Postgres", Scope: "server",
+		Doc: "connection string of the PostgreSQL database to use; wins over DATABASE_URL when both are set. With neither set, a release binary starts the Postgres it brings with it, and the container image, which brings none, refuses to start"},
 	{Key: "DATABASE_URL", Scope: "server",
 		Doc: "conventional DSN fallback, used when OMNIGLASS_DSN is unset"},
+	{Key: "OMNIGLASS_EMBEDDED_DATA_DIR", Default: "postgres under OMNIGLASS_DATA_DIR", Scope: "server",
+		Doc: "folder of the Postgres the server brings with it: its programs, its data and its password; used only when no DSN is set"},
+	{Key: "OMNIGLASS_EMBEDDED_PORT", Default: "15432", Scope: "server",
+		Doc: "loopback port of the Postgres the server brings with it; 0 picks a free one; used only when no DSN is set"},
 	{Key: "OMNIGLASS_ADDR", Default: ":8080", Scope: "server",
 		Doc: "HTTP listen address; port 0 binds a free port, reported in the ready file"},
 	{Key: "OMNIGLASS_SECURE_COOKIES", Default: "off", Scope: "server",
@@ -81,8 +85,8 @@ var Registry = []Var{
 		Doc: "directory of the embedded bus's store, which holds only an upgraded install's earlier telemetry stream until the boot has drained and deleted it; a fresh install writes nothing there. A clustered member refuses to boot over a store that still holds batches in that stream, so drain on a single member first"},
 	{Key: "OMNIGLASS_NATS_URL", Default: "the bus's bound address", Scope: "server",
 		Doc: "bus URL the outpost-claim exchange advertises to outposts; unset, the URL of the address the bus bound (loopback for a wildcard host such as 0.0.0.0)"},
-	{Key: "OMNIGLASS_DATA_DIR", Default: ".omniglass", Scope: "server",
-		Doc: "local non-Postgres state: the server's (notably the fallback encryption key), and an outpost's spool folder, spool/<name>, unless OMNIGLASS_OUTPOST_SPOOL_DIR is set"},
+	{Key: "OMNIGLASS_DATA_DIR", Default: ".omniglass, or the user's data folder when no DSN is set", Scope: "server",
+		Doc: "local state: the server's (notably the fallback encryption key), and an outpost's spool folder, spool/<name>, unless OMNIGLASS_OUTPOST_SPOOL_DIR is set. When no DSN is set the server keeps its database here too, and its default is ~/.local/share/omniglass (macOS ~/Library/Application Support/omniglass, Windows %LocalAppData%\\omniglass). An outpost's default is always .omniglass"},
 	{Key: "OMNIGLASS_SETTINGS_FILE", Scope: "server",
 		Doc: "optional operator settings file (JSON or YAML), the layer between code defaults and the DB override"},
 	{Key: "OMNIGLASS_READY_FILE", Scope: "server",

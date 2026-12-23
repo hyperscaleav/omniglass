@@ -87,6 +87,9 @@ type runningServer struct {
 	Addr     string // the HTTP listener's bound address
 	NatsAddr string // the embedded bus's bound address
 	NatsURL  string // the bus URL the outpost-claim exchange advertises
+
+	cmd  *exec.Cmd // for a test that stops the server its own way
+	proc *process
 }
 
 // startServer is the one way an end-to-end test starts `omniglass server`.
@@ -105,6 +108,26 @@ func startServer(t *testing.T, bin string, env ...string) runningServer {
 	t.Helper()
 	ready := filepath.Join(t.TempDir(), "ready.json")
 	ctx, cancel := context.WithCancel(context.Background())
+	cmd := serverCommand(ctx, t, bin, ready, env...)
+	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	if err := cmd.Start(); err != nil {
+		cancel()
+		t.Fatalf("start server: %v", err)
+	}
+	p := watch(cmd)
+	t.Cleanup(func() { cancel(); <-p.done })
+	srv, err := awaitReadyFile(ready, p, 60*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.cmd, srv.proc = cmd, p
+	return srv
+}
+
+// serverCommand is `omniglass server` on ports it picks, not started yet: what
+// startServer runs, and what a test of a boot that must fail runs itself.
+func serverCommand(ctx context.Context, t *testing.T, bin, ready string, env ...string) *exec.Cmd {
+	t.Helper()
 	cmd := exec.CommandContext(ctx, bin, "server")
 	cmd.Env = append(os.Environ(),
 		"OMNIGLASS_NATS_STORE_DIR="+t.TempDir(),
@@ -119,18 +142,7 @@ func startServer(t *testing.T, bin string, env ...string) runningServer {
 		"OMNIGLASS_NATS_URL=",
 		"OMNIGLASS_READY_FILE="+ready,
 	)
-	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
-	if err := cmd.Start(); err != nil {
-		cancel()
-		t.Fatalf("start server: %v", err)
-	}
-	p := watch(cmd)
-	t.Cleanup(func() { cancel(); <-p.done })
-	srv, err := awaitReadyFile(ready, p, 60*time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return srv
+	return cmd
 }
 
 // process is a started child whose exit any number of readers can observe:

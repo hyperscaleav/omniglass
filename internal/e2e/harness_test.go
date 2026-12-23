@@ -10,8 +10,8 @@ import (
 	"testing"
 )
 
-// startServer is the one way this package starts `omniglass server`, and the
-// only place that names its listen settings: a test that ran the server
+// serverCommand, which startServer runs, is the one way this package starts
+// `omniglass server`, and the only place that names its listen settings: a test that ran the server
 // itself, or set OMNIGLASS_ADDR or OMNIGLASS_NATS_ADDR, could hand it a port
 // picked in advance, which a concurrent run can take first (#1077). Every
 // file is read, whatever its build tags, so a netadmin-only test is held to
@@ -29,7 +29,7 @@ func TestOnlyStartServerStartsAServer(t *testing.T) {
 		}
 		for _, decl := range f.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || fn.Name.Name == "startServer" {
+			if !ok || fn.Name.Name == "serverCommand" {
 				continue
 			}
 			ast.Inspect(fn, func(n ast.Node) bool {

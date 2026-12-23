@@ -28,7 +28,8 @@ your secret tooling before install.
 
 ## What to back up
 
-Two things hold the state, and a restore needs both:
+Two things hold the state, and a restore needs both. (An install that keeps its own database has them
+in [one folder](/deployment/install/#the-database-it-keeps).)
 
 - **The PostgreSQL database.** Take your database's own backups; the chart never touches an external one.
 - **The encryption key.** Every stored secret is sealed under it, and losing it makes them unreadable

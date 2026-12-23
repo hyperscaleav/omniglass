@@ -13,7 +13,8 @@ owns them, rendered from the migrated schema: [samples](/concepts/telemetry/prop
 [events](/concepts/telemetry/events/), [audit](/concepts/access/audit/), [files](/concepts/values/files/), and
 [identity and access](/concepts/access/identity-access/#storage).
 
-Postgres is **bring your own**: an install points the server at a database it runs.
+An install points the server at a Postgres it runs, or sets no DSN and gets
+[the one the binary brings](#the-postgres-the-binary-brings).
 
 ## The Storage Gateway and tiering
 
@@ -376,9 +377,46 @@ it did as `log_line` rows on the same component (facility `retention`), one per 
 pass that did nothing writes nothing
 ([ADR-1708](/developer/architecture/decisions/adr-1708/)).
 
+## The Postgres the binary brings
+
+With no DSN set, the server starts a real Postgres of its own (`internal/embeddedpg`,
+[ADR-3946](/developer/architecture/decisions/adr-3946/)). The package's whole job is to hand back a DSN.
+Nothing after that knows the difference, so there is one storage layer and one set of tests.
+
+**Where it comes from.** Each release binary carries the build for its platform, about 14 to 71 MB. The
+version and the hash of each build are pinned in `internal/embeddedpg/postgres_version.go`. `cmd/pgfetch`
+downloads them when Omniglass is built and refuses one whose hash is wrong. A running Omniglass never
+downloads anything. `make build` and `make test` fetch the build for your machine once. A clean clone
+builds without it, and that binary needs `OMNIGLASS_DSN`.
+
+**How it never outlives the server.** A Postgres started straight from the server keeps running when the
+server is killed. So the server starts a small helper, which is the same binary, and the helper starts
+Postgres. The helper holds one end of a pipe and the server holds the other. When the server ends, for
+any reason, the pipe closes and the helper stops Postgres.
+
+**How a start knows what is running.** By two file locks, not by a process number in a file. The kernel
+drops a lock when its holder dies, so a lock is never out of date.
+
+| Lock | Held by | What it tells the next start |
+|---|---|---|
+| `omniglass.lock` | the server, or a command such as `migrate` | someone is using this folder: wait, share it or refuse |
+| `postgres.lock` | Postgres and its helper | a Postgres is still alive here: stop it first |
+
+The second lock covers the worst case, where the server and its helper are both killed. Windows cannot
+pass a lock to another program, so there the start asks Postgres's own `pg_ctl`.
+
+**Who may use it when.** `bootstrap`, `token`, `set-password` and `seed-dev` share a running server's
+Postgres, or start it for as long as they need it. `migrate` refuses while the server runs. A database
+that has just been made gets its tables at once; every later change is `omniglass migrate`.
+
+It listens on loopback only, with a random password in a file only its owner can read. It runs in UTC,
+like every other Omniglass database. Text sorts by Postgres's built-in `C.UTF-8` order, which is the
+same on every system, so an index cannot go wrong when a library changes. Capital letters sort before
+small ones there.
+
 ## Limits today
 
-- **Bring your own Postgres.** The server needs a Postgres database an operator runs; no embedded Postgres ships with the all-in-one run mode. Tracked in [#19](https://github.com/hyperscaleav/omniglass/issues/19).
+- **No way across a Postgres major.** The Postgres the binary brings stays on one major version, and data from another is refused, until a backup and restore can carry it over. Tracked in [#3946](https://github.com/hyperscaleav/omniglass/issues/3946).
 - **One blob backend.** Blobs live in Postgres only; there is no S3-compatible or disk backend. Tracked in [#248](https://github.com/hyperscaleav/omniglass/issues/248).
 - **No cold tier.** Aged metric and log partitions stay in Postgres; nothing tiers out to a columnar or object store, and SQL is hand-written rather than built by a generated type-safe builder. Tracked in [#529](https://github.com/hyperscaleav/omniglass/issues/529).
 - **Raw rows are kept after the fold.** The folded blocks sit beside the raw metric rows, which no pass drops early, so raw rows live for the whole metric window. Tracked in [#1574](https://github.com/hyperscaleav/omniglass/issues/1574).

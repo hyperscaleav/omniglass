@@ -3,7 +3,7 @@
 # #1193). Production deploy is BYO Postgres; tests use ephemeral testcontainer
 # Postgres.
 
-.PHONY: preflight all lab test-lab test-lab-image scale-lab scale-measure perf-check perf-baseline query-cost footprint lab-footprint compress-bench state-bench eval-bench eval-bench-merge build build-web web image gen gen-twice gen-proto gen-web adr-renumber migration migration-check test test-web test-short test-go test-go-storage test-go-devseed test-go-rest test-go-shards-check test-e2e bench clean-testcontainers tidy dev release-snapshot docs-shots docs-shots-check docs-shots-verify docs-walkthroughs bench-sim test-netadmin walkthroughs test-walkthroughs marketing-shots test-marketing-shots demo test-demos probe probe-replay story story-publish test-go-bus test-go-evalbench
+.PHONY: preflight pg-fetch all lab test-lab test-lab-image scale-lab scale-measure perf-check perf-baseline query-cost footprint lab-footprint compress-bench state-bench eval-bench eval-bench-merge build build-web web image gen gen-twice gen-proto gen-web adr-renumber migration migration-check test test-web test-short test-go test-go-storage test-go-devseed test-go-rest test-go-shards-check test-e2e bench clean-testcontainers tidy dev release-snapshot docs-shots docs-shots-check docs-shots-verify docs-walkthroughs bench-sim test-netadmin walkthroughs test-walkthroughs marketing-shots test-marketing-shots demo test-demos probe probe-replay story story-publish test-go-bus test-go-evalbench
 
 # The bare `make` (#1196) needs only Docker. From one Dockerfile and one tree
 # it builds the image and exports this machine's own binary to
@@ -133,14 +133,22 @@ query-cost:
 	  sed -n 's/^        //p; /^ *--- /p; /^ok /p; /^FAIL/p; /^ *query_cost_test.go:/p' bin/query-cost.log; \
 	  [ $$rc = 0 ] || echo "failed; the whole output is bin/query-cost.log"; exit $$rc
 
+# The Postgres this machine's binary brings with it (#19): cmd/pgfetch downloads
+# the pinned build once, checks its hash, and leaves it where go:embed finds it
+# (gitignored). Every later run finds it there and touches no network. The
+# container image is built without one, and a clean clone builds without it too:
+# that binary then needs OMNIGLASS_DSN.
+pg-fetch:
+	go generate ./internal/embeddedpg
+
 # Build the single binary with the Go toolchain (no console embedded; serves
 # the build-the-console placeholder under /web), stamped with the build id.
-build:
+build: pg-fetch
 	go build -ldflags "-X main.version=$(BUILD_ID)" -o bin/omniglass ./cmd/omniglass
 
 # Build the binary WITH the operator console embedded: run the Vite build into
 # internal/webui/dist, then compile with -tags web so go:embed picks it up.
-build-web: web
+build-web: web pg-fetch
 	go build -tags web -ldflags "-X main.version=$(BUILD_ID)" -o bin/omniglass ./cmd/omniglass
 
 # Build the SPA into the embed target (internal/webui/dist).
@@ -399,7 +407,8 @@ test-go-bus: test-go-shards-check
 test-go-evalbench: test-go-shards-check
 	$(call go_test_parts,TESTCONTAINERS_RYUK_DISABLED=true,github.com/hyperscaleav/omniglass/internal/evalbench,$(GO_PKGS_EVALBENCH))
 
-test-go-rest: test-go-shards-check
+# This shard holds the embedded Postgres's tests, which skip in a build without it.
+test-go-rest: test-go-shards-check pg-fetch
 	TESTCONTAINERS_RYUK_DISABLED=true $(GO_TEST_SHARD) $(call go_pkgs_part,$(GO_PKGS_REST))
 
 # Fails if any package go list reports is in no shard or in two. The rest is
