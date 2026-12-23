@@ -229,9 +229,6 @@ function FileForm(props: { form: FormState<FileNode>; close: () => void; ctx: Li
   // toggle otherwise so the operator is not offered a choice the server rejects.
   const canSetSensitive = () => can(me.data, "file", "create", "admin");
 
-  // Bound by the create body, not here: a file has no edit path, so the shell must
-  // not draw an Upload bar over the cannot-be-edited note. The binding mounts and
-  // unmounts with the form it belongs to.
   // What the server would refuse, found before anything is sent (#3903). An empty
   // file is a wrong pick rather than a gap, so its field says so at once.
   const focus = createFieldFocus();
@@ -246,6 +243,9 @@ function FileForm(props: { form: FormState<FileNode>; close: () => void; ctx: Li
   });
   const actions = useFormActions();
 
+  // Bound by the create body, not here: a file has no edit path, so the shell must
+  // not draw an Upload bar over the cannot-be-edited note. The binding mounts and
+  // unmounts with the form it belongs to.
   const UploadAction = () => {
     actions.bind({
       problems,
