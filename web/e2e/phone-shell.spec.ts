@@ -1,4 +1,5 @@
 import { test, expect, devices, type Page } from "@playwright/test";
+import { signIn } from "./drive.mjs";
 
 // The shell has a phone breakpoint (#1879): at 360px the nav rail is not a
 // column beside the page (it squeezed the main area to ~22px and made the
@@ -6,14 +7,6 @@ import { test, expect, devices, type Page } from "@playwright/test";
 // browser, since jsdom has no layout. Skips without the e2e login (make test-e2e).
 const USER = process.env.OG_E2E_USER;
 const PASSWORD = process.env.OG_E2E_PASSWORD;
-
-async function signIn(page: Page) {
-  await page.goto("/web/login");
-  await page.locator("#login-username").fill(USER as string);
-  await page.locator("#login-password").fill(PASSWORD as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.waitForURL((url) => !url.pathname.endsWith("/login"));
-}
 
 async function widths(page: Page) {
   return page.evaluate(() => ({

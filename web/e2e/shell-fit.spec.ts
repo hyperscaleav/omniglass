@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { signIn } from "./drive.mjs";
 
 // The lab strip is a thin line across the top and the console fits the
 // viewport beneath it (#2433): the document never scrolls, the sidebar's user
@@ -13,14 +14,6 @@ async function stubLab(page: Page) {
     const body = await res.json();
     await route.fulfill({ response: res, json: { ...body, lab: true } });
   });
-}
-
-async function signIn(page: Page) {
-  await page.goto("/web/login");
-  await page.locator("#login-username").fill(USER as string);
-  await page.locator("#login-password").fill(PASSWORD as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.waitForURL((url) => !url.pathname.endsWith("/login"));
 }
 
 async function expectFits(page: Page) {

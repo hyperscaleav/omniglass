@@ -63,6 +63,7 @@ mission's goal until its `done` holds or you are stuck:
   `--help` is part of the product under test.
 - **API** with `curl -H "Authorization: Bearer $OMNIGLASS_TOKEN" $OMNIGLASS_SERVER/api/v1/...`
   when the CLI has no verb for it (itself worth noting).
+- **Console** by hand (a spec or script): sign in and wait as `/drive-console` teaches, and read its traps first.
 - **Console** through a walkthrough script (the format is in `web/e2e/walkthroughlib.mjs`),
   written to `web/e2e/probe/out/repro/<id>.yaml` and replayed with
   `bash web/e2e/probe.sh replay web/e2e/probe/out/repro/<id>.yaml`. It prints its own

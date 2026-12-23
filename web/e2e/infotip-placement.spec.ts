@@ -1,4 +1,5 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect } from "@playwright/test";
+import { signIn } from "./drive.mjs";
 
 // A tip opens beside or below what it explains, never over it (#3408). On the
 // event rule blade the (i) beside "Last evaluated" used to open above itself and
@@ -7,14 +8,6 @@ import { test, expect, type Page } from "@playwright/test";
 // or the (i) itself.
 const USER = process.env.OG_E2E_USER;
 const PASSWORD = process.env.OG_E2E_PASSWORD;
-
-async function signIn(page: Page) {
-  await page.goto("/web/login");
-  await page.locator("#login-username").fill(USER as string);
-  await page.locator("#login-password").fill(PASSWORD as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.waitForURL((url) => !url.pathname.endsWith("/login"));
-}
 
 type Box = { x: number; y: number; width: number; height: number };
 const overlaps = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
