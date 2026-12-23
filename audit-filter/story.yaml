@@ -1,0 +1,18 @@
+title: Search the audit trail and keep the filter
+description: A plain word searches every column, and the filter stays in the page address.
+steps:
+  - goto: /audit
+    caption: The audit trail lists who did what.
+  - type: { target: 'input[role=combobox]', text: outpost }
+    caption: Type a plain word, here a kind of resource.
+  - press: Enter
+    caption: It searches every column, so the outpost rows stay.
+  - wait: { selector: '[data-testid="filter-count"]' }
+    caption: The count shows how many loaded rows match.
+  - goto: /alarms
+    caption: Leave for another page.
+  - goto: /audit?chips=%5B%7B%22key%22%3A%22any%22%2C%22op%22%3A%22contains%22%2C%22values%22%3A%5B%22outpost%22%5D%7D%5D
+    caption: Open the copied link, with the filter in its address.
+  - wait: { selector: '[data-testid="filter-count"]' }
+    caption: The same filtered view is back.
+    poster: true
