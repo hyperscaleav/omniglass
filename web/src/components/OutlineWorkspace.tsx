@@ -1,4 +1,4 @@
-import { createMemo, createSignal, createTrackedEffect, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createTrackedEffect, For, Show } from "solid-js";
 import { Dynamic } from "@solidjs/web";
 import { useSearchParams } from "@solidjs/router";
 import { useNavigate } from "../lib/base";
@@ -10,6 +10,8 @@ import Outline, { DetailText, HealthSlots, OUTLINE_COLS, NARROW_HIDDEN, OUTLINE_
 import { LayoutDashboard, Plus, resolveIcon } from "./icons";
 import { can, useMe } from "../lib/auth";
 import { useBlades } from "../lib/blades";
+import { useDrawerAddress } from "../lib/drawer_address";
+import { EXPANDED_PARAM, expandedFromParam, expandedParam } from "../lib/explore_address";
 import { fleetViewQuery } from "../lib/fleet";
 import { componentsQuery } from "../lib/components";
 import { systemsQuery } from "../lib/systems";
@@ -39,9 +41,10 @@ import Tooltip from "./ui/Tooltip";
 // and what may be created under a row all come from the tree and from the
 // catalog's allowed_parent_types (lib/outline, lib/location_type_graph).
 //
-// What is expanded is this browser's, shared by every outline; what is
-// filtered rides the URL, so a link carries it; ?node= reveals one row (the
-// whole-fleet outline only).
+// What is filtered rides the URL, so a link carries it. The whole-fleet outline
+// (Explore) also keeps the open panel (?open=) and the opened locations
+// (?expanded=) there (#3893), and ?node= reveals one row. What is expanded is
+// also this browser's, shared by every outline, for an address that says nothing.
 
 const OPEN_KEY = "explore-open";
 
@@ -74,11 +77,27 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
   const products = useRead(productsQuery);
   const componentTypes = useRead(componentTypesQuery);
 
-  const [open, setOpenSignal] = createSignal<Set<string>>(readOpen());
+  // Only Explore itself owns the page's address: a rooted outline sits on
+  // another page, or in a panel over this one.
+  const addressed = !props.rootId && !inBlade;
+  const [remembered, setRemembered] = createSignal<Set<string>>(readOpen());
+  const placeIds = createMemo(() => [...(view.data?.locations ?? []).map((l) => l.id), "unplaced"]);
+  // The address wins; one that says nothing shows what this browser remembers.
+  const open = createMemo(() => {
+    const raw = addressed ? param(EXPANDED_PARAM) : undefined;
+    return raw === undefined ? remembered() : expandedFromParam(raw, placeIds());
+  });
+  // Replace: opening a row is not a step for Back to undo.
+  const writeExpanded = (next: Set<string>) => setUrlSearch({ [EXPANDED_PARAM]: expandedParam(next) }, { replace: true });
   const setOpen = (next: Set<string>) => {
-    setOpenSignal(next);
+    setRemembered(next);
     try { localStorage.setItem(OPEN_KEY, JSON.stringify([...next])); } catch { /* a private window: expansion lasts the visit */ }
+    if (addressed) writeExpanded(next);
   };
+  createEffect(
+    () => (addressed && param(EXPANDED_PARAM) === undefined ? remembered() : null),
+    (next) => { if (next && expandedParam(next)) writeExpanded(next); },
+  );
   const [selected, setSelected] = createSignal<string | null>(null);
 
   const tags = createMemo(() => {
@@ -220,6 +239,25 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
   };
 
   const blades = useBlades();
+  // The open panel's address is the uuid of the row it was opened from; what
+  // was drilled into over it stays in the stack, as on every list page.
+  const kindOf = (id: string): OpenTarget["kind"] | undefined => {
+    if (view.data?.locations?.some((l) => l.id === id)) return "location";
+    if (view.data?.systems?.some((s) => s.id === id)) return "system";
+    return components.data?.some((c) => c.id === id) ? "component" : undefined;
+  };
+  const panel = addressed
+    ? useDrawerAddress({
+        blades,
+        rootRef: (id) => ({ kind: kindOf(id)!, id }),
+        exists: (id) => {
+          if (kindOf(id)) return true;
+          const loading = view.isPending || me.isPending || (can(me.data, "component", "read") && components.isPending);
+          return loading ? undefined : false;
+        },
+      })
+    : undefined;
+
   const openTarget = (t: OpenTarget, key: string) => {
     setSelected(key.split(":").pop() === t.id ? t.id : key);
     // On a page a row opens a fresh stack; inside a blade the stack is the
@@ -321,6 +359,7 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
                 }
               >
                 <ListShell
+                  missing={panel?.miss() ? { noun: "location, system or component", address: panel.miss()!, onDismiss: panel.close } : undefined}
                   filterKeys={filterKeys()}
                   rows={entries()}
                   chips={chips}
