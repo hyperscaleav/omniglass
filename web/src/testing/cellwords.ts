@@ -23,7 +23,7 @@ export function isSentence(text: string): boolean {
 
 // blocks: the lines of a cell. Each element with no child element is one line,
 // as is each loose text node, so a name with a sub-line under it is two lines
-// and a long cell is judged line by line, not as one run of text.
+// and a long cell is checked line by line, not as one run of text.
 export function blocks(cell: Element): string[] {
   const out: string[] = [];
   const walk = (el: Element) => {
