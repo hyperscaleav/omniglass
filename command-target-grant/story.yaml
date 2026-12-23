@@ -23,7 +23,7 @@ steps:
   - click: '[data-testid=approvals-list] button:has-text("Approve")'
     caption: Approve them in one go.
   - wait: { selector: '[data-testid=approvals-said]', timeout: 15000 }
-    caption: Both are linked. Someone who runs the platform decided it.
+    caption: Both are linked. An admin approved it.
   - wait: { selector: '[data-testid=approval-first_match-hq-training-room-1]', timeout: 30000 }
     caption: Now the system they are in matches too, so it waits next.
   - cli: { run: "curl -sD - $OMNIGLASS_SERVER/api/v1/auth/login -H 'content-type: application/json' -d '{\"username\":\"panel-tech\",\"password\":\"Delegated-Service-42\"}' | sed -n 's/.*og-session=\\([^;]*\\).*/\\1/p' > /tmp/panel-tech && OMNIGLASS_TOKEN=$(cat /tmp/panel-tech) omniglass auth me | grep '\"username\"'", shows: panel-tech, lines: 3 }
