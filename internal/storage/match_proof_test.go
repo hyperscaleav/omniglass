@@ -317,3 +317,59 @@ func TestASteadyReadingWritesNothingForTheMatch(t *testing.T) {
 		t.Errorf("the match's rows went from %s to %s on a reading that said the same", before, after)
 	}
 }
+
+// A typist's word counts only while they could still make the link by hand.
+// When they lose the grant, are turned off, or their role loses what it
+// allowed, the links that stand on their word are looked at again with
+// nothing else written: each ends, and its record waits in Approvals. A grant
+// they gain does the same the other way.
+func TestATypistsGrantChangeLooksAtTheirLinksAgain(t *testing.T) {
+	t.Parallel()
+	r := newMatchRig(t)
+	r.at("cloud", "platform", "")
+	for i, c := range []string{"codec-1", "codec-2", "codec-3", "codec-4"} {
+		n := string(rune('1' + i))
+		r.at(c, "", "")
+		r.hears("cloud", "ucc-device-id", "d"+n, "serial-number=SN"+n)
+	}
+	r.match()
+	grantOn := func(who, role, component string) string {
+		t.Helper()
+		g, err := r.gw.CreateGrant(r.ctx, "", who, r.on(role, component), all)
+		r.must(err)
+		return g.ID
+	}
+	revoked := r.person("revoked", r.on("operator", "codec-1"))
+	platform := grantOn(revoked, "operator", "cloud")
+	r.typedBy(revoked, "codec-1", "serial-number", "SN1")
+	turnedOff := r.person("turned-off", r.on("operator", "codec-2"), r.on("operator", "cloud"))
+	r.typedBy(turnedOff, "codec-2", "serial-number", "SN2")
+	member := r.person("member", r.on("operator", "codec-3"))
+	g, err := r.gw.CreateGroup(r.ctx, "", storage.GroupSpec{Name: "platform-team"}, all)
+	r.must(err)
+	_, err = r.gw.CreateGroupGrant(r.ctx, "", g.Name, r.on("operator", "cloud"), all)
+	r.must(err)
+	r.must(r.gw.AddGroupMember(r.ctx, "", g.Name, member, all))
+	r.typedBy(member, "codec-3", "serial-number", "SN3")
+	later := r.person("later", r.on("operator", "codec-4"))
+	r.typedBy(later, "codec-4", "serial-number", "SN4")
+	r.match()
+	for _, d := range []string{"d1", "d2", "d3"} {
+		r.wantTrusted("typed by someone who may link", "cloud", d, true)
+	}
+	r.wantWaits("typed by someone who may link", "d4")
+
+	// Someone stays to own the install once one typist is turned off.
+	r.person("owner", storage.GrantSpec{Role: "owner", ScopeKind: "all"})
+	r.must(r.gw.RevokeGrant(r.ctx, "", revoked, platform, all))
+	r.must(r.gw.SetUserActive(r.ctx, "", turnedOff, false, all))
+	r.must(r.gw.RemoveGroupMember(r.ctx, "", g.Name, member, all))
+	grantOn(later, "operator", "cloud")
+	r.match()
+	for _, d := range []string{"d1", "d2", "d3"} {
+		r.wantLink("its typist may no longer link", "cloud", d, "")
+	}
+	r.wantLink("its typist may link now", "cloud", "d4", "codec-4 by match")
+	r.wantTrusted("its typist may link now", "cloud", "d4", true)
+	r.wantWaits("its typists' grants changed", "d1", "d2", "d3")
+}
