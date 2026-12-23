@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -743,7 +744,7 @@ func TestLabScaleSeedRefusesAStorylineItsPlanCannotHold(t *testing.T) {
 // the world the pure plan-to-world function gives, loadable by the simulator.
 func TestLabScaleSeedWritesEachSiteOutpostsWorldFile(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "world")
-	if err := writeLabWorlds("corporate", 20, dir); err != nil {
+	if err := writeLabWorlds("corporate", 20, false, dir); err != nil {
 		t.Fatal(err)
 	}
 	plan := corporateScalePlan(t, 20)
@@ -771,7 +772,7 @@ func TestLabScaleSeedWritesEachSiteOutpostsWorldFile(t *testing.T) {
 			t.Errorf("%s's world file is not the plan's world", outpost)
 		}
 	}
-	if err := writeLabWorlds("no-such-scenario", 20, dir); err == nil {
+	if err := writeLabWorlds("no-such-scenario", 20, false, dir); err == nil {
 		t.Error("an unknown scenario wrote worlds")
 	}
 }
@@ -982,5 +983,106 @@ func TestKeptWorldLabSeedsThePusherItLacks(t *testing.T) {
 	defer gw.Close()
 	if pr, err := gw.AuthenticateBearer(ctx, hash); err != nil || pr.Machine == nil || pr.Machine.Name != name {
 		t.Fatalf("this run's token = %+v, %v; want it to authenticate the pusher %s", pr, err, name)
+	}
+}
+
+// The sandbox and lab run seed the same named scenario to the same fleet
+// (#3945): the same places, systems, components, endpoints and addresses, the
+// same people and rules, and the same number of rows in every table. Only who
+// collects differs: one outpost serves every site, so every site is bound to it
+// and it alone is enrolled.
+func TestOneOutpostSeedsTheSameFleetAsAnOutpostPerSite(t *testing.T) {
+	ctx := context.Background()
+	const systems = 20
+	plan := corporateScalePlan(t, systems)
+	minted, err := scaleLabPushers(plan, auth.NewBearerToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pushers, err := lab.ParsePusherTokens(lab.FormatPusherTokens(minted))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seeded := func(one bool) *pgx.Conn {
+		t.Helper()
+		dsn := storagetest.NewDSN(t)
+		t.Setenv("OMNIGLASS_DSN", dsn)
+		t.Setenv("OMNIGLASS_DATA_DIR", t.TempDir())
+		var outposts []lab.SiteOutpost
+		for _, name := range slices.Compact(servingOutposts(plan, one)) {
+			_, hash, _, err := auth.NewBearerToken()
+			if err != nil {
+				t.Fatal(err)
+			}
+			outposts = append(outposts, lab.SiteOutpost{Name: name, TokenHash: hex.EncodeToString(hash)})
+		}
+		if err := runLabScaleSeed(ctx, io.Discard, "corporate", systems, lab.LoginUser, lab.LoginPassword,
+			lab.FormatSiteOutpostTokenHashes(outposts), pushers, scaleSeedFlags{scene: lab.DefaultScene, oneOutpost: one}); err != nil {
+			t.Fatalf("lab seed (one outpost %v): %v", one, err)
+		}
+		c, err := pgx.Connect(ctx, dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = c.Close(context.Background()) })
+		return c
+	}
+	strs := func(c *pgx.Conn, sql string) []string {
+		t.Helper()
+		rows, err := c.Query(ctx, sql)
+		if err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+		out, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+		return out
+	}
+	perSite, one := seeded(false), seeded(true)
+	// What the fleet is, by name.
+	for what, sql := range map[string]string{
+		"places":     `select name || ' ' || coalesce(label, '') from location order by 1`,
+		"systems":    `select s.name || ' in ' || coalesce(l.name, '') from system s left join location l on l.id = s.location_id order by 1`,
+		"components": `select c.name || ' in ' || coalesce(l.name, '') from component c left join location l on l.id = c.location_id order by 1`,
+		"outposts":   `select o.name || ' in ' || coalesce(l.name, '') from outpost o left join location l on l.id = o.location_id order by 1`,
+		"people":     `select username from person order by 1`,
+	} {
+		a, b := strs(perSite, sql), strs(one, sql)
+		if len(a) == 0 {
+			t.Errorf("%s: the seed laid down none, so this compares nothing", what)
+		}
+		if !slices.Equal(a, b) {
+			t.Errorf("%s differ:\n an outpost per site: %v\n one outpost: %v", what, a, b)
+		}
+	}
+	// And how much of everything else there is, in every table.
+	counts := func(c *pgx.Conn) map[string]string {
+		out := map[string]string{}
+		for _, tbl := range strs(c, `select format('%I.%I', schemaname, tablename) from pg_tables where schemaname not in ('pg_catalog', 'information_schema') order by 1`) {
+			out[tbl] = strs(c, "select count(*)::text from "+tbl)[0]
+		}
+		return out
+	}
+	a, b := counts(perSite), counts(one)
+	// The other sites' outposts are in the fleet but never enrolled, so their
+	// enrollment tokens, and the audit rows of minting them, are all that is missing.
+	unenrolled := len(plan.Sites) - 1
+	for _, tbl := range []string{"public.credential", "public.audit_log"} {
+		n, err := strconv.Atoi(b[tbl])
+		if err != nil {
+			t.Fatal(err)
+		}
+		b[tbl] = strconv.Itoa(n + unenrolled)
+	}
+	for tbl, n := range a {
+		if b[tbl] != n {
+			t.Errorf("table %s: %s rows with an outpost per site, %s with one outpost", tbl, n, b[tbl])
+		}
+	}
+	// Every site is served by the one outpost.
+	bound := strs(one, `select distinct o.name from outpost_binding b join outpost o on o.user_id = b.outpost_id`)
+	if want := []string{servingOutposts(plan, true)[0]}; !slices.Equal(bound, want) {
+		t.Errorf("the sites are bound to %v, want every one to %v", bound, want)
 	}
 }
