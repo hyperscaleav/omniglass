@@ -519,6 +519,9 @@ describe("Delete, by the host's way out", () => {
     const r = await mountBlade("/web/explore", { over: { "/components/{name}:previewDelete": { components_losing_history: 7 } } });
     const blade = await screen.findByRole("dialog");
     fireEvent.click(await within(blade).findByRole("tab", { name: "Configure" }));
+    // Every read the open tab starts has answered before this looks, so one
+    // that asked for the preview would be here.
+    await r.server.settle();
     expect(r.server.callsTo("GET", `/components/${CID}:previewDelete`)).toHaveLength(0);
     await clickDelete(blade);
     const ask = await screen.findByRole("alertdialog");
