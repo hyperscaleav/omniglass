@@ -20,6 +20,6 @@ steps:
     caption: Say what fills it. Any product of an accepted type can.
   - click: { role: button, name: Declare slot }
     caption: Declare it.
-  - wait: { selector: '[role="group"][aria-label="Ad hoc slots"]:has-text("0 of 1 satisfying")', timeout: 10000 }
+  - wait: { selector: '[role="group"][aria-label="Ad hoc slots"]:has-text("0 of 1 working")', timeout: 10000 }
     caption: The slot is the system's own, short one until a component fills it.
     poster: true

@@ -182,7 +182,7 @@
     {
       "id": "find-and-fix-a-location",
       "title": "Find a location and fix its label",
-      "description": "Drill Explore down to a location, open the system it holds, and rename the location from Configure. The new label follows everywhere the location is read.",
+      "description": "Drill Explore down to a location and rename it from Configure.",
       "lab": [],
       "setup": []
     },

@@ -38,9 +38,10 @@ because at any real failure rate almost every large location holds one fault som
 worst-wins light would be red everywhere and say nothing.
 
 **A chain of one folds.** A location whose only content is one child location folds into it:
-**Branch Office 01 / Main** (the branch office and its one building) is one row rather than two levels to click through, and so is **Floor 1 / Huddle** (a floor and its one room). Its
+**Floor 1 / Huddle** (a floor and its one room) is one row rather than two levels to click through. The row's
 **+** offers each location it joins, so adding a sibling under the outer one is the same click
-as adding a child under the inner one.
+as adding a child under the inner one. A location that also holds a system or a component of its own,
+such as a service on a branch office, does not fold.
 
 None of this knows the shipped type names. The shipped location types are defaults,
 and a fleet of plots, sectors and coordinates, or any hierarchy your

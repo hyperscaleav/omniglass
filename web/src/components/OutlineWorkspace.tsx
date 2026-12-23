@@ -409,13 +409,16 @@ function Results(props: { entries: OutlineEntry[]; outlineRoots: LocationNode[];
                   <Show when={e().name}>
                     {(name) => (
                       <>
-                        <span data-system-label class="min-w-0 shrink-[2] truncate font-semibold">{name()}</span>
+                        <Tooltip as="span" data-system-label content={name()} class="min-w-0 max-w-[50%] shrink-0 truncate font-semibold">{name()}</Tooltip>
                         <span aria-hidden="true" class="mx-1.5 flex-none text-faint">·</span>
                       </>
                     )}
                   </Show>
-                  <Show when={e().path.length > 0}><span class="mr-1.5 min-w-0 shrink-[999] truncate text-faint">{e().path.join(" / ")} /</span></Show>
-                  <OutlineName kind={e().name ? "address" : nameKind()} label={e().label} class="min-w-0 shrink-0 max-w-full" />
+                  {/* The address (path and name) may be cut to fit, so its whole text is the tooltip (#3975). */}
+                  <Tooltip as="span" class="flex min-w-0 items-baseline" content={[...e().path, e().label].join(" / ")}>
+                    <Show when={e().path.length > 0}><span class="mr-1.5 min-w-0 shrink-[999] truncate text-faint">{e().path.join(" / ")} /</span></Show>
+                    <OutlineName kind={e().name ? "address" : nameKind()} label={e().label} class="min-w-0" />
+                  </Tooltip>
                 </span>
               </span>
               <span class={`truncate pr-4 text-base-content/75 ${WIDE_ONLY}`}>{e().kind === "component" ? e().product : e().standard}</span>
