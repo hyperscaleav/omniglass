@@ -92,7 +92,7 @@ export default function ApprovalList(props: {
   // An item's candidates by uuid, each with its whole path, as the
   // Relationships card's Location column reads it (#3835).
   const wheresOf = (a: Approval) =>
-    wherePaths((a.choices ?? []).map((c) => ({ key: c.id, label: entityLabel(c), name: c.name, path: pathOf(c) })));
+    wherePaths([...(a.choices ?? []), ...(a.current ? [a.current] : [])].map((c) => ({ key: c.id, label: entityLabel(c), name: c.name, path: pathOf(c) })));
 
   // What is picked, by item id, and each ambiguous item's chosen candidate.
   const [picked, setPicked] = createSignal<ReadonlySet<string>>(new Set());
@@ -101,7 +101,7 @@ export default function ApprovalList(props: {
   const selected = createMemo(() => props.rows.filter((a) => picked().has(a.id) && live().has(a.id)));
   const approvable = createMemo(() => selected().filter((a) => mayApprove(a, chosen()[a.id])));
   // Only what the reader may approve can be picked: a row they cannot says
-  // what it needs instead.
+  // how many of its choices they cannot see.
   const pickable = () => props.rows.filter((a) => a.can_approve);
   const allPicked = () => pickable().length > 0 && pickable().every((a) => picked().has(a.id));
   const toggle = (id: string) =>
@@ -153,8 +153,8 @@ export default function ApprovalList(props: {
   const leftOut = () => selected().length - approvable().length;
   const approveTip = () =>
     leftOut() > 0
-      ? `${leftOut()} of those picked cannot be approved yet: choose what each ambiguous match links to.`
-      : "Approve the picked items: each links as it says.";
+      ? `${leftOut()} picked with no choice made`
+      : "Approve the picked items";
 
   const columns = createMemo((): FlatColumn<Approval>[] => [
     {
@@ -197,6 +197,13 @@ export default function ApprovalList(props: {
             {a.subject.name}
           </Tooltip>
           <Show when={a.subject.label}>{(l) => <span class="text-xs text-muted">{l()}</span>}</Show>
+          <Show when={a.replaces}>
+            {(r) => (
+              <span class="text-xs text-muted">
+                replaces <span class="whitespace-nowrap font-data">{r()}</span>
+              </span>
+            )}
+          </Show>
           <Show when={!props.ofOne && a.upstream}>
             {(u) => (
               <span class="text-xs text-faint">
@@ -208,11 +215,22 @@ export default function ApprovalList(props: {
       ),
     },
     {
-      key: "reason",
-      label: "Why it waits",
+      key: "matched",
+      label: "Matched on",
       headClass: "min-w-52",
-      cellClass: "text-xs text-base-content/80",
-      cell: (a) => a.reason,
+      cellClass: "text-xs",
+      cell: (a) => (
+        <div class="flex min-w-0 flex-col" data-testid="approval-matched-on">
+          <span>
+            {a.matched_on.field} <span class="font-data">{a.matched_on.value}</span>
+          </span>
+          <Show when={(a.matched_on.components ?? []).length > 0}>
+            <span class="text-muted">
+              on <For each={a.matched_on.components ?? []}>{(c, i) => <>{i() > 0 ? ", " : ""}<ThingLink {...c} /></>}</For>
+            </span>
+          </Show>
+        </div>
+      ),
     },
     {
       key: "links",
@@ -222,11 +240,11 @@ export default function ApprovalList(props: {
       cellAt: (a) => <LinksTo item={a()} wheres={wheresOf(a())} chosen={chosen()[a().id] ?? ""} onChoose={(c) => choose(a().id, c)} />,
     },
     {
-      key: "waiting",
-      label: "Waiting",
+      key: "proposed",
+      label: "Proposed",
       headClass: "whitespace-nowrap",
       cellClass: "whitespace-nowrap text-xs text-muted",
-      cell: (a) => <Time iso={a.waiting_since} />,
+      cell: (a) => <Time iso={a.proposed_at} />,
     },
   ]);
 
@@ -268,7 +286,7 @@ export default function ApprovalList(props: {
             </Button>
             <Button
               icon={X}
-              title="Reject the picked items: nothing changes, and each stays gone until the match finds something else."
+              title="Reject the picked items"
               loading={busy() === "reject"}
               disabled={selected().length === 0 || busy() !== null}
               onClick={() => void decide("reject")}
@@ -353,35 +371,22 @@ function LinksTo(props: { item: Approval; wheres: ReadonlyMap<string, string>; c
         </div>
       </Show>
       <Show when={hidden() > 0}>
-        <span class="text-faint">{`and ${hidden()} you cannot see`}</span>
+        <span class="text-faint">{`${choices().length > 0 || a().kind === "ambiguous_match" ? "and " : ""}${hidden()} you cannot see`}</span>
       </Show>
       <Show when={a().more}>
         <span class="text-faint">and more besides</span>
       </Show>
-      <Show
-        when={a().replaces}
-        fallback={
-          <Show when={a().current}>
-            {(cur) => (
-              <span class="text-faint">
-                instead of <ThingLink {...cur()} />
-                <Show when={a().current_by === "hand"}> (linked by a person)</Show>
-              </span>
-            )}
-          </Show>
-        }
-      >
-        {(r) => (
+      {/* A re-point links to what its other record is linked to now, so only a move says where the link is. */}
+      <Show when={!a().replaces && a().current}>
+        {(cur) => (
           <span class="text-faint">
-            in place of record <span class="whitespace-nowrap font-data">{r()}</span>
+            now on <ThingLink {...cur()} />
+            <Show when={props.wheres.get(cur().id)}>{(w) => <>, {w()}</>}</Show>
           </span>
         )}
       </Show>
-      <Show when={a().current_hidden}>
-        <span class="text-faint">instead of something you cannot see</span>
-      </Show>
-      <Show when={!a().can_approve}>
-        <span class="text-warning">You can approve only what you can see</span>
+      <Show when={!a().replaces && a().current_hidden}>
+        <span class="text-faint">now on something you cannot see</span>
       </Show>
     </div>
   );

@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/hyperscaleav/omniglass/internal/match"
 	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/jackc/pgx/v5"
@@ -215,8 +216,8 @@ type approvalThing struct {
 	place string
 }
 
-// describeWaitingRecords words each waiting record as an item: the reason,
-// what the service says the thing is, and the choices and the current link
+// describeWaitingRecords makes each waiting record an item: what it matched
+// on, what the service says the thing is, and the choices and the current link
 // named within the caller's read. The caller may update each one's service, so
 // it may approve one with a choice it can read.
 func describeWaitingRecords(ctx context.Context, q querier, ws []waitingRecord, sc ApprovalScopes) ([]Approval, error) {
@@ -255,7 +256,7 @@ func describeWaitingRecords(ctx context.Context, q querier, ws []waitingRecord, 
 		if f == nil {
 			continue
 		}
-		a := Approval{ID: w.id(), Kind: w.kind, WaitingSince: w.decided, Found: len(w.targets),
+		a := Approval{ID: w.id(), Kind: w.kind, ProposedAt: w.decided, MatchedOn: MatchedOn{Field: f.Field, Value: f.said}, Found: len(w.targets),
 			Subject:    ApprovalSubject{Kind: "record", Name: w.value, Key: w.key, Label: makeAndModel(f.says)},
 			Permission: "component:update", CurrentBy: w.by, Choices: []MatchedThing{}}
 		if w.kind == ApprovalAmbiguousMatch {
@@ -293,27 +294,62 @@ func describeWaitingRecords(ctx context.Context, q querier, ws []waitingRecord, 
 				a.CurrentHidden = true
 			}
 		}
-		a.Reason = recordApprovalReason(w, f)
 		out = append(out, a)
 	}
-	return out, nil
+	return out, fillMatchedOn(ctx, q, out, ws, found, sc.ComponentRead)
 }
 
-// recordApprovalReason says why a record waits, in a sentence.
-func recordApprovalReason(w waitingRecord, f *recordFinding) string {
-	switch w.kind {
-	case ApprovalFirstMatch:
-		return f.same() + ". It links only if you approve."
-	case ApprovalLinkMove:
-		why := "The match now finds a different " + f.kind + ", by " + f.lookedUp() + "."
-		if w.by != relationship.ByMatch {
-			return why + " Its current link was made by a person, so it moves only if you approve."
-		}
-		return why + " Its current link moves only if you approve."
-	case ApprovalRePoint:
-		return "It has " + f.lookedUp() + ", as " + w.was + " does, and " + w.was + " is linked today. The service may have given it a new ID."
+// fillMatchedOn names, on each item for a system found through a component in
+// it, the components that carry the value (#3889): those whose own value it is,
+// or whose live link's record says it, as the match reads them. One statement
+// reads them all, and none when no item needs it. The choices to pick from
+// for an ambiguous match say what they are themselves.
+func fillMatchedOn(ctx context.Context, q querier, items []Approval, ws []waitingRecord, found []*recordFinding, components scope.Set) error {
+	at := map[string]int{}
+	for i, a := range items {
+		at[a.ID] = i
 	}
-	return f.reason() + "."
+	var ns []int32
+	var systems, fields, says []string
+	for i, w := range ws {
+		n, listed := at[w.id()]
+		if !listed || w.target == "" || w.targetKind != relationship.KindSystem {
+			continue
+		}
+		l, err := match.Compile(found[i].Line, w.targetKind)
+		if err != nil || !l.Members {
+			continue
+		}
+		ns, systems, fields, says = append(ns, int32(n)), append(systems, w.target), append(fields, l.Lookup.Candidate), append(says, found[i].said)
+	}
+	if len(ns) == 0 {
+		return nil
+	}
+	cf := newNamedReadFilter(componentTable, components, 5, "carrier")
+	rows, err := q.Query(ctx, cf.With+`
+		select a.n, c.id::text, c.name, coalesce(c.label, '')
+		from unnest($1::int[], $2::uuid[], $3::text[], $4::text[]) as a(n, system_id, field, says)
+		join property_type_in_effect() t on t.name = a.field
+		join membership_relationship m on m.downstream_system_id = a.system_id
+		join component c on c.id = m.upstream_component_id
+		where `+cf.Pred("c.id")+` and (
+			exists (select 1 from match_value v where v.component_id = c.id and v.key_id = t.id and v.value = a.says)
+			or exists (select 1 from manages_relationship r join service_record_field f
+				on f.service_id = r.upstream_component_id and f.key_id = r.key_id and f.value = r.value
+				where r.downstream_component_id = c.id and r.ended_at is null and f.field_key_id = t.id and f.compared and f.said_value = a.says))
+		order by a.n, c.name, c.id`, append([]any{ns, systems, fields, says}, cf.Args...)...)
+	if err != nil {
+		return fmt.Errorf("storage: read the components a system matched on: %w", err)
+	}
+	var n int
+	c := MatchedThing{Kind: relationship.KindComponent}
+	if _, err := pgx.ForEachRow(rows, []any{&n, &c.ID, &c.Name, &c.Label}, func() error {
+		items[n].MatchedOn.Components = append(items[n].MatchedOn.Components, c)
+		return nil
+	}); err != nil {
+		return fmt.Errorf("storage: read the components a system matched on: %w", err)
+	}
+	return nil
 }
 
 // makeAndModel is what a service says a thing is, its make and model

@@ -44,7 +44,7 @@ type approvalBody struct {
 	Kind          string              `json:"kind" doc:"What waits: first_match is a record with no link that the driver's match found one thing for, which links only on approval; ambiguous_match is a record the driver's match found two or more candidates for, which a person chooses between; link_move is a linked record the match now finds another thing for, which moves only on approval (a link made by a person is pinned, so this is how the match proposes a change to it); re_point is a record with no link that matches what another record of the same service is linked to, as when the service gives a thing a new ID"`
 	Subject       approvalSubjectBody `json:"subject" doc:"What the item is about"`
 	Upstream      *matchedThingBody   `json:"upstream,omitempty" doc:"The component the subject is on: for a record, the service that reports it"`
-	Reason        string              `json:"reason" doc:"Why it waits, in a sentence"`
+	MatchedOn     matchedOnBody       `json:"matched_on" doc:"The field the match compared, and the value both sides have"`
 	Current       *matchedThingBody   `json:"current,omitempty" doc:"What the subject is linked to now; absent when nothing is, or when the caller cannot read it"`
 	CurrentBy     string              `json:"current_by,omitempty" enum:"hand,proposal,match,derived,seed" doc:"How the current link was made: hand by a person or a token, proposal by a person approving an item here, match by the driver's match, seed by the lab seed"`
 	CurrentHidden bool                `json:"current_hidden" doc:"Whether the subject is linked to something the caller cannot read, so is not named"`
@@ -55,7 +55,13 @@ type approvalBody struct {
 	Permission    string              `json:"permission" doc:"The permission approving it needs on the subject's upstream: component:update on the service that reports a record. Approving also takes read of what it links to"`
 	CanApprove    bool                `json:"can_approve" doc:"Whether the caller holds it, and can read at least one choice. An item it cannot approve is refused"`
 	Locations     []approvalPlaceBody `json:"locations" doc:"Where its choices and current link are, among those the caller can read: what the location filter looks at"`
-	WaitingSince  time.Time           `json:"waiting_since" doc:"Since when the driver's match has found what the item says: it moves only when that finding changes"`
+	ProposedAt    time.Time           `json:"proposed_at" doc:"Since when the driver's match has found this: it moves only when what it found changes"`
+}
+
+type matchedOnBody struct {
+	Field      string             `json:"field" doc:"The field, as an operator reads it, such as Serial number"`
+	Value      string             `json:"value" doc:"Its value, such as SN4"`
+	Components []matchedThingBody `json:"components" doc:"For a system found through a component in it, the components that have the value, those the caller can read. Empty for the rest"`
 }
 
 type listApprovalsOutput struct {
@@ -207,9 +213,10 @@ func approvalRefusal(err error) (int, string, bool) {
 }
 
 func toApprovalBody(it storage.Approval) approvalBody {
-	b := approvalBody{ID: it.ID, Kind: it.Kind, Reason: it.Reason, CurrentBy: it.CurrentBy, CurrentHidden: it.CurrentHidden, Replaces: it.Replaces,
-		Found: it.Found, More: it.More, Permission: it.Permission, CanApprove: it.CanApprove, WaitingSince: it.WaitingSince,
+	b := approvalBody{ID: it.ID, Kind: it.Kind, CurrentBy: it.CurrentBy, CurrentHidden: it.CurrentHidden, Replaces: it.Replaces,
+		Found: it.Found, More: it.More, Permission: it.Permission, CanApprove: it.CanApprove, ProposedAt: it.ProposedAt,
 		Subject:   approvalSubjectBody{Kind: it.Subject.Kind, Name: it.Subject.Name, Label: it.Subject.Label, Key: it.Subject.Key},
+		MatchedOn: matchedOnBody{Field: it.MatchedOn.Field, Value: it.MatchedOn.Value, Components: make([]matchedThingBody, 0, len(it.MatchedOn.Components))},
 		Choices:   make([]matchedThingBody, 0, len(it.Choices)),
 		Locations: make([]approvalPlaceBody, 0, len(it.Locations))}
 	if it.Upstream != nil {
@@ -219,6 +226,9 @@ func toApprovalBody(it storage.Approval) approvalBody {
 	if it.Current != nil {
 		cur := matchedThingBody(*it.Current)
 		b.Current = &cur
+	}
+	for _, c := range it.MatchedOn.Components {
+		b.MatchedOn.Components = append(b.MatchedOn.Components, matchedThingBody(c))
 	}
 	for _, c := range it.Choices {
 		b.Choices = append(b.Choices, matchedThingBody(c))

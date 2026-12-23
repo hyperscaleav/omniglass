@@ -17,13 +17,13 @@ import { approvalsQuery } from "../lib/approvals";
 
 // Approvals (#3761): the approvals inbox, every change that waits for an
 // approver in one list (ApprovalList). Each row says what kind it is, what it is
-// about (a record a service reports, and the service), why it waits, and what
-// approving it links to. The filters are the address (?kind=&upstream=&location=),
+// about (a record a service reports, and the service), what it matched on, and
+// what approving it links to. The filters are the address (?kind=&upstream=&location=),
 // as the alarm queue's are.
 
 const HINTS = {
-  page: "Changes that wait for someone who may approve them. The driver's match only proposes, and never links: a record it finds one thing for, a record it finds several things for, a link it now says belongs elsewhere, and a record that came back under a new ID all wait here. Approving one links it; rejecting one changes nothing, and it stays gone until the match finds something else.",
-  empty: "When the driver's match finds what a record is, the record waits here for someone to approve the link. So does a record with two or more things it could be, a link the match now says belongs elsewhere, and a record that came back under a new ID.",
+  page: "Links a driver's match proposes for a service's records. Nothing links until someone approves it. A rejected one stays gone until the match finds something else.",
+  empty: "Links a driver's match proposes for a service's records wait here.",
 };
 
 const KIND_OPTIONS = [

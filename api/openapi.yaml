@@ -929,14 +929,18 @@ components:
           type:
             - array
             - "null"
+        matched_on:
+          $ref: "#/components/schemas/MatchedOnBody"
+          description: The field the match compared, and the value both sides have
         more:
           description: "Whether the match found more things than it names: the choices are the first it found, and found counts one past them"
           type: boolean
         permission:
           description: "The permission approving it needs on the subject's upstream: component:update on the service that reports a record. Approving also takes read of what it links to"
           type: string
-        reason:
-          description: Why it waits, in a sentence
+        proposed_at:
+          description: "Since when the driver's match has found this: it moves only when what it found changes"
+          format: date-time
           type: string
         replaces:
           description: For a re_point, the record whose link moves to this one
@@ -947,15 +951,11 @@ components:
         upstream:
           $ref: "#/components/schemas/MatchedThingBody"
           description: "The component the subject is on: for a record, the service that reports it"
-        waiting_since:
-          description: "Since when the driver's match has found what the item says: it moves only when that finding changes"
-          format: date-time
-          type: string
       required:
         - id
         - kind
         - subject
-        - reason
+        - matched_on
         - current_hidden
         - choices
         - found
@@ -963,7 +963,7 @@ components:
         - permission
         - can_approve
         - locations
-        - waiting_since
+        - proposed_at
       type: object
     ApprovalDecisionBody:
       additionalProperties: false
@@ -10654,6 +10654,27 @@ components:
           type: integer
       required:
         - marked
+      type: object
+    MatchedOnBody:
+      additionalProperties: false
+      properties:
+        components:
+          description: For a system found through a component in it, the components that have the value, those the caller can read. Empty for the rest
+          items:
+            $ref: "#/components/schemas/MatchedThingBody"
+          type:
+            - array
+            - "null"
+        field:
+          description: The field, as an operator reads it, such as Serial number
+          type: string
+        value:
+          description: Its value, such as SN4
+          type: string
+      required:
+        - field
+        - value
+        - components
       type: object
     MatchedThingBody:
       additionalProperties: false

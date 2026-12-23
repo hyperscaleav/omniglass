@@ -1474,6 +1474,52 @@ func TestQueryCostOfListingApprovals(t *testing.T) {
 	})
 }
 
+// A service's systems wait as first matches, each found through a component in
+// it (#3889): which component carries each value is one more statement for the
+// list, not one for each system.
+func TestQueryCostOfListingSystemsWaiting(t *testing.T) {
+	t.Parallel()
+	sc := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}, LocationRead: all}
+	querycost.Check(t, querycost.Path{
+		Name: "list the systems waiting for approval",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := waitingFleet(t, db, items, true)
+			db.Exec(t, `insert into system (name) select 's-' || n from generate_series(1, $1::int) n`, items)
+			db.Exec(t, `insert into membership_relationship (downstream_system_id, upstream_component_id, by)
+				select s.id, c.id, 'hand' from system s join component c on c.name = 'c-' || substr(s.name, 3)`)
+			db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, value, provenance, source)
+				select now(), 'component', id, (select id from property_type where name = 'ucc-room-id'), to_jsonb('R-' || substr(name, 3)), 'observed', 'snmp'
+				from component where name like 'c-%'`)
+			db.Exec(t, `insert into service_record (service_id, key_id, value)
+				select (select id from component where name = 'ucc'), (select id from property_type where name = 'ucc-room-id'), 'R-' || n from generate_series(1, $1::int) n`, items)
+			db.Exec(t, `insert into service_record_field (service_id, key_id, value, property_type_id, compared, said_value)
+				select service_id, key_id, value, key_id, true, value from service_record where value like 'R-%'`)
+			if _, err := gw.MatchRecords(ctx); err != nil {
+				t.Fatal(err)
+			}
+			for _, table := range []string{"system", "membership_relationship", "property", "match_value", "service_record", "service_record_field"} {
+				db.Exec(t, `analyze `+table)
+			}
+			return func() error {
+				got, err := gw.ListApprovals(ctx, storage.ApprovalFilter{Kind: storage.ApprovalFirstMatch}, sc)
+				if err != nil {
+					return err
+				}
+				if len(got) != items {
+					return fmt.Errorf("%d systems listed, want %d", len(got), items)
+				}
+				for _, a := range got {
+					if len(a.MatchedOn.Components) != 1 {
+						return fmt.Errorf("%s matched on %+v, want one component", a.Subject.Name, a.MatchedOn)
+					}
+				}
+				return nil
+			}
+		},
+	})
+}
+
 // An admin opens Approvals in a fleet where every record is linked and none
 // waits (#3761). The list reads the records that wait, by their partial
 // index, so what it reads does not grow with the linked records.

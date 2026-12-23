@@ -3,7 +3,6 @@ package api_test
 import (
 	"fmt"
 	"net/http"
-	"strings"
 	"testing"
 	"time"
 
@@ -132,7 +131,7 @@ func TestAnEditedComponentLinksNothingUntilTheServicesSideApproves(t *testing.T)
 		t.Fatalf("the service's editor reads %+v, want the first match", waits)
 	}
 	a := waits.Approvals[0]
-	if a.Kind != "first_match" || !a.CanApprove || a.Permission != "component:update" || len(a.Choices) != 1 || a.Choices[0].Name != "panel-9" || !strings.HasPrefix(a.Reason, "Same serial number, SN4") {
+	if a.Kind != "first_match" || !a.CanApprove || a.Permission != "component:update" || len(a.Choices) != 1 || a.Choices[0].Name != "panel-9" || a.MatchedOn.Field != "Serial number" || a.MatchedOn.Value != "SN4" || a.ProposedAt == "" {
 		t.Errorf("the first match reads %+v", a)
 	}
 	approve := map[string]any{"items": []map[string]any{{"id": a.ID}}}

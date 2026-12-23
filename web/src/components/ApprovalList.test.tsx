@@ -12,9 +12,9 @@ import { reply, serve, type Req } from "../testing/server";
 const waits = (n: number): Approval[] =>
   Array.from({ length: n }, (_, i) => ({
     id: `first_match~${i}`, kind: "first_match", subject: { kind: "record", name: `D-${i}`, key: "ucc-device-id" },
-    upstream: { kind: "component", id: uuidFor("cloud"), name: "cloud", label: "Cloud" }, reason: `Same serial number, SN${i}. It links only if you approve.`,
+    upstream: { kind: "component", id: uuidFor("cloud"), name: "cloud", label: "Cloud" }, matched_on: { field: "Serial number", value: `SN${i}`, components: [] },
     current_hidden: false, choices: [{ kind: "component", id: uuidFor(`bar-${i}`), name: `bar-${i}` }], found: 1, more: false,
-    permission: "component:update", can_approve: true, locations: [], waiting_since: new Date().toISOString(),
+    permission: "component:update", can_approve: true, locations: [], proposed_at: new Date().toISOString(),
   }) as Approval);
 
 // The lists the choices' places are read from.

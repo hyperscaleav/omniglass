@@ -7,6 +7,7 @@ import DependenciesPanel from "./DependenciesPanel";
 import PortsCard from "./PortsCard";
 import { portsQuery } from "../lib/ports";
 import RelationshipsPanel from "./RelationshipsPanel";
+import ServiceApprovals from "./ServiceApprovals";
 import SystemsStrip, { type StripSystem } from "./SystemsStrip";
 import HealthBadge from "./HealthBadge";
 import ImpactedBy from "./ImpactedBy";
@@ -377,6 +378,10 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
             </Show>
             <Show when={leafTab() === "overview"}>
               <div class="flex min-w-0 flex-1 flex-col gap-5 p-4">
+                {/* What waits for a decision comes first (#3889); keyed, so another component is another list. */}
+                <Show when={component()?.id} keyed>
+                  {(cid) => <ServiceApprovals id={cid} reports={component()?.reports_on_others ?? false} canUpdate={canUpdate()} />}
+                </Show>
                 <AlarmsBox
                   alarms={boxAlarms()}
                   error={alarmsQ.error}

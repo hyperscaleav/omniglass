@@ -961,6 +961,27 @@ describe("what a service reported on others (#3739)", () => {
   });
 });
 
+// What a service's match proposes is the first thing on its Overview (#3889),
+// and takes no space once nothing waits.
+describe("what waits for approval on a service", () => {
+  const waits = { id: "first_match~1", kind: "first_match", subject: { kind: "record", name: "dev-9", key: "ucc-device-id" }, matched_on: { field: "Serial number", value: "SN9", components: [] },
+    choices: [{ kind: "component", id: uuidFor("cd-codec"), name: "codec-1" }], found: 1, can_approve: true, permission: "component:update", proposed_at: iso(60) };
+
+  it("is the first card on Overview, above What it is and the alarms", async () => {
+    await mountPage(undefined, { component: { reports_on_others: true }, over: { "/approvals": { approvals: [waits] } } });
+    const list = await screen.findByTestId("approvals-list");
+    expect(list.previousElementSibling).toBeNull();
+    expect(list.compareDocumentPosition(screen.getByTestId("leaf-identity")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getAllByTestId("approvals-list")).toHaveLength(1);
+  });
+
+  it("is not there when nothing waits", async () => {
+    await mountPage(undefined, { component: { reports_on_others: true } });
+    await screen.findByTestId("leaf-identity");
+    expect(screen.queryByTestId("approvals-list")).toBeNull();
+  });
+});
+
 // The Ports card (#3808) follows the page's poll, as the page's other reads
 // do: a port the switch reports down shows without a reload.
 describe("the Ports card", () => {

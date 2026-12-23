@@ -100,7 +100,7 @@ in one of the system's slots.
 ### Setting up a platform
 
 Add the service and give it its endpoint, or let it push. As its records arrive, the match runs, and the
-service's own page lists what it found under **Waiting for approval**, with what matched and how many wait.
+service's own page lists what it found first, under **Waiting for approval**, with what matched and how many wait.
 Pick the ones that are right, or all of them, and approve in one go. Several hundred at once is fine: the
 page sends them in parts and says how far it got.
 
@@ -539,12 +539,11 @@ is kept, with no history. A name the service sent that is not a value, such as a
 beneath. The values go when the thing is linked, since they then land on it, and when it leaves the list.
 
 When its driver has match lines, each unmatched row also says **what it is** (its make and model, serial
-number and so on, as the service says them) and why it is **not linked**, such as "No component has
-serial number SN1", "More than one component has serial number SN2" or "It waits in Approvals. One
-component has serial number SN4", with a link to each one you can
-see. When it found more than one, or a first match waits, the record's panel lists what it found under
+number and so on, as the service says them) and what the **match** found, such as "No component has
+serial number SN1", "More than one component has serial number SN2" or "One component has serial number
+SN4", with a link to each one you can see. That last one is a first match, so it waits for approval. When it found more than one, or a first match waits, the record's panel lists what it found under
 **Found by the match**, with a **This one** button that links the record to it. When two of the service's things say one serial number, each says "Something else this service
-reports has serial number SN2 too, so neither is proposed"; both stay in the tab until a person
+reports has serial number SN2 too". Neither is proposed, and both stay in the tab until a person
 matches them. A service can report on hundreds of things, so each table starts with 25 rows and has its
 own **Show more** button.
 

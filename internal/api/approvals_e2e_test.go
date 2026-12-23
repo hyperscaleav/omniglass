@@ -24,7 +24,14 @@ type approvalsList struct {
 			ID   string `json:"id"`
 			Name string `json:"name"`
 		} `json:"choices"`
-		Reason     string `json:"reason"`
+		MatchedOn struct {
+			Field      string `json:"field"`
+			Value      string `json:"value"`
+			Components []struct {
+				Name string `json:"name"`
+			} `json:"components"`
+		} `json:"matched_on"`
+		ProposedAt string `json:"proposed_at"`
 		Permission string `json:"permission"`
 		CanApprove bool   `json:"can_approve"`
 	} `json:"approvals"`

@@ -29,7 +29,7 @@ refs: [3889, 3764, 3633, 3753, 3760, 3761, 1282]
      manages link a person ended is remembered, so the match never proposes it again. Removing an ended
      relationship and its history for good still takes update on both ends.
   5. **A match proposes and never links.** A record with no link that fits one component or system waits in
-     Approvals as a **First match**, with what matched. Nothing links, lands or is sent through it until
+     Approvals as a **First match**, with the field and value it matched on. Nothing links, lands or is sent through it until
      someone approves it. An unclear match, a move and a re-point wait as before. A rejected proposal stays
      gone until the match finds something else.
   6. **An approved link starts when it was proposed.** Its start is when the match first proposed that same
@@ -38,7 +38,7 @@ refs: [3889, 3764, 3633, 3753, 3760, 3761, 1282]
      link of the record, of either type, ended. A move or a re-point starts when it was proposed, and the old
      link ends at that same time: no overlap and no gap. A link made by hand starts when it is made, unless
      that same link was waiting. The audit row has the time of the approval and names the start.
-  7. **A new platform is set up from its own page.** The page lists what waits on that one service, and
+  7. **A new platform is set up from its own page.** The page lists first what waits on that one service, and
      approves all of it in one go. It is the Approvals list, narrowed to one service. The match already runs
      as records arrive, so there is nothing to start, and what turns up later lands in the same list.
   8. **A link stands once made.** No later edit of a value, and nobody's leaving, changes it. An edited
@@ -49,7 +49,7 @@ refs: [3889, 3764, 3633, 3753, 3760, 3761, 1282]
   makes the link itself matter more, so the same talk settled that whoever may edit the service decides
   every link.
 - **Tried and dropped:** a rule that tracked who typed or reported each compared value, and linked by
-  itself only when that person or device could have made the link by hand. It guarded every way a value can
+  itself only when that person or component could have made the link by hand. It guarded every way a value can
   come in, instead of the one place a link is made. Each new way in needed its own check, and a miss in
   any of them was a hole. Linking by itself was dropped too, with a setting on each service to turn it off:
   a link carries reads and commands, so a person decides it.

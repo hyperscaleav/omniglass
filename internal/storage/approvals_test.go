@@ -63,6 +63,16 @@ func (r *matchRig) audits(verb, resource string) int {
 	return r.count(`select count(*) from audit_log where verb = $1 and resource = $2`, verb, resource)
 }
 
+// on is whether an item says it matched on a field's value, and on these
+// components of the system.
+func on(a storage.Approval, field, value string, components ...string) bool {
+	var got []string
+	for _, c := range a.MatchedOn.Components {
+		got = append(got, c.Name)
+	}
+	return a.MatchedOn.Field == field && a.MatchedOn.Value == value && slices.Equal(got, components)
+}
+
 func (r *matchRig) approve(id, choice string) storage.ApprovalResult {
 	r.t.Helper()
 	res, err := r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{{ID: id, Choice: choice}}, allApprovalScopes())
@@ -94,8 +104,8 @@ func TestAnAmbiguousRecordWaitsNamingEveryCandidate(t *testing.T) {
 	if got := choiceNames(a); !slices.Equal(got, []string{"codec-1", "codec-2", "codec-3", "codec-4"}) || a.Found != 4 {
 		t.Errorf("the item names %v of %d, want all four", got, a.Found)
 	}
-	if a.Permission != "component:update" || !a.CanApprove || a.Reason == "" {
-		t.Errorf("the item needs %q (may approve: %v), says %q", a.Permission, a.CanApprove, a.Reason)
+	if a.Permission != "component:update" || !a.CanApprove || !on(a, "Serial number", "SN1") {
+		t.Errorf("the item needs %q (may approve: %v), matched on %+v", a.Permission, a.CanApprove, a.MatchedOn)
 	}
 	// The pairing panel names every one too.
 	us, err := r.gw.ListUnmatchedRecords(r.ctx, "cloud", all, all)
@@ -139,7 +149,7 @@ func TestALinkMoveWaitsForApprovalAndKeepsHistory(t *testing.T) {
 	r.matchAndApprove()
 	r.wantLink("the serial number moved", "cloud", "d1", "codec-1 by proposal")
 	a := r.only("the serial number moved")
-	if a.Kind != storage.ApprovalLinkMove || a.Current == nil || a.Current.Name != "codec-1" || a.CurrentBy != "proposal" {
+	if a.Kind != storage.ApprovalLinkMove || a.Current == nil || a.Current.Name != "codec-1" || a.CurrentBy != "proposal" || !on(a, "Serial number", "SN1") {
 		t.Fatalf("the item is %+v, want a move from codec-1", a)
 	}
 	if got := choiceNames(a); !slices.Equal(got, []string{"codec-2"}) {
@@ -208,7 +218,7 @@ func TestARecordThatChangesIDRaisesARePoint(t *testing.T) {
 	r.wantLink("a new ID", "cloud", "d2", "")
 	r.wantLink("a new ID", "cloud", "d1", "codec-1 by proposal")
 	a := r.only("a new ID")
-	if a.Kind != storage.ApprovalRePoint || a.Subject.Name != "d2" || a.Current == nil || a.Current.Name != "codec-1" || a.Replaces != "d1" {
+	if a.Kind != storage.ApprovalRePoint || a.Subject.Name != "d2" || a.Current == nil || a.Current.Name != "codec-1" || a.Replaces != "d1" || !on(a, "Serial number", "SN1") {
 		t.Fatalf("the item is %+v, want a re-point of d1's link to d2", a)
 	}
 	if res := r.approve(a.ID, ""); res.Err != nil {
@@ -386,7 +396,7 @@ func TestAnItemWaitsSinceItsFindingFirstStood(t *testing.T) {
 	}
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
 	r.matchAndApprove()
-	if first := r.only("three have it").WaitingSince; !first.Equal(start) {
+	if first := r.only("three have it").ProposedAt; !first.Equal(start) {
 		t.Fatalf("the item waits since %v, want %v", first, start)
 	}
 	storagetest.StopClock(t, r.dsn, start.Add(time.Minute))
@@ -396,15 +406,15 @@ func TestAnItemWaitsSinceItsFindingFirstStood(t *testing.T) {
 	r.says("panel-1", "serial-number", "SN9")
 	r.typed("codec-2", "mac-address", "02:00:00:00:00:02")
 	r.matchAndApprove()
-	if again := r.only("the same three").WaitingSince; !again.Equal(start) {
+	if again := r.only("the same three").ProposedAt; !again.Equal(start) {
 		t.Errorf("the same finding waits since %v, want %v, when it first stood", again, start)
 	}
 	storagetest.StopClock(t, r.dsn, start.Add(2*time.Minute))
 	r.at("codec-4", "", "")
 	r.says("codec-4", "serial-number", "SN1")
 	r.matchAndApprove()
-	if moved := r.only("four have it"); !moved.WaitingSince.Equal(start.Add(2 * time.Minute)) {
-		t.Errorf("a new finding (%v) waits since %v, want %v", choiceNames(moved), moved.WaitingSince, start.Add(2*time.Minute))
+	if moved := r.only("four have it"); !moved.ProposedAt.Equal(start.Add(2 * time.Minute)) {
+		t.Errorf("a new finding (%v) waits since %v, want %v", choiceNames(moved), moved.ProposedAt, start.Add(2*time.Minute))
 	}
 }
 

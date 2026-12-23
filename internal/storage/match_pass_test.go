@@ -413,6 +413,7 @@ func TestAServiceInsideAnotherNeverReachesTheWholeFleetByAccident(t *testing.T) 
 	r.wantLink("outside its rack's location", "racked", "d2", "")
 	r.wantLink("no location above it", "lost", "d1", "")
 	r.wantFound("no location above it", "lost", "d1", storage.MatchNoLocation, 0)
+	r.wantReason("no location above it", "lost", "d1", "This service has no location")
 	// Its rack gets a location, so it has a scope.
 	north := "north"
 	_, err := r.gw.MoveComponent(r.ctx, "", "adrift", storage.ComponentMove{LocationName: &north, Match: anyMatch}, all, all, all)
@@ -721,7 +722,7 @@ func TestAMatchNeverClosesALoopOfManagingComponents(t *testing.T) {
 	r.matchAndApprove()
 	r.wantLink("a component that manages the service", "cloud", "d1", "")
 	r.wantFound("a component that manages the service", "cloud", "d1", storage.MatchLoop, 1)
-	r.wantReason("a component that manages the service", "cloud", "d1", "The component with serial number SN1 already manages this service, so this service does not manage it back")
+	r.wantReason("a component that manages the service", "cloud", "d1", "The component with serial number SN1 already manages this service")
 	// Once the loop is gone, the match looks again and proposes it.
 	r.must(r.gw.EndRelationship(r.ctx, "", r.relationship("manages_relationship", "codec", "the-cloud"), allRelScopes()))
 	r.matchAndApprove()

@@ -159,7 +159,7 @@ func fillUnmatchedFindings(ctx context.Context, q querier, serviceID string, us 
 		switch {
 		case !matches:
 		case f == nil, f.Outcome == MatchNoField:
-			us[i].Match = &MatchFinding{Outcome: MatchNoField, Reason: "The service did not say its " + orList(labels) + ", which the driver matches by"}
+			us[i].Match = &MatchFinding{Outcome: MatchNoField, Reason: "The service did not say its " + orList(labels)}
 		case f.Outcome != "":
 			f.Reason = f.reason()
 			us[i].Match = &f.MatchFinding
@@ -248,8 +248,9 @@ func (f *recordFinding) disagreesWith(target string, byMatch bool) bool {
 // lookedUp is the field the line looked up and its value: "serial number X".
 func (f *recordFinding) lookedUp() string { return inSentence(f.Field) + " " + f.said }
 
-// reason is the finding in a sentence. It says it or this, and never record:
-// the word means nothing to the person reading it.
+// reason is the finding in a sentence, and only what was found: a list shows
+// many, so what follows from it is said once, beside the list. It says it or
+// this, and never record: the word means nothing to the person reading it.
 func (f *recordFinding) reason() string {
 	l, err := match.Compile(f.Line, f.kind)
 	if err != nil {
@@ -272,18 +273,17 @@ func (f *recordFinding) reason() string {
 		if !f.first {
 			return ""
 		}
-		waits := "It waits in Approvals"
 		if f.rejected {
-			waits = "A person rejected this match"
+			return "A person rejected the " + f.kind + " with " + f.lookedUp()
 		}
-		return waits + ". One " + f.kind + where + " " + has + " " + f.lookedUp()
+		return "One " + f.kind + where + " " + has + " " + f.lookedUp()
 	case MatchNone:
 		return "No " + f.kind + where + " " + has + " " + f.lookedUp()
 	case MatchSeveral:
 		// The pass stops counting past 20.
 		return "More than one " + f.kind + where + " " + has + " " + f.lookedUp()
 	case MatchShared:
-		return "Something else this service reports has " + f.lookedUp() + " too, so neither is proposed"
+		return "Something else this service reports has " + f.lookedUp() + " too"
 	case MatchDisagrees:
 		thing := "The " + f.kind + " with " + f.lookedUp()
 		if l.Members {
@@ -291,32 +291,13 @@ func (f *recordFinding) reason() string {
 		}
 		return thing + " also has another " + inSentence(f.Field)
 	case MatchUnlinked:
-		return "A person ended its link to the " + f.kind + " with " + f.lookedUp() + ", so it is not proposed again"
+		return "A person ended its link to the " + f.kind + " with " + f.lookedUp()
 	case MatchNoLocation:
-		return "This service is inside another component and neither has a location, so it can match nothing. Give it a location"
+		return "This service has no location"
 	case MatchLoop:
-		return "The component with " + f.lookedUp() + " already manages this service, so this service does not manage it back"
+		return "The component with " + f.lookedUp() + " already manages this service"
 	}
 	return ""
-}
-
-// same says what a first match found the same on both sides, for whoever
-// approves it: "Same serial number, SN4".
-func (f *recordFinding) same() string {
-	l, err := match.Compile(f.Line, f.kind)
-	if err != nil {
-		l = &match.Line{Whole: true}
-	}
-	what := "ame " + inSentence(f.Field) + ", " + f.said
-	if l.Members {
-		what = "A component in it has the s" + what
-	} else {
-		what = "S" + what
-	}
-	if !l.Whole {
-		what += ", and the rest of the driver's match line fits"
-	}
-	return what
 }
 
 // comparedLabels is the labels of the fields a service's driver looks records

@@ -11,23 +11,24 @@ goes in **Admin > Approvals** and waits for someone to say yes or no.
 
 ## What waits
 
-Each row is one item. It says what kind of change it is, which record it is about, why it waits, and
-what approving it would link the record to. Today every item comes from the
+Each row is one item. **Kind** and **Record** say what changes. **Matched on** is the field the match
+compared and its value, such as "Serial number SN4". **Links to** is what approving links the record to, and
+**Proposed** is since when. Today every item comes from the
 [driver's match](/concepts/fleet/relationships/#when-a-driver-matches-its-records):
 
-- **First match.** A record has no link yet, and one thing fits it. The row says what matched,
-  such as "Same serial number, SN4". Until you approve it, the record's values land nowhere and no command
-  goes through it.
+- **First match.** A record has no link yet, and one thing fits it. Until you approve it, the record's
+  values land nowhere and no command goes through it. A system can match through a component in it, and the
+  row names that component, such as "on Touch Control".
 - **Ambiguous match.** A record fits two or more things, such as two codecs with the same serial
   number. Nothing is linked, since a guess could put one codec's values on another. You pick the one it
   is, then approve.
 - **Link move.** A record is linked, but the match now finds something else for it. The link stays
   where it is until you approve. Approving ends the old link (it stays in the history) and makes the new
-  one. This is also how a link a person made shows a disagreement: the match never changes it, it only
-  asks.
+  one. The row says where the link is now, such as "now on Codec 3, HQ / Boardroom". This is also how a link a
+  person made shows a disagreement: the match never changes it, it only asks.
 - **Re-point.** A record has no link, but it says the same thing as another record of the same service
   that is linked. This happens when a service gives a device a new ID. Approving moves the link from
-  the old record to the new one.
+  the old record to the new one. The row says which ID it replaces.
 
 An item goes away by itself when its record gets linked some other way, or when the match finds
 something else.
@@ -41,7 +42,7 @@ links to. Someone who can update only the component does not see the item and ca
 
 A row names only the choices and the locations you may read: one you may not read is left out, and the row
 says how many it left out ("and 2 you cannot see"). When you can see none of them, the row cannot be
-picked and says "You can approve only what you can see". The API says the same in `can_approve`.
+picked. The API says the same in `can_approve`.
 
 ## Find and decide
 
@@ -66,8 +67,8 @@ then comes back to the same answer, the item waits again.
 Every approve and every reject writes a row in the [audit trail](/admin-guide/access/audit/), in the
 same step as the change: who decided, what kind of item it was, the relationship it made and when that starts.
 
-**To set up one platform, use its own page.** A service's page lists what waits on it under **Waiting for
-approval**: the same rows and buttons, for that service alone. Pick every item from the header and approve in
+**To set up one platform, use its own page.** A service's page lists what waits on it first, under
+**Waiting for approval**: the same rows and buttons, for that service alone. Pick every item from the header and approve in
 one go. More than 500 are sent in parts, and the page says how far it got. See
 [setting up a platform](/concepts/fleet/relationships/#setting-up-a-platform).
 
@@ -78,7 +79,8 @@ match that waits shows there in the same way.
 ## The API and the CLI
 
 - `GET /approvals` lists the items (`omniglass approval list`), with `kind`, `upstream` (the
-  service) and `location` to filter.
+  service) and `location` to filter. `matched_on` has the `field`, the `value` and the `components` that
+  carry it, and `proposed_at` is since when the match has found it.
 - `POST /approvals:approve` approves up to 500 at once (`omniglass approval approve`). An ambiguous
   match names its `choice` by the uuid the list gives it, never by its name, since two choices can
   share a name (say a `codec` in each of two rooms). A name, or a uuid that is not one of the choices

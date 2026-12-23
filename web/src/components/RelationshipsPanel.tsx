@@ -7,7 +7,6 @@ import Button from "./Button";
 import Eyebrow from "./Eyebrow";
 import Freshness, { type FreshnessState } from "./Freshness";
 import { EndPanel, UnmatchedPanel } from "./RelatedPanel";
-import ApprovalList from "./ApprovalList";
 import { DEFAULT_RANGE, type TimeRange } from "../lib/time_range";
 import FlatTable, { type FlatColumn, type SortState } from "./FlatTable";
 import Tabs from "./ui/Tabs";
@@ -19,7 +18,7 @@ import { Check, Plus, RefreshCw, Search, X } from "./icons";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { describeError, rel } from "../lib/format";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
-import { approvalsQuery } from "../lib/approvals";
+import { APPROVALS_PREFIX } from "../lib/approvals";
 import { useMe } from "../lib/auth";
 import { componentsQuery } from "../lib/components";
 import { systemsQuery, type System } from "../lib/systems";
@@ -84,10 +83,6 @@ import {
 // component sees its unmatched records, since matching one is the only thing
 // to do with them.
 //
-// A service's own page also lists what its driver's match proposes (#3889), above
-// its cards: the Approvals list for this one service, to pick and approve in one
-// go. That is where someone sets a new platform up.
-//
 // A relationship whose other end the caller cannot read is not here at all,
 // and nothing says it was left out: no count, no line (the server never sends
 // it). The managing component's side makes one, and someone who may update
@@ -114,9 +109,6 @@ const HINTS: Record<CardType, string> = {
   schedules:
     "A booking service schedules systems: the bookings it reports land on the system it schedules. Each row is one thing, with its location and the calendar the booking service knows it by. Open a row to see what was reported on that thing, or to end the relationship, which someone who can edit either end may do. Unmatched lists calendars that are not matched to a system yet; open one to schedule it.",
 };
-
-const HINT_WAITING =
-  "What this service's driver found each of its records to be. A match never links by itself: pick the ones that are right, or all of them, and approve. Once a component is linked, the system it is in can be found too, so more may come after. They wait in Approvals as well.";
 
 // What a button for more says: how many it shows, and of how many when that is
 // not all of them.
@@ -169,10 +161,6 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   const rows = createMemo(() => panelRows(relsQ.data?.relationships, props.kind, props.id));
   const unmatched = createMemo(() => (props.canUpdate ? (unmatchedQ.data?.records ?? []) : []));
   const content = () => rows().length + unmatched().length > 0;
-  // What waits for an approver on this service: only a component that reports
-  // on others has any.
-  const reports = createMemo(() => props.kind === "component" && props.canUpdate && (unmatched().length > 0 || rows().some((r) => r.side === "upstream")));
-  const waitingQ = useRead(approvalsQuery, () => reports() && (["", "", props.id] as const), poll);
   createEffect(content, (v) => { setLive(v); });
 
   // The lists that name the other ends and fill the picker are read once there
@@ -241,7 +229,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   const [actionRefusal, setActionRefusal] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
 
-  const refresh = () => revalidated([subjectRelationshipsQuery.keyFor(props.kind, props.id), unmatchedRecordsQuery.keyFor(props.id)]);
+  const refresh = () => revalidated([subjectRelationshipsQuery.keyFor(props.kind, props.id), unmatchedRecordsQuery.keyFor(props.id), APPROVALS_PREFIX]);
 
   const openPicker = () => {
     setPicking(!picking());
@@ -426,11 +414,6 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   const cards = createMemo(() => CARD_TYPES.filter((t) => rows().some((r) => r.rel.type === t) || unmatchedOf(t).length > 0));
 
   return (
-    <>
-    {/* Outside the cards, so its word on what was approved stays while they are read again. */}
-    <Show when={props.kind === "component" && props.canUpdate}>
-      <ApprovalList rows={waitingQ.data ?? []} title="Waiting for approval" hint={HINT_WAITING} ofOne onDecided={refresh} />
-    </Show>
     <Show when={!!failure() || content()}>
       <div data-testid="relationships" class="flex flex-col gap-3">
         <Show when={failure()}>
@@ -492,11 +475,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                       <section data-testid="unmatched-candidates" class="flex flex-col gap-1.5">
                         <Eyebrow
                           label="Found by the match"
-                          hint={
-                            u().match?.outcome === "matched"
-                              ? "The driver's match found this one. Link it here, or approve it with the rest of what waits."
-                              : "The driver's match found each of these, so it links to none of them by itself. Pick the one this is; the record also waits in Approvals."
-                          }
+                          hint="What the driver's match found for this record. The record also waits in Approvals."
                         />
                         <ul class="flex flex-col gap-1">
                           <For each={u().match?.candidates ?? []}>
@@ -541,7 +520,6 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
         </Show>
       </div>
     </Show>
-    </>
   );
 }
 
@@ -757,7 +735,7 @@ function TypeCard(props: {
     ...(explained()
       ? [{
           key: "why",
-          label: "Not linked because",
+          label: "Match",
           cellClass: "text-xs min-w-56",
           cell: (u: UnmatchedRecord) => <Show when={u.match}>{(m) => <MatchReason match={m()} />}</Show>,
         }]

@@ -979,6 +979,18 @@ export type ApprovalPlaceBody = {
   name: string;
 };
 
+export type MatchedOnBody = {
+  /**
+     * For a system found through a component in it, the components that have the value, those the caller can read. Empty for the rest
+     * @nullable
+     */
+  components: MatchedThingBody[] | null;
+  /** The field, as an operator reads it, such as Serial number */
+  field: string;
+  /** Its value, such as SN4 */
+  value: string;
+};
+
 export type ApprovalSubjectBody = {
   /** For a record, its key: the property type naming what kind of ID its name is (e.g. ucc-device-id) */
   key?: string;
@@ -1018,20 +1030,20 @@ export type ApprovalBody = {
      * @nullable
      */
   locations: ApprovalPlaceBody[] | null;
+  /** The field the match compared, and the value both sides have */
+  matched_on: MatchedOnBody;
   /** Whether the match found more things than it names: the choices are the first it found, and found counts one past them */
   more: boolean;
   /** The permission approving it needs on the subject's upstream: component:update on the service that reports a record. Approving also takes read of what it links to */
   permission: string;
-  /** Why it waits, in a sentence */
-  reason: string;
+  /** Since when the driver's match has found this: it moves only when what it found changes */
+  proposed_at: string;
   /** For a re_point, the record whose link moves to this one */
   replaces?: string;
   /** What the item is about */
   subject: ApprovalSubjectBody;
   /** The component the subject is on: for a record, the service that reports it */
   upstream?: MatchedThingBody;
-  /** Since when the driver's match has found what the item says: it moves only when that finding changes */
-  waiting_since: string;
 };
 
 export type ApprovalDecisionBody = {

@@ -114,7 +114,7 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 	_, err = f.gw.MatchRecords(f.ctx)
 	must(err)
 	mustJSON(t, f.c.do(f.owner, http.MethodGet, "/components/cloud/unmatched", nil, http.StatusOK), &r)
-	if m := r.Records[0].Match; m == nil || m.Outcome != "matched" || m.Reason != "It waits in Approvals. One component has serial number SN1" || m.Line != line {
+	if m := r.Records[0].Match; m == nil || m.Outcome != "matched" || m.Reason != "One component has serial number SN1" || m.Line != line {
 		t.Errorf("a first match reads %+v", m)
 	}
 	_, err = storagetest.MatchAndApprove(f.ctx, f.gw)
@@ -150,7 +150,7 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 	must(err)
 	mustJSON(t, f.c.do(f.owner, http.MethodGet, "/components/cloud/unmatched", nil, http.StatusOK), &r)
 	if len(r.Records) != 1 || r.Records[0].Match == nil || r.Records[0].Match.Outcome != "shared" ||
-		r.Records[0].Match.Reason != "Something else this service reports has serial number SN1 too, so neither is proposed" {
+		r.Records[0].Match.Reason != "Something else this service reports has serial number SN1 too" {
 		t.Fatalf("the second record reads %+v", r.Records)
 	}
 	if outcomes := specOutcomes(t); !slices.Contains(outcomes, "shared") {

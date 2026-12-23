@@ -28,7 +28,7 @@ func TestAFirstMatchWaitsForApproval(t *testing.T) {
 	r.match()
 	r.wantLink("before anyone approved", "cloud", "d1", "")
 	r.wantFound("before anyone approved", "cloud", "d1", storage.MatchMatched, 1)
-	r.wantReason("before anyone approved", "cloud", "d1", "It waits in Approvals. One component has serial number SN4")
+	r.wantReason("before anyone approved", "cloud", "d1", "One component has serial number SN4")
 
 	a := r.only("before anyone approved")
 	if a.Kind != storage.ApprovalFirstMatch || a.Subject.Name != "d1" || a.Current != nil || a.CurrentHidden || a.Found != 1 {
@@ -37,8 +37,8 @@ func TestAFirstMatchWaitsForApproval(t *testing.T) {
 	if got := choiceNames(a); !slices.Equal(got, []string{"codec-1"}) {
 		t.Errorf("it links to %v, want codec-1", got)
 	}
-	if want := "Same serial number, SN4. It links only if you approve."; a.Reason != want {
-		t.Errorf("the reason is\n %q, want\n %q", a.Reason, want)
+	if !on(a, "Serial number", "SN4") {
+		t.Errorf("it matched on %+v, want the serial number SN4", a.MatchedOn)
 	}
 	if a.Permission != "component:update" || !a.CanApprove {
 		t.Errorf("it needs %q (may approve: %v)", a.Permission, a.CanApprove)
@@ -69,13 +69,16 @@ func TestAFirstMatchToASystemSaysWhatMatched(t *testing.T) {
 	r := newMatchRig(t)
 	r.at("cloud", "platform", "")
 	r.at("codec-1", "", "")
-	r.system("boardroom", "", "codec-1")
+	r.at("panel-1", "", "")
+	r.at("bar-1", "", "")
+	r.system("boardroom", "", "codec-1", "panel-1", "bar-1")
 	r.says("codec-1", "ucc-room-id", "room-9")
+	r.says("panel-1", "ucc-room-id", "room-9")
 	r.hears("cloud", "ucc-room-id", "room-9")
 	r.match()
 	a := r.only("one system fits")
-	if want := "A component in it has the same UCC room id, room-9. It links only if you approve."; a.Reason != want {
-		t.Errorf("the reason is\n %q, want\n %q", a.Reason, want)
+	if !on(a, "UCC room id", "room-9", "codec-1", "panel-1") {
+		t.Errorf("it matched on %+v, want the room id room-9 on codec-1 and panel-1", a.MatchedOn)
 	}
 	if got := choiceNames(a); !slices.Equal(got, []string{"boardroom"}) || a.Choices[0].Kind != "system" {
 		t.Errorf("it links to %+v, want the system boardroom", a.Choices)
@@ -107,7 +110,7 @@ func TestARejectedFirstMatchWaitsAgainOnlyForSomethingElse(t *testing.T) {
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1", "mac-address=02:00:00:00:00:01")
 	r.match()
 	r.none("the match found the same thing")
-	r.wantReason("rejected", "cloud", "d1", "A person rejected this match. One component has serial number SN1")
+	r.wantReason("rejected", "cloud", "d1", "A person rejected the component with serial number SN1")
 	r.says("codec-1", "serial-number", "SN9")
 	r.says("codec-2", "serial-number", "SN1")
 	r.match()

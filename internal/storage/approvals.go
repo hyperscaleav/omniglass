@@ -75,8 +75,8 @@ type Approval struct {
 	// Upstream is the component the subject is on, such as the service that
 	// reports the record. Nil when the subject is on nothing.
 	Upstream *MatchedThing
-	// Reason says, in a sentence, why it waits.
-	Reason string
+	// MatchedOn is what the match found the same on both sides.
+	MatchedOn MatchedOn
 	// Current is what the subject is linked to now, nil when nothing, and
 	// CurrentBy how that link was made (hand, match, proposal, seed).
 	// A current the caller may not read is not named: Current is nil and
@@ -101,8 +101,17 @@ type Approval struct {
 	CanApprove bool
 	// Locations is where its choices and its current link are, among those
 	// the caller may read: what the location filter looks at.
-	Locations    []ApprovalPlace
-	WaitingSince time.Time
+	Locations []ApprovalPlace
+	// ProposedAt is since when the match has found this.
+	ProposedAt time.Time
+}
+
+// MatchedOn is the field an item matched on, by its label, and its value. A
+// system found through a component in it names the components that carry the
+// value, those the caller may read.
+type MatchedOn struct {
+	Field, Value string
+	Components   []MatchedThing
 }
 
 // ApprovalSubject is what an item is about: its kind (record), its name (the
@@ -265,7 +274,7 @@ func (p *PG) ListApprovals(ctx context.Context, f ApprovalFilter, sc ApprovalSco
 		}
 	}
 	slices.SortStableFunc(out, func(a, b Approval) int {
-		return cmp.Or(b.WaitingSince.Compare(a.WaitingSince), cmp.Compare(a.ID, b.ID))
+		return cmp.Or(b.ProposedAt.Compare(a.ProposedAt), cmp.Compare(a.ID, b.ID))
 	})
 	if len(out) > approvalsMost {
 		out = out[:approvalsMost]
