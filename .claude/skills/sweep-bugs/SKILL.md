@@ -88,7 +88,7 @@ architect it is ready:
 
 - read every screenshot and the story's stills yourself;
 - rerun the regression test, and the package tests it touches, on the PR head;
-- confirm `/ship-slice` ran and its review is the body, with `Closes #N` only for issues it
+- confirm [`/ship-slice`](../ship-slice/SKILL.md) ran and its review is the body, with `Closes #N` only for issues it
   really fixes;
 - read the agent-review result on the current head. A real advisory is fixed in the same PR;
   one that contradicts a ruling gets a reply pointing at the issue.
