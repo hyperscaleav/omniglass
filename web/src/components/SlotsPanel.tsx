@@ -457,7 +457,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
           </div>
           <Button
             square
-            size="sm"
+            size="md"
             intent="action"
             icon={Check}
             label={`Assign to ${r().name}`}
