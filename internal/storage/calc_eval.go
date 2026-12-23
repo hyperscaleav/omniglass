@@ -101,9 +101,18 @@ type calcMarks struct {
 // one, and the time of its first.
 type markSeries struct {
 	component, key, instance, source string
+	stored                           storedSeries
 	value                            float64
 	ts                               time.Time
 	mixed                            bool // the write carries it at two values
+}
+
+// storedSeries is where a sample a mark reads is stored: on its component, or
+// on the service that keeps it under a record (#3820). shared is the record's
+// recordRoute's.
+type storedSeries struct {
+	owner, instance, source string
+	shared                  bool
 }
 
 func newCalcMarks() *calcMarks {
@@ -113,17 +122,18 @@ func newCalcMarks() *calcMarks {
 
 // addSeries records a component's metric sample for the comparison of its
 // value with the series' previous one. Any other sample is add: it marks
-// whatever it carries.
-func (m *calcMarks) addSeries(ownerKind, ownerID, key, instance, source string, ts time.Time, value float64) {
-	m.add(ownerKind, ownerID, rules.LaneMetric, key)
-	if ownerKind != rules.OwnerComponent {
+// whatever it carries. as is the series a rule evaluates it as, and stored
+// where it lands.
+func (m *calcMarks) addSeries(as evalSeries, stored storedSeries, key string, ts time.Time, value float64) {
+	m.add(as.kind, as.owner, rules.LaneMetric, key)
+	if as.kind != rules.OwnerComponent {
 		return
 	}
-	id := strings.Join([]string{ownerID, key, instance, source}, "\x00")
+	id := strings.Join([]string{as.owner, key, as.instance, as.source}, "\x00")
 	have, ok := m.series[id]
 	switch {
 	case !ok:
-		m.series[id] = &markSeries{component: ownerID, key: key, instance: instance, source: source, value: value, ts: ts}
+		m.series[id] = &markSeries{component: as.owner, key: key, instance: as.instance, source: as.source, stored: stored, value: value, ts: ts}
 	case have.value != value:
 		have.mixed = true
 	}
@@ -153,45 +163,50 @@ func (m *calcMarks) add(ownerKind, ownerID string, lane rules.Lane, key string) 
 // moved: a series with no sample stored, one whose newest stored value
 // differs, one whose newest stored sample is older than CalcStaleAfter (the
 // rule left it out of its list; this sample brings it back), and any series
-// the write forces. Its arguments, from first: the series' component, lane,
-// key, instance, source, value, first time and force flag, then the
-// staleness bound.
+// the write forces. Its arguments, from first: the series' component, lane
+// and key, the owner, instance and source it is stored at, its value, first
+// time, force flag and shared flag, then the staleness bound.
 //
-// With linked, a series a mark names as a component's own value that came
-// through a service (#3820: no instance, its source <service>/<endpoint>) is
-// also found where the service keeps it, under the record a live relationship
-// links to the component, so an unchanged value kept there marks nothing.
-func movedSQL(first int, days string, linked bool) string {
+// Each series is read where it is stored: a component's own on it, and one a
+// service keeps under a record (#3820) on the service, under the record. With
+// shared, a series that says so is also looked for wherever else the
+// component's value from the same service and endpoint can be (recordRoute):
+// under each of the service's records linked to it now, and on the component,
+// where an older release stored it. The newest of them is the one compared.
+func movedSQL(first int, days string, shared bool) string {
 	n := func(i int) string { return "$" + strconv.Itoa(first+i) }
-	own := `select x.ts, x.value from metric_series ms cross join lateral (` + metricNewestSQL("ms.id", days) + `) x
-				where s.l = 'metric' and ms.owner_id = s.c and ms.instance = s.i and ms.source = s.src
+	stored := `select x.ts, x.value from metric_series ms cross join lateral (` + metricNewestSQL("ms.id", days) + `) x
+				where s.l = 'metric' and ms.owner_id = s.o and ms.instance = s.i and ms.source = s.src
 					and ms.metric_type_id = (select mt.id from metric_type_in_effect() mt where mt.name = s.k)`
-	newest := own + `
+	newest := stored + `
 				order by x.ts desc limit 1`
-	if linked {
-		newest = `select y.ts, y.value from (` + own + `
+	if shared {
+		links := componentLinksSQL("s.c", "s.o")
+		at := func(where string) string {
+			return `
 				union all
-				select x.ts, x.value from ` + recordLinksWhereSQL("r.downstream_component_id = s.c", false) + ` l
-				join metric_series ms on ms.owner_id = l.service and ms.owner_kind = 'component' and ms.instance = l.record
-					and ms.upstream_component_id is null and ms.source = substr(s.src, char_length(l.service_name) + 2)
+				select x.ts, x.value from ` + links + ` l join metric_series ms on ` + where + `
 				cross join lateral (` + metricNewestSQL("ms.id", days) + `) x
-				where s.l = 'metric' and s.i = '' and left(s.src, char_length(l.service_name) + 1) = l.service_name || '/'
-					and ms.metric_type_id = (select mt.id from metric_type_in_effect() mt where mt.name = s.k)) y
+				where s.shared and s.l = 'metric' and ms.owner_kind = 'component'
+					and ms.metric_type_id = (select mt.id from metric_type_in_effect() mt where mt.name = s.k)`
+		}
+		newest = `select y.ts, y.value from ((` + newest + `)` +
+			at(`ms.owner_id = l.service and ms.instance = l.record and ms.source = s.src and ms.upstream_component_id is null`) +
+			at(`ms.owner_id = l.component and ms.instance = '' and ms.source = l.service_name || '/' || s.src`) + `) y
 				order by y.ts desc limit 1`
 	}
 	return `moved(component_id, lane, key, moved) as (
-			select s.c, s.l, s.k, s.force or p.ts is null or p.value is distinct from s.v or p.ts < s.t - ` + n(8) + `::interval
-			from unnest(` + n(0) + `::uuid[], ` + n(1) + `::text[], ` + n(2) + `::text[], ` + n(3) + `::text[], ` + n(4) + `::text[], ` + n(5) + `::float8[], ` + n(6) + `::timestamptz[], ` + n(7) + `::bool[])
-				as s(c, l, k, i, src, v, t, force)
+			select s.c, s.l, s.k, s.force or p.ts is null or p.value is distinct from s.v or p.ts < s.t - ` + n(10) + `::interval
+			from unnest(` + n(0) + `::uuid[], ` + n(1) + `::text[], ` + n(2) + `::text[], ` + n(3) + `::uuid[], ` + n(4) + `::text[], ` + n(5) + `::text[], ` + n(6) + `::float8[], ` + n(7) + `::timestamptz[], ` + n(8) + `::bool[], ` + n(9) + `::bool[])
+				as s(c, l, k, o, i, src, v, t, force, shared)
 			left join lateral (` + newest + `) p on true)`
 }
 
-// linked is whether a mark names a series as a component's own value that
-// came through a service (movedSQL), so the read looks where the service
-// keeps it.
-func (m *calcMarks) linked() bool {
+// shared is whether a mark's value can come from more series than the one it
+// landed on (movedSQL).
+func (m *calcMarks) shared() bool {
 	for _, s := range m.series {
-		if s.instance == "" && strings.Contains(s.source, "/") {
+		if s.stored.shared {
 			return true
 		}
 	}
@@ -203,19 +218,20 @@ func (m *calcMarks) linked() bool {
 // value (a property's sample, a series the batch carries at two values, a
 // system's own).
 func (m *calcMarks) seriesArgs() []any {
-	var comps, lanes, keys, insts, srcs []string
+	var comps, lanes, keys, owners, insts, srcs []string
 	var vals []float64
 	var tss []time.Time
-	var force []bool
-	add := func(c, l, k, i, s string, v float64, t time.Time, f bool) {
-		comps, lanes, keys, insts, srcs = append(comps, c), append(lanes, l), append(keys, k), append(insts, i), append(srcs, s)
-		vals, tss, force = append(vals, v), append(tss, t), append(force, f)
+	var force, shared []bool
+	add := func(c, l, k string, at storedSeries, v float64, t time.Time, f bool) {
+		comps, lanes, keys = append(comps, c), append(lanes, l), append(keys, k)
+		owners, insts, srcs = append(owners, at.owner), append(insts, at.instance), append(srcs, at.source)
+		vals, tss, force, shared = append(vals, v), append(tss, t), append(force, f), append(shared, at.shared)
 	}
 	have := map[string]map[string]bool{}
 	for _, s := range slices.SortedFunc(maps.Values(m.series), func(a, b *markSeries) int {
 		return strings.Compare(a.component+"\x00"+a.key+"\x00"+a.instance+"\x00"+a.source, b.component+"\x00"+b.key+"\x00"+b.instance+"\x00"+b.source)
 	}) {
-		add(s.component, "metric", s.key, s.instance, s.source, s.value, s.ts, s.mixed)
+		add(s.component, "metric", s.key, s.stored, s.value, s.ts, s.mixed)
 		if have[s.component] == nil {
 			have[s.component] = map[string]bool{}
 		}
@@ -224,11 +240,11 @@ func (m *calcMarks) seriesArgs() []any {
 	for _, comp := range slices.Sorted(maps.Keys(m.keys)) {
 		for _, lk := range slices.Sorted(maps.Keys(m.keys[comp])) {
 			if lane, key, _ := strings.Cut(lk, ":"); !have[comp][lk] {
-				add(comp, lane, key, "", "", 0, time.Time{}, true)
+				add(comp, lane, key, storedSeries{owner: comp}, 0, time.Time{}, true)
 			}
 		}
 	}
-	return []any{comps, lanes, keys, insts, srcs, vals, tss, force}
+	return []any{comps, lanes, keys, owners, insts, srcs, vals, tss, force, shared}
 }
 
 func (m *calcMarks) allKeys() []string {
@@ -355,12 +371,12 @@ func (p *PG) markCalcPending(ctx context.Context, tx pgx.Tx, marks *calcMarks, e
 	_, keyVal := componentCalc.markKey("m.c")
 	args := append([]any{ruleIDs, compIDs, laneKeys, always}, marks.seriesArgs()...)
 	args = append(args, CalcStaleAfter, calcMarkRecheck)
-	if _, err := tx.Exec(ctx, `with `+movedSQL(5, days, marks.linked())+`
+	if _, err := tx.Exec(ctx, `with `+movedSQL(5, days, marks.shared())+`
 		insert into component_calc_rule_pending (rule_id, component_id, eval_key)
 		select m.r, m.c`+keyVal+` from (
 			select distinct x.r, x.c from unnest($1::uuid[], $2::uuid[], $3::text[], $4::bool[]) as x(r, c, lk, always)
 			where x.always or exists (select 1 from moved d where d.component_id = x.c and d.lane || ':' || d.key = x.lk and d.moved)
-				or not exists (select 1 from component_calc_rule_state st where st.rule_id = x.r and st.component_id = x.c and st.computed_at > now() - $14::interval)) m
+				or not exists (select 1 from component_calc_rule_state st where st.rule_id = x.r and st.component_id = x.c and st.computed_at > now() - $16::interval)) m
 		join component o on o.id = m.c
 		where `+componentCalc.boundSQL("m.r", "o")+` order by m.r, m.c
 		on conflict on constraint component_calc_rule_pending_key do update set marked_at = component_calc_rule_pending.marked_at where false`,
@@ -1707,8 +1723,8 @@ func (p *PG) markSystemRulesBySamples(ctx context.Context, tx pgx.Tx, ruleIDs []
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `with `+movedSQL(2, days, marks.linked())+`,
-		own(system_id, lane, key) as (select * from unnest($12::uuid[], $13::text[], $14::text[])),
+	if _, err := tx.Exec(ctx, `with `+movedSQL(2, days, marks.shared())+`,
+		own(system_id, lane, key) as (select * from unnest($14::uuid[], $15::text[], $16::text[])),
 		hits as (
 			select r.id as rule_id, s.id as system_id
 			from system_calc_rule r
@@ -1722,7 +1738,7 @@ func (p *PG) markSystemRulesBySamples(ctx context.Context, tx pgx.Tx, ruleIDs []
 			join system_slot sr on sr.id = ra.slot_id and `+slotOfSystemSQL("sr", "s")+`
 			where r.id = any($1::uuid[]) and `+systemCalc.boundSQL("r.id", "s")+`
 				and (x.moved or i.window_seconds is not null
-					or not exists (select 1 from system_calc_rule_state st where st.rule_id = r.id and st.system_id = s.id and st.computed_at > now() - $11::interval))
+					or not exists (select 1 from system_calc_rule_state st where st.rule_id = r.id and st.system_id = s.id and st.computed_at > now() - $13::interval))
 			union
 			select r.id, s.id
 			from system_calc_rule r

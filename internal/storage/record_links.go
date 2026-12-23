@@ -677,16 +677,32 @@ func reportedLogLinesSQL(service, comps, where, limit string) string {
 // value that came through the service (named serviceName).
 type recordRoute struct {
 	component, serviceName string
+	// shared is whether the component's value from one of the service's
+	// endpoints can also come from a series other than this record's: another
+	// of the service's records linked to it, or a series an older release
+	// stored on the component. A reader of the component's newest value then
+	// looks at all of them (movedSQL).
+	shared bool
 }
 
 // keptRoutes reads, in one statement, which of the relationships ids are
 // live and link a record to a component, and where: what a write's kept rows
 // are evaluated as (keptAs). A relationship that has ended since the batch was
 // resolved, or that links its record to a system, is not in the map.
+//
+// The relationships are read by id alone, and which are live is asked of the
+// rows found (offset 0 keeps the two apart): on a table with no statistics
+// yet, Postgres takes the live rows for few and reads every one of them. A
+// component's other relationships are read the same way (componentLinksSQL).
 func keptRoutes(ctx context.Context, q txQuerier, ids []string) (map[string]recordRoute, error) {
-	rows, err := q.Query(ctx, `select r.id::text, r.downstream_component_id::text, sc.name
-		from `+recordRows+` r join component sc on sc.id = r.upstream_component_id
-		where r.id = any($1::uuid[]) and r.ended_at is null and r.downstream_component_id is not null`, ids)
+	rows, err := q.Query(ctx, `with r as materialized (
+			select r.id, r.upstream_component_id as service, r.downstream_component_id as component
+			from (select * from `+recordRows+` x where x.id = any($1::uuid[]) offset 0) r
+			where r.ended_at is null and r.downstream_component_id is not null)
+		select r.id::text, r.component::text, sc.name,
+			exists (select 1 from `+componentLinksSQL("r.component", "r.service")+` o where o.id <> r.id)
+			or exists (select 1 from metric_series ms where ms.owner_id = r.component and ms.owner_kind = 'component' and ms.upstream_component_id is not null)
+		from r join (select c.id, c.name from component c where c.id = any(array(select distinct service from r))) sc on sc.id = r.service`, ids)
 	if err != nil {
 		return nil, fmt.Errorf("storage: where the kept records lead: %w", err)
 	}
@@ -695,12 +711,24 @@ func keptRoutes(ctx context.Context, q txQuerier, ids []string) (map[string]reco
 	for rows.Next() {
 		var id string
 		var r recordRoute
-		if err := rows.Scan(&id, &r.component, &r.serviceName); err != nil {
+		if err := rows.Scan(&id, &r.component, &r.serviceName, &r.shared); err != nil {
 			return nil, fmt.Errorf("storage: where the kept records lead: %w", err)
 		}
 		out[id] = r
 	}
 	return out, rows.Err()
+}
+
+// componentLinksSQL is the relationships that link a record of the service to
+// the component now (SQL expressions), as (id, service, service_name,
+// component, record). Every relationship of the component is read by the
+// component alone, and which are live and the service's is asked of the few
+// rows found: offset 0 keeps the two apart, so no statistics can lead
+// Postgres to start from all the live relationships, or all the service's.
+func componentLinksSQL(component, service string) string {
+	return `(select k.id, k.upstream_component_id as service, ` + serviceNameSQL("k") + ` as service_name, k.downstream_component_id as component, ` + recordInstanceSQL("k") + ` as record
+		from (select * from ` + recordRows + ` x where x.downstream_component_id = ` + component + ` offset 0) k
+		where k.ended_at is null and k.upstream_component_id = ` + service + `)`
 }
 
 type keptRoutesKey struct{}
@@ -773,13 +801,18 @@ func keptRecordsOf[T any](evs []T, arcs []string, of func(T) (*KeptRecord, strin
 // its record (#3820), so its own reads leave those
 // rows out for as long as they last (ownRecordInstanceSQL), after the
 // unmatched list and the match have let the record go. One statement for the
-// batch, in key order; a record already noted is passed over.
+// batch, in key order; a record already noted is passed over. A landing notes
+// every lane's records at once (noteLandedRecords), and then no lane does.
 func noteKeptRecords(ctx context.Context, tx pgx.Tx, kept keptPairs) error {
 	if len(kept.services) == 0 {
 		return nil
 	}
+	if b, ok := tx.(*batchTx); ok && b.notedRecords {
+		return nil
+	}
 	if _, err := tx.Exec(ctx, `insert into kept_record (service_id, key_id, value)
-		select distinct k.service::uuid, k.key::uuid, k.value from unnest($1::text[], $2::text[], $3::text[]) as k(service, key, value)
+		select distinct k.service, k.key, k.value from unnest($1::uuid[], $2::uuid[], $3::text[]) as k(service, key, value)
+		where not exists (select 1 from kept_record h where h.service_id = k.service and h.key_id = k.key and h.value = k.value)
 		order by 1, 2, 3
 		on conflict do nothing`, kept.services, kept.keys, kept.values); err != nil {
 		return fmt.Errorf("storage: note the kept records: %w", err)
@@ -825,6 +858,16 @@ func keptAs(rec *KeptRecord, routes map[string]recordRoute, s evalSeries) (evalS
 func keptAsIn(ctx context.Context, rec *KeptRecord, s evalSeries) (evalSeries, bool) {
 	routes, _ := ctx.Value(keptRoutesKey{}).(map[string]recordRoute)
 	return keptAs(rec, routes, s)
+}
+
+// keptShared is whether the component rec's record leads to can hold the same
+// value from another series (recordRoute, by the routes ctx carries).
+func keptShared(ctx context.Context, rec *KeptRecord) bool {
+	if rec == nil {
+		return false
+	}
+	routes, _ := ctx.Value(keptRoutesKey{}).(map[string]recordRoute)
+	return routes[rec.Relationship].shared
 }
 
 // markLinkedRecordsDue marks due, in tx, every series a service keeps under

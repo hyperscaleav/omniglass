@@ -82,7 +82,9 @@ type RecordReading struct {
 // writeUnmatchedRecords adds a batch's unmatched records (one statement for
 // every row), then holds each service it touched to the bound and lets go of
 // its aged rows. A key no property type holds any longer is skipped by the
-// join: the list names only a key a relationship could name.
+// join: the list names only a key a relationship could name. The rows the
+// service keeps under a record note it themselves (noteKeptRecords), so one it
+// kept nothing under leaves no note.
 func writeUnmatchedRecords(ctx context.Context, tx pgx.Tx, us []UnmatchedRecordWrite) error {
 	// Postgres prices the insert below (its join on the types in effect) far
 	// above what it costs and, with JIT on, compiles it on every landing: about
@@ -123,15 +125,6 @@ func writeUnmatchedRecords(ctx context.Context, tx pgx.Tx, us []UnmatchedRecordW
 			carried_type_ids = (select coalesce(array_agg(distinct k), '{}') from unnest(unmatched_record.carried_type_ids || excluded.carried_type_ids) k)`,
 		ids, keys, values, counts, firsts, lasts, carried); err != nil {
 		return fmt.Errorf("storage: record unmatched records: %w", err)
-	}
-	// The service keeps the values and events it heard about each under the
-	// record (#3820), for longer than the list holds the record.
-	if _, err := tx.Exec(ctx, `insert into kept_record (service_id, key_id, value)
-		select distinct u.upstream::uuid, t.id, u.value from unnest($1::text[], $2::text[], $3::text[]) as u(upstream, key, value)
-		join property_type_in_effect() t on t.name = u.key
-		order by 1, 2, 3
-		on conflict do nothing`, ids, keys, values); err != nil {
-		return fmt.Errorf("storage: note the kept records: %w", err)
 	}
 	// A record let go of for the bound keeps what the match compares, so it is
 	// still matched, and lets go of the values kept for a person to read. One

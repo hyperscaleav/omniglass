@@ -41,11 +41,14 @@ type batchTx struct {
 	// Only the batch's own transaction records them, never a savepoint, so a
 	// rolled-back savepoint never leaves a lock recorded that it released:
 	// lockGroups refuses a batchTx whose sp is set.
-	sp       bool
-	ruleKeys map[string]bool
-	rules    map[string][]EventRule
-	marked   map[string]*calcMarks
-	series   map[string]bool
+	sp bool
+	// notedRecords is whether the batch noted every record its rows are kept
+	// under (noteLandedRecords), so no lane notes its own again.
+	notedRecords bool
+	ruleKeys     map[string]bool
+	rules        map[string][]EventRule
+	marked       map[string]*calcMarks
+	series       map[string]bool
 	// lane is the metric lane's days, as the series read takes them, once the
 	// batch has read them (metricLaneOf).
 	lane map[string]string
@@ -61,7 +64,7 @@ func newBatchTx(tx pgx.Tx) *batchTx {
 // for the batch (a read a rolled-back savepoint made is still the
 // transaction's answer).
 func (b *batchTx) savepoint(sp pgx.Tx) *batchTx {
-	return &batchTx{Tx: sp, sp: true, arcs: b.arcs, now: b.now, targeted: b.targeted, writers: b.writers, bindings: b.bindings,
+	return &batchTx{Tx: sp, sp: true, notedRecords: b.notedRecords, arcs: b.arcs, now: b.now, targeted: b.targeted, writers: b.writers, bindings: b.bindings,
 		ruleKeys: b.ruleKeys, rules: b.rules, marked: b.marked, series: b.series, lane: b.lane}
 }
 

@@ -60,6 +60,13 @@
 -- a lab's worth (no production install yet), so it is seconds. A fleet with
 -- months of such history would want it moved in bounded batches instead.
 
+-- The metric series that stay on a component. A landing asks, for each
+-- component a record it carries leads to, whether it still holds one. Nothing
+-- writes such a series any more, so the index stays nearly empty and costs a
+-- landing one probe.
+CREATE INDEX IF NOT EXISTS metric_series_component_upstream_idx ON public.metric_series (owner_id)
+    WHERE owner_kind = 'component' AND upstream_component_id IS NOT NULL;
+
 CREATE TEMP TABLE record_move ON COMMIT DROP AS
 SELECT r.id, r.upstream_component_id AS service, r.downstream_component_id AS component, r.key_id::text || ':' || r.value AS record
 FROM public.manages_relationship r
@@ -254,7 +261,9 @@ WHERE g.component_id = m.component AND g.upstream_component_id = m.service AND g
 
 -- migrate:down
 
--- Forward-only. Rolled back, the older server finds no value missing: each
+DROP INDEX IF EXISTS public.metric_series_component_upstream_idx;
+
+-- Forward-only for the rows. Rolled back, the older server finds no value missing: each
 -- moved row is still stored, on the service under its record, and the older
 -- server shows it on the service's page rather than the component's. Moving
 -- the rows back would also need to tell them from the rows the newer server

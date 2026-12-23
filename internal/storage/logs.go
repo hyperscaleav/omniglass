@@ -209,7 +209,7 @@ func (p *PG) writeLogLines(ctx context.Context, tx pgx.Tx, lines []LogLineWrite)
 		instances[i], sources[i], messages[i] = logline.Clean(l.Instance), logline.Clean(l.Source), message
 	}
 	// A record may send nothing but lines, and then only this notes it.
-	if err := noteKeptRecords(ctx, tx, keptRecordsOf(lines, arcs, func(l LogLineWrite) (*KeptRecord, string) { return l.Record, l.Instance })); err != nil {
+	if err := noteKeptRecords(ctx, tx, keptRecordsOf(lines, arcs, func(l LogLineWrite) (*KeptRecord, string) { return l.Record, logline.Clean(l.Instance) })); err != nil {
 		return err
 	}
 	// Each row's id is drawn in its own CTE row beside its ordinal and the

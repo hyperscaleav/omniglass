@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -107,6 +108,144 @@ func TestQueryCostOfAnOutageMovingTheAlarmsBelowIt(t *testing.T) {
 			}
 		},
 	})
+}
+
+// recordsLanded is how many records one push of landSharePath names, and
+// recordsPerItem how many its service has for each item: thousands at the
+// larger size.
+const (
+	recordsLanded  = 60
+	recordsPerItem = 20
+)
+
+// landSharePath lands a push of recordsLanded components' values, one metric a
+// component rule and a system rule both read and one property, from a service
+// of recordsPerItem records an item (#3820). With kept, each component is a record the
+// service keeps the values under; without, the same values are the
+// components' own, which is what a record's values are measured against.
+func landSharePath(name string, kept bool) querycost.Path {
+	const landed = `select count(*) from ` + storagetest.MetricRows + ` m where m.value = 1`
+	return querycost.Path{
+		Name:         name,
+		LocksPerItem: "a landing locks what it lands, the same at both sizes",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			records := recordsPerItem * items
+			db.Exec(t, `insert into component (name, product_id) values ('ucc', (select id from product where name = 'generic-service'))`)
+			db.Exec(t, `insert into component (name, product_id) select 'codec-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, records)
+			db.Exec(t, `insert into manages_relationship (upstream_component_id, key_id, value, upstream_instance, downstream_component_id, by)
+				select u.id, (select id from property_type where name = 'ucc-room-id'), 'R-' || n, 'R-' || n, c.id, 'seed'
+				from generate_series(1, $1::int) n cross join (select id from component where name = 'ucc') u join component c on c.name = 'codec-' || n`, records)
+			for _, kind := range []string{rules.OwnerComponent, rules.OwnerSystem} {
+				if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{ComponentRead: all, Name: "cost-" + kind, OwnerKind: kind,
+					Inputs: []rules.CalcInput{{Alias: "t", Key: "participant-count"}}, Reduce: rules.CalcReduce{Expr: "max(t)"}, OutputKey: "booking-count"}, all); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Each component fills a slot of a system of its own, and both rules
+			// are bound, so both landing marks compare every value.
+			db.Exec(t, `insert into standard (name) values ('cost-std')`)
+			db.Exec(t, `insert into system_slot (owner_kind, name, standard_id) select 'standard', 'seat', id from standard where name = 'cost-std'`)
+			db.Exec(t, `insert into system (name, standard_id) select replace(c.name, 'codec', 'sys'), (select id from standard where name = 'cost-std') from component c where c.name like 'codec-%'`)
+			db.Exec(t, `with m as (insert into membership_relationship (upstream_component_id, downstream_system_id, by)
+					select c.id, s.id, 'seed' from component c join system s on s.name = replace(c.name, 'codec', 'sys') where c.name like 'codec-%' returning id, downstream_system_id)
+				insert into slot_fill (system_id, slot_id, position, membership_relationship_id) select m.downstream_system_id, sl.id, 1, m.id from m, system_slot sl where sl.name = 'seat'`)
+			db.Exec(t, `insert into component_calc_rule_binding (rule_id, product_id) select r.id, (select product_id from component where name = 'codec-1') from component_calc_rule r where r.name = 'cost-component'`)
+			db.Exec(t, `insert into system_calc_rule_binding (rule_id, standard_id) select r.id, (select id from standard where name = 'cost-std') from system_calc_rule r where r.name = 'cost-system'`)
+			var service, key string
+			if err := db.Conn.QueryRow(ctx, `select (select id::text from component where name = 'ucc'), (select id::text from property_type where name = 'ucc-room-id')`).Scan(&service, &key); err != nil {
+				t.Fatal(err)
+			}
+			rows, err := db.Conn.Query(ctx, `select downstream_component_id::text, id::text, value from manages_relationship order by substr(value, 3)::int`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			type link struct{ Component, ID, Value string }
+			links, err := pgx.CollectRows(rows, pgx.RowToStructByPos[link])
+			if err != nil {
+				t.Fatal(err)
+			}
+			land := func(batch string, links []link, v float64) error {
+				b := storage.IngestBatch{BatchID: batch, Writer: storage.PushWriter()}
+				for _, l := range links {
+					m := storage.MetricSampleWrite{OwnerKind: "component", OwnerID: l.Component, Key: "participant-count", Value: v, Source: "http", TS: time.Now().UTC()}
+					if kept {
+						m.OwnerID, m.Instance, m.Record = service, storage.RecordInstance(key, l.Value, ""), &storage.KeptRecord{Relationship: l.ID}
+					}
+					b.Metrics = append(b.Metrics, m)
+					b.Properties = append(b.Properties, storage.PropertySampleWrite{OwnerKind: m.OwnerKind, OwnerID: m.OwnerID, Key: "call-state",
+						Instance: m.Instance, Value: fmt.Sprintf("s%v", v), Source: m.Source, TS: m.TS, Record: m.Record})
+				}
+				_, err := gw.LandBatch(ctx, b)
+				return err
+			}
+			// Every record has reported before, so the push measured is an
+			// ordinary later one with nothing new in it.
+			if err := land("first", links, 1); err != nil {
+				t.Fatal(err)
+			}
+			return func() error {
+				// As with statistics from a time few relationships were live:
+				// Postgres then takes the live ones for a handful, and a read that
+				// lets it start from them reads every one.
+				if _, err := db.Conn.Exec(ctx, `update pg_statistic s set stanullfrac = 0 from pg_attribute a
+					where a.attrelid = s.starelid and a.attnum = s.staattnum and s.starelid = 'public.manages_relationship'::regclass and a.attname = 'ended_at'`); err != nil {
+					return err
+				}
+				return land("second", links[:recordsLanded], 1)
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var n int
+			if err := db.Conn.QueryRow(context.Background(), landed).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if want := recordsPerItem*items + recordsLanded; n != want {
+				t.Errorf("%d values landed, want %d", n, want)
+			}
+		},
+	}
+}
+
+// A push names a few of a large service's records, and costs by what it names:
+// no statement of it reads more pages because the service has thousands of
+// records, and finding whether a record's value moved reads no more than
+// finding it for a component's own.
+func TestQueryCostOfLandingAFewRecordsOfALargeService(t *testing.T) {
+	t.Parallel()
+	kept := querycost.Check(t, landSharePath("land 60 records of a large service", true))
+	own := querycost.Check(t, landSharePath("land the same values as the components' own", false))
+	pages := func(r querycost.Run, part string) (n, calls int64) {
+		for sql, c := range r.Costs {
+			if strings.Contains(strings.Join(strings.Fields(sql), " "), part) {
+				n, calls = n+c.Pages, calls+c.Calls
+			}
+		}
+		return n, calls
+	}
+	for sql, large := range kept.Large.Costs {
+		if small := kept.Small.Costs[sql]; large.Pages > 2*small.Pages+100 {
+			t.Errorf("%d pages with %d records and %d with %d: it reads the service, not the push: %.200s",
+				small.Pages, recordsPerItem*kept.Small.Items, large.Pages, recordsPerItem*kept.Large.Items, strings.Join(strings.Fields(sql), " "))
+		}
+	}
+	for _, part := range []string{"::text, sc.name", "moved(component_id", "insert into kept_record"} {
+		small, _ := pages(kept.Small, part)
+		large, calls := pages(kept.Large, part)
+		ownPages, _ := pages(own.Large, part)
+		t.Logf("%q: %d pages with %d records, %d with %d in %d calls; %d for the components' own", part, small, recordsPerItem*kept.Small.Items, large, recordsPerItem*kept.Large.Items, calls, ownPages)
+	}
+	moved, calls := pages(kept.Large, "moved(component_id")
+	if ownMoved, _ := pages(own.Large, "moved(component_id"); calls != 2 || moved > ownMoved+ownMoved/10 {
+		t.Errorf("finding whether the values moved read %d pages in %d calls, want 2 calls and the %d a component's own values read", moved, calls, ownMoved)
+	}
+	if _, calls := pages(kept.Large, "insert into kept_record"); calls != 1 {
+		t.Errorf("a push noted its records %d times, want once", calls)
+	}
 }
 
 // landRecordsPath lands one batch of a service's records, one value of each

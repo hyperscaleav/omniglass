@@ -336,7 +336,7 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) (
 			arcs = append(arcs, arc)
 			rows[i] = keyedWrite{namespace: ev.Namespace, key: ev.Key, instance: ev.Instance, ownerKind: ev.OwnerKind, owner: arc}
 			if as, ok := keptAsIn(ctx, ev.Record, evalSeries{kind: ev.OwnerKind, owner: arc, instance: ev.Instance, source: ev.Source}); ok && ev.judgedBare() {
-				marks.addSeries(as.kind, as.owner, ev.Key, as.instance, as.source, sampleTime(ev.TS), ev.Value)
+				marks.addSeries(as, storedSeries{owner: arc, instance: ev.Instance, source: ev.Source, shared: keptShared(ctx, ev.Record)}, ev.Key, sampleTime(ev.TS), ev.Value)
 			}
 		}
 		if err := admitWrites(ctx, tx, writeMetric, set.w, rows); err != nil {

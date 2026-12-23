@@ -12,6 +12,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
 	"github.com/hyperscaleav/omniglass/internal/delivery"
+	"github.com/hyperscaleav/omniglass/internal/logline"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -134,6 +135,56 @@ func keptOfGroups(groups []landGroup) []string {
 		}
 	}
 	return keptIDs(recs...)
+}
+
+// noteLandedRecords notes, in one statement for the batch, every record its
+// rows are kept under (noteKeptRecords), before any lane writes: the lanes of
+// one push name the same records, and nearly always ones already noted.
+func (p *PG) noteLandedRecords(ctx context.Context, bt *batchTx, live []landGroup) error {
+	type keptRow struct {
+		rec      *KeptRecord
+		instance string
+	}
+	var rows []keptRow
+	var arcs []string
+	add := func(rec *KeptRecord, ownerKind, ownerID, instance string) error {
+		if rec == nil {
+			return nil
+		}
+		arc, err := p.ownerArcValue(ctx, bt, ownerKind, ownerID)
+		if err != nil {
+			return fmt.Errorf("storage: land batch: owner %s/%s: %w", ownerKind, ownerID, err)
+		}
+		rows, arcs = append(rows, keptRow{rec, logline.Clean(instance)}), append(arcs, arc)
+		return nil
+	}
+	for _, g := range live {
+		for _, ev := range g.Properties {
+			if err := add(ev.Record, ev.OwnerKind, ev.OwnerID, ev.Instance); err != nil {
+				return err
+			}
+		}
+		for _, ev := range g.Metrics {
+			if err := add(ev.Record, ev.OwnerKind, ev.OwnerID, ev.Instance); err != nil {
+				return err
+			}
+		}
+		for _, ev := range g.Events {
+			if err := add(ev.Record, ev.OwnerKind, ev.OwnerID, ev.Instance); err != nil {
+				return err
+			}
+		}
+		for _, l := range g.LogLines {
+			if err := add(l.Record, l.OwnerKind, l.OwnerID, l.Instance); err != nil {
+				return err
+			}
+		}
+	}
+	if err := noteKeptRecords(ctx, bt, keptRecordsOf(rows, arcs, func(r keptRow) (*KeptRecord, string) { return r.rec, r.instance })); err != nil {
+		return err
+	}
+	bt.notedRecords = true
+	return nil
 }
 
 // fannedKeyed is every fanned row as the writer check reads it.
@@ -340,6 +391,13 @@ func (p *PG) landBatch(ctx context.Context, b IngestBatch, isolate bool, drop ma
 		}
 		if err := p.lockGroups(ctx, bt, live); err != nil {
 			return err
+		}
+		// Landed group by group, each group notes its own, so one that cannot be
+		// noted refuses only itself.
+		if !isolate {
+			if err := p.noteLandedRecords(ctx, bt, live); err != nil {
+				return err
+			}
 		}
 		if isolate {
 			n, err := p.landIsolated(ctx, bt, live, &res)
@@ -692,16 +750,15 @@ func (p *PG) lockGroups(ctx context.Context, tx *batchTx, live []landGroup) erro
 		if !judged || !ok {
 			return arc, nil
 		}
-		ownerKind, instance, source = as.kind, as.instance, as.source
 		m := marks[w.rule()]
 		if m == nil {
 			m = newCalcMarks()
 			marks[w.rule()] = m
 		}
 		if lane == rules.LaneMetric {
-			m.addSeries(ownerKind, as.owner, key, instance, source, sampleTime(ts), value)
+			m.addSeries(as, storedSeries{owner: arc, instance: instance, source: source, shared: keptShared(ctx, rec)}, key, sampleTime(ts), value)
 		} else {
-			m.add(ownerKind, as.owner, lane, key)
+			m.add(as.kind, as.owner, lane, key)
 		}
 		return arc, nil
 	}

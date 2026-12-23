@@ -305,3 +305,61 @@ func TestARetypedComponentIsEvaluatedOnItsLastValue(t *testing.T) {
 		t.Fatalf("%d alarms after the retype and a tick with no new sample, want the rule's one", n)
 	}
 }
+
+// A value a service keeps under a record is compared with the component's
+// newest one, as the component's own is (#3358, #3820). The record's own
+// series says it, unless the component's value can come from another: a second
+// record of the service linked to it, or a series an older release stored on it.
+func TestAnUnchangedRecordValueMarksNoCalcRuleUnlessTheComponentsMoved(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t) // zr-1 is linked to proj-1
+	if _, err := r.gw.CreateCalcRule(r.ctx, "", storage.CalcRuleSpec{ComponentRead: r.all, Name: "echo", OwnerKind: rules.OwnerComponent,
+		Inputs: []rules.CalcInput{{Alias: "t", Key: "light-source-hours"}}, Reduce: rules.CalcReduce{Expr: "max(t)"}, OutputKey: "participant-count"}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	r.exec(t, `insert into component_calc_rule_binding (rule_id, component_id) select r.id, c.id from component_calc_rule r, component c where r.name = 'echo' and c.name = $1`, r.projectorN)
+	second, err := r.gw.CreateRelationship(r.ctx, "", manage("meetings-cloud", "zr-2", r.projectorN), allRelScopes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	land := func(record, rel string, v float64) int {
+		t.Helper()
+		r.tick(t)
+		if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.service,
+			Key: "light-source-hours", Instance: r.rec(t, record), Value: v, Source: "feed", TS: time.Now(), Record: &storage.KeptRecord{Relationship: rel}}}); err != nil {
+			t.Fatal(err)
+		}
+		return len(r.rows(t, `select rule_id::text from component_calc_rule_pending where rule_id = (select id from component_calc_rule where name = 'echo')`))
+	}
+	for _, step := range []struct {
+		what, record, rel string
+		value             float64
+		want              int
+	}{
+		{"the first value of a record", "zr-1", r.rel, 5, 1},
+		{"the same value again", "zr-1", r.rel, 5, 0},
+		{"a new value", "zr-1", r.rel, 6, 1},
+		{"a second record's first value, the component's own newest", "zr-2", second.ID, 6, 0},
+		{"the first record's new value", "zr-1", r.rel, 7, 1},
+		{"the second record's own old value, no longer the component's newest", "zr-2", second.ID, 6, 1},
+	} {
+		if n := land(step.record, step.rel, step.value); n != step.want {
+			t.Errorf("%s (%s = %v) left %d marks, want %d", step.what, step.record, step.value, n, step.want)
+		}
+	}
+	if err := r.gw.EndRelationship(r.ctx, "", second.ID, allRelScopes()); err != nil {
+		t.Fatal(err)
+	}
+	if n := land("zr-1", r.rel, 6); n != 1 {
+		t.Fatalf("a new value after the second record's end left %d marks, want 1", n)
+	}
+	r.exec(t, `with s as (insert into metric_series (metric_type_id, owner_kind, component_id, provenance, source, upstream_component_id)
+			select mt.id, 'component', c.id, 'observed', 'meetings-cloud/feed', $2::uuid from metric_type mt, component c where mt.name = 'light-source-hours' and c.name = $1 returning id)
+		insert into metric (ts, series_id, value) select now(), id, 9 from s`, r.projectorN, r.service)
+	if n := land("zr-1", r.rel, 6); n != 1 {
+		t.Errorf("a record's old value over a newer one an older release stored left %d marks, want 1", n)
+	}
+	if n := land("zr-1", r.rel, 6); n != 0 {
+		t.Errorf("the same value again left %d marks, want none", n)
+	}
+}
