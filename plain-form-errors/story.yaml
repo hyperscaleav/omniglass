@@ -1,0 +1,43 @@
+title: Forms say in plain words what is wrong
+description: A bad name, bad JSON and missing secret fields are named on the field.
+steps:
+  - goto: /locations/create
+    caption: Start a new location
+  - select: { target: 'select:has(option[value="campus"])', value: campus }
+    caption: Pick a location type
+  - type: { target: 'input[placeholder="north-wing"]', text: A2 Bad Name! }
+    caption: Type a name with spaces
+  - click: { role: button, name: Create location }
+    caption: Try to create it
+  - wait: { text: 'Lowercase letters, digits and hyphens' }
+    caption: The Name field says what to type
+    hold: 1000
+  - goto: /variables
+    caption: Now make a new variable
+  - click: { role: button, name: New variable }
+    caption: Open the form
+  - type: { target: 'input[placeholder="Poll Interval"]', text: Camera settings }
+    caption: Give it a label
+  - select: { target: 'select:has(option[value="json"])', value: json }
+    caption: Pick the json type
+  - type: { target: textarea, text: '{bad' }
+    caption: Type broken JSON
+  - click: { role: button, name: Create variable }
+    caption: Try to create it
+  - wait: { text: 'That is not valid JSON' }
+    caption: The Value field shows what good JSON is
+    hold: 1000
+  - goto: /secrets
+    caption: Last, a new secret
+  - click: { role: button, name: New secret }
+    caption: Open the form
+  - type: { target: 'input[placeholder="Polling community"]', text: Camera login }
+    caption: Give it a label
+  - select: { target: 'select:has(option[value="basic-auth"])', value: basic-auth }
+    caption: Pick Basic Auth
+  - click: { role: button, name: Create secret }
+    caption: Leave both fields empty and create
+  - wait: { text: 'Type the password.' }
+    caption: Each empty field is marked
+    hold: 1500
+    poster: true
