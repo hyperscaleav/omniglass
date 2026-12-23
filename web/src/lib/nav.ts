@@ -126,7 +126,7 @@ export const navItems: NavItem[] = [
       { label: "Audit", path: "/audit", live: true, perm: "audit:read:admin", hint: "The audit trail of every privileged action and sign-in." },
       // The approvals inbox (#3761): what waits for someone who may approve it. Its items are about
       // services' records, which only someone who may update the service sees.
-      { label: "Approvals", path: "/approvals", live: true, perm: "component:update", hint: "Changes that wait for someone who may approve them: records the driver's match cannot decide on its own." },
+      { label: "Approvals", path: "/approvals", live: true, perm: "component:update", hint: "Changes that wait for someone who may approve them: records the driver's match cannot link on its own, and first matches on services that do not link them automatically." },
       // Outposts and Platform health (#1644) are administration: enrolling an outpost
       // is an admin's job, and whether Omniglass itself is well is read off the
       // platform components every outpost and server already has. Both sit here

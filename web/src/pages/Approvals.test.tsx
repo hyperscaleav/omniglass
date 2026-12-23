@@ -22,8 +22,8 @@ function item(over: Partial<Approval>): Approval {
     id: "ambiguous_match~1", kind: "ambiguous_match", subject: { kind: "record", name: "D-415A", label: "Cisco Room Kit", key: "ucc-device-id" },
     upstream: cloud, reason: "More than one component has serial number SN1.", current_hidden: false,
     choices: [
-      { kind: "component", id: uuidFor("codec-1"), name: "codec-1", label: "Codec 1", can_choose: true },
-      { kind: "component", id: uuidFor("codec-2"), name: "codec-2", label: "Codec 2", can_choose: true },
+      { kind: "component", id: uuidFor("codec-1"), name: "codec-1", label: "Codec 1" },
+      { kind: "component", id: uuidFor("codec-2"), name: "codec-2", label: "Codec 2" },
     ],
     found: 2, permission: "component:update", can_approve: true, locations: [], waiting_since: ago(60_000),
     ...over,
@@ -34,12 +34,16 @@ const ambiguous = item({});
 const move = item({
   id: "link_move~2", kind: "link_move", subject: { kind: "record", name: "D-500", key: "ucc-device-id" },
   reason: "The driver matches it to another component, by serial number SN5.", current: { kind: "component", id: uuidFor("codec-3"), name: "codec-3" }, current_by: "hand",
-  choices: [{ kind: "component", id: uuidFor("codec-4"), name: "codec-4", can_choose: true }], found: 1,
+  choices: [{ kind: "component", id: uuidFor("codec-4"), name: "codec-4" }], found: 1,
 });
 const notMine = item({
-  id: "re_point~3", kind: "re_point", subject: { kind: "record", name: "R-9", key: "ucc-room-id" }, permission: "system:update", can_approve: false,
-  reason: "It has room ID 9, as R-8 does, and R-8 is linked today.", replaces: "R-8", current: { kind: "system", id: uuidFor("room-9"), name: "room-9" },
-  choices: [{ kind: "system", id: uuidFor("room-9"), name: "room-9", can_choose: false }], found: 1,
+  id: "re_point~3", kind: "re_point", subject: { kind: "record", name: "R-9", key: "ucc-room-id" }, can_approve: false,
+  reason: "It has room ID 9, as R-8 does, and R-8 is linked today.", replaces: "R-8", current_hidden: true, choices: [], found: 1,
+});
+const first = item({
+  id: "first_match~5", kind: "first_match", subject: { kind: "record", name: "D-600", key: "ucc-device-id" },
+  reason: "Same serial number, SN6. This service does not link matches automatically, so it links only if you approve.",
+  choices: [{ kind: "component", id: uuidFor("codec-6"), name: "codec-6", label: "Codec 6" }], found: 1,
 });
 
 // Two candidates that share a name, each in its own room of one building
@@ -48,8 +52,8 @@ const twins = item({
   id: "ambiguous_match~4", subject: { kind: "record", name: "D-777", key: "ucc-device-id" },
   reason: "More than one component has serial number SN7.",
   choices: [
-    { kind: "component", id: uuidFor("spare-1"), name: "spare-1", label: "Spare Bar", can_choose: true },
-    { kind: "component", id: uuidFor("spare-2"), name: "spare-2", label: "Spare Bar", can_choose: true },
+    { kind: "component", id: uuidFor("spare-1"), name: "spare-1", label: "Spare Bar" },
+    { kind: "component", id: uuidFor("spare-2"), name: "spare-2", label: "Spare Bar" },
   ],
 });
 const places = {
@@ -89,7 +93,7 @@ describe("Approvals", () => {
     window.history.pushState({}, "", "/");
   });
 
-  it("lists each item's kind, record, service, reason, choices and permission", async () => {
+  it("lists each item's kind, record, service, reason and choices", async () => {
     await mount();
     const row = await screen.findByTestId("approval-link_move-D-500");
     expect(within(row).getByText("Link move")).toBeTruthy();
@@ -104,12 +108,12 @@ describe("Approvals", () => {
     expect(screen.getByTestId("approvals-count").textContent).toBe("3");
     const amb = screen.getByTestId("approval-ambiguous_match-D-415A");
     expect(within(amb).getByText("Cisco Room Kit")).toBeTruthy();
-    // No column repeats a permission an admin holds on every row; only a row
-    // the reader cannot approve says what it needs, and cannot be picked.
-    expect(screen.queryByRole("columnheader", { name: /Needs/ })).toBeNull();
-    expect(within(row).queryByText(/You need/)).toBeNull();
+    // A row whose target the reader cannot see counts it, says why it is not
+    // theirs to approve, and cannot be picked.
+    expect(within(row).queryByText(/You can approve only/)).toBeNull();
     const mine = screen.getByTestId("approval-re_point-R-9");
-    expect(within(mine).getByText("You need system:update on room-9")).toBeTruthy();
+    expect(within(mine).getByText("You can approve only what you can see")).toBeTruthy();
+    expect(within(mine).getByText("and 1 you cannot see")).toBeTruthy();
     expect((within(mine).getByRole("checkbox") as HTMLInputElement).disabled).toBe(true);
     // A candidate whose place the reader cannot read has its name alone.
     const pick = within(within(amb).getByTestId("approval-choice")).getByRole("combobox");
@@ -210,6 +214,24 @@ describe("Approvals", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Reject 2/ }));
     await waitFor(() => expect(rejected).toEqual({ ids: [ambiguous.id, move.id] }));
     await waitFor(() => expect(screen.getByTestId("approvals-said").textContent).toContain("1 rejected. Refused: it changed since it was read"));
+  });
+
+  it("approves a first match with no choice to make, and filters to them (#3889)", async () => {
+    let body: unknown;
+    const server = await mount({
+      list: (req) => [first, move].filter((a) => !req.query.get("kind") || a.kind === req.query.get("kind")),
+      routes: { "POST /approvals:approve": (req: Req) => ((body = req.body), { results: [{ id: first.id, outcome: "approved" }] }) },
+    });
+    const row = await screen.findByTestId("approval-first_match-D-600");
+    expect(within(row).getByText("First match")).toBeTruthy();
+    expect(within(row).getByText(/^Same serial number, SN6\./)).toBeTruthy();
+    expect(within(row).getByTestId("approval-links").textContent!.trim()).toBe("Codec 6");
+    fireEvent.click(screen.getByRole("radio", { name: "First matches" }));
+    await waitFor(() => expect(screen.getByTestId("approvals-count").textContent).toBe("1"));
+    expect(server.callsTo("GET", "/approvals").some((c) => c.query.includes("kind=first_match"))).toBe(true);
+    fireEvent.click(within(await screen.findByTestId("approval-first_match-D-600")).getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: /^Approve 1/ }));
+    await waitFor(() => expect(body).toEqual({ items: [{ id: first.id, choice: uuidFor("codec-6") }] }));
   });
 
   it("asks the server for the kind picked", async () => {

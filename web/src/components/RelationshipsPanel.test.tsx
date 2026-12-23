@@ -82,6 +82,8 @@ const components: Comp[] = [
   { id: uuidFor("panel-1"), name: "panel-1", label: "Panel 1", system_count: 1, actions: ["update"] },
   { id: BOOKING, name: "booking-calendar", label: "Booking Calendar", system_count: 0, actions: ["update"] },
 ];
+// The same components to someone who may update none of them.
+const readOnly: Comp[] = components.map((c) => ({ ...c, actions: ["read"] }));
 const admin: Me = { user: { id: "p", kind: "person" }, permissions: [">"], grants: [] };
 
 const COMPONENT_RELS = "/components/{name}/relationships";
@@ -343,7 +345,7 @@ describe("RelationshipsPanel", () => {
     });
 
     it("gives a viewer's panel no End and no empty rail", async () => {
-      const q = await mount({ canUpdate: false, rels: { relationships: [codec] } });
+      const q = await mount({ canUpdate: false, rels: { relationships: [codec] }, components: readOnly });
       await openPanel(q, codec);
       expect(screen.queryByRole("button", { name: /^(End|Manage)\b/ })).toBeNull();
       expect(screen.getByRole("dialog").querySelector("footer")).toBeNull();
@@ -682,20 +684,36 @@ describe("RelationshipsPanel", () => {
         expect(made!.body).toEqual({ type: "manages", upstream: PLATFORM, key: "ucc-device-id", value: "dev-9", downstream_kind: "component", downstream: uuidFor("panel-1") });
       });
 
-      it("offers a candidate only when the reader may update that candidate's row (#3835)", async () => {
-        const three = { ...codec9, match: { ...codec9.match, found: 3, candidates: [
+      it("offers every candidate the reader can see, though it may update none of them (#3889)", async () => {
+        const two = { ...codec9, match: { ...codec9.match, found: 2, candidates: [
           { kind: "component", id: CODEC, name: "codec-1", label: "Codec 1" },
           { kind: "component", id: uuidFor("panel-1"), name: "panel-1", label: "Panel 1" },
-          { kind: "component", id: uuidFor("elsewhere"), name: "elsewhere", label: "Elsewhere" },
         ] } };
-        const comps = components.map((c) => (c.id === uuidFor("panel-1") ? { ...c, actions: ["read"] } : c));
-        const q = await mount({ rels: bound, unmatched: inbox(three), components: comps });
+        const q = await mount({ rels: bound, unmatched: inbox(two), components: readOnly });
         const panel = await openUnmatched(q, "dev-9", "ucc-device-id");
         const found = within(panel).getByTestId("unmatched-candidates");
-        expect((within(found).getByRole("button", { name: "Manage dev-9 as Codec 1" }) as HTMLButtonElement).disabled).toBe(false);
-        // Read only on its own row, and a row the page does not know: neither may be chosen.
-        expect((within(found).getByRole("button", { name: "Manage dev-9 as Panel 1" }) as HTMLButtonElement).disabled).toBe(true);
-        expect((within(found).getByRole("button", { name: "Manage dev-9 as Elsewhere" }) as HTMLButtonElement).disabled).toBe(true);
+        for (const name of ["Manage dev-9 as Codec 1", "Manage dev-9 as Panel 1"]) {
+          expect((within(found).getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(false);
+        }
+        // The picker offers them too.
+        fireEvent.click(within(panel).getByRole("button", { name: "Manage dev-9" }));
+        const picker = within(panel).getByLabelText("What dev-9 is about") as HTMLSelectElement;
+        expect(Array.from(picker.options).map((o) => o.value)).toContain(`component:${uuidFor("panel-1")}`);
+      });
+
+      it("says a first match waits in Approvals, and links it from its panel too (#3889)", async () => {
+        const reason = "It waits in Approvals, since this service does not link matches automatically. One component has serial number SN-4BE6B5B0E6";
+        const first = { ...codec9, match: { ...codec9.match, outcome: "matched" as const, reason, found: 1, candidates: [
+          { kind: "component", id: CODEC, name: "codec-1", label: "Codec 1" },
+        ] } };
+        let made: Req | undefined;
+        const q = await mount({ rels: bound, unmatched: inbox(first), routes: { [MAKE]: (req: Req) => ((made = req), rel("dev-9")) } });
+        await showUnmatched(q);
+        expect(flat(q.getByTestId("unmatched-ucc-device-id-dev-9"))).toContain(`${reason}: Codec 1`);
+        const panel = await openUnmatched(q, "dev-9", "ucc-device-id");
+        fireEvent.click(within(within(panel).getByTestId("unmatched-candidates")).getByRole("button", { name: "Manage dev-9 as Codec 1" }));
+        await waitFor(() => expect(made).toBeTruthy());
+        expect(made!.body).toMatchObject({ value: "dev-9", downstream: CODEC });
       });
 
       it("does not say the reader cannot see what the match only stopped counting", async () => {
@@ -782,7 +800,7 @@ describe("RelationshipsPanel", () => {
       const panel = await openUnmatched(q);
       fireEvent.click(within(panel).getByRole("button", { name: "Manage zr-annex-1" }));
       const picker = within(panel).getByLabelText("What zr-annex-1 is about") as HTMLSelectElement;
-      // Only what the caller may update, never the managing component itself.
+      // What the caller can see, never the managing component itself.
       const values = Array.from(picker.options).map((o) => o.value);
       expect(values).toContain(`system:${uuidFor("annex")}`);
       expect(values).toContain(`component:${uuidFor("panel-1")}`);
@@ -896,18 +914,21 @@ describe("RelationshipsPanel", () => {
       });
       await openPanel(q, boardroom);
       fireEvent.click(screen.getByRole("button", { name: "End: Manages Boardroom A" }));
-      expect((await screen.findByRole("alert")).textContent).toContain("This relationship is already gone, or its other end is outside what you can see.");
+      expect((await screen.findByRole("alert")).textContent).toContain("This relationship is already gone, or outside what you can see.");
       await waitFor(() => expect(q.server.callsTo("GET", `/components/${PLATFORM}/relationships`).length).toBe(2));
     });
 
-    it("offers no end on a relationship whose other end the caller cannot update, or cannot see listed", async () => {
+    it("offers End to someone who may update either end, and to nobody else (#3889)", async () => {
       const mine = onSystem("zr-boardroom-a", "boardroom-a");
-      const q = await mount({
-        rels: { relationships: [mine, onSystem("zr-x", "elsewhere")] },
-        systems: [{ ...systems[0]!, actions: ["read"] }, systems[1]!],
-      });
-      await openPanel(q, mine);
-      expect(screen.queryByRole("button", { name: /^End/ })).toBeNull();
+      const rels = { relationships: [mine] };
+      const read = [{ ...systems[0]!, actions: ["read"] }, systems[1]!];
+      for (const [canUpdate, list, offered] of [[true, read, true], [false, systems, true], [false, read, false]] as const) {
+        const q = await mount({ rels, canUpdate, systems: [...list] });
+        await openPanel(q, mine);
+        expect(!!screen.queryByRole("button", { name: /^End/ })).toBe(offered);
+        cleanup();
+        window.history.pushState({}, "", "/");
+      }
     });
 
     describe("with many records", () => {
@@ -1320,10 +1341,10 @@ describe("RelationshipsPanel", () => {
   });
 
   describe("read only", () => {
-    it("shows every row and offers no way to make or end one to a caller who cannot update this page", async () => {
+    it("shows every row and offers no way to make or end one to a caller who can update neither end", async () => {
       const boardroom = onSystem("zr-boardroom-a", "boardroom-a", "Boardroom A");
       const panel = rel("dev-42", { downstream: "panel-1", downstream_id: uuidFor("panel-1") });
-      const q = await mount({ canUpdate: false, rels: { relationships: [boardroom, panel] }, unmatched: inbox(annex) });
+      const q = await mount({ canUpdate: false, rels: { relationships: [boardroom, panel] }, unmatched: inbox(annex), components: readOnly, systems: systems.map((s) => ({ ...s, actions: ["read"] })) });
       expect(flat(row(q, boardroom))).toContain("Boardroom A");
       expect(q.queryByRole("tab", { name: /^Unmatched/ })).toBeNull();
       await openPanel(q, boardroom);

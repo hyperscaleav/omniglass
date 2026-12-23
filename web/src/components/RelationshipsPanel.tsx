@@ -84,8 +84,8 @@ import {
 //
 // A relationship whose other end the caller cannot read is not here at all,
 // and nothing says it was left out: no count, no line (the server never sends
-// it). Making or ending one writes onto both ends, so its controls show only
-// when the caller may update this page and the other end. The server has the
+// it). The managing component's side makes one, and someone who may update
+// either end ends it (#3889), so its controls show by that. The server has the
 // last word, and its refusal is shown in plain words.
 //
 // A quiet component renders nothing.
@@ -104,9 +104,9 @@ const matchVerb = (type: string) => capital(type.replace(/s$/, ""));
 
 const HINTS: Record<CardType, string> = {
   manages:
-    "A managing component, such as a meeting platform, reports on the systems and components it manages. Their values land on them, and a managed component's commands can go through it. Each row is one thing, with its location, the record the managing component knows it by, and what comes through. Open a row to see what was reported on that thing, or to end the relationship, which needs update on both ends. Unmatched lists records that are not matched to anything yet, kept for seven days after they were last heard; open one to manage it.",
+    "A managing component, such as a meeting platform, reports on the systems and components it manages. Their values land on them, and a managed component's commands can go through it. Each row is one thing, with its location, the record the managing component knows it by, and what comes through. Open a row to see what was reported on that thing, or to end the relationship, which someone who can edit either end may do. Unmatched lists records that are not matched to anything yet, kept for seven days after they were last heard; open one to manage it.",
   schedules:
-    "A booking service schedules systems: the bookings it reports land on the system it schedules. Each row is one thing, with its location and the calendar the booking service knows it by. Open a row to see what was reported on that thing, or to end the relationship, which needs update on both ends. Unmatched lists calendars that are not matched to a system yet; open one to schedule it.",
+    "A booking service schedules systems: the bookings it reports land on the system it schedules. Each row is one thing, with its location and the calendar the booking service knows it by. Open a row to see what was reported on that thing, or to end the relationship, which someone who can edit either end may do. Unmatched lists calendars that are not matched to a system yet; open one to schedule it.",
 };
 
 // What a button for more says: how many it shows, and of how many when that is
@@ -203,22 +203,16 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   const unmatchedOf = (type: CardType) => unmatched().filter((u) => (u.relationship_type ?? "manages") === type);
   const unmatchedByKey = createMemo(() => new Map(unmatched().map((u) => [recordRowKey(u.key, u.value), u])));
 
-  // What the caller may write: this page, and the row's other end.
-  const mayWrite = (row: PanelRow) => {
-    if (!props.canUpdate) return false;
+  // Whether the caller may end a row's relationships: it may update this page,
+  // or the row's other end.
+  const mayEnd = (row: PanelRow) => {
+    if (props.canUpdate) return true;
     const hit = (row.other.kind === "system" ? systemById() : componentById()).get(row.other.id);
     return !!hit && mayUpdateEnd(me.data, row.other.kind as DownstreamKind, hit.actions);
   };
 
-  // Whether the caller may link to a candidate: its own row's actions, as for
-  // mayWrite; a candidate whose row is not found cannot be chosen.
-  const mayChoose = (c: { kind: string; id: string }) => {
-    const hit = (c.kind === "system" ? systemById() : componentById()).get(c.id);
-    return !!hit && mayUpdateEnd(me.data, c.kind as DownstreamKind, hit.actions);
-  };
-
   const choices = createMemo(() => {
-    const { systems: s, components: c } = downstreamChoices(systems.data ?? [], components.data ?? [], props.id, me.data);
+    const { systems: s, components: c } = downstreamChoices(systems.data ?? [], components.data ?? [], props.id);
     return {
       systems: distinctTexts(s.map((x) => ({ id: x.id, name: x.name, text: systemWithAddress(x, placeOf(x)) }))),
       components: distinctTexts(c.map((x) => ({ id: x.id, name: x.name, text: componentWithAddress(x, systemById(), locationById()) })))
@@ -283,7 +277,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
       await refresh();
     } catch (e) {
       if ((e as { status?: number } | null)?.status === 404) {
-        setActionRefusal(`${otherLabel(row)}: This relationship is already gone, or its other end is outside what you can see.`);
+        setActionRefusal(`${otherLabel(row)}: This relationship is already gone, or outside what you can see.`);
         void refresh();
       } else {
         setActionRefusal(`${otherLabel(row)}: ${refusalWords(e)}`);
@@ -457,7 +451,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
               onClose={closePanel}
               actions={{
                 busy: busy(),
-                mayWrite,
+                mayEnd,
                 detail: (r) => details().get(endKey(r)),
                 freshness,
                 onEnd: (r) => void endRow(r),
@@ -476,11 +470,15 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
               relate={
                 <Show when={props.canUpdate}>
                   <div class="flex flex-col gap-2">
-                    <Show when={u().match?.outcome === "several" && (u().match?.candidates ?? []).length > 0}>
+                    <Show when={(u().match?.outcome === "several" || u().match?.outcome === "matched") && (u().match?.candidates ?? []).length > 0}>
                       <section data-testid="unmatched-candidates" class="flex flex-col gap-1.5">
                         <Eyebrow
                           label="Found by the match"
-                          hint="The driver's match found each of these, so it links to none of them by itself. Pick the one this is; the record also waits in Approvals."
+                          hint={
+                            u().match?.outcome === "matched"
+                              ? "The driver's match found this one, and this service does not link matches automatically. Link it here, or approve it in Approvals."
+                              : "The driver's match found each of these, so it links to none of them by itself. Pick the one this is; the record also waits in Approvals."
+                          }
                         />
                         <ul class="flex flex-col gap-1">
                           <For each={u().match?.candidates ?? []}>
@@ -493,7 +491,6 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                                   icon={Check}
                                   label={`${matchVerb(u().relationship_type)} ${u().value} as ${entityLabel(c)}`}
                                   loading={busy()}
-                                  disabled={!mayChoose(c)}
                                   onClick={() => void relate(u(), `${c.kind}:${c.id}`)}
                                 >
                                   This one

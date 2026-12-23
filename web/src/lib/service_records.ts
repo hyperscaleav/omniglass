@@ -16,9 +16,10 @@ import { query } from "@solidjs/router";
 // for it). A RELATIONSHIP says which system or component a record is about,
 // and the record's values land there: manages (commands can go back through
 // the service too) or schedules (a booking service's system). A record with no
-// relationship is UNMATCHED: its values land nowhere until one is made. Making
-// or ending a relationship writes onto both ends, so it takes update on both.
-// Only someone who can make one sees a service's unmatched records.
+// relationship is UNMATCHED: its values land nowhere until one is made. The
+// service's side makes one (update on the service, read of what it links to),
+// and update on either end ends it (#3889). Only someone who can make one sees
+// a service's unmatched records.
 
 export type { Relationship };
 export type UnmatchedRecord = UnmatchedRecordBody;
@@ -63,21 +64,19 @@ export const mayUpdateEnd = (me: Me | null | undefined, kind: DownstreamKind, ac
   can(me, kind, "update") && (Array.isArray(actions) ? actions.includes("update") : true);
 
 // downstreamChoices is what the picker offers: the systems and components the
-// caller may update, never the service itself (its own values already land on
-// it), each kind sorted by what it reads as. The server has the last word; this
-// only keeps the picker from offering one it would refuse.
-export function downstreamChoices(systems: System[], components: Component[], serviceId: string, me: Me | null | undefined) {
-  const may = (kind: DownstreamKind, actions?: string[]) => mayUpdateEnd(me, kind, actions);
+// caller can see, never the service itself (its own values already land on it),
+// each kind sorted by what it reads as.
+export function downstreamChoices(systems: System[], components: Component[], serviceId: string) {
   const byLabel = (a: { name: string; label?: string }, b: { name: string; label?: string }) => entityLabel(a).localeCompare(entityLabel(b));
   return {
-    systems: systems.filter((s) => may("system", s.actions)).sort(byLabel),
-    components: components.filter((c) => c.id !== serviceId && may("component", c.actions)).sort(byLabel),
+    systems: [...systems].sort(byLabel),
+    components: components.filter((c) => c.id !== serviceId).sort(byLabel),
   };
 }
 
 // refusalWords says why the server refused to make or end a relationship, in
-// plain words first and its own reason after: a 403 is a permission one end
-// lacks (the server names which), a 404 an end that is gone or outside the
+// plain words first and its own reason after: a 403 is a permission the caller
+// lacks (the server says which), a 404 an end that is gone or outside the
 // caller's read (said without naming more, as the server does), a 422 a
 // relationship the rules refuse.
 export function refusalWords(e: unknown): string {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { downstreamChoices, recordRowKey, refusalWords } from "./service_records";
+import { downstreamChoices, mayUpdateEnd, recordRowKey, refusalWords } from "./service_records";
 import { uuidFor } from "./testids";
 import type { Me } from "./auth";
 import type { System } from "./systems";
@@ -20,21 +20,22 @@ const components: Component[] = [
 ];
 
 describe("downstreamChoices", () => {
-  it("offers only what the caller may update, never the service itself, sorted by label", () => {
-    const c = downstreamChoices(systems, components, uuidFor("service"), admin);
-    expect(c.systems.map((s) => s.name)).toEqual(["annex", "briefing"]);
-    expect(c.components.map((s) => s.name)).toEqual(["panel-1"]);
+  it("offers everything the caller can see, never the service itself, sorted by label", () => {
+    const c = downstreamChoices(systems, components, uuidFor("service"));
+    expect(c.systems.map((s) => s.name)).toEqual(["annex", "briefing", "lobby"]);
+    expect(c.components.map((s) => s.name).sort()).toEqual(["bar-1", "panel-1"]);
   });
+});
 
-  it("drops a whole kind the caller holds no update on", () => {
-    const c = downstreamChoices(systems, components, uuidFor("service"), componentOnly);
-    expect(c.systems).toEqual([]);
-    expect(c.components.map((s) => s.name)).toEqual(["panel-1"]);
+describe("mayUpdateEnd", () => {
+  it("takes the kind's update permission and the row's own actions", () => {
+    expect(mayUpdateEnd(admin, "system", ["update"])).toBe(true);
+    expect(mayUpdateEnd(admin, "system", ["read"])).toBe(false);
+    expect(mayUpdateEnd(componentOnly, "system", ["update"])).toBe(false);
   });
 
   it("falls back to the permission when a row carries no actions", () => {
-    const bare: System[] = [{ id: uuidFor("sys-x"), name: "x", member_count: 0 }];
-    expect(downstreamChoices(bare, [], "", admin).systems.map((s) => s.name)).toEqual(["x"]);
+    expect(mayUpdateEnd(admin, "system")).toBe(true);
   });
 });
 

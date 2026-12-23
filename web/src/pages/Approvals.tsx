@@ -39,7 +39,7 @@ import {
 // Approvals (#3761): the approvals inbox, every change that waits for an
 // approver in one list. Each row says what kind it is, what it is about (a
 // record a service reports, and the service), why it waits, what approving it
-// links to, and the permission that approves it. Rows are picked with their
+// links to, and whether the reader can approve it. Rows are picked with their
 // boxes and approved or rejected together; an item with several choices is
 // approved once one is chosen in its row. The filters are the address
 // (?kind=&location=), as the alarm queue's are.
@@ -49,18 +49,20 @@ import {
 // went through and what was refused.
 
 const HINTS = {
-  page: "Changes that wait for someone who may approve them. The driver's match never guesses: a record it finds several things for, a link it now says belongs elsewhere, and a record that came back under a new ID all wait here. Approving one links it; rejecting one changes nothing, and it stays gone until the match finds something else.",
-  empty: "When the driver's match cannot decide on its own, the record waits here: two or more things it could be, a link it now says belongs elsewhere, or a record that came back under a new ID.",
+  page: "Changes that wait for someone who may approve them. The driver's match never guesses: a record it finds several things for, a link it now says belongs elsewhere, and a record that came back under a new ID all wait here. So does each first match on a service that does not link matches automatically. Approving one links it; rejecting one changes nothing, and it stays gone until the match finds something else.",
+  empty: "When the driver's match cannot link a record on its own, the record waits here: two or more things it could be, a link it now says belongs elsewhere, a record that came back under a new ID, or a first match on a service that does not link matches automatically.",
 };
 
 const KIND_OPTIONS = [
   { value: "", label: "All" },
+  { value: "first_match", label: "First matches" },
   { value: "ambiguous_match", label: "Ambiguous matches" },
   { value: "link_move", label: "Link moves" },
   { value: "re_point", label: "Re-points" },
 ];
 
 const KIND_PILL: Record<string, string> = {
+  first_match: "badge badge-sm badge-soft badge-success",
   ambiguous_match: "badge badge-sm badge-soft badge-warning",
   link_move: "badge badge-sm badge-soft badge-info",
   re_point: "badge badge-sm badge-soft badge-accent",
@@ -149,7 +151,7 @@ export default function Approvals(): JSX.Element {
   const leftOut = () => selected().length - approvable().length;
   const approveTip = () =>
     leftOut() > 0
-      ? `${leftOut()} of those picked cannot be approved yet: choose what an ambiguous match links to, or ask for the permission it needs.`
+      ? `${leftOut()} of those picked cannot be approved yet: choose what each ambiguous match links to.`
       : "Approve the picked items: each links as it says.";
 
   const columns = createMemo((): FlatColumn<Approval>[] => [
@@ -363,29 +365,12 @@ type Choice = NonNullable<Approval["choices"]>[number];
 // are (#3835). A candidate whose place the reader cannot read has no path.
 // The value is the uuid, the only thing a choice is sent as.
 function choiceOptions(choices: Choice[], wheres: ReadonlyMap<string, string>): PickerOption[] {
-  return choices.map((c) => {
-    const where = wheres.get(c.id) || undefined;
-    return {
-      value: c.id,
-      label: entityLabel(c),
-      detail: c.can_choose ? where : [where, "you cannot update it"].filter(Boolean).join(", "),
-      disabled: !c.can_choose,
-    };
-  });
+  return choices.map((c) => ({ value: c.id, label: entityLabel(c), detail: wheres.get(c.id) || undefined }));
 }
 
 // LinksTo is what approving an item links its subject to: a choice to make
 // for an ambiguous match, the one thing for the rest, with what it is linked
 // to now.
-// needsLine says, for an item the reader cannot approve, the update they
-// lack and on what: a choice they cannot link to, else the link it ends.
-function needsLine(a: Approval): string {
-  const blocked = (a.choices ?? []).find((c) => !c.can_choose);
-  const thing = blocked ?? a.current;
-  if (!thing) return `You need ${a.permission}`;
-  return `You need ${blocked ? a.permission : `${thing.kind}:update`} on ${entityLabel(thing)}`;
-}
-
 function LinksTo(props: { item: Approval; wheres: ReadonlyMap<string, string>; chosen: string; onChoose: (id: string) => void }): JSX.Element {
   const a = () => props.item;
   const choices = () => a().choices ?? [];
@@ -454,7 +439,7 @@ function LinksTo(props: { item: Approval; wheres: ReadonlyMap<string, string>; c
         <span class="text-faint">instead of something you cannot see</span>
       </Show>
       <Show when={!a().can_approve}>
-        <span class="text-warning">{needsLine(a())}</span>
+        <span class="text-warning">You can approve only what you can see</span>
       </Show>
     </div>
   );
