@@ -21,7 +21,8 @@ for a browser session on Docker: Postgres, the server with the operator console 
 `http://127.0.0.1:8080/web`, and an edge outpost per site running the simulator in its own
 process, serving and collecting from the corporate world at 20 systems with its training scene. The login is `dev` / `dev`. Ctrl-C
 removes the containers and keeps the data for the next run; `--fresh` starts over from the seed.
-The [lab guide](/developer/contributing/lab/) covers what runs, its safety rails and its flags. `make` itself
+The [lab guide](/developer/contributing/lab/) covers what runs, its safety rails and its flags. To try a
+pull request nobody has approved, use `omniglass lab sandbox` ([the sandbox](/developer/contributing/lab/sandbox/)). `make` itself
 only builds (`make lab` is `make`, then `./bin/omniglass lab run`). Tests never touch the lab: they spin their own
 ephemeral Postgres via testcontainers.
 

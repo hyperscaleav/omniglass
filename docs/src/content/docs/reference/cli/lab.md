@@ -190,6 +190,31 @@ Docker is the only requirement. Only the console is published, on 127.0.0.1 (--l
 | `--scene` | string | (none) | layer this scene onto the scenario's world (campus, training); the learner's lab (no --systems) carries its scenario's own (training on corporate, campus on university): the people, rules, faults to find and, on the default world, every collection method and worked telemetry |
 | `--systems` | int | `0` | how many systems a scale lab scenario resolves to; with none, the learner's lab at 20 systems with its scenario's own scene (training on corporate, campus on university), kept between runs. A size makes a scale lab: no scene unless --scene, throwaway unless --keep |
 
+### `omniglass lab sandbox`
+
+Try a build you do not trust yet: the lab sealed in one throwaway container
+
+```
+omniglass lab sandbox [flags]
+```
+
+Runs the omniglass in an image, its database and its simulated fleet in one container that cannot reach the internet or this machine, holds none of your keys, and leaves nothing behind. Use it to try a pull request before you approve it. Use `omniglass lab run` to learn, to keep data, or for a large fleet.
+
+The world is the one `lab run` seeds from the same --scenario, --systems and --scene, served by one outpost. Only the image's omniglass binary is used. The console is published on 127.0.0.1 alone.
+
+The container shares this machine's kernel, so it is not proof against an attack on the kernel. Building an image runs its code outside the sandbox, and so does opening its console in your browser. It needs Docker 28 or newer.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--image` | string | (none) | the omniglass image to try (env OMNIGLASS_LAB_IMAGE); default: the one this binary was built with |
+| `--port` | int | `0` | the console's port on 127.0.0.1; 0 lets Docker pick a free one, printed when the sandbox is ready |
+| `--ready-file` | string | (none) | once ready, write how to reach the sandbox here, as shell assignments |
+| `--ready-timeout` | duration | `10m0s` | how long the start may take before the sandbox is removed |
+| `--scenario` | string | `corporate` | the world to seed: corporate, university |
+| `--scene` | string | (none) | layer this scene onto the world (campus, training) |
+| `--systems` | int | `0` | how many systems the world resolves to; with none, 20 with the scenario's own scene (training on corporate, campus on university), as lab run |
+| `--while-pid` | int | `0` | stop the sandbox once this process is gone |
+
 ### `omniglass lab soak`
 
 Judge a 3,000-system soak from the platform's own alarm history

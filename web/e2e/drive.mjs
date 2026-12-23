@@ -4,8 +4,44 @@
 // console complained about) and the few traps the sweep of 2026-12-22 met
 // (#3892 to #3941). The skill that teaches it is .claude/skills/drive-console.
 // Plain ESM so the .mjs scripts run it without a build step. Waiting for a page
-// is settle.mjs's job, re-exported here so one import is enough.
+// is settle.mjs's job, re-exported here so one import is enough. It imports no
+// package at the top, so a machine without them gets a plain message.
+import { existsSync } from 'node:fs';
+
 export { gotoSettled, settle, settleLayout } from './settle.mjs';
+
+/**
+ * Launches Chromium (#3963): the one Playwright installed, else the one the
+ * OG_CHROMIUM_PATH variable names (a preinstalled browser of another revision).
+ * With neither, or with no web packages, it prints one line saying what to do
+ * and exits: it is for scripts, and a stack trace there helps nobody.
+ * @param {import('@playwright/test').LaunchOptions} [options]
+ * @returns {Promise<import('@playwright/test').Browser>}
+ */
+export async function launchBrowser(options = {}) {
+  let chromium;
+  try {
+    ({ chromium } = await import('@playwright/test'));
+  } catch (e) {
+    if (e?.code !== 'ERR_MODULE_NOT_FOUND') throw e;
+    stop('the web packages are not installed: run `pnpm install` in web/');
+  }
+  try {
+    return await chromium.launch(options);
+  } catch (e) {
+    if (!e?.message?.includes("Executable doesn't exist")) throw e;
+  }
+  const named = process.env.OG_CHROMIUM_PATH;
+  if (!named) stop('no browser to launch: run `pnpm exec playwright install chromium` in web/, or set OG_CHROMIUM_PATH to a Chromium executable');
+  if (!existsSync(named)) stop(`no browser to launch: OG_CHROMIUM_PATH names no file: ${named}`);
+  return chromium.launch({ ...options, executablePath: named });
+}
+
+/** @param {string} line @returns {never} */
+function stop(line) {
+  console.error(line);
+  process.exit(1);
+}
 
 /**
  * Signs a page in through the real login form. The user and password come from

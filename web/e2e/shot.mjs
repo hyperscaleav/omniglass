@@ -1,9 +1,9 @@
-// Headless screenshot helper for PR visual confirmation. Bundled chromium, writes
-// PNG to the host FS. Usage:
+// Headless screenshot helper for PR visual confirmation. Writes a PNG to the host
+// FS, with the browser drive.mjs's launchBrowser finds. Usage:
 //   node e2e/shot.mjs <url> <out.png> [--token TOK] [--click SEL]...
 //     [--select "SEL||VALUE"]... [--type "SEL||TEXT"]... [--press KEY]...
 //     [--hover SEL]... [--viewport WxH] [--wait MS] [--full]
-import { chromium } from '@playwright/test';
+import { launchBrowser } from './drive.mjs';
 import { HOUSE_VIEWPORT, parseViewport } from './shotviewport.mjs';
 import { gotoSettled } from './settle.mjs';
 const a = process.argv.slice(2);
@@ -27,7 +27,7 @@ for (let i = 2; i < a.length; i++) {
   }
   else if (a[i] === '--full') full = true;
 }
-const b = await chromium.launch();
+const b = await launchBrowser();
 const ctx = await b.newContext({ viewport, deviceScaleFactor: 2 });
 const page = await ctx.newPage();
 if (token) await page.addInitScript(t => localStorage.setItem('og-token', t), token);

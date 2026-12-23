@@ -9,6 +9,20 @@ One helper, [web/e2e/drive.mjs](../../../web/e2e/drive.mjs), so every driver sig
 records the same way. It builds on `settle.mjs` and the probe's recorder; it does not replace
 them. The console is dark theme only, so there is no theme to switch.
 
+## Get a browser
+
+On a fresh machine, in `web/`:
+
+```bash
+pnpm install --frozen-lockfile
+pnpm exec playwright install chromium
+```
+
+If the machine already has a Chromium and you cannot or would rather not download one, name its
+executable instead: `export OG_CHROMIUM_PATH=/path/to/chrome`. `shot.mjs` and `launchBrowser`
+use it only when the browser Playwright installed is missing. With neither, they say so in one
+line. The e2e specs (`playwright test`) do not read it.
+
 ## Start a lab
 
 `make SHARED_TAG=0` builds `bin/omniglass` and a private image (it never overwrites `omniglass:dev`,
@@ -28,7 +42,9 @@ faces are a separate surface.
 ## The helper
 
 ```js
-import { signIn, gotoSettled, settle, settleLayout, captureErrors, chooseSegment, shortTimeouts, clickChecked } from './drive.mjs';
+import { launchBrowser, signIn, gotoSettled, settle, settleLayout, captureErrors, chooseSegment, shortTimeouts, clickChecked } from './drive.mjs';
+const browser = await launchBrowser();                // see Get a browser
+const page = await browser.newPage();
 shortTimeouts(page);                                  // actions give up after 5 s, not 30
 await signIn(page, { user: 'viewer', password: 'dev', base: 'http://127.0.0.1:8080' });
 const seen = captureErrors(page);                     // start after sign-in (see below)
