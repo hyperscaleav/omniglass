@@ -49,7 +49,7 @@ func TestFetchWritesThePinnedBuildOnceAndDropsOlderOnes(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if _, err := fetch(context.Background(), base, "1.2.3", art, dir); err != nil {
+		if _, err := fetch(context.Background(), []string{base}, "1.2.3", art, dir); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -68,7 +68,7 @@ func TestFetchRefusesABuildThatIsNotThePinnedOne(t *testing.T) {
 	base, art, _ := maven(t, "postgres")
 	art.SHA256 = strings.Repeat("0", 64)
 	dir := t.TempDir()
-	if _, err := fetch(context.Background(), base, "1.2.3", art, dir); err == nil || !strings.Contains(err.Error(), "refused") {
+	if _, err := fetch(context.Background(), []string{base}, "1.2.3", art, dir); err == nil || !strings.Contains(err.Error(), "refused") {
 		t.Fatalf("fetch = %v, want a refusal", err)
 	}
 	if left, _ := os.ReadDir(dir); len(left) != 0 {
@@ -78,7 +78,20 @@ func TestFetchRefusesABuildThatIsNotThePinnedOne(t *testing.T) {
 
 func TestFetchSaysABuildIsNotPublished(t *testing.T) {
 	base, art, _ := maven(t, "postgres")
-	if _, err := fetch(context.Background(), base, "9.9.9", art, t.TempDir()); err == nil || !strings.Contains(err.Error(), "404") {
+	if _, err := fetch(context.Background(), []string{base}, "9.9.9", art, t.TempDir()); err == nil || !strings.Contains(err.Error(), "404") {
 		t.Fatalf("fetch = %v, want the 404", err)
+	}
+}
+
+// Maven Central turns a busy build machine's address away for a while (429).
+// The pinned hash makes any other copy as good, so the next source is asked.
+func TestFetchAsksTheNextSourceWhenOneTurnsItAway(t *testing.T) {
+	busy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	t.Cleanup(busy.Close)
+	base, art, _ := maven(t, "postgres")
+	if wrote, err := fetch(context.Background(), []string{busy.URL, base}, "1.2.3", art, t.TempDir()); err != nil || !wrote {
+		t.Fatalf("fetch = %v, %v, want the second source's build", wrote, err)
 	}
 }

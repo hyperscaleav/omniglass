@@ -30,7 +30,14 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/embeddedpg"
 )
 
-const mavenCentral = "https://repo1.maven.org/maven2/io/zonky/test/postgres"
+// sources are where the builds are published: Maven Central, and Google's copy
+// of it for when Central turns this address away for asking too often, which it
+// does to shared CI machines. The pinned hash decides what is accepted, so it
+// does not matter which one answers.
+var sources = []string{
+	"https://repo1.maven.org/maven2/io/zonky/test/postgres",
+	"https://maven-central.storage.googleapis.com/maven2/io/zonky/test/postgres",
+}
 
 func main() {
 	all := flag.Bool("all", false, "fetch every platform's build, not only this machine's")
@@ -52,7 +59,7 @@ func main() {
 			fmt.Printf("pgfetch: no Postgres build exists for %s, nothing to fetch\n", p)
 			continue
 		}
-		wrote, err := fetch(context.Background(), mavenCentral, embeddedpg.PostgresVersion, art, filepath.Join(*dir, strings.ReplaceAll(p, "/", "_")))
+		wrote, err := fetch(context.Background(), sources, embeddedpg.PostgresVersion, art, filepath.Join(*dir, strings.ReplaceAll(p, "/", "_")))
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "pgfetch: %s: %v\n", p, err)
 			os.Exit(1)
@@ -65,7 +72,7 @@ func main() {
 
 // fetch puts one build's .txz into dir, unless it is there already, and
 // removes builds of other versions, which would otherwise be embedded too.
-func fetch(ctx context.Context, base, version string, art embeddedpg.Artifact, dir string) (wrote bool, err error) {
+func fetch(ctx context.Context, bases []string, version string, art embeddedpg.Artifact, dir string) (wrote bool, err error) {
 	dst := filepath.Join(dir, embeddedpg.BundleName(version))
 	old, err := filepath.Glob(filepath.Join(dir, "*.txz"))
 	if err != nil {
@@ -84,8 +91,7 @@ func fetch(ctx context.Context, base, version string, art embeddedpg.Artifact, d
 	}
 
 	name := "embedded-postgres-binaries-" + art.Classifier
-	url := fmt.Sprintf("%s/%s/%s/%s-%s.jar", base, name, version, name, version)
-	jar, err := download(ctx, url)
+	jar, url, err := download(ctx, bases, fmt.Sprintf("/%s/%s/%s-%s.jar", name, version, name, version))
 	if err != nil {
 		return false, err
 	}
@@ -106,28 +112,34 @@ func fetch(ctx context.Context, base, version string, art embeddedpg.Artifact, d
 	return true, os.Rename(tmp, dst)
 }
 
-// download reads url whole, trying again when the server or the network
-// fails. A 404 is final: the pin names a build that is not published.
-func download(ctx context.Context, url string) ([]byte, error) {
-	var last error
+// download reads the file at path from the first of bases that serves it, and
+// says which. It goes round them all again when a server or the network failed;
+// when every one says the file is not there, that is final.
+func download(ctx context.Context, bases []string, path string) (body []byte, url string, err error) {
 	for try := range 4 {
 		if try > 0 {
 			select {
 			case <-ctx.Done():
-				return nil, ctx.Err()
-			case <-time.After(time.Duration(try) * 2 * time.Second):
+				return nil, "", ctx.Err()
+			case <-time.After(time.Duration(try) * 5 * time.Second):
 			}
 		}
-		body, retry, err := get(ctx, url)
-		if err == nil {
-			return body, nil
+		var failed []error
+		again := false
+		for _, base := range bases {
+			body, retry, err := get(ctx, base+path)
+			if err == nil {
+				return body, base + path, nil
+			}
+			failed = append(failed, err)
+			again = again || retry
 		}
-		last = err
-		if !retry {
+		err = errors.Join(failed...)
+		if !again {
 			break
 		}
 	}
-	return nil, last
+	return nil, "", err
 }
 
 func get(ctx context.Context, url string) (body []byte, retry bool, err error) {
