@@ -30,7 +30,8 @@ capabilities the platform enforces (the **permission universe**). A `Held / Miss
 between the permissions the role **holds**, the ones it is **missing**, and the whole universe with each lit or
 dimmed, listed one per line in alphabetical order. Held is resolved the same way the role acts at runtime
 (inheritance, wildcards, and the read floor applied), so `viewer` holds only the reads it can reach (no
-`secret:read`, no admin-tier reads), `admin` holds nearly everything, `owner` holds all of it, and an
+`secret:read`, no admin-tier reads), `owner` holds all of it, `admin`
+holds every one of them today too (it is still not the superuser: it cannot make itself owner), and an
 admin-sensitive permission like `audit:read:admin` is tinted for its `:admin` tier. It is a teaching surface: it
 renders the real seeded roles against the real routed capabilities, not a static table. Roles come from the
 seed and are read-only here. An **official** role ships with Omniglass. A role without that mark is a local one, such
