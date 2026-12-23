@@ -1,0 +1,23 @@
+title: Start Omniglass with no database to set up
+description: Download the binary and run it. It now brings its own PostgreSQL.
+steps:
+  - goto: /
+    caption: Omniglass needs PostgreSQL. Until now you had to set one up first.
+  - cli: { run: 'which postgres || echo "no Postgres on this machine"', shows: no Postgres on this machine }
+    caption: This machine has no PostgreSQL, and no database is set.
+  - cli:
+      run: "omniglass server > ~/server.log 2>&1 & until grep -q 'api listening' ~/server.log; do sleep 1; done; grep -oE 'msg=\"(creating|using|http)[^\";]+' ~/server.log"
+      shows: http api listening
+    caption: Start the server. It makes a database of its own, then it is ready.
+    hold: 2000
+    poster: true
+  - cli: { run: 'omniglass bootstrap ana | head -1 | cut -d. -f1', shows: owner "ana" created }
+    caption: Make the first owner. The command finds the same database.
+  - cli:
+      run: "pkill -9 -f '[o]mniglass server'; while pgrep postgres > /dev/null; do sleep 1; done; echo no Postgres left running"
+      shows: no Postgres left running
+    caption: Kill the server the hard way. Its PostgreSQL stops too.
+  - cli:
+      run: "omniglass server > ~/server.log 2>&1 & until grep -q 'api listening' ~/server.log; do sleep 1; done; omniglass bootstrap ana 2> /dev/null"
+      shows: already exists
+    caption: Start it again. The owner is still there.
