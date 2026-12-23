@@ -152,3 +152,36 @@ describe("Variables create owner picker survives duplicate names (#627)", () => 
     await pickTree(target as HTMLElement, "HQ");
   });
 });
+
+// A value that will not parse is named on the Value field, in plain words, and
+// nothing is sent (#3903).
+describe("New variable refuses a bad value in plain words (#3903)", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  async function openWith(type: string, value: string) {
+    const { server } = await mount(owner);
+    fireEvent.click(screen.getByRole("button", { name: /new variable/i }));
+    await server.settle();
+    fireEvent.input(screen.getByLabelText("Label"), { target: { value: "Test var" } });
+    fireEvent.change(screen.getByLabelText("Type"), { target: { value: type } });
+    fireEvent.input(screen.getByLabelText("Value"), { target: { value } });
+    fireEvent.click(screen.getByRole("button", { name: /create variable/i }));
+    await server.settle();
+    return server;
+  }
+
+  it("marks bad JSON on the Value field", async () => {
+    const server = await openWith("json", "{bad");
+    expect(screen.getByLabelText("Value")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText(/^That is not valid JSON\./, { selector: "p" })).toBeInTheDocument();
+    expect(screen.queryByText("The operation failed.")).not.toBeInTheDocument();
+    expect(server.callsTo("POST", "/variables")).toHaveLength(0);
+  });
+
+  it("marks a fraction where a whole number is needed", async () => {
+    const server = await openWith("int", "1.5");
+    expect(screen.getByLabelText("Value")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText("Type a whole number, like 30.", { selector: "p" })).toBeInTheDocument();
+    expect(server.callsTo("POST", "/variables")).toHaveLength(0);
+  });
+});

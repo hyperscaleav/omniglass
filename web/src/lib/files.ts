@@ -70,6 +70,16 @@ export async function deleteFile(id: string): Promise<void> {
   if (error) throw error;
 }
 
+// fileNameError mirrors the server's file name rule (internal/file) in plain
+// words, or null when the name will pass. Empty is fine: the form then takes the
+// picked file's own name.
+export function fileNameError(name: string): string | null {
+  if (name === "." || name === ".." || /[/\\]/.test(name)) return "Type a name without / or \\, and not just dots.";
+  if (new TextEncoder().encode(name).length > 255) return "Type a shorter name, at most 255 characters.";
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(name)) return "Type a name that is not shaped like an id.";
+  return null;
+}
+
 // humanSize renders a byte count for a table cell: bytes under 1 KiB verbatim,
 // larger sizes to one decimal in the largest unit that keeps the number under
 // 1024 (1200 -> "1.2 KB"). Uses 1024 steps with the conventional KB/MB labels.

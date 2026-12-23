@@ -369,3 +369,23 @@ describe("the classic face is gone (#800)", () => {
   });
 });
 
+
+// A name the server would refuse is named on the field, in plain words, and
+// nothing is sent (#3903).
+describe("Locations create refuses a bad name in plain words (#3903)", () => {
+  afterEach(() => window.history.pushState({}, "", "/"));
+
+  it("marks the Name field and posts nothing", async () => {
+    const { server } = await mount("/locations/create");
+    await screen.findByText("New location");
+    fireEvent.change(screen.getByLabelText("Location type"), { target: { value: "campus" } });
+    const name = screen.getByPlaceholderText("north-wing");
+    fireEvent.input(name, { target: { value: "A2 Bad Name!" } });
+    await server.settle();
+    fireEvent.click(screen.getByText("Create location"));
+    await server.settle();
+    expect(name.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByText("Lowercase letters, digits and hyphens, starting with a letter or digit.")).toBeTruthy();
+    expect(server.callsTo("POST", "/locations")).toHaveLength(0);
+  });
+});
