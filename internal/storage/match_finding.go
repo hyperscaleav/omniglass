@@ -244,6 +244,9 @@ func fillRelationshipFindings(ctx context.Context, q querier, rels []*Relationsh
 		byMatch, f := r.By == relationship.ByMatch, found[i]
 		if f != nil && f.disagreesWith(r.DownstreamID, byMatch) {
 			f.DiffersFromLink = true
+			// Which other records are on the same thing is for the service's own
+			// list, which takes update on it: a link is read by more people.
+			f.AlsoOn, f.AlsoOnCount, f.AlsoOnHidden = nil, 0, 0
 			r.Match = &f.MatchFinding
 		} else if byMatch {
 			r.Match = &MatchFinding{Outcome: MatchMatched}

@@ -19192,7 +19192,7 @@
         "additionalProperties": false,
         "properties": {
           "also_on": {
-            "description": "For shared, the other records of the same service on the same component or system, the first five by name, those the caller can see",
+            "description": "For shared, the other records of the same service on the same component or system, the first five by name, those the caller can see. Only on the unmatched list, not on a relationship",
             "items": {
               "type": "string"
             },

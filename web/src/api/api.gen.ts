@@ -7019,7 +7019,7 @@ export const RecordMatchBodyOutcome = {
 
 export type RecordMatchBody = {
   /**
-     * For shared, the other records of the same service on the same component or system, the first five by name, those the caller can see
+     * For shared, the other records of the same service on the same component or system, the first five by name, those the caller can see. Only on the unmatched list, not on a relationship
      * @nullable
      */
   also_on: string[] | null;

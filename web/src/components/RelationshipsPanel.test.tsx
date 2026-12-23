@@ -792,6 +792,12 @@ describe("RelationshipsPanel", () => {
         expect(within(note).getByRole("link", { name: "panel-1" })).toBeTruthy();
       });
 
+      it("says another record has it too, on a link that does not say which", async () => {
+        const r = matched({ outcome: "shared", differs_from_link: true });
+        const q = await mount({ rels: { relationships: [r] } });
+        expect(lines(within(row(q, r)).getByTestId("match-differs"))).toEqual(["Serial number SN1", "also on another record"]);
+      });
+
       it("says that ending a matched link keeps it from linking there again", async () => {
         const r = matched();
         const q = await mount({ rels: { relationships: [r] } });

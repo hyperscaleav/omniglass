@@ -149,7 +149,7 @@ function MatchFacts(props: { match: RecordMatch; approvals?: string }): JSX.Elem
         // The server stops counting past 20, so the rest are said to be there, never counted.
         return <>{things()}{m().found > found().length ? " and more" : ""}</>;
       case "shared":
-        return `also on ${others()}`;
+        return `also on ${others() || "another record"}`;
       case "disagrees":
         return found().length > 0 ? <>two values on {things()}</> : "two values";
       case "loop":

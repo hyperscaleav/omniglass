@@ -315,3 +315,28 @@ func TestARejectionAnswersItsOwnKind(t *testing.T) {
 		t.Errorf("the move rejected it reads\n %q, want\n %q", got, want)
 	}
 }
+
+// A link an older match made can fit, now, something other records of the service
+// are on. Only the service's own list, for those who may update it, says which
+// or how many: a reader of the link is told no more than that it changed.
+func TestALinkDoesNotSayWhichOtherRecordsShareItsMatch(t *testing.T) {
+	t.Parallel()
+	r := newMatchRig(t)
+	r.at("cloud", "platform", "")
+	r.at("codec-1", "", "")
+	r.at("codec-2", "", "")
+	r.says("codec-1", "serial-number", "SN1")
+	r.says("codec-2", "serial-number", "SN2")
+	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
+	r.hears("cloud", "ucc-device-id", "d2", "serial-number=SN2")
+	r.matchAndApprove()
+	r.olderMatch("cloud", "d1")
+	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN2")
+	r.match()
+	narrow := storage.RelationshipScopes{ComponentRead: scope.Set{IDs: []string{r.ids["cloud"], r.ids["codec-1"]}}}
+	for name, sc := range map[string]storage.RelationshipScopes{"every end": {ComponentRead: all, SystemRead: all}, "one end": narrow} {
+		if got, want := factsOf(r.relationshipOf("codec-1", "d1", sc).Match), "shared: Serial number SN2"; got != want {
+			t.Errorf("a reader of %s reads\n %q, want\n %q", name, got, want)
+		}
+	}
+}
