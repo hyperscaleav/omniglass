@@ -1038,7 +1038,7 @@ export type ApprovalBody = {
   permission: string;
   /** Since when the driver's match has found this: it moves only when what it found changes */
   proposed_at: string;
-  /** For a re_point, the record whose link moves to this one */
+  /** For a re_point, the record whose link moves to this one; absent when the caller cannot read what it is linked to */
   replaces?: string;
   /** What the item is about */
   subject: ApprovalSubjectBody;
@@ -7019,12 +7019,14 @@ export const RecordMatchBodyOutcome = {
 
 export type RecordMatchBody = {
   /**
-     * For shared, the other records of the same service on the same component or system, the first five by name
+     * For shared, the other records of the same service on the same component or system, the first five by name, those the caller can see
      * @nullable
      */
   also_on: string[] | null;
   /** How many other records those are in all */
   also_on_count: number;
+  /** How many of them are linked to something the caller cannot read, so are counted and not named */
+  also_on_hidden: number;
   /**
      * Those of them the caller can read
      * @nullable

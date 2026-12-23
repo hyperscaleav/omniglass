@@ -38,7 +38,7 @@ const move = item({
 });
 const notMine = item({
   id: "re_point~3", kind: "re_point", subject: { kind: "record", name: "R-9", key: "ucc-room-id" }, can_approve: false,
-  matched_on: { field: "UCC room id", value: "9", components: [] }, replaces: "R-8", current_hidden: true, choices: [], found: 1,
+  matched_on: { field: "UCC room id", value: "9", components: [] }, current_hidden: true, choices: [], found: 1,
 });
 const first = item({
   id: "first_match~5", kind: "first_match", subject: { kind: "record", name: "D-600", key: "ucc-device-id" },
@@ -112,10 +112,10 @@ describe("Approvals", () => {
     expect(screen.getByTestId("approvals-count").textContent).toBe("3");
     const amb = screen.getByTestId("approval-ambiguous_match-D-415A");
     expect(within(amb).getByText("Cisco Room Kit")).toBeTruthy();
-    // A re-point names the ID it replaces. A row whose target the reader cannot
-    // see counts it, and cannot be picked.
+    // A row whose target the reader cannot see counts it, names nothing linked
+    // to it, and cannot be picked.
     const mine = screen.getByTestId("approval-re_point-R-9");
-    expect(within(mine).getByText(/^replaces/).textContent).toBe("replaces R-8");
+    expect(within(mine).queryByText(/^replaces/)).toBeNull();
     expect(within(mine).getByTestId("approval-links").textContent!.trim()).toBe("1 you cannot see");
     expect((within(mine).getByRole("checkbox") as HTMLInputElement).disabled).toBe(true);
     // A candidate whose place the reader cannot read has its name alone.
@@ -248,6 +248,7 @@ describe("Approvals", () => {
       id: "re_point~7", kind: "re_point", subject: { kind: "record", name: "D-701", key: "ucc-device-id" }, replaces: "D-700", current: codec, choices: [codec], found: 1,
     })], routes: places });
     const row = await screen.findByTestId("approval-re_point-D-701");
+    expect(within(row).getByText(/^replaces/).textContent).toBe("replaces D-700");
     await waitFor(() => expect(within(row).getByTestId("approval-links").textContent!.trim()).toBe("Spare BarHQ / Wilkins"));
   });
 

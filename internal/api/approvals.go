@@ -48,7 +48,7 @@ type approvalBody struct {
 	Current       *matchedThingBody   `json:"current,omitempty" doc:"What the subject is linked to now; absent when nothing is, or when the caller cannot read it"`
 	CurrentBy     string              `json:"current_by,omitempty" enum:"hand,proposal,match,derived,seed" doc:"How the current link was made: hand by a person or a token, proposal by a person approving an item here, match by the driver's match, seed by the lab seed"`
 	CurrentHidden bool                `json:"current_hidden" doc:"Whether the subject is linked to something the caller cannot read, so is not named"`
-	Replaces      string              `json:"replaces,omitempty" doc:"For a re_point, the record whose link moves to this one"`
+	Replaces      string              `json:"replaces,omitempty" doc:"For a re_point, the record whose link moves to this one; absent when the caller cannot read what it is linked to"`
 	Choices       []matchedThingBody  `json:"choices" doc:"What approving links the subject to: the one for a first_match, a link_move or a re_point, the candidates to choose from for an ambiguous_match, each named by its uuid in an approval. Only those the caller can read are named, and each of those may be chosen"`
 	Found         int                 `json:"found" doc:"How many choices there are, those the caller cannot read too. With more, the match stopped counting here"`
 	More          bool                `json:"more" doc:"Whether the match found more things than it names: the choices are the first it found, and found counts one past them"`

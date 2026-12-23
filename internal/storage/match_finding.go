@@ -37,9 +37,12 @@ type MatchFinding struct {
 	// another component or system, or none, or more than one.
 	DiffersFromLink bool
 	// AlsoOn names the first few other records of the same service that are on
-	// the one thing a shared record fits, and AlsoOnCount counts them all.
-	AlsoOn      []string
-	AlsoOnCount int
+	// the one thing a shared record fits, and AlsoOnCount counts them all. One
+	// linked to something the caller may not view is not named: AlsoOnHidden
+	// counts those.
+	AlsoOn       []string
+	AlsoOnCount  int
+	AlsoOnHidden int
 	// Waiting is a proposal that waits in Approvals, and Rejected one a person
 	// rejected there.
 	Waiting, Rejected bool
@@ -88,7 +91,9 @@ func readFindings(ctx context.Context, q querier, asks []recordAsk, components, 
 	args := append(append([]any{services, keys, values}, cf.Args...), sf.Args...)
 	// What a record is on is shared by the whole service, so each such thing's
 	// records are read once, not once for each record on it. They are what the
-	// pass calls shared (markShared), read by the same two indexes.
+	// pass calls shared (markShared), read by the same two indexes. One is named
+	// when it has no link, since the service's own list shows it, or when the
+	// caller may view what it is linked to, as the relationship list shows it.
 	with := joinReadFilters(cf, sf)
 	if with == "" {
 		with = "with "
@@ -110,8 +115,13 @@ func readFindings(ctx context.Context, q querier, asks []recordAsk, components, 
 			select distinct s.service_id, s.candidate_ids[1] as target from ask
 			join service_record s on s.service_id = ask.service and s.key_id = ask.key_id and s.value = ask.value and s.outcome = 'shared'
 		), alike as materialized (
-			select one.service_id, one.target, (array_agg(v.value order by v.value))[1:`+strconv.Itoa(alsoOnKept+1)+`] as names, count(*)::int as n
+			select one.service_id, one.target, (array_agg(v.value order by v.value) filter (where v.shown))[1:`+strconv.Itoa(alsoOnKept+1)+`] as names,
+				count(*)::int as n, (count(*) filter (where not v.shown))::int as hidden
 			from one cross join lateral (
+				select x.key_id, x.value, not exists (select 1 from manages_relationship l
+					where l.upstream_component_id = one.service_id and l.key_id = x.key_id and l.value = x.value and l.ended_at is null
+						and not coalesce(case when l.downstream_component_id is not null then `+cf.Pred("l.downstream_component_id")+` else `+sf.Pred("l.downstream_system_id")+` end, false)) as shown
+				from (
 				select o.key_id, o.value from service_record o
 				where o.service_id = one.service_id and o.candidate_ids[1] = one.target and o.outcome in ('matched', 'shared')
 				union
@@ -119,15 +129,12 @@ func readFindings(ctx context.Context, q querier, asks []recordAsk, components, 
 				where r.downstream_component_id = one.target and r.upstream_component_id = one.service_id and r.ended_at is null
 				union
 				select r.key_id, r.value from manages_relationship r
-				where r.downstream_system_id = one.target and r.upstream_component_id = one.service_id and r.ended_at is null) v
+				where r.downstream_system_id = one.target and r.upstream_component_id = one.service_id and r.ended_at is null) x) v
 			group by 1, 2
 		)
 		select ask.n, case when svc.matches then coalesce(s.outcome, '') else '' end, coalesce(s.line, ''), coalesce(ft.label, ''), coalesce(s.said_value, ''),
-			s.found, coalesce((array_remove(alike.names, s.value))[1:`+strconv.Itoa(alsoOnKept)+`], '{}'), coalesce(alike.n - 1, 0),
-			-- A proposal stands: the same test as waitingRecordsSQL, by what the pass keeps.
-			s.first_match or s.moved or (s.outcome in ('several', 'shared') and s.proposed_since <> '{}'),
-			exists (select 1 from approval_rejection j where j.service_id = s.service_id and j.key_id = s.key_id and j.value = s.value
-				and j.target_ids = case s.outcome when 'several' then s.candidate_ids else s.candidate_ids[1:1] end),
+			s.found, coalesce((array_remove(alike.names, s.value))[1:`+strconv.Itoa(alsoOnKept)+`], '{}'), coalesce(alike.n - 1, 0), coalesce(alike.hidden, 0),
+			waits.kind is not null, `+rejectedSQL("waits.kind", "s.service_id", "s.key_id", "s.value", "case waits.kind when '"+ApprovalAmbiguousMatch+"' then s.candidate_ids else s.candidate_ids[1:1] end")+`,
 			s.candidate_ids::text[],
 			array(select array[f.name, f.label, sf.said_value] from service_record_field sf join property_type f on f.id = sf.field_key_id
 				where sf.service_id = s.service_id and sf.key_id = s.key_id and sf.value = s.value and sf.field_key_id <> s.key_id and sf.compared
@@ -138,6 +145,7 @@ func readFindings(ctx context.Context, q querier, asks []recordAsk, components, 
 				select 'system', y.id::text, y.name, coalesce(y.label, '') from system y where y.id = any(s.candidate_ids) and `+sf.Pred("y.id")+`) x order by x.name, x.id)
 		from ask join svc on svc.id = ask.service
 		join service_record s on s.service_id = ask.service and s.key_id = ask.key_id and s.value = ask.value
+		cross join lateral (select `+waitsAsSQL+` as kind) waits
 		left join alike on s.outcome = 'shared' and alike.service_id = s.service_id and alike.target = s.candidate_ids[1]
 		left join property_type ft on ft.id = s.field_key_id`, args...)
 	if err != nil {
@@ -149,7 +157,7 @@ func readFindings(ctx context.Context, q querier, asks []recordAsk, components, 
 		f := &recordFinding{}
 		var says, things [][]string
 		var proposed, rejected bool
-		if err := rows.Scan(&n, &f.Outcome, &f.Line, &f.MatchedOn.Field, &f.MatchedOn.Value, &f.Found, &f.AlsoOn, &f.AlsoOnCount, &proposed, &rejected, &f.targets, &says, &things); err != nil {
+		if err := rows.Scan(&n, &f.Outcome, &f.Line, &f.MatchedOn.Field, &f.MatchedOn.Value, &f.Found, &f.AlsoOn, &f.AlsoOnCount, &f.AlsoOnHidden, &proposed, &rejected, &f.targets, &says, &things); err != nil {
 			return nil, fmt.Errorf("storage: read what records matched: %w", err)
 		}
 		f.Waiting, f.Rejected = proposed && !rejected, proposed && rejected

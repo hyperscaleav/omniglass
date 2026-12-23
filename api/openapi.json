@@ -1263,7 +1263,7 @@
             "type": "string"
           },
           "replaces": {
-            "description": "For a re_point, the record whose link moves to this one",
+            "description": "For a re_point, the record whose link moves to this one; absent when the caller cannot read what it is linked to",
             "type": "string"
           },
           "subject": {
@@ -19192,7 +19192,7 @@
         "additionalProperties": false,
         "properties": {
           "also_on": {
-            "description": "For shared, the other records of the same service on the same component or system, the first five by name",
+            "description": "For shared, the other records of the same service on the same component or system, the first five by name, those the caller can see",
             "items": {
               "type": "string"
             },
@@ -19203,6 +19203,11 @@
           },
           "also_on_count": {
             "description": "How many other records those are in all",
+            "format": "int64",
+            "type": "integer"
+          },
+          "also_on_hidden": {
+            "description": "How many of them are linked to something the caller cannot read, so are counted and not named",
             "format": "int64",
             "type": "integer"
           },
@@ -19265,6 +19270,7 @@
           "differs_from_link",
           "also_on",
           "also_on_count",
+          "also_on_hidden",
           "waiting",
           "rejected"
         ],

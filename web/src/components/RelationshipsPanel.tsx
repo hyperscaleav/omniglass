@@ -118,13 +118,22 @@ const moreWords = (left: number) => (left > PAGE ? `Show ${PAGE} more of ${left}
 // The kind of proposal a finding waits in Approvals as.
 const waitsAs = (m: RecordMatch) => (m.outcome === "several" ? "ambiguous_match" : m.outcome === "shared" ? "re_point" : m.differs_from_link ? "link_move" : "first_match");
 
+// listed joins words as a list: "a", "a and b", "a, b and c".
+const listed = (words: string[]) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`);
+
 // MatchFacts is what the driver's match looked up for a record and what came of
 // it (#3760, #3889), a line for each fact, with a link to each thing the caller
 // can read. approvals is the service whose Approvals the reader can open.
 function MatchFacts(props: { match: RecordMatch; approvals?: string }): JSX.Element {
   const m = () => props.match;
   const found = () => m().candidates ?? [];
-  const moreOthers = () => m().also_on_count - (m().also_on ?? []).length;
+  // The service's other records on the same thing: some by name, then how many
+  // more there are and how many the reader cannot see.
+  const others = () => {
+    const names = m().also_on ?? [];
+    const more = m().also_on_count - m().also_on_hidden - names.length;
+    return listed([...names, ...(more > 0 ? [`${more} more`] : []), ...(m().also_on_hidden > 0 ? [`${m().also_on_hidden} you cannot see`] : [])]);
+  };
   const things = () => (
     <For each={found()}>
       {(c, i) => <>{i() > 0 ? ", " : ""}<a href={withBase(endHref(c.kind, c.id))} class="font-medium hover:underline">{entityLabel(c)}</a></>}
@@ -140,7 +149,7 @@ function MatchFacts(props: { match: RecordMatch; approvals?: string }): JSX.Elem
         // The server stops counting past 20, so the rest are said to be there, never counted.
         return <>{things()}{m().found > found().length ? " and more" : ""}</>;
       case "shared":
-        return `also on ${(m().also_on ?? []).join(", ")}${moreOthers() > 0 ? ` and ${moreOthers()} more` : ""}`;
+        return `also on ${others()}`;
       case "disagrees":
         return found().length > 0 ? <>two values on {things()}</> : "two values";
       case "loop":

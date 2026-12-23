@@ -36,6 +36,9 @@ func factsOf(m *storage.MatchFinding) string {
 	out := strings.TrimSpace(m.Outcome + ": " + strings.TrimSpace(m.MatchedOn.Field+" "+m.MatchedOn.Value))
 	if m.AlsoOnCount > 0 {
 		out += fmt.Sprintf("; also on %s of %d", strings.Join(m.AlsoOn, ", "), m.AlsoOnCount)
+		if m.AlsoOnHidden > 0 {
+			out += fmt.Sprintf(", %d hidden", m.AlsoOnHidden)
+		}
 	}
 	if m.Waiting {
 		out += "; waiting"
@@ -230,4 +233,85 @@ func TestARecordNamesTheOthersThatHaveItsValue(t *testing.T) {
 	r.match()
 	r.wantMatch("one of eight", "cloud", "d3", "shared: Serial number SN1; also on d0, d1, d2, d4, d5 of 7")
 	r.wantMatch("the last of eight", "cloud", "d7", "shared: Serial number SN1; also on d0, d1, d2, d3, d4 of 7")
+}
+
+// A record linked to something the caller may not view is counted among the
+// others and never named, as the relationship list leaves that link out. Nor
+// does Approvals name it as what a re-point replaces.
+func TestARecordLinkedOutOfTheCallersReadIsCountedNotNamed(t *testing.T) {
+	t.Parallel()
+	r := newMatchRig(t)
+	r.at("cloud", "platform", "")
+	for _, c := range []string{"codec-1", "codec-2"} {
+		r.at(c, "", "")
+	}
+	r.says("codec-1", "serial-number", "SN1")
+	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
+	r.matchAndApprove()
+	r.hears("cloud", "ucc-device-id", "d2", "serial-number=SN1")
+	r.match()
+	blind := scope.Set{IDs: []string{r.ids["cloud"]}}
+	facts := func(value string, read scope.Set) string {
+		t.Helper()
+		return factsOf(r.unmatched("cloud", value, read, scope.Set{}).Match)
+	}
+	if got, want := facts("d2", all), "shared: Serial number SN1; also on d1 of 1; waiting"; got != want {
+		t.Errorf("a caller who may view both ends reads\n %q, want\n %q", got, want)
+	}
+	if got, want := facts("d2", blind), "shared: Serial number SN1; also on  of 1, 1 hidden; waiting"; got != want {
+		t.Errorf("a caller who may not view codec-1 reads\n %q, want\n %q", got, want)
+	}
+	sc := storage.ApprovalScopes{LocationRead: all, RelationshipScopes: storage.RelationshipScopes{ComponentRead: blind, ComponentUpdate: blind}}
+	if a := r.approvals(storage.ApprovalFilter{}, sc); len(a) != 1 || a[0].Replaces != "" || !a[0].CurrentHidden {
+		t.Errorf("the re-point reads %+v, want it to name no record it replaces", a)
+	}
+	// One with no link is on the service's own list, so it is still named. One
+	// that fits codec-1 and is linked to something hidden is not.
+	r.says("codec-2", "serial-number", "SN2")
+	r.hears("cloud", "ucc-device-id", "d3", "serial-number=SN1")
+	r.hears("cloud", "ucc-device-id", "d4", "serial-number=SN1")
+	_, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: "cloud", DownstreamKind: "component",
+		Downstream: "codec-2", Key: "ucc-device-id", Value: "d4"}, allRelScopes())
+	r.must(err)
+	r.match()
+	if got, want := facts("d2", blind), "shared: Serial number SN1; also on d3 of 3, 2 hidden; waiting"; got != want {
+		t.Errorf("with two more a caller who may not view the codecs reads\n %q, want\n %q", got, want)
+	}
+}
+
+// A rejection answers one kind of proposal. Where the same thing is proposed
+// again as another kind, because a person linked the record or ended its link,
+// it waits, in Approvals and beside the record alike.
+func TestARejectionAnswersItsOwnKind(t *testing.T) {
+	t.Parallel()
+	r := newMatchRig(t)
+	r.at("cloud", "platform", "")
+	r.at("codec-1", "", "")
+	r.at("codec-2", "", "")
+	r.says("codec-1", "serial-number", "SN1")
+	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
+	r.match()
+	reject := func(kind string) {
+		t.Helper()
+		a := r.only("to reject")
+		if a.Kind != kind {
+			t.Fatalf("a %s waits, want a %s", a.Kind, kind)
+		}
+		_, err := r.gw.RejectApprovals(r.ctx, "", []string{a.ID}, allApprovalScopes())
+		r.must(err)
+	}
+	full := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
+	reject(storage.ApprovalFirstMatch)
+	r.wantMatch("the first match rejected", "cloud", "d1", "matched: Serial number SN1; rejected")
+	_, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: "cloud", DownstreamKind: "component",
+		Downstream: "codec-2", Key: "ucc-device-id", Value: "d1"}, full)
+	r.must(err)
+	r.match()
+	if got, want := factsOf(r.relationshipOf("codec-2", "d1", full).Match), "matched: Serial number SN1; waiting"; got != want {
+		t.Errorf("linked elsewhere by hand it reads\n %q, want\n %q", got, want)
+	}
+	reject(storage.ApprovalLinkMove)
+	if got, want := factsOf(r.relationshipOf("codec-2", "d1", full).Match), "matched: Serial number SN1; rejected"; got != want {
+		t.Errorf("the move rejected it reads\n %q, want\n %q", got, want)
+	}
 }

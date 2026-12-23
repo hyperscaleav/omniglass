@@ -28,7 +28,8 @@ compared and its value, such as "Serial number SN4". **Links to** is what approv
   person made shows a disagreement: the match never changes it, it only asks.
 - **Re-point.** A record has no link, but it says the same thing as another record of the same service
   that is linked. This happens when a service gives a device a new ID. Approving moves the link from
-  the old record to the new one. The row says which ID it replaces.
+  the old record to the new one. The row says which ID it replaces, when you
+  can see what that one is linked to.
 
 An item goes away by itself when its record gets linked some other way, or when the match finds
 something else.

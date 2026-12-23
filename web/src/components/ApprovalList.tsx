@@ -325,7 +325,7 @@ function choiceOptions(choices: Choice[], wheres: ReadonlyMap<string, string>): 
 
 // movesFrom is what a link move would take the link off. A re-point links to
 // what its other record is linked to already, so it moves from nothing else.
-const movesFrom = (a: Approval) => (a.replaces ? undefined : a.current);
+const movesFrom = (a: Approval) => (a.kind === "re_point" ? undefined : a.current);
 
 // LinksTo is what approving an item links its subject to: a choice to make
 // for an ambiguous match, the one thing for the rest, with what it is linked
@@ -386,7 +386,7 @@ function LinksTo(props: { item: Approval; wheres: ReadonlyMap<string, string>; c
           </span>
         )}
       </Show>
-      <Show when={!a().replaces && a().current_hidden}>
+      <Show when={a().kind !== "re_point" && a().current_hidden}>
         <span class="text-faint">now on something you cannot see</span>
       </Show>
     </div>

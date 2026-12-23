@@ -12,8 +12,9 @@ type recordMatchBody struct {
 	Found           int                `json:"found" doc:"How many components or systems the line found, those the caller cannot read too. Counting stops past 20, so 21 means more than 20"`
 	Candidates      []matchedThingBody `json:"candidates" doc:"Those of them the caller can read"`
 	DiffersFromLink bool               `json:"differs_from_link" doc:"For a relationship, whether the match now says something else of it: another component or system, none, or more than one. Nothing moves or ends it: a person decides"`
-	AlsoOn          []string           `json:"also_on" doc:"For shared, the other records of the same service on the same component or system, the first five by name"`
+	AlsoOn          []string           `json:"also_on" doc:"For shared, the other records of the same service on the same component or system, the first five by name, those the caller can see"`
 	AlsoOnCount     int                `json:"also_on_count" doc:"How many other records those are in all"`
+	AlsoOnHidden    int                `json:"also_on_hidden" doc:"How many of them are linked to something the caller cannot read, so are counted and not named"`
 	Waiting         bool               `json:"waiting" doc:"Whether it waits in GET /approvals"`
 	Rejected        bool               `json:"rejected" doc:"Whether a person rejected it there. It waits again when the match finds something else"`
 }
@@ -43,7 +44,7 @@ func toRecordMatchBody(m *storage.MatchFinding) *recordMatchBody {
 		return nil
 	}
 	b := &recordMatchBody{Outcome: m.Outcome, Line: m.Line, MatchedOn: lookedUpBody(m.MatchedOn), Found: m.Found, DiffersFromLink: m.DiffersFromLink,
-		AlsoOn: append([]string{}, m.AlsoOn...), AlsoOnCount: m.AlsoOnCount, Waiting: m.Waiting, Rejected: m.Rejected,
+		AlsoOn: append([]string{}, m.AlsoOn...), AlsoOnCount: m.AlsoOnCount, AlsoOnHidden: m.AlsoOnHidden, Waiting: m.Waiting, Rejected: m.Rejected,
 		Candidates: make([]matchedThingBody, 0, len(m.Candidates))}
 	for _, c := range m.Candidates {
 		b.Candidates = append(b.Candidates, matchedThingBody(c))

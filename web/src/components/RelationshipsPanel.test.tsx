@@ -641,7 +641,7 @@ describe("RelationshipsPanel", () => {
     describe("what the driver's match says", () => {
       const codec9 = { ...annex, key: "ucc-device-id", value: "dev-9",
         says: [{ key: "manufacturer", label: "Manufacturer", value: "Acme" }, { key: "model-number", label: "Model number", value: "Kit 5" }, { key: "serial-number", label: "Serial number", value: "SN1" }],
-        match: { outcome: "several", found: 2, differs_from_link: false, matched_on: { field: "Serial number", value: "SN1" }, also_on: [], also_on_count: 0, waiting: true, rejected: false,
+        match: { outcome: "several", found: 2, differs_from_link: false, matched_on: { field: "Serial number", value: "SN1" }, also_on: [], also_on_count: 0, also_on_hidden: 0, waiting: true, rejected: false,
           candidates: [{ kind: "component", id: CODEC, name: "codec-1", label: "Codec 1" }] } };
 
       it("says what an unmatched thing is and what it matched on, naming only those the server named", async () => {
@@ -703,8 +703,11 @@ describe("RelationshipsPanel", () => {
 
       it.each([
         ["nothing found", { outcome: "none", found: 0 }, ["Serial number SN1", "no match"]],
-        ["others of the service have it", { outcome: "shared", found: 1, also_on: ["d1", "d2"], also_on_count: 4 }, ["Serial number SN1", "also on d1, d2 and 2 more"]],
-        ["another has it and is linked", { outcome: "shared", found: 1, also_on: ["d1"], also_on_count: 1, waiting: true }, ["Serial number SN1", "also on d1", "Approvals"]],
+        ["others of the service have it", { outcome: "shared", found: 1, also_on: ["d1", "d2"], also_on_count: 4, also_on_hidden: 0 }, ["Serial number SN1", "also on d1, d2 and 2 more"]],
+        ["another the reader cannot see has it too", { outcome: "shared", found: 1, also_on: ["d3"], also_on_count: 2, also_on_hidden: 1 }, ["Serial number SN1", "also on d3 and 1 you cannot see"]],
+        ["only one the reader cannot see has it", { outcome: "shared", found: 1, also_on: [], also_on_count: 1, also_on_hidden: 1 }, ["Serial number SN1", "also on 1 you cannot see"]],
+        ["many have it, some of them hidden", { outcome: "shared", found: 1, also_on: ["d1", "d2"], also_on_count: 7, also_on_hidden: 2 }, ["Serial number SN1", "also on d1, d2, 3 more and 2 you cannot see"]],
+        ["another has it and is linked", { outcome: "shared", found: 1, also_on: ["d1"], also_on_count: 1, also_on_hidden: 0, waiting: true }, ["Serial number SN1", "also on d1", "Approvals"]],
         ["a person ended the link", { outcome: "unlinked", found: 1 }, ["Serial number SN1", "link ended by a person"]],
         ["a person rejected it", { outcome: "matched", found: 1, rejected: true }, ["Serial number SN1", "rejected"]],
         ["a component with two values", { outcome: "disagrees", found: 1 }, ["Serial number SN1", "two values on Codec 1"]],
@@ -767,7 +770,7 @@ describe("RelationshipsPanel", () => {
       });
 
       const matched = (over: object = {}, r: Partial<Relationship> = {}) =>
-        rel("dev-42", { by: "match", last_reported_at: ago(5), ...r, match: { outcome: "matched", found: 1, candidates: [], differs_from_link: false, matched_on: { field: "Serial number", value: "SN1" }, also_on: [], also_on_count: 0, waiting: false, rejected: false, ...over } } as Partial<Relationship>);
+        rel("dev-42", { by: "match", last_reported_at: ago(5), ...r, match: { outcome: "matched", found: 1, candidates: [], differs_from_link: false, matched_on: { field: "Serial number", value: "SN1" }, also_on: [], also_on_count: 0, also_on_hidden: 0, waiting: false, rejected: false, ...over } } as Partial<Relationship>);
 
       it("says a link was made by the driver's match, and by which field", async () => {
         const r = matched();
@@ -1353,7 +1356,7 @@ describe("RelationshipsPanel", () => {
         ...annex, key: "ucc-device-id", value, values: [],
         says: [{ key: "serial-number", label: "Serial number", value: "SN2" }],
         match: { outcome: "shared", found: 1, differs_from_link: false, matched_on: { field: "Serial number", value: "SN2" },
-          also_on: [other], also_on_count: 1, waiting: false, rejected: false, candidates: [] },
+          also_on: [other], also_on_count: 1, also_on_hidden: 0, waiting: false, rejected: false, candidates: [] },
       });
       const q = await mount({ rels: { relationships: [rel("dev-42")] }, unmatched: inbox(twin("dev-7", "dev-8"), twin("dev-8", "dev-7")) });
       await showUnmatched(q);

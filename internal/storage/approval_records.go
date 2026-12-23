@@ -90,6 +90,62 @@ func parseRecordItem(id string) (parsedRecordItem, bool) {
 	return it, true
 }
 
+// recordWait is one kind of proposal a record can wait as: when the
+// service_record row s waits as it, the link approving it would end, and the
+// things it proposes.
+type recordWait struct{ kind, where, link, targets string }
+
+// recordWaits is every kind a record can wait as, no two of which can hold of one
+// record. It is the one place that says so: Approvals lists by it
+// (waitingRecordsSQL), and what the match found says by it whether the record
+// waits (waitsAsSQL). An empty proposed_since is a record linked since the match
+// last looked at it: what was found for it is answered.
+var recordWaits = func() []recordWait {
+	// The record's own live link, and those of the service's records on the one
+	// thing it fits, each read by its index.
+	own := `from manages_relationship r where r.upstream_component_id = s.service_id and r.key_id = s.key_id and r.value = s.value and r.ended_at is null`
+	there := `from manages_relationship o where o.upstream_component_id = s.service_id and o.ended_at is null
+		and (o.downstream_component_id = s.candidate_ids[1] or o.downstream_system_id = s.candidate_ids[1])`
+	free := `not exists (select 1 ` + own + `)`
+	return []recordWait{
+		{ApprovalAmbiguousMatch, `s.outcome = 'several' and s.proposed_since <> '{}' and ` + free, `null::uuid`, `s.candidate_ids`},
+		{ApprovalFirstMatch, `s.first_match and ` + free, `null::uuid`, `s.candidate_ids[1:1]`},
+		{ApprovalLinkMove, `s.outcome = 'matched' and s.moved and exists (select 1 ` + own + ` and coalesce(r.downstream_component_id, r.downstream_system_id) <> s.candidate_ids[1])`,
+			`(select r.id ` + own + `)`, `s.candidate_ids[1:1]`},
+		{ApprovalRePoint, `s.outcome = 'shared' and s.proposed_since <> '{}' and ` + free + ` and (select count(*) ` + there + `) = 1`,
+			`(select (array_agg(o.id))[1] ` + there + `)`, `s.candidate_ids[1:1]`},
+	}
+}()
+
+// waitsAsSQL is the kind the service_record row s waits as, null for none.
+var waitsAsSQL = func() string {
+	out := "case"
+	for _, w := range recordWaits {
+		out += " when " + w.where + " then '" + w.kind + "'"
+	}
+	return out + " end"
+}()
+
+// rejectedSQL is whether a person rejected a proposal of this kind and these
+// things for the record. A rejection of another kind answers another question.
+func rejectedSQL(kind, service, key, value, targets string) string {
+	return `exists (select 1 from approval_rejection j where j.kind = ` + kind + ` and j.service_id = ` + service + `
+		and j.key_id = ` + key + ` and j.value = ` + value + ` and j.target_ids = ` + targets + `)`
+}
+
+// recordWaitsArms is a row for each record of the services in $1 that waits, as
+// each kind.
+func recordWaitsArms() string {
+	var arms []string
+	for _, w := range recordWaits {
+		arms = append(arms, `select '`+w.kind+`'::text as kind, s.service_id, s.key_id, s.value, `+w.link+` as link, `+w.targets+` as targets, s.decided_at
+		from service_record s where `+w.where+` and s.service_id = any($1::uuid[])`)
+	}
+	return strings.Join(arms, `
+		union all
+		`)
+}
+
 // waitingRecordsSQL reads, for the services in $1, each record that waits
 // for approval, as kind, record, the link it would end (empty for none), its
 // targets and when the pass decided. A record narrows it to one ($2..$4), a
@@ -99,37 +155,12 @@ func parseRecordItem(id string) (parsedRecordItem, bool) {
 // is once (a walk up its parents and systems), not once for each item that
 // names it. waiting is not materialized, so a record's filter ($2..$4)
 // still narrows each of its parts rather than every record of the service
-// being read first. An empty proposed_since is a record linked since the match
-// last looked at it: what was found for it is answered. live is not
-// materialized: each lookup in it folds into an index probe by the record or
-// the service (manages_relationship_upstream_record_idx), rather than reading
-// every live link in the fleet once per item decided.
+// being read first. Each lookup of a live link is an index probe by the
+// record or by the thing it leads to, never a read of every live link in the
+// fleet once per item decided.
 var waitingRecordsSQL = `
-	with live as not materialized (
-		select r.* from manages_relationship r where r.ended_at is null
-	), waiting as not materialized (
-		select 'ambiguous_match'::text as kind, s.service_id, s.key_id, s.value, null::uuid as link, s.candidate_ids as targets, s.decided_at
-		from service_record s
-		where s.outcome = 'several' and s.proposed_since <> '{}' and s.service_id = any($1::uuid[])
-		  and not exists (select 1 from live r where r.upstream_component_id = s.service_id and r.key_id = s.key_id and r.value = s.value)
-		union all
-		select 'first_match', s.service_id, s.key_id, s.value, null::uuid, s.candidate_ids[1:1], s.decided_at
-		from service_record s
-		where s.first_match and s.service_id = any($1::uuid[])
-		  and not exists (select 1 from live r where r.upstream_component_id = s.service_id and r.key_id = s.key_id and r.value = s.value)
-		union all
-		select 'link_move', s.service_id, s.key_id, s.value, r.id, s.candidate_ids[1:1], s.decided_at
-		from service_record s join live r on r.upstream_component_id = s.service_id and r.key_id = s.key_id and r.value = s.value
-		where s.outcome = 'matched' and s.moved and s.service_id = any($1::uuid[])
-		  and coalesce(r.downstream_component_id, r.downstream_system_id) <> s.candidate_ids[1]
-		union all
-		select 're_point', s.service_id, s.key_id, s.value, o.id, s.candidate_ids[1:1], s.decided_at
-		from service_record s cross join lateral (
-			select (array_agg(o.id))[1] as id, count(*) as n from live o
-			where o.upstream_component_id = s.service_id
-			  and (o.downstream_component_id = s.candidate_ids[1] or o.downstream_system_id = s.candidate_ids[1])) o
-		where s.outcome = 'shared' and s.proposed_since <> '{}' and s.service_id = any($1::uuid[]) and o.n = 1
-		  and not exists (select 1 from live r where r.upstream_component_id = s.service_id and r.key_id = s.key_id and r.value = s.value)
+	with waiting as not materialized (
+		` + recordWaitsArms() + `
 	), placed as materialized (
 		select t.id from (
 			select distinct t.id from waiting w left join manages_relationship r on r.id = w.link
@@ -147,8 +178,7 @@ var waitingRecordsSQL = `
 	  and ($5::text is null or w.kind = $5)
 	  and ($6::uuid[] is null or exists (
 		select 1 from placed p where p.id = any(w.targets) or p.id = coalesce(r.downstream_component_id, r.downstream_system_id)))
-	  and not exists (select 1 from approval_rejection j where j.kind = w.kind and j.service_id = w.service_id
-		and j.key_id = w.key_id and j.value = w.value and j.target_ids = w.targets)
+	  and not ` + rejectedSQL("w.kind", "w.service_id", "w.key_id", "w.value", "w.targets") + `
 	order by w.decided_at desc nulls last, w.service_id, w.key_id, w.value
 	limit ` + strconv.Itoa(approvalsMost)
 
@@ -265,9 +295,6 @@ func describeWaitingRecords(ctx context.Context, q querier, ws []waitingRecord, 
 			a.Found = max(f.Found, len(w.targets))
 			a.More = a.Found > len(w.targets)
 		}
-		if w.kind == ApprovalRePoint {
-			a.Replaces = w.was
-		}
 		if s, ok := svcs[w.service]; ok {
 			up := s.MatchedThing
 			a.Upstream = &up
@@ -291,6 +318,9 @@ func describeWaitingRecords(ctx context.Context, q querier, ws []waitingRecord, 
 			if t, ok := things[w.current]; ok {
 				cur := t.MatchedThing
 				a.Current = &cur
+				if w.kind == ApprovalRePoint {
+					a.Replaces = w.was
+				}
 				addPlace(t)
 			} else {
 				a.CurrentHidden = true
