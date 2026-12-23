@@ -1,0 +1,14 @@
+title: A sealed place to try a pull request
+description: One container holds the build, its database and its simulated fleet. It has no way out.
+steps:
+  - cli: { run: "id -u; omniglass system list | grep -m 4 '\"label\"'", shows: "65532" }
+    caption: This omniglass runs in a sandbox. Its command line runs in there too, as a user with no rights.
+  - cli: { run: "bash -c '</dev/tcp/1.1.1.1/443'; getent hosts example.com || echo no such name", shows: "unreachable" }
+    caption: From inside, the internet does not exist. There is no route, and no name is found.
+  - goto: /components/branch-01-mr65-1-scheduling-panel-1
+    caption: This panel is at the branch office. The sandbox's one outpost collects from every site.
+  - cli: { run: "omniglass component impairment set branch-01-mr65-1-scheduling-panel-1 --unplugged | grep unplugged", shows: "true" }
+    caption: Unplug it, from inside the sandbox.
+  - wait: { selector: '[data-testid="alarms-box"] >> text=Reachability lost', timeout: 50000 }
+    caption: It reads as down, and the rule raises an alarm, as on a real fleet.
+    poster: true
