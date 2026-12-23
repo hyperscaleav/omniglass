@@ -73,20 +73,19 @@ type alarmBody struct {
 	Systems      []string                `json:"systems,omitempty" doc:"The names of the systems the alarm's component is a member of; only on the fleet queue"`
 	LocationID   string                  `json:"location_id,omitempty" doc:"That location's uuid, the stable form of location; only on the fleet queue"`
 	SystemIDs    []string                `json:"system_ids,omitempty" doc:"Those systems' uuids, in the same order as systems; only on the fleet queue"`
-	ManagedBy    []upstreamComponentBody `json:"managed_by,omitempty" doc:"The components that manage the alarm's owner and that values holding its rule firing came through (#3633), by current name: each reported a value the rule read. The last set the firing held, kept once the alarm clears. A component the caller may not read (component:read) is named by its name and label alone, as plain text with no id (ADR-3633). Absent for a hand-raised alarm, when the values were the owner's own, and when every such component schedules the owner (scheduled_by)"`
+	ManagedBy    []upstreamComponentBody `json:"managed_by,omitempty" doc:"The components that manage the alarm's owner and that values holding its rule firing came through (#3633), by current name: each reported a value the rule read. The last set the firing held, kept once the alarm clears. A component the caller may not read (component:read) is named by its name and label alone, as plain text with no id (ADR-3869). Absent for a hand-raised alarm, when the values were the owner's own, and when every such component schedules the owner (scheduled_by)"`
 	ScheduledBy  []upstreamComponentBody `json:"scheduled_by,omitempty" doc:"The components that schedule the alarm's owner and that values holding its rule firing came through (#3633), named as managed_by names its components. A component is in one list or the other, by the relationship its values came through"`
 	// Dependency correlation (#3100, ADR-2895).
 	Caused     bool           `json:"caused,omitempty" doc:"Whether another alarm caused this one. A component's alarm is caused only where the cause is defined: a component it depends on stopped answering, so it stopped answering too or has no signal, or the switch port it is plugged into went dark. A system's is caused by the alarms of its members, or by a rule that explains it. A caused alarm is grouped under root_alarm, and its notifications are written suppressed as caused by an upstream outage while it is one (its clear too, unless its raise was told). False for a root"`
 	PromotedAt *time.Time     `json:"promoted_at,omitempty" doc:"When this alarm stopped being a caused alarm and became a root of its own: its root cleared and it was still failing once its rule's fire sustain had run since. root_alarm still names the outage that once explained it. Absent otherwise"`
-	RootAlarm  *alarmRootBody `json:"root_alarm,omitempty" doc:"The root alarm this one is (or, once promoted, was) caused by: the nearest alarm that caused it, a chain naming one root. When the root's component is outside the caller's component:read, it names that component by component and component_label alone, with no id, message or times (ADR-3633). Absent for a root"`
+	RootAlarm  *alarmRootBody `json:"root_alarm,omitempty" doc:"The root alarm this one is (or, once promoted, was) caused by: the nearest alarm that caused it, a chain naming one root. When the root's component is outside the caller's component:read, it names that component by component and component_label alone, with no id, message or times (ADR-3869). Absent for a root"`
 }
 
 // upstreamComponentBody is a component a value, event, log line or alarm came
 // through (#3633, #3739): the one shape every read names it by.
 type upstreamComponentBody struct {
-	Name  string `json:"name" doc:"The service, by its current name"`
-	Label string `json:"label,omitempty" doc:"What an operator reads for the managing component; absent when it has no label, and the name stands in"`
-	ID    string `json:"id,omitempty" doc:"The managing component's uuid, the stable form of name, so a link survives a rename; left out when the caller may not read the managing component (component:read), who then sees its name and label alone, as plain text (ADR-3633)"`
+	NameRef
+	ID string `json:"id,omitempty" doc:"The managing component's uuid, the stable form of name, so a link survives a rename; left out when the caller may not read the managing component (component:read), who then sees its name and label alone, as plain text (ADR-3869)"`
 }
 
 // splitAlarmServices sorts the components named on an alarm into the list
@@ -95,7 +94,7 @@ type upstreamComponentBody struct {
 // relates by before schedules routed values.
 func splitAlarmServices(svcs []storage.AlarmService) (managed, scheduled []upstreamComponentBody) {
 	for _, o := range svcs {
-		b := upstreamComponentBody{Name: o.Name, Label: o.Label, ID: o.ID}
+		b := upstreamComponentBody{NameRef: NameRef{Name: o.Name, Label: o.Label}, ID: o.ID}
 		if o.Through == relationship.TypeSchedules {
 			scheduled = append(scheduled, b)
 		} else {
@@ -107,7 +106,7 @@ func splitAlarmServices(svcs []storage.AlarmService) (managed, scheduled []upstr
 
 // scrubUpstreams leaves the id off each component the caller may not read
 // (component:read, in scope), keeping its name and label as plain text
-// (ADR-3633), and fills a missing label, in one scope read for every
+// (ADR-3869), and fills a missing label, in one scope read for every
 // reference given (#3739). A nil reference is skipped.
 func (a *authenticator) scrubUpstreams(ctx context.Context, gw storage.Gateway, refs []*upstreamComponentBody) error {
 	seen := map[string]bool{}
@@ -137,7 +136,7 @@ func (a *authenticator) scrubUpstreams(ctx context.Context, gw storage.Gateway, 
 			r.Label = labels[r.ID]
 		}
 		if !visible[r.ID] {
-			r.ID = ""
+			*r = r.NameRef.upstream()
 		}
 	}
 	return nil
@@ -145,7 +144,7 @@ func (a *authenticator) scrubUpstreams(ctx context.Context, gw storage.Gateway, 
 
 // scrubServices leaves the id off each component named on an alarm that the
 // caller may not read (component:read, in scope), keeping its name and label
-// as plain text (ADR-3633): a reader of the alarm sees which component its
+// as plain text (ADR-3869): a reader of the alarm sees which component its
 // values came through, and cannot open it from here. One scope read for the
 // whole response.
 func (a *authenticator) scrubServices(ctx context.Context, gw storage.Gateway, bodies []alarmBody) error {
@@ -187,10 +186,10 @@ type alarmRootBody struct {
 	ID             string     `json:"id,omitempty" doc:"The root alarm's id; absent when the caller may not read the root's component"`
 	Component      string     `json:"component" doc:"The root alarm's component, by name; empty when the root is a system's own alarm (a system event rule's that explains this one, #3209)"`
 	ComponentLabel string     `json:"component_label,omitempty" doc:"That component's current label; absent when it has none"`
-	ComponentID    string     `json:"component_id,omitempty" doc:"That component's uuid; absent for a system's own alarm, and when the caller may not read the component (component:read), which is then named by component and component_label alone (ADR-3633)"`
+	ComponentID    string     `json:"component_id,omitempty" doc:"That component's uuid; absent for a system's own alarm, and when the caller may not read the component (component:read), which is then named by component and component_label alone (ADR-3869)"`
 	Message        string     `json:"message,omitempty" doc:"The root alarm's message; absent when the caller may not read the root's component"`
-	RaisedAt       *time.Time `json:"raised_at,omitempty" doc:"When the root alarm was raised: the outage's start. Absent when the caller may not read the root's component (ADR-3633)"`
-	ClearedAt      *time.Time `json:"cleared_at,omitempty" doc:"When the root alarm cleared; absent while it is open, and when the caller may not read the root's component (ADR-3633), so a root with neither time may be hidden, not open"`
+	RaisedAt       *time.Time `json:"raised_at,omitempty" doc:"When the root alarm was raised: the outage's start. Absent when the caller may not read the root's component (ADR-3869)"`
+	ClearedAt      *time.Time `json:"cleared_at,omitempty" doc:"When the root alarm cleared; absent while it is open, and when the caller may not read the root's component (ADR-3869), so a root with neither time may be hidden, not open"`
 }
 
 func toAlarmBody(a *storage.Alarm) alarmBody {
@@ -246,12 +245,11 @@ func rootBodyOf(a *storage.Alarm) *alarmRootBody {
 	if a.RootAlarmID == "" || (a.RootComponentID == "" && a.OwnerKind != "system") {
 		return nil
 	}
-	return &alarmRootBody{ID: a.RootAlarmID, Component: a.RootComponentName, ComponentLabel: a.RootComponentLabel, ComponentID: a.RootComponentID,
-		Message: a.RootMessage, RaisedAt: a.RootRaisedAt, ClearedAt: a.RootClearedAt}
+	return &alarmRootBody{ID: a.RootAlarmID, Component: a.RootComponentName, ComponentLabel: a.RootComponentLabel, ComponentID: a.RootComponentID}
 }
 
 // scrubRoots names each alarm's root by its component's name and label alone
-// unless the caller may open that component (ADR-3633): a reader of the alarm
+// unless the caller may open that component (ADR-3869): a reader of the alarm
 // sees what caused it, and cannot open the root or read its alarm from here.
 // It does the same for each service the alarm names that the caller may not
 // read.
@@ -263,7 +261,16 @@ func (a *authenticator) scrubRoots(ctx context.Context, gw storage.Gateway, bodi
 	for i := range bodies {
 		roots[i] = &bodies[i].RootAlarm
 	}
-	return a.scrubRootRefs(ctx, gw, roots)
+	return a.scrubAndDescribeRoots(ctx, gw, roots)
+}
+
+// scrubAndDescribeRoots cuts each root the caller may not open down to its
+// component's name and label, then reads what the others say.
+func (a *authenticator) scrubAndDescribeRoots(ctx context.Context, gw storage.Gateway, roots []**alarmRootBody) error {
+	if err := a.scrubRootRefs(ctx, gw, roots); err != nil {
+		return err
+	}
+	return describeRoots(ctx, gw, roots)
 }
 
 // scrubRootRefs cuts each named root whose component the caller's
@@ -285,7 +292,7 @@ func (a *authenticator) scrubRootRefs(ctx context.Context, gw storage.Gateway, r
 	}
 	for _, r := range roots {
 		if *r != nil && (*r).ComponentID != "" && !rel.admits("component", &(*r).ComponentID) {
-			*r = &alarmRootBody{Component: (*r).Component, ComponentLabel: (*r).ComponentLabel}
+			*r = NameRef{Name: (*r).Component, Label: (*r).ComponentLabel}.root()
 		}
 	}
 	return nil

@@ -209,6 +209,10 @@ type System struct {
 	// The names the API addresses placement by; the ids above are internal.
 	ParentName   *string
 	LocationName *string
+	// ParentLabel and LocationLabel are those rows' labels, "" where a row has
+	// none or there is no row.
+	ParentLabel   string
+	LocationLabel string
 	// Path, PathSegments, and Renders are the dotted address and its two
 	// display-only compact forms (#627 Task 15), attached by attachSystemPaths
 	// after every GET or LIST fetch; see Component's own Path field for the
@@ -532,17 +536,20 @@ const systemCols = `id, name, coalesce(label, ''), name_generated, ordinal, labe
 	(select ty.name from system_type ty where ty.id = system.system_type_id) as system_type_handle,
 	parent_id, location_id,
 	(select count(*) from membership_relationship m where m.downstream_system_id = system.id and m.upstream_component_id is not null) as member_count,
-	(select p.name from system p where p.id = system.parent_id) as parent_name,
-	(select l.name from location l where l.id = system.location_id) as location_name,
+	(select array[p.name, coalesce(p.label, '')] from system p where p.id = system.parent_id) as parent_name,
+	(select array[l.name, coalesce(l.label, '')] from location l where l.id = system.location_id) as location_name,
 	created_at, updated_at`
 
 func scanSystem(row pgx.Row) (*System, error) {
 	var s System
+	var parent, location []string
 	if err := row.Scan(&s.ID, &s.Name, &s.Label, &s.NameGenerated, &s.Ordinal, &s.LabelGenerated, &s.StandardID, &s.StandardName,
 		&s.SystemTypeID, &s.SystemTypeName, &s.ParentID, &s.LocationID,
-		&s.MemberCount, &s.ParentName, &s.LocationName, &s.CreatedAt, &s.UpdatedAt); err != nil {
+		&s.MemberCount, &parent, &location, &s.CreatedAt, &s.UpdatedAt); err != nil {
 		return nil, err
 	}
+	s.ParentName, s.ParentLabel = nameAndLabel(parent)
+	s.LocationName, s.LocationLabel = nameAndLabel(location)
 	return &s, nil
 }
 

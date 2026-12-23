@@ -561,7 +561,7 @@ func TestALeafStaysUnderAnOpenRootWhenTheChainsRootClears(t *testing.T) {
 		t.Fatalf("open = %d, want the middle and the leaf", len(o))
 	}
 	if o["c-leaf"].RootAlarmID != o["b-mid"].ID {
-		t.Fatalf("the leaf is under %q (root cleared at %v), want the middle %s", o["c-leaf"].RootAlarmID, o["c-leaf"].RootClearedAt, o["b-mid"].ID)
+		t.Fatalf("the leaf is under %q, want the middle %s", o["c-leaf"].RootAlarmID, o["b-mid"].ID)
 	}
 }
 

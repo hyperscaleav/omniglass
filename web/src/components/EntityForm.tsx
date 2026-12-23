@@ -609,12 +609,12 @@ export default function EntityForm(props: {
 function placementLine(kind: EntityKind, rec: Record<string, unknown> | undefined, locations?: { id: string; name: string; label?: string }[]): string {
   if (!rec) return "";
   void kind;
-  // The rows spell placement differently per kind (a system's list row
-  // carries location_id, a component's location_id too, older shapes a bare
-  // location); read whichever is present and resolve by id or name.
-  const ref = (rec.location_id ?? rec.location) as string | undefined;
-  const loc = ref ? (locations ?? []).find((l) => l.id === ref || l.name === ref) : undefined;
-  return loc ? entityLabel(loc) : "Unplaced";
+  // Resolved by the uuid alone. A location the reader may not open comes with
+  // its name and label and no uuid (#3869), and its bare name could be another
+  // location's too.
+  const loc = rec.location_id ? (locations ?? []).find((l) => l.id === rec.location_id) : undefined;
+  if (loc) return entityLabel(loc);
+  return rec.location ? entityLabel({ name: rec.location as string, label: rec.location_label as string | undefined }) : "Unplaced";
 }
 
 // ---------------------------------------------------------------------------

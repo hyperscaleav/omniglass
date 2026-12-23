@@ -16,12 +16,12 @@ const tags: ResolvedTag[] = [
 ] as ResolvedTag[];
 
 const shared: Member[] = [
-  { system: "boardroom-a", component: "shared-bar", primary: true, system_count: 2 },
-  { system: "boardroom-b", component: "shared-bar", primary: false, system_count: 2 },
+  { system: "boardroom-a", system_id: "rp-a", component: "shared-bar", primary: true, system_count: 2 },
+  { system: "boardroom-b", system_id: "rp-b", component: "shared-bar", primary: false, system_count: 2 },
 ] as Member[];
 
 const solo: Member[] = [
-  { system: "boardroom-a", component: "solo-bar", primary: true, system_count: 1 },
+  { system: "boardroom-a", system_id: "rp-a", component: "solo-bar", primary: true, system_count: 1 },
 ] as Member[];
 
 const noPlacement = { placement: { source: "default" }, candidates: [] };
@@ -71,6 +71,21 @@ describe("ResolutionPanel", () => {
     const sel = getByLabelText("Resolve against") as HTMLSelectElement;
     expect([...sel.options].map((o) => o.value)).toContain("boardroom-b");
     expect(sel.options[0].textContent).toContain("its default");
+  });
+
+  // Values resolve only against a system the reader can open, so one they see by
+  // name alone is not offered as a choice that would answer nothing (#3869).
+  it("offers only the systems the reader can open", async () => {
+    const named = { system: "vault", system_label: "Vault AV", component: "shared-bar", primary: false, system_count: 3 } as unknown as Member;
+    const { getByLabelText } = await mount({ members: [...shared, named] });
+    const sel = getByLabelText("Resolve against") as HTMLSelectElement;
+    expect([...sel.options].map((o) => o.value)).toEqual(["", "boardroom-b"]);
+  });
+
+  it("offers no selector when the reader can open only one of its systems", async () => {
+    const named = { system: "vault", component: "shared-bar", primary: false, system_count: 2 } as unknown as Member;
+    const { queryByLabelText } = await mount({ members: [solo[0], named] });
+    expect(queryByLabelText("Resolve against")).toBeNull();
   });
 
   // The single-system case is nearly every component and must not pay for the

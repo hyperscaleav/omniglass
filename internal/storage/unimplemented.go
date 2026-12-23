@@ -261,6 +261,9 @@ func (UnimplementedGateway) UpstreamThroughs(context.Context, [][2]string) (map[
 func (UnimplementedGateway) EntityLabels(context.Context, []string) (map[string]string, error) {
 	return nil, nil
 }
+func (UnimplementedGateway) RootAlarms(context.Context, []string) (map[string]RootAlarm, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) ResolveActionTarget(context.Context, string, string, scope.Set, scope.Set) (string, error) {
 	return "", nil
 }
@@ -452,10 +455,10 @@ func (UnimplementedGateway) IssueCommand(context.Context, string, string, string
 func (UnimplementedGateway) CommandSettlement(context.Context, string, string, string, string) (Settlement, error) {
 	return "", nil
 }
-func (UnimplementedGateway) GetComponentCommand(context.Context, string, int64) (*CommandRecord, error) {
+func (UnimplementedGateway) GetComponentCommand(context.Context, string, int64, scope.Set) (*CommandRecord, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) ListComponentCommands(context.Context, string, CommandFilter) ([]CommandRecord, error) {
+func (UnimplementedGateway) ListComponentCommands(context.Context, string, CommandFilter, scope.Set) ([]CommandRecord, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) GetPropertyType(context.Context, string) (*PropertyType, error) {

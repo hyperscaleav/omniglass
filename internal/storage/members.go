@@ -40,17 +40,24 @@ type Member struct {
 	ComponentID   string
 	SystemUUID    string
 	ComponentUUID string
-	IsPrimary     bool
-	SystemCount   int
+	// SystemLabel is the system's label, "" when it has none.
+	SystemLabel string
+	IsPrimary   bool
+	SystemCount int
 	// ComponentHealth is the component's own recorded verdict (#940), the
 	// same read the fleet view's dots make: a system's view polls its members'
 	// health off its members read rather than the whole fleet view.
 	ComponentHealth string
 }
 
-var memberCols = `m.id, s.name, c.name, s.id, c.id, m.is_primary,
+// memberCols is the read shape. systemID is the expression the system's uuid is
+// read by: a read that names a system its caller may not open selects the uuid
+// only where they may (ComponentMemberships).
+func memberCols(systemID string) string {
+	return `m.id, s.name, coalesce(s.label, ''), c.name, ` + systemID + `, c.id, m.is_primary,
 	(select count(*) from membership_relationship peer where peer.upstream_component_id = m.upstream_component_id), ` +
-	latestComponentHealth("c")
+		latestComponentHealth("c")
+}
 
 // memberFrom joins both ends back to their names, because a membership is
 // displayed as "this component, in this system" and the row stores ids. The
@@ -62,7 +69,7 @@ const memberFrom = ` from membership_relationship m
 
 func scanMember(row pgx.Row) (*Member, error) {
 	var m Member
-	if err := row.Scan(&m.ID, &m.SystemID, &m.ComponentID, &m.SystemUUID, &m.ComponentUUID, &m.IsPrimary, &m.SystemCount, &m.ComponentHealth); err != nil {
+	if err := row.Scan(&m.ID, &m.SystemID, &m.SystemLabel, &m.ComponentID, &m.SystemUUID, &m.ComponentUUID, &m.IsPrimary, &m.SystemCount, &m.ComponentHealth); err != nil {
 		return nil, err
 	}
 	return &m, nil
@@ -545,16 +552,18 @@ func (p *PG) ListMembers(ctx context.Context, systemName string, read, compRead 
 	if err != nil {
 		return nil, err
 	}
-	return p.membersWhere(ctx, `m.downstream_system_id = $1::uuid`, `c.id`, `order by c.name`, sys.ID, componentTable, compRead)
+	f := newReadFilter(componentTable, compRead, 2)
+	return p.listMembers(ctx, f, `s.id::text`, `m.downstream_system_id = $1::uuid and `+f.Pred(`c.id`)+` order by c.name`, sys.ID)
 }
 
-// ComponentMemberships returns the systems a component is bound into that the
-// caller may read, ordered by name. This is the many-valued direction, and the
-// one the old single pointer could not express: a shared device answers with
-// every system it serves. read admits the component; sysRead, the caller's
-// system:read set, decides which systems it names (#3032), injected into the
-// query as ListMembers injects the component scope. Each row's SystemCount
-// still counts every system the component is in, named or not.
+// ComponentMemberships returns every system a component is bound into, ordered
+// by name. This is the many-valued direction, and the one the old single
+// pointer could not express: a shared device answers with every system it
+// serves. read admits the component, and whoever may read it is told the name
+// and label of each system it is in (#3869). sysRead, the caller's system:read
+// set, decides which of them they may open: outside it the row carries no
+// SystemUUID, which the query never selects for it, and nothing else of the
+// system is read at all.
 func (p *PG) ComponentMemberships(ctx context.Context, componentName string, read, sysRead scope.Set) ([]Member, error) {
 	if err := checkScopeWiring(sysRead, "system"); err != nil {
 		return nil, err
@@ -563,14 +572,14 @@ func (p *PG) ComponentMemberships(ctx context.Context, componentName string, rea
 	if err != nil {
 		return nil, err
 	}
-	return p.membersWhere(ctx, `m.upstream_component_id = $1::uuid`, `s.id`, `order by s.name`, c.ID, systemTable, sysRead)
+	f := newReadFilter(systemTable, sysRead, 2)
+	return p.listMembers(ctx, f, `case when `+f.Pred(`s.id`)+` then s.id::text else '' end`, `m.upstream_component_id = $1::uuid order by s.name, s.id`, c.ID)
 }
 
-// membersWhere lists the memberships matching where (binding arg as $1) whose
-// far end, the column col of tier tbl, shown admits, in order.
-func (p *PG) membersWhere(ctx context.Context, where, col, order, arg string, tbl scopeTable, shown scope.Set) ([]Member, error) {
-	f := newReadFilter(tbl, shown, 2)
-	sql := `select ` + memberCols + memberFrom + ` where ` + where + ` and ` + f.Pred(col) + ` ` + order
+// listMembers lists the memberships where admits (binding arg as $1), the
+// system's uuid read by systemID. f is the read filter either one uses.
+func (p *PG) listMembers(ctx context.Context, f readFilter, systemID, where, arg string) ([]Member, error) {
+	sql := `select ` + memberCols(systemID) + memberFrom + ` where ` + where
 	if f.With != "" {
 		sql = f.With + ` ` + sql
 	}

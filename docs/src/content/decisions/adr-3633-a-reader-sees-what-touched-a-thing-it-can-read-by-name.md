@@ -38,3 +38,8 @@ refs: [3633, 3764, 3040, 3100]
   hidden.
 - **Not chosen:** keeping the cause unnamed ("caused by an upstream outage"). It leaves an operator unable to
   say what is wrong with the room they own, which is the point of the alarm.
+- **Amended (2026-12-22, #3869):** decisions 1, 2 and 5 are superseded by
+  [ADR-3869](/developer/architecture/decisions/adr-3869/). Its one rule covers these cases and more: a
+  component's systems, location and parent, a system's location and parent, what sent a command and what
+  holds an endpoint. The guard knows a name-only reference by its shape, not by a list of keys. Decisions 3
+  and 4 stand.

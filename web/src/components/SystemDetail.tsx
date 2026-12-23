@@ -150,7 +150,14 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
   const hasBeneath = createMemo(() => (view.data && locationId() ? (childrenIndex(view.data).get(locationId()!) ?? []).length > 0 : false));
 
   const systemsList = useRead(systemsQuery);
-  const standard = createMemo(() => (systemsList.data ?? []).find((x) => x.id === id())?.standard);
+  const listed = createMemo(() => (systemsList.data ?? []).find((x) => x.id === id()));
+  const standard = () => listed()?.standard;
+  // The location it sits in when the reader may not open it: its name comes
+  // with no id, so the card draws plain text (#3869).
+  const plainLocation = () => {
+    const s = listed();
+    return s?.location && !s.location_id ? entityLabel({ name: s.location, label: s.location_label }) : undefined;
+  };
 
   const vm = createMemo(() => {
     if (!view.data || !health.data || !declared.data) return undefined;
@@ -335,7 +342,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
       onRetry={() => { void health.refetch(); void declared.refetch(); }}
     >
       <div data-testid="system-detail" data-host={props.host} class="@container flex flex-col gap-3">
-          <Show when={locationId()}>
+          <Show when={locationId()} fallback={<Show when={plainLocation()}>{(name) => <LocationCard plainName={name()} showName />}</Show>}>
             {(pid) => <LocationCard locationId={pid()} showName={!sole()} path={props.host === "blade"} />}
           </Show>
           <section data-testid="system-card" class="card overflow-hidden border border-base-300 bg-base-200 p-0">

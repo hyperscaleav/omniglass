@@ -127,7 +127,7 @@ The view reads top-down:
   form, its Edit) without leaving the view. The view is titled by the location, so the card
   does not name it again, and the breadcrumb ends at the location's parent: the location is named
   once. The breadcrumb's **Explore** goes back up to where you were: the outline, opened down
-  to this row and selected.
+  to this row and selected. A location you may not open is named here as plain text, with no link.
 - **The system card**: the health and **since when** (the last recorded change and its
   age), the standard it is built to, how many components it holds, and slot arithmetic only
   while hardware is missing. Each fact is said once; there is no counts line above it.
@@ -351,16 +351,13 @@ system it is in, or one row for each under **Systems** when it is in several. A 
 system's icon, its name as a link, its health, and the slot this component fills there (for
 example "Conferencing Bar slot"). When the component is in several systems, the main one is
 marked **PRIMARY**. Click a name to open the system over the component. A component in no system
-still has the card, and it reads **None**. A component in a system you may not read reads
-**Hidden from you** instead, and with systems you can read it adds "and 2 more hidden from you"
-after the rows. A system you cannot open is named as plain text, with
-no link and no health.
+still has the card, and it reads **None**. Every system it is in is named, so you always know what the
+component is part of. One you may not open is plain text, with no link, no health and no slot.
 
 Under it is the **Location** card, which is always there. It names the location and says whether
 the location is the component's own (**set here**) or its system's standing in for one it does not
-have (**from its system**). A component with no location reads **None**. A component placed
-somewhere you cannot read reads **Hidden from you**, with no link, and its system's location does
-not stand in. The title does not repeat the system.
+have (**from its system**). A component with no location reads **None**. A location you may
+not open is named as plain text, with no link and nothing else about it. The title does not repeat the system.
 Then the component card: the health and since when
 (a component has no recorded transitions, so since-when is what took it down: the worst active
 alarm and its age), its product, and its four tabs: **Overview**, **Telemetry**, **Timeline** and
@@ -612,7 +609,7 @@ the switch reports that port down (no link and no PoE through it, which explains
 dark), **ge2: no link reported** when the switch reports no link on that port (not read yet, or not
 a port it has: check the spelling), and **holding this** when
 that upstream's gate is closed on this component's endpoints right now, so they are held until it
-opens; when the holder is further up a chain (a core switch behind the switch this one depends on), it is named under the list as **Held through**, or, when it is a component you cannot open, the hold is stated without naming it. **Downstream** lists what depends on this component, one row for each (with its port, and the
+opens; when the holder is further up a chain (a core switch behind the switch this one depends on), it is named under the list as **Held through**, as plain text when it is a component you cannot open. **Downstream** lists what depends on this component, one row for each (with its port, and the
 same **port down** or **no link reported** mark, on a switch's card), with every kind it
 depends by: when this one goes down it holds them, so "the switch is down, which holds these six
 devices" reads off the switch's page. A component outside your read is counted (**and 2 more you

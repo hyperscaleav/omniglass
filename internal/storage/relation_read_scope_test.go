@@ -100,10 +100,12 @@ func TestRelationReadsStayInTheFarEndsReadScope(t *testing.T) {
 		}
 	}
 
+	// Every system bar-1 is in is named for whoever reads bar-1; the id that
+	// opens one comes only with a scope that reads it (#3869).
 	sysReaders := []struct {
 		name string
 		read scope.Set
-		want []string // the systems the reader may read
+		want []string // the systems the reader may open
 	}{
 		{"no system read", scope.Set{}, []string{}},
 		{"hq-huddle only", scope.Set{IDs: []string{huddle}}, []string{"hq-huddle"}},
@@ -115,15 +117,18 @@ func TestRelationReadsStayInTheFarEndsReadScope(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: memberships: %v", r.name, err)
 		}
-		named := []string{}
+		named, opens := []string{}, []string{}
 		for _, m := range ms {
 			named = append(named, m.SystemID)
+			if m.SystemUUID != "" {
+				opens = append(opens, m.SystemID)
+			}
 			if m.SystemCount != 2 {
 				t.Errorf("%s: bar-1's system count in %s = %d, want 2: the count is the component's own", r.name, m.SystemID, m.SystemCount)
 			}
 		}
-		if !slices.Equal(named, r.want) {
-			t.Errorf("%s: memberships = %v, want %v", r.name, named, r.want)
+		if want := []string{"hq-huddle", "hq-other"}; !slices.Equal(named, want) || !slices.Equal(opens, r.want) {
+			t.Errorf("%s: memberships name %v and open %v, want %v and %v", r.name, named, opens, want, r.want)
 		}
 	}
 

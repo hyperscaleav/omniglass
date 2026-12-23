@@ -9,7 +9,7 @@ import { withBase } from "../lib/base";
 // upstream's outage, so it reads "impacted by <root>". A system's own outage
 // reads "caused by <root>" (#3645). The root's page is linked, a component's or
 // a child system's. A root the reader may not open is named as plain text, its
-// component's name with no link (ADR-3633); with no root named it reads
+// component's name with no link (ADR-3869); with no root named it reads
 // "impacted by an upstream outage".
 const HINT = {
   "impacted by": "Not its own fault: an upstream outage caused every alarm pulling this down. It recovers when the upstream does, and the upstream's alarm pages for it.",

@@ -213,7 +213,7 @@ unchanged: a cause never moves a value, so an outage is an outage whoever caused
 The reads carry it: `cause` and `root_alarm` on the health explanation and on each transition. A reader
 whose `component:read` admits the root's component gets it in full; any other reader gets the
 component's name and label alone, with no id
-([ADR-3633](/developer/architecture/decisions/adr-3633/)). The console reads **Outage · impacted by
+([ADR-3869](/developer/architecture/decisions/adr-3869/)). The console reads **Outage · impacted by
 switch-1**, linked when the reader can open switch-1 and plain text when not.
 
 The stored shape is what service levels read ([#2607](#where-health-goes-next)), with no second
@@ -353,7 +353,7 @@ visible to you" rather than as empty (#3021, #3033; the rule a
 location's explanation follows for the systems beneath it). The one exception is the root that caused
 the system's health: `root_alarm` names that component by name and label alone, with no id, so the
 reader sees what is hurting the system
-([ADR-3633](/developer/architecture/decisions/adr-3633/)).
+([ADR-3869](/developer/architecture/decisions/adr-3869/)).
 
 **A location's explanation** is its health plus every system beneath it with its own health: a map, not
 a duplicated explanation. The map follows the caller's system read scope, so it names exactly the

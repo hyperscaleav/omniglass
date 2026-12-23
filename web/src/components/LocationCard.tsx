@@ -27,8 +27,9 @@ import { withBase } from "../lib/base";
 export default function LocationCard(props: {
   // Unset where the component has no location at all: the card still shows, reading None.
   locationId?: string;
-  // The reader may not see the location: the card says so, with no name and no link.
-  withheld?: boolean;
+  // The name of a location the reader may not open: the card names it as plain
+  // text, with no link and nothing else of it (ADR-3869).
+  plainName?: string;
   showName: boolean;
   contents?: string;
   // Where the location comes from, when that is worth saying: a component's own
@@ -44,7 +45,7 @@ export default function LocationCard(props: {
   const locations = useRead(locationsQuery);
   const types = useRead(locationTypesQuery);
   const location = () => (view.data?.locations ?? []).find((l) => l.id === props.locationId);
-  const plain = () => props.withheld || !props.locationId;
+  const plain = () => !!props.plainName || !props.locationId;
   const type = () => (types.data ?? []).find((t) => t.name === location()?.location_type);
   const tags = () => (locations.data ?? []).find((l) => l.id === props.locationId)?.effective_tags ?? {};
   // A room holding one system IS that system: its own panel would only point
@@ -56,7 +57,14 @@ export default function LocationCard(props: {
     <Show when={!plain()} fallback={
       <section data-testid="location-card" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-box border border-base-300 bg-base-200 px-4 py-2.5 text-sm">
         <Eyebrow label="Location" hint="Where this sits. A location is a folder and its facts; the system in it is what Omniglass monitors." />
-        <span data-testid="location-none" class="text-muted">{props.withheld ? "Hidden from you" : "None"}</span>
+        <Show when={props.plainName} fallback={<span data-testid="location-none" class="text-muted">None</span>}>
+          {(name) => (
+            <span class="flex min-w-0 items-center gap-2">
+              <span class="flex-none text-faint"><Dynamic component={resolveIcon("map-pin")} size={16} /></span>
+              <Tooltip as="span" data-testid="location-plain-name" class="min-w-0 truncate font-medium" content={name()}>{name()}</Tooltip>
+            </span>
+          )}
+        </Show>
       </section>
     }>
     <Show when={location()}>

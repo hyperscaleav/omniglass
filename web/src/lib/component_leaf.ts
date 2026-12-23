@@ -82,41 +82,26 @@ export type MembershipRow = {
   // and the room is what tells them apart.
   where?: string;
   primary: boolean;
-  // The uuid to drill to, resolved through the fleet view when the bare name
-  // is unique there; null when ambiguous (two systems may legally share a
-  // name under different placements) or out of the caller's view, in which
-  // case the row renders undrillable rather than guessing.
+  // The uuid to drill to. Null for a system the reader may not open, which
+  // the wire names with no uuid (#3869): the row is its name alone.
   systemId: string | null;
 };
 
 export function membershipRows(members: Member[], view: FleetView): MembershipRow[] {
   const byId = new Map((view.systems ?? []).map((s) => [s.id, s]));
-  const byName = new Map<string, FleetSystem[]>();
-  for (const s of view.systems ?? []) {
-    const list = byName.get(s.name);
-    if (list) list.push(s);
-    else byName.set(s.name, [s]);
-  }
   const rooms = locationIndex(view);
   // A system named for its room (the field's commonest naming) would
   // read "Huddle Room  Huddle Room": the room only tells rows apart when
   // it says something the label does not (the one rule, lib/system_name.ts).
   const whereOf = (s: FleetSystem) => systemAddress(s, s.location ? rooms.get(s.location) : undefined);
   return members.map((m) => {
-    // The wire carries the uuid (system_id); resolve by it, and fall back to
-    // the bare name only when the wire lacks it and the name is unique.
+    // Resolved by the uuid alone. The bare name would find another system of the
+    // same name for one the reader may not open.
     const direct = m.system_id ? byId.get(m.system_id) : undefined;
     if (direct) {
       return { system: m.system, label: entityLabel(direct), where: whereOf(direct), primary: m.primary, systemId: direct.id };
     }
-    const hits = byName.get(m.system) ?? [];
-    return {
-      system: m.system,
-      label: hits.length === 1 ? entityLabel(hits[0]) : m.system,
-      where: hits.length === 1 ? whereOf(hits[0]) : undefined,
-      primary: m.primary,
-      systemId: m.system_id ?? (hits.length === 1 ? hits[0].id : null),
-    };
+    return { system: m.system, label: entityLabel({ name: m.system, label: m.system_label }), primary: m.primary, systemId: m.system_id ?? null };
   });
 }
 

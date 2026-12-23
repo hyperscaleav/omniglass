@@ -89,15 +89,13 @@ type Alarm struct {
 	InstanceMissingSince *time.Time
 	// RootAlarmID names the root alarm this one is caused by (#3100,
 	// ADR-2895): an upstream's outage explains it. "" for a root. The root's
-	// component (name and label), message and times ride beside it, read
-	// through the root.
+	// component (its id, name and label) rides beside it, read through the
+	// root. What the root itself says is a read of its own (RootAlarms), made
+	// only for a root the reader may open (#3869).
 	RootAlarmID        string
 	RootComponentID    string
 	RootComponentName  string
 	RootComponentLabel string
-	RootMessage        string
-	RootRaisedAt       *time.Time
-	RootClearedAt      *time.Time
 	// Services names the components the values holding the alarm's rule
 	// firing came through (#3633), by current name, sorted by name, each with
 	// how it relates. It is the last set the firing held while the alarm was
@@ -300,8 +298,7 @@ var alarmCols = `a.id, coalesce(a.component_id::text, ''), coalesce((select c.na
 	` + alarmHeldSinceSQL() + `,
 	coalesce(a.root_alarm_id::text, ''), ` + rootCol("r.component_id::text") + `,
 	` + rootCol("(select c.name from component c where c.id = r.component_id)") + `,
-	` + rootCol("(select coalesce(c.label, '') from component c where c.id = r.component_id)") + `, ` + rootCol("r.message") + `,
-	(select r.raised_at from alarm r where r.id = a.root_alarm_id), (select r.cleared_at from alarm r where r.id = a.root_alarm_id),
+	` + rootCol("(select coalesce(c.label, '') from component c where c.id = r.component_id)") + `,
 	a.promoted_at, a.owner_kind, coalesce(a.system_id::text, ''), coalesce((select s.name from system s where s.id = a.system_id), ''),
 	case when a.system_event_rule_id is not null then 'system_event_rule' when a.raised_by_rule_id is not null then 'component_event_rule' else '' end,
 	` + alarmServicesSQL
@@ -342,6 +339,37 @@ func snoozeOf(col string) string {
 
 func scanAlarm(row pgx.Row) (*Alarm, error) { return scanAlarmWith(row) }
 
+// RootAlarm is what an alarm that caused others says of itself.
+type RootAlarm struct {
+	Message   string
+	RaisedAt  time.Time
+	ClearedAt *time.Time
+}
+
+// RootAlarms reads the message and times of each alarm among ids, by id. It
+// does no scope check: the caller passes only the roots its reader may open.
+func (p *PG) RootAlarms(ctx context.Context, ids []string) (map[string]RootAlarm, error) {
+	out := make(map[string]RootAlarm, len(ids))
+	valid := uuidRoots(ids)
+	if len(valid) == 0 {
+		return out, nil
+	}
+	rows, err := p.pool.Query(ctx, `select id::text, message, raised_at, cleared_at from alarm where id = any($1::uuid[])`, valid)
+	if err != nil {
+		return nil, fmt.Errorf("storage: root alarms: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var a RootAlarm
+		if err := rows.Scan(&id, &a.Message, &a.RaisedAt, &a.ClearedAt); err != nil {
+			return nil, fmt.Errorf("storage: scan a root alarm: %w", err)
+		}
+		out[id] = a
+	}
+	return out, rows.Err()
+}
+
 // scanAlarmWith scans the alarmCols projection plus extra trailing columns a
 // read appended to it.
 func scanAlarmWith(row pgx.Row, extra ...any) (*Alarm, error) {
@@ -352,7 +380,7 @@ func scanAlarmWith(row pgx.Row, extra ...any) (*Alarm, error) {
 	dest := append([]any{&a.ID, &a.ComponentID, &a.ComponentName, &a.Severity, &a.Message,
 		&a.DedupKey, &a.RaisedAt, &a.ClearedAt, &a.RaisedByRuleID, &a.RaisedByRule, &a.AcknowledgedAt, &ackUsername, &ackServiceName, &ackOutpostName,
 		&a.SnoozedUntil, &snzUsername, &snzServiceName, &snzOutpostName, &a.InstanceMissingSince,
-		&a.RootAlarmID, &a.RootComponentID, &a.RootComponentName, &a.RootComponentLabel, &a.RootMessage, &a.RootRaisedAt, &a.RootClearedAt, &a.PromotedAt,
+		&a.RootAlarmID, &a.RootComponentID, &a.RootComponentName, &a.RootComponentLabel, &a.PromotedAt,
 		&a.OwnerKind, &a.SystemID, &a.SystemName, &a.RaisedByRuleKind, &managedBy}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return nil, err

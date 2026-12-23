@@ -249,7 +249,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   const primary = createMemo(() => rows().find((r) => r.primary) ?? rows()[0]);
   // The strip's row for each system it is part of (#3803): its name and address, its
   // health from the fleet view, the slot this component fills there, and whether it is
-  // the primary. A system the reader may not open has no id on the wire: its name alone.
+  // the primary. A system the reader may not open has no id on the wire: its name alone (#3869).
   const stripSystems = createMemo<StripSystem[]>(() =>
     rows().map((r) => ({
       key: r.systemId ?? r.system,
@@ -262,13 +262,18 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
     })),
   );
   // Its own location, or (when it has none) its primary system's standing in.
-  // A location withheld from this reader is still its own: no stand-in (#3040).
+  // A location this reader may not open is still its own: it is named, and
+  // nothing stands in for it (#3869).
   const systemLocation = createMemo(() => {
     const sid = primary()?.systemId;
     if (!sid || component()?.location_withheld) return null;
     return (view.data?.systems ?? []).find((s) => s.id === sid)?.location ?? null;
   });
   const locationId = () => component()?.location_id ?? systemLocation();
+  const plainLocation = () => {
+    const c = component();
+    return c?.location_withheld && c.location ? entityLabel({ name: c.location, label: c.location_label }) : undefined;
+  };
   const provenance = () => (component()?.location_id ? "set here" : systemLocation() ? "from its system" : undefined);
 
   // Delete leaves by the host's own way out. A blade is page-level, so it may
@@ -287,13 +292,9 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   });
   // A blade has no gate of its own above it: the body says pending and miss.
   const pending = () => view.isPending || components.isPending;
-  // Systems this component is in that the strip cannot show: those its reader
-  // may not read, or every one when the memberships read itself was refused.
-  const stripHidden = () => {
-    const count = component()?.system_count ?? rows().length;
-    if (memberships.error) return count;
-    return view.data && memberships.data ? count - rows().length : 0;
-  };
+  // The memberships read names every system; when it is refused, the
+  // component's own count still says it is in some.
+  const stripRefused = () => (memberships.error ? (component()?.system_count ?? 0) : 0);
 
   return (
     <DetailGate
@@ -310,8 +311,8 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
             every time. A blade has no breadcrumb, so its location
             strip says where the location sits. A plain click on a system
             opens it over this view. */}
-        <SystemsStrip systems={stripSystems()} hidden={stripHidden()} loading={view.isPending || memberships.isPending} onOpen={(id) => blades.push({ kind: "system", id })} />
-        <LocationCard locationId={locationId() ?? undefined} withheld={!!component()?.location_withheld} showName provenance={provenance()} path={props.host === "blade"} />
+        <SystemsStrip systems={stripSystems()} refused={stripRefused()} loading={view.isPending || memberships.isPending} onOpen={(id) => blades.push({ kind: "system", id })} />
+        <LocationCard locationId={locationId() ?? undefined} plainName={plainLocation()} showName provenance={provenance()} path={props.host === "blade"} />
           <section data-testid="component-card" class="card overflow-hidden border border-base-300 bg-base-200 p-0">
             {/* State, age, identity: the header every detail view opens with.
                 A component has no transitions read, so since-when is what

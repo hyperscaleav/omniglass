@@ -8,7 +8,7 @@ afterEach(cleanup);
 // place but says nothing: "None" would be a claim it cannot yet make (#3803).
 describe("SystemsStrip while loading", () => {
   it("shows the card with no None and no hidden line", () => {
-    render(() => <SystemsStrip systems={[]} hidden={0} loading />);
+    render(() => <SystemsStrip systems={[]} loading />);
     const strip = screen.getByTestId("strip-systems");
     expect(within(strip).getByText("System")).toBeTruthy();
     expect(within(strip).queryByText("None")).toBeNull();
@@ -16,7 +16,14 @@ describe("SystemsStrip while loading", () => {
   });
 
   it("says None once it has loaded and the component is in no system", () => {
-    render(() => <SystemsStrip systems={[]} hidden={0} />);
+    render(() => <SystemsStrip systems={[]} />);
     expect(within(screen.getByTestId("strip-systems")).getByText("None")).toBeTruthy();
+  });
+
+  it("says Hidden from you when the memberships read itself was refused", () => {
+    render(() => <SystemsStrip systems={[]} refused={2} />);
+    const strip = screen.getByTestId("strip-systems");
+    expect(within(strip).getByText("Systems")).toBeTruthy();
+    expect(within(strip).getByText("Hidden from you")).toBeTruthy();
   });
 });
