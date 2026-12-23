@@ -1,0 +1,19 @@
+title: A viewer opens their Profile
+description: The page loads for a read-only person without asking for a record the server refuses.
+steps:
+  - goto: /explore
+    caption: First, sign out of the owner's session.
+  - click: { role: button, name: Sign out }
+    caption: Sign out.
+  - type: { target: '#login-username', text: viewer }
+    caption: Sign in as the viewer, a read-only person.
+  - type: { target: '#login-password', text: dev }
+    caption: The lab's password.
+  - click: { role: button, name: Sign in, exact: true }
+    caption: Sign in.
+  - click: '[href$="/profile"] >> nth=0'
+    caption: Open your Profile from the name in the sidebar.
+  - wait: { selector: '[data-testid="access-rows"]' }
+    caption: It loads with your role. The page no longer asks for a record a viewer may not read.
+    hold: 2500
+    poster: true
