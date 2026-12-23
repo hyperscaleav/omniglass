@@ -1,0 +1,28 @@
+title: Rule forms say what is missing
+description: The event rule form says a field is required, and points at the right place when an expression does not compile.
+steps:
+  - goto: /event-rules
+    caption: Start on Event rules.
+  - click: { role: button, name: New rule, exact: true }
+    caption: Open a new rule.
+  - click: { role: button, name: Create rule, exact: true }
+    caption: Press Create with nothing filled in.
+  - wait: { text: "A name is required." }
+    caption: Each empty field now says it is required.
+  - type: { target: { role: textbox, name: Name, exact: true }, text: stale-agent }
+    caption: Name the rule.
+  - type: { target: { role: combobox, name: Reads, exact: true }, text: Heartbeat Age }
+    caption: Pick what it reads.
+  - press: ArrowDown
+    caption: Heartbeat Age.
+  - press: Enter
+    caption: Choose it.
+  - click: { role: checkbox, name: Write the fire criteria as an expression }
+    caption: Write the test as an expression.
+  - type: { target: { role: textbox, name: Fires when }, text: 'value >> 5 &&' }
+    caption: Type one that is broken.
+  - click: { role: button, name: Create rule, exact: true }
+    caption: Press Create again.
+  - wait: { text: "The expression does not compile: see the note above." }
+    caption: It points up, to the note with the line and column.
+    poster: true
