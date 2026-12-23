@@ -208,6 +208,9 @@ Procedural workflows live under [.claude/skills/](.claude/skills/). Invoke with
 - **`/assess-ui`** - the visual gate for any operator-surface change: plan against the design
   system and the sibling surfaces, capture the state matrix against the real console, grade the
   rubric on the actual captures, iterate to clean, land the evidence in the PR.
+- **`/drive-console`** - driving the console with Playwright: starting a lab, signing in as the owner or a
+  read-only person, the shared helper (`web/e2e/drive.mjs`: settle, error capture, segmented controls) and the
+  traps. `/explore`, `/assess-ui` and the e2e specs use it.
 - **`/file-bug`** - the capture discipline: dedupe, then the house issue shape (Issue Type,
   `area:*` labels, repro, evidence, found-during). Replaces bare TODOs and drive-by fixes.
 - **`/storage-schema-change`** (ported) - how dbmate migrations work (run-once, never edited,

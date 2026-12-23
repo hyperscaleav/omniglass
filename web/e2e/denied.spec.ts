@@ -1,4 +1,5 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect } from "@playwright/test";
+import { signIn } from "./drive.mjs";
 
 // A page a person may not read says so (#2442). The lab's admin creates a
 // read-only viewer (the shipped `viewer` role: *:read, which is not settings:read,
@@ -8,14 +9,6 @@ import { test, expect, type Page } from "@playwright/test";
 // explains it.
 const ADMIN = process.env.OG_E2E_USER;
 const PASSWORD = process.env.OG_E2E_PASSWORD;
-
-async function signIn(page: Page, username: string, password: string) {
-  await page.goto("/web/login");
-  await page.locator("#login-username").fill(username);
-  await page.locator("#login-password").fill(password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.waitForURL((url) => !url.pathname.endsWith("/login"));
-}
 
 test.describe("denied pages", () => {
   test.skip(!ADMIN || !PASSWORD, "set OG_E2E_USER/OG_E2E_PASSWORD (run via `make test-e2e`)");
@@ -27,7 +20,7 @@ test.describe("denied pages", () => {
   test.beforeAll(async ({ browser, baseURL }) => {
     const ctx = await browser.newContext({ baseURL });
     const page = await ctx.newPage();
-    await signIn(page, ADMIN as string, PASSWORD as string);
+    await signIn(page, { user: ADMIN, password: PASSWORD });
     const made = await page.request.post("/api/v1/users", { data: { username: viewer, label: "E2E Viewer", password: viewerPassword } });
     expect(made.ok()).toBeTruthy();
     userId = ((await made.json()) as { id: string }).id;
@@ -40,13 +33,13 @@ test.describe("denied pages", () => {
     if (!userId) return;
     const ctx = await browser.newContext({ baseURL });
     const page = await ctx.newPage();
-    await signIn(page, ADMIN as string, PASSWORD as string);
+    await signIn(page, { user: ADMIN, password: PASSWORD });
     await page.request.delete(`/api/v1/users/${userId}`);
     await ctx.close();
   });
 
   test("Settings is absent from the sidebar and /settings shows the denied face", async ({ page }) => {
-    await signIn(page, viewer, viewerPassword);
+    await signIn(page, { user: viewer, password: viewerPassword });
     await expect(page.getByRole("navigation").getByText("Settings", { exact: true })).toHaveCount(0);
     await page.goto("/web/settings");
     await expect(page.getByText("You do not have access to Settings")).toBeVisible();
@@ -60,7 +53,7 @@ test.describe("denied pages", () => {
     ["/web/users", "Users", "user:read:admin"],
   ]) {
     test(`${path} shows the denied face, not Home`, async ({ page }) => {
-      await signIn(page, viewer, viewerPassword);
+      await signIn(page, { user: viewer, password: viewerPassword });
       await page.goto(path);
       await expect(page.getByText(`You do not have access to ${section}`)).toBeVisible();
       await expect(page.getByTestId("denied-needs")).toContainText(perm);
