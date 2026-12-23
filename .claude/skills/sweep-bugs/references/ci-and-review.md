@@ -23,10 +23,12 @@ in, never an empty commit) to get a review that reads the new text.
 ## A review held for a red lint stays red on rerun
 
 When agent-review's plan runs while lint is red (most often a body still waiting for its
-story), it fails with "no review while lint failed". Rerunning that run fails the same way,
-even after a newer lint run passes: the gate still sees the old failed lint run on that head.
-A real edit to the body starts a fresh lint run, and its completion starts a fresh review. Do
-not spend the job's one rerun on it.
+story), it fails with "no review while lint failed". Rerunning the run's failed jobs fails the
+same way, even after a newer lint run passes: only the final job reruns, on the plan's old
+answer. A body edit does not help either, since the review starts only on a push, a label or
+a manual run. Once every check is green, rerun the plan job itself
+(`gh api -X POST repos/<owner>/<repo>/actions/jobs/<plan job id>/rerun`), as the workflow's
+own header says, or add the `review:deep` label.
 
 ## A grouped PR reads as scope creep
 
