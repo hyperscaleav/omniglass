@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { render, fireEvent, screen, waitFor } from "../testing/render";
-import { CreateEndpointForm, endpointBlade } from "./endpointBlades";
-import { BladeEditContext, BladesContext, createEditSlot, type BladeController } from "../lib/blades";
+import { render, fireEvent, flush, screen, waitFor } from "../testing/render";
+import { CreateEndpointForm, endpointBlade, endpointCreateBlade } from "./endpointBlades";
+import BladeStack from "./BladeStack";
+import { BladeEditContext, BladesContext, createBladeController, createEditSlot, type BladeController, type BladeDef } from "../lib/blades";
 import { type Driver } from "../lib/drivers";
 import { type Transport } from "../lib/endpoints";
 import { type Me } from "../lib/auth";
@@ -151,6 +152,58 @@ describe("CreateEndpointForm", () => {
     const body = bodies[0] as Record<string, unknown>;
     // No leftover community key from the first driver.
     expect(body.inputs).toEqual({ host: "10.0.0.7" });
+  });
+});
+
+// The create blade swaps itself for the new endpoint's blade (#3957). It did
+// a pop and a push in one step, and a push read the stack as it was before the
+// pop, so the filled-in form stayed open beneath the new endpoint and could be
+// sent a second time. This runs the real form on the real stack.
+describe("endpoint create blade, once the endpoint exists", () => {
+  it("is gone, and closing the endpoint leaves the page it opened from", async () => {
+    const created = { id: uuidFor("e9"), name: "snmp", transport: "snmp", driver: "snmp-generic", component: "amp-1", component_id: uuidFor("amp-1"), params: { target: "10.0.0.5:161" }, inputs: { host: "10.0.0.5", community: "lab-community" }, driver_id: uuidFor("snmp-generic") };
+    let posts = 0;
+    const server = serve({
+      "/transports": { transports },
+      "/drivers": { drivers },
+      "/components": { components: [{ id: uuidFor("amp-1"), name: "amp-1", label: "Amp 1" }] },
+      "/outposts": { outposts: [] },
+      "/auth/me": () => reply({ detail: "not signed in" }, 401),
+      "/components/{name}/effective-placement": { placement: { source: "default" }, candidates: [] },
+      "/components/{name}/reachability": { component: "amp-1", endpoints: [] },
+      "/components/{name}/metrics": { metrics: [] },
+      "/components/{name}/properties": { properties: [] },
+      "/endpoints": { endpoints: [created] },
+      "POST /endpoints": () => {
+        posts++;
+        return created;
+      },
+    });
+    const blades = createBladeController();
+    const page: BladeDef = { Title: () => <span>Amp page</span>, Body: () => <p>the component</p> };
+    render(() => (
+      <BladesContext value={blades}>
+        <BladeStack controller={blades} registry={{ page, "endpoint-create": endpointCreateBlade, endpoint: endpointBlade }} />
+      </BladesContext>
+    ));
+    blades.push({ kind: "page", id: "amp-1" });
+    flush();
+    blades.push({ kind: "endpoint-create", id: "amp-1" });
+    await server.settle();
+    fireEvent.click(await screen.findByText("Attach a driver"));
+    fireEvent.change(screen.getByLabelText("Driver"), { target: { value: "snmp-generic" } });
+    await waitFor(() => screen.getByLabelText(/community/i));
+    fireEvent.input(screen.getByLabelText(/^host/i), { target: { value: "10.0.0.5" } });
+    fireEvent.input(screen.getByLabelText(/community/i), { target: { value: "lab-community" } });
+    fireEvent.click(screen.getByRole("button", { name: "Attach driver" }));
+
+    await waitFor(() => expect(blades.stack().map((r) => r.kind)).toEqual(["page", "endpoint"]));
+    expect(posts).toBe(1);
+    expect(screen.queryByText("New endpoint")).toBeNull();
+    expect(screen.queryByLabelText(/community/i)).toBeNull();
+    blades.pop();
+    await waitFor(() => expect(blades.stack().map((r) => r.kind)).toEqual(["page"]));
+    expect(screen.queryByText("New endpoint")).toBeNull();
   });
 });
 
