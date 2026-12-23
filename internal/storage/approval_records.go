@@ -99,16 +99,18 @@ func parseRecordItem(id string) (parsedRecordItem, bool) {
 // is once (a walk up its parents and systems), not once for each item that
 // names it. waiting is not materialized, so a record's filter ($2..$4)
 // still narrows each of its parts rather than every record of the service
-// being read first. live is not materialized: each lookup in it folds into an index probe
-// by the record or the service (manages_relationship_upstream_record_idx),
-// rather than reading every live link in the fleet once per item decided.
+// being read first. An empty proposed_since is a record linked since the match
+// last looked at it: what was found for it is answered. live is not
+// materialized: each lookup in it folds into an index probe by the record or
+// the service (manages_relationship_upstream_record_idx), rather than reading
+// every live link in the fleet once per item decided.
 var waitingRecordsSQL = `
 	with live as not materialized (
 		select r.* from manages_relationship r where r.ended_at is null
 	), waiting as not materialized (
 		select 'ambiguous_match'::text as kind, s.service_id, s.key_id, s.value, null::uuid as link, s.candidate_ids as targets, s.decided_at
 		from service_record s
-		where s.outcome = 'several' and s.service_id = any($1::uuid[])
+		where s.outcome = 'several' and s.proposed_since <> '{}' and s.service_id = any($1::uuid[])
 		  and not exists (select 1 from live r where r.upstream_component_id = s.service_id and r.key_id = s.key_id and r.value = s.value)
 		union all
 		select 'first_match', s.service_id, s.key_id, s.value, null::uuid, s.candidate_ids[1:1], s.decided_at
@@ -126,7 +128,7 @@ var waitingRecordsSQL = `
 			select (array_agg(o.id))[1] as id, count(*) as n from live o
 			where o.upstream_component_id = s.service_id
 			  and (o.downstream_component_id = s.candidate_ids[1] or o.downstream_system_id = s.candidate_ids[1])) o
-		where s.outcome = 'shared' and s.service_id = any($1::uuid[]) and o.n = 1
+		where s.outcome = 'shared' and s.proposed_since <> '{}' and s.service_id = any($1::uuid[]) and o.n = 1
 		  and not exists (select 1 from live r where r.upstream_component_id = s.service_id and r.key_id = s.key_id and r.value = s.value)
 	), placed as materialized (
 		select t.id from (

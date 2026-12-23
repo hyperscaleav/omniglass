@@ -724,7 +724,8 @@ func TestAnItemWithOneChoiceTakesThatOneOrNone(t *testing.T) {
 
 // An item names the link it ends: when a person changes that link after the
 // list was read, approving the item read before is refused, rather than
-// ending a link the admin was never shown. Read again, it goes through.
+// ending a link the admin was never shown. The match proposes the move again,
+// from the new link, and that one goes through.
 func TestAMoveWhoseLinkChangedSinceItWasReadIsRefused(t *testing.T) {
 	t.Parallel()
 	r, a := moveRig(t)
@@ -736,6 +737,8 @@ func TestAMoveWhoseLinkChangedSinceItWasReadIsRefused(t *testing.T) {
 		t.Errorf("approving the move read before the link changed: %v, want it refused as changed", res.Err)
 	}
 	r.wantLink("the stale approval refused", "cloud", "d1", "codec-3 by hand")
+	r.none("before the match looks at the new link")
+	r.match()
 	b := r.only("read again")
 	if b.Current == nil || b.Current.Name != "codec-3" {
 		t.Fatalf("read again, the move is %+v, want it to end the link to codec-3", b)

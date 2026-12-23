@@ -499,7 +499,7 @@ func (spec *RelationshipSpec) nameInstance() error {
 // record has one subject. A manages row between two components may not close
 // a loop of managing components (ErrRelationshipCycle); one lock covers every
 // such write, so the check reads a settled set. It lets go of the upstream's
-// unmatched record, if it had one.
+// unmatched record, if it had one, and of what the match proposed for it.
 func insertRecordRelationship(ctx context.Context, tx pgx.Tx, t relationship.Type, upID, downID string, spec RelationshipSpec) (string, error) {
 	if spec.UpstreamKind == spec.DownstreamKind && upID == downID {
 		return "", ErrRelationshipItself
@@ -559,11 +559,16 @@ func insertRecordRelationship(ctx context.Context, tx pgx.Tx, t relationship.Typ
 		upID, keyID, spec.Value); err != nil {
 		return "", fmt.Errorf("storage: let go of the unmatched record: %w", err)
 	}
+	// Nothing is proposed for it until the match looks at it again: were this
+	// link ended first, what it was proposed for would be offered again (#3889).
 	// Its values land on what it is linked to now, so those kept for a person
 	// to read go.
-	if _, err := tx.Exec(ctx, `delete from service_record_field where service_id = $1 and key_id = $2 and value = $3 and not compared`,
+	if _, err := tx.Exec(ctx, `with answered as (
+			update service_record set first_match = false, moved = false, proposed_since = '{}'
+			where service_id = $1 and key_id = $2 and value = $3 and (first_match or moved or proposed_since <> '{}'))
+		delete from service_record_field where service_id = $1 and key_id = $2 and value = $3 and not compared`,
 		upID, keyID, spec.Value); err != nil {
-		return "", fmt.Errorf("storage: let go of the values kept to read: %w", err)
+		return "", fmt.Errorf("storage: let go of what the record was proposed for and the values kept to read: %w", err)
 	}
 	return id, nil
 }

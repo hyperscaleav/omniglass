@@ -136,6 +136,67 @@ func TestAnEndedLinkIsNotProposedAgain(t *testing.T) {
 	r.wantFound("ended by a person", "cloud", "d1", storage.MatchUnlinked, 1)
 }
 
+// A link approved, or made by hand, and then ended before the match has run
+// again is not offered again: linking the record clears what the match had
+// proposed for it, whatever kind of proposal it was.
+func TestAnEndedLinkIsNotOfferedBeforeTheNextPass(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{storage.ApprovalFirstMatch, storage.ApprovalAmbiguousMatch, storage.ApprovalLinkMove, storage.ApprovalRePoint} {
+		for _, how := range []string{"approved", "by hand"} {
+			t.Run(kind+" "+how, func(t *testing.T) {
+				t.Parallel()
+				r := newMatchRig(t)
+				r.at("cloud", "platform", "")
+				r.at("codec-1", "", "")
+				r.at("codec-2", "", "")
+				hand := func(value, component string) {
+					t.Helper()
+					_, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: "cloud", DownstreamKind: "component",
+						Downstream: component, Key: "ucc-device-id", Value: value}, allRelScopes())
+					r.must(err)
+				}
+				end := func(value string) {
+					t.Helper()
+					var id string
+					r.must(r.conn.QueryRow(r.ctx, `select id::text from manages_relationship where value = $1 and ended_at is null`, value).Scan(&id))
+					r.must(r.gw.EndRelationship(r.ctx, "", id, allRelScopes()))
+				}
+				r.says("codec-1", "serial-number", "SN1")
+				r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
+				value := "d1"
+				switch kind {
+				case storage.ApprovalAmbiguousMatch:
+					r.says("codec-2", "serial-number", "SN1")
+				case storage.ApprovalLinkMove:
+					hand("d1", "codec-2")
+				case storage.ApprovalRePoint:
+					hand("d1", "codec-1")
+					r.hears("cloud", "ucc-device-id", "d2", "serial-number=SN1")
+					value = "d2"
+				}
+				r.match()
+				a := r.only("proposed")
+				if a.Kind != kind || a.Subject.Name != value {
+					t.Fatalf("%s waits as a %s, want %s as a %s", a.Subject.Name, a.Kind, value, kind)
+				}
+				if how == "approved" {
+					r.must(r.approve(a.ID, r.ids["codec-1"]).Err)
+				} else {
+					if kind == storage.ApprovalLinkMove {
+						end("d1")
+					}
+					hand(value, "codec-1")
+				}
+				end(value)
+				r.none("ended before the next pass")
+				if n := r.count(`select count(*) from service_record where value = $1 and (first_match or moved or proposed_since <> '{}')`, value); n != 0 {
+					t.Error("the record still holds a proposal")
+				}
+			})
+		}
+	}
+}
+
 // Two records of one service that fit one component are several, and a
 // component that already manages the service is a loop: neither waits as a first
 // match.

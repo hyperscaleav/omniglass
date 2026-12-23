@@ -154,8 +154,7 @@ that same thing for the record, and the audit row keeps the time of the approval
 - **A link you make by hand starts when you make it.** If the match was already proposing that same link, it
   starts when that was proposed.
 
-A proposal that was waiting before you upgraded has no such time until the match next looks at its record. Approve
-it before then and it starts at the approval.
+A proposal that was already waiting when you upgraded keeps the time the match found it.
 
 **A link stands once it is made.** Changing a value later never moves or ends it, and neither does the
 person who made it leaving. A changed value can only add something to Approvals:
@@ -757,16 +756,16 @@ generated from them.
     said_value: 'What the service said for it',
     found: 'How many components or systems fit',
     candidate_ids: 'Which ones',
+    first_match: 'Whether the record has no link and one thing fits it, so it waits in Approvals',
+    proposed_since: 'Since when the match has proposed each candidate, in the same order; empty while it proposes nothing',
   }}
 />
 
 <SchemaTable
   table="manages_match"
   notes={{
-    relationship_id: 'The manages relationship a match made',
+    relationship_id: "The manages relationship an older version's match made",
     line: 'The match line that made it',
-    proof_relationship_id:
-      'The link the proving value came through; empty when the component, the system or a person said it',
   }}
 />
 
