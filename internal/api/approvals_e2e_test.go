@@ -149,7 +149,7 @@ func TestTheApprovalsInboxOverTheAPI(t *testing.T) {
 	}
 	var res approvalResults
 
-	// It approves one and rejects the other in two calls; a choice is needed,
+	// It approves one, and the owner rejects the other; a choice is needed,
 	// and an item read again after it is decided is refused.
 	byName := map[string]string{}
 	for _, it := range list.Approvals {
@@ -168,7 +168,13 @@ func TestTheApprovalsInboxOverTheAPI(t *testing.T) {
 		!strings.Contains(res.Results[1].Reason, "uuid") || res.Results[2].Outcome != "approved" || res.Results[2].RelationshipID == "" {
 		t.Fatalf("approving d1: %+v", res)
 	}
-	must(json.Unmarshal(f.c.do(svcAdmin, http.MethodPost, "/approvals:reject", map[string]any{"ids": []string{byName["d2"], byName["d1"]}}, http.StatusOK), &res))
+	// Rejecting takes what approving does: d2 is refused to one with rights on the
+	// service and on neither of its choices.
+	must(json.Unmarshal(f.c.do(svcAdmin, http.MethodPost, "/approvals:reject", map[string]any{"ids": []string{byName["d2"]}}, http.StatusOK), &res))
+	if res.Results[0].Status != http.StatusForbidden || !strings.Contains(res.Results[0].Reason, "command:issue on the downstream component codec-3") {
+		t.Fatalf("rejecting d2 with no rights on its choices: %+v", res)
+	}
+	must(json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/approvals:reject", map[string]any{"ids": []string{byName["d2"], byName["d1"]}}, http.StatusOK), &res))
 	if res.Results[0].Outcome != "rejected" || res.Results[1].Outcome != "refused" || res.Results[1].Status != http.StatusConflict {
 		t.Fatalf("rejecting: %+v", res)
 	}
