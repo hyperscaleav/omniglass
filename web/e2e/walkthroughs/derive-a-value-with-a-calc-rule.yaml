@@ -15,11 +15,7 @@ steps:
     caption: New rule opens the drawer.
   - type: { target: { role: textbox, name: Name, exact: true }, text: tcp-worst }
     caption: Name the rule.
-  - type: { target: { role: combobox, name: Input 1 key, exact: true }, text: tcp-connect-time }
-    caption: Type to find what it reads, by label or name.
-  - press: ArrowDown
-    caption: TCP connect time, one value per endpoint.
-  - press: Enter
+  - select: { target: { role: combobox, name: Input 1 key, exact: true }, value: tcp-connect-time }
     caption: It reads TCP connect time, one value per endpoint. Its alias, the name the expression uses, fills in from the key.
   - click: { role: button, name: New metric, exact: true }
     caption: It writes a metric of its own. Register it here, without leaving the drawer.
