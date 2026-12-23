@@ -193,6 +193,15 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 			return 0, err
 		}
 	}
+	// An outpost's readings take their match values before anything lands
+	// (lockMatchValues).
+	var polled polledReadings
+	if w.Kind == writerclass.Outpost {
+		polled = polledReadingsOf(evs, arcs, stamps)
+		if err := lockMatchValues(ctx, tx, polled); err != nil {
+			return 0, err
+		}
+	}
 	carried := make(map[string]int, len(evs))
 	for i, ev := range evs {
 		carried[propertySeriesLockKey(ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source)]++
@@ -392,10 +401,6 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 	// The outpost lane's readings mark their match values polled in the same
 	// statement, landed or not: an unchanged one the guard dropped is still
 	// the component reading it now.
-	var polled polledReadings
-	if w.Kind == writerclass.Outpost {
-		polled = polledReadingsOf(evs, arcs, stamps)
-	}
 	if transitionOnly {
 		managedBy, _ := w.managedBy().(string)
 		if err := stampObserved(ctx, tx, observedSeriesOf(evs, arcs, stamps, managedBy), provenance, polled); err != nil {
@@ -446,6 +451,22 @@ func polledReadingsOf(evs []PropertySampleWrite, arcs []string, stamps []time.Ti
 // value and says another. A value already polled is left to match_value_keep,
 // so a steady reading writes nothing. Its placeholders start at the one named.
 func markPolledCTEs(first int) string {
+	return readNowCTE(first) + `, unpolled as materialized (
+			-- Each found by its key. lockMatchValues took them already.
+			select v.owner_id, v.key_id, r.value, least(greatest(r.at, v.seen_ts), now()) as seen_ts
+			from read_now r cross join lateral (select v.owner_id, v.key_id, v.value, v.seen_ts from match_value v
+				where v.owner_id = r.owner_id and v.key_id = r.key_id and not v.declared and not v.polled for update) v
+			where r.at >= v.seen_ts or r.value is not distinct from v.value
+		), marked as (
+			update match_value v set value = u.value, seen_ts = u.seen_ts, polled = true
+			from unpolled u where v.owner_id = u.owner_id and v.key_id = u.key_id and not v.declared
+		)`
+}
+
+// readNowCTE is the WITH part read_now: the latest of the readings for each
+// match value they say, by its owner and key. Its placeholders start at the
+// one named.
+func readNowCTE(first int) string {
 	return fmt.Sprintf(`read_now as materialized (
 			select distinct on (u.owner, k.id) u.owner::uuid as owner_id, k.id as key_id, u.at,
 				case when char_length(u.value) between 1 and %d then u.value end as value
@@ -454,16 +475,24 @@ func markPolledCTEs(first int) string {
 			left join property_type qt on qt.namespace = u.ns and qt.name = u.key and u.ns <> ''
 			join match_key k on k.id = coalesce(it.id, qt.id)
 			order by u.owner, k.id, u.at desc, u.ord desc
-		), unpolled as materialized (
-			-- Each found by its key, and locked in match_value_keep's order.
-			select v.owner_id, v.key_id, r.value, least(greatest(r.at, v.seen_ts), now()) as seen_ts
-			from read_now r cross join lateral (select v.owner_id, v.key_id, v.value, v.seen_ts from match_value v
-				where v.owner_id = r.owner_id and v.key_id = r.key_id and not v.declared and not v.polled for update) v
-			where r.at >= v.seen_ts or r.value is not distinct from v.value
-		), marked as (
-			update match_value v set value = u.value, seen_ts = u.seen_ts, polled = true
-			from unpolled u where v.owner_id = u.owner_id and v.key_id = u.key_id and not v.declared
 		)`, recordFieldMax, first, first+1, first+2, first+3, first+4)
+}
+
+// lockMatchValues takes the match values an outpost's readings say, in one
+// statement sorted by owner and key, before the batch lands anything. A push
+// takes them in that order too (match_value_keep), so the two never hold each
+// other's rows: without it, a reading that lands takes its row in the insert,
+// and one that does not lands takes its row later, in markPolled.
+func lockMatchValues(ctx context.Context, tx pgx.Tx, r polledReadings) error {
+	if len(r.owners) == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `with `+readNowCTE(1)+`
+		select 1 from match_value v where (v.owner_id, v.key_id) in (select owner_id, key_id from read_now) and not v.declared
+		order by v.owner_id, v.key_id for update`, r.args()...); err != nil {
+		return fmt.Errorf("storage: take the match values an outpost read: %w", err)
+	}
+	return nil
 }
 
 // markPolled marks the readings' match values polled on its own, for a write

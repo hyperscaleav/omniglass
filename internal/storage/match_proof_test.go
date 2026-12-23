@@ -431,3 +431,62 @@ func TestAReadingThroughAnEndpointItsEditorSteeredIsTheirWord(t *testing.T) {
 	r.wantLink("the editor's endpoint deleted", "cloud", "d2", "panel-2 by match")
 	r.wantTrusted("the editor's endpoint deleted", "cloud", "d2", true)
 }
+
+// An outpost's batch takes the match values it reads in one sorted pass before
+// it lands anything, the order a push takes them in, so the two never hold
+// each other's rows. Here a push holds the first of a codec's two values, and
+// the outpost's batch reads that one as before and the second as new: it waits
+// for the first while holding nothing of the second.
+func TestAnOutpostBatchTakesItsMatchValuesInOrder(t *testing.T) {
+	t.Parallel()
+	r := newMatchRig(t)
+	r.at("cloud", "platform", "")
+	r.at("codec-1", "", "")
+	r.says("codec-1", "serial-number", "SN1")
+	r.says("codec-1", "mac-address", "M1")
+	r.pushed("codec-1", "serial-number", "SN9", time.Now())
+	r.pushed("codec-1", "mac-address", "M9", time.Now())
+	type row struct{ key, name string }
+	var rows []row
+	q, err := r.conn.Query(r.ctx, `select v.key_id::text, t.name from match_value v join property_type t on t.id = v.key_id
+		where v.owner_id = $1 and not v.declared order by v.owner_id, v.key_id`, r.ids["codec-1"])
+	r.must(err)
+	for q.Next() {
+		var x row
+		r.must(q.Scan(&x.key, &x.name))
+		rows = append(rows, x)
+	}
+	r.must(q.Err())
+	if len(rows) != 2 {
+		t.Fatalf("the codec has %d match values, want two", len(rows))
+	}
+	first, second := rows[0], rows[1]
+	says := map[string]string{"serial-number": "SN1", "mac-address": "M1"}
+
+	push, err := r.conn.Begin(r.ctx)
+	r.must(err)
+	defer func() { _ = push.Rollback(r.ctx) }()
+	_, err = push.Exec(r.ctx, `select 1 from match_value where owner_id = $1 and key_id = $2 and not declared for update`, r.ids["codec-1"], first.key)
+	r.must(err)
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: r.next(), Writer: storage.OutpostWriter(r.ids["codec-1"], "own"),
+			Properties: []storage.PropertySampleWrite{
+				{OwnerKind: "component", OwnerID: r.ids["codec-1"], Key: first.name, Value: says[first.name], Source: "own", TS: time.Now()},
+				{OwnerKind: "component", OwnerID: r.ids["codec-1"], Key: second.name, Value: "new", Source: "own", TS: time.Now()}}})
+		done <- err
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for !waitsOnTx(t, push) {
+		if time.Now().After(deadline) {
+			t.Fatal("the outpost's batch never waited on the value the push holds")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if _, err := push.Exec(r.ctx, `select 1 from match_value where owner_id = $1 and key_id = $2 and not declared for update nowait`, r.ids["codec-1"], second.key); err != nil {
+		t.Errorf("the outpost's batch held the second value while it waited for the first, so a push taking both would deadlock with it: %v", err)
+	}
+	_ = push.Rollback(r.ctx)
+	r.must(<-done)
+}

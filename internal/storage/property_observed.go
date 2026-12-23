@@ -99,7 +99,8 @@ func observedSeriesOf(evs []PropertySampleWrite, arcs []string, stamps []time.Ti
 // observedEvery of this observation, or later, is left as it is, so a series
 // costs at most one row write per window however often it is read. The same
 // statement marks polled the match values an outpost's readings say
-// (markPolledCTEs), so the outpost lane costs no statement more.
+// (markPolledCTEs), so marking them costs no statement more than the one that
+// took them (lockMatchValues).
 func stampObserved(ctx context.Context, tx pgx.Tx, series []observedSeries, provenance string, polled polledReadings) error {
 	if len(series) == 0 {
 		return markPolled(ctx, tx, polled)
