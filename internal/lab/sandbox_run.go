@@ -212,7 +212,9 @@ func (r *Runner) upSandbox(ctx context.Context, spec Spec, cfg Config, stage *st
 }
 
 // sandboxBanner is what a script's reader needs once the sandbox is up.
-func (r *Runner) sandboxBanner(lab *Lab) {
+// Its command carries the sandbox's own token: a bare -e OMNIGLASS_TOKEN would
+// have docker copy this shell's, perhaps a real server's, into the box.
+func (r *Runner) sandboxBanner(lab *Lab, token string) {
 	user, password := Login(lab.Spec)
 	box := lab.Spec.Sandbox.Box.Container
 	r.say("")
@@ -220,7 +222,7 @@ func (r *Runner) sandboxBanner(lab *Lab) {
 	r.say("")
 	r.say("  Console    %s", lab.ConsoleURL)
 	r.say("  Sign in    user %s, password %s", user, password)
-	r.say("  Run in it  docker exec --user %s -e OMNIGLASS_TOKEN %s omniglass system list", SandboxUser, box)
+	r.say("  Run in it  docker exec --user %s -e OMNIGLASS_TOKEN=%s %s omniglass system list", SandboxUser, token, box)
 	r.say("  Its logs   docker logs %s", box)
 	r.say("  Stop it    press Ctrl-C here. Everything it made goes with it.")
 	r.say("")

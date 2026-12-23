@@ -38,7 +38,8 @@ The build runs the pull request's code too, and it runs outside the sandbox. [Wh
 from](#what-it-does-not-protect-you-from) says what to do about that.
 
 When it is ready, it prints the console's address, the login (`dev`, password `dev`) and a command that runs the
-pull request's own command line inside the container. Press **Ctrl-C** to stop it. Both containers and both networks go,
+pull request's own command line inside the container. That command carries a token made for this sandbox alone, so it
+never passes on an `OMNIGLASS_TOKEN` your shell holds. Press **Ctrl-C** to stop it. Both containers and both networks go,
 and there is no volume to leave behind.
 
 ## Drive it from a script

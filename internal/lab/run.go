@@ -101,6 +101,9 @@ type Lab struct {
 	// lifeline is held open for as long as the lab is: a sandbox ends when it
 	// closes, which it does however this process ends.
 	lifeline io.Closer
+	// token, when set, is the owner token minted for this run: a sandbox's,
+	// minted before its banner, which prints it.
+	token string
 }
 
 // ID is the container id of a service.
@@ -164,6 +167,16 @@ func (r *Runner) Run(ctx context.Context, cfg Config) (*Lab, error) {
 	lab.Took = time.Since(start).Round(time.Second)
 	if !cfg.Hold {
 		return lab, nil
+	}
+	if lab.Spec.Sandbox != nil {
+		// The banner's command carries the sandbox's own token, so a reader
+		// never forwards their shell's into it; the ready file carries the same.
+		if lab.token, err = readyToken(ctx, lab); err != nil {
+			r.say("")
+			r.say("Could not mint the sandbox's token, so it is being removed: %v", err)
+			r.TearDown(spec)
+			return nil, err
+		}
 	}
 	r.readyBanner(lab, cfg)
 	if cfg.ReadyFile != "" {
@@ -942,7 +955,7 @@ func (r *Runner) reapThrowaway(ctx context.Context) error {
 // sign in, how to stop it, and what to do next.
 func (r *Runner) readyBanner(lab *Lab, cfg Config) {
 	if lab.Spec.Sandbox != nil {
-		r.sandboxBanner(lab)
+		r.sandboxBanner(lab, lab.token)
 		return
 	}
 	r.say("")

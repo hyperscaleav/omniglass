@@ -15,9 +15,13 @@ import (
 // a script's way into a held lab (#1197). Written to a temporary name and
 // renamed, so a script that sees the file sees all of it.
 func (r *Runner) writeReady(ctx context.Context, lab *Lab, path string) error {
-	token, err := readyToken(ctx, lab)
-	if err != nil {
-		return err
+	token := lab.token
+	if token == "" {
+		t, err := readyToken(ctx, lab)
+		if err != nil {
+			return err
+		}
+		token = t
 	}
 	body := FormatReadyEnv(ReadyVars(lab, token))
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".lab-ready-*")

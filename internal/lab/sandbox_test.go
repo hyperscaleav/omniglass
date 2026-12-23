@@ -328,3 +328,20 @@ func TestRegularFileRefusesWhatIsNotOne(t *testing.T) {
 		t.Errorf("read %d %q", n, b)
 	}
 }
+
+// The banner's command carries the sandbox's own token. A bare `-e
+// OMNIGLASS_TOKEN` would have docker copy this shell's value into the box: a
+// token for a real server, handed to code nobody has vetted.
+func TestSandboxBannerCarriesTheSandboxsOwnToken(t *testing.T) {
+	var out bytes.Buffer
+	r := testRunner(nil, &out)
+	lab := &Lab{Spec: Spec{Sandbox: &Sandbox{Box: Service{Container: "sbx-1-sandbox-1"}}}, ConsoleURL: "http://127.0.0.1:1"}
+	r.sandboxBanner(lab, "ogp_sandbox")
+	got := out.String()
+	if want := "docker exec --user " + SandboxUser + " -e OMNIGLASS_TOKEN=ogp_sandbox sbx-1-sandbox-1 omniglass system list"; !strings.Contains(got, want) {
+		t.Errorf("banner lacks %q:\n%s", want, got)
+	}
+	if strings.Contains(got, "-e OMNIGLASS_TOKEN ") {
+		t.Errorf("banner forwards the shell's own token:\n%s", got)
+	}
+}
