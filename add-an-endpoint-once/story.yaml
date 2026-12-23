@@ -1,0 +1,34 @@
+title: Add an endpoint once
+description: Attach a driver to a component. The new endpoint opens, and when it closes the form is gone, so the endpoint cannot be added twice.
+setup:
+  - post: /components
+    body: { name: story-endpoint-display, label: Story Endpoint Display, product: boreal-edge-55, location: hq-tower-12-01 }
+steps:
+  - goto: /components/story-endpoint-display?tab=configure
+    caption: A display with no endpoint yet.
+  - click: { role: button, name: Add endpoint }
+    caption: Add an endpoint.
+  - click: { role: tab, name: Attach a driver }
+    caption: Attach a driver.
+  - select: { target: '#new-iface-driver', value: snmp-generic }
+    caption: Choose the SNMP driver.
+  - type: { target: '#new-iface-input-host', text: 127.60.9.7 }
+    caption: Give it the display's address.
+  - type: { target: '#new-iface-input-community', text: sim-community }
+    caption: And the community.
+  - select: { target: '#new-iface-outpost', value: edge-hq }
+    caption: The outpost edge-hq collects it.
+  - click: { role: button, name: Attach driver }
+    caption: Attach it.
+  - wait: { selector: '[role=dialog]:has-text("snmp-generic")' }
+    caption: The new endpoint opens.
+  - press: Escape
+    caption: Close it.
+  - wait: { text: 1 endpoint, exact: true }
+    caption: Back on the component. The endpoint is listed.
+  - click: { role: button, name: Add endpoint }
+    caption: The old form is gone. Add endpoint opens a blank one.
+  - wait: { selector: '#new-iface-target' }
+    caption: Nothing is left over to send twice.
+    hold: 1500
+    poster: true
