@@ -1,12 +1,17 @@
 package storage_test
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/db"
+	"github.com/hyperscaleav/omniglass/internal/migrate"
+	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
+	"github.com/jackc/pgx/v5"
 )
 
 // The one-time backfill that gives what waited before the upgrade the time it
@@ -52,8 +57,9 @@ func TestTheProposedSinceBackfillKeepsWhenEachItemWasProposed(t *testing.T) {
 	}
 	exec(`update service_record set proposed_since = '{}'`)
 	r.day(3)
-	exec(strings.TrimPrefix(up, "-- migrate:up"))
-	exec(strings.TrimPrefix(up, "-- migrate:up")) // twice sets the same
+	_, up, _ = strings.Cut(up, "\n") // the migrate:up line and its options
+	exec(up)
+	exec(up) // twice sets the same
 	since := func(value string) (n int, at *time.Time) {
 		t.Helper()
 		r.must(r.conn.QueryRow(r.ctx, `select cardinality(proposed_since), proposed_since[1] from service_record where value = $1`, value).Scan(&n, &at))
@@ -78,4 +84,49 @@ func TestTheProposedSinceBackfillKeepsWhenEachItemWasProposed(t *testing.T) {
 	r.day(5)
 	r.approveOnly("one is left", "")
 	r.wantSpan("proposed after the upgrade", "d6", "codec-6", 4, -1)
+}
+
+// It is safe while a server still takes telemetry (#3889): the migration run
+// commits it a bounded batch at a time, so a landing that touches a record waits
+// for one batch and not for every record there is. Driven through migrate, since
+// a batch can commit only when dbmate opens no transaction around it.
+func TestTheProposedSinceBackfillCommitsInBatches(t *testing.T) {
+	t.Parallel()
+	const records, most = 2500, 1000
+	ctx := context.Background()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	dsn := storagetest.NewDSN(t)
+	gw, err := storage.NewPG(ctx, dsn)
+	must(err)
+	t.Cleanup(gw.Close)
+	must(seed.Run(ctx, gw))
+	must(migrate.RollbackBelow(dsn, "20261223021501"))
+	conn, err := pgx.Connect(ctx, dsn)
+	must(err)
+	t.Cleanup(func() { _ = conn.Close(ctx) })
+	_, err = conn.Exec(ctx, `insert into component (name, product_id) select n, (select id from product where name = 'generic-device') from unnest(array['cloud', 'codec']) n`)
+	must(err)
+	_, err = conn.Exec(ctx, `insert into service_record (service_id, key_id, value, outcome, target_kind, found, candidate_ids, decided_at)
+		select (select id from component where name = 'cloud'), (select id from property_type where name = 'ucc-device-id'), 'd-' || n, 'matched', 'component', 1,
+			array[(select id from component where name = 'codec')], '2026-12-01T00:00:00Z'
+		from generate_series(1, $1::int) n`, records)
+	must(err)
+	must(migrate.Run(dsn))
+	count := func(sql string) (n int) {
+		t.Helper()
+		must(conn.QueryRow(ctx, sql).Scan(&n))
+		return n
+	}
+	if n := count(`select count(*) from service_record where proposed_since = array['2026-12-01T00:00:00Z'::timestamptz]`); n != records {
+		t.Errorf("%d records have the time their finding was made, want all %d", n, records)
+	}
+	// Each row says which transaction wrote it.
+	if n := count(`select max(n) from (select count(*) as n from service_record group by xmin) x`); n > most {
+		t.Errorf("one transaction wrote %d records, want at most %d", n, most)
+	}
 }
