@@ -101,11 +101,13 @@ export default function FieldRow(p: FieldRowProps): JSX.Element {
     ([c, bad]) => {
       if (!c) return;
       const errorClass = errorClassOf(c);
-      if (errorClass) c.classList.toggle(errorClass, bad);
       if (bad) {
+        if (errorClass) c.classList.add(errorClass);
         c.setAttribute("aria-invalid", "true");
         c.setAttribute("aria-describedby", errorId);
       } else if (c.getAttribute("aria-describedby") === errorId) {
+        // Only take back what this effect put there: a control may mark itself.
+        if (errorClass) c.classList.remove(errorClass);
         c.removeAttribute("aria-invalid");
         c.removeAttribute("aria-describedby");
       }

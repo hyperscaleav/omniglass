@@ -385,7 +385,7 @@ describe("Locations create refuses a bad name in plain words (#3903)", () => {
     fireEvent.click(screen.getByText("Create location"));
     await server.settle();
     expect(name.getAttribute("aria-invalid")).toBe("true");
-    expect(screen.getByText("Lowercase letters, digits and hyphens, starting with a letter or digit.")).toBeTruthy();
+    expect(screen.getByText("Lowercase letters, digits and hyphens, starting with a letter or digit.", { selector: "p" })).toBeTruthy();
     expect(server.callsTo("POST", "/locations")).toHaveLength(0);
   });
 });
