@@ -623,7 +623,8 @@ What the services push is on [relationships](/concepts/fleet/relationships/#a-se
 
 ## A driver that matches its records
 
-A driver can say which component or system a record is, so nobody has to link each one by hand. Add
+A driver can say which component or system a record is, so each link is proposed and nobody has to look it up.
+A person approves it. Add
 `match` to the record's entry under `provides`:
 
 ```yaml
@@ -644,7 +645,7 @@ provides:
 ```
 
 The lines are tried in order, and the first that finds anything settles it. What happens then is on
-[relationships](/concepts/fleet/relationships/#when-a-driver-links-things-by-itself).
+[relationships](/concepts/fleet/relationships/#when-a-driver-matches-its-records).
 
 | In a line | What it reads |
 |---|---|
@@ -661,7 +662,7 @@ The lines are tried in order, and the first that finds anything settles it. What
 - **Quote the line.** In YAML, a `#` after a space starts a comment, so an unquoted `any(members, #[...])` is cut short.
 - **A value lands once it is linked.** In the example, each device's record also says its room's ID (the platform's own words), so once a
   codec is linked it holds that ID, and the system can be matched through it.
-- **Only a `manages` entry has lines.** A match makes a manages relationship and nothing else, so a
+- **Only a `manages` entry has lines.** A match proposes a manages relationship and nothing else, so a
   `schedules` entry with `match` is refused at save: a booking service's records are related by a person.
 
 ## A poll that lists every record

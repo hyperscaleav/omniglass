@@ -1363,12 +1363,12 @@ describe("RelationshipsPanel", () => {
         ...annex, key: "ucc-device-id", value, values: [],
         says: [{ key: "serial-number", label: "Serial number", value: "SN2" }],
         match: { outcome: "shared", found: 1, differs_from_link: false, field: "Serial number",
-          reason: "Something else this service reports has serial number SN2 too, so neither links by itself", candidates: [] },
+          reason: "Something else this service reports has serial number SN2 too, so neither is proposed", candidates: [] },
       });
       const q = await mount({ rels: { relationships: [rel("dev-42")] }, unmatched: inbox(twin("dev-7"), twin("dev-8")) });
       await showUnmatched(q);
       for (const id of ["dev-7", "dev-8"]) {
-        expect(flat(q.getByTestId(`unmatched-ucc-device-id-${id}`))).toContain("so neither links by itself");
+        expect(flat(q.getByTestId(`unmatched-ucc-device-id-${id}`))).toContain("so neither is proposed");
       }
     });
   });

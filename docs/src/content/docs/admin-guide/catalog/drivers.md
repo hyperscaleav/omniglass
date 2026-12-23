@@ -199,9 +199,9 @@ A page-number API: `paginate: { style: page, page_param: page, first_page: 1, si
 A record's values land on the system or component the record is **about**, never on the service that
 reported it ([shared-API
 collection](/concepts/collection/#shared-api-collection-one-component-many-owners)). A driver can say
-how to tell what a record is about, by its serial number for example, and then the records
-[link by themselves](/concepts/fleet/relationships/#when-a-driver-links-things-by-itself). When it does not, or
-the match finds none or several, you say it by making a
+how to tell what a record is about, by its serial number for example, and then Omniglass
+[proposes the link for you to approve](/concepts/fleet/relationships/#when-a-driver-matches-its-records). When it
+does not, or the match finds none, you say it by making a
 [manages relationship](/concepts/fleet/relationships/) from the service, naming the record's key and
 value (a booking service's record takes a `schedules` relationship instead, and is never matched):
 

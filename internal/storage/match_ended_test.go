@@ -8,11 +8,11 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// What a person ended stays ended (#3760): the match never makes again a
+// What a person ended stays ended (#3760): the match never proposes again a
 // manages relationship a person ended, whoever made it, nor one whose ended row
 // was purged.
 
-// A link a match made, ended and then purged, is not made again.
+// A link ended and then purged is not proposed again.
 func TestAPurgedMatchLinkIsNotMadeAgain(t *testing.T) {
 	t.Parallel()
 	r := &matchRig{heardRig: newHeardRig(t)}

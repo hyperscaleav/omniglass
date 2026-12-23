@@ -480,11 +480,11 @@ scope by:
   ([ADR-0034](/developer/architecture/decisions/adr-0034/),
   [settings](/concepts/values/settings/)).
 
-### Placing a service that links things by itself
+### Placing a service that matches its records
 
 A service whose driver [matches its records](/concepts/fleet/relationships/#a-service-only-matches-where-it-is)
-links them to components and systems at its own location and below. So where the service sits decides where
-its values can land, and whom it can be asked to send commands for. A write that gives it more to match takes
+proposes links to components and systems at its own location and below. So where the service sits decides what
+it can propose. A write that gives it more to match takes
 `component:update` and `system:update` over everything it newly reaches, on top of the write's own permission.
 That is making it, moving it, or giving a component its product. It is also moving a location or a system under
 its location, and adding or changing a driver's match lines or giving a product such a driver. Without it the
@@ -501,12 +501,10 @@ link. So who may make a link matters, and **the service's side decides**
   links to. Update of what it links to alone makes nothing: 403, or 404 when you cannot see the service.
 - **Ending one takes update on either end**, the service or what it links to. If you see wrong data on your
   own component, you can stop it.
-- **A driver's match links first matches by itself, unless the service says not to.** The setting is
-  [Link matches automatically](/concepts/fleet/relationships/#link-matches-automatically), and changing it
-  takes `component:update` on the service. Leaving it on means that anyone who can edit a component the
-  service covers can bring one of its unlinked records onto that component, and then read it and send it
-  commands. To decide each one yourself, turn it off and approve first matches in
-  [Approvals](/admin-guide/approvals/).
+- **A driver's match only proposes.** What it finds waits on the service's own page and in
+  [Approvals](/admin-guide/approvals/), and nothing links, lands or is sent until someone who may update the
+  service approves it. So editing a component, its serial number included, never links anything: it can only
+  add a proposal.
 
 ### A command sent through a managing component
 

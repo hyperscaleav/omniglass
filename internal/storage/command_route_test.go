@@ -716,7 +716,7 @@ func TestADeletedManagerLeavesTheCommand(t *testing.T) {
 	}
 }
 
-// A manages relationship a match made hands nobody a command (#3760): one
+// A manages relationship from an approved match hands nobody a command (#3760): one
 // sent through it takes command:issue on the component it is for, as through
 // a relationship made by hand, and command:issue on the platform alone
 // commands none of the components it manages (#3889).

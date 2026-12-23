@@ -22,8 +22,8 @@ Every relationship has the same parts:
   those facts; the code holds the list, so it is the same on every install.
 - **A record**: the row of the upstream the relationship is on, named by a key and a value. A manages
   or schedules relationship is always on a record; a membership never is.
-- **How it was made**, in `by`: by hand, from a proposal, by a [match](#when-a-driver-links-things-by-itself),
-  derived, or by a seed.
+- **How it was made**, in `by`: by hand, from a proposal someone approved, derived, or by a seed. A
+  link from an older version may say a match made it.
 
 The words are the same everywhere: a field in the API, a label in the console and a word in these
 pages name the same thing.
@@ -76,104 +76,89 @@ relationship and make a new one. A component does not manage itself (422): its o
 on it. A chain of managing components that comes back to where it started is refused too (409).
 
 **A record with no relationship is unmatched.** A driver can say how to link it, and then nobody has to:
-see [when a driver links things by itself](#when-a-driver-links-things-by-itself). Until it is linked, its values land nowhere, and the service keeps it in
+see [when a driver matches its records](#when-a-driver-matches-its-records). Until it is linked, its values land nowhere, and the service keeps it in
 its [unmatched records](#unmatched-records). Making the relationship takes the record off that list, and
 ending it lets the record show up there again when it is next heard. Values that landed before you
 ended it stay where they are.
 
-## When a driver links things by itself
+## When a driver matches its records
 
 A UCC platform lists a codec by an ID of its own, but it also says the codec's serial number. The codec
-says the same serial number of itself. So nobody should have to tell Omniglass that the two are one thing.
+says the same serial number of itself. So nobody should have to look up which is which.
 
 The service's driver says how to tell. Its **match lines** each compare something the service says with
-something a component or a system says. When exactly one thing fits, Omniglass makes the manages
-relationship itself, marked `by: match`, and values land from the next report on. Commands go through the
-same relationship, when the driver says how. You can have each first match
-[wait for your approval](#link-matches-automatically) instead. A match makes only manages relationships: a booking
-service's records are never matched, so its schedules relationship is always made by a person (or the lab
-seed). A match to a system makes only the relationship; it never puts the service in one of the system's
-slots.
+something a component or a system says. When exactly one thing fits, Omniglass **proposes** the link, and a
+person who runs the service approves it. A match never links by itself: a link brings values in and sends
+commands out, so [a person decides it](/concepts/access/identity-access/#who-decides-a-link).
+
+An approved match makes the manages relationship, marked `by: proposal`, and values land from the next
+report on. Commands go through the same relationship, when the driver says how. A match proposes only manages
+relationships: a booking service's records are never matched, so a person makes its schedules relationships
+(or the lab seed does). An approved match to a system makes only the relationship; it never puts the service
+in one of the system's slots.
+
+### Setting up a platform
+
+Add the service and give it its endpoint, or let it push. As its records arrive, the match runs, and the
+service's own page lists what it found under **Waiting for approval**, with what matched and how many wait.
+Pick the ones that are right, or all of them, and approve in one go. Several hundred at once is fine: the
+page sends them in parts and says how far it got.
+
+Components usually come first. Once a component is linked, the system it is in can be found through it, so a
+second, shorter list follows a few seconds later. What turns up later waits in the same place, and in
+[Approvals](/admin-guide/approvals/) with every other service's.
 
 The lab's UCC platform has two lines for a codec or a panel, and one for a system:
 
-| What the platform lists | Linked to |
+| What the platform lists | Proposed link |
 |---|---|
 | A component the platform lists | The component with the same serial number. If no component has it, the one with the same MAC address |
 | A system the platform lists | The system that a linked component of it is in |
 
 - **The lines are tried in order.** The first one that finds anything settles it. A line is skipped when
   the service does not say the value it needs.
-- **One fits: it is linked**, or it waits in Approvals when the service does not
-  [link matches automatically](#link-matches-automatically). Two or more fit: nothing is linked, since a guess could put one codec's
-  values on another, and it waits in [Approvals](/admin-guide/approvals/) for a person to pick one.
+- **One fits: it is proposed**, as a **first match**. Two or more fit: a person has to pick one, since a
+  guess could put one codec's values on another. Both wait in [Approvals](/admin-guide/approvals/).
   None fits: it waits in Unmatched. It is tried again when something changes: what
   the service says, what a component says, who is in a system, or where the service is.
 - **Two of the service's records cannot share one thing.** If two records say the serial number of one
-  codec, neither is linked, and both wait in Unmatched saying why. Linking both would make the codec's
-  values flip between the two on every report. When one of them goes, the other is tried again and links.
+  codec, neither is proposed, and both wait in Unmatched saying why. Linking both would make the codec's
+  values flip between the two on every report. When one of them goes, the other is tried again.
   If one of the two is linked and the other is not, as when a service gives a device a new ID, a
   **re-point** waits in Approvals: approving it moves the link to the new record.
 - **A match never closes a loop.** If the component it finds already manages the service, through any
-  chain, nothing is linked and the record says so. Once that chain is gone, it is tried again.
+  chain, nothing is proposed and the record says so. Once that chain is gone, it is tried again.
 - **A value many things share costs no more.** When hundreds of records and components all say `N/A`, the
   match looks the value up once, stops counting past 20, and moves on.
 - **Either side can be typed.** A component's own value counts whether the component reported it or a person
-  typed it. When the two differ, the component is not linked until they agree. A name is never compared:
+  typed it. When the two differ, the component is not proposed until they agree. A name is never compared:
   two things can share one, and anyone can change it.
 - **A linked value proves nothing about its own link.** A serial number that the platform put on a
   component cannot be the reason that same link is right.
-- **It writes no audit row.** The relationship's history still says when it was made, and that a match
-  made it.
+- **Finding a match writes no audit row.** Approving or rejecting one does.
 
-**A person's choice wins.** A link made by hand is never moved or ended by a match. A link made by a match
-stays too, even if the values later stop agreeing. The link then says what the match would do now. When the
-match now finds one other thing, a **link move** waits in [Approvals](/admin-guide/approvals/) whoever made
-the link. When it finds nothing, or several things, the link stays and nothing waits. Approving a move ends the old
-link, which stays in the history, and makes the new one, marked `by: proposal`. Like a link made by hand,
-a link made by approval is never moved by the match again. Rejecting it hides the question until the match
-finds something different. When a person ends a link, whoever made it, the match never makes that same link again,
-even after the ended link is removed.
+**A link stands once it is made.** Changing a value later never moves or ends it, and neither does the
+person who made it leaving. A changed value can only add something to Approvals:
 
-So a link stands once it is made. Changing a value later never moves or ends it, and neither does the
-person who made it leaving. A changed value can only add something to Approvals: a **link move**, or a
-**re-point** when the component now says what another record of the service says.
+- **A link move**, when the match now finds one other thing for the record. Approving it ends the old link,
+  which stays in the history, and makes the new one. When the match finds nothing, or several things, the
+  link stays and nothing waits.
+- **A re-point**, when the component now says what another record of the same service says.
 
-### Link matches automatically
+Rejecting a proposal hides it until the match finds something different. When a person ends a link, whoever
+made it, the match never proposes that same link again, even after the ended link is removed.
 
-Each service whose driver matches records has one setting, **Link matches automatically**, on its
-**Configure** tab. It is on unless someone turns it off. It is about **first matches**: a record with no
-link that fits exactly one thing.
-
-- **On.** A first match links by itself.
-- **Off.** A first match waits in [Approvals](/admin-guide/approvals/). Until someone approves it, nothing
-  links, its values land nowhere, and no command goes through it. The service's Unmatched tab says that
-  it waits.
-
-An unclear match, a link move and a re-point always wait, whatever the setting says.
-
-**Know what leaving it on means.** Anyone who can edit a component the service covers can bring one of the
-service's unlinked records onto that component, and then read it and send it commands. If you want tighter
-control, turn it off and approve each first match.
-
-Turning it off keeps the links there are. Turning it on links the first matches that wait, except those a
-person rejected. Changing it takes `component:update` on the service, and each change writes an audit row
-naming who made it. From the API it is `link_matches_automatically` on the component, and from the CLI:
-
-```bash
-omniglass component update hq-ucc-platform --link-matches-automatically=false
-```
-
-A component whose driver matches no records has no such setting, and setting it there is refused (422).
+**Links from before.** An older version let a match make links by itself, marked `by: match`. They keep
+working and stand as they are. Nothing ends them or checks them again, and a person can end one like any
+other.
 
 ### A service only matches where it is
 
 A match looks for components and systems **at the managing component's location and below it**, and
 nowhere else. That is often the top location, so the whole fleet; a location below it matters when one
 install holds several customers or colleges. A
-platform placed at one campus never links to a component at another, whatever it says. This is a safety
-line: whoever holds a service's token chooses every word it sends, so nothing it sends can widen where its
-values land.
+platform placed at one campus never proposes a component at another, whatever it says. Whoever holds a
+service's token chooses every word it sends, so nothing it sends can widen what it proposes.
 
 - **A service with no location, and inside no other component, matches the whole fleet.**
 - **A component with no location of its own** counts as being where its system is. This is for what the service is
@@ -181,7 +166,7 @@ values land.
 - **A service inside another component** takes the nearest location above it. If there is none, it matches
   nothing.
 
-Moving a service to a wider location lets it link to more, so it takes more than the right to move it. It
+Moving a service to a wider location lets it match more, so it takes more than the right to move it. It
 takes update on every component and every system at the new location and below (`component:update` and
 `system:update`), and you are refused (403) without it. The same goes for making a service there, and for
 giving a component a product whose driver has match lines. Moving it to a smaller location asks for nothing
@@ -436,7 +421,7 @@ read both ends and update neither, you are refused (403).
 | End one | `DELETE /relationships/{id}` | Sets when it ended. It stops routing values, and it stays in history. The audit row reads "end", not "delete", because nothing is removed. |
 | Remove one | `POST /relationships/{id}:purge` | Only for one already ended. Removes it and its history, and writes an audit row naming who removed it. It takes update on both ends, since both may need the history. Refused (409) while a command sent through it has no outcome yet; the refusal names that command. |
 
-A relationship that the seed or a match makes writes no audit row. Deleting either end removes the relationship, and
+A relationship that the seed makes writes no audit row. Deleting either end removes the relationship, and
 its history records that it went.
 
 **History.** Every write to a relationship leaves a row in its history: made, changed, ended or
@@ -536,15 +521,15 @@ beneath. The values go when the thing is linked, since they then land on it, and
 
 When its driver has match lines, each unmatched row also says **what it is** (its make and model, serial
 number and so on, as the service says them) and why it is **not linked**, such as "No component has
-serial number SN1", "More than one component has serial number SN2" or "It waits in Approvals, since this
-service does not link matches automatically", with a link to each one you can
+serial number SN1", "More than one component has serial number SN2" or "It waits in Approvals. One
+component has serial number SN4", with a link to each one you can
 see. When it found more than one, or a first match waits, the record's panel lists what it found under
 **Found by the match**, with a **This one** button that links the record to it. When two of the service's things say one serial number, each says "Something else this service
-reports has serial number SN2 too, so neither links by itself"; both stay in the tab until a person
+reports has serial number SN2 too, so neither is proposed"; both stay in the tab until a person
 matches them. A service can report on hundreds of things, so each table starts with 25 rows and has its
 own **Show more** button.
 
-Point at the name of a thing the driver linked and the tip says that its match made the link, and on which
+Point at the name of a thing an older version's match linked and the tip says so, and on which
 value. When the match now says something else of a link that stands, such as another component, a note
 under the name says so and links what it found. Nothing moves or ends the link: a person decides, in
 [Approvals](/admin-guide/approvals/).
@@ -560,9 +545,7 @@ the service to make one, and update on either end to end one):
   record goes back under Unmatched when it is next heard. Ending a manages relationship also stops
   commands going through it.
 
-When a match made the link, pointing at the name also says so, and on which value. If the match would no
-longer make that link, the line says so in the warning tone, with the component it finds now. Ending a
-relationship a match made also stops commands going through it, and the match will not link the two again.
+Once you end a relationship, the match does not propose the same two again.
 
 When the server says no, the panel says why in plain words: **Not allowed** (a permission you lack), **Not found** (it is gone, or outside what you can see) or **Not a valid relationship** (the rules
 refuse it). The API and the CLI (`omniglass relationship create` and `delete`) do the same. A relationship

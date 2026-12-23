@@ -120,7 +120,7 @@ func TestAnAmbiguousRecordWaitsNamingEveryCandidate(t *testing.T) {
 	r.none("the match ran again")
 }
 
-// A link a match made stays where it is when the match finds another thing; the
+// An approved link stays where it is when the match finds another thing; the
 // move waits in the inbox and happens only on approval, the old link kept as
 // history.
 func TestALinkMoveWaitsForApprovalAndKeepsHistory(t *testing.T) {
@@ -676,7 +676,7 @@ func TestAnItemSaysWhenTheMatchFoundMoreThanItNames(t *testing.T) {
 	}
 }
 
-// moveRig is a record the match linked to codec-1 and now finds codec-2 for:
+// moveRig is a record linked to codec-1 that the match now finds codec-2 for:
 // one link move waits.
 func moveRig(t *testing.T) (*matchRig, storage.Approval) {
 	t.Helper()

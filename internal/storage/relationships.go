@@ -549,7 +549,7 @@ func insertRecordRelationship(ctx context.Context, tx pgx.Tx, t relationship.Typ
 		return "", fmt.Errorf("storage: let go of the unmatched record: %w", err)
 	}
 	// Its values land on what it is linked to now, so those kept for a person
-	// to read go, as they do when the match links it.
+	// to read go.
 	if _, err := tx.Exec(ctx, `delete from service_record_field where service_id = $1 and key_id = $2 and value = $3 and not compared`,
 		upID, keyID, spec.Value); err != nil {
 		return "", fmt.Errorf("storage: let go of the values kept to read: %w", err)
@@ -582,7 +582,7 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 
 // endLockedRelationship ends a relationship lockRelationshipToEnd holds,
 // as a person does: the row stays as history, a manages one is remembered so
-// the match never makes it again, and one audit row says who ended it.
+// the match never proposes it again, and one audit row says who ended it.
 func endLockedRelationship(ctx context.Context, tx pgx.Tx, actorID string, before *Relationship) error {
 	if before.EndedAt != nil {
 		return ErrRelationshipEnded
@@ -601,8 +601,8 @@ func endLockedRelationship(ctx context.Context, tx pgx.Tx, actorID string, befor
 }
 
 // keepEnded remembers a manages relationship a person ended, whoever made it,
-// so the driver's match never makes it again, even once the ended row is
-// purged (#3760). A match makes nothing else, so a schedules relationship has
+// so the driver's match never proposes it again, even once the ended row is
+// purged (#3760). A match proposes nothing else, so a schedules relationship has
 // nothing to remember.
 func keepEnded(ctx context.Context, tx pgx.Tx, r *Relationship) error {
 	if r.Type != relationship.TypeManages {

@@ -245,7 +245,7 @@ func TestARecordLeftSharedLinksOnceTheOtherAgesOut(t *testing.T) {
 }
 
 // A record a person links by hand lets go of the values kept for a person to
-// read, as one the match links does: the component holds them now, and a
+// read, as one linked by approval does: the component holds them now, and a
 // linked record is never aged out, so they would stay and read as latest if
 // the link ended.
 func TestALinkByHandLetsGoOfTheValuesKeptToRead(t *testing.T) {

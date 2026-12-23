@@ -1,12 +1,12 @@
 ---
-title: "A service decides its links, and a component governs its commands"
+title: "A match proposes, a service decides its links, and a component governs its commands"
 date: 2026-12-22
 status: Accepted
-summary: "Two rules. `command:issue` on a component is the whole check for a command that goes through the platform that manages it, and the caller gains nothing else there. Because reads and commands follow a link, the platform's side decides links: making or approving one takes `component:update` on the service and read of what it links to, and update on either end ends it. A service links the first match of each record by itself unless its Link matches automatically is turned off, and then each one waits in Approvals."
+summary: "Two rules. `command:issue` on a component is the whole check for a command that goes through the platform that manages it, and the caller gains nothing else there. Because reads and commands follow a link, a person who runs the platform decides each one: a driver's match only proposes, and making or approving a link takes `component:update` on the service and read of what it links to. Update on either end ends one. A new platform's proposals are listed on its own page, to approve in one go."
 refs: [3889, 3764, 3633, 3753, 3760, 3761, 1282]
 ---
 
-- **Date:** 2026-12-22 | **Status:** Accepted | **Pages:** [identity and access](/concepts/access/identity-access/#who-decides-a-link), [relationships](/concepts/fleet/relationships/#link-matches-automatically), [approvals](/admin-guide/approvals/), [commands](/concepts/telemetry/commands/#sent-through-another-component), [commands in daily work](/user-guide/daily-work/commands/#sent-through-another-component), [drivers](/admin-guide/catalog/drivers/), [the fleet](/user-guide/basics/fleet/)
+- **Date:** 2026-12-22 | **Status:** Accepted | **Pages:** [identity and access](/concepts/access/identity-access/#who-decides-a-link), [relationships](/concepts/fleet/relationships/#when-a-driver-matches-its-records), [approvals](/admin-guide/approvals/), [commands](/concepts/telemetry/commands/#sent-through-another-component), [commands in daily work](/user-guide/daily-work/commands/#sent-through-another-component), [drivers](/admin-guide/catalog/drivers/), [the fleet](/user-guide/basics/fleet/)
 - **Decision:** (#3889)
   1. **The component governs its commands.** Some components hand their commands to a component that
      manages them, such as a display a cloud display platform controls. `command:issue` on the display is
@@ -26,31 +26,30 @@ refs: [3889, 3764, 3633, 3753, 3760, 3761, 1282]
      is no longer asked. A caller cannot approve what it cannot see: it is counted for them, not named.
   4. **Either side ends a link.** Update on the service or on what it links to is enough, whether or not
      the caller can read the other end. Someone who sees wrong data on their own component can stop it. A
-     manages link a person ended is remembered, so the match never makes it again. Removing an ended
+     manages link a person ended is remembered, so the match never proposes it again. Removing an ended
      relationship and its history for good still takes update on both ends.
-  5. **A match proposes, and one setting says whether first matches wait.** Each service whose driver
-     matches records has **Link matches automatically**, on by default. On, a record with no link that fits
-     one component or system links to it. Off, it waits in Approvals as a **First match**, and nothing
-     links, lands or is sent through it until someone approves it. Changing the setting takes
-     `component:update` on the service and writes an audit row. Turning it off leaves the links there are.
-     Turning it on links the first matches that wait, but not one a person rejected: a rejected first match
-     is kept the way an ended link is. An unclear match, a move and a re-point always wait, whatever the
-     setting says.
-  6. **A link stands once made.** No later edit of a value, and nobody's leaving, changes it. An edited
-     value can only add a proposal.
-- **What leaving it on means:** anyone who can edit a component the service covers can bring one of the
-  service's unlinked records onto that component, and then read it and send it commands. An admin who
-  wants tighter control turns the setting off and approves each first match. It is on by default so that
-  setting up a platform with hundreds of devices does not take hundreds of approvals.
+  5. **A match proposes and never links.** A record with no link that fits one component or system waits in
+     Approvals as a **First match**, with what matched. Nothing links, lands or is sent through it until
+     someone approves it. An unclear match, a move and a re-point wait as before. A rejected proposal stays
+     gone until the match finds something else.
+  6. **A new platform is set up from its own page.** The page lists what waits on that one service, and
+     approves all of it in one go. It is the Approvals list, narrowed to one service. The match already runs
+     as records arrive, so there is nothing to start, and what turns up later lands in the same list.
+  7. **A link stands once made.** No later edit of a value, and nobody's leaving, changes it. An edited
+     value can only add a proposal. A link a match made before this decision stands too, and nothing checks
+     it again.
 - **Context:** the architect, 2026-12-22: "When we delegate commands and telemetry to a component, access
   to those commands and telemetry is governed by the component." The point is to hand an integrator the
   service work for one system without giving them the platform, its other displays, or its secrets. That
-  makes the link itself matter more, so the same talk settled that whoever may edit the service decides its
-  links.
+  makes the link itself matter more, so the same talk settled that whoever may edit the service decides
+  every link.
 - **Tried and dropped:** a rule that tracked who typed or reported each compared value, and linked by
   itself only when that person or device could have made the link by hand. It guarded every way a value can
   come in, instead of the one place a link is made. Each new way in needed its own check, and a miss in
-  any of them was a hole. One check at the link is smaller, and an admin can see it and turn it.
+  any of them was a hole. Linking by itself was dropped too, with a setting on each service to turn it off:
+  a link carries reads and commands, so a person decides it.
+- **Cost accepted:** a new platform links nothing until someone approves its list, and a component added
+  later waits for one more approval.
 - **Not chosen:** asking for the permission on both ends of a command (one system could not be handed over
   without the platform); a separate permission to send through a platform (a second grant to keep for each
   hand-over); asking for update on both ends of a link (someone who runs the platform could not link a
