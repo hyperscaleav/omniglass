@@ -85,7 +85,8 @@ describe("SecretTypes page", async () => {
     expect(within(blade).queryByLabelText("Edit")).toBeNull();
     expect(within(blade).queryByText("Delete")).toBeNull();
     const note = within(blade).getByTestId("footer-note");
-    expect(note.textContent).toBe(READ_ONLY_KIND_LOCK);
+    // The same short note as every read-only official row (#3918); the hover keeps why.
+    expect(note.textContent).toBe("Official, read-only");
     expect(note.getAttribute("aria-label")).toBe(READ_ONLY_KIND_LOCK);
   });
 
