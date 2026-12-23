@@ -33,6 +33,66 @@ while IFS= read -r f; do
       docs=true gen=true ;;
     docs/* | *.md | .github/screenshots/* | .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE* | .github/CODEOWNERS | .claude/* | LICENSE | NOTICE)
       docs=true ;;
+    # Files under web/ that Go tests and lints read, so a change to one runs the Go
+    # jobs as well as the web ones (#3967): a walkthrough script is checked against the
+    # docs that embed its recording, and the recorder, story and pnpm scripts have Go
+    # tests. scripts/ci_changes_web_reads_test.go finds every such path in the Go
+    # source and fails when one is missing here.
+    web/e2e/walkthroughs/* | \
+      web/e2e/marketing/shots.yaml | \
+      web/e2e/marketing/compose/* | \
+      web/e2e/*.sh | \
+      web/e2e/story.mjs | \
+      web/e2e/walkthrough-pr.mjs | \
+      web/e2e/walkthroughcore.mjs | \
+      web/e2e/walkthroughpr.mjs | \
+      web/package.json | \
+      web/pnpm-lock.yaml)
+      web=true go=true ;;
+    # The console files the docs lint reads for words an operator sees (operatorStrings
+    # in internal/docslint), the route and nav lists tests compare with, and the
+    # generated files the Go generators write and Go tests check.
+    web/src/dev/* | \
+      web/src/lib/alarms.ts | \
+      web/src/lib/calc_names.gen.ts | \
+      web/src/lib/catalog.ts | \
+      web/src/lib/groups.ts | \
+      web/src/lib/label_order.fixture.json | \
+      web/src/lib/nav.ts | \
+      web/src/lib/products.ts | \
+      web/src/lib/routemanifest.ts | \
+      web/src/lib/sso_errors.gen.ts | \
+      web/src/lib/system_page_reads.gen.ts | \
+      web/src/lib/users.ts | \
+      web/src/components/AddComponentFlow.tsx | \
+      web/src/components/AlarmsPanel.tsx | \
+      web/src/components/HealthHistory.tsx | \
+      web/src/components/MembershipsField.tsx | \
+      web/src/components/NotificationStatusPill.tsx | \
+      web/src/components/OccurrenceList.tsx | \
+      web/src/components/OccurrenceRow.tsx | \
+      web/src/components/ReachabilityPanel.tsx | \
+      web/src/components/RelationshipsPanel.tsx | \
+      web/src/components/SimComponentDrawer.tsx | \
+      web/src/components/SimFaultChip.tsx | \
+      web/src/components/SimFaultMenu.tsx | \
+      web/src/components/SimulationSection.tsx | \
+      web/src/components/SnoozeButton.tsx | \
+      web/src/components/SystemDetail.tsx | \
+      web/src/components/endpointBlades.tsx | \
+      web/src/pages/ComponentLeaf.tsx | \
+      web/src/pages/GroupDetail.tsx | \
+      web/src/pages/Groups.tsx | \
+      web/src/pages/Products.tsx | \
+      web/src/pages/Profile.tsx | \
+      web/src/pages/RoleDetail.tsx | \
+      web/src/pages/Roles.tsx | \
+      web/src/pages/Rules.tsx | \
+      web/src/pages/Simulation.tsx | \
+      web/src/pages/SystemZoom.tsx | \
+      web/src/pages/UserDetail.tsx | \
+      web/src/pages/Users.tsx)
+      web=true go=true ;;
     web/*)
       web=true ;;
     # The API spec is a Go output and the docs build reads it.
