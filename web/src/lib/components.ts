@@ -118,9 +118,6 @@ export type UpdateComponent = {
   // Reclassify to another product. The simulated component drawer changes among
   // its profile's variants this way (#890); empty is refused by the API.
   product?: string;
-  // Link matches automatically (#3889): refused on a component whose driver
-  // matches no records.
-  link_matches_automatically?: boolean;
 };
 
 export async function updateComponent(name: string, body: UpdateComponent): Promise<Component> {

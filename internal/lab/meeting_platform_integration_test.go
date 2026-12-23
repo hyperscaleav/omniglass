@@ -84,14 +84,14 @@ func TestIntegrationCorporateMeetingPlatformFansOut(t *testing.T) {
 			continue
 		}
 		signedIn[l.System] = true
-		// A training room's scheduling panel may be the one whose serial number
-		// the seed typed on another component too (#3760), which never links.
-		if l.Type != "scheduling-panel" || !strings.Contains(l.System, "training-room") {
+		// The seed leaves one training room for a learner to approve (#3889), so
+		// what the platform says of it lands nowhere.
+		if !strings.Contains(l.System, "training-room") {
 			listed = append(listed, l)
 		}
 	}
 	// A sign's room has nothing signed in to the platform, so it lists none.
-	covers = slices.DeleteFunc(covers, func(sys string) bool { return !signedIn[sys] })
+	covers = slices.DeleteFunc(covers, func(sys string) bool { return !signedIn[sys] || strings.Contains(sys, "training-room") })
 	if len(listed) <= pageOfDevices {
 		t.Fatalf("the world lists %d devices, want more than the %d a page holds so the poll must walk", len(listed), pageOfDevices)
 	}

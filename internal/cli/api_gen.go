@@ -367,11 +367,12 @@ func generatedCommands() []*cobra.Command {
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
 				var qKind string
+				var qUpstream string
 				var qLocation string
 				cmd := &cobra.Command{
 					Use:     "list",
 					Short:   "List what waits for someone to approve or reject",
-					Long:    "The approvals inbox: every change that waits for someone who may approve it, newest first, each with its kind, its subject, why it waits, what approving it does, and the permission that approves it. Today its items come from the driver's match: a record that fits one thing on a service that does not link matches automatically (first_match), a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update: an item about a record lists only when the caller may update the service that reports it, and its choices and current link are named only within the caller's read. can_approve says whether the caller can read what it would link to; POST /approvals:approve refuses an item whose target it cannot.",
+					Long:    "The approvals inbox: every change that waits for someone who may approve it, newest first, each with its kind, its subject, why it waits, what approving it does, and the permission that approves it. Today its items come from the driver's match: a record with no link that fits one thing (first_match; a match never links by itself), a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update: an item about a record lists only when the caller may update the service that reports it, and its choices and current link are named only within the caller's read. can_approve says whether the caller can read what it would link to; POST /approvals:approve refuses an item whose target it cannot.",
 					Example: "  omniglass approval list",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -379,6 +380,9 @@ func generatedCommands() []*cobra.Command {
 						q := url.Values{}
 						if cmd.Flags().Changed("kind") {
 							q.Set("kind", fmt.Sprintf("%v", qKind))
+						}
+						if cmd.Flags().Changed("upstream") {
+							q.Set("upstream", fmt.Sprintf("%v", qUpstream))
 						}
 						if cmd.Flags().Changed("location") {
 							q.Set("location", fmt.Sprintf("%v", qLocation))
@@ -390,6 +394,7 @@ func generatedCommands() []*cobra.Command {
 					},
 				}
 				cmd.Flags().StringVar(&qKind, "kind", "", "Only items of this kind, as an item's kind names it. A kind no item can have is refused with the kinds there are")
+				cmd.Flags().StringVar(&qUpstream, "upstream", "", "Only items on this component, by name, uuid or dotted address: the first matches, moves and the rest that wait on one service's records")
 				cmd.Flags().StringVar(&qLocation, "location", "", "Only items whose choices or current link sit at this location or below it, by name, uuid or dotted address")
 				return cmd
 			}()
@@ -401,7 +406,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "reject",
 					Short:   "Reject several waiting items at once",
-					Long:    "Rejects each item, each on its own, as :approve approves them. Rejecting changes nothing in the fleet: a record stays as it is, linked or not, and its item stays gone until the driver's match finds something else for it. A rejected first_match is kept as a link a person ended is: the match never makes it, whatever link_matches_automatically says later, and only a person links it. Each rejection writes an audit row in the same transaction. Gated by component:update on the item's service.",
+					Long:    "Rejects each item, each on its own, as :approve approves them. Rejecting changes nothing in the fleet: a record stays as it is, linked or not, and its item stays gone until the driver's match finds something else for it. Each rejection writes an audit row in the same transaction. Gated by component:update on the item's service.",
 					Example: "  omniglass approval reject --ids <json>",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -3317,7 +3322,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "move <name>",
 					Short:   "Move a component",
-					Long:    "Relocates and/or re-parents a component: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a component for read and create only). A separate act from update, and a separately grantable one (component:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. Does not recompute health: a component's own health is purely its active alarms, unaffected by where it sits. A taken name at the destination is a 409. Gated by component:move; read and move scopes drive the 404 versus 403 split, for the component moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422). A service whose driver matches records to components and systems by itself matches what is at its location and below, and the whole fleet with no location, so a move that lets one match more also needs component:update and system:update over what is added (403).\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+					Long:    "Relocates and/or re-parents a component: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a component for read and create only). A separate act from update, and a separately grantable one (component:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. Does not recompute health: a component's own health is purely its active alarms, unaffected by where it sits. A taken name at the destination is a 409. Gated by component:move; read and move scopes drive the 404 versus 403 split, for the component moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422). A service whose driver matches records to components and systems matches what is at its location and below, and the whole fleet with no location, so a move that lets one match more also needs component:update and system:update over what is added (403).\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 					Example: "  omniglass component move <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -4001,7 +4006,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "list <name>",
 						Short:   "List the records a service reported that no relationship names",
-						Long:    "A service reports records about other systems and components. A record's values land on the system or component its relationship (manages or schedules) names. A record with no relationship lands on nothing and is kept here, one row per key and value, with how many samples named it, when it was first and last heard, what its samples carried, what the service says the thing is, the latest value of each metric and property it sent, and, when the service's driver matches records to components and systems by itself, why this one did not match. A component or system it found that the caller cannot read is counted, never named. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making a relationship for a record (POST /relationships) takes it off this list, and its next values land. Only someone who can match a record sees the list, its values included: gated by component:update on the service, the write a match costs there. A service outside the caller's read is a non-disclosing 404, and one it reads but cannot update a 403.\n\nArguments:\n  <name>  The service's name, or a dotted address (e.g. hq.$comp.ucc-platform); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Long:    "A service reports records about other systems and components. A record's values land on the system or component its relationship (manages or schedules) names. A record with no relationship lands on nothing and is kept here, one row per key and value, with how many samples named it, when it was first and last heard, what its samples carried, what the service says the thing is, the latest value of each metric and property it sent, and, when the service's driver matches records to components and systems, what it found for this one: one that fits waits in GET /approvals. A component or system it found that the caller cannot read is counted, never named. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making a relationship for a record (POST /relationships) takes it off this list, and its next values land. Only someone who can match a record sees the list, its values included: gated by component:update on the service, the write a match costs there. A service outside the caller's read is a non-disclosing 404, and one it reads but cannot update a 403.\n\nArguments:\n  <name>  The service's name, or a dotted address (e.g. hq.$comp.ucc-platform); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass component unmatched list 'hq.$comp.ucc-platform'",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -4018,12 +4023,11 @@ func generatedCommands() []*cobra.Command {
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
 				var fLabel string
-				var fLinkMatchesAutomatically bool
 				var fProduct string
 				cmd := &cobra.Command{
 					Use:     "update <name>",
 					Short:   "Update a component",
-					Long:    "Patches a component's label, its product, or whether it links matches automatically. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. Product is required, so it is unchanged when omitted and reclassified when named, but an explicit empty string is refused (422), not a clear. A product whose driver matches records to components and systems by itself lets the component match what is at its location and below, or the whole fleet with no location, so setting one also needs system:update over that (403). Gated by component:update; read and update scopes drive the 404 versus 403 split.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+					Long:    "Patches a component's label or product. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. Product is required, so it is unchanged when omitted and reclassified when named, but an explicit empty string is refused (422), not a clear. A product whose driver matches records to components and systems lets the component match what is at its location and below, or the whole fleet with no location, so setting one also needs system:update over that (403). Gated by component:update; read and update scopes drive the 404 versus 403 split.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 					Example: "  omniglass component update <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -4032,9 +4036,6 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("label") {
 							body["label"] = fLabel
 						}
-						if cmd.Flags().Changed("link-matches-automatically") {
-							body["link_matches_automatically"] = fLinkMatchesAutomatically
-						}
 						if cmd.Flags().Changed("product") {
 							body["product"] = fProduct
 						}
@@ -4042,7 +4043,6 @@ func generatedCommands() []*cobra.Command {
 					},
 				}
 				cmd.Flags().StringVar(&fLabel, "label", "", "A new operator-facing label")
-				cmd.Flags().BoolVar(&fLinkMatchesAutomatically, "link-matches-automatically", false, "Link matches automatically: true links the first match of each record this service reports by itself, false leaves each one in Approvals for someone who may update the service. Turning it off keeps the links there are; turning it on links the first matches that wait, except those a person rejected. Refused (422) on a component whose driver matches no records")
 				cmd.Flags().StringVar(&fProduct, "product", "", "Re-classifies the component to this product (catalog SKU), by name or uuid. Required once set: an empty string is refused (422), not a clear. Explicitly-set property values persist; the new product's contract defaults follow.")
 				return cmd
 			}()
@@ -8748,7 +8748,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <id>",
 					Short:   "End a relationship",
-					Long:    "Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended relationship lands no more of its record's values, and no command goes through an ended manages relationship). A relationship that was never true is removed with :purge once ended. Either side may end it: gated by component:update or system:update, it needs that on the upstream or on the downstream, whichever the caller holds, even when it cannot read the other end. One the caller can read at both ends and update at neither is a 403; any other is a 404, as one that does not exist is; one already ended is a 409. The driver's match never makes a manages relationship a person ended again. Soft delete: the row is kept, marked removed, so its history stays readable.",
+					Long:    "Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended relationship lands no more of its record's values, and no command goes through an ended manages relationship). A relationship that was never true is removed with :purge once ended. Either side may end it: gated by component:update or system:update, it needs that on the upstream or on the downstream, whichever the caller holds, even when it cannot read the other end. One the caller can read at both ends and update at neither is a 403; any other is a 404, as one that does not exist is; one already ended is a 409. The driver's match never proposes a manages relationship a person ended again. Soft delete: the row is kept, marked removed, so its history stays readable.",
 					Example: "  omniglass relationship delete <id>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {

@@ -27,7 +27,7 @@ func TestMatchPassCost(t *testing.T) {
 		r.fleet(fmt.Sprintf("g%d-", g), groupSize, "north", fmt.Sprintf("SN-g%d", g))
 	}
 	r.fleet("m-", manySize, "north", "SN-MANY")
-	r.match()
+	r.matchAndApprove()
 
 	var values []string
 	serials := map[string]string{}
@@ -47,7 +47,7 @@ func TestMatchPassCost(t *testing.T) {
 	}
 
 	start := time.Now()
-	res := r.match()
+	res := r.matchAndApprove()
 	t.Logf("first pass over %d records: %v (%+v)", len(values), time.Since(start).Round(time.Millisecond), res)
 	if n := r.count(`select count(*) from manages_relationship where upstream_component_id = $1 and ended_at is null`, r.ids["cloud"]); n != one {
 		t.Fatalf("%d links, want %d", n, one)
@@ -58,7 +58,7 @@ func TestMatchPassCost(t *testing.T) {
 		_, err := r.conn.Exec(r.ctx, `insert into match_due (service_id, key_id, value) select service_id, key_id, value from service_record where service_id = $1`, r.ids["cloud"])
 		r.must(err)
 		start := time.Now()
-		r.match()
+		r.matchAndApprove()
 		runs = append(runs, time.Since(start))
 	}
 	slices.Sort(runs)

@@ -71,8 +71,8 @@ func TestAnUnmatchedRecordKeepsItsLatestValues(t *testing.T) {
 	}
 
 	r.says("codec", "serial-number", "SN1")
-	r.match()
-	r.wantLink("once it matches", "cloud", "d1", "codec by match")
+	r.matchAndApprove()
+	r.wantLink("once it matches", "cloud", "d1", "codec by proposal")
 	if n := r.keptValues(); n != 0 {
 		t.Errorf("%d values kept once it linked, want 0", n)
 	}
@@ -158,8 +158,8 @@ func TestARecordNotHeardForTheAgeGoes(t *testing.T) {
 	for _, rec := range []struct{ value, serial string }{{"d1", "SN1"}, {"d2", "SN2"}, {"d4", "SN4"}} {
 		r.hears("cloud", "ucc-device-id", rec.value, "serial-number="+rec.serial)
 	}
-	r.match()
-	r.wantLink("the linked one", "cloud", "d2", "codec by match")
+	r.matchAndApprove()
+	r.wantLink("the linked one", "cloud", "d2", "codec by proposal")
 	// d1 and d4 fell off the unmatched list for its bound, and nobody heard
 	// any of the three for longer than the list keeps a record.
 	_, err := r.conn.Exec(r.ctx, `delete from unmatched_record where value in ('d1', 'd4')`)
@@ -223,7 +223,7 @@ func TestARecordLeftSharedLinksOnceTheOtherAgesOut(t *testing.T) {
 		r.says("codec", "serial-number", "SN1")
 		r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
 		r.hears("cloud", "ucc-device-id", "d2", "serial-number=SN1")
-		r.match()
+		r.matchAndApprove()
 		r.wantFound("both on one component", "cloud", "d1", storage.MatchShared, 1)
 		// d2 is not heard again for longer than the list keeps a record.
 		_, err := r.conn.Exec(r.ctx, `update service_record set heard_at = now() - $1::interval - interval '1 hour' where value = 'd2'`, storage.UnmatchedMaxAge.String())
@@ -239,8 +239,8 @@ func TestARecordLeftSharedLinksOnceTheOtherAgesOut(t *testing.T) {
 		if n := r.count(`select count(*) from service_record where value = 'd2'`); n != 0 {
 			t.Fatalf("on the list %v: d2 was kept", onList)
 		}
-		r.match()
-		r.wantLink(fmt.Sprintf("on the list %v: once d2 is gone", onList), "cloud", "d1", "codec by match")
+		r.matchAndApprove()
+		r.wantLink(fmt.Sprintf("on the list %v: once d2 is gone", onList), "cloud", "d1", "codec by proposal")
 	}
 }
 

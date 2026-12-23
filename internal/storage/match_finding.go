@@ -59,9 +59,10 @@ type recordFinding struct {
 	kind string
 	// atLocation is a service that matches only at its location and below.
 	atLocation bool
-	// first is a first match that waits in Approvals (#3889).
-	first   bool
-	targets []string
+	// first is a first match that waits in Approvals (#3889), and rejected one
+	// a person said no to there.
+	first, rejected bool
+	targets         []string
 }
 
 // readFindings reads what is kept for each record, in the order asked, nil for
@@ -98,7 +99,10 @@ func readFindings(ctx context.Context, q querier, asks []recordAsk, components, 
 			from (select distinct service from ask) s
 		)
 		select ask.n, case when svc.matches then coalesce(s.outcome, '') else '' end, coalesce(s.line, ''), coalesce(ft.label, ''), coalesce(s.said_value, ''),
-			coalesce(s.target_kind, ''), s.found, svc.at_location, s.first_match, s.candidate_ids::text[],
+			coalesce(s.target_kind, ''), s.found, svc.at_location, s.first_match,
+			s.first_match and exists (select 1 from approval_rejection j where j.kind = '`+ApprovalFirstMatch+`' and j.service_id = s.service_id
+				and j.key_id = s.key_id and j.value = s.value and j.target_ids = s.candidate_ids[1:1]),
+			s.candidate_ids::text[],
 			array(select array[f.name, f.label, sf.said_value] from service_record_field sf join property_type f on f.id = sf.field_key_id
 				where sf.service_id = s.service_id and sf.key_id = s.key_id and sf.value = s.value and sf.field_key_id <> s.key_id and sf.compared
 				order by case f.name when 'manufacturer' then 0 when 'model-number' then 1 else 2 end, f.label, f.name),
@@ -117,7 +121,7 @@ func readFindings(ctx context.Context, q querier, asks []recordAsk, components, 
 		var n int
 		f := &recordFinding{}
 		var says, things [][]string
-		if err := rows.Scan(&n, &f.Outcome, &f.Line, &f.Field, &f.said, &f.kind, &f.Found, &f.atLocation, &f.first, &f.targets, &says, &things); err != nil {
+		if err := rows.Scan(&n, &f.Outcome, &f.Line, &f.Field, &f.said, &f.kind, &f.Found, &f.atLocation, &f.first, &f.rejected, &f.targets, &says, &things); err != nil {
 			return nil, fmt.Errorf("storage: read what records matched: %w", err)
 		}
 		for _, s := range says {
@@ -268,14 +272,18 @@ func (f *recordFinding) reason() string {
 		if !f.first {
 			return ""
 		}
-		return "It waits in Approvals, since this service does not link matches automatically. One " + f.kind + where + " " + has + " " + f.lookedUp()
+		waits := "It waits in Approvals"
+		if f.rejected {
+			waits = "A person rejected this match"
+		}
+		return waits + ". One " + f.kind + where + " " + has + " " + f.lookedUp()
 	case MatchNone:
 		return "No " + f.kind + where + " " + has + " " + f.lookedUp()
 	case MatchSeveral:
 		// The pass stops counting past 20.
 		return "More than one " + f.kind + where + " " + has + " " + f.lookedUp()
 	case MatchShared:
-		return "Something else this service reports has " + f.lookedUp() + " too, so neither links by itself"
+		return "Something else this service reports has " + f.lookedUp() + " too, so neither is proposed"
 	case MatchDisagrees:
 		thing := "The " + f.kind + " with " + f.lookedUp()
 		if l.Members {
@@ -283,7 +291,7 @@ func (f *recordFinding) reason() string {
 		}
 		return thing + " also has another " + inSentence(f.Field)
 	case MatchUnlinked:
-		return "A person ended or rejected its link to the " + f.kind + " with " + f.lookedUp() + ", so it does not link there by itself"
+		return "A person ended its link to the " + f.kind + " with " + f.lookedUp() + ", so it is not proposed again"
 	case MatchNoLocation:
 		return "This service is inside another component and neither has a location, so it can match nothing. Give it a location"
 	case MatchLoop:

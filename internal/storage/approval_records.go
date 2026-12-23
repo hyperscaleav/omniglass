@@ -180,9 +180,9 @@ func (recordApprovals) List(ctx context.Context, tx pgx.Tx, f ApprovalFilter, sc
 	// reach, read by the partial index and bound into the statement, then each
 	// held to the whole of its grant (an exclusion the filter leaves to the
 	// check).
-	rf := newReadFilter(componentTable, sc.ComponentUpdate, 1)
+	rf := newReadFilter(componentTable, sc.ComponentUpdate, 2)
 	rows, err := tx.Query(ctx, rf.With+` select distinct s.service_id::text from service_record s
-		where (s.outcome in ('several', 'shared') or s.moved or s.first_match) and `+rf.Pred("s.service_id"), rf.Args...)
+		where (s.outcome in ('several', 'shared') or s.moved or s.first_match) and ($1::uuid is null or s.service_id = $1) and `+rf.Pred("s.service_id"), append([]any{nullIfEmpty(f.upstreamID)}, rf.Args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read the services with records waiting: %w", err)
 	}
@@ -304,7 +304,7 @@ func describeWaitingRecords(ctx context.Context, q querier, ws []waitingRecord, 
 func recordApprovalReason(w waitingRecord, f *recordFinding) string {
 	switch w.kind {
 	case ApprovalFirstMatch:
-		return f.same() + ". This service does not link matches automatically, so it links only if you approve."
+		return f.same() + ". It links only if you approve."
 	case ApprovalLinkMove:
 		why := "The match now finds a different " + f.kind + ", by " + f.lookedUp() + "."
 		if w.by != relationship.ByMatch {
@@ -480,12 +480,6 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 	w := ws[i]
 	img := recordApprovalAudit{Service: it.service, Key: w.key, Value: w.value, Targets: w.targets, Ends: w.link}
 	if !approve {
-		if w.kind == ApprovalFirstMatch {
-			if err := rejectFirstMatch(ctx, tx, w); err != nil {
-				return ApprovalDone{}, err
-			}
-			return ApprovalDone{Name: w.value, Audit: img}, nil
-		}
 		if _, err := tx.Exec(ctx, `insert into approval_rejection (kind, service_id, key_id, value, target_ids) values ($1, $2, $3, $4, $5::uuid[])
 			on conflict (service_id, key_id, value, kind) do update set target_ids = excluded.target_ids, rejected_at = now()`,
 			w.kind, w.service, w.keyID, w.value, w.targets); err != nil {
@@ -558,29 +552,4 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 		return ApprovalDone{}, err
 	}
 	return ApprovalDone{RelationshipID: id, Name: w.value, Audit: img}, nil
-}
-
-// rejectFirstMatch keeps a person's no to a record's first match where the
-// end of a link is kept (match_ended), so the match never makes that link: not
-// when the service starts to link matches automatically, and not when the
-// finding goes and comes back (#3889). The match looks at the record again, in
-// case another of the driver's lines finds something else.
-func rejectFirstMatch(ctx context.Context, tx pgx.Tx, w waitingRecord) error {
-	var component, system any
-	if w.targetKind == relationship.KindSystem {
-		system = w.target
-	} else {
-		component = w.target
-	}
-	if _, err := tx.Exec(ctx, `
-		with ended as (
-			insert into match_ended (service_id, key_id, value, component_id, system_id) values ($1, $2, $3, $4, $5) on conflict do nothing
-		), due as (
-			insert into match_due (service_id, key_id, value) values ($1, $2, $3)
-		)
-		update service_record set first_match = false, outcome = $6 where service_id = $1 and key_id = $2 and value = $3`,
-		w.service, w.keyID, w.value, component, system, MatchUnlinked); err != nil {
-		return fmt.Errorf("storage: keep the rejection of a first match: %w", err)
-	}
-	return nil
 }

@@ -37,8 +37,6 @@ import { createComponent } from "../lib/components";
 import TreeSelect from "./TreeSelect";
 import LocationSelect from "./LocationSelect";
 import FieldRow from "./FieldRow";
-import Eyebrow from "./Eyebrow";
-import Switch from "./ui/Switch";
 import CreateIdentity from "./CreateIdentity";
 import SystemTypeSelect from "./SystemTypeSelect";
 import MembershipsField from "./MembershipsField";
@@ -70,16 +68,6 @@ import { createFormActions } from "../lib/formactions";
 
 export type EntityKind = "system" | "location" | "component";
 export type FormHost = "page" | "blade" | "glance";
-
-// What a service's "Link matches automatically" setting says of itself, and
-// what each side of it means (#3889).
-const LINKS_LABEL = "Link matches automatically";
-const LINKS_HINT =
-  "This component's driver matches the records it reports to components and systems. This setting covers first matches: a move, a re-point and an unclear match always wait in Approvals. Turning it off keeps the links there are. Turning it on links the first matches that wait, except those a person rejected.";
-const linksMeans = (on: boolean) =>
-  on
-    ? "A record that fits one component or system links to it. So anyone who can edit a component this service covers can bring one of its unlinked records onto that component, then read it and send it commands."
-    : "Each first match waits in Approvals for someone who can edit this service.";
 
 const SECTION = "flex flex-col gap-3";
 const EYEBROW = "eyebrow";
@@ -222,10 +210,6 @@ export default function EntityForm(props: {
   const [removedMembers, setRemovedMembers] = createSignal<ReadonlySet<string>>(new Set());
   // "Also serves..." (#1804): systems staged to be added, apart from the primary.
   const [addedMembers, setAddedMembers] = createSignal<ReadonlySet<string>>(new Set());
-  // Whether this service links matches automatically (#3889): undefined on a
-  // component whose driver matches no records, which has no such setting.
-  const linksNow = () => row()?.link_matches_automatically as boolean | undefined;
-  const [links, setLinks] = createSignal<boolean | undefined>(undefined);
   const memberList = () => memberships.data ?? [];
   const serverPrimary = () => memberList().find((m) => m.primary)?.system_id ?? "";
   // Membership is its own verb (system:update on the system AND component:update
@@ -248,7 +232,7 @@ export default function EntityForm(props: {
     return p === undefined || p === serverPrimary() ? null : p;
   };
   const draftState = () =>
-    JSON.stringify([pen.overridden(), pen.value(), name(), standard(), systemType(), locationType(), parentName(), stagedPrimary(), [...removedMembers()].sort(), [...addedMembers()].sort(), links() ?? null]);
+    JSON.stringify([pen.overridden(), pen.value(), name(), standard(), systemType(), locationType(), parentName(), stagedPrimary(), [...removedMembers()].sort(), [...addedMembers()].sort()]);
   let seeded = "";
 
   // Everything a write to this entity can have changed: the kind's list, the
@@ -313,7 +297,6 @@ export default function EntityForm(props: {
         setPrimaryDraft(undefined);
         setRemovedMembers(new Set<string>());
         setAddedMembers(new Set<string>());
-        setLinks(linksNow());
       }
       if (props.kind === "location") {
         setLocationType((rec.location_type as string) ?? "");
@@ -342,7 +325,7 @@ export default function EntityForm(props: {
           // a name would 409 on the legal duplicate.
           if (moved) await moveLocation(r.id, parentName());
         } else {
-          await updateComponent(r.id, { label: pen.value(), link_matches_automatically: links() === linksNow() ? undefined : links() });
+          await updateComponent(r.id, { label: pen.value() });
           // Membership is its own verb, not a field on the patch. After the
           // update, before the rename: addressed by uuid, so the rename moving
           // the name changes nothing here, and a refusal keeps the face open.
@@ -574,24 +557,6 @@ export default function EntityForm(props: {
             <PlacementPanel kind={props.kind as "location" | "component"} id={props.id} canEdit={slot.editing() && canUpdate()} />
           </Show>
         </div>
-
-        <Show when={linksNow() !== undefined}>
-          <div class={SECTION} data-testid="link-matches">
-            <Eyebrow label="Matches" hint={LINKS_HINT} />
-            <BladeField
-              label={LINKS_LABEL}
-              edit={slot}
-              read={
-                <span class="flex flex-col gap-0.5">
-                  <span>{linksNow() ? "On" : "Off"}</span>
-                  <span class="text-xs text-muted">{linksMeans(!!linksNow())}</span>
-                </span>
-              }
-              hint={linksMeans(!!links())}
-              children={slot.editing() ? <Switch label={LINKS_LABEL} hideLabel checked={!!links()} onChange={setLinks} /> : undefined}
-            />
-          </div>
-        </Show>
 
         <Show when={props.kind === "component"}>
           <div class={SECTION}>

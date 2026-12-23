@@ -1,6 +1,7 @@
 package devseed_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -563,9 +564,8 @@ func TestSeedPlanLeavesOutAServiceNobodyWouldPushFor(t *testing.T) {
 // SeedPlan seeds the fleet's one meeting platform (#1747, #2790) as a component
 // holding one webhook endpoint (server hosted, so on no outpost), signing with a
 // secret minted for this seed. It sits at no location, since the account holds
-// every site's rooms and a service matches only at its location and below. The
-// seed makes none of its relationships (#3760): its driver matches each device
-// and each room it lists.
+// every site's rooms and a service matches only at its location and below. With
+// no endpoints nothing polls it, so the seed makes none of its relationships.
 func TestSeedPlanSeedsTheMeetingPlatformAndNoneOfItsLinks(t *testing.T) {
 	t.Parallel()
 	ctx, gw, conn := openSeededGateway(t)
@@ -617,10 +617,10 @@ func TestSeedPlanSeedsTheMeetingPlatformAndNoneOfItsLinks(t *testing.T) {
 	}
 }
 
-// Every service whose driver has no match line keeps the links the seed makes
-// (#3760), and the meeting platform is the only one that has any: the others
-// name a room by an id of their own and say nothing else of it.
-func TestOnlyTheMeetingPlatformsRecordsAreMatched(t *testing.T) {
+// Every service comes up linked by the seed (#3889). The meeting platform, the
+// only one whose driver has match lines, sits at no location, so it matches
+// every site's rooms.
+func TestEveryServiceComesUpLinked(t *testing.T) {
 	t.Parallel()
 	ctx, gw, conn := openSeededGateway(t)
 	p := corporatePlan(t, 5)
@@ -647,14 +647,13 @@ func TestOnlyTheMeetingPlatformsRecordsAreMatched(t *testing.T) {
 			t.Fatal(err)
 		}
 		n++
-		// The platform's links are the match's, so the seed makes none and
-		// places it at no location. A booking service schedules its rooms, a
+		// A booking service schedules its rooms, a
 		// schedules row the seed keeps making until bookings come (#3062).
 		// The rest manage what they report on.
 		switch product {
 		case "ucc-platform":
-			if manages+schedules != 0 || placed {
-				t.Errorf("the platform has %d manages and %d schedules rows seeded, placed %v; want none and no location", manages, schedules, placed)
+			if manages == 0 || schedules != 0 || placed {
+				t.Errorf("the platform has %d manages and %d schedules rows seeded, placed %v; want manages rows only and no location", manages, schedules, placed)
 			}
 		case "booking-service", "scheduling-service":
 			if manages != 0 || schedules == 0 || !placed {
@@ -671,16 +670,18 @@ func TestOnlyTheMeetingPlatformsRecordsAreMatched(t *testing.T) {
 	}
 }
 
-// What the seed places is what the platform's records match (#3760): the plan's
+// What the seed links is what the platform's records match (#3889): the plan's
 // components say the serial number their driver reads, the platform lists each
-// device with the one it says, and one pass links every device and every room.
-// Two records stay unmatched on purpose: a scheduling panel whose serial number
-// a person also typed on a speaker, and a device nobody added.
-func TestThePlatformsRecordsMatchWhatTheSeedPlaced(t *testing.T) {
+// device with the one it says, and the match agrees with every link the seed
+// made. One room is left to approve: its devices wait as first matches, and once
+// they are approved the room itself waits. A scheduling panel whose serial
+// number a person also typed on a speaker is ambiguous, and a device nobody
+// added matches nothing.
+func TestThePlatformsRecordsMatchWhatTheSeedLinked(t *testing.T) {
 	t.Parallel()
 	ctx, gw, conn := openSeededGateway(t)
 	p := corporatePlan(t, 20)
-	if _, err := devseed.SeedPlan(ctx, gw, "", p, devseed.PlanOptions{}); err != nil {
+	if _, err := devseed.SeedPlan(ctx, gw, "", p, devseed.PlanOptions{Endpoints: true}); err != nil {
 		t.Fatal(err)
 	}
 	m, err := scenario.Shipped("corporate")
@@ -709,15 +710,35 @@ func TestThePlatformsRecordsMatchWhatTheSeedPlaced(t *testing.T) {
 	}
 	rows.Close()
 	platform := p.Sites[0].Name + "-meeting-1"
+	links := func() map[string]string {
+		t.Helper()
+		out := map[string]string{}
+		rows, err := conn.Query(ctx, `
+			select r.value, coalesce(s.name, c.name) from manages_relationship r
+			left join system s on s.id = r.downstream_system_id
+			left join component c on c.id = r.downstream_component_id
+			where r.upstream_component_id = $1::uuid and r.ended_at is null`, ids[platform])
+		if err != nil {
+			t.Fatal(err)
+		}
+		var value, name string
+		if _, err := pgx.ForEachRow(rows, []any{&value, &name}, func() error { out[value] = name; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	seeded := links()
 	now := time.Now()
 	var own storage.IngestBatch
 	own.BatchID, own.Writer = "own", storage.PushWriter()
 	lists := storage.IngestBatch{BatchID: "lists", Writer: storage.PushWriter()}
 	record := func(key, value string, fields map[string]string) {
 		lists.Records = append(lists.Records, storage.ServiceRecordWrite{ServiceID: ids[platform], Key: key, Value: value, Fields: fields})
-		lists.Unmatched = append(lists.Unmatched, storage.UnmatchedRecordWrite{ManagedByID: ids[platform], Key: key, Value: value, Count: 1, FirstAt: now, LastAt: now})
+		if seeded[value] == "" {
+			lists.Unmatched = append(lists.Unmatched, storage.UnmatchedRecordWrite{ManagedByID: ids[platform], Key: key, Value: value, Count: 1, FirstAt: now, LastAt: now})
+		}
 	}
-	device, room := map[string]string{}, map[string]string{}
+	device, room, system := map[string]string{}, map[string]string{}, map[string]string{}
 	for _, l := range worlds[scenario.SiteOutpost(p.Sites[0].Name)].Listed(platform) {
 		if !scenario.PlatformManages(l.Type) {
 			continue
@@ -728,7 +749,7 @@ func TestThePlatformsRecordsMatchWhatTheSeedPlaced(t *testing.T) {
 		}
 		own.Properties = append(own.Properties, storage.PropertySampleWrite{OwnerKind: "component", OwnerID: ids[l.Name], Key: "serial-number", Value: fleet.Serial(l.ID), TS: now})
 		record("ucc-device-id", l.ID, map[string]string{"serial-number": fleet.Serial(l.ID), "mac-address": fleet.MAC(l.ID), "ucc-room-id": l.System})
-		device[l.ID], room[l.System] = l.Name, l.System
+		device[l.ID], room[l.System], system[l.Name] = l.Name, l.System, l.System
 	}
 	for sys := range room {
 		record("ucc-room-id", sys, map[string]string{"ucc-room-id": sys})
@@ -739,54 +760,91 @@ func TestThePlatformsRecordsMatchWhatTheSeedPlaced(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := gw.MatchRecords(ctx); err != nil {
-		t.Fatal(err)
-	}
-	linked := map[string]string{}
-	rows, err = conn.Query(ctx, `
-		select r.value, coalesce(s.name, c.name), r.by from manages_relationship r
-		left join system s on s.id = r.downstream_system_id
-		left join component c on c.id = r.downstream_component_id
-		where r.upstream_component_id = $1::uuid and r.ended_at is null`, ids[platform])
-	if err != nil {
-		t.Fatal(err)
-	}
-	for rows.Next() {
-		var value, name, by string
-		if err := rows.Scan(&value, &name, &by); err != nil {
+	pass := func() {
+		t.Helper()
+		if _, err := gw.MatchRecords(ctx); err != nil {
 			t.Fatal(err)
 		}
-		if by != "match" {
-			t.Errorf("%s is linked by %q, want the driver's match", value, by)
-		}
-		linked[value] = name
 	}
-	rows.Close()
-	var apart []string
+	pass()
+	linked := links()
+	if !maps.Equal(linked, seeded) {
+		t.Errorf("the match changed the links the seed made")
+	}
+	left := map[string]bool{}
+	for value, name := range linked {
+		if want := cmp.Or(device[value], room[value]); name != want {
+			t.Errorf("%s is linked to %s, want %q", value, name, want)
+		}
+	}
 	for id, name := range device {
-		switch linked[id] {
-		case name:
-		case "":
-			apart = append(apart, name)
-		default:
-			t.Errorf("device %s is linked to %s, want %s", id, linked[id], name)
+		if linked[id] == "" {
+			left[system[name]] = true
 		}
 	}
 	for sys := range room {
-		if linked[sys] != sys {
-			t.Errorf("room %s is linked to %q, want the system of that name", sys, linked[sys])
+		if (linked[sys] == "") != left[sys] {
+			t.Errorf("room %s linked: %v, its devices left: %v", sys, linked[sys] != "", left[sys])
 		}
 	}
-	if len(apart) != 1 || !strings.Contains(apart[0], "scheduling-panel") {
-		t.Errorf("the devices with no link are %v, want the one scheduling panel whose serial number was typed twice", apart)
+	if len(left) != 1 {
+		t.Fatalf("the rooms left to approve are %v, want one", left)
 	}
+	var disagree int
+	if err := conn.QueryRow(ctx, `select count(*) from service_record s join manages_relationship r on r.upstream_component_id = s.service_id
+		and r.key_id = s.key_id and r.value = s.value where s.outcome is distinct from 'matched' or s.moved`).Scan(&disagree); err != nil {
+		t.Fatal(err)
+	}
+	if disagree != 0 {
+		t.Errorf("the match disagrees with %d of the links the seed made", disagree)
+	}
+
 	all := scope.Set{All: true}
-	left, err := gw.ListUnmatchedRecords(ctx, platform, all, all)
+	sc := storage.ApprovalScopes{LocationRead: all, RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}}
+	approve := func() (kinds map[string]int) {
+		t.Helper()
+		kinds = map[string]int{}
+		items, err := gw.ListApprovals(ctx, storage.ApprovalFilter{}, sc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ds []storage.ApprovalDecision
+		for _, a := range items {
+			kinds[a.Kind]++
+			if a.Kind == storage.ApprovalFirstMatch {
+				ds = append(ds, storage.ApprovalDecision{ID: a.ID})
+			}
+		}
+		res, err := gw.ApproveApprovals(ctx, "", ds, sc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range res {
+			if r.Err != nil {
+				t.Error(r.Err)
+			}
+		}
+		pass()
+		return kinds
+	}
+	if k := approve(); k[storage.ApprovalFirstMatch] == 0 || k[storage.ApprovalAmbiguousMatch] != 1 || len(k) != 2 {
+		t.Errorf("%v wait, want some first matches and one ambiguous match", k)
+	}
+	if k := approve(); k[storage.ApprovalFirstMatch] != 1 {
+		t.Errorf("once its devices are linked %v wait, want the room as a first match", k)
+	}
+	linked = links()
+	for sys := range left {
+		if linked[sys] != sys {
+			t.Errorf("room %s is linked to %q once approved, want itself", sys, linked[sys])
+		}
+	}
+	unmatched, err := gw.ListUnmatchedRecords(ctx, platform, all, all)
 	if err != nil {
 		t.Fatal(err)
 	}
 	why := map[string]string{}
-	for _, u := range left {
+	for _, u := range unmatched {
 		why[u.Value] = u.Match.Reason
 	}
 	if len(why) != 2 || why["zd-spare-bar"] != "No component has serial number SN-0000SPARE1" {
@@ -797,13 +855,20 @@ func TestThePlatformsRecordsMatchWhatTheSeedPlaced(t *testing.T) {
 			t.Errorf("%s says %q, want that more than one component has its serial number", v, reason)
 		}
 	}
-	// A match makes manages rows only, never a schedules row (#3760).
-	var scheduled int
-	if err := conn.QueryRow(ctx, `select count(*) from schedules_relationship where upstream_component_id = $1::uuid`, ids[platform]).Scan(&scheduled); err != nil {
+
+	// A link a person ends stays ended when the lab starts again.
+	var ended, value string
+	if err := conn.QueryRow(ctx, `select id::text, value from manages_relationship where upstream_component_id = $1::uuid and by = 'seed' limit 1`, ids[platform]).Scan(&ended, &value); err != nil {
 		t.Fatal(err)
 	}
-	if scheduled != 0 {
-		t.Errorf("the match made %d schedules rows for the platform, want none", scheduled)
+	if err := gw.EndRelationship(ctx, "", ended, sc.RelationshipScopes); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := devseed.SeedPlan(ctx, gw, "", p, devseed.PlanOptions{Endpoints: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := links()[value]; got != "" {
+		t.Errorf("a second seed linked %s to %s again after a person ended it", value, got)
 	}
 }
 

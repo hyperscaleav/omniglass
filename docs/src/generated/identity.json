@@ -334,7 +334,7 @@
     {
       "table": "manages_match",
       "shape": "id only",
-      "reason": "what a link made by a match stands on (#3760), keyed by the link; read through it, never addressed by name",
+      "reason": "the match line that made a link, from when a match made links by itself (#3760, #3889), keyed by the link; read through it, never addressed by name",
       "labelled": false
     },
     {
@@ -358,7 +358,7 @@
     {
       "table": "match_ended",
       "shape": "id only",
-      "reason": "a link a person ended, or a first match a person rejected, that a match must never make (#3760, #3889), one row per service, record and target; read by the pass, never named",
+      "reason": "a link a person ended that a match must never propose again (#3760), one row per service, record and target; read by the pass, never named",
       "labelled": false
     },
     {

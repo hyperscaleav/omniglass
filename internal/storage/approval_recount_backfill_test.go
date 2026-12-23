@@ -35,7 +35,7 @@ func TestTheRecountBackfillMarksEveryRecordFoundSeveral(t *testing.T) {
 	r.says("codec-3", "serial-number", "SN3")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
 	r.hears("cloud", "ucc-device-id", "d3", "serial-number=SN3")
-	r.match()
+	r.matchAndApprove()
 	r.wantFound("before the backfill", "cloud", "d1", "several", 2)
 	due := func(value string) int {
 		return r.count(`select count(*) from match_due where service_id = $1 and value = $2`, r.ids["cloud"], value)
@@ -49,6 +49,6 @@ func TestTheRecountBackfillMarksEveryRecordFoundSeveral(t *testing.T) {
 	if due("d1") != 1 || due("d3") != 0 {
 		t.Errorf("after the backfill d1 is due %d times and d3 %d, want the one found several due once", due("d1"), due("d3"))
 	}
-	r.match()
+	r.matchAndApprove()
 	r.wantFound("the pass after", "cloud", "d1", "several", 2)
 }

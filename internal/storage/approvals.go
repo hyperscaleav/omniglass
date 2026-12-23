@@ -25,15 +25,13 @@ import (
 // the filters and the routes stay as they are.
 //
 // The first source is the matching pass's findings (approval_records.go): a
-// first match on a service that does not link them automatically, a record
-// with several candidates, a link the match now says belongs to another thing,
-// and a record that came back under a new ID.
+// first match, a record with several candidates, a link the match now says
+// belongs to another thing, and a record that came back under a new ID.
 
 // The kinds built today.
 const (
-	// ApprovalFirstMatch is a record the driver's match found one thing for,
-	// on a service that does not link matches automatically (#3889). Approving
-	// it links it.
+	// ApprovalFirstMatch is a record with no link that the driver's match found
+	// one thing for (#3889). Approving it links it.
 	ApprovalFirstMatch = "first_match"
 	// ApprovalAmbiguousMatch is a record the driver's match found two or more
 	// candidates for. Approving it links it to the one chosen.
@@ -115,12 +113,19 @@ type ApprovalSubject struct{ Kind, Name, Label, Key string }
 // ApprovalPlace is a location by id, name and label.
 type ApprovalPlace struct{ ID, Name, Label string }
 
-// ApprovalFilter narrows the list: by kind, and by location (a name, uuid or
+// ApprovalFilter narrows the list: by kind, by the component its items are on,
+// and by location (a name, uuid or
 // dotted address: an item any of whose choices or current link sits there or
 // below).
 type ApprovalFilter struct {
 	Kind     string
 	Location string
+	// Upstream narrows the list to the items of one component, such as the
+	// service that reports the records: its name, uuid or dotted address.
+	Upstream string
+	// upstreamID is Upstream as the inbox hands it to a source, empty for no
+	// filter.
+	upstreamID string
 	// within is the location filter as the inbox hands it to a source: the
 	// location and every one below it, nil for no filter.
 	within []string
@@ -228,6 +233,13 @@ func (p *PG) ListApprovals(ctx context.Context, f ApprovalFilter, sc ApprovalSco
 		}
 		f.within = slices.Sorted(maps.Keys(within))
 	}
+	if f.Upstream != "" {
+		c, err := scopedByNameInScope(ctx, tx, componentConfig, f.Upstream, "component", sc.ComponentRead)
+		if err != nil {
+			return nil, err
+		}
+		f.upstreamID = c.ID
+	}
 	out := []Approval{}
 	for _, s := range currentApprovalSources() {
 		if f.Kind != "" && !slices.Contains(s.Kinds(), f.Kind) {
@@ -239,6 +251,9 @@ func (p *PG) ListApprovals(ctx context.Context, f ApprovalFilter, sc ApprovalSco
 		}
 		for _, a := range items {
 			if f.Kind != "" && a.Kind != f.Kind {
+				continue
+			}
+			if f.upstreamID != "" && (a.Upstream == nil || a.Upstream.ID != f.upstreamID) {
 				continue
 			}
 			if within != nil && !slices.ContainsFunc(a.Locations, func(l ApprovalPlace) bool { return within[l.ID] }) {

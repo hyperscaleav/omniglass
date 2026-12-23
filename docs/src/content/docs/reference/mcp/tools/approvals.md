@@ -21,7 +21,7 @@ What a client may assume of each tool, and its agent class, are explained on the
 
 List what waits for someone to approve or reject
 
-The approvals inbox: every change that waits for someone who may approve it, newest first, each with its kind, its subject, why it waits, what approving it does, and the permission that approves it. Today its items come from the driver's match: a record that fits one thing on a service that does not link matches automatically (first_match), a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update: an item about a record lists only when the caller may update the service that reports it, and its choices and current link are named only within the caller's read. can_approve says whether the caller can read what it would link to; POST /approvals:approve refuses an item whose target it cannot.
+The approvals inbox: every change that waits for someone who may approve it, newest first, each with its kind, its subject, why it waits, what approving it does, and the permission that approves it. Today its items come from the driver's match: a record with no link that fits one thing (first_match; a match never links by itself), a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update: an item about a record lists only when the caller may update the service that reports it, and its choices and current link are named only within the caller's read. can_approve says whether the caller can read what it would link to; POST /approvals:approve refuses an item whose target it cannot.
 
 - Route: `GET /api/v1/approvals`
 - Gate: `component:update`
@@ -32,6 +32,7 @@ The approvals inbox: every change that waits for someone who may approve it, new
 |---|---|---|---|
 | `kind` | string | no | Only items of this kind, as an item's kind names it. A kind no item can have is refused with the kinds there are |
 | `location` | string | no | Only items whose choices or current link sit at this location or below it, by name, uuid or dotted address |
+| `upstream` | string | no | Only items on this component, by name, uuid or dotted address: the first matches, moves and the rest that wait on one service's records |
 
 ## `approve-approvals`
 
@@ -52,7 +53,7 @@ Approves each item, each on its own: one refused leaves the rest to go through, 
 
 Reject several waiting items at once
 
-Rejects each item, each on its own, as :approve approves them. Rejecting changes nothing in the fleet: a record stays as it is, linked or not, and its item stays gone until the driver's match finds something else for it. A rejected first_match is kept as a link a person ended is: the match never makes it, whatever link_matches_automatically says later, and only a person links it. Each rejection writes an audit row in the same transaction. Gated by component:update on the item's service.
+Rejects each item, each on its own, as :approve approves them. Rejecting changes nothing in the fleet: a record stays as it is, linked or not, and its item stays gone until the driver's match finds something else for it. Each rejection writes an audit row in the same transaction. Gated by component:update on the item's service.
 
 - Route: `POST /api/v1/approvals:reject`
 - Gate: `component:update`

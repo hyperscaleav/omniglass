@@ -22,6 +22,7 @@ import (
 
 type listApprovalsInput struct {
 	Kind     string `query:"kind" required:"false" doc:"Only items of this kind, as an item's kind names it. A kind no item can have is refused with the kinds there are" example:"ambiguous_match"`
+	Upstream string `query:"upstream" required:"false" doc:"Only items on this component, by name, uuid or dotted address: the first matches, moves and the rest that wait on one service's records" example:"ucc-platform"`
 	Location string `query:"location" required:"false" doc:"Only items whose choices or current link sit at this location or below it, by name, uuid or dotted address" example:"hq"`
 }
 
@@ -40,7 +41,7 @@ type approvalPlaceBody struct {
 
 type approvalBody struct {
 	ID            string              `json:"id" doc:"The item's address for a decision. It says what was read, so deciding an item that changed since is refused"`
-	Kind          string              `json:"kind" doc:"What waits: first_match is a record the driver's match found one thing for, on a service that does not link matches automatically (its link_matches_automatically is false); ambiguous_match is a record the driver's match found two or more candidates for, which a person chooses between; link_move is a linked record the match now finds another thing for, which moves only on approval (a link made by a person is pinned, so this is how the match proposes a change to it); re_point is a record with no link that matches what another record of the same service is linked to, as when the service gives a thing a new ID"`
+	Kind          string              `json:"kind" doc:"What waits: first_match is a record with no link that the driver's match found one thing for, which links only on approval; ambiguous_match is a record the driver's match found two or more candidates for, which a person chooses between; link_move is a linked record the match now finds another thing for, which moves only on approval (a link made by a person is pinned, so this is how the match proposes a change to it); re_point is a record with no link that matches what another record of the same service is linked to, as when the service gives a thing a new ID"`
 	Subject       approvalSubjectBody `json:"subject" doc:"What the item is about"`
 	Upstream      *matchedThingBody   `json:"upstream,omitempty" doc:"The component the subject is on: for a record, the service that reports it"`
 	Reason        string              `json:"reason" doc:"Why it waits, in a sentence"`
@@ -105,9 +106,9 @@ func registerApprovalRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Method:      http.MethodGet,
 		Path:        "/approvals",
 		Summary:     "List what waits for someone to approve or reject",
-		Description: "The approvals inbox: every change that waits for someone who may approve it, newest first, each with its kind, its subject, why it waits, what approving it does, and the permission that approves it. Today its items come from the driver's match: a record that fits one thing on a service that does not link matches automatically (first_match), a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update: an item about a record lists only when the caller may update the service that reports it, and its choices and current link are named only within the caller's read. can_approve says whether the caller can read what it would link to; POST /approvals:approve refuses an item whose target it cannot.",
+		Description: "The approvals inbox: every change that waits for someone who may approve it, newest first, each with its kind, its subject, why it waits, what approving it does, and the permission that approves it. Today its items come from the driver's match: a record with no link that fits one thing (first_match; a match never links by itself), a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update: an item about a record lists only when the caller may update the service that reports it, and its choices and current link are named only within the caller's read. can_approve says whether the caller can read what it would link to; POST /approvals:approve refuses an item whose target it cannot.",
 	}, "component", "update"), func(ctx context.Context, in *listApprovalsInput) (*listApprovalsOutput, error) {
-		items, err := gw.ListApprovals(ctx, storage.ApprovalFilter{Kind: in.Kind, Location: in.Location}, approvalScopes(ctx, a))
+		items, err := gw.ListApprovals(ctx, storage.ApprovalFilter{Kind: in.Kind, Upstream: in.Upstream, Location: in.Location}, approvalScopes(ctx, a))
 		if err != nil {
 			return nil, mapApprovalListErr(err)
 		}
@@ -144,7 +145,7 @@ func registerApprovalRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Method:      http.MethodPost,
 		Path:        "/approvals:reject",
 		Summary:     "Reject several waiting items at once",
-		Description: "Rejects each item, each on its own, as :approve approves them. Rejecting changes nothing in the fleet: a record stays as it is, linked or not, and its item stays gone until the driver's match finds something else for it. A rejected first_match is kept as a link a person ended is: the match never makes it, whatever link_matches_automatically says later, and only a person links it. Each rejection writes an audit row in the same transaction. Gated by component:update on the item's service.",
+		Description: "Rejects each item, each on its own, as :approve approves them. Rejecting changes nothing in the fleet: a record stays as it is, linked or not, and its item stays gone until the driver's match finds something else for it. Each rejection writes an audit row in the same transaction. Gated by component:update on the item's service.",
 	}, "component", "update"), func(ctx context.Context, in *rejectApprovalsInput) (*approvalResultsOutput, error) {
 		rs, err := gw.RejectApprovals(ctx, actorID(ctx), in.Body.IDs, approvalScopes(ctx, a))
 		if err != nil {
@@ -160,6 +161,8 @@ func mapApprovalListErr(err error) error {
 		return huma.Error422UnprocessableEntity("no such kind: the kinds are " + strings.Join(storage.ApprovalKinds(), ", "))
 	case errors.Is(err, storage.ErrLocationNotFound):
 		return huma.Error404NotFound("location not found")
+	case errors.Is(err, storage.ErrComponentNotFound):
+		return huma.Error404NotFound("component not found")
 	}
 	if refErr, ok := mapRefErr(err); ok {
 		return refErr

@@ -1,10 +1,13 @@
 package api_test
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
@@ -82,8 +85,7 @@ func (f *firstMatchE2E) types(t *testing.T, tok, serial string) {
 	f.c.do(tok, http.MethodPut, "/components/panel-9/properties/serial-number", map[string]any{"value": serial}, http.StatusOK)
 }
 
-// With the setting off, someone who can edit only the component cannot make,
-// approve or cause a link: nothing links, lands or reboots until someone who
+// Someone who can edit only the component cannot make, approve or cause a link: nothing links, lands or reboots until someone who
 // may update the service approves it, which takes read of the component and
 // nothing more there (#3889).
 func TestAnEditedComponentLinksNothingUntilTheServicesSideApproves(t *testing.T) {
@@ -98,7 +100,6 @@ func TestAnEditedComponentLinksNothingUntilTheServicesSideApproves(t *testing.T)
 	link := map[string]any{"type": "manages", "upstream": "cloud", "downstream_kind": "component", "downstream": "panel-9", "key": "ucc-device-id", "value": "d1"}
 	reboot := map[string]any{"command_type": "reboot"}
 
-	f.c.do(service, http.MethodPatch, "/components/cloud", map[string]any{"link_matches_automatically": false}, http.StatusOK)
 	f.types(t, editor, "SN4")
 	f.match(t)
 
@@ -119,17 +120,9 @@ func TestAnEditedComponentLinksNothingUntilTheServicesSideApproves(t *testing.T)
 	}
 	nothing("the serial number was typed")
 
-	// The component's editor cannot turn it on, approve it or make it.
-	for what, c := range map[string]struct {
-		method, path string
-		body         map[string]any
-	}{
-		"turn the setting on": {http.MethodPatch, "/components/cloud", map[string]any{"link_matches_automatically": true}},
-		"make the link":       {http.MethodPost, "/relationships", link},
-	} {
-		if st, raw := f.c.send(editor, c.method, c.path, c.body); st != http.StatusForbidden {
-			t.Errorf("the component's editor could %s: %d %s, want 403", what, st, raw)
-		}
+	// The component's editor cannot make it or approve it.
+	if st, raw := f.c.send(editor, http.MethodPost, "/relationships", link); st != http.StatusForbidden {
+		t.Errorf("the component's editor making the link: %d %s, want 403", st, raw)
 	}
 	if l := f.approvals(t, editor); len(l.Approvals) != 0 {
 		t.Errorf("the component's editor reads %+v waiting, want nothing", l.Approvals)
@@ -174,87 +167,80 @@ func TestAnEditedComponentLinksNothingUntilTheServicesSideApproves(t *testing.T)
 	}
 }
 
-// With the setting on, as it is unless someone turns it off, the same edit
-// links the record by itself, and command:issue on the component alone then
-// reboots it through the platform, which stays hidden (#3889).
-func TestAFirstMatchLinksByItselfUnlessTurnedOff(t *testing.T) {
+// A new platform's whole list is approved from its own page (#3889): the list
+// narrows to that service, and several hundred go through in calls of up to
+// 500. Another service's items are left alone.
+func TestANewPlatformsProposalsAreApprovedAtOnce(t *testing.T) {
 	t.Parallel()
+	const n = 600
 	f := newFirstMatchE2E(t)
-	f.types(t, f.owner, "SN4")
-	f.match(t)
-	l := f.relationships(f.owner, "/components/panel-9/relationships").Relationships
-	if len(l) != 1 || l[0].By != "match" || l[0].Upstream != "cloud" {
-		t.Fatalf("panel-9 has %+v, want its link by match", l)
+	f.component("cloud-2", "platform")
+	f.ids["cloud-2"] = entityID(t, f.c, f.owner, "/components", "cloud-2")
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := f.landsOn(t); got != f.ids["panel-9"] {
-		t.Errorf("d1's values land on %q, want panel-9", got)
-	}
-	if n := len(f.approvals(t, f.owner).Approvals); n != 0 {
-		t.Errorf("%d items wait, want none", n)
-	}
-	panelOnly := f.user("panel-commander", grant{role: "operator", scopeKind: "component", scopeID: f.ids["panel-9"]})
-	var sent routedWire
-	mustJSON(t, f.c.do(panelOnly, http.MethodPost, "/components/panel-9/commands:issue", map[string]any{"command_type": "reboot"}, http.StatusOK), &sent)
-	if sent.Via == nil || !sent.Via.Hidden {
-		t.Errorf("the reboot went through %+v, want a sender it may not see", sent.Via)
-	}
-	f.c.do(panelOnly, http.MethodGet, "/components/cloud", nil, http.StatusNotFound)
-}
-
-// The setting reads on a component whose driver matches records and nowhere
-// else, is on until turned off, and each change writes an audit row naming
-// who made it.
-func TestTheLinkMatchesAutomaticallySettingOverHTTP(t *testing.T) {
-	t.Parallel()
-	f := newFirstMatchE2E(t)
-	type component struct {
-		Links *bool `json:"link_matches_automatically"`
-	}
-	read := func(tok, name string) *bool {
+	defer conn.Close(f.ctx)
+	exec := func(sql string, args ...any) {
 		t.Helper()
-		var c component
-		mustJSON(t, f.c.do(tok, http.MethodGet, "/components/"+name, nil, http.StatusOK), &c)
-		return c.Links
-	}
-	if got := read(f.owner, "cloud"); got == nil || !*got {
-		t.Errorf("the platform reads %v, want true", got)
-	}
-	if got := read(f.owner, "panel-9"); got != nil {
-		t.Errorf("a panel reads %v, want the setting left out", *got)
-	}
-	var list struct {
-		Components []struct {
-			Name  string `json:"name"`
-			Links *bool  `json:"link_matches_automatically"`
-		} `json:"components"`
-	}
-	mustJSON(t, f.c.do(f.owner, http.MethodGet, "/components", nil, http.StatusOK), &list)
-	for _, c := range list.Components {
-		if (c.Links != nil) != (c.Name == "cloud") {
-			t.Errorf("the list says %v of %s, want the setting on cloud alone", c.Links, c.Name)
+		if _, err := conn.Exec(f.ctx, sql, args...); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if st, raw := f.c.send(f.owner, http.MethodPatch, "/components/panel-9", map[string]any{"link_matches_automatically": false}); st != http.StatusUnprocessableEntity || !strings.Contains(string(raw), "matches no records") {
-		t.Errorf("setting it on a panel = %d %s, want a 422 saying why", st, raw)
+	exec(`insert into component (name, product_id) select 'bar-' || i, (select product_id from component where id = $2) from generate_series(1, $1::int) i`, n, f.ids["panel-9"])
+	exec(`insert into property (ts, owner_kind, component_id, property_type_id, value, provenance, source)
+		select now(), 'component', id, (select id from property_type where name = 'serial-number'), to_jsonb('SN-' || name), 'observed', 'https' from component where name like 'bar-%'`)
+	now := time.Now()
+	b := storage.IngestBatch{BatchID: "new", Writer: storage.PushWriter()}
+	record := func(service, value, serial string) {
+		b.Records = append(b.Records, storage.ServiceRecordWrite{ServiceID: f.ids[service], Key: "ucc-device-id", Value: value, Fields: map[string]string{"serial-number": serial}})
+		b.Unmatched = append(b.Unmatched, storage.UnmatchedRecordWrite{ManagedByID: f.ids[service], Key: "ucc-device-id", Value: value, Count: 1, FirstAt: now, LastAt: now})
 	}
-	service := f.user("service-editor", grant{role: "component-editor", scopeKind: "component", scopeID: f.ids["cloud"]})
-	var c component
-	mustJSON(t, f.c.do(service, http.MethodPatch, "/components/cloud", map[string]any{"link_matches_automatically": false}, http.StatusOK), &c)
-	if c.Links == nil || *c.Links {
-		t.Errorf("the change answers %v, want false", c.Links)
+	for i := range n {
+		record("cloud-2", fmt.Sprintf("r-%d", i+1), fmt.Sprintf("SN-bar-%d", i+1))
 	}
-	viewer := f.user("service-viewer", grant{role: "viewer", scopeKind: "component", scopeID: f.ids["cloud"]})
-	if got := read(viewer, "cloud"); got == nil || *got {
-		t.Errorf("a viewer reads %v, want false", got)
+	if _, err := f.pg.LandBatch(f.ctx, b); err != nil {
+		t.Fatal(err)
 	}
-	f.c.do(viewer, http.MethodPatch, "/components/cloud", map[string]any{"link_matches_automatically": true}, http.StatusForbidden)
-	// A change of something else leaves it alone.
-	f.c.do(service, http.MethodPatch, "/components/cloud", map[string]any{"label": "Cloud"}, http.StatusOK)
-	if got := read(service, "cloud"); got == nil || *got {
-		t.Errorf("after a new label it reads %v, want false still", got)
+	f.types(t, f.owner, "SN4")
+	f.match(t)
+
+	service := f.user("service-editor", grant{role: "component-editor", scopeKind: "component", scopeID: f.ids["cloud-2"]}, grant{role: "viewer", scopeKind: "all"})
+	list := func() approvalsList {
+		var l approvalsList
+		mustJSON(t, f.c.do(service, http.MethodGet, "/approvals?upstream=cloud-2", nil, http.StatusOK), &l)
+		return l
 	}
-	if n := f.count(`select count(*) from audit_log a where a.verb = 'update' and a.resource = 'component' and a.resource_id = $1
-		and a.actor_username = 'service-editor' and (a.old->>'LinkMatchesAutomatically')::boolean and not (a.new->>'LinkMatchesAutomatically')::boolean`, f.ids["cloud"]); n != 1 {
-		t.Errorf("%d audit rows name who turned it off, want one", n)
+	waits := list().Approvals
+	if len(waits) != n {
+		t.Fatalf("%d proposals wait on the new platform, want %d", len(waits), n)
 	}
+	for len(waits) > 0 {
+		batch := waits[:min(500, len(waits))]
+		waits = waits[len(batch):]
+		items := make([]map[string]any, len(batch))
+		for i, a := range batch {
+			items[i] = map[string]any{"id": a.ID}
+		}
+		var res approvalResults
+		mustJSON(t, f.c.do(service, http.MethodPost, "/approvals:approve", map[string]any{"items": items}, http.StatusOK), &res)
+		for _, r := range res.Results {
+			if r.Outcome != "approved" {
+				t.Fatalf("approving %s: %+v", r.ID, r)
+			}
+		}
+	}
+	if left := len(list().Approvals); left != 0 {
+		t.Errorf("%d still wait", left)
+	}
+	if got := f.count(`select count(*) from manages_relationship where upstream_component_id = $1 and by = 'proposal' and ended_at is null`, f.ids["cloud-2"]); got != n {
+		t.Errorf("%d links, want %d", got, n)
+	}
+	// The other service's one still waits.
+	if l := f.approvals(t, f.owner); len(l.Approvals) != 1 || l.Approvals[0].Subject.Name != "d1" {
+		t.Errorf("%+v wait, want the other service's d1 alone", l.Approvals)
+	}
+	// A service the caller cannot read is not there.
+	panel := f.user("panel-only", grant{role: "component-editor", scopeKind: "component", scopeID: f.ids["panel-9"]})
+	f.c.do(panel, http.MethodGet, "/approvals?upstream=cloud-2", nil, http.StatusNotFound)
 }

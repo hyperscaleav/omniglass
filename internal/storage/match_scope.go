@@ -105,39 +105,6 @@ const driverMatchLinesSQL = `jsonb_path_query_array(spec, '$.provides[*] ? (exis
 // placement lock first. It is read with the product's id, at no statement more.
 const productMatchesSQL = `exists (select 1 from driver d where d.id = product.driver_id and d.spec @? '$.provides[*].match[*]')`
 
-// ErrComponentMatchesNothing is a component whose driver matches no records,
-// asked to link matches automatically or not (#3889).
-var ErrComponentMatchesNothing = errors.New("storage: the component's driver matches no records")
-
-// ProductsThatMatchRecords is the ids of the products whose driver matches
-// records: whether one of their components links them automatically means
-// something there and nowhere else (#3889). It reads each driver once,
-// whatever the fleet's size.
-func (p *PG) ProductsThatMatchRecords(ctx context.Context) (map[string]bool, error) {
-	rows, err := p.pool.Query(ctx, `select p.id::text from driver d join product p on p.driver_id = d.id where d.spec @? '$.provides[*].match[*]'`)
-	if err != nil {
-		return nil, fmt.Errorf("storage: read the products that match records: %w", err)
-	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return nil, fmt.Errorf("storage: read the products that match records: %w", err)
-	}
-	out := make(map[string]bool, len(ids))
-	for _, id := range ids {
-		out[id] = true
-	}
-	return out, nil
-}
-
-func matchesRecords(ctx context.Context, q querier, componentID string) (bool, error) {
-	var ok bool
-	if err := q.QueryRow(ctx, `select coalesce((select `+productMatchesSQL+` from component c join product on product.id = c.product_id where c.id = $1), false)`,
-		componentID).Scan(&ok); err != nil {
-		return false, fmt.Errorf("storage: whether a component's driver matches records: %w", err)
-	}
-	return ok, nil
-}
-
 // guardMatchScope refuses a write that gives a service, the component itself
 // or one inside it, more to match than it had in before, unless use covers
 // what is added. It runs after the write, in its transaction, under the

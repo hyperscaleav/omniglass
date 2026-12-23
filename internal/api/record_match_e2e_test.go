@@ -11,6 +11,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
 // TestARecordsMatchOverTheAPI drives what a person reads of a driver's match
@@ -106,10 +107,17 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 		t.Errorf("an approver who reads one panel reads %s", body)
 	}
 
-	// One panel changes, and the record links.
+	// One panel changes, and the record fits the other alone: it waits, and
+	// links once approved.
 	_, err = f.gw.SetProperty(f.ctx, "", "component", entityID(t, f.c, f.owner, "/components", "panel-2"), "serial-number", "", json.RawMessage(`"SN2"`), scope.Set{All: true}, scope.Set{All: true})
 	must(err)
 	_, err = f.gw.MatchRecords(f.ctx)
+	must(err)
+	mustJSON(t, f.c.do(f.owner, http.MethodGet, "/components/cloud/unmatched", nil, http.StatusOK), &r)
+	if m := r.Records[0].Match; m == nil || m.Outcome != "matched" || m.Reason != "It waits in Approvals. One component has serial number SN1" || m.Line != line {
+		t.Errorf("a first match reads %+v", m)
+	}
+	_, err = storagetest.MatchAndApprove(f.ctx, f.gw)
 	must(err)
 	var l struct {
 		Relationships []struct {
@@ -118,8 +126,7 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 		} `json:"relationships"`
 	}
 	mustJSON(t, f.c.do(f.owner, http.MethodGet, "/components/panel-1/relationships", nil, http.StatusOK), &l)
-	if len(l.Relationships) != 1 || l.Relationships[0].By != "match" || l.Relationships[0].Match == nil ||
-		l.Relationships[0].Match.Line != line || l.Relationships[0].Match.DiffersFromLink {
+	if len(l.Relationships) != 1 || l.Relationships[0].By != "proposal" || l.Relationships[0].Match != nil {
 		t.Errorf("the link reads %+v", l.Relationships)
 	}
 
@@ -143,7 +150,7 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 	must(err)
 	mustJSON(t, f.c.do(f.owner, http.MethodGet, "/components/cloud/unmatched", nil, http.StatusOK), &r)
 	if len(r.Records) != 1 || r.Records[0].Match == nil || r.Records[0].Match.Outcome != "shared" ||
-		r.Records[0].Match.Reason != "Something else this service reports has serial number SN1 too, so neither links by itself" {
+		r.Records[0].Match.Reason != "Something else this service reports has serial number SN1 too, so neither is proposed" {
 		t.Fatalf("the second record reads %+v", r.Records)
 	}
 	if outcomes := specOutcomes(t); !slices.Contains(outcomes, "shared") {

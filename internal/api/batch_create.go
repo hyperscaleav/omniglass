@@ -277,13 +277,8 @@ func registerBatchCreateRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 			return nil, err
 		}
 		rel = rel.minted("component", minted)
-		matching, err := gw.ProductsThatMatchRecords(ctx)
-		if err != nil {
-			return nil, err
-		}
 		for _, c := range made {
 			b := rel.componentBody(c)
-			b.linkSetting(c, matching)
 			if in.Body.ValidateOnly {
 				dryIDs(minted, &b.ID, &b.ParentID)
 			}

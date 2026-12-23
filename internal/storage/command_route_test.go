@@ -10,6 +10,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
 // A command sent through a managing component (#3633): a UCC platform read by
@@ -749,11 +750,8 @@ func TestAMatchGivesNobodyACommand(t *testing.T) {
 		Unmatched: []storage.UnmatchedRecordWrite{{ManagedByID: r.ucc, Key: "ucc-room-id", Value: "D-1", Count: 1, FirstAt: now, LastAt: now}},
 		Records:   []storage.ServiceRecordWrite{{ServiceID: r.ucc, Key: "ucc-room-id", Value: "D-1", Fields: map[string]string{"ucc-room-id": "D-1"}}}})
 	must(err)
-	_, err = r.gw.MatchRecords(r.ctx)
+	_, err = storagetest.MatchAndApprove(r.ctx, r.gw)
 	must(err)
-	if n := r.count(t, `select count(*) from manages_relationship where by = 'match' and ended_at is null and downstream_component_id = $1`, r.codec); n != 1 {
-		t.Fatalf("the match made %d manages relationships, want one", n)
-	}
 	r.report(t, "D-1")
 	for who, issue := range map[string]scope.Set{"the platform alone": {IDs: []string{r.ucc}}, "neither": {}} {
 		// The issue route's check is on the component it is for.

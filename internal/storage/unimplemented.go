@@ -1457,9 +1457,6 @@ func (UnimplementedGateway) ListUnclaimedSources(context.Context) ([]UnclaimedSo
 func (UnimplementedGateway) ResolveRecordOwners(context.Context, map[string][]IdentityKey) (map[string]*IdentityResolution, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) ProductsThatMatchRecords(context.Context) (map[string]bool, error) {
-	return nil, nil
-}
 func (UnimplementedGateway) MatchRecords(context.Context) (MatchResult, error) {
 	return MatchResult{}, nil
 }

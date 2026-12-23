@@ -66,16 +66,16 @@ func TestAnUnmatchedRecordSaysWhy(t *testing.T) {
 	r.hears("cloud", "ucc-device-id", "bare", "manufacturer=Acme")
 	r.hears("cloud", "ucc-room-id", "room-9")
 	r.hears("north-cloud", "ucc-device-id", "far", "serial-number=SN2")
-	r.match()
+	r.matchAndApprove()
 	r.must(r.gw.EndRelationship(r.ctx, "", r.relationship("manages_relationship", "cloud", "unlinked"), storage.RelationshipScopes{
 		ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}))
 	r.hears("cloud", "ucc-device-id", "unlinked", "serial-number=SN4")
-	r.match()
+	r.matchAndApprove()
 
 	r.wantReason("none", "cloud", "early", "No component has serial number SN1")
 	r.wantReason("two", "cloud", "several", "More than one component has serial number SN2")
 	r.wantReason("a component with two", "cloud", "disagrees", "The component with serial number SN3 also has another serial number")
-	r.wantReason("ended by a person", "cloud", "unlinked", "A person ended or rejected its link to the component with serial number SN4, so it does not link there by itself")
+	r.wantReason("ended by a person", "cloud", "unlinked", "A person ended its link to the component with serial number SN4, so it is not proposed again")
 	r.wantReason("nothing to compare", "cloud", "bare", "The service did not say its serial number or MAC address, which the driver matches by")
 	r.wantReason("a room nothing is in", "cloud", "room-9", "No system has a component with UCC room id room-9")
 	r.wantReason("a service at a location", "north-cloud", "far", "No component in this service's location has serial number SN2")
@@ -116,7 +116,7 @@ func TestACandidateOutsideTheCallersReadIsCountedNotNamed(t *testing.T) {
 		r.says(c, "serial-number", "SN1")
 	}
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	r.match()
+	r.matchAndApprove()
 	m := r.unmatched("cloud", "d1", scope.Set{IDs: []string{r.ids["cloud"], r.ids["seen"]}}, scope.Set{}).Match
 	if m.Found != 2 || len(m.Candidates) != 1 || m.Candidates[0].Name != "seen" {
 		t.Errorf("a caller who may view one of two reads %+v", *m)
@@ -132,7 +132,7 @@ func TestAServiceWhoseDriverMatchesNothingGivesNoReason(t *testing.T) {
 	r := newMatchRig(t)
 	r.at("plain", "", "")
 	r.hears("plain", "ucc-device-id", "d1", "manufacturer=Acme")
-	r.match()
+	r.matchAndApprove()
 	if m := r.unmatched("plain", "d1", all, all).Match; m != nil {
 		t.Errorf("it says %+v", *m)
 	}
@@ -151,7 +151,7 @@ func (r *matchRig) relationshipOf(component, value string, sc storage.Relationsh
 	return storage.Relationship{}
 }
 
-// A link the match made says by which line, and says so when the match no
+// A link an older match made says by which line, and says so when the match no
 // longer holds. Nothing moves or ends it.
 func TestALinkSaysWhenItsMatchNoLongerHolds(t *testing.T) {
 	t.Parallel()
@@ -167,7 +167,8 @@ func TestALinkSaysWhenItsMatchNoLongerHolds(t *testing.T) {
 		Downstream: "typed", DownstreamKind: "component", Key: "ucc-device-id", Value: "d2", By: "hand"}, full)
 	r.must(err)
 	r.hears("cloud", "ucc-device-id", "d2", "serial-number=SN2")
-	r.match()
+	r.matchAndApprove()
+	r.olderMatch("cloud", "d1")
 
 	m := r.relationshipOf("cloud", "d1", full).Match
 	if m == nil || m.DiffersFromLink || m.Reason != "" || m.Field != "Serial number" || !strings.Contains(m.Line, "serial-number") {
@@ -179,7 +180,7 @@ func TestALinkSaysWhenItsMatchNoLongerHolds(t *testing.T) {
 
 	// The unit is swapped: its serial number is now another component's.
 	r.says("codec-1", "serial-number", "SN9")
-	r.match()
+	r.matchAndApprove()
 	r.wantLink("after it changed", "cloud", "d1", "codec-1 by match")
 	m = r.relationshipOf("codec-1", "d1", full).Match
 	if m == nil || !m.DiffersFromLink || m.Reason != "No component has serial number SN1" {
@@ -187,7 +188,7 @@ func TestALinkSaysWhenItsMatchNoLongerHolds(t *testing.T) {
 	}
 	r.says("codec-2", "serial-number", "SN1")
 	r.says("codec-2", "mac-address", "02:00:00:00:00:02")
-	r.match()
+	r.matchAndApprove()
 	m = r.relationshipOf("codec-1", "d1", full).Match
 	if m == nil || !m.DiffersFromLink || m.Reason != "The driver matches it to another component, by serial number SN1" || len(m.Candidates) != 1 || m.Candidates[0].Name != "codec-2" {
 		t.Errorf("a link whose match moved reads %+v", m)
@@ -200,7 +201,7 @@ func TestALinkSaysWhenItsMatchNoLongerHolds(t *testing.T) {
 
 	// A link made by hand says it when the match finds another component.
 	r.says("codec-2", "serial-number", "SN2")
-	r.match()
+	r.matchAndApprove()
 	if m := r.relationshipOf("cloud", "d2", full).Match; m == nil || !m.DiffersFromLink || len(m.Candidates) != 1 {
 		t.Errorf("a link made by hand reads %+v", m)
 	}

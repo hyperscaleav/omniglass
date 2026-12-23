@@ -985,7 +985,7 @@
     "checks": [
      {
       "name": "approval_rejection_kind_check",
-      "expr": "CHECK ((kind = ANY (ARRAY['ambiguous_match'::text, 'link_move'::text, 're_point'::text])))"
+      "expr": "CHECK ((kind = ANY (ARRAY['first_match'::text, 'ambiguous_match'::text, 'link_move'::text, 're_point'::text])))"
      }
     ]
    },
@@ -1069,11 +1069,6 @@
       "name": "line",
       "type": "text",
       "nullable": false
-     },
-     {
-      "name": "proof_relationship_id",
-      "type": "uuid",
-      "nullable": true
      }
     ]
    },
@@ -3992,12 +3987,6 @@
       "type": "boolean",
       "nullable": false,
       "default": "false"
-     },
-     {
-      "name": "link_matches_automatically",
-      "type": "boolean",
-      "nullable": false,
-      "default": "true"
      }
     ],
     "checks": [
