@@ -491,9 +491,22 @@ its location, and adding or changing a driver's match lines or giving a product 
 write is refused (403), and the reason names what is missing. Admin and Owner hold update over the whole fleet,
 so for them this asks nothing more.
 
-A match gives no one a right they did not have. A command sent through a service takes `command:issue`
-on the component it is for, as it would without the service, and a grant on the service alone commands
-none of the components it manages ([below](#a-command-sent-through-a-managing-component)).
+### Who decides a link
+
+A service's records land on the components and systems they are linked to, and commands follow the same
+link. So who may make a link matters, and **the service's side decides**
+([ADR-3889](/developer/architecture/decisions/adr-3889/)):
+
+- **Making one by hand, or approving one, takes `component:update` on the service** and read of what it
+  links to. Update of what it links to alone makes nothing: 403, or 404 when you cannot see the service.
+- **Ending one takes update on either end**, the service or what it links to. If you see wrong data on your
+  own component, you can stop it.
+- **A driver's match links first matches by itself, unless the service says not to.** The setting is
+  [Link matches automatically](/concepts/fleet/relationships/#link-matches-automatically), and changing it
+  takes `component:update` on the service. Leaving it on means that anyone who can edit a component the
+  service covers can bring one of its unlinked records onto that component, and then read it and send it
+  commands. To decide each one yourself, turn it off and approve first matches in
+  [Approvals](/admin-guide/approvals/).
 
 ### A command sent through a managing component
 

@@ -570,10 +570,10 @@ Click an unmatched row to open its side panel: what the service last said, each 
 value and when it was last observed, in the same table a matched thing shows. Then **Manage** (or **Schedule**, for a booking service's
 calendar). Choose the system or component it is and confirm. The row moves into its Systems or
 Components table, and the next value lands there, with the service named as its source. A booking
-service's record offers only systems, since it schedules systems. A relationship writes onto both of its
-ends, so it needs update on both: the buttons show only when you may update the service, and the picker
-offers only what you may update. When the server says no, the panel says why in plain words: **Not
-allowed** (a permission you lack on one end, named), **Not found** (it is gone, or outside what you can
+service's record offers only systems, since it schedules systems. The service's side decides its links, so
+**Manage** shows only when you may update the service, and the picker offers what you can see. **End**
+shows when you may update either end. When the server says no, the panel says why in plain words: **Not
+allowed** (a permission you lack), **Not found** (it is gone, or outside what you can
 see) or **Not a valid relationship** (the rules refuse it). The CLI does the same with
 `omniglass component relationship list`, `omniglass relationship create` and `delete`, and
 `omniglass component unmatched list`.

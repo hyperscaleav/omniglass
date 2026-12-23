@@ -89,7 +89,9 @@ refs: [3624, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875, 2895,
      several sources is a consequence only when every failing source has a root. The shipped words
      root alarm and consequence stay.
   9. **Permission per type:** update on the downstream plus the type's upstream permission; no
-     separate relationship permission. Access to a system is access to all its data, including
+     separate relationship permission. (**Amended (#3889):** making a manages or schedules row now takes
+     read of the downstream and update on the upstream, and update on either end ends one,
+     [ADR-3889](/developer/architecture/decisions/adr-3889/).) Access to a system is access to all its data, including
      values that arrive through manages and schedules rows. Every relationship list (a system's, a
      component's, the fleet's, and a managing component's own page) holds only what the viewer can
      read and says nothing of what it leaves out: no name and no count. A service's unmatched records

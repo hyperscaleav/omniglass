@@ -89,7 +89,8 @@ says the same serial number of itself. So nobody should have to tell Omniglass t
 The service's driver says how to tell. Its **match lines** each compare something the service says with
 something a component or a system says. When exactly one thing fits, Omniglass makes the manages
 relationship itself, marked `by: match`, and values land from the next report on. Commands go through the
-same relationship, when the driver says how. A match makes only manages relationships: a booking
+same relationship, when the driver says how. You can have each first match
+[wait for your approval](#link-matches-automatically) instead. A match makes only manages relationships: a booking
 service's records are never matched, so its schedules relationship is always made by a person (or the lab
 seed). A match to a system makes only the relationship; it never puts the service in one of the system's
 slots.
@@ -103,7 +104,8 @@ The lab's UCC platform has two lines for a codec or a panel, and one for a syste
 
 - **The lines are tried in order.** The first one that finds anything settles it. A line is skipped when
   the service does not say the value it needs.
-- **One fits: it is linked.** Two or more fit: nothing is linked, since a guess could put one codec's
+- **One fits: it is linked**, or it waits in Approvals when the service does not
+  [link matches automatically](#link-matches-automatically). Two or more fit: nothing is linked, since a guess could put one codec's
   values on another, and it waits in [Approvals](/admin-guide/approvals/) for a person to pick one.
   None fits: it waits in Unmatched. It is tried again when something changes: what
   the service says, what a component says, who is in a system, or where the service is.
@@ -132,6 +134,37 @@ link, which stays in the history, and makes the new one, marked `by: proposal`. 
 a link made by approval is never moved by the match again. Rejecting it hides the question until the match
 finds something different. When a person ends a link, whoever made it, the match never makes that same link again,
 even after the ended link is removed.
+
+So a link stands once it is made. Changing a value later never moves or ends it, and neither does the
+person who made it leaving. A changed value can only add something to Approvals: a **link move**, or a
+**re-point** when the component now says what another record of the service says.
+
+### Link matches automatically
+
+Each service whose driver matches records has one setting, **Link matches automatically**, on its
+**Configure** tab. It is on unless someone turns it off. It is about **first matches**: a record with no
+link that fits exactly one thing.
+
+- **On.** A first match links by itself.
+- **Off.** A first match waits in [Approvals](/admin-guide/approvals/). Until someone approves it, nothing
+  links, its values land nowhere, and no command goes through it. The service's Unmatched tab says that
+  it waits.
+
+An unclear match, a link move and a re-point always wait, whatever the setting says.
+
+**Know what leaving it on means.** Anyone who can edit a component the service covers can bring one of the
+service's unlinked records onto that component, and then read it and send it commands. If you want tighter
+control, turn it off and approve each first match.
+
+Turning it off keeps the links there are. Turning it on links the first matches that wait, except those a
+person rejected. Changing it takes `component:update` on the service, and each change writes an audit row
+naming who made it. From the API it is `link_matches_automatically` on the component, and from the CLI:
+
+```bash
+omniglass component update hq-ucc-platform --link-matches-automatically=false
+```
+
+A component whose driver matches no records has no such setting, and setting it there is refused (422).
 
 ### A service only matches where it is
 
@@ -298,8 +331,8 @@ the type to make with `POST /relationships`. A service keeps at most 1,024 of th
 heard least recently first, and one not heard for seven days goes.
 
 `GET /components/{name}/unmatched` lists them (`omniglass component unmatched list`). Only someone who
-can match a record sees the list, so it needs `component:update` on the service, the same write making
-a relationship costs there. A service outside your read is answered as if it does not exist (404), and
+can match a record sees the list, so it needs `component:update` on the service, as making a
+relationship does. A service outside your read is answered as if it does not exist (404), and
 one you can read but not update is refused (403).
 
 ## When a service goes quiet
@@ -387,18 +420,21 @@ through the relationship still goes while the record is missing.
 `POST /relationships` makes a **manages** or a **schedules** relationship. A membership is not made
 here: see [Membership](#membership-a-component-or-system-is-a-member-of-a-system) for how one is made.
 
-A relationship writes onto both of its ends, so making one **costs a write on both**: update on the
-downstream (`system:update` for a system, `component:update` for a component) and the type's permission
-on the upstream (`component:update` for manages and schedules). An end you cannot read is answered as if it
-does not exist (404);
-an end you can read but not update is refused (403), naming that end's kind. A manages or schedules
-relationship is on a record, so making one needs its `key` and `value` (422 without them).
+**The service's side decides.** Making a manages or a schedules relationship takes `component:update` on
+the service, and read of the system or component it links to. An end you cannot read is answered as if it
+does not exist (404), and a service you can read but not update is refused (403). The relationship is on a
+record, so making one needs its `key` and `value` (422 without them).
+
+**Either side can end one.** Update on the service or on the thing it links to is enough, even if you
+cannot see the other end. So someone who sees wrong data on their own component can stop it. If you can
+read both ends and update neither, you are refused (403).
+[Who decides a link](/concepts/access/identity-access/#who-decides-a-link) says why.
 
 | What | Route | What it does |
 |---|---|---|
 | Make one | `POST /relationships` | Makes the relationship and writes one audit row naming you and it. |
 | End one | `DELETE /relationships/{id}` | Sets when it ended. It stops routing values, and it stays in history. The audit row reads "end", not "delete", because nothing is removed. |
-| Remove one | `POST /relationships/{id}:purge` | Only for one already ended. Removes it and its history, and writes an audit row naming who removed it. Refused (409) while a command sent through it has no outcome yet; the refusal names that command. |
+| Remove one | `POST /relationships/{id}:purge` | Only for one already ended. Removes it and its history, and writes an audit row naming who removed it. It takes update on both ends, since both may need the history. Refused (409) while a command sent through it has no outcome yet; the refusal names that command. |
 
 A relationship that the seed or a match makes writes no audit row. Deleting either end removes the relationship, and
 its history records that it went.
@@ -500,9 +536,10 @@ beneath. The values go when the thing is linked, since they then land on it, and
 
 When its driver has match lines, each unmatched row also says **what it is** (its make and model, serial
 number and so on, as the service says them) and why it is **not linked**, such as "No component has
-serial number SN1" or "More than one component has serial number SN2", with a link to each one you can
-see. When it found more than one, the record's panel lists each one under **Found by the match**, with a
-**This one** button that links the record to it. When two of the service's things say one serial number, each says "Something else this service
+serial number SN1", "More than one component has serial number SN2" or "It waits in Approvals, since this
+service does not link matches automatically", with a link to each one you can
+see. When it found more than one, or a first match waits, the record's panel lists what it found under
+**Found by the match**, with a **This one** button that links the record to it. When two of the service's things say one serial number, each says "Something else this service
 reports has serial number SN2 too, so neither links by itself"; both stay in the tab until a person
 matches them. A service can report on hundreds of things, so each table starts with 25 rows and has its
 own **Show more** button.
@@ -512,8 +549,8 @@ value. When the match now says something else of a link that stands, such as ano
 under the name says so and links what it found. Nothing moves or ends the link: a person decides, in
 [Approvals](/admin-guide/approvals/).
 
-You can make and end relationships from the side panel, with the same two update permissions the API
-asks for (update on this page and on the other end):
+You can make and end relationships from the side panel, with the permissions the API asks for (update on
+the service to make one, and update on either end to end one):
 
 - **Manage** in an unmatched record's panel opens a picker. Choose the system or component it is and
   confirm. The picker makes the type the record names: a booking service's record says
@@ -527,8 +564,7 @@ When a match made the link, pointing at the name also says so, and on which valu
 longer make that link, the line says so in the warning tone, with the component it finds now. Ending a
 relationship a match made also stops commands going through it, and the match will not link the two again.
 
-When the server says no, the panel says why in plain words: **Not allowed** (a permission you lack on one
-end), **Not found** (it is gone, or outside what you can see) or **Not a valid relationship** (the rules
+When the server says no, the panel says why in plain words: **Not allowed** (a permission you lack), **Not found** (it is gone, or outside what you can see) or **Not a valid relationship** (the rules
 refuse it). The API and the CLI (`omniglass relationship create` and `delete`) do the same. A relationship
 is made from the managing component's Unmatched tab; one for a record that is not unmatched is made with
 the CLI or the API.

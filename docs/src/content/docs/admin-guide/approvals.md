@@ -1,13 +1,14 @@
 ---
 title: Approvals
-description: "The inbox of changes that wait for a person: records the driver's match cannot settle on its own, approved or rejected several at a time."
+description: "The inbox of changes that wait for a person: records the driver's match cannot link on its own, approved or rejected several at a time."
 sidebar:
   order: 150
 ---
 
 Some changes should not happen by themselves. When a driver's match finds more than one thing a record
-could be, or finds something new for a record that is already linked, Omniglass does not guess. It puts
-the change in **Admin > Approvals** and waits for a person to say yes or no.
+could be, or finds something new for a record that is already linked, Omniglass does not guess. You can
+also tell a service to link nothing until someone says so. Each of these goes in **Admin > Approvals**
+and waits for a person to say yes or no.
 
 ## What waits
 
@@ -15,6 +16,10 @@ Each row is one item. It says what kind of change it is, which record it is abou
 what approving it would link the record to. Today every item comes from the
 [driver's match](/concepts/fleet/relationships/#when-a-driver-links-things-by-itself):
 
+- **First match.** A record fits one thing and has no link yet, and its service does not
+  [link matches automatically](/concepts/fleet/relationships/#link-matches-automatically). The row says
+  what matched, such as "Same serial number, SN4". Until you approve it, the record's values land
+  nowhere and no command goes through it.
 - **Ambiguous match.** A record fits two or more things, such as two codecs with the same serial
   number. Nothing is linked, since a guess could put one codec's values on another. You pick the one it
   is, then approve.
@@ -31,13 +36,15 @@ something else.
 
 ## Who can approve
 
-The page shows to anyone who can update components (`component:update`). An item about a record lists
-only if you may update the service that reports it. Approving it also needs update on what it links
-to: `component:update` for a component, `system:update` for a system, and the same on the link it
-ends. If you lack one, the row cannot be picked and says what you need, such as "You need
-system:update on Room 9". The API gives each item's `permission` and `can_approve`. A row names only
-the choices and the locations you may read: one you may not read is left out, as a component's own
-page leaves it out, and the row says how many it left out ("and 2 you cannot see").
+Whoever runs a service [decides its links](/concepts/access/identity-access/#who-decides-a-link). So the
+page shows to anyone who can update components (`component:update`), and an item about a record lists
+only if you may update the service that reports it. Approving it needs nothing more than to see what it
+links to. Someone who can update only the component does not see the item and cannot approve it.
+
+A row names only the choices and the locations you may read: one you may not read is left out, as a
+component's own page leaves it out, and the row says how many it left out ("and 2 you cannot see"). When
+you can see none of them, the row cannot be picked and says "You can approve only what you can see". The
+API says the same in `can_approve`.
 
 ## Find and decide
 
@@ -53,15 +60,20 @@ page leaves it out, and the row says how many it left out ("and 2 you cannot see
 
 Approving makes the relationship the item proposes, marked `by: proposal`. From then on it is pinned
 like a link made by hand: the match never moves or ends it. Rejecting hides the item until the match
-finds something different for that record, so the same question is not asked twice. A rejection
-answers only what the match found when you rejected it: if the match later changes its mind and then
-comes back to the same answer, the item waits again.
+finds something different for that record, so the same question is not asked twice.
+
+- **A rejected first match is kept**, as a link a person ended is. The match never makes that link, even
+  if the service later links matches automatically, or the value changes and changes back. Only a person
+  can make it.
+- **Any other rejection answers only what the match found when you rejected it.** If the match later
+  changes its mind and then comes back to the same answer, the item waits again.
 
 Every approve and every reject writes a row in the [audit trail](/admin-guide/access/audit/), in the
 same step as the change: who decided, what kind of item it was, and the relationship it made.
 
 A record with more than one match is also named in its service's **Unmatched** tab, with each thing
-the match found and a **This one** button, so you can settle it from the service's page too.
+the match found and a **This one** button, so you can settle it from the service's page too. A first
+match that waits shows there in the same way.
 
 ## The API and the CLI
 

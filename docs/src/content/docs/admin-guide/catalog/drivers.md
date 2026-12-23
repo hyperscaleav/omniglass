@@ -215,7 +215,7 @@ Until you do, the record is **unmatched**: its values land nowhere. List a servi
 records with `omniglass component unmatched list hq-meeting-1`. Each row shows the key, the value,
 how often the record was heard, the keys it carried and the relationship type that would match it. Only
 someone who may update the service can list them. Once the relationship is made, the next value
-lands. Making one needs update on both ends: the service and the system or component.
+lands. Making one needs update on the service, and read of the system or component.
 
 Only collected keys land this way. Each value lands on the system or component itself (the empty
 instance), and its source names the service and its endpoint (`hq-meeting-1/https`).

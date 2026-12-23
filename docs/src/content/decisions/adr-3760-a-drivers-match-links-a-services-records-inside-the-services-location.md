@@ -2,7 +2,7 @@
 title: "A driver's match links a service's records, inside the service's location"
 date: 2026-12-17
 status: "Accepted"
-summary: "The driver says how a record is told from another, by comparing values and never names. Exactly one component or system that fits is linked; two or more never are, and neither are two records that fit one thing. It looks only at the service's location and below, which the query enforces, and every change that widens that takes update on all it adds. A person's link is never touched, and a link a person ended is never made again."
+summary: "The driver says how a record is told from another, by comparing values and never names. Exactly one component or system that fits is linked, unless the service leaves first matches for an approver ([ADR-3889](/developer/architecture/decisions/adr-3889/)); two or more never are, and neither are two records that fit one thing. It looks only at the service's location and below, which the query enforces, and every change that widens that takes update on all it adds. A person's link is never touched, and a link a person ended is never made again."
 refs: [3760, 3624, 3639, 3761, 3087, 1395, 1282, 3294, 3062]
 ---
 
@@ -14,7 +14,9 @@ refs: [3760, 3624, 3639, 3761, 3087, 1395, 1282, 3294, 3062]
   what it sends must not let it choose whose page its values land on.
 - **Decision:** (#3760)
   1. **The driver declares it.** Match lines sit under `provides`, beside the record key. There is no switch to
-     turn on. They are tried in order, and the first line that finds anything settles it.
+     turn on. (**Amended (#3889):** each service now has one, **Link matches automatically**, on by default.
+     Off, a record that fits one thing waits in Approvals and links only when someone approves it,
+     [ADR-3889](/developer/architecture/decisions/adr-3889/).) The lines are tried in order, and the first line that finds anything settles it.
   2. **Values, never names.** Each line holds one plain equals between a value of the record and one of the
      candidate. The server keeps both sides by value, for the compared keys only, and looks them up. It never
      compares every record with every component. Asks are made distinct by value first and counting stops at
@@ -25,7 +27,8 @@ refs: [3760, 3624, 3639, 3761, 3087, 1395, 1282, 3294, 3062]
      record, with no bound, so every record is matched. One not heard for seven days goes, unless a live link
      names it, a bounded batch at a time, when the service next reports a record no link names
      ([#3773](https://github.com/hyperscaleav/omniglass/issues/3773)).
-  3. **One links, two never do.** None and several both stay unmatched and say why. A component whose reported and
+  3. **One links, two never do.** (**Amended (#3889):** one links by itself only while the service links
+     matches automatically.) None and several both stay unmatched and say why. A component whose reported and
      typed values differ is not one clear answer, so it is not linked either. Two records of one service that fit
      one component are several too: neither links, since that component's values would flip between them.
   4. **The managing component's location is the fence.** A match looks at the managing component's own location
@@ -39,14 +42,14 @@ refs: [3760, 3624, 3639, 3761, 3087, 1395, 1282, 3294, 3062]
      match lines or giving a product such a driver. Each is checked under the placement lock, over what is added.
   6. **A person's link wins.** A match never moves or ends a link, whoever made it. It says when it would no longer
      make it. A link a person ended, whoever made it, is not made again, even once it is removed: a small row
-     (service, record, target) is kept for it.
+     (service, record, target) is kept for it. (**Amended (#3889):** a first match a person rejected is
+     kept in the same row, so it is not made either.)
   7. **A value cannot prove its own link.** A value that came through a link counts only if the links behind it
      lead back to something the component said itself or a person typed, and not through the link in question.
   8. **A match makes a manages relationship and nothing else** (revised 2026-12-19, when observation and
      management became the one `manages` type). The one row lands the record's values and, when the driver says
      how, carries the component's commands; a command still takes `command:issue` on both components
-     (**Amended (#3889):** a command now takes `command:issue` on the component it is for alone, per
-     [ADR-3889](/architecture/decisions/adr-3889/)). A match
+     (**Amended (#3889):** it now takes `command:issue` on the component it is for alone). A match
      never makes a `schedules` relationship: a booking service's rooms are related by a person (or the lab
      seed) until bookings come ([#3062](https://github.com/hyperscaleav/omniglass/issues/3062)). A match to a
      system makes only the relationship, never a slot fill. A match that would close a loop of managing

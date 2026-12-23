@@ -991,7 +991,7 @@ export type ApprovalSubjectBody = {
 };
 
 /**
- * A change that waits for someone who may approve it to say yes or no, such as a record the driver's match found two or more candidates for, or a link the match says belongs to something else.
+ * A change that waits for someone who may approve it to say yes or no, such as a record the driver's match found two or more candidates for, a link the match says belongs to something else, or a first match on a service that does not link matches automatically.
  */
 export type ApprovalBody = {
   /** Whether the caller holds it, and can read at least one choice. An item it cannot approve is refused */
