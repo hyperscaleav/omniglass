@@ -1,0 +1,21 @@
+title: An official type says where your edit goes
+steps:
+  - goto: /component-types?open=builtin%2Faudio-device
+    caption: Open an official component type.
+  - wait: { selector: '[data-testid=footer-note] >> text=edits save as your own version' }
+    caption: The note no longer says read-only.
+    poster: true
+    hold: 1500
+  - click: 'aside[data-blade] button:has-text("Edit")'
+    caption: Edit stays live.
+  - type: { target: 'aside[data-blade] input >> nth=0', text: ' (lab)' }
+    caption: Add a word to the label.
+  - click: 'aside[data-blade] button:has-text("Save")'
+    caption: Save it.
+  - wait: { selector: 'aside[data-blade] button:has-text("Restore default")' }
+    caption: Saved as your own version.
+    hold: 1500
+  - goto: /secret-types?open=builtin%2Fapi-key
+    caption: Catalogs you cannot edit share one short note.
+  - wait: { selector: '[data-testid=footer-note] >> text=Official, read-only' }
+    caption: Secret types now says it the same way.
