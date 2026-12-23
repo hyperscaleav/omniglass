@@ -64,9 +64,9 @@ Each builder's brief carries:
 - the issue number and its acceptance, and the ruling if there was one;
 - **check the bug still happens on `main` first, and stop and report if it does not**;
 - test first: a regression test that fails on `main` and passes with the fix;
-- the repo's own gates: `/ship-slice` before the PR, a story for a visible change, live
+- the repo's own gates: [`/ship-slice`](../ship-slice/SKILL.md) before the PR, a story for a visible change, live
   screenshots for a UI change, the docs the change moves;
-- open the PR by pushing a `claude/` branch and dispatching `agent-open-pr.yml`, never
+- open the PR by pushing a `claude/` branch and dispatching `agent-open-pr.yml` ([PRs from a session](../contribute/references/agents-in-ci.md#prs-from-a-session)), never
   `gh pr create`; set the issue In Review with `scripts/board.sh`;
 - **stop and report** instead of guessing when the fix needs a design choice the issue does
   not settle, or when it would delete or rewrite something it did not create;
@@ -104,4 +104,4 @@ out on a conflict with another sweep PR, merge `main` into it (no rebase), rerun
 conflict touched, push, and say that the push cleared its approval.
 
 After the merges, remove the worktrees, and log the sweep: what closed, what merged, what was
-left and why, and what to file next (`/file-bug` for each new defect found on the way).
+left and why, and what to file next ([`/file-bug`](../file-bug/SKILL.md) for each new defect found on the way).

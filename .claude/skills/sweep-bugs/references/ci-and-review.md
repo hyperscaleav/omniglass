@@ -31,9 +31,9 @@ cancelling its run, then reply on the review thread pointing at the updated issu
 ## A new failure may depend on the time of day
 
 A test that reads the real clock through some path can fail only inside one window of the day.
-Before blaming a commit, note when the failing run started. Checking commits one by one inside
-that window makes every commit after the real cause look guilty, and every one before it too.
-Rerun outside the window; a rerun that passes is the clue.
+Inside that window it fails for every commit you try, so checking commits one by one points at
+the wrong one. Note when the failing run started, and rerun outside that window before
+bisecting. A rerun that passes there is the clue.
 
 ## Sweep PRs collide in the queue
 
