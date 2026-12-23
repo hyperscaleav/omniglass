@@ -296,6 +296,11 @@ func TestCommittedStandardsSectionReproduces(t *testing.T) {
 		raw, err := fullReport(r.Ref)
 		if err != nil {
 			gitRef, _, _ := strings.Cut(r.Ref, ":")
+			if os.Getenv("CI") != "" {
+				// CI fetches refs/bench/* first, so a missing report there is
+				// a lost or renamed ref, never a reason to skip the check.
+				t.Fatalf("the full report %s is missing in CI: %v", r.Ref, err)
+			}
 			t.Skipf("the full reports are not here (%s: %v): git fetch origin %s:%s, or set %s to a directory holding them", r.Ref, err, gitRef, gitRef, reportsEnv)
 		}
 		rep, sum, err := parseReport(raw)
