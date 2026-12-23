@@ -16,7 +16,8 @@ export const CLI_TIMEOUT = 30_000;
  * @param {string} base @param {string} cmd @param {Record<string, string | undefined>} env
  * @returns {{ file: string, args: string[], env: Record<string, string | undefined> }} */
 export function cliCommand(base, cmd, env) {
-  const run = ['-c', `${cmd} 2>&1`];
+  // Its errors fold in for the whole of it, not only its last command.
+  const run = ['-c', `exec 2>&1\n${cmd}`];
   const vars = { ...env, OMNIGLASS_TOKEN: env.OG_TOKEN ?? '', NO_COLOR: '1' };
   if (env.LAB_SANDBOX) {
     // The server's address inside is the container's own setting. A command that

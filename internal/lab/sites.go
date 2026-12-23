@@ -271,7 +271,11 @@ func (e *SitesNotUpError) Error() string {
 	if e.Stage != "" {
 		head += ": the time ran out " + e.Stage
 	}
-	return head + ". Not up:" + FormatSitesNotUp(e.States)
+	notUp := FormatSitesNotUp(e.States)
+	if e.Sandbox {
+		notUp = printable(notUp)
+	}
+	return head + ". Not up:" + notUp
 }
 
 func (e *SitesNotUpError) Unwrap() error { return errTimedOut }

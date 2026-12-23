@@ -126,6 +126,7 @@ func (t waryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		resp.Body.Close()
 		return nil, fmt.Errorf("the sandbox answered %s with a redirect, which is not followed", req.URL.Path)
 	}
+	resp.Status = printable(resp.Status)
 	resp.Body = struct {
 		io.Reader
 		io.Closer
@@ -243,18 +244,12 @@ var sandboxStopped = regexp.MustCompile(`^sandbox: the (\S+) (?:failed|stopped) 
 
 // sandboxSaid is what in a sandbox's log explains an end: the last lines of the
 // process that stopped and the supervisor's own, or the last lines of all when
-// none did. The log is written by the code being tried, so what would act on a
-// terminal is taken out.
+// none did.
 func sandboxSaid(logs string) string {
 	const keep = 20
 	var lines []string
 	for _, l := range strings.Split(logs, "\n") {
-		if l = strings.Map(func(c rune) rune {
-			if c != '\t' && !unicode.IsPrint(c) {
-				return -1
-			}
-			return c
-		}, l); strings.TrimSpace(l) != "" {
+		if l = printable(l); strings.TrimSpace(l) != "" {
 			lines = append(lines, l)
 		}
 	}
@@ -273,4 +268,15 @@ func sandboxSaid(logs string) string {
 		break
 	}
 	return strings.Join(lines[max(0, len(lines)-keep):], "\n")
+}
+
+// printable is text the code being tried wrote, without what would act on a
+// terminal. Lines and tabs stay.
+func printable(s string) string {
+	return strings.Map(func(c rune) rune {
+		if c != '\n' && c != '\t' && !unicode.IsPrint(c) {
+			return -1
+		}
+		return c
+	}, s)
 }

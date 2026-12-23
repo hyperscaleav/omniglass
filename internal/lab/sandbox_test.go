@@ -265,6 +265,29 @@ func TestWaryClientFollowsNoRedirect(t *testing.T) {
 	}
 }
 
+// What the server being tried says reaches the terminal only as text: an escape
+// in an answer's reason or a component's name could rewrite what was printed.
+func TestTheServersWordsCannotDriveTheTerminal(t *testing.T) {
+	c := waryClient(&http.Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 401, Status: "401 \x1b[2Jfine", Body: http.NoBody}, nil
+	})})
+	resp, err := c.Get("http://127.0.0.1/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Status != "401 [2Jfine" {
+		t.Errorf("status %q", resp.Status)
+	}
+	notUp := &SitesNotUpError{Sandbox: true, States: []SiteState{{Outpost: "hq", Connected: true, Want: 1, Listed: 1, NotUp: []string{"dsp\x1b[2J at x"}}}}
+	if got := notUp.Error(); strings.Contains(got, "\x1b") || !strings.Contains(got, "\n  hq: ") {
+		t.Errorf("error %q", got)
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
 func TestSandboxSaid(t *testing.T) {
 	logs := "sandbox: sealed: no route out, no IPv6, no names\nseed: one\ndb: noise\nseed: two\x1b[2J\r\ndb: noise\nsandbox: the seed failed (exit 3)\ndb: noise\n"
 	if got, want := sandboxSaid(logs), "seed: one\nseed: two[2J\nsandbox: the seed failed (exit 3)"; got != want {

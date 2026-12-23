@@ -269,7 +269,12 @@ func (d *dockerEngine) ImageFile(ctx context.Context, image, path string, labels
 	if err != nil {
 		return 0, nil, err
 	}
-	remove := func() error { return d.remove(context.WithoutCancel(ctx), created.ID) }
+	// Even when ctx has ended, and never for longer than a stuck Docker is worth.
+	remove := func() error {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		return d.remove(ctx, created.ID)
+	}
 	copied, err := d.c.CopyFromContainer(ctx, created.ID, client.CopyFromContainerOptions{SourcePath: path})
 	if err != nil {
 		return 0, nil, errors.Join(fmt.Errorf("read %s from the image: %w", path, err), remove())

@@ -14,7 +14,7 @@ describe("a cli step's command", () => {
     const c = cliCommand("http://127.0.0.1:1", run, sandbox);
     expect(c.file).toBe("docker");
     expect(c.args.slice(0, 3)).toEqual(["exec", "--user", "65532:65532"]);
-    expect(c.args.at(-1)).toBe(`${run} 2>&1`);
+    expect(c.args.at(-1)).toBe(`exec 2>&1\n${run}`);
     // The token goes by name, never on a command line.
     expect(c.args.join(" ")).not.toContain("t0ken");
     expect(c.env.OMNIGLASS_TOKEN).toBe("t0ken");
@@ -27,7 +27,7 @@ describe("a cli step's command", () => {
   it("runs here, against the lab, for any other lab", () => {
     const c = cliCommand("http://server:8080", "omniglass system list", { PATH: "/bin", OG_TOKEN: "t0ken" });
     expect(c.file).toBe("sh");
-    expect(c.args).toEqual(["-c", "omniglass system list 2>&1"]);
+    expect(c.args).toEqual(["-c", "exec 2>&1\nomniglass system list"]);
     expect(c.env).toMatchObject({ OMNIGLASS_SERVER: "http://server:8080", OMNIGLASS_TOKEN: "t0ken", NO_COLOR: "1" });
     expect(c.env.PATH).toMatch(/bin:\/bin$/);
   });
