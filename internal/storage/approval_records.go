@@ -366,6 +366,32 @@ func makeAndModel(says []RecordField) string {
 	return strings.Join(parts, " ")
 }
 
+// rePointRecords is a re-point's record and the one linked to what it fits, in
+// the order the matching pass takes them.
+func rePointRecords(ctx context.Context, q querier, it parsedRecordItem) ([]recordRef, error) {
+	rows, err := q.Query(ctx, `
+		with me as (select candidate_ids[1] as target from service_record where service_id = $1 and key_id = $2 and value = $3)
+		select x.key_id::text, x.value from (
+			select $2::uuid as key_id, $3::text as value
+			union
+			select r.key_id, r.value from me join manages_relationship r on r.downstream_component_id = me.target
+			where r.upstream_component_id = $1 and r.ended_at is null
+			union
+			select r.key_id, r.value from me join manages_relationship r on r.downstream_system_id = me.target
+			where r.upstream_component_id = $1 and r.ended_at is null) x
+		order by x.key_id, x.value`, it.service, it.keyID, it.value)
+	if err != nil {
+		return nil, fmt.Errorf("storage: read the records a re-point is between: %w", err)
+	}
+	recs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (r recordRef, err error) {
+		return r, row.Scan(&r.keyID, &r.value)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("storage: read the records a re-point is between: %w", err)
+	}
+	return recs, nil
+}
+
 // approvalThings reads the components and systems among ids that the caller
 // may read, each with where it is. One outside its read is absent.
 func approvalThings(ctx context.Context, q querier, ids []string, sc ApprovalScopes) (map[string]approvalThing, error) {
@@ -486,21 +512,16 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 	} else if !ok {
 		return ApprovalDone{}, &RelationshipEndError{End: "upstream", Kind: relationship.KindComponent, Err: ErrComponentForbidden}
 	}
-	// The record's lock, which every write placing it takes, then its rows in
-	// the matching pass's order (writeMatches): its unmatched record, which
-	// linking it lets go of, before what the pass keeps for it. Then what it
-	// waits for now.
-	if err := lockAdvisory(ctx, tx, recordLockKey(it.service, it.keyID, it.value)); err != nil {
+	// The record is held first, and what it waits for now is read after. A
+	// re-point writes the record it takes the link from too, so it holds both.
+	recs := []recordRef{{it.keyID, it.value}}
+	if approve && it.kind == ApprovalRePoint {
+		if recs, err = rePointRecords(ctx, tx, it); err != nil {
+			return ApprovalDone{}, err
+		}
+	}
+	if err := holdRecords(ctx, tx, it.service, recs...); err != nil {
 		return ApprovalDone{}, err
-	}
-	if _, err := tx.Exec(ctx, `
-		select 1 from unmatched_record where upstream_component_id = $1 and key_id = $2 and value = $3 for update`,
-		it.service, it.keyID, it.value); err != nil {
-		return ApprovalDone{}, fmt.Errorf("storage: hold the unmatched record: %w", err)
-	}
-	if _, err := tx.Exec(ctx, `select 1 from service_record where service_id = $1 and key_id = $2 and value = $3 for update`,
-		it.service, it.keyID, it.value); err != nil {
-		return ApprovalDone{}, fmt.Errorf("storage: hold the record: %w", err)
 	}
 	rows, err := tx.Query(ctx, waitingRecordsSQL, []string{it.service}, it.service, it.keyID, it.value, it.kind, nil)
 	if err != nil {
@@ -515,6 +536,10 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 		return ApprovalDone{}, ErrApprovalChanged
 	}
 	w := ws[i]
+	// Another record took the link between the two reads: this one is not held.
+	if approve && w.kind == ApprovalRePoint && !slices.ContainsFunc(recs, func(r recordRef) bool { return r.value == w.was }) {
+		return ApprovalDone{}, ErrApprovalChanged
+	}
 	img := recordApprovalAudit{Service: it.service, Key: w.key, Value: w.value, Targets: w.targets, Ends: w.link}
 	if !approve {
 		if _, err := tx.Exec(ctx, `insert into approval_rejection (kind, service_id, key_id, value, target_ids) values ($1, $2, $3, $4, $5::uuid[])
@@ -545,6 +570,12 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 		return ApprovalDone{}, err
 	}
 	if w.link != "" {
+		// The lock the new link will take, before the old link's row.
+		if w.targetKind == relationship.KindComponent {
+			if err := relationshipLoopLock(ctx, tx, relationship.TypeManages); err != nil {
+				return ApprovalDone{}, err
+			}
+		}
 		before, err := lockRelationshipToEnd(ctx, tx, w.link, sc.RelationshipScopes)
 		if err != nil {
 			return ApprovalDone{}, err

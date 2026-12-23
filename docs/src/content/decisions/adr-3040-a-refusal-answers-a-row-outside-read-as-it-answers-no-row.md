@@ -53,7 +53,7 @@ refs: [3040, 510, 1964, 3032]
 - **Amended (#3889):** a command to a component that goes through the component managing it may be refused
   (409, when that one cannot pass it on) with a reason that names the managing component by its name alone,
   to a caller who cannot read it. The caller already holds `command:issue` on the component the command is
-  for, and nothing else of the managing component reaches it
+  for. The command itself gives them the managing component's name and label, and nothing else of it reaches them
   ([ADR-3889](/developer/architecture/decisions/adr-3889/)).
 - **Amended (2026-12-22, #3869):** the memberships read names every system a component is in again, by name
   and label ([ADR-3869](/developer/architecture/decisions/adr-3869/)), so the reason point 4 gives no longer

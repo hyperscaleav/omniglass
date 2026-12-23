@@ -972,7 +972,7 @@ func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) error {
 		services, keyIDs, values); err != nil {
 		return fmt.Errorf("storage: hold the records the pass writes: %w", err)
 	}
-	var outcomes, lines, fields, says, kinds, cands []string
+	var outcomes, lines, fields, says, kinds, cands, links []string
 	var found []int32
 	var moved, first, offers []bool
 	for _, r := range recs {
@@ -993,7 +993,7 @@ func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) error {
 		// A move waits for an approver: the match finds one target and the live
 		// link leads to another.
 		moved = append(moved, r.outcome == MatchMatched && r.link != "" && r.target != r.found[0].id)
-		first, offers = append(first, r.proposes()), append(offers, r.offers())
+		first, offers, links = append(first, r.proposes()), append(offers, r.offers()), append(links, r.link)
 	}
 	// A rejection answers one finding (#3761): where the finding changes, it
 	// goes, so the same finding coming back later waits again. The delete reads
@@ -1011,20 +1011,25 @@ func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) error {
 		return fmt.Errorf("storage: end the rejections of changed findings: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `
-		update service_record s set outcome = u.outcome, line = nullif(u.line, ''), field_key_id = t.id, said_value = nullif(u.says, ''),
-			target_kind = nullif(u.kind, ''), found = u.found, candidate_ids = u.cands::uuid[], moved = u.moved, first_match = u.first,
+		update service_record s set outcome = v.outcome, line = nullif(v.line, ''), field_key_id = t.id, said_value = nullif(v.says, ''),
+			target_kind = nullif(v.kind, ''), found = v.found, candidate_ids = v.cands::uuid[], moved = v.moved and f.fresh, first_match = v.first and f.fresh,
 			-- When the finding last changed, so an approval waits since it first stood (#3761).
-			decided_at = case when s.outcome is distinct from u.outcome or s.candidate_ids is distinct from u.cands::uuid[]
+			decided_at = case when s.outcome is distinct from v.outcome or s.candidate_ids is distinct from v.cands::uuid[]
 				then now() else s.decided_at end,
 			-- A candidate offered before keeps its time; a new one starts now.
-			proposed_since = case when u.offers then array(
+			proposed_since = case when v.offers and f.fresh then array(
 				select coalesce(s.proposed_since[array_position(s.candidate_ids, c.id)], now())
-				from unnest(u.cands::uuid[]) with ordinality as c(id, n) order by c.n) else '{}' end
-		from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::int[], $10::text[], $11::bool[], $12::bool[], $13::bool[])
-			as u(service, key_id, value, outcome, line, field, says, kind, found, cands, moved, first, offers)
-		left join property_type_in_effect() t on t.name = u.field
-		where s.service_id = u.service and s.key_id = u.key_id and s.value = u.value`,
-		services, keyIDs, values, outcomes, lines, fields, says, kinds, found, cands, moved, first, offers); err != nil {
+				from unnest(v.cands::uuid[]) with ordinality as c(id, n) order by c.n) else '{}' end
+		from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::int[], $10::text[], $11::bool[], $12::bool[], $13::bool[], $14::text[])
+			as v(service, key_id, value, outcome, line, field, says, kind, found, cands, moved, first, offers, link)
+		-- A record linked, or whose link ended, since the round read it is due again:
+		-- nothing is proposed for it from what the round read. The records are
+		-- held, so this sees every such change, and a later one waits.
+		cross join lateral (select v.link = coalesce((select r.id::text from manages_relationship r
+			where r.upstream_component_id = v.service and r.key_id = v.key_id and r.value = v.value and r.ended_at is null), '') as fresh) f
+		left join property_type_in_effect() t on t.name = v.field
+		where s.service_id = v.service and s.key_id = v.key_id and s.value = v.value`,
+		services, keyIDs, values, outcomes, lines, fields, says, kinds, found, cands, moved, first, offers, links); err != nil {
 		return fmt.Errorf("storage: keep what the records matched: %w", err)
 	}
 	return nil

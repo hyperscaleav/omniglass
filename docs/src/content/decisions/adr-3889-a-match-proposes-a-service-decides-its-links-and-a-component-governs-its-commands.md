@@ -16,8 +16,8 @@ refs: [3889, 3764, 3633, 3753, 3760, 3761, 1282]
      This replaces the check #3764 built, which asked for `command:issue` on the platform too.
   2. **Nothing else is gained.** The caller cannot read the platform, its other components, its endpoints
      or its secrets. It cannot command another display without a grant on that one. To someone who may not
-     read the platform, the command and a refusal say its name and nothing else of it, in line with
-     [ADR-3869](/developer/architecture/decisions/adr-3869/). The audit row names the person, the display
+     read the platform, the command gives its name and label with no id, and a refusal gives its name, in
+     line with [ADR-3869](/developer/architecture/decisions/adr-3869/). The audit row names the person, the display
      and the platform. The same rule holds for an action on a switch port or an outlet, when #3753 builds
      those.
   3. **The service decides its links.** Reads and commands follow a link, so whoever runs the service

@@ -508,9 +508,7 @@ func insertRecordRelationship(ctx context.Context, tx pgx.Tx, t relationship.Typ
 	if err != nil {
 		return "", err
 	}
-	// The record's lock, so two writes racing on one record run one after the
-	// other, and the second sees the first's row.
-	if err := lockAdvisory(ctx, tx, recordLockKey(upID, keyID, spec.Value)); err != nil {
+	if err := holdRecords(ctx, tx, upID, recordRef{keyID, spec.Value}); err != nil {
 		return "", err
 	}
 	var taken bool
@@ -571,6 +569,38 @@ func insertRecordRelationship(ctx context.Context, tx pgx.Tx, t relationship.Typ
 		return "", fmt.Errorf("storage: let go of what the record was proposed for and the values kept to read: %w", err)
 	}
 	return id, nil
+}
+
+// recordRef is a record of a service: its key and its value.
+type recordRef struct{ keyID, value string }
+
+// holdRecords takes a service's records before a write that places them. For
+// each, its lock, so two writes racing on one record run one after the other and
+// the second sees the first's row; then each one's unmatched record; then each
+// one's service_record row. Several come in the order the matching pass takes a
+// round's (writeMatches), by key and value. All of it comes before the lock every
+// manages link shares (relationshipLoopLock) and before a relationship's row:
+// taken after either, a write would hold others up behind a round of the pass, or
+// deadlock with one. Taking a record twice in one transaction is harmless.
+func holdRecords(ctx context.Context, tx pgx.Tx, upID string, recs ...recordRef) error {
+	for _, r := range recs {
+		if err := lockAdvisory(ctx, tx, recordLockKey(upID, r.keyID, r.value)); err != nil {
+			return err
+		}
+	}
+	for _, r := range recs {
+		if _, err := tx.Exec(ctx, `select 1 from unmatched_record where upstream_component_id = $1 and key_id = $2 and value = $3 for update`,
+			upID, r.keyID, r.value); err != nil {
+			return fmt.Errorf("storage: hold the unmatched record: %w", err)
+		}
+	}
+	for _, r := range recs {
+		if _, err := tx.Exec(ctx, `select 1 from service_record where service_id = $1 and key_id = $2 and value = $3 for update`,
+			upID, r.keyID, r.value); err != nil {
+			return fmt.Errorf("storage: hold the record: %w", err)
+		}
+	}
+	return nil
 }
 
 // linkStart is when a new relationship on a record starts (#3889): when the match
