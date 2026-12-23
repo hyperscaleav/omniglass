@@ -15,8 +15,9 @@ Each row is one item. It says what kind of change it is, which record it is abou
 what approving it would link the record to. Today every item comes from the
 [driver's match](/concepts/fleet/relationships/#when-a-driver-matches-its-records):
 
-- **First match.** A record has no link yet, and one thing fits it. The row says what matched, such as "Same serial number, SN4". Until you approve it, the record's values land
-  nowhere and no command goes through it.
+- **First match.** A record has no link yet, and one thing fits it. The row says what matched,
+  such as "Same serial number, SN4". Until you approve it, the record's values land nowhere and no command
+  goes through it.
 - **Ambiguous match.** A record fits two or more things, such as two codecs with the same serial
   number. Nothing is linked, since a guess could put one codec's values on another. You pick the one it
   is, then approve.

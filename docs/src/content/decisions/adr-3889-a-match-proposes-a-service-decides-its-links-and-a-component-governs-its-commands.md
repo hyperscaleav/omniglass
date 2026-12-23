@@ -36,8 +36,7 @@ refs: [3889, 3764, 3633, 3753, 3760, 3761, 1282]
      approves all of it in one go. It is the Approvals list, narrowed to one service. The match already runs
      as records arrive, so there is nothing to start, and what turns up later lands in the same list.
   7. **A link stands once made.** No later edit of a value, and nobody's leaving, changes it. An edited
-     value can only add a proposal. A link a match made before this decision stands too, and nothing checks
-     it again.
+     value can only add a proposal. A link a match made before this decision stands too.
 - **Context:** the architect, 2026-12-22: "When we delegate commands and telemetry to a component, access
   to those commands and telemetry is governed by the component." The point is to hand an integrator the
   service work for one system without giving them the platform, its other displays, or its secrets. That

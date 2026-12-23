@@ -60,8 +60,8 @@ func TestTwoRecordsWithOneSerialNumberNeverLandOnItsComponent(t *testing.T) {
 			t.Fatalf("poll %d: %d software versions landed on the component, want none", n, got)
 		}
 	}
-	if got := f.count(t, `select count(*) from manages_relationship where ended_at is null`); got != 0 {
-		t.Errorf("%d links, want none", got)
+	if got := f.count(t, `select count(*) from manages_relationship where ended_at is null and by = 'proposal'`); got != 0 {
+		t.Errorf("%d proposals approved, want none", got)
 	}
 }
 

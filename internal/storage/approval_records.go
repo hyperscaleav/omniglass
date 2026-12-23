@@ -37,10 +37,9 @@ func (recordApprovals) Kinds() []string {
 
 // recordItem is one record item: the kind, the record, the one target it links
 // to (none for an ambiguous match), and for a move or a re-point the link it
-// ends. Naming
-// the link means an item whose link a person changed since it was read is a
-// different item, so approving the old one ends nothing the approver was not
-// shown.
+// ends. Naming the link means an item whose link a person changed since it was
+// read is a different item, so approving the old one ends nothing the approver
+// was not shown.
 type recordItem struct {
 	kind, service, keyID, value, target, ends string
 }
