@@ -415,6 +415,11 @@ what the `v<version>` tag points at, and a tag pushed again later cannot change 
 no digest (one built outside the release workflow) refuses to start a lab and says
 to name an image with `--image`, which runs it with the usual warning.
 
+**A build you did not make.** CI builds the image and the Linux binary once for each PR push, and
+`main` publishes an image per push. `make fetch-build PR=<n>` or `make fetch-build MAIN=1` downloads one
+of those into `omniglass:dev-<build id>` and `bin/omniglass`, so the lab starts with no build. A PR's build
+runs as is; `main`'s needs the `--image` flag the fetch prints. See [fetch or build](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/release-ci.md#fetch-cis-build-or-build-your-own).
+
 ## Running the public demo
 
 `--public` turns a lab into one you can put in front of strangers: everyone signs in with one

@@ -3,7 +3,7 @@
 # #1193). Production deploy is BYO Postgres; tests use ephemeral testcontainer
 # Postgres.
 
-.PHONY: preflight all lab test-lab test-lab-image scale-lab scale-measure perf-check perf-baseline query-cost footprint lab-footprint compress-bench state-bench eval-bench eval-bench-merge build build-web web image gen gen-twice gen-proto gen-web adr-renumber migration migration-check test test-web test-short test-go test-go-storage test-go-devseed test-go-rest test-go-shards-check test-e2e bench clean-testcontainers tidy dev release-snapshot docs-shots docs-shots-check docs-shots-verify docs-walkthroughs bench-sim test-netadmin walkthroughs test-walkthroughs marketing-shots test-marketing-shots demo test-demos probe probe-replay story story-publish test-go-bus test-go-evalbench
+.PHONY: preflight all lab test-lab test-lab-image scale-lab scale-measure perf-check perf-baseline query-cost fetch-build footprint lab-footprint compress-bench state-bench eval-bench eval-bench-merge build build-web web image gen gen-twice gen-proto gen-web adr-renumber migration migration-check test test-web test-short test-go test-go-storage test-go-devseed test-go-rest test-go-shards-check test-e2e bench clean-testcontainers tidy dev release-snapshot docs-shots docs-shots-check docs-shots-verify docs-walkthroughs bench-sim test-netadmin walkthroughs test-walkthroughs marketing-shots test-marketing-shots demo test-demos probe probe-replay story story-publish test-go-bus test-go-evalbench
 
 # The bare `make` (#1196) needs only Docker. From one Dockerfile and one tree
 # it builds the image and exports this machine's own binary to
@@ -41,7 +41,9 @@ HOST_ARCH := $(shell uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')
 # The Go version comes from go.mod alone (#2596); the Dockerfile has no default.
 GO_VERSION := $(shell bash scripts/go-version.sh)
 # SKIP_BUILD=1 reuses a prebuilt image and bin/omniglass (a CI job that loaded the
-# shared build, #2597) instead of building: it only checks both are there.
+# shared build, #2597, or make fetch-build, #3960) instead of building: it only
+# checks both are there. The image checked is the one the lab will run, the
+# binary's own omniglass:dev-<build id> (or OMNIGLASS_LAB_IMAGE).
 # EXTRA_CA_CERT names a PEM file with a certificate the image build also trusts
 # for its downloads, for a machine behind a proxy that checks secure connections
 # (#3962). Unset, the build command is the same as without it.
@@ -50,15 +52,23 @@ comma := ,
 IMAGE_CA = $(if $(EXTRA_CA_CERT),--secret id=extra_ca$(comma)src="$(EXTRA_CA_CERT)")
 all:
 ifeq ($(SKIP_BUILD),1)
-	@docker image inspect omniglass:dev >/dev/null 2>&1 || { echo "SKIP_BUILD=1 but image omniglass:dev is not loaded"; exit 1; }
 	@test -x bin/omniglass || { echo "SKIP_BUILD=1 but bin/omniglass is missing"; exit 1; }
-	@echo "SKIP_BUILD=1: reusing omniglass:dev and bin/omniglass"
+	@v=$$(bin/omniglass --version | awk '{print $$NF}'); img=$${OMNIGLASS_LAB_IMAGE:-omniglass:dev-$$v}; \
+		docker image inspect "$$img" >/dev/null 2>&1 || { echo "SKIP_BUILD=1 but image $$img is not loaded"; exit 1; }; \
+		echo "SKIP_BUILD=1: reusing $$img and bin/omniglass"
 else
 	docker build $(IMAGE_CA) $(if $(filter 1,$(SHARED_TAG)),-t omniglass:dev) -t omniglass:dev-$(BUILD_ID) --build-arg VERSION=$(BUILD_ID) --build-arg GO_VERSION=$(GO_VERSION) .
 	docker build $(IMAGE_CA) --target hostbin --build-arg VERSION=$(BUILD_ID) --build-arg GO_VERSION=$(GO_VERSION) \
 		--build-arg HOSTOS=$(HOST_OS) --build-arg HOSTARCH=$(HOST_ARCH) --output type=local,dest=bin .
 	@echo "built omniglass:dev-$(BUILD_ID)$(if $(filter 1,$(SHARED_TAG)), (also tagged omniglass:dev)) and bin/omniglass (build $(BUILD_ID)); run a lab with ./bin/omniglass lab run"
 endif
+
+# The build CI already made, downloaded instead of built again (#3960):
+# PR=<n> takes the build of that PR's current head, MAIN=1 the image main last
+# published. It loads omniglass:dev-<build id> and writes bin/omniglass, then
+# `make story SKIP_BUILD=1` or ./bin/omniglass lab run use them. It never builds.
+fetch-build:
+	@bash scripts/fetch-build.sh $(if $(PR),pr $(PR),$(if $(filter 1,$(MAIN)),main))
 
 # The lab (#1193), the short form: build, then `./bin/omniglass lab run` in
 # the foreground until Ctrl-C: the learner's lab, the corporate world at 20

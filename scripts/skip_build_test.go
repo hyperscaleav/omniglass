@@ -24,7 +24,9 @@ func TestMakeAllSkipBuild(t *testing.T) {
 	if strings.Contains(out, "docker build") {
 		t.Errorf("SKIP_BUILD=1 must not build:\n%s", out)
 	}
-	if !strings.Contains(out, "docker image inspect omniglass:dev") {
-		t.Errorf("SKIP_BUILD=1 must check the prebuilt image is loaded:\n%s", out)
+	// The image checked is the one the lab runs: the binary's own build's, which
+	// a fetched build loads without the shared omniglass:dev (#3960).
+	if !strings.Contains(out, "bin/omniglass --version") || !strings.Contains(out, "omniglass:dev-$v") {
+		t.Errorf("SKIP_BUILD=1 must check the image of bin/omniglass's build is loaded:\n%s", out)
 	}
 }
