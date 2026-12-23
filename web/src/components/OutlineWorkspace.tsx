@@ -89,10 +89,13 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
   });
   // Replace: opening a row is not a step for Back to undo.
   const writeExpanded = (next: Set<string>) => setUrlSearch({ [EXPANDED_PARAM]: expandedParam(next) }, { replace: true });
-  const setOpen = (next: Set<string>) => {
+  // `along` is a change Back should undo (a filter cleared to show the tree):
+  // it goes in the same write, as a new entry.
+  const setOpen = (next: Set<string>, along?: Record<string, string | undefined>) => {
     setRemembered(next);
     try { localStorage.setItem(OPEN_KEY, JSON.stringify([...next])); } catch { /* a private window: expansion lasts the visit */ }
-    if (addressed) writeExpanded(next);
+    if (along) setSearch(addressed ? { ...along, [EXPANDED_PARAM]: expandedParam(next) } : along);
+    else if (addressed) writeExpanded(next);
   };
   createEffect(
     () => (addressed && param(EXPANDED_PARAM) === undefined ? remembered() : null),
@@ -252,8 +255,9 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
         rootRef: (id) => ({ kind: kindOf(id)!, id }),
         exists: (id) => {
           if (kindOf(id)) return true;
-          const loading = view.isPending || me.isPending || (can(me.data, "component", "read") && components.isPending);
-          return loading ? undefined : false;
+          // A read that has not answered, or failed, cannot say "not found".
+          const unknown = view.isPending || me.isPending || (can(me.data, "component", "read") && (components.isPending || components.isError));
+          return unknown ? undefined : false;
         },
       })
     : undefined;
@@ -266,17 +270,14 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
     blades.push(t);
   };
 
-  const reveal = (id: string) => {
+  const reveal = (id: string, along?: Record<string, string | undefined>) => {
     const next = new Set(open());
     for (const a of ancestorsOf(outline(), id)) next.add(a);
-    setOpen(next);
+    setOpen(next, along);
     setSelected(id);
     queueMicrotask(() => document.querySelector<HTMLElement>(`[role=treeitem][aria-selected=true]`)?.scrollIntoView?.({ block: "nearest" }));
   };
-  const revealResult = (id: string) => {
-    setSearch({ chips: undefined });
-    reveal(id);
-  };
+  const revealResult = (id: string) => reveal(id, { chips: undefined });
 
   // ?node= reveals one row: a location, a system's location, or a component, by
   // uuid or by a name that names exactly one thing (ADR-0062, #759's rule).

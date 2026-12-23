@@ -864,4 +864,23 @@ describe("the view lives in the address (#3893)", () => {
     await waitFor(() => expect(query().get("expanded")).toBeNull());
     expect(row("Headquarters").getAttribute("aria-expanded")).toBe("false");
   });
+  it("keeps the filter one Back away after revealing a match", async () => {
+    const chips = JSON.stringify([{ key: "name", op: "contains", values: ["Auditorium"] }]);
+    await mount(`/web/explore?chips=${encodeURIComponent(chips)}`);
+    const before = window.history.length;
+    const match = within(await screen.findByRole("list", { name: "Matches" })).getAllByRole("listitem")[0];
+    fireEvent.keyDown(match, { key: "Enter" });
+    await screen.findByRole("tree");
+    await waitFor(() => expect(query().get("chips")).toBeNull());
+    expect(window.history.length).toBe(before + 1);
+    window.history.back();
+    await screen.findByRole("list", { name: "Matches" });
+  });
+
+  it("does not call a component link not found when the components read failed", async () => {
+    await mount(`/web/explore?open=${uuidFor("dsp-1")}`, owner, view, false, components, { "/components": gone });
+    await screen.findByRole("tree");
+    expect(screen.queryByTestId("drawer-miss")).toBeNull();
+  });
+
 });
