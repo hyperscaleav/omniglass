@@ -571,7 +571,7 @@ export const EVIDENCE_DIR = 'agent-test';
  * @param {string} capture */
 export const captureName = (capture) => capture.replace(/[^\w.-]+/g, '-');
 
-/** Whether a file the test job handed over is a picture we would store, and
+/** Whether a file the try job handed over is a picture we would store, and
  * nothing else. @param {string} name @param {Buffer} bytes */
 export const isCapture = (name, bytes) => /^[\w-]+\.png$/.test(name) && bytes.length < 4_000_000 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
 

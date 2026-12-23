@@ -11,7 +11,7 @@ name: agent-test
 #
 #   plan     App token. Decides, and reads the diff as text. Runs nothing of the PR's.
 #   build    Nothing: no secret, no permission, no cache. Runs the PR's own build steps.
-#   test     The model's token, in the steps that ask the model and only those. The
+#   try      The model's token, in the steps that ask the model and only those. The
 #            PR's app runs in the sealed sandbox (ADR-3945), in steps with no key. The
 #            model has no tools: it returns text, and that is its whole reach.
 #   post     App token. Stores the captures and writes the comment. No PR code, no model.
@@ -42,6 +42,7 @@ env:
 
 jobs:
   plan:
+    name: agent-test plan
     if: >-
       vars.AGENT_CI_ENABLED == 'true'
       && github.event.label.name == 'run:agent-test'
@@ -149,6 +150,7 @@ jobs:
   # token, no credentials in the checkout, and no cache read or written. What it
   # hands on is one file, which the next job treats as hostile.
   build:
+    name: agent-test build (${{ matrix.which }})
     needs: plan
     if: needs.plan.outputs.decision == 'run'
     runs-on: ubuntu-latest
@@ -196,7 +198,8 @@ jobs:
           ID: ${{ steps.up.outputs.artifact-id }}
         run: echo "$WHICH=$ID" >> "$GITHUB_OUTPUT"
 
-  test:
+  try:
+    name: agent-test try
     needs: [plan, build]
     # A base that would not build only costs the comparison.
     if: ${{ !cancelled() && needs.plan.outputs.decision == 'run' && needs.build.outputs.head != '' }}
@@ -320,7 +323,8 @@ jobs:
           retention-days: 14
 
   post:
-    needs: [plan, build, test]
+    name: agent-test post
+    needs: [plan, build, try]
     if: ${{ !cancelled() && needs.plan.outputs.decision != '' && needs.plan.outputs.decision != 'refuse' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -330,7 +334,7 @@ jobs:
       # What the comment is about: a test that ran, or why there was none.
       STATE: >-
         ${{ needs.plan.outputs.decision != 'run' && needs.plan.outputs.decision
-          || needs.test.outputs.out != '' && 'ran'
+          || needs.try.outputs.out != '' && 'ran'
           || needs.build.outputs.head == '' && 'build'
           || 'unknown' }}
     steps:
@@ -366,9 +370,9 @@ jobs:
           merge-multiple: true
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: needs.test.outputs.out != ''
+        if: needs.try.outputs.out != ''
         with:
-          artifact-ids: ${{ needs.test.outputs.out }}
+          artifact-ids: ${{ needs.try.outputs.out }}
           path: work/out
           merge-multiple: true
 
@@ -395,8 +399,9 @@ jobs:
   # whatever goes wrong. A maintainer can always open the run's sealed report by
   # hand (the guide says how).
   private:
-    needs: [plan, test]
-    if: ${{ !cancelled() && needs.test.outputs.out != '' }}
+    name: agent-test private
+    needs: [plan, try]
+    if: ${{ !cancelled() && needs.try.outputs.out != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -428,7 +433,7 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.test.outputs.out }}
+          artifact-ids: ${{ needs.try.outputs.out }}
           path: work/out
           merge-multiple: true
 

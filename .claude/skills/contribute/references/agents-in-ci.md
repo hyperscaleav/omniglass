@@ -378,7 +378,7 @@ round can only change what it says.
 | --- | --- | --- |
 | `plan` | the App's token | no: it reads the diff as text |
 | `build` | nothing | yes: its build steps, with the internet |
-| `test` | the model's token, only in the steps that ask it | yes: in the sandbox, in steps with no key |
+| `try` | the model's token, only in the steps that ask it | yes: in the sandbox, in steps with no key |
 | `post` | the App's token | no |
 | `private` | the key of the sealed report, the App's token | no |
 

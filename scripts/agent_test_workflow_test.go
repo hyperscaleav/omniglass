@@ -27,6 +27,7 @@ type testStep struct {
 }
 
 type testJob struct {
+	Name        string            `yaml:"name"`
 	If          string            `yaml:"if"`
 	Permissions map[string]string `yaml:"permissions"`
 	Env         map[string]string `yaml:"env"`
@@ -82,10 +83,16 @@ func TestAgentTestStartsOnlyOnItsLabelInThisRepo(t *testing.T) {
 	// Every other job waits for the plan's answer, so a refused label starts
 	// no build, no lab and no agent.
 	for name, want := range map[string]string{
-		"build": "decision == 'run'", "test": "decision == 'run'", "post": "decision != 'refuse'", "private": "needs.test.outputs.out != ''",
+		"build": "decision == 'run'", "try": "decision == 'run'", "post": "decision != 'refuse'", "private": "needs.try.outputs.out != ''",
 	} {
 		if !strings.Contains(wf.Jobs[name].If, want) {
 			t.Errorf("job %s runs without %s: %q", name, want, wf.Jobs[name].If)
+		}
+	}
+	// A check named like a required one would answer for it.
+	for name, job := range wf.Jobs {
+		if !strings.HasPrefix(job.Name, "agent-test "+name) {
+			t.Errorf("job %s shows up as the check %q, want agent-test %s", name, job.Name, name)
 		}
 	}
 	if len(wf.Jobs) != 5 {
@@ -121,7 +128,7 @@ func besideThePR(s testStep) bool {
 func TestAgentTestGivesTheModelsTokenOnlyToTheStepsThatAsk(t *testing.T) {
 	wf, text := readAgentTest(t)
 	asks, plays := 0, 0
-	for _, s := range wf.Jobs["test"].Steps {
+	for _, s := range wf.Jobs["try"].Steps {
 		ask := regexp.MustCompile(`^node web/e2e/agenttest\.mjs ask (plan|review|opinions)$`).MatchString(strings.TrimSpace(s.Run))
 		_, holds := s.Env["CLAUDE_CODE_OAUTH_TOKEN"]
 		if ask != holds {
@@ -140,18 +147,18 @@ func TestAgentTestGivesTheModelsTokenOnlyToTheStepsThatAsk(t *testing.T) {
 	if asks == 0 || plays == 0 {
 		t.Fatalf("found %d steps that ask and %d that play", asks, plays)
 	}
-	job := wf.Jobs["test"]
+	job := wf.Jobs["try"]
 	if len(job.Permissions) != 1 || job.Permissions["contents"] != "read" {
-		t.Errorf("the test job has permissions %v, want contents: read", job.Permissions)
+		t.Errorf("the try job has permissions %v, want contents: read", job.Permissions)
 	}
-	if n := strings.Count(text["test"], "secrets."); n != asks {
-		t.Errorf("the test job names a secret %d times, want once for each of its %d asks", n, asks)
+	if n := strings.Count(text["try"], "secrets."); n != asks {
+		t.Errorf("the try job names a secret %d times, want once for each of its %d asks", n, asks)
 	}
-	if regexp.MustCompile(`GH_TOKEN|github\.token|APP_PRIVATE_KEY|actions/cache|cache: (pnpm|true)`).MatchString(text["test"]) {
-		t.Error("the test job holds a GitHub token, or reads a cache a pull request can write")
+	if regexp.MustCompile(`GH_TOKEN|github\.token|APP_PRIVATE_KEY|actions/cache|cache: (pnpm|true)`).MatchString(text["try"]) {
+		t.Error("the try job holds a GitHub token, or reads a cache a pull request can write")
 	}
 	for name, body := range text {
-		if name != "test" && strings.Contains(body, "CLAUDE_CODE_OAUTH_TOKEN") {
+		if name != "try" && strings.Contains(body, "CLAUDE_CODE_OAUTH_TOKEN") {
 			t.Errorf("job %s names the model's token", name)
 		}
 	}

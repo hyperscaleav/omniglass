@@ -3,11 +3,11 @@
 // it needs. The decisions are agenttestlib.mjs's.
 //
 //   agenttest.mjs facts                 the plan job: reduce what it fetched to facts.json
-//   agenttest.mjs look | play | base    the test job, beside the pull request's code: load the
+//   agenttest.mjs look | play | base    the try job, beside the pull request's code: load the
 //                                       pages, play the scripts that are due, play the
 //                                       failures on the older commit. No key may be set.
 //   agenttest.mjs ask plan | review | opinions
-//                                       the test job, beside the model's token: one call
+//                                       the try job, beside the model's token: one call
 //                                       with no tools, or two for the opinions
 //   agenttest.mjs finish                split the run into the public part and the sealed one
 //   agenttest.mjs comment               the post job: comment.md, and the captures to store
@@ -399,7 +399,7 @@ async function ask(what) {
   console.log(`agent-test: the agent answered (${what})`);
 }
 
-// ---- the end of the test job -----------------------------------------------
+// ---- the end of the try job -----------------------------------------------
 
 function finish() {
   const f = load('facts.json');
@@ -447,7 +447,7 @@ function finish() {
 
 // ---- the jobs that post ----------------------------------------------------
 
-// In: out/ from the test job when there is one. Out: comment.md, and store/ with
+// In: out/ from the try job when there is one. Out: comment.md, and store/ with
 // the captures the comment shows. EVIDENCE is the commit that holds them.
 function writeComment() {
   const { REPO: repo, RUN_URL: runUrl, EVIDENCE: evidence, HEAD_SHA: head, STATE: state } = process.env;
