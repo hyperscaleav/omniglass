@@ -213,7 +213,8 @@ func (r *Runner) upSandbox(ctx context.Context, spec Spec, cfg Config, stage *st
 
 // sandboxBanner is what a script's reader needs once the sandbox is up.
 // Its command carries the sandbox's own token: a bare -e OMNIGLASS_TOKEN would
-// have docker copy this shell's, perhaps a real server's, into the box.
+// have docker copy this shell's, perhaps a real server's, into the box. The
+// token is the server's word, so it is quoted for the shell it is pasted into.
 func (r *Runner) sandboxBanner(lab *Lab, token string) {
 	user, password := Login(lab.Spec)
 	box := lab.Spec.Sandbox.Box.Container
@@ -222,7 +223,7 @@ func (r *Runner) sandboxBanner(lab *Lab, token string) {
 	r.say("")
 	r.say("  Console    %s", lab.ConsoleURL)
 	r.say("  Sign in    user %s, password %s", user, password)
-	r.say("  Run in it  docker exec --user %s -e OMNIGLASS_TOKEN=%s %s omniglass system list", SandboxUser, token, box)
+	r.say("  Run in it  docker exec --user %s -e OMNIGLASS_TOKEN=%s %s omniglass system list", SandboxUser, shellQuote(oneLine(token)), box)
 	r.say("  Its logs   docker logs %s", box)
 	r.say("  Stop it    press Ctrl-C here. Everything it made goes with it.")
 	r.say("")
@@ -270,6 +271,17 @@ func sandboxSaid(logs string) string {
 		break
 	}
 	return strings.Join(lines[max(0, len(lines)-keep):], "\n")
+}
+
+// oneLine is printable on a single line: what a server sent for a person to
+// paste, with no escape and no line break in it.
+func oneLine(s string) string {
+	return strings.Map(func(c rune) rune {
+		if c == '\n' || c == '\t' {
+			return -1
+		}
+		return c
+	}, printable(s))
 }
 
 // printable is text the code being tried wrote, without what would act on a

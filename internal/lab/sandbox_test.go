@@ -338,10 +338,22 @@ func TestSandboxBannerCarriesTheSandboxsOwnToken(t *testing.T) {
 	lab := &Lab{Spec: Spec{Sandbox: &Sandbox{Box: Service{Container: "sbx-1-sandbox-1"}}}, ConsoleURL: "http://127.0.0.1:1"}
 	r.sandboxBanner(lab, "ogp_sandbox")
 	got := out.String()
-	if want := "docker exec --user " + SandboxUser + " -e OMNIGLASS_TOKEN=ogp_sandbox sbx-1-sandbox-1 omniglass system list"; !strings.Contains(got, want) {
+	if want := "docker exec --user " + SandboxUser + " -e OMNIGLASS_TOKEN='ogp_sandbox' sbx-1-sandbox-1 omniglass system list"; !strings.Contains(got, want) {
 		t.Errorf("banner lacks %q:\n%s", want, got)
 	}
 	if strings.Contains(got, "-e OMNIGLASS_TOKEN ") {
 		t.Errorf("banner forwards the shell's own token:\n%s", got)
+	}
+
+	// The token is the server's word, and the server is the build being tried:
+	// a line a person pastes into their shell must not run what it sent.
+	out.Reset()
+	r.sandboxBanner(lab, "x'; rm -rf ~ #\x1b[2J\nnext")
+	got = out.String()
+	if want := `-e OMNIGLASS_TOKEN='x'\''; rm -rf ~ #[2Jnext' sbx-1-sandbox-1`; !strings.Contains(got, want) {
+		t.Errorf("banner lacks %q:\n%s", want, got)
+	}
+	if strings.Contains(got, "\x1b") {
+		t.Errorf("banner carries an escape:\n%q", got)
 	}
 }
