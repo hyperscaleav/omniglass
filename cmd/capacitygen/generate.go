@@ -436,7 +436,7 @@ func addEval(cs *classes, src NamedBytes) error {
 	binding := missing("no bench run in the report measured the entities' memory (#3353)")
 	best = ""
 	for _, s := range eb.Sections {
-		if !s.Measurement {
+		if !shipped(s.ID, s.Measurement) {
 			continue
 		}
 		for _, r := range s.Runs {
@@ -483,7 +483,7 @@ func addEval(cs *classes, src NamedBytes) error {
 	fpRun := ""
 	best = ""
 	for _, s := range eb.Sections {
-		if !s.Measurement {
+		if !shipped(s.ID, s.Measurement) {
 			continue
 		}
 		for _, r := range s.Runs {
@@ -515,7 +515,7 @@ func rateRows(eb evalBench, sums map[string]*cost, source string) []capacity.Rat
 	const need = "needs a capacity run of the production candidate: make eval-bench EVAL_BENCH_ARGS=\"-capacity-steps 3000,6000,12000 -candidates production\""
 	perSystem, samples, run, best := 0.0, 0.0, "", ""
 	for _, s := range eb.Sections {
-		if !s.Measurement {
+		if !shipped(s.ID, s.Measurement) {
 			continue
 		}
 		for _, r := range s.Runs {
@@ -588,7 +588,7 @@ func sweepRow(eb evalBench, source string) capacity.OperationRow {
 		IOBytes: notApplicable(na), DBMs: notApplicable(na)}
 	perSystem, run, best := 0.0, "", ""
 	for _, s := range eb.Sections {
-		if !s.Measurement {
+		if !shipped(s.ID, s.Measurement) {
 			continue
 		}
 		for _, r := range s.Runs {
@@ -894,4 +894,11 @@ func addBaseline(cs *classes, src NamedBytes) error {
 	cc.Operations = append(cc.Operations, landing)
 	cc.Retention = append(cc.Retention, capacity.RetentionRow{Kind: "database_growth_per_system/" + tag, BytesPerDay: growth})
 	return nil
+}
+
+// shipped is whether a bench section feeds the unit costs: a measured one,
+// but not the standards campaign (#3618), which the cost model reads once it
+// is fitted on it (#3619).
+func shipped(id string, measurement bool) bool {
+	return measurement && id != "standards"
 }

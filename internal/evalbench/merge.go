@@ -1,6 +1,8 @@
 package evalbench
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -13,7 +15,9 @@ import (
 // into the one file the scaling page renders (docs/src/generated/
 // eval-bench.json), a section a question, every run keeping its own host
 // and settings. `evalbench merge` is its generator; nothing in it is
-// written by hand but the section titles and the notes below.
+// written by hand but the section titles and the notes below. The standards
+// section's runs are stored slim, each naming where its full report is kept
+// (slim.go); every other section's runs are stored in full.
 
 // The sections a merged report holds, in the page's order.
 const (
@@ -25,6 +29,10 @@ const (
 	// (-actions=false): what the evaluators cost without them (#3354).
 	SectionNoActions   = "no_actions"
 	SectionCorrectness = "correctness"
+	// SectionStandards is the capacity campaign: each run steps a fleet of
+	// one standard (-standard), at its products' rates or with a dial
+	// turned (#3618).
+	SectionStandards = "standards"
 )
 
 // sectionTitles are each section's heading.
@@ -35,11 +43,12 @@ var sectionTitles = map[string]string{
 	SectionCapacity:    "Capacity",
 	SectionNoActions:   "Without action rules",
 	SectionCorrectness: "Correctness",
+	SectionStandards:   "Standards",
 }
 
 // SectionOrder is the sections in the page's order.
 func SectionOrder() []string {
-	return []string{SectionSingle, SectionDrops, SectionReplicas, SectionCapacity, SectionNoActions, SectionCorrectness}
+	return []string{SectionSingle, SectionDrops, SectionReplicas, SectionCapacity, SectionNoActions, SectionCorrectness, SectionStandards}
 }
 
 // Merged is the generated file.
@@ -91,12 +100,20 @@ type Section struct {
 	// section's when it ran none. Empty for the capacity section.
 	DigestBaseline string   `json:"digest_baseline"`
 	Runs           []Report `json:"runs"`
+	// stored is, for the standards section, where each run's full report is
+	// kept: its runs are written slim (MarshalJSON). Nil for every other
+	// section, whose runs are written in full.
+	stored []StoredReport
 }
 
 // SectionInput is a section's runs, as Merge reads them.
 type SectionInput struct {
 	ID      string
 	Reports []Report
+	// Stored is where each report's full file is kept and its hash, one per
+	// report in order. The standards section needs it, as its runs are
+	// written slim; other sections leave it empty.
+	Stored []StoredReport
 }
 
 // Merge puts the sections' runs into one file. Every run must come from
@@ -118,6 +135,12 @@ func Merge(in []SectionInput, kind, standbyOn string) (Merged, error) {
 			return Merged{}, fmt.Errorf("evalbench merge: section %s has no run", s.ID)
 		}
 		sec := Section{ID: s.ID, Title: title, Measurement: true, Runs: copyReports(s.Reports)}
+		if s.ID == SectionStandards {
+			if err := checkStored(s.ID, len(s.Reports), s.Stored); err != nil {
+				return Merged{}, err
+			}
+			sec.stored = append([]StoredReport(nil), s.Stored...)
+		}
 		for i := range sec.Runs {
 			r := &sec.Runs[i]
 			if first == nil {
@@ -125,6 +148,9 @@ func Merge(in []SectionInput, kind, standbyOn string) (Merged, error) {
 			} else if a, b := first.Host, r.Host; a.CPU != b.CPU || a.Cores != b.Cores || math.Round(a.MemGiB) != math.Round(b.MemGiB) || a.Postgres != b.Postgres {
 				return Merged{}, fmt.Errorf("evalbench merge: section %s: a run on %s, %d cores, %.0f GiB, Postgres %s, the first on %s, %d cores, %.0f GiB, Postgres %s: one file holds one host class",
 					s.ID, b.CPU, b.Cores, b.MemGiB, b.Postgres, a.CPU, a.Cores, a.MemGiB, a.Postgres)
+			}
+			if s.ID == SectionStandards && r.Settings.Standard == "" {
+				return Merged{}, fmt.Errorf("evalbench merge: section %s: a run of %s names no standard: a curve here is read by its standard (-standard)", s.ID, r.Date)
 			}
 			sec.Measurement = sec.Measurement && r.Measurement
 			rtt = append(rtt, r.Host.CommitRoundTripMs)
@@ -212,7 +238,7 @@ func findBaseline(secs []Section, si int, wallOnly bool) (baselineRef, bool) {
 func holdBaselines(secs []Section) error {
 	for si := range secs {
 		sec := &secs[si]
-		if sec.ID == SectionCapacity {
+		if sec.ID == SectionCapacity || sec.ID == SectionStandards {
 			// A capacity run holds no candidate run to digest: it steps a fleet
 			// size, and its correctness is the other sections'.
 			continue
@@ -297,17 +323,28 @@ func majorMinor(v string) string {
 	return v
 }
 
-// ReadReport reads one run's report.
-func ReadReport(path string) (Report, error) {
+// ReadReport reads one run's report, and the SHA-256 of the file's bytes
+// in hex.
+func ReadReport(path string) (Report, string, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return Report{}, err
+		return Report{}, "", err
 	}
+	r, sum, err := parseReport(b)
+	if err != nil {
+		return Report{}, "", fmt.Errorf("evalbench merge: %s: %w", path, err)
+	}
+	return r, sum, nil
+}
+
+// parseReport is the report b holds, and the SHA-256 of b in hex.
+func parseReport(b []byte) (Report, string, error) {
 	var r Report
 	if err := json.Unmarshal(b, &r); err != nil {
-		return Report{}, fmt.Errorf("evalbench merge: %s: %w", path, err)
+		return Report{}, "", err
 	}
-	return r, nil
+	sum := sha256.Sum256(b)
+	return r, hex.EncodeToString(sum[:]), nil
 }
 
 // WriteMerged writes m to path, indented, with a trailing newline.

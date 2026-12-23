@@ -335,7 +335,7 @@ func TestFailedStepIsNotABottleneck(t *testing.T) {
 // name a location, system, component or pusher is created under is shared.
 func TestGrowPlanNamesNothingTheFirstPlanDid(t *testing.T) {
 	t.Parallel()
-	a, err := corporatePlan(40)
+	a, err := scenarioPlan("", 40)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -402,7 +402,7 @@ func TestMergeTakesACapacitySection(t *testing.T) {
 	r2 := capacityRun(2.3)
 	r2.Settings.Replicas = 2
 	r2.Capacity = []CapacityResult{{Candidate: "production", Replicas: 2, LargestHeld: 3000}}
-	m, err := Merge([]SectionInput{{SectionCapacity, []Report{r1, r2}}}, "VM", "")
+	m, err := Merge([]SectionInput{{ID: SectionCapacity, Reports: []Report{r1, r2}}}, "VM", "")
 	if err != nil {
 		t.Fatal(err)
 	}
