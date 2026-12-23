@@ -265,6 +265,11 @@ func TestACodecRuleRaisesFromAPlatformValueAndItsStreakEndsAtARematch(t *testing
 		where c.name = $1 and a.cleared_reason = 'link_ended'`, "codec-a"); n != 1 {
 		t.Errorf("codec-a has %d alarms cleared with the reason link_ended, want the in-a-call one", n)
 	}
+	// The value was reported well before the re-match, so a streak that
+	// started from the value's own time, as codec-a's did, shows.
+	if _, err := f.conn.Exec(f.ctx, `update property set ts = now() - interval '10 minutes' where instance = $1`, f.rec(t, "zr-s")); err != nil {
+		t.Fatal(err)
+	}
 	rematched := time.Now()
 	f.manage(t, "meetings-cloud", "zr-s", "component", "codec-b")
 	if err := f.gw.EventTick(f.ctx); err != nil {

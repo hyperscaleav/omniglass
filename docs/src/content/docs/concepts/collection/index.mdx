@@ -238,9 +238,9 @@ room, one post naming two. A poll or a listener may declare two fields for it:
 Every sample a record yields carries its record key on the wire. A record whose key misses lands
 nothing, and record faults collapse to one per kind per run, so a renamed id field is one fault rather
 than thousands. A log line may name its record the same way a value does. It is stored once, on the
-managing component under its record, and the component its record is linked to reads it, naming the
+managing component. When its record is linked to a component, that component reads it, naming the
 managing component it came through. A line with no record, a record no relationship matches, or a
-record about a system shows only on the managing component, since a system keeps no log of its own. A record no relationship matches is also listed in the
+record about a system shows on the managing component's own Logs, since a system keeps no log of its own. A record no relationship matches is also listed in the
 managing component's unmatched records. The record key names a record, never an owner: only the
 managing component's [relationships](/concepts/fleet/relationships/) say what the record is about
 ([below](#shared-api-collection-one-component-many-owners)).

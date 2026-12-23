@@ -124,8 +124,8 @@ func writeUnmatchedRecords(ctx context.Context, tx pgx.Tx, us []UnmatchedRecordW
 		ids, keys, values, counts, firsts, lasts, carried); err != nil {
 		return fmt.Errorf("storage: record unmatched records: %w", err)
 	}
-	// The service keeps what it heard about each under the record, its log
-	// lines too (#3820), for longer than the list holds the record.
+	// The service keeps the values and events it heard about each under the
+	// record (#3820), for longer than the list holds the record.
 	if _, err := tx.Exec(ctx, `insert into kept_record (service_id, key_id, value)
 		select distinct u.upstream::uuid, t.id, u.value from unnest($1::text[], $2::text[], $3::text[]) as u(upstream, key, value)
 		join property_type_in_effect() t on t.name = u.key

@@ -144,8 +144,9 @@ type fanStray struct {
 	line *ogv1.LogLine
 	task bool
 	// record is the instance of the record the line named on the managing
-	// component (#3820, storage.RecordInstance, with no part); empty for a
-	// line that named no valid record.
+	// component (#3820, storage.RecordInstance, with no part), when a
+	// relationship links that record to a component, which reads the line
+	// there; empty for any other line, the managing component's own.
 	record string
 }
 
@@ -193,8 +194,8 @@ type fanPlan struct {
 	records   []storage.ServiceRecordWrite
 	invalid   int
 	// strays are the log lines that stay on the managing component (#3739):
-	// a line about a record stays under the record (its record is set), and a
-	// line that names no valid record stays as the service's own.
+	// a line about a record linked to a component stays under the record (its
+	// record is set), and any other stays as the service's own.
 	strays []fanStray
 }
 
@@ -434,20 +435,23 @@ func planFanOut(fanned *ogv1.TelemetryBatch, managedByID, managedByName, endpoin
 			p.kept.Events = append(p.kept.Events, r)
 		}
 	}
-	// A log line names a record as a value does (#3739). It stays on the
-	// managing component, under the record (#3820): a system keeps no log of
-	// its own, and a component's lines about its record are read through the
-	// relationship. A line that names no valid record stays as the managing
-	// component's own. Its record is heard when no relationship places it, so
-	// it shows among the unmatched records.
+	// A log line names a record as a value does (#3739), and stays on the
+	// managing component (#3820). One about a record linked to a component is
+	// kept under the record, and that component reads it through the
+	// relationship. Any other line is the managing component's own, shown on its
+	// own Logs: one about a system, which keeps no log of its own, one whose
+	// record no relationship places, and one that names no valid record. Kept
+	// under a record nothing reads, it would show nowhere. A record no
+	// relationship places is heard, so it shows among the unmatched records.
 	placeLine := func(l *ogv1.LogLine, task bool) {
 		st := fanStray{line: l, task: task}
 		if k, ok := identityKey(l.GetIdentity()); ok {
 			if key, known := keyID(k); known {
-				if _, found := owners[k]; !found {
+				if o, found := owners[k]; !found {
 					hear(k, "", false)
+				} else if o.Kind == "component" {
+					st.record = storage.RecordInstance(key, k.Value, "")
 				}
-				st.record = storage.RecordInstance(key, k.Value, "")
 			}
 		}
 		p.strays = append(p.strays, st)

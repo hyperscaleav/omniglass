@@ -50,10 +50,10 @@ func (f *fanIngest) withCodec(t *testing.T) {
 // TestALogLineLandsOnItsRecordsComponentOnce is #3739's landing, as #3820
 // stores it: a log line naming a record lands once, on the managing component
 // under the record, on both arrivals, and the component the record is about
-// reads it, naming the managing component it came through. A line about an
-// unmatched record or a system stays under its record too; one naming no
-// record, or an invalid one, is the managing component's own. A batch of log
-// lines alone lands too.
+// reads it, naming the managing component it came through. Any other line is
+// the managing component's own and shows on its Logs: one about a system or an
+// unmatched record, which no other page reads, one naming no record, and one
+// naming an invalid one. A batch of log lines alone lands too.
 func TestALogLineLandsOnItsRecordsComponentOnce(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
@@ -72,11 +72,11 @@ func TestALogLineLandsOnItsRecordsComponentOnce(t *testing.T) {
 		}
 	}
 	want := []string{
-		"meetings-cloud|about a system|-|[zr-a]",
+		"meetings-cloud|about a system|-|[]",
 		"meetings-cloud|about nothing|-|[]",
 		"meetings-cloud|invalid record|-|[]",
 		"meetings-cloud|on the codec|-|[zr-c]",
-		"meetings-cloud|unmatched record|-|[zr-x]",
+		"meetings-cloud|unmatched record|-|[]",
 	}
 	for _, lane := range []string{"webhook", "outpost"} {
 		f := newFanIngest(t)
@@ -107,6 +107,20 @@ func TestALogLineLandsOnItsRecordsComponentOnce(t *testing.T) {
 		if err != nil || len(codec) != 1 || codec[0].Message != "on the codec" || codec[0].UpstreamID != f.managedBy || codec[0].Instance != "" {
 			t.Errorf("%s: codec-1 reads %+v (%v), want its one line, through meetings-cloud, at no instance", lane, codec, err)
 		}
+		// Every other line shows on the managing component's own Logs, and the
+		// codec's does not.
+		own, err := f.gw.ListComponentLogs(f.ctx, "meetings-cloud", storage.Trailing(time.Hour), 10, storage.LogFilter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var shown []string
+		for _, l := range own {
+			shown = append(shown, l.Message)
+		}
+		sort.Strings(shown)
+		if want := "about a system, about nothing, invalid record, unmatched record"; strings.Join(shown, ", ") != want {
+			t.Errorf("%s: meetings-cloud's Logs show %q, want %q", lane, strings.Join(shown, ", "), want)
+		}
 		// The unmatched record is heard, so it shows among the managing component's unmatched records.
 		if n := f.count(t, `select count(*) from unmatched_record where upstream_component_id = $1`, f.managedBy); n != 1 {
 			t.Errorf("%s: %d unmatched records, want the one the unmatched line named", lane, n)
@@ -120,8 +134,8 @@ func TestALogLineLandsOnItsRecordsComponentOnce(t *testing.T) {
 }
 
 // TestALogLineFollowsTheRelationshipEnd: a line naming a record whose
-// relationship ended stays on the managing component under the record, and the
-// component the record described before does not read it (#3820).
+// relationship ended is the managing component's own, since no component reads
+// it, and the component the record described before does not (#3820).
 func TestALogLineFollowsTheRelationshipEnd(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
@@ -135,8 +149,8 @@ func TestALogLineFollowsTheRelationshipEnd(t *testing.T) {
 	f.end(t, rel)
 	subject, ev := f.webhookLane(&ogv1.TelemetryBatch{Logs: []*ogv1.LogLine{{Message: "late", Identity: &ogv1.Identity{Key: "ucc-room-id", Value: "zr-c"}}}})
 	f.deliver(t, subject, ev, "")
-	if got := f.logsHeld(t); len(got) != 1 || got[0] != "meetings-cloud|late|-|[zr-c]" {
-		t.Errorf("log lines = %v, want the one on the managing component, under its record", got)
+	if got := f.logsHeld(t); len(got) != 1 || got[0] != "meetings-cloud|late|-|[]" {
+		t.Errorf("log lines = %v, want the one on the managing component, as its own", got)
 	}
 	if codec, err := f.gw.ListComponentLogs(f.ctx, "codec-1", storage.Trailing(time.Hour), 10, storage.LogFilter{}); err != nil || len(codec) != 0 {
 		t.Errorf("codec-1 reads %+v (%v), want no line: the record no longer described it", codec, err)

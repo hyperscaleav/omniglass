@@ -31,7 +31,7 @@ type unmatchedRecordBody struct {
 	KeysCarried      []string          `json:"keys_carried" doc:"The metrics, properties and events its samples carried, which a relationship would land on its system or component"`
 	Says             []recordFieldBody `json:"says" doc:"What the service says the thing is, its make and model first: the properties its driver matches by, its manufacturer and its model number"`
 	Match            *recordMatchBody  `json:"match,omitempty" doc:"Why the driver's match did not link it; absent when its driver does not match records of this key, or it has not been looked at yet"`
-	Values           []recordValueBody `json:"values" doc:"The latest value of each metric and property its samples sent, with no history: what it is and how it is doing before it links. Its events and logs are not kept"`
+	Values           []recordValueBody `json:"values" doc:"The latest value of each metric and property its samples sent, what it is and how it is doing before it links. Its older values and its events are kept on the service and are not shown here. Its log lines show on the service's own Logs"`
 }
 
 type recordValueBody struct {

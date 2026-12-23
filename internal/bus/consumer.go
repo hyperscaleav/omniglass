@@ -897,7 +897,7 @@ func (s *Server) deriveSamples(ev *ogv1.TelemetryBatch, bind ingestBinding, reg 
 			} else {
 				w = pushLineWrite(fanned, st.line, bind.LogComponent)
 			}
-			// A line about a record stays under the record (#3820).
+			// A line a component reads stays under its record (#3820).
 			if st.record != "" {
 				w.Instance = recordInstance(st.record, st.line.GetInstance())
 			}
