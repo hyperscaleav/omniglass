@@ -156,7 +156,7 @@ export const shownTexts = (e: AuditEvent): string[] => [
 // /audit-log sends it (retired_resources): the server's own resolution, so a
 // chip typed with an old name filters as its resource filter does.
 export const auditFilterKeysWith = (retired: Record<string, string[]>): FilterKey<AuditEvent>[] => [
-  { key: "any", type: "string", hint: "substring", plain: true, get: shownTexts, resolve: (v) => [v, ...(retired[v] ?? [])] },
+  { key: "any", type: "string", hint: "substring", plain: true, get: shownTexts },
   // `who` matches the accountable actor and, for an impersonated row, the assumed
   // identity too, so a search finds either the impersonator or their target.
   { key: "who", type: "string", hint: "substring", get: (e) => (e.real_actor ? `${accountableLabel(e)} ${actorLabel(e)}` : accountableLabel(e)), values: (rows) => uniqSorted(rows.map(accountableLabel)) },
