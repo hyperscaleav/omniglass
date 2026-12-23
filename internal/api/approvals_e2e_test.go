@@ -21,13 +21,36 @@ type approvalsList struct {
 			Name string `json:"name"`
 		} `json:"subject"`
 		Choices []struct {
-			ID        string `json:"id"`
-			Name      string `json:"name"`
-			CanChoose bool   `json:"can_choose"`
+			ID   string `json:"id"`
+			Name string `json:"name"`
 		} `json:"choices"`
-		Permission string `json:"permission"`
-		CanApprove bool   `json:"can_approve"`
+		MatchedOn struct {
+			Field      string `json:"field"`
+			Value      string `json:"value"`
+			Components []struct {
+				Name string `json:"name"`
+			} `json:"components"`
+		} `json:"matched_on"`
+		ProposedAt  string        `json:"proposed_at"`
+		CanApprove  bool          `json:"can_approve"`
+		Permissions []rightWire   `json:"permissions"`
+		Missing     []missingWire `json:"missing"`
 	} `json:"approvals"`
+}
+
+// rightWire is a permission a link takes on one end, and missingWire one the
+// reader lacks, on a thing it can read.
+type rightWire struct {
+	End        string `json:"end"`
+	Permission string `json:"permission"`
+}
+
+type missingWire struct {
+	rightWire
+	On struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	} `json:"on"`
 }
 
 type approvalResults struct {
@@ -41,9 +64,9 @@ type approvalResults struct {
 }
 
 // The approvals inbox over the API (#3761): the list names each item's kind,
-// subject and permission, a caller who may update the service sees it, one
-// who may not update its choices may not approve it, and several items are
-// decided at once, each audited.
+// subject and permissions, a caller with edit and command rights on both ends
+// approves it, one with them on the service alone sees what is missing, one who may only read the service does neither, and several
+// items are decided at once, each audited.
 func TestTheApprovalsInboxOverTheAPI(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -89,7 +112,7 @@ func TestTheApprovalsInboxOverTheAPI(t *testing.T) {
 		t.Fatalf("%d items, want two: %+v", len(list.Approvals), list)
 	}
 	for _, a := range list.Approvals {
-		if a.Kind != "ambiguous_match" || a.Permission != "component:update" || !a.CanApprove || len(a.Choices) != 2 {
+		if a.Kind != "ambiguous_match" || len(a.Permissions) != 4 || !a.CanApprove || len(a.Choices) != 2 {
 			t.Errorf("the owner reads %+v", a)
 		}
 	}
@@ -104,22 +127,30 @@ func TestTheApprovalsInboxOverTheAPI(t *testing.T) {
 	// One who reads everything and may update nothing is not let in.
 	viewer := f.user("approvals-viewer", grant{role: "viewer", scopeKind: "all"})
 	f.c.do(viewer, http.MethodGet, "/approvals", nil, http.StatusForbidden)
-	// One who may update the service alone sees its items and may approve none.
-	svcAdmin := f.user("service-admin", grant{role: "component-editor", scopeKind: "component", scopeID: cloud, scopeOp: "self"}, grant{role: "viewer", scopeKind: "all"})
+	// One who holds edit and command on the service, and only read of what it
+	// links to, sees its items and what is missing on each choice (#3889).
+	svcAdmin := f.user("service-admin", grant{role: "operator", scopeKind: "component", scopeID: cloud, scopeOp: "self"}, grant{role: "viewer", scopeKind: "all"})
 	var theirs approvalsList
 	must(json.Unmarshal(f.c.do(svcAdmin, http.MethodGet, "/approvals", nil, http.StatusOK), &theirs))
-	if len(theirs.Approvals) != 2 || theirs.Approvals[0].CanApprove || theirs.Approvals[0].Choices[0].CanChoose {
-		t.Fatalf("the service's admin reads %+v, want two items it may not approve", theirs)
+	if len(theirs.Approvals) != 2 || theirs.Approvals[0].CanApprove || len(theirs.Approvals[0].Choices) != 2 || len(theirs.Approvals[0].Missing) != 4 {
+		t.Fatalf("the service's admin reads %+v, want two items it may not approve, missing two rights on each choice", theirs)
+	}
+	// One who holds them on the choices of d1 too approves that one.
+	both := []grant{{role: "operator", scopeKind: "component", scopeID: cloud, scopeOp: "self"}, {role: "viewer", scopeKind: "all"}}
+	for _, c := range []string{"codec-1", "codec-2"} {
+		both = append(both, grant{role: "operator", scopeKind: "component", scopeID: entityID(t, f.c, f.owner, "/components", c)})
+	}
+	svcAdmin = f.user("both-sides", both...)
+	must(json.Unmarshal(f.c.do(svcAdmin, http.MethodGet, "/approvals", nil, http.StatusOK), &theirs))
+	for _, a := range theirs.Approvals {
+		if a.CanApprove != (a.Subject.Name == "d1") {
+			t.Errorf("%s reads %+v, want d1 alone approvable", a.Subject.Name, a)
+		}
 	}
 	var res approvalResults
-	a := theirs.Approvals[0]
-	must(json.Unmarshal(f.c.do(svcAdmin, http.MethodPost, "/approvals:approve", map[string]any{"items": []map[string]any{{"id": a.ID, "choice": a.Choices[0].ID}}}, http.StatusOK), &res))
-	if len(res.Results) != 1 || res.Results[0].Outcome != "refused" || res.Results[0].Status != http.StatusForbidden {
-		t.Fatalf("approving without update on the choice: %+v", res)
-	}
 
-	// The owner approves one and rejects the other in two calls; a choice is
-	// needed, and an item read again after it is decided is refused.
+	// It approves one, and the owner rejects the other; a choice is needed,
+	// and an item read again after it is decided is refused.
 	byName := map[string]string{}
 	for _, it := range list.Approvals {
 		byName[it.Subject.Name] = it.ID
@@ -131,11 +162,17 @@ func TestTheApprovalsInboxOverTheAPI(t *testing.T) {
 		}
 	}
 	// The choice is the candidate's uuid only (#3835): its name is refused.
-	must(json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/approvals:approve", map[string]any{"items": []map[string]any{
+	must(json.Unmarshal(f.c.do(svcAdmin, http.MethodPost, "/approvals:approve", map[string]any{"items": []map[string]any{
 		{"id": byName["d1"]}, {"id": byName["d1"], "choice": d1Name}, {"id": byName["d1"], "choice": d1Choice}}}, http.StatusOK), &res))
 	if res.Results[0].Status != http.StatusUnprocessableEntity || res.Results[1].Status != http.StatusUnprocessableEntity ||
 		!strings.Contains(res.Results[1].Reason, "uuid") || res.Results[2].Outcome != "approved" || res.Results[2].RelationshipID == "" {
 		t.Fatalf("approving d1: %+v", res)
+	}
+	// Rejecting takes what approving does: d2 is refused to one with rights on the
+	// service and on neither of its choices.
+	must(json.Unmarshal(f.c.do(svcAdmin, http.MethodPost, "/approvals:reject", map[string]any{"ids": []string{byName["d2"]}}, http.StatusOK), &res))
+	if res.Results[0].Status != http.StatusForbidden || !strings.Contains(res.Results[0].Reason, "command:issue on the downstream component codec-3") {
+		t.Fatalf("rejecting d2 with no rights on its choices: %+v", res)
 	}
 	must(json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/approvals:reject", map[string]any{"ids": []string{byName["d2"], byName["d1"]}}, http.StatusOK), &res))
 	if res.Results[0].Outcome != "rejected" || res.Results[1].Outcome != "refused" || res.Results[1].Status != http.StatusConflict {

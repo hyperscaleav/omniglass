@@ -30,7 +30,7 @@ func newRelayedRig(t *testing.T) *relayedRig {
 	}
 	if _, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: "meetings-cloud",
 		DownstreamKind: "component", Downstream: "codec-2", Key: "ucc-room-id", Value: "zr-2"},
-		storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}); err != nil {
+		storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all, ComponentCommand: all}); err != nil {
 		t.Fatal(err)
 	}
 	r.manager, r.codec = r.componentID(t, "meetings-cloud"), r.componentID(t, "codec-2")
@@ -324,7 +324,7 @@ func TestTwoEndpointsOfOneManagerAreTwoRowsEachWithItsOwnValueOverHTTP(t *testin
 	all := scope.Set{All: true}
 	if _, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: "meetings-cloud",
 		DownstreamKind: "system", Downstream: "boardroom", Key: "ucc-room-id", Value: "zr-9"},
-		storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}); err != nil {
+		storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all, ComponentCommand: all}); err != nil {
 		t.Fatal(err)
 	}
 	conn, err := pgx.Connect(r.ctx, r.dsn)

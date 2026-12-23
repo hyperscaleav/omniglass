@@ -555,23 +555,27 @@ commands going through it.
 
 The **Unmatched** tab lists what the service reports on that is not matched to a system or component
 yet: the record, how many times it was heard, when it was last heard and which values it sent. When the
-service's driver [links things by itself](/concepts/fleet/relationships/#when-a-driver-links-things-by-itself),
-the row also says what the thing is (its make, model and serial number) and why it is not linked, such as
-**More than one component has serial number SN-4BE6B5B0E6**. Those values land nowhere until it is
+service's driver [matches its records](/concepts/fleet/relationships/#when-a-driver-matches-its-records),
+the row also says what the thing is (its make, model and serial number) and what it was matched on, such as
+**Serial number SN-4BE6B5B0E6**, with what came of it: no match, or each component that has it. Those values land nowhere until it is
 matched (the raw log line of a webhook post is still kept on the service). A row leaves the list seven
-days after it was last heard. Unmatched shows only when you may update the service, since matching a row
-is the only thing to do with it, and so do the values it keeps. A service that reports on hundreds of
-things shows the first 25 of each table and a **Show more** button. Pointing at the name on a row the
-driver linked says that its match made it, and on which value.
+days after it was last heard. Unmatched, and the values it keeps, show only when you may update the service. A service that reports on hundreds of
+things shows the first 25 of each table and a **Show more** button.
+
+When the service's driver found what a record is, the link waits for a yes from someone who may edit and
+command both the service and the component. Proposals come first on the service's **Overview**, under **Waiting for approval**: pick the ones that are right, or all of
+them, and approve ([setting up a platform](/concepts/fleet/relationships/#setting-up-a-platform)).
 
 Click an unmatched row to open its side panel: what the service last said, each value with its latest
 value and when it was last observed, in the same table a matched thing shows. Then **Manage** (or **Schedule**, for a booking service's
 calendar). Choose the system or component it is and confirm. The row moves into its Systems or
 Components table, and the next value lands there, with the service named as its source. A booking
-service's record offers only systems, since it schedules systems. A relationship writes onto both of its
-ends, so it needs update on both: the buttons show only when you may update the service, and the picker
-offers only what you may update. When the server says no, the panel says why in plain words: **Not
-allowed** (a permission you lack on one end, named), **Not found** (it is gone, or outside what you can
+service's record offers only systems, since it schedules systems. Making a link takes
+[rights on both ends](/concepts/access/identity-access/#who-decides-a-link), so **Manage** shows only when you may
+update the service, and the picker offers the systems you may update and the components you may update and
+command. **End**
+shows when you may update either end. When the server says no, the panel says why in plain words: **Not
+allowed** (a permission you lack), **Not found** (it is gone, or outside what you can
 see) or **Not a valid relationship** (the rules refuse it). The CLI does the same with
 `omniglass component relationship list`, `omniglass relationship create` and `delete`, and
 `omniglass component unmatched list`.

@@ -8,11 +8,11 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// What a person ended stays ended (#3760): the match never makes again a
+// What a person ended stays ended (#3760): the match never proposes again a
 // manages relationship a person ended, whoever made it, nor one whose ended row
 // was purged.
 
-// A link a match made, ended and then purged, is not made again.
+// A link ended and then purged is not proposed again.
 func TestAPurgedMatchLinkIsNotMadeAgain(t *testing.T) {
 	t.Parallel()
 	r := &matchRig{heardRig: newHeardRig(t)}
@@ -21,12 +21,12 @@ func TestAPurgedMatchLinkIsNotMadeAgain(t *testing.T) {
 	r.at("codec", "", "")
 	r.says("codec", "serial-number", "SN1")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	r.match()
+	r.matchAndApprove()
 	made := r.relationship("manages_relationship", "cloud", "d1")
 	r.must(r.gw.EndRelationship(r.ctx, "", made, allRelScopes()))
 	r.must(r.gw.PurgeRelationship(r.ctx, "", made, allRelScopes()))
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	r.match()
+	r.matchAndApprove()
 	r.wantLink("after a person purged it", "cloud", "d1", "")
 	r.wantFound("after a person purged it", "cloud", "d1", storage.MatchUnlinked, 1)
 	if n := r.count(`select count(*) from manages_relationship`); n != 0 {
@@ -45,10 +45,10 @@ func TestAnEndedHandLinkIsNotMadeAgainByTheMatch(t *testing.T) {
 		Downstream: "codec", Key: "ucc-device-id", Value: "d9"}, allRelScopes())
 	r.must(err)
 	r.hears("cloud", "ucc-device-id", "d9", "serial-number=SN9")
-	r.match()
+	r.matchAndApprove()
 	r.must(r.gw.EndRelationship(r.ctx, "", made.ID, allRelScopes()))
 	r.hears("cloud", "ucc-device-id", "d9", "serial-number=SN9")
-	r.match()
+	r.matchAndApprove()
 	r.wantLink("after a person ended a hand link", "cloud", "d9", "")
 	r.wantFound("after a person ended a hand link", "cloud", "d9", storage.MatchUnlinked, 1)
 }
@@ -64,11 +64,11 @@ func TestTwoRecordsOnOneComponentNeitherLink(t *testing.T) {
 	r.says("codec", "serial-number", "SN1")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
 	r.hears("cloud", "ucc-device-id", "d2", "serial-number=SN1")
-	r.match()
+	r.matchAndApprove()
 	r.wantLink("the first", "cloud", "d1", "")
 	r.wantLink("the second", "cloud", "d2", "")
 	r.wantFound("the first", "cloud", "d1", storage.MatchShared, 1)
-	r.wantReason("two records on one component", "cloud", "d2", "Something else this service reports has serial number SN1 too, so neither links by itself")
+	r.wantMatch("two records on one component", "cloud", "d2", "shared: Serial number SN1; also on d1 of 1")
 	if n := r.count(`select count(*) from manages_relationship`); n != 0 {
 		t.Errorf("%d manages relationships", n)
 	}
@@ -77,7 +77,7 @@ func TestTwoRecordsOnOneComponentNeitherLink(t *testing.T) {
 		Downstream: "codec", Key: "ucc-device-id", Value: "d1"}, allRelScopes())
 	r.must(err)
 	r.hears("cloud", "ucc-device-id", "d3", "serial-number=SN1")
-	r.match()
+	r.matchAndApprove()
 	r.wantLink("one more", "cloud", "d3", "")
 	r.wantFound("one more", "cloud", "d3", storage.MatchShared, 1)
 }
@@ -114,12 +114,12 @@ func TestASecondRecordOnALinkedComponentDoesNotLink(t *testing.T) {
 	r.at("codec", "", "")
 	r.says("codec", "serial-number", "SN1")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	r.match()
-	r.wantLink("the first", "cloud", "d1", "codec by match")
+	r.matchAndApprove()
+	r.wantLink("the first", "cloud", "d1", "codec by proposal")
 	r.hears("cloud", "ucc-device-id", "d2", "serial-number=SN1")
-	r.match()
+	r.matchAndApprove()
 	r.wantLink("the second", "cloud", "d2", "")
 	r.wantFound("the second", "cloud", "d2", storage.MatchShared, 1)
-	r.wantLink("the first, after", "cloud", "d1", "codec by match")
+	r.wantLink("the first, after", "cloud", "d1", "codec by proposal")
 	r.wantFound("the first, after", "cloud", "d1", storage.MatchShared, 1)
 }

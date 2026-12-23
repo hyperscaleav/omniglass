@@ -39,6 +39,8 @@ operational checklist.
   required to build or run omniglass. `make` builds and runs nothing else; running goes through the
   CLI (`./bin/omniglass lab run`, or `make lab`). See
   [the lab guide](docs/src/content/docs/developer/contributing/lab/index.mdx).
+  Behind a proxy that checks secure connections, set `EXTRA_CA_CERT` to its certificate (a PEM file):
+  see [building behind a proxy](docs/src/content/docs/developer/contributing/lab/running.mdx).
 - **Go and Node** are needed for `make test` (the Go tiers and the SPA's typecheck and vitest
   suite), `make gen`, and the console's fast loop below. `make dev` builds the `make` outputs and
   runs `pnpm install` in `web/`, so the loop is ready; it starts nothing. Node is the major in

@@ -69,15 +69,15 @@ func TestAMoveCannotWidenAServicesMatchPastTheCallersUpdate(t *testing.T) {
 	conn, err := pgx.Connect(f.ctx, f.dsn)
 	must(err)
 	t.Cleanup(func() { _ = conn.Close(f.ctx) })
-	links := func() int {
+	proposed := func() int {
 		var n int
-		must(conn.QueryRow(f.ctx, `select count(*) from manages_relationship where ended_at is null`).Scan(&n))
+		must(conn.QueryRow(f.ctx, `select count(*) from service_record where first_match`).Scan(&n))
 		return n
 	}
 	_, err = f.gw.MatchRecords(f.ctx)
 	must(err)
-	if n := links(); n != 0 {
-		t.Fatalf("%d links before any move", n)
+	if n := proposed(); n != 0 {
+		t.Fatalf("%d proposals before any move", n)
 	}
 	tech := f.user("tech", grant{role: "deploy", scopeKind: "location", scopeID: entityID(t, f.c, f.owner, "/locations", "c1")})
 	f.c.do(tech, http.MethodPatch, "/components/victim", map[string]any{"label": "x"}, http.StatusForbidden)
@@ -88,15 +88,15 @@ func TestAMoveCannotWidenAServicesMatchPastTheCallersUpdate(t *testing.T) {
 	f.c.do(tech, http.MethodPost, "/systems/room-c:move", map[string]any{"location": "ba"}, http.StatusForbidden)
 	_, err = f.gw.MatchRecords(f.ctx)
 	must(err)
-	if n := links(); n != 0 {
-		t.Errorf("%d links after the refused moves", n)
+	if n := proposed(); n != 0 {
+		t.Errorf("%d proposals after the refused moves", n)
 	}
 	// The owner may.
 	f.c.do(f.owner, http.MethodPost, "/locations/fl:move", map[string]any{"parent": "ba"}, http.StatusOK)
 	f.c.do(f.owner, http.MethodPost, "/systems/room-c:move", map[string]any{"location": "ba"}, http.StatusOK)
 	_, err = f.gw.MatchRecords(f.ctx)
 	must(err)
-	if n := links(); n != 2 {
-		t.Errorf("%d links after the owner's moves, want two", n)
+	if n := proposed(); n != 2 {
+		t.Errorf("%d proposals after the owner's moves, want two", n)
 	}
 }
