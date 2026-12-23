@@ -79,6 +79,9 @@ Three things are never removed, however old:
   reading; one past its window shows no reading within retention);
 - the value a command set out to write, which its history reads back.
 
+The second has one exception. A cloud service can report things nobody linked to a component or a system.
+Once it has not reported one of them for the whole window, that thing's last values go too.
+
 A change to a window takes effect at the next pass.
 
 A metric or property type can keep its own window, overriding its lane's: keep a busy probe metric

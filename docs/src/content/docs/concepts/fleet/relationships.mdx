@@ -851,8 +851,9 @@ generated from them.
   that name.
 - **Both sides must write a value the same way.** The match does not turn `01-23-45` into `01:23:45`. The MAC
   address property only takes lowercase pairs with colons.
-- **An old record goes only when its service reports something not linked.** A service that stops sending,
-  or that sends only records that are linked, keeps the records it no longer reports
+- **An old record waits longer when its service goes quiet.** A record not heard for seven days goes when
+  its service next reports something not linked. If the service stops sending, or sends only linked records,
+  the record goes when its values [age out](/developer/architecture/storage/#retention-what-is-kept-and-for-how-long)
   ([#3773](https://github.com/hyperscaleav/omniglass/issues/3773)).
 - **Unmatched shows a service's 1,024 most recently heard records.** Every record is still matched, but
   only those keep their latest values to read.

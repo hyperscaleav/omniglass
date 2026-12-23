@@ -11,3 +11,6 @@ func (p *PG) ExportSetLinkSeriesCap(n int) { p.linkSeriesCap = n }
 // ExportSetLinkHook calls h at the stages of an end of record links: "reach"
 // before its locks, "locked" once it holds every series lock.
 func (p *PG) ExportSetLinkHook(h func(stage string)) { p.linkHook = h }
+
+// ExportSetKeptHook sets the test seam on PruneKeptRecords.
+func (p *PG) ExportSetKeptHook(h func(stage string)) { p.keptHook = h }

@@ -412,9 +412,10 @@ added rows look like rows the service relayed to the component: an empty instanc
 - **A service's own reads leave its records out.** Its identity, its own values and their history (the charts of them too), its
   events, its log lines and its instance lists skip a row whose instance is one of its records, or a part of one (`ownRecordInstanceSQL`): a record of
   any relationship it is the upstream of, live or ended, or one it has kept a row under. Every write of a
-  kept row notes its record in `kept_record`, one row per service and record (its key and value). A retention
-  pass lets that note go only once the service holds no row under the record, no relationship, live or ended,
-  names it, and the unmatched list does not hold it (`PruneKeptRecords`). The upgrade notes every record a relationship named, and purging a relationship notes its record there too, so the rows an older
+  kept row notes its record in `kept_record`, one row per service and record (its key and value). It says
+  too whether a relationship ever named the record, and when the service last reported it. The
+  [retention pass](#retention-what-is-kept-and-for-how-long) lets a note go only once the service holds
+  nothing under the record. Deleting the property type a record is named by leaves its note. The upgrade notes every record a relationship named, and purging a relationship notes its record there too, so the rows an older
   release left under it (moved onto the service with nothing else to name them) stay out after the
   relationship is gone. The unmatched list drops a record past its bound or its age, and the match
   drops an aged one, but the record's rows stay on the service, so they must never turn back into the
@@ -464,6 +465,14 @@ months and a fold carries that value into its span. On the metric lane the floor
 window. A log line has no floor; an event that named one as its source keeps itself and drops the
 link.
 
+**What a service kept under a record that was never linked goes whole** (`PruneKeptRecords`), its last values
+too, once the service has not reported the record for that kind's window
+([ADR-3820](/developer/architecture/decisions/adr-3820/)). A report counts even when no value changed, and
+one of any kind counts for them all. A metric series goes with its trends and blocks, a property with its
+stamp and its time in state, and the record's note once nothing is left. A record a relationship names or
+ever named keeps its last values, and so does one that waits in Approvals. The pass takes a service at a
+time: it reads what is due without a lock, then holds the service's row and checks only those records again.
+
 A prune is bounded so a backlog never holds the database: each statement deletes at most 5,000 rows
 in its own short transaction, and a pass spends at most 40 chunks a lane. Before the chunks, a metric
 day wholly past every window that reaches it, and past the trend's compacted mark, is detached
@@ -504,7 +513,6 @@ pass that did nothing writes nothing
 - **Raw rows are kept after the fold.** The folded blocks sit beside the raw metric rows, which no pass drops early, so raw rows live for the whole metric window. Tracked in [#1574](https://github.com/hyperscaleav/omniglass/issues/1574).
 - **Ingest persists inline.** The landing pool confines and persists inline; the samples tables are not an asynchronous sink behind a persistence consumer. Tracked in [#2611](https://github.com/hyperscaleav/omniglass/issues/2611).
 - **Other tables retain by delete.** `event`, `log_line` and `outpost_log` are not partitioned by `ts`, so their retention is row deletes rather than dropped partitions. Tracked in [#1417](https://github.com/hyperscaleav/omniglass/issues/1417).
-- **A record that reported a value keeps its note.** A property's newest value, a metric series and an event are
-  not pruned, so a service that names its records by ids that change keeps those rows, and the `kept_record` row
-  of each. Tracked in [#3773](https://github.com/hyperscaleav/omniglass/issues/3773).
+- **A record's events stay.** An event has no retention window, so a record that sent one keeps it, and its
+  `kept_record` row, for good. Tracked in [#3773](https://github.com/hyperscaleav/omniglass/issues/3773).
 - **Log windows are install-wide.** An outpost has no log window of its own: each band has one install-wide value. Tracked in [#1351](https://github.com/hyperscaleav/omniglass/issues/1351).

@@ -1648,9 +1648,10 @@ type Gateway interface {
 	// ADR-2877 point 7): up to limit rows ended before before, with their
 	// series, once no sample of those series is left.
 	PruneEndedInstances(ctx context.Context, before time.Time, limit int) (int64, error)
-	// PruneKeptRecords is retention for the marks of the records services kept
-	// rows under (#3820): up to limit of those that mark nothing any more.
-	PruneKeptRecords(ctx context.Context, before time.Time, limit int) (int64, error)
+	// PruneKeptRecords is retention for what services kept under records never
+	// linked to anything (#3820): each kind of value goes once its window has
+	// passed since the service last reported the record.
+	PruneKeptRecords(ctx context.Context, metricDays, propertyDays, limit int) (int64, error)
 	// AssistantSettings is the effective assistant namespace (#2113).
 	AssistantSettings(ctx context.Context) (settings.AssistantSettings, error)
 	// Group opt-out (#1354): a person opts out of a platform rule that
@@ -1819,6 +1820,9 @@ type PG struct {
 	// "reach" once the end has read what the records reach, before it takes
 	// the locks, and with "locked" once it holds every series lock.
 	linkHook func(stage string)
+	// keptHook is a test seam on PruneKeptRecords: called with "walked" between
+	// its lock-free read and the hold it deletes under.
+	keptHook func(stage string)
 }
 
 // Option configures a PG at construction. The secret provider is optional so

@@ -910,12 +910,11 @@ func (p *PG) purgeRelationshipOnce(ctx context.Context, actorID, id string, sc R
 		return &RelationshipInUseError{Commands: blockers}
 	}
 	// The relationship may be the only thing that marks its record a record
-	// (#3820): rows an older release stored on the component were moved onto
-	// the service under it, and nothing noted them in kept_record. Note it
-	// before the row goes, so those rows stay out of the service's own reads.
+	// (#3820). Its note says so for good, that it was once linked too, so it is
+	// there before the row goes.
 	if before.UpstreamKind == "component" && before.Value != "" {
-		if _, err := tx.Exec(ctx, `insert into kept_record (service_id, key_id, value)
-			select upstream_component_id, key_id, value from `+relationshipTable(before.Type)+`
+		if _, err := tx.Exec(ctx, `insert into kept_record (service_id, key_id, value, linked)
+			select upstream_component_id, key_id, value, true from `+relationshipTable(before.Type)+`
 			where id = $1 and upstream_component_id is not null and key_id is not null and value is not null
 			on conflict do nothing`, before.ID); err != nil {
 			return fmt.Errorf("storage: note the purged relationship's record: %w", err)
@@ -926,6 +925,18 @@ func (p *PG) purgeRelationshipOnce(ctx context.Context, actorID, id string, sc R
 	}
 	if _, err := tx.Exec(ctx, `delete from relationship_history where relationship_id = $1`, before.ID); err != nil {
 		return fmt.Errorf("storage: purge relationship history: %w", err)
+	}
+	// The next landing marks what a landing before the relationship's end left
+	// unevaluated, by when that end was (dueMarkOnChangeSQL), and the end is
+	// gone now. So the purge marks it: each record still linked to the component.
+	if before.UpstreamKind == "component" && before.DownstreamKind == relationship.KindComponent {
+		others, err := queryIDs(ctx, tx, `select k.id::text from `+componentRelationshipsSQL("$1::uuid", "$2::uuid")+` k where k.ended_at is null order by 1`, before.DownstreamID, before.UpstreamID)
+		if err != nil {
+			return err
+		}
+		if err := markLinkedRecordsDue(ctx, tx, others); err != nil {
+			return err
+		}
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "purge", "relationship", before.ID, before.audit(), nil); err != nil {
 		return err

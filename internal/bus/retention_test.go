@@ -20,6 +20,8 @@ type backlogStore struct {
 	backlog   map[string]int64
 	fail      map[string]error
 	calls     []pruneCall
+	// The metric and property days the kept records' lane was asked for.
+	keptDays [2]int
 	// The metric partition roll: how often it ran, the cutoff each drop was
 	// asked for, and an error each half answers with.
 	ensured   int
@@ -63,8 +65,9 @@ func (b *backlogStore) PruneEndedInstances(ctx context.Context, before time.Time
 
 // PruneKeptRecords is the kept records' lane of the same store, keyed
 // "kept_record".
-func (b *backlogStore) PruneKeptRecords(ctx context.Context, before time.Time, limit int) (int64, error) {
-	return b.PruneSamples(ctx, "kept_record", before, limit)
+func (b *backlogStore) PruneKeptRecords(ctx context.Context, metricDays, propertyDays, limit int) (int64, error) {
+	b.keptDays = [2]int{metricDays, propertyDays}
+	return b.PruneSamples(ctx, "kept_record", time.Time{}, limit)
 }
 
 // CompactMetricBlocks records itself as a call on the lane "block", beside the
@@ -594,9 +597,9 @@ func TestARetentionPassPrunesEndedTableInstances(t *testing.T) {
 	}
 }
 
-// The marks of the records services kept rows under (#3820) go after every
-// lane that takes those rows, and only ones older than any lane keeps a row.
-func TestARetentionPassPrunesKeptRecordsAfterWhatTheyMark(t *testing.T) {
+// What services kept under records no longer reported (#3820) goes after every
+// lane that takes a record's rows, each kind to its own window.
+func TestARetentionPassPrunesKeptRecordsAfterTheirRows(t *testing.T) {
 	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
 	w := defaultWindows()
 	w.MetricDays, w.PropertyDays, w.TrendDays, w.ErrorLogDays = 30, 90, 60, 200
@@ -606,15 +609,15 @@ func TestARetentionPassPrunesKeptRecordsAfterWhatTheyMark(t *testing.T) {
 		t.Fatal(err)
 	}
 	if rep.Deleted["kept_record"] != 4 {
-		t.Fatalf("deleted %v, want the four spent marks", rep.Deleted)
+		t.Fatalf("deleted %v, want the four", rep.Deleted)
 	}
 	at := slices.IndexFunc(store.calls, func(c pruneCall) bool { return c.lane == "kept_record" })
-	if at < 0 || !store.calls[at].before.Equal(now.AddDate(0, 0, -200)) {
-		t.Fatalf("the kept records' cutoff is %v, want the longest window, 200 days back", store.calls)
+	if at < 0 || store.keptDays != [2]int{30, 90} {
+		t.Fatalf("the kept records' windows are %v, want 30 days for metrics and 90 for properties", store.keptDays)
 	}
 	for _, c := range store.calls[at:] {
 		if c.lane == "property" || strings.HasPrefix(c.lane, "log_line/") {
-			t.Errorf("%s was pruned after the kept records that mark its rows", c.lane)
+			t.Errorf("%s was pruned after the kept records", c.lane)
 		}
 	}
 }

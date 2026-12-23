@@ -1770,7 +1770,6 @@ func TestQueryCostOfReadingAServicesOwnAndReportedEvents(t *testing.T) {
 				select t, t, u.id, '', 'http', 'info', 'own'
 				from generate_series(1, 10) k, (select id from component where name = $1) u,
 					lateral (select now() - interval '90 minutes' - k * interval '1 second' as t) x`, service)
-			db.Exec(t, `insert into kept_record (service_id, key_id, value) select id, (select id from property_type where name = 'ucc-room-id'), 'R-' || n from component, generate_series(1, $1::int) n where name = $2`, items, service)
 			var id string
 			if err := db.Conn.QueryRow(ctx, `select id::text from component where name = $1`, service).Scan(&id); err != nil {
 				t.Fatal(err)

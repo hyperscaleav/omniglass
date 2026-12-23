@@ -443,9 +443,18 @@ func TestAnUnchangedRecordValueWritesNoEventDueMark(t *testing.T) {
 // A record that ends gives the component's value back to the other record of
 // the service linked to it. That record's value has not changed, but no rule
 // has evaluated it since the ended one's was the newest, so its next landing
-// is evaluated and raises.
+// is evaluated and raises, though the ended relationship was purged by then.
 func TestAnEndedRecordLeavesTheOthersValueToBeEvaluated(t *testing.T) {
 	t.Parallel()
+	for _, purged := range []bool{false, true} {
+		t.Run(fmt.Sprintf("purged %v", purged), func(t *testing.T) {
+			t.Parallel()
+			endedRecordLeavesTheOthers(t, purged)
+		})
+	}
+}
+
+func endedRecordLeavesTheOthers(t *testing.T, purged bool) {
 	r := newRecordRig(t)
 	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "due-other", SampleKey: "light-source-hours",
 		Fire: criteria("gt", 100), Severity: "warning", Message: "old"}, r.all); err != nil {
@@ -477,6 +486,11 @@ func TestAnEndedRecordLeavesTheOthersValueToBeEvaluated(t *testing.T) {
 	}
 	if err := r.gw.EndRelationship(r.ctx, "", second.ID, allRelScopes()); err != nil {
 		t.Fatal(err)
+	}
+	if purged { // before any landing, so nothing says when it ended
+		if err := r.gw.PurgeRelationship(r.ctx, "", second.ID, allRelScopes()); err != nil {
+			t.Fatal(err)
+		}
 	}
 	land("zr-1", r.rel, 200)
 	if n := open(); n != 1 {

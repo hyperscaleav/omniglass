@@ -83,8 +83,7 @@ refs: [3820, 3634, 3739, 3760, 3778, 3781, 3773, 3839, 3840, 1282, 2865]
      the unmatched list and a purged relationship) or a part of one. The upgrade notes there every record a
      relationship named, so a moved record's rows stay out even once deleting the component its
      relationship linked to takes the relationship. The retention pass lets a note go only once the service
-     holds no row under the record, no relationship, live or ended, names it, and the unmatched list does not
-     hold it. Those rows show in its reported lists and its unmatched records,
+     holds nothing under the record (point 11). Those rows show in its reported lists and its unmatched records,
      each held to the reader's scope of the component. A purged relationship takes its record's rows off
      both: they stay stored on the service, under the record, and no page reads them, since no relationship
      says what the record described.
@@ -95,6 +94,12 @@ refs: [3820, 3634, 3739, 3760, 3778, 3781, 3773, 3839, 3840, 1282, 2865]
      push that names a record's instance itself is held to it too. It holds new rows only: a row an older
      release stored with a time ahead keeps it, since history is kept as it was written, and the upgrade
      leaves such a row on the component it was about.
+  11. **What was kept under a record never linked ages out whole.** Once the service has not reported the
+     record for a kind's retention window, its values of that kind go, the last one too, with what was worked
+     out from them. When nothing is left its note goes. The window runs from the last report of any kind, not
+     from the last change. A record a relationship names or ever named, an ended or purged one too, keeps its
+     last values, as a component's own do, and so does one that waits for approval. Events have no window,
+     so they stay.
 - **Rejected:**
   - Keeping the copy on the component and adding history for unmatched records beside it. Two places would hold
     one record's values, and a move would still split them.
@@ -108,6 +113,6 @@ refs: [3820, 3634, 3739, 3760, 3778, 3781, 3773, 3839, 3840, 1282, 2865]
 - **Consequences:** calc rules that fold a component's values over time (a sum over hours, time in a state)
   and event rules on log lines do not follow the relationship yet
   ([#3839](https://github.com/hyperscaleav/omniglass/issues/3839)), and the Relationships page says so. Parts
-  read through the relationship come with [#3840](https://github.com/hyperscaleav/omniglass/issues/3840). How
-  long an unmatched record's values are kept is
-  [#3773](https://github.com/hyperscaleav/omniglass/issues/3773).
+  read through the relationship come with [#3840](https://github.com/hyperscaleav/omniglass/issues/3840). An
+  unmatched record of a service that goes quiet stays on its list past seven days, and an unmatched record's
+  events stay for good ([#3773](https://github.com/hyperscaleav/omniglass/issues/3773)).

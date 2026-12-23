@@ -1032,9 +1032,7 @@
       "name": "key_id",
       "type": "uuid",
       "nullable": false,
-      "pk": true,
-      "fk": true,
-      "fk_target": "property_type.id"
+      "pk": true
      },
      {
       "name": "value",
@@ -1043,7 +1041,13 @@
       "pk": true
      },
      {
-      "name": "first_kept_at",
+      "name": "linked",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
+     },
+     {
+      "name": "heard_at",
       "type": "timestamp with time zone",
       "nullable": false,
       "default": "now()"

@@ -1010,7 +1010,6 @@ collection.approval_rejection.key_id -> collection.service_record.key_id
 collection.approval_rejection.service_id -> collection.service_record.service_id
 collection.approval_rejection.value -> collection.service_record.value
 collection.deleted_endpoint_instance.component_id -> fleet.component.id
-collection.kept_record.key_id -> telemetry.property_type.id
 collection.kept_record.service_id -> fleet.component.id
 collection.manages_match.relationship_id -> collection.manages_relationship.id
 collection.manages_relationship.downstream_component_id -> fleet.component.id

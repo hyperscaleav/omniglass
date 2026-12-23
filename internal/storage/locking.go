@@ -52,8 +52,8 @@ import (
 //
 //   - A write that holds a component's row FOR UPDATE takes no lock of
 //     another component. Retention's prune of a service's kept records
-//     (PruneKeptRecords) is one: it takes that row and nothing else, to be sure
-//     no landing is half-way through writing under a record. A delete is the
+//     (PruneKeptRecords) is one: it takes that row, then the service's own records
+//     (6), to be sure no landing is half-way through writing under one. A delete is the
 //     other, which is why a service's delete is two steps, each its
 //     own transaction. It first ends the live links of the service's records
 //     (endServiceLinks), as a person's end does: that locks the linked
@@ -82,11 +82,11 @@ import (
 //	                                its rows, 6, 11
 //	link end                        4 shared, 5 key share, 7, 8, 9, 11, 12, 13
 //	link create                     5 key share, 6, 9, 11
-//	link purge                      5 key share, 7
+//	link purge                      5 key share, 7, 11
 //	matching pass                   5 key share, 6, 9, 11
 //	approval                        4 shared, 5 key share, 6, 7, 8, 9, 11, 12, 13
 //	event evaluation                8 shared, 11, 12, 13
-//	kept record prune               5 for update
+//	kept record prune               5 for update, 6
 //
 // # What still crosses
 //
