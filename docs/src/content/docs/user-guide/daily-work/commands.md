@@ -65,7 +65,7 @@ a [manages relationship](/concepts/fleet/relationships/#sending-through-a-managi
 says so and the codec cannot take the command itself, the platform sends it. You issue it on the codec
 as usual, from the API or the CLI. You need `command:issue` on the codec only, and nothing on the
 platform. The one exception is a link the match made that nothing confirms now, because it is from before
-Omniglass kept who typed a value, or its values stopped agreeing: then you need `command:issue` on the
+Omniglass kept who typed a value, or the match now finds it nowhere, or on another device: then you need `command:issue` on the
 platform too. If the platform cannot pass it on, the answer says
 why and nothing is sent.
 

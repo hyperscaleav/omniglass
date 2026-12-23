@@ -373,3 +373,61 @@ func TestATypistsGrantChangeLooksAtTheirLinksAgain(t *testing.T) {
 	r.wantTrusted("its typist may link now", "cloud", "d4", true)
 	r.wantWaits("its typists' grants changed", "d1", "d2", "d3")
 }
+
+// Whoever may edit a component's endpoint can aim it at a host that answers
+// with another device's serial number, and its outpost would then read that
+// value from "the component". So a reading is proof only while every endpoint
+// of the component was last set up by nobody known (the lab seed, config) or by
+// someone who could make the link by hand; any other reading is that person's
+// word, and the record waits in Approvals.
+func TestAReadingThroughAnEndpointItsEditorSteeredIsTheirWord(t *testing.T) {
+	t.Parallel()
+	r := newMatchRig(t)
+	r.at("cloud", "platform", "")
+	r.at("panel-1", "", "")
+	r.at("panel-2", "", "")
+	editor := r.person("panel-editor", r.on("operator", "panel-1"), r.on("operator", "panel-2"))
+	admin := r.person("admin", storage.GrantSpec{Role: "operator", ScopeKind: "all"})
+	endpoint := func(who, component, target string) string {
+		t.Helper()
+		ep, err := r.gw.CreateEndpoint(r.ctx, who, storage.EndpointSpec{Transport: "icmp", Component: &component,
+			Params: []byte(`{"target":"` + target + `"}`)}, all)
+		r.must(err)
+		return ep.ID
+	}
+	r.hears("cloud", "ucc-device-id", "d9", "serial-number=SN9")
+	r.hears("cloud", "ucc-device-id", "d2", "serial-number=SN2")
+
+	// The panel's editor aims panel-1 at a host that says it is SN9.
+	steered := endpoint(editor, "panel-1", "10.0.0.66")
+	r.says("panel-1", "serial-number", "SN9")
+	r.match()
+	r.wantLink("read through an endpoint its editor set up", "cloud", "d9", "")
+	r.wantFound("read through an endpoint its editor set up", "cloud", "d9", storage.MatchTyped, 1)
+	r.wantWaits("read through an endpoint its editor set up", "d9")
+
+	// Someone who may link it sets the endpoint up again: the reading is proof.
+	_, err := r.gw.UpdateEndpoint(r.ctx, admin, steered, storage.EndpointPatch{Params: []byte(`{"target":"10.0.0.1"}`)}, all, all)
+	r.must(err)
+	r.match()
+	r.wantLink("the endpoint set up by someone who may link", "cloud", "d9", "panel-1 by match")
+	r.wantTrusted("the endpoint set up by someone who may link", "cloud", "d9", true)
+
+	// An admin's endpoint on panel-2 links it; once the editor repoints it,
+	// the trusted link ends and waits.
+	ep2 := endpoint(admin, "panel-2", "10.0.0.2")
+	r.says("panel-2", "serial-number", "SN2")
+	r.match()
+	r.wantTrusted("an admin's endpoint", "cloud", "d2", true)
+	_, err = r.gw.UpdateEndpoint(r.ctx, editor, ep2, storage.EndpointPatch{Params: []byte(`{"target":"10.0.0.66"}`)}, all, all)
+	r.must(err)
+	r.match()
+	r.wantLink("the editor repointed the endpoint", "cloud", "d2", "")
+	r.wantWaits("the editor repointed the endpoint", "d2")
+
+	// The editor's endpoint goes: the readings are the component's again.
+	r.must(r.gw.DeleteEndpoint(r.ctx, admin, ep2, all, all))
+	r.match()
+	r.wantLink("the editor's endpoint deleted", "cloud", "d2", "panel-2 by match")
+	r.wantTrusted("the editor's endpoint deleted", "cloud", "d2", true)
+}

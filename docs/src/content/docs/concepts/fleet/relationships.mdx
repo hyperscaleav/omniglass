@@ -120,13 +120,17 @@ The lab's UCC platform has two lines for a codec or a panel, and one for a syste
   person typed it. When the two differ, the component is not linked until they agree. A name is never compared:
   two things can share one, and anyone can change it.
 - **A match never does what you could not do by hand.** A value that an outpost reads from the component
-  itself needs nobody's say-so. A value a person typed links on its own only when that person could have
-  made the link by hand: `update` on the component or system and on the service. A value that somebody
-  pushed does not say who sent it, so it counts as typed by nobody known. Otherwise nothing is linked, and a
+  itself needs nobody's say-so, as long as nobody known set up the component's endpoints. A value a person
+  typed links on its own only when that person could have made the link by hand: `update` on the component
+  or system and on the service. A value that somebody pushed does not say who sent it, so it counts as typed
+  by nobody known. A value read through an endpoint a person made or edited counts as that person's word,
+  since they chose the host it reads, and a host they run could answer with any serial number. Otherwise nothing is linked, and a
   **typed match** waits in [Approvals](/admin-guide/approvals/) for someone who may. Without this, someone
   who may edit one display could give it another device's serial number, and the link would hand them that
   device's values and commands. Every value a line compares is held to this. Each typed value keeps who
-  typed it, and their grants are read when the match runs, so a grant taken away since no longer counts
+  typed it, and each endpoint keeps who last set it up. Their grants are read when the match runs, and the
+  match looks again at what they typed whenever their grants, their groups or their roles change, or they
+  are turned off. So a grant taken away since no longer counts
   ([ADR-3889.2](/developer/architecture/decisions/adr-3889-2/)).
 - **A link the match made is checked the same way** each time the match looks at it. If the component no
   longer reports the value, and what is left was typed by someone who could not make the link by hand, the
@@ -137,8 +141,10 @@ The lab's UCC platform has two lines for a codec or a panel, and one for a syste
   match made it.
 
 **A person's choice wins.** A link made by hand is never moved or ended by a match. A link made by a match
-stays too if the values later stop agreeing, but until they agree again a command through it takes a grant
-on the service as well. The link then says what the match would do now. When the
+stays too if the values later stop agreeing. When the match then finds nothing, or finds another thing by a
+value an outpost read, a command through the link takes a grant on the service as well, until the values
+agree again. A value someone typed on another thing does not do this: nobody takes a link away by typing what
+they could not change by hand. The link then says what the match would do now. When the
 match now finds one other thing, a **link move** waits in [Approvals](/admin-guide/approvals/) whoever made
 the link. When it finds nothing, or several things, the link stays and nothing waits. Approving a move ends the old
 link, which stays in the history, and makes the new one, marked `by: proposal`. Like a link made by hand,
@@ -205,8 +211,9 @@ values in carries this too, so there is nothing more to make:
 Sending a command this way takes `command:issue` on the codec alone, and nothing on the platform
 ([identity and access](/concepts/access/identity-access/#a-command-sent-through-a-managing-component)).
 The one exception is a relationship a match made that nothing confirms now: one made before Omniglass kept
-who typed a value, or one whose values stopped agreeing. That one also takes `command:issue` on the
-platform, until an outpost reads the value it stands on from the codec.
+who typed a value, or one the match no longer finds, or now finds on another thing by a value an outpost read.
+That one also takes `command:issue` on the platform, until an outpost reads the value it stands on from the
+codec.
 What can be sent is what the managing component's driver says it can send
 ([relationships in a driver](#relationships-in-a-driver)). A system takes no command, so a manages
 relationship to a system only brings values in.
@@ -777,9 +784,6 @@ generated from them.
 - **A service that both manages and schedules the same thing is always named as managing it.** A value
   does not keep which of the two relationships it came through, so its origin, its Source and an alarm's
   lists say **managed by** for both ([#3785](https://github.com/hyperscaleav/omniglass/issues/3785)).
-- **The match trusts the serial number a component reports or is given.** Someone who can type a serial number
-  on a component, or who holds the component's own push token, can draw a service's values onto it. They still
-  cannot reach outside the service's location.
 - **Only someone with update over the whole fleet can widen where a service matches.** A grant at one location
   does not yet cover updating what is placed there
   ([#10](https://github.com/hyperscaleav/omniglass/issues/10)).

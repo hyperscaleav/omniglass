@@ -286,8 +286,8 @@ func (f *recordFinding) reason() string {
 		if l.Members {
 			of = "A component of the system"
 		}
-		return of + " has " + f.lookedUp() + ", but a value it was found by was typed or pushed, not read from it, and nobody known to have typed it " +
-			"may link this service to it by hand, so it links only when someone who may approves it"
+		return of + " has " + f.lookedUp() + ", but a value it was found by was typed or pushed, or read through an endpoint someone set up, " +
+			"and nobody known to have typed it or set up that endpoint may link this service to it by hand, so it links only when someone who may approves it"
 	}
 	return ""
 }

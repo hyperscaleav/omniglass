@@ -57,9 +57,9 @@ const (
 	// some chain: managing it back would close a loop, which a person is
 	// refused too.
 	MatchLoop = "loop"
-	// MatchTyped is one, found only by a value someone typed or pushed who is
-	// not known to be able to make the link by hand (#3889): it waits for
-	// someone who can.
+	// MatchTyped is one, found only by a value someone typed or pushed, or
+	// read through an endpoint someone set up, who is not known to be able to
+	// make the link by hand (#3889): it waits for someone who can.
 	MatchTyped = "typed"
 )
 
@@ -307,6 +307,34 @@ type matchCandidate struct {
 // proven is a candidate every value of which an outpost read, from it or from
 // a service whose link to it is trusted.
 func (c matchCandidate) proven() bool { return len(c.words) == 0 }
+
+// steeredBySQL is who set up the endpoints of the component a match value v
+// is on, when an outpost read it (#3889): null when nobody known set up any
+// of them, so the reading is the component's own word. Whoever may edit an
+// endpoint can aim it at a host that answers with another device's values, so
+// a reading through it is that person's word.
+func steeredBySQL(v string) string {
+	return `select array_agg(distinct e.set_by) as by from endpoint e
+		where e.component = ` + v + `.component_id and e.set_by is not null and not ` + v + `.declared and ` + v + `.polled`
+}
+
+// vouchers is whose word a value is, as the entries of a candidate's words: a
+// value someone typed vouches for itself when one of its typists could make
+// the link by hand, and a reading through endpoints people set up when each
+// of them could. When a value is both, either does, so each setter makes an
+// entry with the typists beside them. It asks for every setter of any endpoint
+// the value was read through, which may ask more than one reading stood on;
+// asking more only sends the record to a person. Pure.
+func vouchers(typists, steered []string) [][]string {
+	if len(steered) == 0 {
+		return [][]string{typists}
+	}
+	out := make([][]string, 0, len(steered))
+	for _, b := range steered {
+		out = append(out, append(slices.Clip(typists), b))
+	}
+	return out
+}
 
 // dueRecords reads the records the marks touch, each with its fields, its live
 // link and its driver's lines: a marked record, every record of a marked
@@ -608,12 +636,13 @@ func lookupCandidates(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int
 			join property_type_in_effect() t on t.name = u.cand
 		), hits as materialized (
 			select q.qn, q.most, q.service, q.kind, q.members, q.cand, q.says, v.component_id, v.system_id, null::uuid as rel,
-				not v.declared and v.polled as proven, v.declared_by as typist
+				not v.declared and v.polled and st.by is null as proven, v.declared_by as typist, st.by as steered
 			from q join match_value v on v.value = q.says and v.key_id = q.cand
+			cross join lateral (`+steeredBySQL("v")+`) st
 			where (v.component_id is not null) = (q.kind = 'component' or q.members)
 			union all
 			select q.qn, q.most, q.service, q.kind, q.members, q.cand, q.says, r.downstream_component_id, r.downstream_system_id, r.id,
-				f.polled and `+trustedLinkSQL("r.id")+`, null::uuid
+				f.polled and `+trustedLinkSQL("r.id")+`, null::uuid, null::uuid[]
 			from q cross join lateral (
 				select f.service_id, f.key_id, f.value, f.polled from service_record_field f
 				where f.said_value = q.says and f.field_key_id = q.cand and f.compared offset 0) f
@@ -625,14 +654,14 @@ func lookupCandidates(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int
 				and v.key_id = q.cand and v.value is not null)
 		), aimed as materialized (
 			-- owner is what carries the value: the candidate, or a member of it.
-			select h.qn, h.most, h.service, h.cand, h.says, h.rel, h.proven, h.typist,
+			select h.qn, h.most, h.service, h.cand, h.says, h.rel, h.proven, h.typist, h.steered,
 				coalesce(h.component_id, h.system_id) as owner, h.component_id as component, null::uuid as system
 			from hits h where h.kind = 'component'
 			union all
-			select h.qn, h.most, h.service, h.cand, h.says, h.rel, h.proven, h.typist, h.system_id, null, h.system_id
+			select h.qn, h.most, h.service, h.cand, h.says, h.rel, h.proven, h.typist, h.steered, h.system_id, null, h.system_id
 			from hits h where h.kind = 'system' and not h.members
 			union all
-			select h.qn, h.most, h.service, h.cand, h.says, h.rel, h.proven, h.typist, h.component_id, null, m.downstream_system_id
+			select h.qn, h.most, h.service, h.cand, h.says, h.rel, h.proven, h.typist, h.steered, h.component_id, null, m.downstream_system_id
 			from hits h join membership_relationship m on m.upstream_component_id = h.component_id where h.members
 		), `+inMatchScopeSQL+`, ranked as materialized (
 			select s.*, coalesce(s.component, s.system) as target, dense_rank() over (partition by s.qn order by coalesce(s.component, s.system)) as k
@@ -641,7 +670,8 @@ func lookupCandidates(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int
 		-- What each question kept: the candidate, the link its value came
 		-- through, the links that stands on, whether it says another value
 		-- of itself, the other links that say another value of it, whether
-		-- the value is proven, and who typed it.
+		-- the value is proven, who typed it, and who set up the endpoints it
+		-- was read through.
 		select k.qn, k.target::text, coalesce(k.rel::text, ''),
 			case when k.rel is not null then `+soundThrough("k.rel")+`::text[] end,
 			k.rel is null and exists (select 1 from match_value o where o.owner_id = k.owner and o.key_id = k.cand and o.value <> k.says),
@@ -650,10 +680,10 @@ func lookupCandidates(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int
 					and f.field_key_id = k.cand and f.compared
 				where r.ended_at is null and f.said_value <> k.says
 				  and (r.downstream_component_id = k.owner or r.downstream_system_id = k.owner)) end,
-			k.proven, coalesce(k.typist::text, ''), false
+			k.proven, coalesce(k.typist::text, ''), coalesce(k.steered::text[], '{}'), false
 		from ranked k where k.k <= k.most
 		union all
-		select qn, '', '', null, false, '{}', false, '', true from ranked group by qn having max(k) > max(most)`,
+		select qn, '', '', null, false, '{}', false, '', '{}', true from ranked group by qn having max(k) > max(most)`,
 		services, kinds, members, cands, says, most)
 	if err != nil {
 		return nil, nil, fmt.Errorf("storage: look up what records match: %w", err)
@@ -665,7 +695,7 @@ func lookupCandidates(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int
 		var qn int64
 		var a matchAnswer
 		var more bool
-		if err := rows.Scan(&qn, &a.target, &a.rel, &a.through, &a.ownTorn, &a.tornBy, &a.proven, &a.typist, &more); err != nil {
+		if err := rows.Scan(&qn, &a.target, &a.rel, &a.through, &a.ownTorn, &a.tornBy, &a.proven, &a.typist, &a.steered, &more); err != nil {
 			return nil, nil, fmt.Errorf("storage: look up what records match: %w", err)
 		}
 		if more {
@@ -691,7 +721,8 @@ func lookupCandidates(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int
 // whether the candidate says another value of itself, and the other live
 // links that say another value of it. proven is a value an outpost read, from
 // the candidate or from a service whose link to it is trusted (#3889); of any
-// other, typist is who typed it, when that is known.
+// other, typist is who typed it, when that is known, and steered who set up
+// the endpoints of the candidate an outpost read it through.
 type matchAnswer struct {
 	target, rel string
 	through     []string
@@ -699,6 +730,7 @@ type matchAnswer struct {
 	tornBy      []string
 	proven      bool
 	typist      string
+	steered     []string
 }
 
 // answerRecord is what a record whose live link is link takes of its
@@ -713,9 +745,10 @@ func answerRecord(link string, answers []matchAnswer, ended map[string]bool) []m
 		proof     string
 		own, torn bool
 		// Whether an answer proves it, whether proof itself does, and who
-		// typed it where none does.
+		// typed it or set up the endpoints it was read through where none
+		// does.
 		proven, proofProven bool
-		typists             []string
+		typists, steered    []string
 	}
 	byTarget := map[string]*found{}
 	var targets []string
@@ -740,6 +773,11 @@ func answerRecord(link string, answers []matchAnswer, ended map[string]bool) []m
 			if a.typist != "" && !slices.Contains(f.typists, a.typist) {
 				f.typists = append(f.typists, a.typist)
 			}
+			for _, b := range a.steered {
+				if !slices.Contains(f.steered, b) {
+					f.steered = append(f.steered, b)
+				}
+			}
 		case f.proof == "" || (a.proven && !f.proofProven) || (a.proven == f.proofProven && a.rel < f.proof):
 			// A link that proves it comes before one that does not, then the
 			// first by id.
@@ -756,7 +794,7 @@ func answerRecord(link string, answers []matchAnswer, ended map[string]bool) []m
 		f := byTarget[t]
 		c := matchCandidate{id: t, proof: f.proof, torn: f.torn, ended: ended[t]}
 		if !f.proven {
-			c.words = [][]string{f.typists}
+			c.words = vouchers(f.typists, f.steered)
 		}
 		if f.own {
 			c.proof = ""
@@ -823,9 +861,10 @@ func holdWholeLine(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int, h
 			from unnest($1::bigint[], $2::text[], $3::uuid[], $4::text[], $5::text[]) as u(n, link, cand, kind, key) join property_type_in_effect() t on t.name = u.key
 			join membership_relationship m on m.downstream_system_id = u.cand and m.upstream_component_id is not null where u.kind = 'system'
 		), hits as materialized (
-			select w.*, v.value as says, null::uuid as rel, not v.declared and v.polled as proven, v.declared_by as typist from want w join match_value v on v.owner_id = w.owner and v.key_id = w.key_id where v.value is not null
+			select w.*, v.value as says, null::uuid as rel, not v.declared and v.polled and st.by is null as proven, v.declared_by as typist, st.by as steered
+			from want w join match_value v on v.owner_id = w.owner and v.key_id = w.key_id cross join lateral (`+steeredBySQL("v")+`) st where v.value is not null
 			union all
-			select w.*, r.said_value, r.id, r.polled and `+trustedLinkSQL("r.id")+`, null::uuid from want w
+			select w.*, r.said_value, r.id, r.polled and `+trustedLinkSQL("r.id")+`, null::uuid, null::uuid[] from want w
 			cross join lateral (
 				select r.id, f.said_value, f.polled from manages_relationship r
 				join service_record_field f on f.service_id = r.upstream_component_id and f.key_id = r.key_id and f.value = r.value and f.field_key_id = w.key_id and f.compared
@@ -838,8 +877,9 @@ func holdWholeLine(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int, h
 			where not exists (select 1 from match_value v where v.owner_id = w.owner and v.key_id = w.key_id and v.value is not null)
 		)
 		select h.n, h.cand::text, h.owner::text, h.member, h.name, min(h.says), bool_or(h.proven),
-			coalesce(array_agg(distinct h.typist::text) filter (where h.typist is not null), '{}')
-		from hits h cross join lateral (select case when h.rel is not null then `+soundThrough("h.rel")+` end as through) s
+			coalesce(array_agg(distinct h.typist::text) filter (where h.typist is not null), '{}'),
+			coalesce(array_agg(distinct b::text) filter (where b is not null), '{}')
+		from hits h left join lateral unnest(h.steered) b on true cross join lateral (select case when h.rel is not null then `+soundThrough("h.rel")+` end as through) s
 		where h.rel is null or (s.through is not null and (h.link is null or not h.link = any(s.through)))
 		group by h.n, h.cand, h.owner, h.member, h.name having count(distinct h.says) = 1`, at, links, cands, kinds, keys)
 	if err != nil {
@@ -857,8 +897,8 @@ func holdWholeLine(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int, h
 		var a ask
 		var owner, key, says string
 		var member, proven bool
-		var typists []string
-		if err := rows.Scan(&a.n, &a.cand, &owner, &member, &key, &says, &proven, &typists); err != nil {
+		var typists, steered []string
+		if err := rows.Scan(&a.n, &a.cand, &owner, &member, &key, &says, &proven, &typists, &steered); err != nil {
 			return nil, fmt.Errorf("storage: read what a match line asks of its candidates: %w", err)
 		}
 		into := []map[ask]map[string]map[string]string{members}
@@ -866,7 +906,7 @@ func holdWholeLine(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int, h
 		if proven {
 			into, ownInto = append(into, membersProven), append(ownInto, ownProven)
 		} else {
-			words[a] = append(words[a], typists)
+			words[a] = append(words[a], vouchers(typists, steered)...)
 		}
 		if !member {
 			for _, m := range ownInto {

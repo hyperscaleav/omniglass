@@ -13,7 +13,9 @@ import (
 
 // A match never does what you could not do by hand (#3889, ADR-3889.2). A
 // value a component's own outpost read from it, or one an outpost read from a
-// service over a trusted link, links a record on its own. A value a person
+// service over a trusted link, links a record on its own, as long as nobody
+// known set up the component's endpoints. A reading through an endpoint a
+// person set up is their word, since they chose the host it reads. A value a person
 // typed links it on its own only when that person could have made the same
 // link by hand: they may update the thing it links to, and hold the manages
 // type's upstream permission on the service, as CreateRelationship asks. A
@@ -168,7 +170,9 @@ type linkClaim struct {
 // read and update the target, and read the service and act on it as the
 // manages type's upstream permission says. A value with no known typist (one
 // that was pushed, or typed before typists were kept, or by the lab seed)
-// vouches for nothing.
+// vouches for nothing. Whoever set up an endpoint a value was read through is
+// one of its typists here (vouchers). The match looks again whenever what a
+// typist may do changes (match_due_typists).
 func typistsMayLink(ctx context.Context, q querier, claims []linkClaim) ([]bool, error) {
 	out := make([]bool, len(claims))
 	var users []string

@@ -664,10 +664,10 @@ func (p *PG) createEndpointTx(ctx context.Context, tx pgx.Tx, actorID string, sp
 		}
 	}
 	it, err := scanEndpoint(tx.QueryRow(ctx, `
-		insert into endpoint (name, transport, component, outpost_id, params, label, driver_id, inputs, out_of_band, pinned_to_server)
-		values ($1, $1, $2, $3, $4, $5, $6, $7, $8, $9)
+		insert into endpoint (name, transport, component, outpost_id, params, label, driver_id, inputs, out_of_band, pinned_to_server, set_by)
+		values ($1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10::uuid)
 		returning `+endpointCols,
-		spec.Transport, componentID, outpostID, params, labelOrNull(spec.Label), driverID, inputs, spec.OutOfBand, spec.Server))
+		spec.Transport, componentID, outpostID, params, labelOrNull(spec.Label), driverID, inputs, spec.OutOfBand, spec.Server, typist(actorID)))
 	if err != nil {
 		return nil, mapEndpointWriteErr(err)
 	}
@@ -859,10 +859,11 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 			inputs    = coalesce($6, inputs),
 			label     = case when $5::boolean then $4 else label end,
 			out_of_band = coalesce($7, out_of_band),
+			set_by    = $10::uuid,
 			updated_at = now()
 		where id = $1
 		returning `+endpointCols,
-		before.ID, outpostID, nullableJSON(params), labelVal, setLabel, nullableJSON(inputs), patch.OutOfBand, moved, pinned))
+		before.ID, outpostID, nullableJSON(params), labelVal, setLabel, nullableJSON(inputs), patch.OutOfBand, moved, pinned, typist(actorID)))
 	if err != nil {
 		return nil, mapEndpointWriteErr(err)
 	}
