@@ -68,8 +68,7 @@ var dynamicTableWriters = map[string]string{
 	"UpdateCalcRuleBinding":    "a calc tier's binding table (component_calc_rule_binding, system_calc_rule_binding, #3256), never a sample table",
 	"markCalcVariableReaders":  "a calc tier's pending table (component_calc_rule_pending, system_calc_rule_pending, #3256), never a sample table",
 	"writeCalcInputs":          "a calc tier's input table (component_calc_rule_input, system_calc_rule_input, #3256), never a sample table",
-	"EndRelationship":          "a relationship type's own table (manages_relationship, schedules_relationship, #3633), never a sample table",
-	"endLockedRelationship":    "a relationship type's own table (manages_relationship, schedules_relationship, #3761), never a sample table",
+	"endLinkRows":              "a relationship type's own table (manages_relationship, schedules_relationship, #3633, #3820), never a sample table",
 	"insertRecordRelationship": "a record relationship type's own table (manages_relationship, schedules_relationship, #3633), never a sample table",
 }
 

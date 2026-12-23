@@ -57,11 +57,13 @@ import (
 //     components' marks and series, and holds the service's row only FOR KEY
 //     SHARE. Then, with no live link left, it takes the row FOR UPDATE and
 //     deletes it.
-//   - A write that touches rows a service's delete takes (its records, its
-//     links) takes the service's row FOR KEY SHARE first (step 5): a link's
-//     end, purge and creation, an approval, the matching pass, and a landing
-//     that carries records (lockRecordServices). So it waits for the delete, or
-//     the delete for it, before either holds anything the other wants.
+//   - A write that touches rows a component's delete takes (a service's
+//     records, a link at either end) takes the component's row FOR KEY SHARE
+//     first (step 5): a link's end and purge both ends' (lockLinkEnds), and a
+//     link's creation, an approval, the matching pass and a landing that
+//     carries records the service's (lockServiceRows, lockRecordServices). So
+//     it waits for the delete, or the delete for it, before either holds
+//     anything the other wants.
 //   - A link's row is held FOR NO KEY UPDATE to end it, which lets a landing
 //     that notes the link was reported pass. Only a purge, which deletes the
 //     row, takes it FOR UPDATE.
@@ -95,9 +97,10 @@ import (
 //     makes the new one, which marks another component (9, 11).
 //   - A calc tick holds the mark it spends while its output marks the next
 //     rule (calc_eval.go).
-//   - An evaluation holds a component's marks or streak rows before it inserts
-//     a row that names the component, and a delete of that same component
-//     takes those rows after the component's.
+//   - An evaluation, a landing or an approval can hold a component's marks,
+//     streak rows or link before it inserts a row that names the component,
+//     and a delete of that same component takes those rows after the
+//     component's.
 //   - An owner's delete evaluates the rules its variables reached after its own
 //     row is gone (ownerVariablesGone).
 

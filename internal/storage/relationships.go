@@ -588,7 +588,7 @@ func (p *PG) endRelationshipOnce(ctx context.Context, actorID, id string, sc Rel
 	if err := lockRuleKeys(ctx, tx, true); err != nil {
 		return err
 	}
-	if err := lockLinkService(ctx, tx, id); err != nil {
+	if err := lockLinkEnds(ctx, tx, id); err != nil {
 		return err
 	}
 	before, err := lockRelationshipForWrite(ctx, tx, id, "no key update", sc)
@@ -604,22 +604,27 @@ func (p *PG) endRelationshipOnce(ctx context.Context, actorID, id string, sc Rel
 	return nil
 }
 
-// lockLinkService takes, in tx, the row of the component a relationship (by id)
-// starts at, if it starts at one, FOR KEY SHARE, before the relationship's own
-// row (Locking, #3820): what an end and a purge write names the service. An id
-// that names no relationship locks nothing.
-func lockLinkService(ctx context.Context, tx pgx.Tx, id string) error {
+// lockLinkEnds takes, in tx, the rows of the components at either end of a
+// relationship (by id) FOR KEY SHARE, by id, before the relationship's own row
+// (Locking, #3820): what an end and a purge write names them. An id that names
+// no relationship locks nothing.
+func lockLinkEnds(ctx context.Context, tx pgx.Tx, id string) error {
 	if !isUUID(id) {
 		return nil
 	}
 	for _, name := range relationship.Names() {
 		t, _ := relationship.ByName(name)
-		if !slices.Contains(t.UpstreamKinds, relationship.KindComponent) {
+		var ends []string
+		for _, end := range []string{"upstream", "downstream"} {
+			if t.AllowsEnd(end, relationship.KindComponent) {
+				ends = append(ends, `select `+relationship.EndColumn(end, relationship.KindComponent)+` from `+t.Table()+` where id = $1`)
+			}
+		}
+		if len(ends) == 0 {
 			continue
 		}
-		col := relationship.EndColumn("upstream", relationship.KindComponent)
-		if _, err := tx.Exec(ctx, `select 1 from component where id = (select `+col+` from `+t.Table()+` where id = $1) for key share`, id); err != nil {
-			return fmt.Errorf("storage: lock the relationship's upstream: %w", err)
+		if _, err := tx.Exec(ctx, `select 1 from component where id in (`+strings.Join(ends, " union all ")+`) order by id for key share`, id); err != nil {
+			return fmt.Errorf("storage: lock the relationship's ends: %w", err)
 		}
 	}
 	return nil
@@ -770,10 +775,10 @@ func (p *PG) endServiceLinks(ctx context.Context, tx pgx.Tx, actorID, service st
 	if err := lockRuleKeys(ctx, tx, true); err != nil {
 		return false, err
 	}
-	if err := lockServiceRows(ctx, tx, service); err != nil {
+	limit := p.linkSeriesLimit()
+	if err := lockServiceLinkEnds(ctx, tx, service, limit); err != nil {
 		return false, err
 	}
-	limit := p.linkSeriesLimit()
 	rels, err := liveServiceLinks(ctx, tx, service, limit)
 	if err != nil {
 		return false, err
@@ -784,6 +789,19 @@ func (p *PG) endServiceLinks(ctx context.Context, tx pgx.Tx, actorID, service st
 		}
 	}
 	return true, nil
+}
+
+// lockServiceLinkEnds is lockLinkEnds for the next limit live links of the
+// component service, the ones endServiceLinks goes on to hold: the service's
+// row and those of the components they link, in one statement.
+func lockServiceLinkEnds(ctx context.Context, tx pgx.Tx, service string, limit int) error {
+	if _, err := tx.Exec(ctx, `select 1 from component where id = $1::uuid or id in (
+			select r.downstream_component_id from manages_relationship r
+			where r.upstream_component_id = $1::uuid and r.ended_at is null order by r.id limit $2)
+		order by id for key share`, service, limit); err != nil {
+		return fmt.Errorf("storage: lock the ends of the service's links: %w", err)
+	}
+	return nil
 }
 
 // hasLiveServiceLinks is whether the component service is the upstream of any
@@ -867,7 +885,7 @@ func (p *PG) purgeRelationshipOnce(ctx context.Context, actorID, id string, sc R
 	defer func() { _ = tx.Rollback(ctx) }()
 	// A purge writes a row naming the service (kept_record), so it takes the
 	// service's row before the relationship's, as an end does.
-	if err := lockLinkService(ctx, tx, id); err != nil {
+	if err := lockLinkEnds(ctx, tx, id); err != nil {
 		return err
 	}
 	before, err := lockRelationshipForWrite(ctx, tx, id, "update", sc)

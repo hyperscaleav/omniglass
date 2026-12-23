@@ -400,3 +400,15 @@ func TestALandingAndAServiceDeleteNeverWaitOnEachOther(t *testing.T) {
 		},
 		func(ctx context.Context) error { return gw.DeleteComponent(ctx, "", "meetings-cloud", r.all, r.all) })
 }
+
+// Ending a link writes rows that name the component it linked, and deleting
+// that component takes the link with it.
+func TestALinkEndAndItsComponentsDeleteNeverWaitOnEachOther(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	r.ruledRecord(t)
+	gw := patientGateway(t, r.ctx, r.dsn)
+	bothFinish(t, r.ctx, r.dsn, `select 1 from component_event_rule where name = 'left-on' for update`, nil,
+		func(ctx context.Context) error { return gw.EndRelationship(ctx, "", r.rel, allRelScopes()) },
+		func(ctx context.Context) error { return gw.DeleteComponent(ctx, "", r.projectorN, r.all, r.all) })
+}
