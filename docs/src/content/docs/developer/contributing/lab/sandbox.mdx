@@ -72,7 +72,7 @@ redirect from the sandbox, and load nothing from another address.
 
 The pull request's image is never started. The sandbox takes one file out of it, the `omniglass` binary, and runs that in a
 stock Postgres image held to an exact digest. So nothing else in the image, such as its startup command or its settings, has
-any effect.
+any effect. [ADR-3945](/developer/architecture/decisions/adr-3945/) records why it is built this way.
 
 - **No way out.** The container is on a network with no internet access, no address of your machine and no name lookup. IPv6
   is off.
@@ -102,10 +102,12 @@ prints the setting to change.
 
 ## Limits today
 
+[#3973](https://github.com/hyperscaleav/omniglass/issues/3973) tracks all of these.
+
 - The other sites' outposts are in the fleet but never connect, so they read as not enrolled. Their components and booking
   services run under the one outpost.
-- All its data is in memory and grows while it runs. At the default size it started near 550 MiB and was near 1.1 GiB
-  after 35 minutes. It stops when it reaches its limit.
+- All its data is in memory and grows while it runs. At the default size it started near 550 MiB and was near 1.2 GiB
+  after 50 minutes. It stops when it reaches its limit.
 - An image built before the sandbox existed does not start in it, because its seed cannot put every site on one outpost.
 - The check for a reverse path filter reads the machine you run the command on. When Docker is in a virtual machine (as
   Docker Desktop is) or on another machine, the sandbox starts with a warning that it could not check.
