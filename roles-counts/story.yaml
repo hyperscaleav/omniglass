@@ -1,0 +1,13 @@
+title: The Roles page counts what each role holds
+steps:
+  - goto: /roles
+    caption: The list now counts what each role can really do
+  - wait: { text: Operator }
+    caption: Owner no longer shows 1
+    hold: 2500
+    poster: true
+  - click: 'tr:has-text("Operator") >> nth=0'
+    caption: Open Operator
+  - wait: { text: 'alarm:acknowledge' }
+    caption: Held shows the same number as the list
+    hold: 3000
