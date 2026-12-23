@@ -1,0 +1,16 @@
+title: Find a metric by typing in a calc rule
+steps:
+  - goto: /calc-rules
+    caption: A calc rule reads values and writes a new one.
+  - click: { role: button, name: New rule }
+    caption: Start a new rule.
+  - type: { target: { role: combobox, name: Input 1 key, exact: true }, text: people }
+    caption: Type a few letters. The long list narrows.
+  - press: ArrowDown
+    caption: Move to the metric.
+  - press: Enter
+    caption: Pick it. The key shows in full.
+  - type: { target: { role: combobox, name: Writes, exact: true }, text: temp }
+    caption: Writes works the same way.
+  - wait: { role: listbox }
+    caption: Only the matches are left to choose from.
