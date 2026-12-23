@@ -32,6 +32,7 @@ keep=omniglass:fetch-keep-$$
 had_shared=""
 loading=""
 tmp=""
+cid=""
 # docker load sets every tag in the archive, the shared one included; put it
 # back the way it was, on every exit path.
 restore_shared() {
@@ -45,6 +46,7 @@ restore_shared() {
 }
 cleanup() {
   restore_shared || echo "fetch-build: could not restore $shared" >&2
+  [ -z "$cid" ] || docker rm "$cid" >/dev/null || true
   if [ -n "$tmp" ]; then
     rm -f -- "$tmp/build.zip" "$tmp/image.tar.zst" "$tmp/omniglass"
     rmdir -- "$tmp"
@@ -117,7 +119,7 @@ fetch_pr() {
 }
 
 fetch_main() {
-  local sha head ref cid
+  local sha head ref
   sha=$(gh api "$API/actions/workflows/image.yml/runs?branch=main&event=push&status=success&per_page=1" \
     --jq '.workflow_runs[0].head_sha // empty')
   [ -n "$sha" ] || die "no build: main has no published image"
@@ -130,6 +132,7 @@ fetch_main() {
   cid=$(docker create "$ref")
   docker cp "$cid:/omniglass" "$tmp/omniglass"
   docker rm "$cid" >/dev/null
+  cid=""
   chmod +x "$tmp/omniglass"
   # The published image is stamped with the full commit, so its binary runs
   # omniglass:dev-<full commit>.
