@@ -1576,6 +1576,62 @@ func TestQueryCostOfListingApprovals(t *testing.T) {
 	})
 }
 
+// Someone opens the Unmatched tab of a service that lists every record twice, so
+// each is shared with one other, and one value is on as many records as there are
+// pairs (#3889). The records on one thing are read once for all of them, so what
+// the tab reads grows in step with the list, not with its square.
+func TestQueryCostOfListingUnmatchedRecords(t *testing.T) {
+	t.Parallel()
+	r := querycost.Check(t, querycost.Path{
+		Name: "list a service's unmatched records, each shared with another",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := waitingFleet(t, db, items, false)
+			// Each e record is c-n's; a second one for it, and f records all on c-1.
+			db.Exec(t, `insert into unmatched_record (upstream_component_id, key_id, value, heard_count, first_heard_at, last_heard_at)
+				select (select id from component where name = 'ucc'), (select id from property_type where name = 'ucc-device-id'), p || '-' || n, 1, now(), now()
+				from generate_series(1, $1::int) n, unnest(array['f', 'g']) p`, items)
+			db.Exec(t, `insert into service_record (service_id, key_id, value) select upstream_component_id, key_id, value from unmatched_record where value ~ '^[fg]-'`)
+			db.Exec(t, `insert into service_record_field (service_id, key_id, value, property_type_id, compared, said_value)
+				select upstream_component_id, key_id, value, (select id from property_type where name = 'serial-number'), true,
+					case when value like 'f-%' then 'Y-1' else 'Y-' || substr(value, 3) end from unmatched_record where value ~ '^[fg]-'`)
+			if _, err := gw.MatchRecords(ctx); err != nil {
+				t.Fatal(err)
+			}
+			for _, table := range []string{"unmatched_record", "service_record", "service_record_field"} {
+				db.Exec(t, `analyze `+table)
+			}
+			return func() error {
+				us, err := gw.ListUnmatchedRecords(ctx, "ucc", all, all)
+				if err != nil {
+					return err
+				}
+				shared := 0
+				for _, u := range us {
+					if u.Match != nil && u.Match.AlsoOnCount > 0 {
+						shared++
+					}
+				}
+				if shared == 0 {
+					return fmt.Errorf("none of %d records is shared", len(us))
+				}
+				return nil
+			}
+		},
+	})
+	pages := func(r querycost.Run) (n int64) {
+		for _, c := range r.Costs {
+			n += c.Pages
+		}
+		return n
+	}
+	small, large, grew := pages(r.Small), pages(r.Large), int64(r.Large.Items/max(r.Small.Items, 1))
+	t.Logf("%d pages for %d items, %d for %d", small, r.Small.Items, large, r.Large.Items)
+	if large > 3*grew*small {
+		t.Errorf("the tab read %d pages for %d items and %d for %d, more than in step with the items", small, r.Small.Items, large, r.Large.Items)
+	}
+}
+
 // A service's systems wait as first matches, each found through a component in
 // it (#3889): which component carries each value is one more statement for the
 // list, not one for each system.

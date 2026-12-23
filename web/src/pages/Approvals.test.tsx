@@ -295,6 +295,12 @@ describe("Approvals", () => {
     expect(Array.from(pick.options)).toHaveLength(3);
   });
 
+  it("shows the service named in the address, as the Unmatched tab's link gives it", async () => {
+    await mount({ at: `/approvals?upstream=${cloud.id}&kind=link_move`, list: () => [move] });
+    const pick = (await screen.findByRole("combobox", { name: "Service" })) as HTMLSelectElement;
+    await waitFor(() => expect(pick.selectedOptions[0]!.textContent).toBe("UCC platform"));
+  });
+
   it("teaches what lands here when nothing waits", async () => {
     await mount({ list: () => [] });
     expect(await screen.findByTestId("approvals-empty")).toBeTruthy();

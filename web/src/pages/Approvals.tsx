@@ -86,9 +86,9 @@ export default function Approvals(): JSX.Element {
               >
                 <option value="">Every service</option>
                 <Show when={upstream() && !services().has(upstream())}>
-                  <option value={upstream()}>{upstream()}</option>
+                  <option value={upstream()} selected>{upstream()}</option>
                 </Show>
-                <For each={[...services()]}>{(s) => <option value={s[0]}>{s[1]}</option>}</For>
+                <For each={[...services()]}>{(s) => <option value={s[0]} selected={s[0] === upstream()}>{s[1]}</option>}</For>
               </select>
             </Show>
             <LocationSelect
