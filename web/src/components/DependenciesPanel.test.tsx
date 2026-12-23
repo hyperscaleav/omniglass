@@ -63,7 +63,7 @@ const fleet = {
 
 type State = { deps: Dependencies; proposals: Proposal[] };
 
-async function mount(opts: { deps?: Dependencies; canUpdate?: boolean; canDecide?: boolean; holdBy?: string; proposals?: Proposal[]; routes?: (state: State) => Table } = {}) {
+async function mount(opts: { deps?: Dependencies; canUpdate?: boolean; canDecide?: boolean; holdBy?: string; holder?: { component?: string; component_label?: string }; proposals?: Proposal[]; routes?: (state: State) => Table } = {}) {
   const state: State = { deps: opts.deps ?? trio, proposals: opts.proposals ?? [] };
   const server = serve({
     "/components/{name}/dependencies": () => state.deps,
@@ -72,7 +72,7 @@ async function mount(opts: { deps?: Dependencies; canUpdate?: boolean; canDecide
     "/views/fleet": fleet,
     "/components/{name}/reachability": {
       component: "bar-a",
-      endpoints: opts.holdBy !== undefined ? [{ endpoint: "tcp", gate_reasons: [{ kind: "upstream", source: opts.holdBy, since: new Date(now).toISOString(), component: "power-1" }] }] : [],
+      endpoints: opts.holdBy !== undefined ? [{ endpoint: "tcp", gate_reasons: [{ kind: "upstream", source: opts.holdBy, since: new Date(now).toISOString(), ...(opts.holder ?? { component: "power-1" }) }] }] : [],
     },
     ...opts.routes?.(state),
   });
@@ -113,11 +113,16 @@ describe("DependenciesPanel", () => {
     expect(within(note).getByRole("link", { name: "Core switch" }).getAttribute("href")).toBe(`/components/${SWITCH}`);
   });
 
-  it("still says it is held when the holder is one the reader cannot open, naming nothing (#3040)", async () => {
-    const q = await mount({ holdBy: "" });
+  it("names the holder as plain text when the reader cannot open it (#3869)", async () => {
+    const q = await mount({ holdBy: "", holder: { component: "core-1", component_label: "Core Switch" } });
     const note = q.getByTestId("dep-held-through");
-    expect(note.textContent).toContain("a component you cannot open");
+    expect(note.textContent).toContain("Held through Core Switch");
     expect(within(note).queryByRole("link")).toBeNull();
+  });
+
+  it("says a deleted component holds it when the holder has no name left", async () => {
+    const q = await mount({ holdBy: "", holder: {} });
+    expect(q.getByTestId("dep-held-through").textContent).toContain("Held through a deleted component");
   });
 
   it("shows no hold when nothing gates it", async () => {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/auth"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -45,7 +46,7 @@ func (s *gateStack) commandExecuted(cmd *storage.Command) {
 	}
 	deadline := time.Now().Add(patience(20 * time.Second))
 	for time.Now().Before(deadline) {
-		rec, err := s.gw.GetComponentCommand(s.ctx, comp.ID, cmd.ID)
+		rec, err := s.gw.GetComponentCommand(s.ctx, comp.ID, cmd.ID, scope.Set{All: true})
 		if err != nil {
 			s.t.Fatalf("read command %d: %v", cmd.ID, err)
 		}

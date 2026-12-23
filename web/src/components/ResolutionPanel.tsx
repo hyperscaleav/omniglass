@@ -49,7 +49,9 @@ export default function ResolutionPanel(props: { component: string }): JSX.Eleme
   // nearest wins, and there is no system band.
   const placement = useRead(effectivePlacementQuery, () => [props.component] as const, { refetchOnFocus: false });
 
-  const systems = createMemo<Member[]>(() => memberships.data ?? []);
+  // A value resolves only against a system the reader may open, so one named
+  // with no id (#3869) is not offered.
+  const systems = createMemo<Member[]>(() => (memberships.data ?? []).filter((m) => m.system_id));
   const shared = createMemo(() => systems().length > 1);
   const primary = createMemo(() => systems().find((m) => m.primary)?.system ?? "");
   const all = createMemo(() =>

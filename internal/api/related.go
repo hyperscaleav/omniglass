@@ -18,10 +18,11 @@ type relatedRef struct {
 
 // relatedReads is what a response may name of the rows related to the ones it
 // serves: for each tier, the related ids the caller's own <tier>:read admits.
-// A response names a related row only when its reader could open that row
-// (#3040), whatever grant shape admitted the row the response is about, so a
-// read never says more about another row than GET on that row would. Counts
-// beside the names (a component's system_count) stay the row's own.
+// A component or a system gives the name and label of each row its fields point
+// at, and the id only when its reader could open that row (ADR-3869). Any other
+// response names a related row only when its reader could open it (#3040),
+// whatever grant shape admitted the row the response is about. Counts beside
+// the names (a component's system_count) stay the row's own.
 type relatedReads map[string]map[string]bool
 
 // relatedReadsFor resolves which of refs the caller may open, one batched
@@ -127,25 +128,23 @@ func locationRelated(ls ...*storage.Location) []relatedRef {
 	return out
 }
 
-// componentBody is a component's wire form naming only the related rows its
-// reader may open: its primary system, its location and its parent.
+// componentBody is a component's wire form: its primary system, its location and
+// its parent by name and label, each with its id where its reader may open it.
 func (r relatedReads) componentBody(c *storage.Component) componentBody {
 	b := toComponentBody(c)
-	r.keep("system", &b.SystemID, &b.System)
-	// A placement it cannot name is still a placement: the console must not
-	// read the absent location as none and fall back to the system's.
+	r.openOnly("system", &b.SystemID)
 	b.LocationWithheld = b.LocationID != nil && !r.admits("location", b.LocationID)
-	r.keep("location", &b.LocationID, &b.Location)
-	r.keep("component", &b.ParentID, &b.Parent)
+	r.openOnly("location", &b.LocationID)
+	r.openOnly("component", &b.ParentID)
 	return b
 }
 
-// systemBody is a system's wire form naming only the location and parent its
-// reader may open.
+// systemBody is a system's wire form: its location and its parent by name and
+// label, each with its id where its reader may open it.
 func (r relatedReads) systemBody(s *storage.System) systemBody {
 	b := toSystemBody(s)
-	r.keep("location", &b.LocationID, &b.Location)
-	r.keep("system", &b.ParentID, &b.Parent)
+	r.openOnly("location", &b.LocationID)
+	r.openOnly("system", &b.ParentID)
 	return b
 }
 

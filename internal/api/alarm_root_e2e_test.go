@@ -47,7 +47,7 @@ func (f *dependencyE2E) stopAnswering(comp, message string) string {
 // An alarm explained by an upstream's outage reads as caused over
 // HTTP, naming its root alarm (#3100, ADR-2895), and a reader who cannot open
 // the root's component reads that component by name alone, with no id or
-// message of its alarm (ADR-3633).
+// message of its alarm (ADR-3869).
 func TestACausedAlarmNamesItsRootWithinScopeOverHTTP(t *testing.T) {
 	t.Parallel()
 	f := newDependencyE2E(t)
@@ -102,7 +102,7 @@ func TestACausedAlarmNamesItsRootWithinScopeOverHTTP(t *testing.T) {
 // A caused alarm's suppressed notification never carries its root's name or
 // message on the row (#3100): the root is resolved at read time. A reader who
 // can open the child but not the root reads the root's component by name
-// alone, never its id or its alarm's message (ADR-3633), and a reader of both
+// alone, never its id or its alarm's message (ADR-3869), and a reader of both
 // reads the root in full.
 func TestASuppressedNotificationNamesItsRootOnlyWithinScopeOverHTTP(t *testing.T) {
 	t.Parallel()
@@ -156,7 +156,7 @@ func TestASuppressedNotificationNamesItsRootOnlyWithinScopeOverHTTP(t *testing.T
 // A component pulled down only by a caused alarm reads impacted, its root
 // named on its health and recorded transition within the reader's scope
 // alone (#3102): a reader outside the root's component reads impacted by
-// it by name alone, with no id (ADR-3633).
+// it by name alone, with no id (ADR-3869).
 func TestHealthReadsImpactedByItsRootWithinScopeOverHTTP(t *testing.T) {
 	t.Parallel()
 	f := newDependencyE2E(t)

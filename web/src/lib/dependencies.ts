@@ -107,19 +107,20 @@ export function dependencyChoices(components: Component[], selfId: string, query
 // upstreamHolds reads which components currently hold this one, from the
 // reachability read of the component itself: each endpoint's gate carries an
 // upstream reason whose source is the uuid of the component holding it (the
-// root of the chain). Keyed by that uuid; the value is the holder's name when
-// the caller may read it. A holder the caller may not open comes with no
-// source (#3040) and is kept under the key "": the component is still held,
-// only by something this reader is not shown.
-export function upstreamHolds(reach: Reachability | undefined): Map<string, string> {
-  const out = new Map<string, string>();
+// root of the chain), beside its name and label. Each holder is listed once. One
+// the caller may not open comes with its name and label and no uuid (#3869),
+// and one deleted since with none of the three.
+export type Holder = { id: string; name: string };
+
+export function upstreamHolds(reach: Reachability | undefined): Holder[] {
+  const out = new Map<string, Holder>();
   for (const ep of reach?.endpoints ?? []) {
     const reasons = (ep as { gate_reasons?: ReachGateReasonBody[] | null }).gate_reasons ?? [];
     for (const r of reasons) {
-      if (r.kind === "upstream") out.set(r.source ?? "", r.source ? (r.component ?? "") : "");
+      if (r.kind === "upstream") out.set(`${r.source ?? ""}|${r.component ?? ""}`, { id: r.source ?? "", name: entityLabel({ name: r.component ?? "", label: r.component_label }) });
     }
   }
-  return out;
+  return [...out.values()];
 }
 
 // edgeKey is a row's stable handle across polls.
@@ -149,9 +150,9 @@ export function groupDependents(edges: Dependency[]): Dependent[] {
 // direct upstreams: a gate reason names the root of a chain (a switch behind
 // a core), so with the core down the bar's own upstream, the switch, carries
 // no mark and the root is named beside the list instead.
-export function distantHolders(holds: Map<string, string>, upstreams: { upstream_id: string }[]): { id: string; name: string }[] {
+export function distantHolders(holds: Holder[], upstreams: { upstream_id: string }[]): Holder[] {
   const direct = new Set(upstreams.map((u) => u.upstream_id));
-  return [...holds].filter(([id]) => !direct.has(id)).map(([id, name]) => ({ id, name }));
+  return holds.filter((h) => !direct.has(h.id));
 }
 
 // portDown is whether an edge's port is one its upstream reports down (#2875):

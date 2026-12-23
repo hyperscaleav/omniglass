@@ -123,7 +123,7 @@ func TestInstanceResolvesTheSameWayInIngestReconciliationAndSettlement(t *testin
 
 	// Settlement resolved the same row: the landing settled the command, and
 	// the computed verdict agrees.
-	rec, err := gw.GetComponentCommand(ctx, comp.ID, cmd.ID)
+	rec, err := gw.GetComponentCommand(ctx, comp.ID, cmd.ID, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("read command: %v", err)
 	}

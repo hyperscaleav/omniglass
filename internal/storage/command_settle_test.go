@@ -503,7 +503,7 @@ func TestAQueuedCommandNamesTheServerOnlyWhileServerCollectionIsOn(t *testing.T)
 	if err := r.conn.QueryRow(r.ctx, `select component_id::text from command where id = $1`, off).Scan(&comp); err != nil {
 		t.Fatal(err)
 	}
-	if rec, err := r.gw.GetComponentCommand(r.ctx, comp, off); err != nil || rec.Outpost != "" {
+	if rec, err := r.gw.GetComponentCommand(r.ctx, comp, off, scope.Set{All: true}); err != nil || rec.Outpost != "" {
 		t.Fatalf("read of a command queued with server collection off = %q, %v, want no collector named", rec.Outpost, err)
 	}
 }

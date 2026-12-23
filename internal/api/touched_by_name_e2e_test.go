@@ -12,7 +12,7 @@ import (
 
 // A reader who may read a room sees everything about the components in it,
 // and each outside thing that touched one of them by its name and label alone
-// (ADR-3633): the root alarm that caused a room component's alarm, and the
+// (ADR-3869): the root alarm that caused a room component's alarm, and the
 // service the values behind it came through. Neither carries its id, its
 // alarm's message or times, or anything else of it, on any read that returns
 // the alarm.

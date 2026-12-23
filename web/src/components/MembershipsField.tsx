@@ -26,6 +26,9 @@ import type { BladeEdit } from "../lib/blades";
 // setPrimary / remove calls (lib/members planMembershipChanges), so a refusal
 // surfaces in the form's own error line and leaves the face in edit.
 //
+// A system the reader may not open is named with no id (#3869). It is a plain
+// chip: there is nothing to remove or make primary by, and Save leaves it.
+//
 // Read-only when `writable` is false (no system:update, or no system inside
 // that scope): the memberships still read, and `why` says what to ask for.
 export default function MembershipsField(props: {
@@ -51,9 +54,9 @@ export default function MembershipsField(props: {
   onAdd: (systemID: string) => void;
   onUnadd: (systemID: string) => void;
 }): JSX.Element {
-  const labelOf = (m: { system: string; system_id?: string }) => {
-    const hit = props.systems().find((s) => s.id === m.system_id);
-    return hit ? entityLabel(hit) : m.system;
+  const labelOf = (m: Member) => {
+    const hit = m.system_id ? props.systems().find((s) => s.id === m.system_id) : undefined;
+    return entityLabel(hit ?? { name: m.system, label: m.system_label });
   };
   const sysLabel = (id: string) => {
     const hit = props.systems().find((s) => s.id === id);
@@ -62,7 +65,8 @@ export default function MembershipsField(props: {
 
   // The memberships as drafted: the server's, less the ones taken out, plus the
   // ones staged in. These are the chips and the only choices for primary.
-  const kept = () => props.members().filter((m) => !props.removed().has(m.system_id));
+  const kept = () => props.members().filter((m): m is Member & { system_id: string } => !!m.system_id && !props.removed().has(m.system_id));
+  const closed = createMemo(() => props.members().filter((m) => !m.system_id));
   const chips = createMemo(() => [
     ...kept().map((m) => ({ id: m.system_id, label: labelOf(m), staged: false })),
     ...[...props.added()].map((id) => ({ id, label: sysLabel(id), staged: true })),
@@ -117,8 +121,16 @@ export default function MembershipsField(props: {
         props.slot.editing() ? (
           <Show when={props.writable()} fallback={read}>
             <div class="flex flex-col gap-2">
-              <Show when={chips().length > 0} fallback={<span class="text-xs text-muted">In no system.</span>}>
+              <Show when={chips().length + closed().length > 0} fallback={<span class="text-xs text-muted">In no system.</span>}>
                 <span class="flex flex-wrap items-center gap-1.5">
+                  <For each={closed()}>
+                    {(m) => (
+                      <span class="badge badge-sm gap-1">
+                        {labelOf(m)}
+                        <Show when={m.primary && !primaryId()}><span class="text-faint">primary</span></Show>
+                      </span>
+                    )}
+                  </For>
                   <For each={chips()}>
                     {(c) => (
                       <span class={["badge badge-sm gap-1", { "badge-outline": c.staged }]}>
@@ -156,6 +168,9 @@ export default function MembershipsField(props: {
                     value={primaryId()}
                     onChange={(e) => props.onPrimary(e.currentTarget.value)}
                   >
+                    <Show when={!primaryId() && closed().find((m) => m.primary)}>
+                      {(m) => <option value="" disabled selected>{labelOf(m())}</option>}
+                    </Show>
                     <For each={chips()}>{(c) => <option value={c.id} selected={c.id === primaryId()}>{c.label}</option>}</For>
                   </select>
                 </label>

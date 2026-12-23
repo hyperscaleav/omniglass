@@ -11,7 +11,7 @@ import (
 
 // An alarm names the services the values came through holding its rule's
 // firing, by name and id, over the list and the get (#3633). A reader who may
-// not read a service sees its name and not its id (ADR-3633). An id whose
+// not read a service sees its name and not its id (ADR-3869). An id whose
 // component is gone is left out and breaks no read.
 func TestAnAlarmNamesItsManagingServicesWithinScopeOverHTTP(t *testing.T) {
 	t.Parallel()

@@ -606,7 +606,7 @@ func (a *authenticator) fillViewUpstreams(ctx context.Context, gw storage.Gatewa
 		if id == "" || !ok {
 			return nil, nil
 		}
-		r := &upstreamComponentBody{Name: name, ID: id}
+		r := &upstreamComponentBody{NameRef: NameRef{Name: name}, ID: id}
 		refs = append(refs, r)
 		return upstreamFields(r, throughs[[2]string{id, owner}])
 	}

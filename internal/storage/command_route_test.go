@@ -2,6 +2,7 @@ package storage_test
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -183,7 +184,7 @@ func (r *routeRig) count(t *testing.T, sql string, args ...any) int {
 
 func (r *routeRig) command(t *testing.T, id int64) *storage.CommandRecord {
 	t.Helper()
-	rec, err := r.gw.GetComponentCommand(r.ctx, r.codec, id)
+	rec, err := r.gw.GetComponentCommand(r.ctx, r.codec, id, scope.Set{All: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -772,5 +773,55 @@ func TestAMatchGivesNobodyACommand(t *testing.T) {
 	}
 	if v := r.command(t, r.mustIssue(t, "reboot", "", `{"reason": "hung"}`).ID).Via; v != "ucc-cloud" {
 		t.Errorf("with both the reboot went through %q, want the platform", v)
+	}
+}
+
+// A reader who may not read the component that sent a command is told its name
+// and label, and the read never selects anything else of it (#3869): not its
+// id, the relationship, the endpoint, outpost and driver, or what it answered.
+func TestACommandSaysOnlyTheNameOfASenderOutsideTheReadersScope(t *testing.T) {
+	t.Parallel()
+	r := newRouteRig(t, codecSpec)
+	r.exec(t, `update component set label = 'Meeting Platform' where id = $1`, r.ucc)
+	cmd := r.mustIssue(t, "reboot", "", `{"reason": "hung"}`)
+	r.pull(t, "outpost-a")
+	if err := r.gw.RecordCommandExecution(r.ctx, "outpost-a", cmd.ID, "dial ucc.example: refused", "no such device D-1"); err != nil {
+		t.Fatal(err)
+	}
+	read := func(read scope.Set) *storage.CommandRecord {
+		t.Helper()
+		one, err := r.gw.GetComponentCommand(r.ctx, r.codec, cmd.ID, read)
+		if err != nil {
+			t.Fatal(err)
+		}
+		list, err := r.gw.ListComponentCommands(r.ctx, r.codec, storage.CommandFilter{}, read)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(list) != 1 || !reflect.DeepEqual(list[0], *one) {
+			t.Errorf("the list = %+v, want the one command as the read has it: %+v", list, *one)
+		}
+		return one
+	}
+	for name, sc := range map[string]scope.Set{"the codec alone": {SelfIDs: []string{r.codec}}, "nothing": {}} {
+		rec := read(sc)
+		if !rec.ViaHidden || rec.Via != "ucc-cloud" || rec.ViaLabel != "Meeting Platform" || rec.RelationshipType != "manages" {
+			t.Errorf("a reader of %s: sent via %q (%q), hidden %v, by %q", name, rec.Via, rec.ViaLabel, rec.ViaHidden, rec.RelationshipType)
+		}
+		if rec.ViaID != "" || rec.RelationshipID != "" || rec.EndpointID != "" || rec.Endpoint != "" || rec.Outpost != "" || rec.Driver != "" || rec.Reply != nil {
+			t.Errorf("a reader of %s is told more of the sender: %+v", name, rec)
+		}
+		if rec.ExecError != "it could not be sent" || strings.Contains(rec.Reason, "ucc.example") || rec.Reason == "" {
+			t.Errorf("a reader of %s: error %q, reason %q", name, rec.ExecError, rec.Reason)
+		}
+		if whole := r.command(t, cmd.ID); rec.Status != whole.Status || rec.Phase != whole.Phase || rec.SettleMode != whole.SettleMode || !rec.Deadline.Equal(whole.Deadline) {
+			t.Errorf("a reader of %s: %s, %s, %s by %s, want the command as it is: %s, %s, %s by %s", name,
+				rec.Status, rec.Phase, rec.SettleMode, rec.Deadline, whole.Status, whole.Phase, whole.SettleMode, whole.Deadline)
+		}
+	}
+	for name, sc := range map[string]scope.Set{"both": {SelfIDs: []string{r.codec, r.ucc}}, "everything": {All: true}} {
+		if rec := read(sc); rec.ViaHidden || rec.ViaID != r.ucc || rec.RelationshipID != r.rel || rec.Endpoint != r.uccEP || rec.Outpost != "outpost-a" || rec.Reply == nil {
+			t.Errorf("a reader of %s = %+v, want the sender whole", name, rec)
+		}
 	}
 }
