@@ -238,6 +238,33 @@ func TestAPushedRecordIsNoProofForAnotherService(t *testing.T) {
 	r.wantWaits("proved by a link that is not trusted", "e9")
 }
 
+// A reading the outpost took before a push, landing after it, is not what the
+// codec says now: it does not take the pushed value's place, whether it says
+// what the outpost's last reading did or something else. The next reading does.
+func TestALateReadingDoesNotReplaceANewerPush(t *testing.T) {
+	t.Parallel()
+	r := newMatchRig(t)
+	r.at("codec-1", "", "")
+	r.says("codec-1", "serial-number", "SN1")
+	want := func(when, value string, polled bool) {
+		t.Helper()
+		var v string
+		var ok bool
+		r.must(r.conn.QueryRow(r.ctx, `select value, polled from match_value where owner_id = $1 and not declared`, r.ids["codec-1"]).Scan(&v, &ok))
+		if v != value || ok != polled {
+			t.Errorf("%s: the value is %s, polled %v, want %s, %v", when, v, ok, value, polled)
+		}
+	}
+	r.pushed("codec-1", "serial-number", "SN9", time.Now())
+	want("pushed", "SN9", false)
+	for _, late := range []string{"SN1", "SN5"} {
+		r.landValue(storage.OutpostWriter(r.ids["codec-1"], "own"), "codec-1", "serial-number", late, "own", time.Now().Add(-time.Hour))
+		want("a late reading of "+late, "SN9", false)
+	}
+	r.says("codec-1", "serial-number", "SN1")
+	want("read again", "SN1", true)
+}
+
 // The second read of a newly compared field may put a pushed value where the
 // outpost's was. It is a pushed value then, not the outpost's.
 func TestARefillKeepsNoProofForAnotherValue(t *testing.T) {
