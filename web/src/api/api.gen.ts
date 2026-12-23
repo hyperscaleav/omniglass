@@ -10529,7 +10529,7 @@ export type PushRecord = {
      */
   events?: PushEvent[] | null;
   /**
-     * Log lines the record carries. A line lands once, on the component the record is about, and names the managing component it came through. A record about a system, or one no relationship matches, keeps its lines on the managing component
+     * Log lines the record carries. A line is stored once, on the managing component. The component its record is linked to reads it too, naming the managing component it came through. A line about a system, or about a record no relationship matches, shows on the managing component's own Logs
      * @nullable
      */
   logs?: PushLog[] | null;
@@ -12649,7 +12649,7 @@ export type UnmatchedRecordBody = {
   /** The record's value: the service's own id for what it reported on */
   value: string;
   /**
-     * The latest value of each metric and property its samples sent, with no history: what it is and how it is doing before it links. Its events and logs are not kept
+     * The latest value of each metric and property its samples sent, what it is and how it is doing before it links. Its older values and its events are kept on the service and are not shown here. Its log lines show on the service's own Logs
      * @nullable
      */
   values: RecordValueBody[] | null;
@@ -26008,7 +26008,7 @@ export const getDeleteOutpostUrl = (name: string,) => {
 }
 
 /**
- * Decommissions an outpost: a hard delete that cascades its endpoints, their derived tasks, its outpost-owned tags and self-telemetry, its platform component, and its enrollment credential. Telemetry it collected from a component's own endpoint is stored on that component and stays. What its platform component reported about other components is stored there, so that history goes too, also from the pages of those components, whether their relationship is live or ended. To keep it, end the relationships and keep the outpost instead. Ask GET /outposts/{name}:previewDelete how many components that is. Requires an all-scope action. Gated by outpost:delete. Hard delete: the row is removed.
+ * Decommissions an outpost: a hard delete that cascades its endpoints, their derived tasks, its outpost-owned tags and self-telemetry, its platform component, and its enrollment credential. Telemetry it collected from a component's own endpoint is stored on that component and stays. What its platform component reported about other components is stored there, so that history goes too, also from the pages of those components, whether their relationship is live or ended. To keep it, end the relationships and keep the outpost instead. Ask GET /outposts/{name}:previewDelete how many components that is. Refused (409) while its platform component fills a system's slot: unassign it first. Requires an all-scope action. Gated by outpost:delete. Hard delete: the row is removed.
  * @summary Delete an outpost
  */
 export const deleteOutpost = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteOutpostResponse> => {

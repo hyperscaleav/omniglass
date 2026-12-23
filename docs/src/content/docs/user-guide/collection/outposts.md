@@ -43,7 +43,7 @@ needs an upgrade show "outpost upgrade required" in place of their collection st
 - The detail carries a **Tags** panel: with `outpost:update`, edit mode adds and removes governed
   [tags](/admin-guide/values/tags/) (keys whose vocabulary allows outposts), the same tag editor the
   component and location details use. The outpost list shows a Tags column and filters by any tag key.
-- With `outpost:delete`, **Delete** (the destructive action, left of the footer) **decommissions** the outpost after a confirm: its endpoints, derived tasks, tags, and enrollment are removed. The telemetry it collected from a component's own endpoint stays with that component. If its platform component kept history about other components, the confirm says how many lose it.
+- With `outpost:delete`, **Delete** (the destructive action, left of the footer) **decommissions** the outpost after a confirm: its endpoints, derived tasks, tags, and enrollment are removed. The telemetry it collected from a component's own endpoint stays with that component. If its platform component kept history about other components, the confirm says how many lose it. An outpost whose platform component fills a system's slot cannot be deleted until you take it out of the slot.
 - **Enroll** (or **Re-enroll**, if it is already enrolled) is a secondary action in the detail's
   kebab: it re-mints the token, invalidating the previous one.
 - The detail also shows whether the outpost is enrolled, when it last sent a heartbeat and its version.

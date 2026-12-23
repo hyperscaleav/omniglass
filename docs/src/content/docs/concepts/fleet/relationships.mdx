@@ -86,11 +86,12 @@ ended it stay on the component's history, for as long as the service is there.
 ### Where a record's values are stored
 
 A service keeps everything it reports about a record on itself, under the record: every metric,
-property, event and log line, with the record's key and value as the instance (the key by its id, then
+property and event, and each log line about a record linked to a component, with the record's key and value as the instance (the key by its id, then
 `:R-415A`), so a room and a device that share a value keep apart. That holds whether a
 relationship names the record or not, so an unmatched record keeps its history too. A record's key must be a
 registered property type: a metric, property or event whose record key is none is stored nowhere and
-counted `unidentified`, and such a log line stays the service's own. A switch keeps what
+counted `unidentified`. Any other log line (one about a system, or about a record nothing is linked
+to) is the service's own, and shows on its Logs. A switch keeps what
 it reports about each of its ports the same way.
 
 The relationship says which component the record describes, and when. A component's page, its rules and
@@ -112,8 +113,8 @@ the API read the service's rows through it:
   record's values reached there is evaluated again without them: an alarm that stood on the record's
   value alone clears, with the reason `link_ended`, since no value that could clear it reaches the
   component any more. One the component still has its own value for is evaluated on that. Deleting the
-  service ends each of its relationships this way first. A service with thousands of links ends them in
-  parts, each part saved before the next, and then the service goes, with
+  service ends each of its relationships this way first, in parts when there are thousands, each part
+  saved before the next. Then the service goes, with
   [the history it kept](#deleting-a-service-deletes-the-history-it-kept). Making one has the
   component's rules read the record's current value at their next pass. A value of a record that no live
   relationship names is evaluated by no rule at all.
@@ -144,6 +145,12 @@ omniglass component previewDelete meetings-cloud
 
 **To keep the history, keep the service.** End its relationships instead of deleting it. It then says nothing
 new about those components, and each one keeps the past it already shows.
+
+**A delete that stops half-way loses no history.** The service's relationships end first, and the service
+goes last. If the server stops in between, or someone adds an endpoint to the service meanwhile, the
+service is still there, with the relationships that had ended by then. They read as ended, the components
+still show their past, and a driver's match does not make them again. Delete the service again to finish,
+or make those relationships again by hand to go on using it.
 
 Deleting an outpost deletes its platform component too, so it warns in the same way
 (`omniglass outpost previewDelete <name>`).
@@ -713,9 +720,9 @@ is about. The managing component's own page shows it too, so you can read it fro
   carries `relationship_ended` and the console says so.
 - **Only a managing component is asked.** A component says `reports_on_others` once it manages or
   schedules anything, or did. A page asks for the three reads only then.
-- **A log line is stored once,** on the managing component, under its record. A component reads the
-  lines of a record linked to it. A line about a system, or about a record nothing matches, shows only on
-  the managing component.
+- **A log line is stored once,** on the managing component. A component reads the lines of a record
+  linked to it. A line about a system, or about a record nothing matches, shows on the managing
+  component's own Logs.
 
 The reads are `GET /components/{name}/reported/values`, `.../reported/events` and
 `.../reported/logs`. They need `component:read` on the managing component. Each takes `owner_kind`

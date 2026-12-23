@@ -21,7 +21,10 @@ refs: [3820, 3634, 3739, 3760, 3778, 3781, 3773, 3839, 3840, 1282, 2865]
      record's key and value as the instance (`<key id>:<value>`, the key by its id, which a rename does not
      change). A record is its key and its value, so a room `7` and a device `7` of one service keep apart.
      This holds for metrics,
-     properties, events and log lines, linked or not, so an unmatched record now keeps its history. A sample
+     properties and events, linked or not, so an unmatched record now keeps its history. A log line is kept
+     under its record when the record is linked to a component, which reads it there. Any other line, about a
+     system or a record nothing is linked to, is the service's own and shows on its Logs, as before: kept
+     under a record that no component reads, it would show nowhere. A sample
      that names a part of the record (a room's camera) is kept under `<key id>:<value>/<part>`.
   2. **The relationship says what it describes, by time.** A read of a component takes the service's rows
      through the relationships that name it. A current value reads through the live ones, whatever the row's
@@ -39,9 +42,12 @@ refs: [3820, 3634, 3739, 3760, 3778, 3781, 3773, 3839, 3840, 1282, 2865]
      out, as the sweep would. Then each of those rules is evaluated again without the record, as a release
      does, so an alarm that stood on the record's value alone clears (reason `link_ended`). Deleting the service ends each of its
      live relationships the same way before the delete takes them, and so does deleting an outpost, for its
-     platform component. A service with many links ends them in parts, each its own transaction, so no one
-     transaction holds more than a fixed number of locks. Each part writes an audit row for every link it
-     removes, and every refusal the delete can make comes before the first part, so a refused delete ends no link.
+     platform component. The links end in transactions of their own, before the one that removes the service,
+     and in parts when there are many, so no one transaction holds more than a fixed number of locks and none
+     holds the service's row while it waits on another component's. Each part writes an audit row for every
+     link it ends, and every refusal the delete can make comes before the first part, so a refused delete ends
+     no link. A link is ended, not deleted, until the service goes, so a delete that stops half-way leaves the
+     history whole, and running it again finishes it.
      Making a relationship marks the record's series due and wakes the component's calc rules, so they read its current value at the next pass.
      **Deleting the service deletes the history it kept,** and with it what the components its records
      described show of it, through live relationships and ended ones (ruled by the architect, 2026-12-22).

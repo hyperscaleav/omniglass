@@ -360,11 +360,12 @@ added rows look like rows the service relayed to the component: an empty instanc
   sweep would, while the record still describes the component. Then it evaluates each of those series again
   with release (`endLinkedHold`), so an alarm that stood on the record's value alone clears with the
   reason `link_ended`. Deleting the service runs the same steps for its live relationships before the
-  delete takes them (`endServiceLinks`), so their history reads deleted, as before. It reads them in one
-  statement a type and deletes them in one, not one round trip a link. Both go through `endRecordLinks`.
+  delete takes them (`endServiceLinks`), so their history reads ended, then deleted. It reads them in one
+  statement a type and ends them in one, not one round trip a link. Both go through `endRecordLinks`.
   It takes every lock once, in order, before it reads what the records hold (`lockLinkedHolds`): the
   rules' keys shared, the rows of the rules on a key the record carries or bound to the component (by it
-  or its product), the due marks, then all the series locks sorted, and no series lock after. Reading after
+  or its product), the component's calc marks, the due marks, then all the series locks sorted, and no series
+  lock after. Reading after
   the locks means a firing a batch wrote under one of them is seen. The bound rules count even on a key the
   record has not reported yet: a batch that brings its first value of that key while the link ends waits
   on the series lock, then evaluates no value of the ended link
@@ -376,39 +377,32 @@ added rows look like rows the service relayed to the component: an empty instanc
   Making one marks the record's series due on the component, so its rules read the current
   value on the next pass.
 - **No rule comes onto a record's key while its link ends.** A rule create, a rule edit and the boot
-  seed's upsert take the rules' keys lock (`lockRuleKeys`) exclusive, after their names and their point's
-  rows and before the rule's row. An end holds it shared from before it reads which rules its records
-  reach until it commits. Without it, a rule moved onto the key in between could be judged on the
+  seed's upsert take the rules' keys lock (`lockRuleKeys`) exclusive, before the rule's row. An end holds it shared from before it reads which rules its records
+  reach until it commits. Without it, a rule moved onto the key in between could be evaluated on the
   record's value while the link still stood, on a series the end never locked, and its alarm would stay
   open with nothing that could clear it (`TestARuleMadeWhileALinkEndsWaitsForTheEnd`).
-- **A big delete ends its links in parts.** Every series lock is an entry in Postgres's shared lock
-  table, sized for about 64 a connection. A service whose records reach thousands of rule series would
-  fill it in one transaction, and every session would then fail with "out of shared memory". So one
-  transaction locks at most 500 series (`linkSeriesCapDefault`). A delete that reaches more ends the
-  first part, commits it, and runs again (`errDeleteInParts`), until the rest fit and the component goes.
+- **A service's delete ends its links first, then removes it.** While the service has a live link, a run of the
+  delete ends some, as a person ends one, commits, and runs again (`errDeleteInParts`). With none left, a run
+  takes the service's row and removes it, with the slots it fills and a mark on its systems
+  (`componentBeforeDelete`). Two things follow. The run that ends links holds locks of the linked components,
+  and never the service's row against another writer. And a delete that stops half-way leaves the links it ended
+  as ended, not gone, so no history is lost and the match does not make them again (`match_ended`). Running it
+  again finishes it (`TestAServiceDeleteThatStopsHalfWayKeepsItsHistory`).
+  One run locks at most 500 rule series (`linkSeriesCapDefault`). Every series lock is an entry in Postgres's
+  shared lock table, sized for about 64 a connection, so thousands in one transaction would fill it, and every
+  session would then fail with "out of shared memory".
   Each run reads the next live links through a partial index on the service and id
   (`manages_relationship_live_upstream_idx`, `schedules_relationship_live_upstream_idx`), so it stops after
   the rows it takes instead of sorting every live link the service has.
   Each run makes every check the delete makes before it ends anything, so a
-  refused delete ends no link. The last run, the one that takes the component's row, also takes it out of
-  the slots it fills and marks its systems due (`componentBeforeDelete`). Each link a part removes writes its own audit row in that part, so a delete
-  that stops half-way still names who removed what it removed. Deleting an outpost runs the same steps for
-  its platform component first. Its checks come first too: the platform component staffing a slot, and the
+  refused delete ends no link. Each link a run ends writes its own audit row. Deleting an outpost runs the same
+  steps for its platform component. Its checks come first too: the platform component filling a slot, and the
   secret:bind its fallen-back endpoints need, tried under a savepoint and rolled back
   (`refuseOutpostDelete`, `TestARefusedOutpostDeleteEndsNoLinkEvenInParts`).
-- **A delete locks the component's row before the rules' keys, and the slots it fills before both.** A
-  component's delete takes the position lock of each slot it fills, then the label and member locks, as an
-  assignment does, then its own row, then what ending its links locks. A rule write bound to the component locks
-  its row, then the rules' keys. A delete holding the keys while it waited on the row would deadlock with it,
-  so a component delete and an outpost delete lock the row first (`lockComponentForDelete`,
-  `TestAComponentDeleteLocksItsRowBeforeTheRulesKeys`). An outpost delete is retried whole on a deadlock
-  abort, as a component delete is.
-- **An end locks its service's row before the link's.** A service delete locks the service's row, then its
-  links. An end writes a row that names the service, which waits on the service's row, so an end that
-  locked the link first would deadlock with the delete. An end, a purge (which notes the record in
-  `kept_record`) and an approval that moves a link take a key-share lock on the service's row before they
-  lock the link (`lockUpstreamComponent`, `TestALinkEndAndAServiceDeleteTakeTheServiceFirst`,
-  `TestAnApprovedMoveAndAServiceDeleteTakeTheServiceFirst`).
+- **Every writer takes its locks in one order.** The order, who takes what, and the few writes that cannot
+  follow it are in one note, `internal/storage/locking.go`. `TestEveryWriterTakesItsLocksInOrder` reads the
+  statements each writer sends and holds them to it. A change that adds a lock or a writer changes that note
+  first. Two writers taking two locks in opposite orders would each wait on what the other holds.
 - **A delete takes the rows, and says so first.** A kept row belongs to the service, so it goes with it, and
   with it the history a linked component showed. Before the console confirms a delete it asks
   `GET /components/{name}:previewDelete` (or the outpost's) how many components show such a row, through a live
