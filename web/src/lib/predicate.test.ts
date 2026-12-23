@@ -198,3 +198,29 @@ describe("parseChips", () => {
     expect(parseChips(raw)).toEqual([{ key: "path", op: "contains", values: ["West"] }]);
   });
 });
+
+// A field made of several texts (a row's every column, #3894): a chip matches any
+// one of them, and "not equal" means none of them is the value.
+describe("a many-valued field", () => {
+  type R = { texts: string[] };
+  const keys: FilterKey<R>[] = [{ key: "any", type: "string", plain: true, get: (r) => r.texts }];
+  const row: R = { texts: ["alice", "outpost", ""] };
+  const match = (op: Chip["op"], v: string) => buildPredicate(keys, [{ key: "any", op, values: [v] }])(row);
+
+  it("matches any one of its texts, never two run together", () => {
+    expect(match("contains", "OUT")).toBe(true);
+    expect(match("eq", "outpost")).toBe(true);
+    expect(match("starts", "ali")).toBe(true);
+    expect(match("contains", "aliceoutpost")).toBe(false);
+  });
+
+  it("is not equal only when none of its texts is the value", () => {
+    expect(match("neq", "alice")).toBe(false);
+    expect(match("neq", "bob")).toBe(true);
+  });
+
+  it("takes a plain word whole, colon and all", () => {
+    expect(tokenToChip("10:02", keys, "any")).toEqual({ key: "any", op: "contains", values: ["10:02"] });
+    expect(tokenToChip("any:outpost", keys, "any")).toEqual({ key: "any", op: "contains", values: ["outpost"] });
+  });
+});
