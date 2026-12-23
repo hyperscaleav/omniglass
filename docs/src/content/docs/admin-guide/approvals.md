@@ -26,7 +26,7 @@ what approving it would link the record to. Today every item comes from the
   that is linked. This happens when a service gives a device a new ID. Approving moves the link from
   the old record to the new one.
 - **Typed match.** A record fits one thing, but only by a value that was typed or pushed, or read through an
-  endpoint someone made or edited, and nobody known to have typed it or set up that endpoint may link the
+  endpoint someone made or re-aimed, and nobody known to have typed it or set up that endpoint may link the
   service to it by hand. A match never does
   more than its typist could, so nothing is linked until someone who may approves it. A link the match made
   earlier ends and waits here too, when such a value is all that is left of what it stood on

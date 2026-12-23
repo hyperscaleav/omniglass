@@ -305,7 +305,7 @@ type matchCandidate struct {
 }
 
 // proven is a candidate every value of which an outpost read, from it or from
-// a service whose link to it is trusted.
+// a service over a link to it that a match made and trusts (provingLinkSQL).
 func (c matchCandidate) proven() bool { return len(c.words) == 0 }
 
 // steeredBySQL is who set up the endpoints of the component a match value v
@@ -736,7 +736,7 @@ func lookupCandidates(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int
 // itself), the links that link stands on (nil when it is not sound proof),
 // whether the candidate says another value of itself, and the other live
 // links that say another value of it. proven is a value an outpost read, from
-// the candidate or from a service whose link to it is trusted (#3889); of any
+// the candidate or from a service over a link that proves (#3889); of any
 // other, typist is who typed it, when that is known, and steered who set up
 // the endpoints of the candidate an outpost read it through.
 type matchAnswer struct {

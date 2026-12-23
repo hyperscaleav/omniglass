@@ -523,8 +523,8 @@ telemetry for it, could give it the id of a record the platform lists for some o
 that record to their display would hand them that device's values, and a way to command it. So the match
 links a record on its own in two cases only: the display's own outpost read the value from it, or the
 person who typed the value could have made the link by hand (`update` on the display and on the
-platform). A reading through an endpoint someone made or edited counts as that person's typed value, since
-they chose the host it reads. Otherwise the record waits in [Approvals](/admin-guide/approvals/) for someone who may.
+platform). A reading through an endpoint someone made, or changed what it reads from or where it is collected,
+counts as that person's typed value, since they chose the host it reads. A label edit does not. Otherwise the record waits in [Approvals](/admin-guide/approvals/) for someone who may.
 
 So a command over a link made by hand, by approval or by the match needs the display alone. A match link
 that nothing confirms now also needs `command:issue` on the platform, else a 403 that names the platform.

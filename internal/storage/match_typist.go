@@ -13,7 +13,7 @@ import (
 
 // A match never does what you could not do by hand (#3889, ADR-3889.2). A
 // value a component's own outpost read from it, or one an outpost read from a
-// service over a trusted link, links a record on its own, as long as nobody
+// service over a link a match made and trusts, links a record on its own, as long as nobody
 // known set up the component's endpoints. A reading through an endpoint a
 // person set up is their word, since they chose the host it reads. A value a person
 // typed links it on its own only when that person could have made the same

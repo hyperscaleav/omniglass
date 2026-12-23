@@ -1414,6 +1414,11 @@
       "type": "boolean",
       "nullable": false,
       "default": "false"
+     },
+     {
+      "name": "polled_through",
+      "type": "ARRAY",
+      "nullable": true
      }
     ],
     "checks": [
