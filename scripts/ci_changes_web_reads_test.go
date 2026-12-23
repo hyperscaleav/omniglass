@@ -30,7 +30,8 @@ var webPath = regexp.MustCompile(`(?:\.\./)*web/[A-Za-z0-9_.*/-]*[A-Za-z0-9_*]`)
 // tree, each with why. A name the repo does not hold is skipped without being
 // listed (a test's made-up fixture file).
 var notRead = map[string]string{
-	"web/e2e/stories/": "recordings are gitignored, and the tests that name them build their own temporary repo",
+	"web/node_modules/": "installed packages, not tracked; a docs lint test names the folder to skip it",
+	"web/e2e/stories/":  "recordings are gitignored, and the tests that name them build their own temporary repo",
 }
 
 // fixtureSources are the Go files whose web/ paths are made-up input, not
