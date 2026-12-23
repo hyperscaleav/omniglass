@@ -1265,6 +1265,108 @@ func TestQueryCostOfSweepingTheServicesOnSystemFirings(t *testing.T) {
 	}
 }
 
+// The rule sweep checks the services named on system and component firings
+// and alarms, from one service that manages thousands of records (#3972). A
+// system has a few members, and each check must read only its own system's
+// members and their links, however many records the service has and whatever
+// Postgres knows about the tables. On tables that were never analyzed, as in
+// a database copied from a template, it once joined every member to every
+// live link of every component, for each firing: millions of pages a sweep.
+func TestQueryCostOfSweepingAServiceOfManyRecordsWithoutStatistics(t *testing.T) {
+	t.Parallel()
+	sweepOfAServiceOfManyRecords(t, false)
+}
+
+// The same sweep with statistics gathered.
+func TestQueryCostOfSweepingAServiceOfManyRecordsWithStatistics(t *testing.T) {
+	t.Parallel()
+	sweepOfAServiceOfManyRecords(t, true)
+}
+
+func sweepOfAServiceOfManyRecords(t *testing.T, analyzed bool) {
+	const held = 200
+	name := "sweep the service on firings when it manages many records, without statistics"
+	if analyzed {
+		name = "sweep the service on firings when it manages many records, with statistics"
+	}
+	relationshipTables := `('manages_relationship'::regclass, 'schedules_relationship'::regclass, 'membership_relationship'::regclass, 'slot_fill'::regclass)`
+	r := querycost.Check(t, querycost.Path{
+		Name: name,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `alter table manages_relationship set (autovacuum_enabled = false)`)
+			db.Exec(t, `insert into component (name, product_id) select 'ucc', id from product where name = 'generic-service'`)
+			db.Exec(t, `insert into component (name, product_id) select 'other', id from product where name = 'generic-service'`)
+			// Every system has three members. The service manages all of them,
+			// and another service schedules every system.
+			n := 15*items + held
+			db.Exec(t, `insert into system (name) select 'sys-' || n from generate_series(1, $1::int) n`, n)
+			db.Exec(t, `insert into component (name, product_id) select 'bar-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, 3*n)
+			db.Exec(t, `insert into membership_relationship (downstream_system_id, upstream_component_id, by)
+				select s.id, c.id, 'hand' from system s join component c on (substr(c.name, 5)::int - 1) / 3 = substr(s.name, 5)::int - 1 where s.name like 'sys-%' and c.name like 'bar-%'`)
+			db.Exec(t, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_component_id, key_id, value, by)
+				select u.id, c.name, c.id, k.id, c.name, 'seed' from component u, component c, property_type k
+				where u.name = 'ucc' and c.name like 'bar-%' and k.name = 'ucc-room-id'`)
+			db.Exec(t, `insert into schedules_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
+				select u.id, s.name, s.id, k.id, s.name, 'seed' from component u, system s, property_type k
+				where u.name = 'other' and s.name like 'sys-%' and k.name = 'ucc-room-id'`)
+			// Only the last systems hold a firing and an alarm naming the service, so
+			// a check that scans the links reads them nearly all before it finds one.
+			db.Exec(t, `insert into system_event_rule_firing (rule_id, system_id, identity, upstream_component_ids)
+				select (select id from system_event_rule order by id limit 1), s.id, '', array[(select id from component where name = 'ucc')]
+				from system s where s.name = any(select 'sys-' || g from generate_series($1::int - $2::int + 1, $1::int) g)`, n, held)
+			db.Exec(t, `insert into alarm (owner_kind, system_id, severity, message, dedup_key, upstream_component_ids)
+				select 'system', s.id, 'high', 'down', 'down', array[(select id from component where name = 'ucc')]
+				from system s where s.name = any(select 'sys-' || g from generate_series($1::int - $2::int + 1, $1::int) g)`, n, held)
+			db.Exec(t, `insert into component_event_rule_firing (rule_id, component_id, instance, since, upstream_component_ids)
+				select (select id from component_event_rule order by id limit 1), c.id, '', now(), array[(select id from component where name = 'ucc')]
+				from component c where c.name = any(select 'bar-' || g from generate_series(3 * $1::int - $2::int + 1, 3 * $1::int) g)`, n, held)
+			if analyzed {
+				db.Exec(t, `analyze`)
+			} else {
+				// Never analyzed: no statistics. And the planner is made to
+				// avoid nested loops, as wrong estimates did in a copied
+				// database, so it joins whole tables if the SQL lets it.
+				db.Exec(t, `delete from pg_statistic where starelid in `+relationshipTables)
+				db.Exec(t, `update pg_class set relpages = greatest(pg_relation_size(oid) / 8192, 1), reltuples = 200000000 where oid in `+relationshipTables)
+				db.Exec(t, `do $$ begin execute format('alter database %I set enable_nestloop = off', current_database()); end $$`)
+				gw = db.Gateway(t)
+			}
+			return func() error { return gw.SweepEventRules(ctx, time.Now()) }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var firings, alarms, comps int
+			if err := db.Conn.QueryRow(context.Background(), `select
+				(select count(*) from system_event_rule_firing where upstream_component_ids <> '{}'),
+				(select count(*) from alarm where upstream_component_ids <> '{}'),
+				(select count(*) from component_event_rule_firing where upstream_component_ids <> '{}')`).Scan(&firings, &alarms, &comps); err != nil {
+				t.Fatal(err)
+			}
+			if firings != held || alarms != held || comps != held {
+				t.Errorf("after the sweep %d system firings, %d alarms and %d component firings name the service, want %d of each", firings, alarms, comps, held)
+			}
+		},
+	})
+	found := false
+	for sql, large := range r.Large.Costs {
+		if !strings.Contains(sql, "upstream_component_ids = array(") {
+			continue
+		}
+		found = true
+		if small := r.Small.Costs[sql]; large.Pages > 2*max(small.Pages, 1) {
+			t.Errorf("the sweep reads %d pages with %d records, %d with %d: it grows with the records",
+				small.Pages, 45*r.Small.Items, large.Pages, 45*r.Large.Items)
+		}
+	}
+	if !found {
+		t.Error("the sweep's check did not run")
+	}
+}
+
 // The rule sweep checks the services on many system firings, each held by a
 // member's value from a service that manages only those few members (#3633).
 // The check is one statement Postgres prices far above what it costs, by the
