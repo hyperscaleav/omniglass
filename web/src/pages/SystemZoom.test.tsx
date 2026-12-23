@@ -177,6 +177,7 @@ function world(r: Reads = {}): Table {
     "/components/{name}/ports": { component: "x", ports: [] },
     "/components/{name}/relationships": { relationships: [], hidden_upstreams: 0, hidden_downstreams: 0 },
     "/components/{name}/unmatched": { records: [] },
+    "/approvals": { approvals: [] },
     "/components/{name}/instances": { keys: [] },
     "/components/{name}/memberships": { memberships: [] },
     "/components/{name}/metrics": { metrics: [] },

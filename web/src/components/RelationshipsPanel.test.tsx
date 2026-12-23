@@ -114,6 +114,7 @@ async function mount(opts: {
     "/locations": { locations: opts.locations ?? [] },
     "/components": { components: opts.components ?? components },
     "/auth/me": admin,
+    "/approvals": { approvals: [] },
     // The side panel's reads: nothing reported unless a test says otherwise.
     "/components/{name}/reported/values": { component: "x", values: [], total: 0 },
     "/components/{name}/reported/events": { component: "x", events: [], more: false },
@@ -702,7 +703,7 @@ describe("RelationshipsPanel", () => {
       });
 
       it("says a first match waits in Approvals, and links it from its panel too (#3889)", async () => {
-        const reason = "It waits in Approvals, since this service does not link matches automatically. One component has serial number SN-4BE6B5B0E6";
+        const reason = "It waits in Approvals. One component has serial number SN-4BE6B5B0E6";
         const first = { ...codec9, match: { ...codec9.match, outcome: "matched" as const, reason, found: 1, candidates: [
           { kind: "component", id: CODEC, name: "codec-1", label: "Codec 1" },
         ] } };
@@ -714,6 +715,35 @@ describe("RelationshipsPanel", () => {
         fireEvent.click(within(within(panel).getByTestId("unmatched-candidates")).getByRole("button", { name: "Manage dev-9 as Codec 1" }));
         await waitFor(() => expect(made).toBeTruthy());
         expect(made!.body).toMatchObject({ value: "dev-9", downstream: CODEC });
+      });
+
+      it("lists what waits on this service above its cards, and approves it there (#3889)", async () => {
+        const first = {
+          id: "first_match~1", kind: "first_match", subject: { kind: "record", name: "dev-9", key: "ucc-device-id" }, reason: "Same serial number, SN9. It links only if you approve.",
+          choices: [{ kind: "component", id: CODEC, name: "codec-1", label: "Codec 1" }], found: 1, can_approve: true, permission: "component:update", waiting_since: new Date().toISOString(),
+        };
+        let done = false;
+        const q = await mount({ rels: bound, routes: {
+          "/approvals": (req: Req) => ({ approvals: !done && req.query.get("upstream") === PLATFORM ? [first] : [] }),
+          "POST /approvals:approve": () => ((done = true), { results: [{ id: first.id, outcome: "approved" }] }),
+        } });
+        const list = await screen.findByTestId("approvals-list");
+        expect(flat(list)).toContain("Waiting for approval");
+        const before = q.server.callsTo("GET", `/components/${PLATFORM}/relationships`).length;
+        fireEvent.click(within(list).getByRole("checkbox", { name: "Pick every item" }));
+        fireEvent.click(within(list).getByRole("button", { name: /^Approve 1/ }));
+        await waitFor(() => expect(screen.queryByTestId("approvals-list")).toBeNull());
+        expect(screen.getByTestId("approvals-said").textContent).toContain("1 approved.");
+        // The cards read again, so the new link shows.
+        expect(q.server.callsTo("GET", `/components/${PLATFORM}/relationships`).length).toBeGreaterThan(before);
+      });
+
+      it("asks for nothing that waits on a component that reports on no other, or for a reader who cannot approve", async () => {
+        const managed = await mount({ id: CODEC, rels: { relationships: [rel("dev-42")] } });
+        expect(managed.server.calls.some((c) => c.path === "/approvals")).toBe(false);
+        cleanup();
+        const viewer = await mount({ rels: bound, canUpdate: false });
+        expect(viewer.server.calls.some((c) => c.path === "/approvals")).toBe(false);
       });
 
       it("does not say the reader cannot see what the match only stopped counting", async () => {

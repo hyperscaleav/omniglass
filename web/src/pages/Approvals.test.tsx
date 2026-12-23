@@ -42,7 +42,7 @@ const notMine = item({
 });
 const first = item({
   id: "first_match~5", kind: "first_match", subject: { kind: "record", name: "D-600", key: "ucc-device-id" },
-  reason: "Same serial number, SN6. This service does not link matches automatically, so it links only if you approve.",
+  reason: "Same serial number, SN6. It links only if you approve.",
   choices: [{ kind: "component", id: uuidFor("codec-6"), name: "codec-6", label: "Codec 6" }], found: 1,
 });
 
@@ -249,6 +249,18 @@ describe("Approvals", () => {
     });
     await waitFor(() => expect(screen.getByRole("button", { name: /Branch 01/ })).toBeTruthy());
     expect(server.callsTo("GET", "/approvals").some((c) => c.query.includes("location=branch-01"))).toBe(true);
+  });
+
+  it("narrows to one service, by the ones that have something waiting (#3889)", async () => {
+    const other = item({ id: "first_match~8", kind: "first_match", upstream: { kind: "component", id: uuidFor("cloud-2"), name: "cloud-2", label: "Second platform" }, subject: { kind: "record", name: "D-8", key: "ucc-device-id" } });
+    const server = await mount({ list: (req) => [move, other].filter((a) => !req.query.get("upstream") || a.upstream!.id === req.query.get("upstream")) });
+    const pick = (await screen.findByRole("combobox", { name: "Service" })) as HTMLSelectElement;
+    expect(Array.from(pick.options).map((o) => o.textContent)).toEqual(["Every service", "UCC platform", "Second platform"]);
+    fireEvent.change(pick, { target: { value: uuidFor("cloud-2") } });
+    await waitFor(() => expect(screen.getByTestId("approvals-count").textContent).toBe("1"));
+    expect(server.callsTo("GET", "/approvals").some((c) => c.query.includes(`upstream=${uuidFor("cloud-2")}`))).toBe(true);
+    // The other service is still there to go back to.
+    expect(Array.from(pick.options)).toHaveLength(3);
   });
 
   it("teaches what lands here when nothing waits", async () => {

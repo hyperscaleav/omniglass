@@ -28,15 +28,19 @@ export const kindWord = (kind: string) => KIND_WORDS[kind] ?? kind.replaceAll("_
 
 // What each kind is, for its tooltip.
 export const KIND_HINTS: Record<string, string> = {
-  first_match: "The driver's match found one thing for this record, and its service does not link matches automatically. Until you approve it, the record's values land nowhere and no command goes through it.",
+  first_match: "The driver's match found one thing for this record. A match never links by itself: until you approve it, the record's values land nowhere and no command goes through it.",
   ambiguous_match: "The driver's match found two or more things this record could be, so it links to none of them by itself. Choose the one it is.",
   link_move: "The driver's match now finds another thing for a linked record. The link does not move by itself, and a link a person made is never moved by a rule. Approve to move it; the old link is kept as history.",
   re_point: "This record has no link, and it matches what another record of the same service is linked to: the service may have given the thing a new ID. Approve to move the link here.",
 };
 
-export async function listApprovals(kind: string, location: string): Promise<Approval[]> {
+// The most items one read lists, and the most one decision call takes.
+export const LIST_MOST = 1000;
+export const DECIDE_MOST = 500;
+
+export async function listApprovals(kind: string, location: string, upstream = ""): Promise<Approval[]> {
   const { data, error } = await api.GET("/approvals", {
-    params: { query: { kind: kind || undefined, location: location || undefined } },
+    params: { query: { kind: kind || undefined, location: location || undefined, upstream: upstream || undefined } },
   });
   if (error) throw error;
   return (data?.approvals ?? []) as Approval[];
