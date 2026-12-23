@@ -156,3 +156,32 @@ func TestALogLineFollowsTheRelationshipEnd(t *testing.T) {
 		t.Errorf("codec-1 reads %+v (%v), want no line: the record no longer described it", codec, err)
 	}
 }
+
+// TestARecordsLinesStayOffItsServiceOnceItsComponentGoes: a record linked
+// before the service first named it, and that sends nothing but log lines, is
+// noted as a record by those lines alone (#3820). Deleting the component takes
+// the relationship, and the lines do not turn into the service's own.
+func TestARecordsLinesStayOffItsServiceOnceItsComponentGoes(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newFanIngest(t)
+	f.withCodec(t)
+	all := scope.Set{All: true}
+	subject, ev := f.webhookLane(&ogv1.TelemetryBatch{Logs: []*ogv1.LogLine{
+		{Message: "about the codec", Identity: &ogv1.Identity{Key: "ucc-room-id", Value: "zr-c"}}, {Message: "about itself"}}})
+	f.deliver(t, subject, ev, "")
+	if n := f.count(t, `select count(*) from kept_record where service_id = $1 and value = 'zr-c'`, f.managedBy); n != 1 {
+		t.Errorf("%d kept records for zr-c, want the one its line notes", n)
+	}
+	if err := f.gw.DeleteComponent(f.ctx, "", "codec-1", all, all); err != nil {
+		t.Fatal(err)
+	}
+	own, err := f.gw.ListComponentLogs(f.ctx, "meetings-cloud", storage.Trailing(time.Hour), 10, storage.LogFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(own) != 1 || own[0].Message != "about itself" {
+		t.Errorf("meetings-cloud's Logs show %+v once the codec is gone, want only its own line", own)
+	}
+}

@@ -38,6 +38,9 @@ type LogLineWrite struct {
 	// line the ingest placed on the component its record is about, empty on a
 	// line a component reported itself.
 	UpstreamID string
+	// Record is set on a line a service keeps under one of its records (#3820),
+	// as on a kept value: the line is at the record's instance.
+	Record *KeptRecord
 }
 
 // OutpostLogWrite is one of an outpost's own log lines to persist: the self-log lane
@@ -204,6 +207,10 @@ func (p *PG) writeLogLines(ctx context.Context, tx pgx.Tx, lines []LogLineWrite)
 		sev, fac, corr, attr, label := nullableLogFields(severity, logline.Clean(l.Facility), logline.Clean(l.CorrelationID), attributes, logline.CleanAttributes(l.Labels))
 		sevs[i], facs[i], corrs[i], attrs[i], labels[i] = textOrNull(sev), textOrNull(fac), textOrNull(corr), textOrNull(attr), textOrNull(label)
 		instances[i], sources[i], messages[i] = logline.Clean(l.Instance), logline.Clean(l.Source), message
+	}
+	// A record may send nothing but lines, and then only this notes it.
+	if err := noteKeptRecords(ctx, tx, keptRecordsOf(lines, arcs, func(l LogLineWrite) (*KeptRecord, string) { return l.Record, l.Instance })); err != nil {
+		return err
 	}
 	// Each row's id is drawn in its own CTE row beside its ordinal and the
 	// insert writes that id, so the ids come back paired with the batch's

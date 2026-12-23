@@ -900,6 +900,7 @@ func (s *Server) deriveSamples(ev *ogv1.TelemetryBatch, bind ingestBinding, reg 
 			// A line a component reads stays under its record (#3820).
 			if st.record != "" {
 				w.Instance = recordInstance(st.record, st.line.GetInstance())
+				w.Record = &storage.KeptRecord{}
 			}
 			rows.Strays = append(rows.Strays, w)
 		}
