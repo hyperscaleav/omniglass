@@ -11,6 +11,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
 // A command sent through a managing component (#3633): a UCC platform read by
@@ -132,11 +133,6 @@ func (r *routeRig) fanVolume(t *testing.T, v float64) {
 	}
 }
 
-func allRoute() storage.CommandRouteScopes {
-	all := scope.Set{All: true}
-	return storage.CommandRouteScopes{ComponentRead: all, CommandIssue: all}
-}
-
 func (r *routeRig) issue(commandType, value, params string) (*storage.Command, error) {
 	var v, p []byte
 	if value != "" {
@@ -145,7 +141,7 @@ func (r *routeRig) issue(commandType, value, params string) (*storage.Command, e
 	if params != "" {
 		p = []byte(params)
 	}
-	return r.gw.IssueComponentCommand(r.ctx, r.actor, r.codec, commandType, "", v, p, allRoute())
+	return r.gw.IssueComponentCommand(r.ctx, r.actor, r.codec, commandType, "", v, p)
 }
 
 func (r *routeRig) mustIssue(t *testing.T, commandType, value, params string) *storage.Command {
@@ -278,30 +274,33 @@ func TestTheComponentsOwnCommandWinsWhileItsPollsAreUp(t *testing.T) {
 	}
 }
 
-// The caller needs command:issue on the platform too. One who may not read the
-// platform is told nothing about it, and neither refusal records anything.
-func TestARoutedCommandNeedsTheManagerToo(t *testing.T) {
+// A refusal names the platform by its name and says nothing else of it: not
+// its endpoint, nor the record it knows the codec by, since the caller may not
+// be able to read it (#3889). No refusal records anything.
+func TestARefusalNamesTheManagerAndNothingElse(t *testing.T) {
 	t.Parallel()
 	r := newRouteRig(t, codecSpec)
-	all, codec := scope.Set{All: true}, scope.Set{IDs: []string{r.codec}}
-	for name, c := range map[string]struct {
-		sc    storage.CommandRouteScopes
-		named bool
-	}{
-		"who may read the platform": {storage.CommandRouteScopes{ComponentRead: all, CommandIssue: codec}, true},
-		"who may not":               {storage.CommandRouteScopes{ComponentRead: codec, CommandIssue: codec}, false},
-		"who may issue, not read":   {storage.CommandRouteScopes{ComponentRead: codec, CommandIssue: all}, false},
-	} {
-		// The platform being down must not show either.
-		_, err := r.gw.IssueComponentCommand(r.ctx, r.actor, r.codec, "reboot", "", nil, nil, c.sc)
-		var refused *storage.CommandRouteRefusal
-		if !errors.As(err, &refused) || !refused.Forbidden {
-			t.Fatalf("a caller %s = %v, want forbidden", name, err)
+	refused := func(state string) {
+		t.Helper()
+		_, err := r.issue("reboot", "", "")
+		var no *storage.CommandRouteRefusal
+		if !errors.As(err, &no) || !strings.HasPrefix(no.Reason, "ucc-cloud ") {
+			t.Fatalf("issue %s = %v, want refused naming the platform", state, err)
 		}
-		if named := strings.Contains(refused.Reason, "ucc-cloud"); named != c.named || strings.Contains(refused.Reason, "D-1") {
-			t.Errorf("a caller %s is told %q", name, refused.Reason)
+		for _, hidden := range []string{"D-1", r.uccEP, r.ucc, r.rel, "outpost-a"} {
+			if strings.Contains(no.Reason, hidden) {
+				t.Errorf("issue %s is told %q, which holds %q", state, no.Reason, hidden)
+			}
 		}
 	}
+	r.exec(t, `insert into alarm (component_id, severity, message, dedup_key) values ($1, (select name from severity_level where health_effect = 'outage' order by rank limit 1), 'off', 'test')`, r.ucc)
+	refused("while it is out")
+	r.exec(t, `update alarm set cleared_at = now() where component_id = $1`, r.ucc)
+	r.read(t, r.ucc, r.uccEP, "endpoint-reachable", "down")
+	refused("while it is not answering")
+	r.read(t, r.ucc, r.uccEP, "endpoint-reachable", "up")
+	r.exec(t, `delete from manages_relationship_live where relationship_id = $1`, r.rel)
+	refused("before it reported the record")
 	if n := r.count(t, `select count(*) from command where component_id = $1`, r.codec); n != 0 {
 		t.Errorf("refusals recorded %d commands", n)
 	}
@@ -317,7 +316,7 @@ func TestARoutedCommandIsRefusedWhileTheManagerCannotPassItOn(t *testing.T) {
 		t.Helper()
 		_, err := r.issue("reboot", "", "")
 		var no *storage.CommandRouteRefusal
-		if !errors.As(err, &no) || no.Forbidden || !strings.Contains(no.Reason, want) {
+		if !errors.As(err, &no) || !strings.Contains(no.Reason, want) {
 			t.Errorf("issue = %v, want refused with %q", err, want)
 		}
 	}
@@ -346,7 +345,7 @@ func TestARoutedCommandStillGoesForARecordThePlatformDoesNotList(t *testing.T) {
 		t.Helper()
 		_, err := r.issue("reboot", "", "")
 		var no *storage.CommandRouteRefusal
-		if !errors.As(err, &no) || no.Forbidden || !strings.Contains(no.Reason, want) {
+		if !errors.As(err, &no) || !strings.Contains(no.Reason, want) {
 			t.Errorf("issue = %v, want refused with %q", err, want)
 		}
 	}
@@ -718,9 +717,10 @@ func TestADeletedManagerLeavesTheCommand(t *testing.T) {
 	}
 }
 
-// A manages relationship a match made hands nobody a command (#3760): one
-// sent through it takes command:issue on both components, as through a
-// relationship made by hand.
+// A manages relationship from an approved match hands nobody a command (#3760): one
+// sent through it takes command:issue on the component it is for, as through
+// a relationship made by hand, and command:issue on the platform alone
+// commands none of the components it manages (#3889).
 func TestAMatchGivesNobodyACommand(t *testing.T) {
 	t.Parallel()
 	r := newRouteRig(t, codecSpec)
@@ -751,28 +751,21 @@ func TestAMatchGivesNobodyACommand(t *testing.T) {
 		Unmatched: []storage.UnmatchedRecordWrite{{ManagedByID: r.ucc, Key: "ucc-room-id", Value: "D-1", Count: 1, FirstAt: now, LastAt: now}},
 		Records:   []storage.ServiceRecordWrite{{ServiceID: r.ucc, Key: "ucc-room-id", Value: "D-1", Fields: map[string]string{"ucc-room-id": "D-1"}}}})
 	must(err)
-	_, err = r.gw.MatchRecords(r.ctx)
+	_, err = storagetest.MatchAndApprove(r.ctx, r.gw)
 	must(err)
-	if n := r.count(t, `select count(*) from manages_relationship where by = 'match' and ended_at is null and downstream_component_id = $1`, r.codec); n != 1 {
-		t.Fatalf("the match made %d manages relationships, want one", n)
-	}
 	r.report(t, "D-1")
-	for who, issue := range map[string]scope.Set{"the codec alone": {IDs: []string{r.codec}}, "the platform alone": {IDs: []string{r.ucc}}, "neither": {}} {
-		// The issue route's two steps: the component, then what manages it.
-		id, err := r.gw.ResolveActionTarget(r.ctx, "component", r.codec, all, issue)
-		if err == nil {
-			_, err = r.gw.IssueComponentCommand(r.ctx, r.actor, id, "reboot", "", nil, nil, storage.CommandRouteScopes{ComponentRead: all, CommandIssue: issue})
-		}
-		var refused *storage.CommandRouteRefusal
-		if !(errors.As(err, &refused) && refused.Forbidden) && !errors.Is(err, storage.ErrComponentForbidden) {
+	for who, issue := range map[string]scope.Set{"the platform alone": {IDs: []string{r.ucc}}, "neither": {}} {
+		// The issue route's check is on the component it is for.
+		if _, err := r.gw.ResolveActionTarget(r.ctx, "component", r.codec, all, issue); !errors.Is(err, storage.ErrComponentForbidden) {
 			t.Errorf("a caller with command:issue on %s = %v, want forbidden", who, err)
 		}
 	}
-	if n := r.count(t, `select count(*) from command where component_id = $1`, r.codec); n != 0 {
-		t.Errorf("refusals recorded %d commands", n)
-	}
-	if v := r.command(t, r.mustIssue(t, "reboot", "", `{"reason": "hung"}`).ID).Via; v != "ucc-cloud" {
-		t.Errorf("with both the reboot went through %q, want the platform", v)
+	id, err := r.gw.ResolveActionTarget(r.ctx, "component", r.codec, all, scope.Set{IDs: []string{r.codec}})
+	must(err)
+	cmd, err := r.gw.IssueComponentCommand(r.ctx, r.actor, id, "reboot", "", nil, nil)
+	must(err)
+	if v := r.command(t, cmd.ID).Via; v != "ucc-cloud" {
+		t.Errorf("with the codec alone the reboot went through %q, want the platform", v)
 	}
 }
 

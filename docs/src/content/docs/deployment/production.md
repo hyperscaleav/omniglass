@@ -84,6 +84,14 @@ upgraded member once as a single member, with no cluster port, and wait for the 
 stream is drained and deleted; then start it clustered. A fresh install, or one whose store holds nothing,
 has no step to take.
 
+**After upgrading from 0.2.0, look over what each platform is linked to.** In 0.2.0 a person could tie a service's
+record to the component or system it was about, with edit rights on both. The upgrade turns
+each of those into a [link](/concepts/fleet/relationships/#manages-a-component-manages-a-system-or-another-component).
+It keeps working, so no data stops. A link to a component now also carries commands: anyone who may command the
+component can send one through the platform. Making such a link today takes
+[command rights on both ends](/concepts/access/identity-access/#who-decides-a-link), and these were never
+asked for that. So open each platform's own page, read the **Manages** card, and end any link you do not want.
+
 ## Sizing PostgreSQL
 
 Postgres ships with settings sized for a small machine it shares with other work, and a fleet's

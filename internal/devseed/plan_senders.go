@@ -146,7 +146,7 @@ func mintSecretValue() (string, error) {
 // relationships that place its records, and returns how many it seeded.
 func seedPlanSenders(ctx context.Context, gw storage.Gateway, actorID string, senders []plannedSender, compIDs []string, sysIDs map[string]string) (int, error) {
 	all := scope.Set{All: true}
-	sc := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
+	sc := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all, ComponentCommand: all}
 	for _, s := range senders {
 		st, err := gw.GetSecretType(ctx, s.SecretType)
 		if err != nil {
@@ -200,15 +200,11 @@ type serviceRow struct {
 // the system's name, the id the simulator's world gives it, of the type
 // its driver provides on that record (a booking service schedules its systems;
 // anything else manages what it reports on). A record the service's driver
-// matches gets none (#3760): the meeting platform's components and systems link
-// themselves, by the serial number each device says, each by a manages
-// relationship. The booking, scheduling, recording and support services keep
-// theirs, since they name a system by an id of their own and say nothing else of
-// it that a system could be told by. The service's own endpoints are the
-// ordinary polled ones. It returns how many services it seeded.
+// matches is linked by seedPlatformLinks instead. The service's own endpoints
+// are the ordinary polled ones. It returns how many services it seeded.
 func seedPlanServices(ctx context.Context, gw storage.Gateway, actorID string, rows planRows, compIDs []string, sysIDs map[string]string) (int, error) {
 	all := scope.Set{All: true}
-	sc := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
+	sc := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all, ComponentCommand: all}
 	for _, sr := range rows.Services {
 		c := rows.Components[sr.Comp]
 		sp, err := productDriverSpec(c.Product)
@@ -258,6 +254,76 @@ func productDriverSpec(product string) (*driver.Spec, error) {
 	return nil, fmt.Errorf("no product %s", product)
 }
 
+// seedPlatformLinks makes the links a person would approve on each service whose
+// driver matches its records (#3889): a match only proposes, and a lab comes up
+// linked with nobody clicking. The world gives each component's id on the
+// platform, so the seed knows which record is which before any is heard. It
+// leaves the system with the mistyped serial number to the match, so its records
+// wait in Approvals for a learner to approve. A component or service an earlier
+// seed made keeps the links it has, so one a person ended stays ended.
+func seedPlatformLinks(ctx context.Context, gw storage.Gateway, actorID string, rows planRows, compIDs []string, created []bool, sysIDs map[string]string) error {
+	all := scope.Set{All: true}
+	sc := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all, ComponentCommand: all}
+	waiting := ""
+	if m, ok := mistypedSerial(rows, silentProducts()); ok {
+		waiting = rows.Components[m.Of].System
+	}
+	managed := map[string][]int{}
+	for i, c := range rows.Components {
+		if c.System != "" && c.System != waiting && scenario.PlatformManages(c.Platform) {
+			managed[c.System] = append(managed[c.System], i)
+		}
+	}
+	for _, sr := range rows.Services {
+		c := rows.Components[sr.Comp]
+		if !matchesRecords(c.Product) {
+			continue
+		}
+		sp, err := productDriverSpec(c.Product)
+		if err != nil {
+			return fmt.Errorf("devseed: service %s: %w", c.Key, err)
+		}
+		link := func(kind, value, id string) error {
+			for _, p := range sp.Provides {
+				if p.For != kind || p.RecordKey == nil || len(p.Match) == 0 {
+					continue
+				}
+				if err := seedRecord(ctx, gw, actorID, p.Type, compIDs[sr.Comp], p.RecordKey.Key, value, kind, id, sc); err != nil {
+					return fmt.Errorf("devseed: link %s of %s: %w", value, c.Key, err)
+				}
+			}
+			return nil
+		}
+		for _, sys := range sr.Systems {
+			// The platform lists a system once something in it is signed in.
+			if created[sr.Comp] && len(managed[sys]) > 0 {
+				if err := link(relationship.KindSystem, sys, sysIDs[sys]); err != nil {
+					return err
+				}
+			}
+			for _, i := range managed[sys] {
+				if !created[i] {
+					continue
+				}
+				if err := link(relationship.KindComponent, scenario.DeviceID(rows.Components[i].Name), compIDs[i]); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// silentProducts says whether a product has no driver, so a component of it
+// reports nothing of itself.
+func silentProducts() func(product string) bool {
+	silent := map[string]bool{}
+	for _, p := range fleetProducts() {
+		silent[p.Name] = p.Driver == ""
+	}
+	return func(product string) bool { return silent[product] }
+}
+
 // matchesRecords says whether a product's driver matches the records it lists to
 // components and systems (#3760).
 func matchesRecords(product string) bool {
@@ -273,7 +339,7 @@ type mistyped struct{ On, Of int }
 // a learner meets a record that matches two components: a component that reports
 // nothing of itself holds the serial number of the scheduling panel in the same
 // system, as when a person reads the wrong label. The panel's system has another
-// component the platform manages, so the system itself still matches. False for a
+// component the platform manages, so the system itself can still match. False for a
 // plan with no such pair. Pure: silent says a product has no driver.
 func mistypedSerial(rows planRows, silent func(product string) bool) (mistyped, bool) {
 	managed, on := map[string]int{}, map[string]int{}
@@ -299,11 +365,7 @@ func mistypedSerial(rows planRows, silent func(product string) bool) (mistyped, 
 // seedMistypedSerial types it, once: on a component an earlier seed made it is
 // the operator's to keep, clear or correct.
 func seedMistypedSerial(ctx context.Context, gw storage.Gateway, actorID string, rows planRows, compIDs []string, created []bool) error {
-	silent := map[string]bool{}
-	for _, p := range fleetProducts() {
-		silent[p.Name] = p.Driver == ""
-	}
-	m, ok := mistypedSerial(rows, func(product string) bool { return silent[product] })
+	m, ok := mistypedSerial(rows, silentProducts())
 	if !ok || !created[m.On] {
 		return nil
 	}

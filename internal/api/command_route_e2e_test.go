@@ -1,13 +1,19 @@
 package api_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+
+	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -26,6 +32,7 @@ type routedWire struct {
 	ExecError   string          `json:"exec_error"`
 	Reason      string          `json:"reason"`
 	Intended    json.RawMessage `json:"intended"`
+	IssuerID    string          `json:"issuer_id"`
 	Via         *struct {
 		RelationshipType string `json:"relationship_type"`
 		RelationshipID   string `json:"relationship_id"`
@@ -35,18 +42,27 @@ type routedWire struct {
 	} `json:"via"`
 }
 
-// A command through the component that manages another, over HTTP (#3633): it
-// needs command:issue on both, says which component sends it to a caller who
-// may read that one, is refused with a plain reason while that one is down,
-// and keeps its relationship from being purged until it ends.
-func TestRoutedCommandOverHTTP(t *testing.T) {
-	t.Parallel()
+// routedHTTP is ucc-cloud, on outpost edge-cloud, managing panel-1 as record
+// D-1, which it has reported, so a command to the panel can go through it.
+type routedHTTP struct {
+	*relationshipE2E
+	pg       *storage.PG
+	rel      relationshipWire
+	endpoint string // the platform's endpoint
+}
+
+func newRoutedHTTP(t *testing.T) *routedHTTP {
+	t.Helper()
 	f := newRelationshipE2E(t)
-	gw, err := storage.NewPG(f.ctx, f.dsn)
+	// A server with a key of its own, so a secret can be sealed on the platform.
+	gw, err := storage.NewPG(f.ctx, f.dsn, storage.WithSecretProvider(secret.NewStaticProvider(bytes.Repeat([]byte{0x7}, 32))))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(gw.Close)
+	srv := httptest.NewServer(api.NewHandler(gw))
+	t.Cleanup(srv.Close)
+	f.c = &apiClient{t: t, ctx: f.ctx, base: srv.URL}
 	all := scope.Set{All: true}
 	if _, err := gw.CreateOutpost(f.ctx, "", storage.OutpostSpec{Name: "edge-cloud"}, all, all); err != nil {
 		t.Fatal(err)
@@ -61,38 +77,50 @@ func TestRoutedCommandOverHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	drv, comp, outpost := "ucc-proto", "ucc-cloud", "edge-cloud"
-	if _, err := gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost, Inputs: map[string]string{"host": "10.20.9.60"}}, all); err != nil {
+	ep, err := gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost, Inputs: map[string]string{"host": "10.20.9.60"}}, all)
+	if err != nil {
 		t.Fatal(err)
 	}
-	var rel relationshipWire
-	mustJSON(t, f.c.do(f.owner, http.MethodPost, "/relationships", manageBody("ucc-cloud", "D-1", "panel-1"), http.StatusCreated), &rel)
-	// The platform has reported the record, so a command can go through it.
-	if _, err := gw.ResolveRecordOwners(f.ctx, map[string][]storage.IdentityKey{f.ids["ucc-cloud"]: {{Key: "ucc-room-id", Value: "D-1"}}}); err != nil {
+	r := &routedHTTP{relationshipE2E: f, pg: gw, endpoint: ep.Name}
+	r.manage(t, "D-1", "panel-1")
+	return r
+}
+
+// manage makes the platform manage a component as a record, and reports the
+// record, so a command can go through it.
+func (r *routedHTTP) manage(t *testing.T, record, component string) {
+	t.Helper()
+	mustJSON(t, r.c.do(r.owner, http.MethodPost, "/relationships", manageBody("ucc-cloud", record, component), http.StatusCreated), &r.rel)
+	if _, err := r.pg.ResolveRecordOwners(r.ctx, map[string][]storage.IdentityKey{r.ids["ucc-cloud"]: {{Key: "ucc-room-id", Value: record}}}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// A command through the component that manages another, over HTTP (#3633): it
+// needs command:issue on the component it is for and nothing on the manager
+// (#3889), says which component sends it to a caller who may read that one, is
+// refused with a plain reason while that one is down, and keeps its
+// relationship from being purged until it ends.
+func TestRoutedCommandOverHTTP(t *testing.T) {
+	t.Parallel()
+	r := newRoutedHTTP(t)
+	f, gw, rel := r.relationshipE2E, r.pg, r.rel
 	reboot := map[string]any{"command_type": "reboot"}
 	const issue = "/components/panel-1/commands:issue"
 	on := func(role, component string) grant {
 		return grant{role: role, scopeKind: "component", scopeID: f.ids[component]}
 	}
 
-	// One end is not enough, and what each is told is only what it may know.
-	panelOnly := f.user("panel-commander", on("operator", "panel-1"))
-	if st, raw := f.c.send(panelOnly, http.MethodPost, issue, reboot); st != http.StatusForbidden || strings.Contains(string(raw), "ucc") || strings.Contains(string(raw), "D-1") {
-		t.Errorf("commanding the panel alone = %d %s, want a 403 that does not name the platform", st, raw)
-	}
+	// The platform alone is not enough: the panel is outside its read.
 	uccOnly := f.user("ucc-commander", on("operator", "ucc-cloud"))
 	st, raw := f.c.send(uccOnly, http.MethodPost, issue, reboot)
 	missing, none := f.c.send(uccOnly, http.MethodPost, "/components/no-such/commands:issue", reboot)
 	if st != http.StatusNotFound || missing != st || string(raw) != string(none) {
 		t.Errorf("commanding the platform alone = %d %s, want the 404 an unknown component gets (%s)", st, raw, none)
 	}
-	readsAll := f.user("panel-commander-reads-all", on("operator", "panel-1"), grant{role: "viewer", scopeKind: "all"})
-	if st, raw := f.c.send(readsAll, http.MethodPost, issue, reboot); st != http.StatusForbidden || !strings.Contains(string(raw), "ucc-cloud") {
-		t.Errorf("reading the platform without commanding it = %d %s, want a 403 naming it", st, raw)
-	}
+	panelOnly := f.user("panel-commander", on("operator", "panel-1"))
 
-	// Both ends: it is sent, and says through what.
+	// A commander of both: it is sent, and says through what.
 	both := f.user("both-commander", on("operator", "panel-1"), on("operator", "ucc-cloud"))
 	var sent routedWire
 	mustJSON(t, f.c.do(both, http.MethodPost, issue, reboot, http.StatusOK), &sent)
@@ -140,10 +168,7 @@ func TestRoutedCommandOverHTTP(t *testing.T) {
 	f.c.do(f.owner, http.MethodPost, "/relationships/"+rel.ID+":purge", nil, http.StatusNoContent)
 
 	// A value through a new relationship, then a refusal while the platform is out.
-	mustJSON(t, f.c.do(f.owner, http.MethodPost, "/relationships", manageBody("ucc-cloud", "D-1", "panel-1"), http.StatusCreated), &rel)
-	if _, err := gw.ResolveRecordOwners(f.ctx, map[string][]storage.IdentityKey{f.ids["ucc-cloud"]: {{Key: "ucc-room-id", Value: "D-1"}}}); err != nil {
-		t.Fatal(err)
-	}
+	r.manage(t, "D-1", "panel-1")
 	var volume routedWire
 	mustJSON(t, f.c.do(both, http.MethodPost, issue, map[string]any{"command_type": "set-volume", "value": 0.4}, http.StatusOK), &volume)
 	if string(volume.Intended) != "0.4" || volume.Settlement != "pending" || volume.Via == nil || volume.Via.Component != "ucc-cloud" {
@@ -155,7 +180,123 @@ func TestRoutedCommandOverHTTP(t *testing.T) {
 	if st, raw := f.c.send(both, http.MethodPost, issue, reboot); st != http.StatusConflict || !strings.Contains(string(raw), "open outage alarm") {
 		t.Errorf("a reboot while the platform is out = %d %s, want a 409 saying so", st, raw)
 	}
-	if st, raw := f.c.send(panelOnly, http.MethodPost, issue, reboot); st != http.StatusForbidden || strings.Contains(string(raw), "alarm") {
-		t.Errorf("the same from someone who may not command the platform = %d %s, want only the 403", st, raw)
+}
+
+// Access to a command a component hands to the platform that manages it is
+// governed by the component (#3889): command:issue on one display sends its
+// reboot through the platform, with no grant on the platform. It gains nothing
+// else there: not the platform, its other displays, its endpoint or its
+// secret. What it is told about the platform is its name, and no more. The
+// audit row names the person, the display and the platform.
+func TestACommandThroughAPlatformNeedsOnlyTheDisplay(t *testing.T) {
+	t.Parallel()
+	r := newRoutedHTTP(t)
+	f := r.relationshipE2E
+	f.component("panel-2", f.display)
+	f.ids["panel-2"] = entityID(t, f.c, f.owner, "/components", "panel-2")
+	r.manage(t, "D-2", "panel-2")
+	all, platform := scope.Set{All: true}, "ucc-cloud"
+	if _, err := r.pg.CreateSecret(f.ctx, "", storage.SecretSpec{Name: "ucc-api-key", SecretType: "hmac-key", OwnerKind: "component", OwnerName: &platform,
+		Fields: map[string]string{"key": "sealed-key-material"}, OwnerRead: all}, all, true); err != nil {
+		t.Fatal(err)
+	}
+	reboot := map[string]any{"command_type": "reboot"}
+	panelOnly := f.user("panel-1-commander", grant{role: "operator", scopeKind: "component", scopeID: f.ids["panel-1"]})
+	hidden := []string{f.ids["ucc-cloud"], r.rel.ID, "D-1", "D-2", "edge-cloud", r.endpoint, "ucc-proto", "sealed-key-material"}
+	tells := func(what string, raw []byte) {
+		t.Helper()
+		for _, s := range hidden {
+			if strings.Contains(string(raw), s) {
+				t.Errorf("%s holds %q: %s", what, s, raw)
+			}
+		}
+	}
+
+	// The reboot is sent through the platform.
+	raw := f.c.do(panelOnly, http.MethodPost, "/components/panel-1/commands:issue", reboot, http.StatusOK)
+	var sent routedWire
+	mustJSON(t, raw, &sent)
+	if sent.CommandType != "reboot" || sent.Component != "panel-1" || sent.Status != "issued" || sent.Via == nil || !sent.Via.Hidden || sent.Via.Component != "ucc-cloud" || sent.Via.ComponentID != "" {
+		t.Errorf("the reboot = %+v via %+v", sent, sent.Via)
+	}
+	tells("the reboot's answer", raw)
+	pulled, err := r.pg.PendingOutpostCommands(f.ctx, "edge-cloud")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pulled) != 1 || pulled[0].ID != sent.ID || pulled[0].Line != "REBOOT D-1" {
+		t.Errorf("the platform's outpost pulled %+v, want the reboot for D-1", pulled)
+	}
+	if n := f.count(`select count(*) from audit_log where resource = 'command' and resource_id = $1 and verb = 'issue'
+		and actor_user_id = $2::uuid and new->>'owner' = $3 and new->>'via' = $4`,
+		fmt.Sprint(sent.ID), sent.IssuerID, f.ids["panel-1"], f.ids["ucc-cloud"]); n != 1 {
+		t.Errorf("%d audit rows name the person, the display and the platform, want 1", n)
+	}
+
+	// The platform's other display is not theirs to command.
+	st, got := f.c.send(panelOnly, http.MethodPost, "/components/panel-2/commands:issue", reboot)
+	missing, none := f.c.send(panelOnly, http.MethodPost, "/components/no-such/commands:issue", reboot)
+	if st != http.StatusNotFound || missing != st || string(got) != string(none) {
+		t.Errorf("commanding the platform's other display = %d %s, want the 404 an unknown component gets (%s)", st, got, none)
+	}
+
+	// Nor is anything else of the platform's theirs to read.
+	for _, path := range []string{"/components/ucc-cloud", "/components/panel-2", "/endpoints/" + r.endpoint,
+		"/components/ucc-cloud/commands", "/components/panel-2/commands"} {
+		if st, got := f.c.send(panelOnly, http.MethodGet, path, nil); st != http.StatusNotFound {
+			t.Errorf("GET %s = %d %s, want 404", path, st, got)
+		}
+	}
+	if st, got := f.c.send(panelOnly, http.MethodPost, "/secrets/ucc-api-key:reveal", nil); st != http.StatusNotFound {
+		t.Errorf("revealing the platform's secret = %d %s, want 404", st, got)
+	}
+	for _, path := range []string{"/secrets", "/endpoints", "/components"} {
+		tells("GET "+path, f.c.do(panelOnly, http.MethodGet, path, nil, http.StatusOK))
+	}
+
+	// A refusal names the platform by its name, and nothing more of it.
+	if _, err := r.pg.RaiseAlarm(f.ctx, "", "ucc-cloud", storage.AlarmSpec{Severity: "high", Message: "the platform is out"}); err != nil {
+		t.Fatal(err)
+	}
+	st, got = f.c.send(panelOnly, http.MethodPost, "/components/panel-1/commands:issue", reboot)
+	if st != http.StatusConflict || !strings.Contains(string(got), "ucc-cloud manages this component and has an open outage alarm") {
+		t.Errorf("a reboot while the platform is out = %d %s, want a 409 naming it", st, got)
+	}
+	tells("the refusal", got)
+}
+
+// A link from before making one took command rights stands, and carries commands
+// for whoever may command the component (ADR-3889, point 9). That is on purpose:
+// a match once made links by itself, and a v0.2.0 identity binding, made with
+// edit rights alone, became one when it was upgraded.
+func TestALinkFromBeforeTheRuleStillCarriesCommands(t *testing.T) {
+	t.Parallel()
+	r := newRoutedHTTP(t)
+	f := r.relationshipE2E
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(f.ctx)
+	panelOnly := f.user("panel-1-commander", grant{role: "operator", scopeKind: "component", scopeID: f.ids["panel-1"]})
+	for _, by := range []string{"match", "hand"} {
+		if _, err := conn.Exec(f.ctx, `update manages_relationship set by = $2, created_at = '2026-11-01T00:00:00Z' where id = $1`, r.rel.ID, by); err != nil {
+			t.Fatal(err)
+		}
+		var sent routedWire
+		mustJSON(t, f.c.do(panelOnly, http.MethodPost, "/components/panel-1/commands:issue", map[string]any{"command_type": "reboot"}, http.StatusOK), &sent)
+		if sent.Via == nil || sent.Via.Component != "ucc-cloud" {
+			t.Errorf("the reboot through an older link made by %s went through %+v, want ucc-cloud", by, sent.Via)
+		}
+		pulled, err := r.pg.PendingOutpostCommands(f.ctx, "edge-cloud")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(pulled) != 1 || pulled[0].ID != sent.ID || pulled[0].Line != "REBOOT D-1" {
+			t.Errorf("through an older link made by %s the platform's outpost pulled %+v, want the reboot for D-1", by, pulled)
+		}
+		if err := r.pg.RecordCommandExecution(f.ctx, "edge-cloud", sent.ID, "", "stopped by the test"); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

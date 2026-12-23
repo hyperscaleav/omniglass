@@ -11,7 +11,6 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/relationship"
-	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -24,20 +23,14 @@ import (
 // params) is the sending driver's to say, and is read when it is delivered.
 
 // CommandRouteRefusal is a command that would go through a managing component
-// and may not: the caller cannot command that component (Forbidden), or the
-// component cannot pass it on now. Reason is written for the person asking,
-// and names the managing component only to someone who may read it.
+// that cannot pass it on now. Reason is written for the person asking. It
+// names the managing component by its name alone, since the caller may not be
+// able to read it (#3889).
 type CommandRouteRefusal struct {
-	Forbidden bool
-	Reason    string
+	Reason string
 }
 
 func (e *CommandRouteRefusal) Error() string { return "storage: command refused: " + e.Reason }
-
-// CommandRouteScopes is what the caller may do to a managing component: a
-// command that goes through one needs command:issue on it as well as on the
-// component it is for, and component:read to be told its name.
-type CommandRouteScopes struct{ ComponentRead, CommandIssue scope.Set }
 
 // commandRoute is the relationship one command goes through and what it acts on.
 type commandRoute struct {
@@ -63,9 +56,13 @@ func (r *commandRoute) columns() [6]any {
 // sent: the component's own command while its own polls are up, else the one a
 // component that manages it can send for it, else the component's own again (it
 // waits in the queue, and times out with the reason). componentID is resolved,
-// and the caller's command:issue on it already checked, as for IssueCommand;
-// sc is checked here against the managing component.
-func (p *PG) IssueComponentCommand(ctx context.Context, actorID, componentID, commandType, instance string, value, params json.RawMessage, sc CommandRouteScopes) (*Command, error) {
+// and the caller's command:issue on it already checked, as for IssueCommand.
+// That is the whole check: a command the component hands to its manager is the
+// component's, so the caller needs nothing on the manager (#3889). Making a
+// link takes command:issue on both ends (holdToLink), so a new one gives nobody a
+// way to command what they could not. One from before that rule was not held to
+// it, and stands on purpose (ADR-3889, points 3 and 9).
+func (p *PG) IssueComponentCommand(ctx context.Context, actorID, componentID, commandType, instance string, value, params json.RawMessage) (*Command, error) {
 	ct, err := p.GetCommandType(ctx, commandType)
 	if err != nil {
 		return nil, err
@@ -75,7 +72,7 @@ func (p *PG) IssueComponentCommand(ctx context.Context, actorID, componentID, co
 		return nil, fmt.Errorf("storage: begin issue component command: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	m, err := p.chooseManager(ctx, tx, ct, componentID, sc)
+	m, err := p.chooseManager(ctx, tx, ct, componentID)
 	if err != nil {
 		return nil, err
 	}
@@ -111,49 +108,28 @@ func (p *PG) IssueComponentCommand(ctx context.Context, actorID, componentID, co
 type commandManager struct {
 	relationshipID, id, name string
 	instance, key, keyID     string
-	endpoint, reach          string
+	reach                    string
 	how                      driver.ManagedCommand
 	sends                    driver.CommandBinding
 }
 
 // chooseManager is the managing component a command to componentID goes
-// through, nil for the component's own command. The permission on a manager is
-// checked before anything about it is read out, so a refusal tells a caller
-// who cannot read the manager nothing about it. Of several managers the oldest
-// relationship that the caller may use and that can pass the command on wins;
-// with none, the refusal is the first usable one's.
-func (p *PG) chooseManager(ctx context.Context, tx pgx.Tx, ct *CommandType, componentID string, sc CommandRouteScopes) (*commandManager, error) {
+// through, nil for the component's own command. It asks nothing of the
+// caller's grants on the manager (#3889). Of several managers the oldest
+// relationship that can pass the command on wins; with none, the refusal is
+// the oldest one's.
+func (p *PG) chooseManager(ctx context.Context, tx pgx.Tx, ct *CommandType, componentID string) (*commandManager, error) {
 	ownUp, err := ownCommandUp(ctx, tx, ct.Name, componentID)
 	if err != nil || ownUp {
 		return nil, err
 	}
 	managers, err := managersFor(ctx, tx, ct, componentID)
-	if err != nil || len(managers) == 0 {
-		return nil, err
-	}
-	ids := make([]string, len(managers))
-	for i, m := range managers {
-		ids[i] = m.id
-	}
-	readable, err := inScopeIDs(ctx, tx, componentTable, ids, sc.ComponentRead)
 	if err != nil {
 		return nil, err
 	}
-	issuable, err := inScopeIDs(ctx, tx, componentTable, ids, sc.CommandIssue)
-	if err != nil {
-		return nil, err
-	}
-	var forbidden, blocked *CommandRouteRefusal
+	var blocked *CommandRouteRefusal
 	for i := range managers {
 		m := &managers[i]
-		if !readable[m.id] || !issuable[m.id] {
-			if readable[m.id] {
-				forbidden = &CommandRouteRefusal{Forbidden: true, Reason: fmt.Sprintf("this command goes through %s, which you may not send commands to", m.name)}
-			} else if forbidden == nil {
-				forbidden = &CommandRouteRefusal{Forbidden: true, Reason: "this command goes through another component, which you may not send commands to"}
-			}
-			continue
-		}
 		why, err := managerBlocked(ctx, tx, m)
 		if err != nil {
 			return nil, err
@@ -168,7 +144,7 @@ func (p *PG) chooseManager(ctx context.Context, tx pgx.Tx, ct *CommandType, comp
 	if blocked != nil {
 		return nil, blocked
 	}
-	return nil, forbidden
+	return nil, nil
 }
 
 // latestReachSQL is an endpoint's newest own up or down reading (component
@@ -228,7 +204,7 @@ const commandTargetJoins = `left join property_type tp on tp.id = ct.target_prop
 func managersFor(ctx context.Context, tx pgx.Tx, ct *CommandType, componentID string) ([]commandManager, error) {
 	rows, err := tx.Query(ctx, `
 		select r.id::text, up.id::text, up.name, r.upstream_instance, k.name, r.key_id::text,
-			e.name, e.spec, coalesce(`+latestReachSQL("up.id", "e.name")+`, '')
+			e.spec, coalesce(`+latestReachSQL("up.id", "e.name")+`, '')
 		from manages_relationship r
 		join component up on up.id = r.upstream_component_id
 		join property_type k on k.id = r.key_id
@@ -246,7 +222,7 @@ func managersFor(ctx context.Context, tx pgx.Tx, ct *CommandType, componentID st
 	for rows.Next() {
 		var m commandManager
 		var spec []byte
-		if err := rows.Scan(&m.relationshipID, &m.id, &m.name, &m.instance, &m.key, &m.keyID, &m.endpoint, &spec, &m.reach); err != nil {
+		if err := rows.Scan(&m.relationshipID, &m.id, &m.name, &m.instance, &m.key, &m.keyID, &spec, &m.reach); err != nil {
 			return nil, fmt.Errorf("storage: scan what manages %s: %w", componentID, err)
 		}
 		sp, err := driver.Parse(spec)
@@ -263,8 +239,10 @@ func managersFor(ctx context.Context, tx pgx.Tx, ct *CommandType, componentID st
 	return out, rows.Err()
 }
 
-// managerBlocked is why a managing component cannot pass a command on now, as
-// the caller reads it; empty when it can.
+// managerBlocked is why a managing component cannot pass a command on now,
+// empty when it can. It names the manager by its name and says nothing else of
+// it (not its endpoint, nor the record it knows the component by), since the
+// caller may not be able to read it (#3889).
 func managerBlocked(ctx context.Context, q querier, m *commandManager) (string, error) {
 	var out bool
 	if err := q.QueryRow(ctx, `select exists (select 1 from alarm a join severity_level l on l.name = a.severity
@@ -275,7 +253,7 @@ func managerBlocked(ctx context.Context, q querier, m *commandManager) (string, 
 		return fmt.Sprintf("%s manages this component and has an open outage alarm, so it cannot pass the command on", m.name), nil
 	}
 	if m.reach == "down" {
-		return fmt.Sprintf("%s manages this component and is not answering on %s, so it cannot pass the command on", m.name, m.endpoint), nil
+		return fmt.Sprintf("%s manages this component and is not answering, so it cannot pass the command on", m.name), nil
 	}
 	presence, err := managedRecordPresence(ctx, q, m.relationshipID)
 	if err != nil {
@@ -283,9 +261,9 @@ func managerBlocked(ctx context.Context, q querier, m *commandManager) (string, 
 	}
 	switch presence {
 	case presenceNeverReported:
-		return fmt.Sprintf("%s manages this component as %s, which it has never reported, so it cannot pass the command on", m.name, m.instance), nil
+		return fmt.Sprintf("%s manages this component but has never reported it, so it cannot pass the command on", m.name), nil
 	case presenceEnded:
-		return fmt.Sprintf("%s manages this component as %s, which has ended there, so it cannot pass the command on", m.name, m.instance), nil
+		return fmt.Sprintf("%s no longer manages this component, so it cannot pass the command on", m.name), nil
 	}
 	return "", nil
 }

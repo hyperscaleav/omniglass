@@ -12,7 +12,7 @@ import (
 const recordMatchTimeout = 30 * time.Second
 
 // recordMatchEvery is how often the matching pass looks for something to do:
-// about how long a person waits for a new component's values to land. An idle
+// about how long a person waits for a new record's match to show. An idle
 // pass is one small read.
 const recordMatchEvery = 5 * time.Second
 
@@ -31,8 +31,8 @@ func (s *Server) startRecordMatch() error {
 		if err != nil && ctx.Err() == nil {
 			slog.Warn("record matching pass failed", "facility", "ingest", "error", err.Error())
 		}
-		if res.Linked > 0 {
-			slog.Info("records linked by their driver's match", "facility", "ingest", "linked", res.Linked, "looked_at", res.Looked)
+		if res.Proposed > 0 {
+			slog.Info("records matched by their driver wait for approval", "facility", "ingest", "waiting", res.Proposed, "looked_at", res.Looked)
 		}
 		return 0
 	}})

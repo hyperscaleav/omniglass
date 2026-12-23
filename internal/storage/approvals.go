@@ -16,7 +16,7 @@ import (
 
 // The approvals inbox (#3761, Epic #3624, ADR-3624): one platform-wide list of
 // every change that waits for someone who may approve it. Each item has a kind, a subject (what
-// it is about), the permission that approves it, and what approving it does.
+// it is about), the permissions deciding it takes, and what approving it does.
 //
 // Items come from sources. A source knows its own kinds, lists the items of
 // them the caller may see, and carries out an approval or a rejection inside
@@ -25,11 +25,14 @@ import (
 // the filters and the routes stay as they are.
 //
 // The first source is the matching pass's findings (approval_records.go): a
-// record with several candidates, a link the match now says belongs to
-// another thing, and a record that came back under a new ID.
+// first match, a record with several candidates, a link the match now says
+// belongs to another thing, and a record that came back under a new ID.
 
 // The kinds built today.
 const (
+	// ApprovalFirstMatch is a record with no link that the driver's match found
+	// one thing for (#3889). Approving it links it.
+	ApprovalFirstMatch = "first_match"
 	// ApprovalAmbiguousMatch is a record the driver's match found two or more
 	// candidates for. Approving it links it to the one chosen.
 	ApprovalAmbiguousMatch = "ambiguous_match"
@@ -72,8 +75,8 @@ type Approval struct {
 	// Upstream is the component the subject is on, such as the service that
 	// reports the record. Nil when the subject is on nothing.
 	Upstream *MatchedThing
-	// Reason says, in a sentence, why it waits.
-	Reason string
+	// MatchedOn is what the match found the same on both sides.
+	MatchedOn MatchedOn
 	// Current is what the subject is linked to now, nil when nothing, and
 	// CurrentBy how that link was made (hand, match, proposal, seed).
 	// A current the caller may not read is not named: Current is nil and
@@ -86,21 +89,31 @@ type Approval struct {
 	// Choices is what approving it links the subject to: one, or the
 	// candidates to choose from. Found counts them all, those the caller may
 	// not read too.
-	Choices []ApprovalChoice
+	Choices []MatchedThing
 	Found   int
 	// More is whether the match found more than it names: Found then counts
 	// one past the choices it keeps, those the caller may not read too.
 	More bool
-	// Permission is what approving it needs on what it links to, beyond
-	// update on the subject's upstream that every item in the list needs.
-	Permission string
-	// CanApprove is whether the caller holds it, there and on what the subject
-	// is linked to now.
+	// Permissions is what deciding it takes on each end, and Missing those of
+	// them the caller lacks: on the upstream, and on each choice it may read.
+	Permissions []LinkRight
+	Missing     []MissingRight
+	// CanApprove is whether the caller holds them all for a choice it may read,
+	// and so may approve or reject it.
 	CanApprove bool
 	// Locations is where its choices and its current link are, among those
 	// the caller may read: what the location filter looks at.
-	Locations    []ApprovalPlace
-	WaitingSince time.Time
+	Locations []ApprovalPlace
+	// ProposedAt is since when the match has found this.
+	ProposedAt time.Time
+}
+
+// MatchedOn is the field an item matched on, by its label, and its value. A
+// system found through a component in it names the components that carry the
+// value, those the caller may read.
+type MatchedOn struct {
+	LookedUp
+	Components []MatchedThing
 }
 
 // ApprovalSubject is what an item is about: its kind (record), its name (the
@@ -108,22 +121,22 @@ type Approval struct {
 // them), and, for a record, its key.
 type ApprovalSubject struct{ Kind, Name, Label, Key string }
 
-// ApprovalChoice is one thing an approval may link the subject to, and
-// whether the caller may update it.
-type ApprovalChoice struct {
-	MatchedThing
-	CanChoose bool
-}
-
 // ApprovalPlace is a location by id, name and label.
 type ApprovalPlace struct{ ID, Name, Label string }
 
-// ApprovalFilter narrows the list: by kind, and by location (a name, uuid or
+// ApprovalFilter narrows the list: by kind, by the component its items are on,
+// and by location (a name, uuid or
 // dotted address: an item any of whose choices or current link sits there or
 // below).
 type ApprovalFilter struct {
 	Kind     string
 	Location string
+	// Upstream narrows the list to the items of one component, such as the
+	// service that reports the records: its name, uuid or dotted address.
+	Upstream string
+	// upstreamID is Upstream as the inbox hands it to a source, empty for no
+	// filter.
+	upstreamID string
 	// within is the location filter as the inbox hands it to a source: the
 	// location and every one below it, nil for no filter.
 	within []string
@@ -152,6 +165,8 @@ type ApprovalResult struct {
 // made, if any, and what the audit row says of the item.
 type ApprovalDone struct {
 	RelationshipID string
+	// Start is when that relationship starts, which may be before the approval.
+	Start *time.Time
 	// Name is what the audit trail names the item by, such as its record.
 	Name  string
 	Audit any
@@ -231,6 +246,13 @@ func (p *PG) ListApprovals(ctx context.Context, f ApprovalFilter, sc ApprovalSco
 		}
 		f.within = slices.Sorted(maps.Keys(within))
 	}
+	if f.Upstream != "" {
+		c, err := scopedByNameInScope(ctx, tx, componentConfig, f.Upstream, "component", sc.ComponentRead)
+		if err != nil {
+			return nil, err
+		}
+		f.upstreamID = c.ID
+	}
 	out := []Approval{}
 	for _, s := range currentApprovalSources() {
 		if f.Kind != "" && !slices.Contains(s.Kinds(), f.Kind) {
@@ -244,6 +266,9 @@ func (p *PG) ListApprovals(ctx context.Context, f ApprovalFilter, sc ApprovalSco
 			if f.Kind != "" && a.Kind != f.Kind {
 				continue
 			}
+			if f.upstreamID != "" && (a.Upstream == nil || a.Upstream.ID != f.upstreamID) {
+				continue
+			}
 			if within != nil && !slices.ContainsFunc(a.Locations, func(l ApprovalPlace) bool { return within[l.ID] }) {
 				continue
 			}
@@ -251,7 +276,7 @@ func (p *PG) ListApprovals(ctx context.Context, f ApprovalFilter, sc ApprovalSco
 		}
 	}
 	slices.SortStableFunc(out, func(a, b Approval) int {
-		return cmp.Or(b.WaitingSince.Compare(a.WaitingSince), cmp.Compare(a.ID, b.ID))
+		return cmp.Or(b.ProposedAt.Compare(a.ProposedAt), cmp.Compare(a.ID, b.ID))
 	})
 	if len(out) > approvalsMost {
 		out = out[:approvalsMost]
@@ -306,7 +331,10 @@ type approvalAudit struct {
 	Decision       string `json:"decision"`
 	Choice         string `json:"choice,omitempty"`
 	RelationshipID string `json:"relationship_id,omitempty"`
-	Item           any    `json:"item,omitempty"`
+	// Start is when that relationship starts; the row's own time is the
+	// approval's.
+	Start *time.Time `json:"start,omitempty"`
+	Item  any        `json:"item,omitempty"`
 }
 
 func (p *PG) decideApprovals(ctx context.Context, actorID string, ds []ApprovalDecision, approve bool, sc ApprovalScopes) ([]ApprovalResult, error) {
@@ -325,7 +353,7 @@ func (p *PG) decideApprovals(ctx context.Context, actorID string, ds []ApprovalD
 		}
 		done, err := p.decideOne(ctx, src, actorID, d, approve, sc, func(tx pgx.Tx, done ApprovalDone) error {
 			return writeAuditRes(ctx, tx, actorID, verb, "approval", d.ID, nil,
-				approvalAudit{Name: done.Name, Kind: kind, Decision: decision, Choice: d.Choice, RelationshipID: done.RelationshipID, Item: done.Audit})
+				approvalAudit{Name: done.Name, Kind: kind, Decision: decision, Choice: d.Choice, RelationshipID: done.RelationshipID, Start: done.Start, Item: done.Audit})
 		})
 		out[i].Err, out[i].RelationshipID = err, done.RelationshipID
 	}
