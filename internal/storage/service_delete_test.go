@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -335,5 +336,53 @@ func TestAnOutpostDeletePreviewCountsWhatItsPlatformComponentKeeps(t *testing.T)
 	}
 	if _, err := r.gw.PreviewDeleteOutpost(r.ctx, "edge-x", r.all, scope.Set{}); !errors.Is(err, storage.ErrOutpostForbidden) {
 		t.Errorf("previewing the delete of an outpost the caller may not delete = %v, want ErrOutpostForbidden", err)
+	}
+}
+
+// A service that fills a slot and keeps records is deleted in parts (#3820,
+// #3755). Its links end part by part, and it leaves the slot only with its
+// row, in the last part: until then it is still there, so the slot still holds
+// it. The fill's end is audited once, however many parts the delete took.
+func TestAServiceDeletedInPartsLeavesItsSlotInTheLast(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	if _, err := r.gw.SetSystemSlot(r.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{Name: "platform"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.gw.AssignSlot(r.ctx, "", "room-101", "platform", "meetings-cloud", r.all, r.all, r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"dev-a", "dev-b"} {
+		if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: name}, r.all, r.all, r.all, r.all, r.all); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.gw.CreateRelationship(r.ctx, "", manage("meetings-cloud", "zr-"+name, name), allRelScopes()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const fills = `select f.id::text from slot_fill f join membership_relationship m on m.id = f.membership_relationship_id where m.upstream_component_id = $1::uuid`
+	before := r.rows(t, fills, r.service)
+	if len(before) != 1 {
+		t.Fatalf("meetings-cloud fills %d slots, want 1", len(before))
+	}
+	r.gw.ExportSetLinkSeriesCap(1)
+	var held []int
+	r.gw.ExportSetLinkHook(func(stage string) {
+		if stage == "locked" {
+			held = append(held, len(r.rows(t, fills, r.service)))
+		}
+	})
+	if err := r.gw.DeleteComponent(r.ctx, "", "meetings-cloud", r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	r.gw.ExportSetLinkHook(nil)
+	if len(held) < 2 || slices.Contains(held, 0) {
+		t.Errorf("the slot held meetings-cloud %v times as each part began, want it held in all of several parts", held)
+	}
+	if got := r.rows(t, fills, r.service); len(got) != 0 {
+		t.Errorf("meetings-cloud still fills %d slots after its delete", len(got))
+	}
+	if got := r.rows(t, `select resource_id from audit_log where verb = 'delete' and resource = 'slot_fill'`); !slices.Equal(got, before) {
+		t.Errorf("audited fill deletes = %v, want the one fill %v, once", got, before)
 	}
 }
