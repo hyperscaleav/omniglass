@@ -13,7 +13,6 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
 	"github.com/hyperscaleav/omniglass/internal/delivery"
 	"github.com/hyperscaleav/omniglass/internal/rules"
-	"github.com/hyperscaleav/omniglass/internal/writerclass"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -585,10 +584,7 @@ func (p *PG) landGroups(ctx context.Context, tx pgx.Tx, groups []landGroup) (coa
 		}
 		lines = append(lines, g.LogLines...)
 		unmatched = append(unmatched, g.Unmatched...)
-		for _, r := range g.Records {
-			r.polled = g.Writer.Kind == writerclass.Outpost
-			records = append(records, r)
-		}
+		records = append(records, g.Records...)
 	}
 	for _, sets := range byWriteIdentity(props, func(s propertySet) KeyWriter { return s.w }) {
 		n, err := p.writePropertySets(ctx, tx, sets, true)

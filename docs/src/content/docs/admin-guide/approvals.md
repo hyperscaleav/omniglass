@@ -6,8 +6,8 @@ sidebar:
 ---
 
 Some changes should not happen by themselves. When a driver's match finds more than one thing a record
-could be, finds something new for a record that is already linked, or finds a thing only by a value that
-someone typed or pushed and could not link by hand, Omniglass does not guess. It puts the change in **Admin > Approvals** and waits for a person to say yes or no.
+could be, or finds something new for a record that is already linked, Omniglass does not guess. It puts
+the change in **Admin > Approvals** and waits for a person to say yes or no.
 
 ## What waits
 
@@ -25,11 +25,6 @@ what approving it would link the record to. Today every item comes from the
 - **Re-point.** A record has no link, but it says the same thing as another record of the same service
   that is linked. This happens when a service gives a device a new ID. Approving moves the link from
   the old record to the new one.
-- **Typed match.** A record fits one thing, but only by a value that was typed or pushed, not read from the
-  thing itself, and nobody known to have typed it may link the service to it by hand. A match never does
-  more than its typist could, so nothing is linked until someone who may approves it. A link the match made
-  earlier ends and waits here too, when such a value is all that is left of what it stood on
-  ([relationships](/concepts/fleet/relationships/#when-a-driver-links-things-by-itself)).
 
 An item goes away by itself when its record gets linked some other way, or when the match finds
 something else.

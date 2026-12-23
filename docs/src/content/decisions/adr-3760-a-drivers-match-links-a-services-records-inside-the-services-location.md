@@ -37,20 +37,16 @@ refs: [3760, 3624, 3639, 3761, 3087, 1395, 1282, 3294, 3062]
      match more takes `component:update` and `system:update` over all it newly reaches. So does every other change
      that widens it: moving a location or a system under a service's location, and adding or changing a driver's
      match lines or giving a product such a driver. Each is checked under the placement lock, over what is added.
-  6. **A person's link wins.** A match never moves a link, whoever made it, or ends one a person made. It says when
-     it would no longer make it. (**Amended (#3889):** it ends one of its own that is left standing only on a value
-     typed by someone who could not make it by hand.) A link a person ended, whoever made it, is not made again, even once it is removed: a small row
+  6. **A person's link wins.** A match never moves or ends a link, whoever made it. It says when it would no longer
+     make it. A link a person ended, whoever made it, is not made again, even once it is removed: a small row
      (service, record, target) is kept for it.
   7. **A value cannot prove its own link.** A value that came through a link counts only if the links behind it
      lead back to something the component said itself or a person typed, and not through the link in question.
-     Whose word it is decides whether it links alone (ADR-3889.2).
   8. **A match makes a manages relationship and nothing else** (revised 2026-12-19, when observation and
      management became the one `manages` type). The one row lands the record's values and, when the driver says
      how, carries the component's commands; a command still takes `command:issue` on both components
-     (**Amended (#3889):** a command now takes `command:issue` on the component it is for alone, over a link
-     that is trusted. A match links on its own only on a value an outpost read or one typed by someone who
-     could link by hand, and it ends a trusted link of its own that is left on less, per
-     [ADR-3889.2](/developer/architecture/decisions/adr-3889-2/)). A match
+     (**Amended (#3889):** a command now takes `command:issue` on the component it is for alone, per
+     [ADR-3889](/architecture/decisions/adr-3889/)). A match
      never makes a `schedules` relationship: a booking service's rooms are related by a person (or the lab
      seed) until bookings come ([#3062](https://github.com/hyperscaleav/omniglass/issues/3062)). A match to a
      system makes only the relationship, never a slot fill. A match that would close a loop of managing

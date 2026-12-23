@@ -710,10 +710,9 @@ func TestThePlatformsRecordsMatchWhatTheSeedPlaced(t *testing.T) {
 	rows.Close()
 	platform := p.Sites[0].Name + "-meeting-1"
 	now := time.Now()
-	// Each device's own outpost reads its serial number from it, and the
-	// platform's reads its lists.
-	var own []storage.IngestBatch
-	lists := storage.IngestBatch{BatchID: "lists", Writer: storage.OutpostWriter(ids[platform], "own")}
+	var own storage.IngestBatch
+	own.BatchID, own.Writer = "own", storage.PushWriter()
+	lists := storage.IngestBatch{BatchID: "lists", Writer: storage.PushWriter()}
 	record := func(key, value string, fields map[string]string) {
 		lists.Records = append(lists.Records, storage.ServiceRecordWrite{ServiceID: ids[platform], Key: key, Value: value, Fields: fields})
 		lists.Unmatched = append(lists.Unmatched, storage.UnmatchedRecordWrite{ManagedByID: ids[platform], Key: key, Value: value, Count: 1, FirstAt: now, LastAt: now})
@@ -727,8 +726,7 @@ func TestThePlatformsRecordsMatchWhatTheSeedPlaced(t *testing.T) {
 			t.Errorf("%s is a %s, whose driver reads no serial number, so nothing can match it", l.Name, l.Product)
 			continue
 		}
-		own = append(own, storage.IngestBatch{BatchID: "own-" + l.Name, Writer: storage.OutpostWriter(ids[l.Name], "own"), Properties: []storage.PropertySampleWrite{
-			{OwnerKind: "component", OwnerID: ids[l.Name], Key: "serial-number", Value: fleet.Serial(l.ID), Source: "own", TS: now}}})
+		own.Properties = append(own.Properties, storage.PropertySampleWrite{OwnerKind: "component", OwnerID: ids[l.Name], Key: "serial-number", Value: fleet.Serial(l.ID), TS: now})
 		record("ucc-device-id", l.ID, map[string]string{"serial-number": fleet.Serial(l.ID), "mac-address": fleet.MAC(l.ID), "ucc-room-id": l.System})
 		device[l.ID], room[l.System] = l.Name, l.System
 	}
@@ -736,7 +734,7 @@ func TestThePlatformsRecordsMatchWhatTheSeedPlaced(t *testing.T) {
 		record("ucc-room-id", sys, map[string]string{"ucc-room-id": sys})
 	}
 	record("ucc-device-id", "zd-spare-bar", map[string]string{"serial-number": "SN-0000SPARE1", "mac-address": "02:00:5e:00:53:01"})
-	for _, b := range append(own, lists) {
+	for _, b := range []storage.IngestBatch{own, lists} {
 		if _, err := gw.LandBatch(ctx, b); err != nil {
 			t.Fatal(err)
 		}

@@ -97,12 +97,10 @@ func observedSeriesOf(evs []PropertySampleWrite, arcs []string, stamps []time.Ti
 // changed or not (#3091): one multi-row upsert, in the batch's transaction and
 // under the series locks the transition guard holds. A series stamped within
 // observedEvery of this observation, or later, is left as it is, so a series
-// costs at most one row write per window however often it is read. The same
-// statement marks polled the match values an outpost's readings say
-// (markPolledCTEs), so the outpost lane costs no statement more.
-func stampObserved(ctx context.Context, tx pgx.Tx, series []observedSeries, provenance string, polled polledReadings) error {
+// costs at most one row write per window however often it is read.
+func stampObserved(ctx context.Context, tx pgx.Tx, series []observedSeries, provenance string) error {
 	if len(series) == 0 {
-		return markPolled(ctx, tx, polled)
+		return nil
 	}
 	kinds := make([]string, len(series))
 	arcs := make([]string, len(series))
@@ -113,8 +111,7 @@ func stampObserved(ctx context.Context, tx pgx.Tx, series []observedSeries, prov
 	for i, s := range series {
 		kinds[i], arcs[i], keys[i], instances[i], observers[i], ats[i] = s.kind, s.arc, s.key, s.instance, s.observer, s.at
 	}
-	if _, err := tx.Exec(ctx, `with `+markPolledCTEs(9)+`
-		insert into property_observed
+	if _, err := tx.Exec(ctx, `insert into property_observed
 			(component_id, system_id, location_id, outpost_id, property_type_id, instance, provenance, observer, observed_at)
 		select case when u.kind = 'component' then u.arc::uuid end, case when u.kind = 'system' then u.arc::uuid end,
 			case when u.kind = 'location' then u.arc::uuid end, case when u.kind = 'outpost' then u.arc::uuid end,
@@ -125,7 +122,7 @@ func stampObserved(ctx context.Context, tx pgx.Tx, series []observedSeries, prov
 		order by u.ord
 		on conflict (owner_id, property_type_id, instance, provenance, observer) do update set observed_at = excluded.observed_at
 		where property_observed.observed_at < excluded.observed_at - $8::interval`,
-		append([]any{kinds, arcs, keys, instances, observers, ats, provenance, observedEvery}, polled.args()...)...); err != nil {
+		kinds, arcs, keys, instances, observers, ats, provenance, observedEvery); err != nil {
 		return fmt.Errorf("storage: stamp observed properties: %w", err)
 	}
 	return nil

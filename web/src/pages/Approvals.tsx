@@ -49,8 +49,8 @@ import {
 // went through and what was refused.
 
 const HINTS = {
-  page: "Changes that wait for someone who may approve them. The driver's match never guesses: a record it finds several things for, a link it now says belongs elsewhere, a record that came back under a new ID, and a record it finds only by a value someone typed or pushed all wait here. Approving one links it; rejecting one changes nothing, and it stays gone until the match finds something else.",
-  empty: "When the driver's match cannot decide on its own, the record waits here: two or more things it could be, a link it now says belongs elsewhere, a record that came back under a new ID, or a record it finds only by a value someone typed or pushed.",
+  page: "Changes that wait for someone who may approve them. The driver's match never guesses: a record it finds several things for, a link it now says belongs elsewhere, and a record that came back under a new ID all wait here. Approving one links it; rejecting one changes nothing, and it stays gone until the match finds something else.",
+  empty: "When the driver's match cannot decide on its own, the record waits here: two or more things it could be, a link it now says belongs elsewhere, or a record that came back under a new ID.",
 };
 
 const KIND_OPTIONS = [
@@ -58,14 +58,12 @@ const KIND_OPTIONS = [
   { value: "ambiguous_match", label: "Ambiguous matches" },
   { value: "link_move", label: "Link moves" },
   { value: "re_point", label: "Re-points" },
-  { value: "typed_match", label: "Typed matches" },
 ];
 
 const KIND_PILL: Record<string, string> = {
   ambiguous_match: "badge badge-sm badge-soft badge-warning",
   link_move: "badge badge-sm badge-soft badge-info",
   re_point: "badge badge-sm badge-soft badge-accent",
-  typed_match: "badge badge-sm badge-soft badge-warning",
 };
 
 // A link to a component or system, by what it reads as.

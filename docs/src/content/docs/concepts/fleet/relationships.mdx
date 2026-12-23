@@ -116,29 +116,16 @@ The lab's UCC platform has two lines for a codec or a panel, and one for a syste
   chain, nothing is linked and the record says so. Once that chain is gone, it is tried again.
 - **A value many things share costs no more.** When hundreds of records and components all say `N/A`, the
   match looks the value up once, stops counting past 20, and moves on.
-- **Either side can be typed.** A component's own value is compared whether the component reported it or a
-  person typed it. When the two differ, the component is not linked until they agree. A name is never compared:
+- **Either side can be typed.** A component's own value counts whether the component reported it or a person
+  typed it. When the two differ, the component is not linked until they agree. A name is never compared:
   two things can share one, and anyone can change it.
-- **A match never does what you could not do by hand.** A value that an outpost reads from the component
-  itself needs nobody's say-so. A value a person typed links on its own only when that person could have
-  made the link by hand: `update` on the component or system and on the service. A value that somebody
-  pushed does not say who sent it, so it counts as typed by nobody known. Otherwise nothing is linked, and a
-  **typed match** waits in [Approvals](/admin-guide/approvals/) for someone who may. Without this, someone
-  who may edit one display could give it another device's serial number, and the link would hand them that
-  device's values and commands. Every value a line compares is held to this. Each typed value keeps who
-  typed it, and their grants are read when the match runs, so a grant taken away since no longer counts
-  ([ADR-3889.2](/developer/architecture/decisions/adr-3889-2/)).
-- **A link the match made is checked the same way** each time the match looks at it. If the component no
-  longer reports the value, and what is left was typed by someone who could not make the link by hand, the
-  link ends and the record waits in Approvals.
 - **A linked value proves nothing about its own link.** A serial number that the platform put on a
   component cannot be the reason that same link is right.
-- **It writes no audit row.** The relationship's history still says when it was made and ended, and that a
-  match made it.
+- **It writes no audit row.** The relationship's history still says when it was made, and that a match
+  made it.
 
 **A person's choice wins.** A link made by hand is never moved or ended by a match. A link made by a match
-stays too if the values later stop agreeing, but until they agree again a command through it takes a grant
-on the service as well. The link then says what the match would do now. When the
+stays too, even if the values later stop agreeing. The link then says what the match would do now. When the
 match now finds one other thing, a **link move** waits in [Approvals](/admin-guide/approvals/) whoever made
 the link. When it finds nothing, or several things, the link stays and nothing waits. Approving a move ends the old
 link, which stays in the history, and makes the new one, marked `by: proposal`. Like a link made by hand,
@@ -204,9 +191,6 @@ values in carries this too, so there is nothing more to make:
 
 Sending a command this way takes `command:issue` on the codec alone, and nothing on the platform
 ([identity and access](/concepts/access/identity-access/#a-command-sent-through-a-managing-component)).
-The one exception is a relationship a match made that nothing confirms now: one made before Omniglass kept
-who typed a value, or one whose values stopped agreeing. That one also takes `command:issue` on the
-platform, until an outpost reads the value it stands on from the codec.
 What can be sent is what the managing component's driver says it can send
 ([relationships in a driver](#relationships-in-a-driver)). A system takes no command, so a manages
 relationship to a system only brings values in.

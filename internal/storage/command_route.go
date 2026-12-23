@@ -11,7 +11,6 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/relationship"
-	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -24,14 +23,11 @@ import (
 // params) is the sending driver's to say, and is read when it is delivered.
 
 // CommandRouteRefusal is a command that would go through a managing component
-// and may not: the link to it is not trusted (restandLinks) and the caller may
-// not command the managing component (Forbidden), or the managing component
-// cannot pass it on now. Reason is written for the person asking. It names the
-// managing component by its name alone, since the caller may not be able to
-// read it (#3889).
+// that cannot pass it on now. Reason is written for the person asking. It
+// names the managing component by its name alone, since the caller may not be
+// able to read it (#3889).
 type CommandRouteRefusal struct {
-	Forbidden bool
-	Reason    string
+	Reason string
 }
 
 func (e *CommandRouteRefusal) Error() string { return "storage: command refused: " + e.Reason }
@@ -61,16 +57,9 @@ func (r *commandRoute) columns() [6]any {
 // component that manages it can send for it, else the component's own again (it
 // waits in the queue, and times out with the reason). componentID is resolved,
 // and the caller's command:issue on it already checked, as for IssueCommand.
-// That is the whole check when the link to the manager is trusted: a command
-// the component hands to its manager is the component's, so the caller needs
-// nothing on the manager (#3889). A link made by hand, or approved, is
-// trusted, and a match link is while it stands as a new one would (ADR-3889.2,
-// restandLinks). The one case that also needs managerIssue, the caller's
-// command:issue, to reach the manager is a match link that is not trusted: one
-// made before typists were kept, on a value no outpost has read since, or one
-// nothing holds up any more. Whoever may edit the component could have typed
-// the value to point the platform at a device of someone else's.
-func (p *PG) IssueComponentCommand(ctx context.Context, actorID, componentID, commandType, instance string, value, params json.RawMessage, managerIssue scope.Set) (*Command, error) {
+// That is the whole check: a command the component hands to its manager is the
+// component's, so the caller needs nothing on the manager (#3889).
+func (p *PG) IssueComponentCommand(ctx context.Context, actorID, componentID, commandType, instance string, value, params json.RawMessage) (*Command, error) {
 	ct, err := p.GetCommandType(ctx, commandType)
 	if err != nil {
 		return nil, err
@@ -80,7 +69,7 @@ func (p *PG) IssueComponentCommand(ctx context.Context, actorID, componentID, co
 		return nil, fmt.Errorf("storage: begin issue component command: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	m, err := p.chooseManager(ctx, tx, ct, componentID, managerIssue)
+	m, err := p.chooseManager(ctx, tx, ct, componentID)
 	if err != nil {
 		return nil, err
 	}
@@ -111,25 +100,22 @@ func (p *PG) IssueComponentCommand(ctx context.Context, actorID, componentID, co
 }
 
 // commandManager is a live manages relationship a command could go through:
-// the managing component, the instance the managed one is on, how its driver
-// sends the command, and whether the link is trusted (made by hand, approved,
-// or by a match that could make it, #3889).
+// the managing component, the instance the managed one is on, and how its
+// driver sends the command.
 type commandManager struct {
 	relationshipID, id, name string
 	instance, key, keyID     string
 	reach                    string
-	trusted                  bool
 	how                      driver.ManagedCommand
 	sends                    driver.CommandBinding
 }
 
 // chooseManager is the managing component a command to componentID goes
 // through, nil for the component's own command. It asks nothing of the
-// caller's grants on a manager whose link is trusted (#3889); one that is not
-// needs managerIssue to reach it. Of several managers the oldest relationship the caller may use
-// and that can pass the command on wins; with none, the refusal is the oldest
-// usable one's, else the oldest forbidden one's.
-func (p *PG) chooseManager(ctx context.Context, tx pgx.Tx, ct *CommandType, componentID string, managerIssue scope.Set) (*commandManager, error) {
+// caller's grants on the manager (#3889). Of several managers the oldest
+// relationship that can pass the command on wins; with none, the refusal is
+// the oldest one's.
+func (p *PG) chooseManager(ctx context.Context, tx pgx.Tx, ct *CommandType, componentID string) (*commandManager, error) {
 	ownUp, err := ownCommandUp(ctx, tx, ct.Name, componentID)
 	if err != nil || ownUp {
 		return nil, err
@@ -138,28 +124,9 @@ func (p *PG) chooseManager(ctx context.Context, tx pgx.Tx, ct *CommandType, comp
 	if err != nil {
 		return nil, err
 	}
-	var typed []string
-	for _, m := range managers {
-		if !m.trusted {
-			typed = append(typed, m.id)
-		}
-	}
-	issuable := map[string]bool{}
-	if len(typed) > 0 {
-		if issuable, err = inScopeIDs(ctx, tx, componentTable, typed, managerIssue); err != nil {
-			return nil, err
-		}
-	}
-	var forbidden, blocked *CommandRouteRefusal
+	var blocked *CommandRouteRefusal
 	for i := range managers {
 		m := &managers[i]
-		if !m.trusted && !issuable[m.id] {
-			if forbidden == nil {
-				forbidden = &CommandRouteRefusal{Forbidden: true, Reason: fmt.Sprintf("%s manages this component through a link that what the component reports does not confirm, "+
-					"so a command through %s needs your permission to send commands to %s too", m.name, m.name, m.name)}
-			}
-			continue
-		}
 		why, err := managerBlocked(ctx, tx, m)
 		if err != nil {
 			return nil, err
@@ -173,9 +140,6 @@ func (p *PG) chooseManager(ctx context.Context, tx pgx.Tx, ct *CommandType, comp
 	}
 	if blocked != nil {
 		return nil, blocked
-	}
-	if forbidden != nil {
-		return nil, forbidden
 	}
 	return nil, nil
 }
@@ -234,15 +198,10 @@ const commandTargetJoins = `left join property_type tp on tp.id = ct.target_prop
 // command to the component, oldest first, each with the one endpoint that
 // would (the first by name, the pull's pick). It share-locks each
 // relationship, so none ends between this read and the command's insert.
-//
-// A link is trusted when no match made it (a person who may update both ends
-// made it by hand, or approved it), or when its match says so (manages_match
-// trusted): every link the match makes, while what made it still holds.
 func managersFor(ctx context.Context, tx pgx.Tx, ct *CommandType, componentID string) ([]commandManager, error) {
 	rows, err := tx.Query(ctx, `
 		select r.id::text, up.id::text, up.name, r.upstream_instance, k.name, r.key_id::text,
-			e.spec, coalesce(`+latestReachSQL("up.id", "e.name")+`, ''),
-			`+trustedLinkSQL("r.id")+`
+			e.spec, coalesce(`+latestReachSQL("up.id", "e.name")+`, '')
 		from manages_relationship r
 		join component up on up.id = r.upstream_component_id
 		join property_type k on k.id = r.key_id
@@ -260,7 +219,7 @@ func managersFor(ctx context.Context, tx pgx.Tx, ct *CommandType, componentID st
 	for rows.Next() {
 		var m commandManager
 		var spec []byte
-		if err := rows.Scan(&m.relationshipID, &m.id, &m.name, &m.instance, &m.key, &m.keyID, &spec, &m.reach, &m.trusted); err != nil {
+		if err := rows.Scan(&m.relationshipID, &m.id, &m.name, &m.instance, &m.key, &m.keyID, &spec, &m.reach); err != nil {
 			return nil, fmt.Errorf("storage: scan what manages %s: %w", componentID, err)
 		}
 		sp, err := driver.Parse(spec)

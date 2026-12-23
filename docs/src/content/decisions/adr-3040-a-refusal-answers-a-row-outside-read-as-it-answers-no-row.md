@@ -50,8 +50,3 @@ refs: [3040, 510, 1964, 3032]
 - **Amended (#3633):** bindings are now relationships (manages, or schedules for a booking service). A
   record that already has a live relationship on the service is a 409, and the service's own reads (its relationships, its
   unmatched records) tell its reader the record is taken.
-- **Amended (#3889):** a command to a component that goes through a component managing it may be refused
-  with a reason that names the managing component by its name alone, to a caller who cannot read it (a
-  409 when it cannot pass the command on, a 403 when a match made the link and it is not trusted). The caller already
-  holds `command:issue` on the component the command is for, and nothing else of the managing component
-  reaches it ([ADR-3889](/developer/architecture/decisions/adr-3889/)).

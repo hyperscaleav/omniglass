@@ -105,8 +105,8 @@ func TestALateSampleNeverReplacesANewerValue(t *testing.T) {
 }
 
 // A second record that comes to match a component a first one is already
-// linked to does not link, and the first keeps its link: the second takes
-// nothing from it. The first is looked at again, so its link says the match now differs.
+// linked to does not link, and the first keeps its link: a match never ends
+// one. The first is looked at again, so its link says the match now differs.
 func TestASecondRecordOnALinkedComponentDoesNotLink(t *testing.T) {
 	t.Parallel()
 	r := newMatchRig(t)

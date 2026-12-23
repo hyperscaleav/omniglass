@@ -21,10 +21,6 @@ type ServiceRecordWrite struct {
 	Value     string
 	Fields    map[string]string
 	Values    []RecordValue
-	// polled is a record an outpost read from the service, which the landing
-	// sets from the batch's writer: a pushed one proves nothing of the
-	// component it is about to another service's match (#3889).
-	polled bool
 }
 
 // RecordValue is the latest value of one metric or property a record sent, as
@@ -52,7 +48,6 @@ func writeServiceRecords(ctx context.Context, tx pgx.Tx, recs []ServiceRecordWri
 	}
 	seen := map[at]int{}
 	var services, keys, values, fields, kinds, says []string
-	var polled []bool
 	keep := func(r ServiceRecordWrite, field, kind, v string) {
 		if n := utf8.RuneCountInString(v); n < 1 || n > recordFieldMax {
 			return
@@ -61,14 +56,13 @@ func writeServiceRecords(ctx context.Context, tx pgx.Tx, recs []ServiceRecordWri
 		if i, ok := seen[k]; ok {
 			// A compared field is kept as compared, and the last value wins.
 			if kinds[i] != "c" || kind == "c" {
-				kinds[i], says[i], polled[i] = kind, v, r.polled
+				kinds[i], says[i] = kind, v
 			}
 			return
 		}
 		seen[k] = len(says)
 		services, keys, values = append(services, r.ServiceID), append(keys, r.Key), append(values, r.Value)
 		fields, kinds, says = append(fields, field), append(kinds, kind), append(says, v)
-		polled = append(polled, r.polled)
 	}
 	for _, r := range recs {
 		for f, v := range r.Fields {
@@ -87,7 +81,7 @@ func writeServiceRecords(ctx context.Context, tx pgx.Tx, recs []ServiceRecordWri
 	}
 	if _, err := tx.Exec(ctx, `
 		with u as materialized (
-			select * from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::bool[]) as u(service, key, value, field, kind, says, polled)
+			select * from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[]) as u(service, key, value, field, kind, says)
 		), keyt as materialized (
 			select k.id, k.name from property_type_in_effect() k where k.name in (select distinct key from u)
 		), ft as materialized (
@@ -104,7 +98,7 @@ func writeServiceRecords(ctx context.Context, tx pgx.Tx, recs []ServiceRecordWri
 				and o.value = r.value and o.ended_at is null)
 		), input as (
 			select u.service, k.id as key_id, u.value, ft.id as field_key_id, case when u.kind <> 'm' then ft.id end as property_type_id,
-				case when u.kind = 'm' then ft.id end as metric_type_id, u.kind = 'c' as compared, u.says, u.kind = 'c' and u.polled as polled
+				case when u.kind = 'm' then ft.id end as metric_type_id, u.kind = 'c' as compared, u.says
 			from u join keyt k on k.name = u.key join ft on ft.field = u.field and ft.kind = u.kind
 			where ft.id is not null
 			  and (u.kind = 'c' or exists (select 1 from readable x where x.service = u.service and x.key_id = k.id and x.value = u.value))
@@ -113,8 +107,6 @@ func writeServiceRecords(ctx context.Context, tx pgx.Tx, recs []ServiceRecordWri
 			left join service_record_field have on have.service_id = i.service and have.key_id = i.key_id and have.value = i.value
 				and have.field_key_id = i.field_key_id
 			where have.said_value is distinct from i.says or (i.compared and not coalesce(have.compared, false))
-				-- What an outpost reads now was not known to be read before.
-				or (i.polled and not coalesce(have.polled, false))
 				-- A value of a record on the unmatched list, heard again, says so at
 				-- most once a minute.
 				or (have.said_at < now() - interval '1 minute'
@@ -141,13 +133,11 @@ func writeServiceRecords(ctx context.Context, tx pgx.Tx, recs []ServiceRecordWri
 			select distinct service, key_id, value from changed where fresh order by 1, 2, 3
 			on conflict do nothing
 		)
-		insert into service_record_field (service_id, key_id, value, property_type_id, metric_type_id, compared, said_value, polled)
-		select service, key_id, value, property_type_id, metric_type_id, compared, says, polled from changed
+		insert into service_record_field (service_id, key_id, value, property_type_id, metric_type_id, compared, said_value)
+		select service, key_id, value, property_type_id, metric_type_id, compared, says from changed
 		order by service, key_id, value, coalesce(property_type_id, metric_type_id)
-		on conflict (service_id, key_id, value, field_key_id) do update set said_value = excluded.said_value, said_at = now(), compared = service_record_field.compared or excluded.compared,
-			-- A push of the value already there takes nothing from what was read.
-			polled = excluded.polled or (service_record_field.polled and service_record_field.said_value = excluded.said_value)`,
-		services, keys, values, fields, kinds, says, polled); err != nil {
+		on conflict (service_id, key_id, value, field_key_id) do update set said_value = excluded.said_value, said_at = now(), compared = service_record_field.compared or excluded.compared`,
+		services, keys, values, fields, kinds, says); err != nil {
 		return fmt.Errorf("storage: keep what the batch's records say: %w", err)
 	}
 	return nil

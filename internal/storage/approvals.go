@@ -26,9 +26,7 @@ import (
 //
 // The first source is the matching pass's findings (approval_records.go): a
 // record with several candidates, a link the match now says belongs to
-// another thing, a record that came back under a new ID, and a record found
-// only by a value someone typed or pushed who is not known to be able to make
-// the link by hand.
+// another thing, and a record that came back under a new ID.
 
 // The kinds built today.
 const (
@@ -43,11 +41,6 @@ const (
 	// record of the same service is linked to: the service gave the thing a
 	// new ID. Approving it moves the link to the new record.
 	ApprovalRePoint = "re_point"
-	// ApprovalTypedMatch is a record the match found one thing for, but only
-	// by a value someone typed or pushed who is not known to be able to make
-	// the link by hand (#3889).
-	// Approving it links the record to that thing.
-	ApprovalTypedMatch = "typed_match"
 )
 
 // approvalsMost bounds the list: the newest this many.

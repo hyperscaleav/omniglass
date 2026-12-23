@@ -31,9 +31,6 @@ func (r *matchRig) fleet(prefix string, n int, location, value string) {
 			to_jsonb(replace($2::text, '%', substr(name, length($1::text) + 1))), 'observed', 'snmp'
 		from component where name like $1 || '%'`, prefix, value)
 	r.must(err)
-	// Each is what the component's own outpost read.
-	_, err = r.conn.Exec(r.ctx, `update match_value v set polled = true from component c where c.id = v.component_id and c.name like $1 || '%'`, prefix)
-	r.must(err)
 }
 
 // hearsMany lands one batch of a service's records, each with the serial

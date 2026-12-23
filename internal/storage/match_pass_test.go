@@ -1,6 +1,7 @@
 package storage_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"strings"
@@ -41,9 +42,6 @@ var anyMatch = storage.MatchUse{ComponentUpdate: all, SystemUpdate: all}
 type matchRig struct {
 	*heardRig
 	batch int
-	// typist is a person who may update the whole fleet, who types values
-	// the match may link by on their own (#3889).
-	typist string
 }
 
 func newMatchRig(t *testing.T) *matchRig {
@@ -106,46 +104,26 @@ func (r *matchRig) next() string {
 	return fmt.Sprintf("batch-%d", r.batch)
 }
 
-// says lands a value the component reported of itself: its outpost read it
-// from the component's own endpoint, the one proof a match takes (#3889).
+// says lands a value the component reported of itself.
 func (r *matchRig) says(component, key, value string) {
 	r.t.Helper()
-	r.landValue(storage.OutpostWriter(r.ids[component], "own"), component, key, value, "own", time.Now())
-}
-
-// pushed lands a value somebody pushed for the component.
-func (r *matchRig) pushed(component, key, value string, at time.Time) {
-	r.t.Helper()
-	r.landValue(storage.PushWriter(), component, key, value, "script", at)
-}
-
-func (r *matchRig) landValue(w storage.KeyWriter, component, key, value, source string, at time.Time) {
-	r.t.Helper()
-	_, err := r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: r.next(), Writer: w, Properties: []storage.PropertySampleWrite{
-		{OwnerKind: "component", OwnerID: r.ids[component], Key: key, Value: value, Source: source, TS: at}}})
+	_, err := r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: r.next(), Writer: storage.PushWriter(), Properties: []storage.PropertySampleWrite{
+		{OwnerKind: "component", OwnerID: r.ids[component], Key: key, Value: value, TS: time.Now()}}})
 	r.must(err)
 }
 
-// typed sets a value as a person who may update the whole fleet does, so a
-// match on it links on its own (#3889).
+// typed sets a value as a person does.
 func (r *matchRig) typed(component, key, value string) {
 	r.t.Helper()
-	if r.typist == "" {
-		r.typist = r.person("typist", storage.GrantSpec{Role: "operator", ScopeKind: "all"})
-	}
-	r.typedBy(r.typist, component, key, value)
+	raw, _ := json.Marshal(value)
+	_, err := r.gw.SetProperty(r.ctx, "", "component", r.ids[component], key, "", raw, all, all)
+	r.must(err)
 }
 
 // hears lands one record of a service with its fields ("serial-number=A1"),
 // as the batch lane does: one with no live relationship is an unmatched
-// record too. An outpost read them from the service.
+// record too.
 func (r *matchRig) hears(service, key, value string, fields ...string) {
-	r.t.Helper()
-	r.hearsFrom(storage.OutpostWriter(r.ids[service], "own"), service, key, value, fields...)
-}
-
-// hearsFrom is hears, by the writer named.
-func (r *matchRig) hearsFrom(w storage.KeyWriter, service, key, value string, fields ...string) {
 	r.t.Helper()
 	f := map[string]string{}
 	for _, s := range fields {
@@ -155,7 +133,7 @@ func (r *matchRig) hearsFrom(w storage.KeyWriter, service, key, value string, fi
 	if key == "ucc-room-id" {
 		f[key] = value
 	}
-	b := storage.IngestBatch{BatchID: r.next(), Writer: w,
+	b := storage.IngestBatch{BatchID: r.next(), Writer: storage.PushWriter(),
 		Records: []storage.ServiceRecordWrite{{ServiceID: r.ids[service], Key: key, Value: value, Fields: f}}}
 	if r.link(service, value) == "" {
 		now := time.Now()
@@ -639,9 +617,7 @@ func TestOnlyComparedFieldsAreKept(t *testing.T) {
 }
 
 // A driver saved after the values were there matches on them: what each
-// component already says is read when a field is first compared. Nothing kept
-// says whether an outpost read that value or somebody pushed it, so the record
-// waits until the outpost's next reading, which may say what the last did.
+// component already says is read when a field is first compared.
 func TestADriverMatchesValuesFromBeforeItWasSaved(t *testing.T) {
 	t.Parallel()
 	r := &matchRig{heardRig: newHeardRig(t)}
@@ -651,10 +627,7 @@ func TestADriverMatchesValuesFromBeforeItWasSaved(t *testing.T) {
 	r.at("cloud", "platform", "")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
 	r.match()
-	r.wantFound("a value from before", "cloud", "d1", storage.MatchTyped, 1)
-	r.says("codec", "serial-number", "SN1")
-	r.match()
-	r.wantLink("read again", "cloud", "d1", "codec by match")
+	r.wantLink("a value from before", "cloud", "d1", "codec by match")
 }
 
 // A line that asks more than one thing holds only when all of it does.

@@ -8,10 +8,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/api"
-	"github.com/hyperscaleav/omniglass/internal/bus"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -60,13 +58,7 @@ func newRoutedHTTP(t *testing.T) *routedHTTP {
 		t.Fatal(err)
 	}
 	t.Cleanup(gw.Close)
-	// A bus, so a value pushed to /telemetry:push lands as it does in a server.
-	busSrv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, gw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(busSrv.Shutdown)
-	srv := httptest.NewServer(api.NewHandler(gw, api.WithTelemetryPublisher(busSrv)))
+	srv := httptest.NewServer(api.NewHandler(gw))
 	t.Cleanup(srv.Close)
 	f.c = &apiClient{t: t, ctx: f.ctx, base: srv.URL}
 	all := scope.Set{All: true}
@@ -263,126 +255,4 @@ func TestACommandThroughAPlatformNeedsOnlyTheDisplay(t *testing.T) {
 		t.Errorf("a reboot while the platform is out = %d %s, want a 409 naming it", st, got)
 	}
 	tells("the refusal", got)
-}
-
-// A match never does what you could not do by hand (#3889, ADR-3889.2): an
-// operator who may edit and command one display types on it the id of a
-// record the platform lists that nothing matched, a device they hold no grant
-// on, then pushes it as the display's own reading. They could not link the platform to their display by hand, so the match
-// makes no link: the record waits in Approvals for someone who may, nothing
-// the platform reports on that record reaches their display, and a reboot of
-// their display does not go through the platform to the device. Someone who
-// may update the platform approves it, and then the link stands.
-func TestATypedOrPushedValueDoesNotPointThePlatformAtAnotherDevice(t *testing.T) {
-	t.Parallel()
-	r := newRoutedHTTP(t)
-	f := r.relationshipE2E
-	all := scope.Set{All: true}
-	must := func(err error) {
-		t.Helper()
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	f.component("panel-2", f.display)
-	f.ids["panel-2"] = entityID(t, f.c, f.owner, "/components", "panel-2")
-
-	// The platform matches its records by the room id a component says.
-	name := "ucc-matching"
-	spec := `{"version": 1, "transport": "tcp", "inputs": [{"name": "host", "kind": "string", "required": true}],
-		"polls": [{"name": "status", "schedule": {"every": "30s"}, "request": {"line": "GET"}, "emits": [{"name": "volume", "extract": {"regex": "^VOL (\\S+)$"}}]}],
-		"provides": [{"type": "manages", "instances": "records", "for": "component", "record_key": {"key": "ucc-room-id", "unique": true},
-			"match": ["record[\"ucc-room-id\"] == component[\"ucc-room-id\"]"]}]}`
-	_, err := r.pg.CreateDriver(f.ctx, "", storage.Driver{Name: name, Label: name, Version: "1.0.0", Spec: []byte(spec)})
-	must(err)
-	_, err = r.pg.CreateProduct(f.ctx, "", storage.Product{Name: name, Label: name, Kind: string(storage.ProductService), DriverID: &name, ComponentType: "display"})
-	must(err)
-	_, err = r.pg.UpdateComponent(f.ctx, "", "ucc-cloud", storage.ComponentPatch{ProductName: &name, Match: storage.MatchUse{ComponentUpdate: all, SystemUpdate: all}}, all, all)
-	must(err)
-	// It lists D-9, a device nothing in the inventory is.
-	now := time.Now()
-	_, err = r.pg.LandBatch(f.ctx, storage.IngestBatch{BatchID: "records", Writer: storage.PushWriter(),
-		Unmatched: []storage.UnmatchedRecordWrite{{ManagedByID: f.ids["ucc-cloud"], Key: "ucc-room-id", Value: "D-9", Count: 1, FirstAt: now, LastAt: now}},
-		Records:   []storage.ServiceRecordWrite{{ServiceID: f.ids["ucc-cloud"], Key: "ucc-room-id", Value: "D-9", Fields: map[string]string{"ucc-room-id": "D-9"}}}})
-	must(err)
-	links := func() int {
-		t.Helper()
-		return f.count(`select count(*) from manages_relationship where ended_at is null and value = 'D-9' and downstream_component_id = $1`, f.ids["panel-2"])
-	}
-	ownerOfD9 := func() string {
-		t.Helper()
-		res, err := r.pg.ResolveRecordOwners(f.ctx, map[string][]storage.IdentityKey{f.ids["ucc-cloud"]: {{Key: "ucc-room-id", Value: "D-9"}}})
-		must(err)
-		if o, ok := res[f.ids["ucc-cloud"]].Owners[storage.IdentityKey{Key: "ucc-room-id", Value: "D-9"}]; ok {
-			return o.ID
-		}
-		return ""
-	}
-
-	// nothingReaches checks that the match linked nothing, that nothing the
-	// platform reports on D-9 lands on the panel, and that a reboot of the
-	// panel does not go through the platform.
-	nothingReaches := func(when string, as string) {
-		t.Helper()
-		_, err := r.pg.MatchRecords(f.ctx)
-		must(err)
-		if n := links(); n != 0 {
-			t.Fatalf("%s: the match made %d links from D-9 to the panel, want none", when, n)
-		}
-		if o := ownerOfD9(); o != "" {
-			t.Errorf("%s: what the platform reports on D-9 lands on %s, want nowhere", when, o)
-		}
-		var sent routedWire
-		mustJSON(t, f.c.do(as, http.MethodPost, "/components/panel-2/commands:issue", map[string]any{"command_type": "reboot"}, http.StatusOK), &sent)
-		if sent.Via != nil {
-			t.Errorf("%s: the reboot of the panel went through %+v, want the panel's own", when, sent.Via)
-		}
-		pulled, err := r.pg.PendingOutpostCommands(f.ctx, "edge-cloud")
-		must(err)
-		if len(pulled) != 0 {
-			t.Errorf("%s: the platform's outpost pulled %+v, want nothing", when, pulled)
-		}
-	}
-
-	// The panel's editor types D-9 on the panel.
-	editor := f.user("panel-2-operator", grant{role: "operator", scopeKind: "component", scopeID: f.ids["panel-2"]})
-	f.c.do(editor, http.MethodPut, "/components/panel-2/properties/ucc-room-id", map[string]any{"value": "D-9"}, http.StatusOK)
-	nothingReaches("typed", editor)
-
-	// The same operator pushes D-9 as the panel's own reading.
-	f.c.do(editor, http.MethodPost, "/telemetry:push", map[string]any{
-		"owner":      map[string]any{"kind": "component", "ref": "panel-2"},
-		"properties": []map[string]any{{"name": "ucc-room-id", "value": "D-9"}},
-	}, http.StatusAccepted)
-	waitFor(t, "the pushed room id", func() bool {
-		return f.count(`select count(*) from match_value where owner_id = $1 and not declared and value = 'D-9'`, f.ids["panel-2"]) == 1
-	})
-	nothingReaches("pushed", editor)
-
-	// The record waits in Approvals, for someone who may update the platform:
-	// not the panel's operator.
-	var mine approvalsList
-	must(json.Unmarshal(f.c.do(editor, http.MethodGet, "/approvals", nil, http.StatusOK), &mine))
-	if len(mine.Approvals) != 0 {
-		t.Errorf("the panel's operator reads %+v, want nothing", mine)
-	}
-	var list approvalsList
-	must(json.Unmarshal(f.c.do(f.owner, http.MethodGet, "/approvals?kind=typed_match", nil, http.StatusOK), &list))
-	if len(list.Approvals) != 1 || list.Approvals[0].Subject.Name != "D-9" || len(list.Approvals[0].Choices) != 1 ||
-		list.Approvals[0].Choices[0].Name != "panel-2" || !list.Approvals[0].CanApprove {
-		t.Fatalf("the owner reads %+v, want D-9 waiting to link to panel-2", list)
-	}
-
-	// The owner approves it: the link stands, and D-9's values reach the panel.
-	var res approvalResults
-	must(json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/approvals:approve", map[string]any{"items": []map[string]any{{"id": list.Approvals[0].ID}}}, http.StatusOK), &res))
-	if len(res.Results) != 1 || res.Results[0].Outcome != "approved" || res.Results[0].RelationshipID == "" {
-		t.Fatalf("approving D-9: %+v", res)
-	}
-	if n := links(); n != 1 {
-		t.Errorf("after the approval %d links from D-9 to the panel, want one", n)
-	}
-	if o := ownerOfD9(); o != f.ids["panel-2"] {
-		t.Errorf("after the approval what the platform reports on D-9 lands on %q, want the panel", o)
-	}
 }

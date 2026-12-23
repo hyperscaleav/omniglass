@@ -84,25 +84,22 @@ func syncMatchKeys(ctx context.Context, tx pgx.Tx) error {
 }
 
 // fillMatchValues reads the current value of each key on every component and
-// system that has one, as match_value_keep would have kept it: a value that
-// takes another's place takes no polled mark with it.
+// system that has one, as match_value_keep would have kept it.
 func fillMatchValues(ctx context.Context, tx pgx.Tx, keys []string) error {
 	if len(keys) == 0 {
 		return nil
 	}
 	if _, err := tx.Exec(ctx, `
-		insert into match_value as v (component_id, system_id, key_id, declared, value, seen_ts, declared_by)
+		insert into match_value as v (component_id, system_id, key_id, declared, value, seen_ts)
 		select distinct on (coalesce(p.component_id, p.system_id), p.property_type_id, p.provenance)
 			p.component_id, p.system_id, p.property_type_id, p.provenance = 'declared',
-			case when char_length(p.value #>> '{}') between 1 and 256 then p.value #>> '{}' end, least(p.ts, now()), p.declared_by
+			case when char_length(p.value #>> '{}') between 1 and 256 then p.value #>> '{}' end, p.ts
 		from property p
 		where p.property_type_id = any($1::uuid[]) and p.owner_kind in ('component', 'system') and p.instance = ''
 			and p.upstream_component_id is null and p.provenance in ('observed', 'declared')
 		order by coalesce(p.component_id, p.system_id), p.property_type_id, p.provenance, p.ts desc, p.id desc
-		on conflict (owner_id, key_id, declared) do update set value = excluded.value, seen_ts = excluded.seen_ts, declared_by = excluded.declared_by,
-				polled = v.polled and v.value is not distinct from excluded.value
-			where excluded.seen_ts >= v.seen_ts
-				and (v.value is distinct from excluded.value or v.declared_by is distinct from excluded.declared_by)`, keys); err != nil {
+		on conflict (owner_id, key_id, declared) do update set value = excluded.value, seen_ts = excluded.seen_ts
+			where excluded.seen_ts >= v.seen_ts and v.value is distinct from excluded.value`, keys); err != nil {
 		return fmt.Errorf("storage: read the values drivers compare: %w", err)
 	}
 	return nil

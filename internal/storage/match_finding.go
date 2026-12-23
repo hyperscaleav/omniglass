@@ -281,13 +281,6 @@ func (f *recordFinding) reason() string {
 		return "This service is inside another component and neither has a location, so it can match nothing. Give it a location"
 	case MatchLoop:
 		return "The component with " + f.lookedUp() + " already manages this service, so this service does not manage it back"
-	case MatchTyped:
-		of := "The " + f.kind
-		if l.Members {
-			of = "A component of the system"
-		}
-		return of + " has " + f.lookedUp() + ", but a value it was found by was typed or pushed, not read from it, and nobody known to have typed it " +
-			"may link this service to it by hand, so it links only when someone who may approves it"
 	}
 	return ""
 }
