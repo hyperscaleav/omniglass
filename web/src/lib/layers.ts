@@ -7,6 +7,8 @@
 export const LAYER = {
   // A drawer opened over the blade stack (blades stack up from 61).
   drawerOverBlade: 1000,
+  // The question such a drawer asks before it closes (#3913).
+  confirmOverDrawer: 1050,
   tooltip: 1100,
   toast: 1200,
 } as const;

@@ -16,6 +16,7 @@ import SimFaultMenu from "./SimFaultMenu";
 import { ArrowUpRight, ChevronRight, RotateCcw, Save, Zap } from "./icons";
 import { activeFaults, applyFaultSteps, stateFields, type HeldFault } from "../lib/simfaults";
 import { useFormActions } from "../lib/formactions";
+import { useDrawerDraft } from "../lib/drawerdraft";
 import { can, useMe } from "../lib/auth";
 import { describeError, fmtCount, rel } from "../lib/format";
 import { entityLabel } from "../lib/entities";
@@ -148,6 +149,7 @@ function ComponentBody(props: { id: string; onRemoved: () => void }): JSX.Elemen
   const stored = (): Impairment => imp.data ?? HEALTHY;
   const dirty = () => !!parsed().value && !sameImpairment(parsed().value!, stored());
 
+  const typing = useDrawerDraft();
   async function writeImpairment(body: Impairment) {
     setBusy(true);
     setErr(null);
@@ -155,6 +157,7 @@ function ComponentBody(props: { id: string; onRemoved: () => void }): JSX.Elemen
       const saved = await setImpairment(props.id, body);
       setRead(impairmentQuery, [props.id], saved);
       setDraft(draftOf(saved));
+      typing.saved();
       await revalidated([componentSimQuery.keyFor(props.id), simulationQuery.keyFor()]);
     } catch (e) {
       setErr(describeError(e));

@@ -74,6 +74,10 @@ CLI is generated the same way. `make gen` regenerates all of it; a non-empty dif
   whether the row is absent or out of scope. A blade drilled over the root keeps its own stack and
   is not in the URL, and the param composes with the page's filter, sort and `?edit=1`. Every
   link into a drawer from another surface is `drawerHref(kind, address)`, never a hand-built string.
+- **A Drawer never drops typing without asking** (#3913). `Drawer` itself watches what is typed
+  into it and asks before Escape, a click outside or the X closes it; a form registers nothing. A
+  search box does not count. Text its owner keeps after the close is marked `data-draft="kept"`,
+  and a body that saves and stays open calls `useDrawerDraft().saved()`.
 - **A name you cannot open is plain text** ([ADR-3869](../../../../docs/src/content/decisions/adr-3869-a-reader-sees-the-name-of-everything-a-thing-points-at.md)).
   Whoever may read a component or a system sees the name of everything it points at (its systems, its
   location) and of everything that touched it (an alarm's cause, a value's source, what sent a command).

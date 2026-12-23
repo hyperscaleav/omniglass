@@ -35,12 +35,15 @@ export default function ConfirmDialog(props: {
   cancelLabel?: string;
   onCancel?: () => void;
   tone?: "action" | "danger";
+  // A layer from lib/layers, for a confirm asked over a drawer on a blade.
+  style?: JSX.CSSProperties;
 }) {
   return (
     <ModalDialog
       alert
       open={props.open}
       onClose={props.onClose}
+      style={props.style}
       overlayClass="fixed inset-0 z-[70] bg-black/50"
       frameClass="fixed inset-0 z-[70] flex items-center justify-center p-4"
       class="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-box border border-base-300 bg-base-100 shadow-2xl"

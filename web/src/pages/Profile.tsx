@@ -153,6 +153,15 @@ export default function Profile() {
   // The change-password form lives in a slide-over so the page stays a compact
   // Profile + Access, rather than a third stacked form.
   const [pwOpen, setPwOpen] = createSignal(false);
+  // What was typed lives here, not in the drawer, so closing it empties it.
+  function closePassword() {
+    setCurrent("");
+    setNext("");
+    setConfirmation("");
+    setPwFieldError(null);
+    setPwMsg(null);
+    setPwOpen(false);
+  }
   async function savePassword() {
     if (next() !== confirmation()) {
       setPwMsg({ tone: "error", text: "The new passwords do not match." });
@@ -163,11 +172,7 @@ export default function Profile() {
     setPwFieldError(null);
     const r = await changePassword(current(), next());
     if (r.ok) {
-      setCurrent("");
-      setNext("");
-      setConfirmation("");
-      setPwMsg(null);
-      setPwOpen(false);
+      closePassword();
       // Feedback lands on the page (the drawer just closed).
       setProfileMsg({ tone: "success", text: "Password changed." });
     } else if (isPasswordPolicyMessage(r.message)) {
@@ -224,7 +229,7 @@ export default function Profile() {
       submit: () => void savePassword(),
       busy: pwBusy,
       disabled: () => !current() || !next() || next() !== confirmation() || !!passwordError(next(), human()?.username),
-      cancel: () => setPwOpen(false),
+      cancel: closePassword,
     });
     return (
       <form onSubmit={(e) => { e.preventDefault(); void savePassword(); }} class="flex flex-col gap-3">
@@ -526,7 +531,7 @@ export default function Profile() {
         </div>
       </div>
 
-      <Drawer open={pwOpen()} onClose={() => setPwOpen(false)} title="Change password">
+      <Drawer open={pwOpen()} onClose={closePassword} title="Change password">
         <PasswordBody />
       </Drawer>
 
