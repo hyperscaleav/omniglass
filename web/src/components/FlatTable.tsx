@@ -111,7 +111,7 @@ export default function FlatTable<T>(props: {
           class={`group border-base-200 ${props.rowClass?.(p.row()) ?? ""}`}
           onClick={props.onRowClick ? (e) => props.onRowClick!(p.row(), e) : undefined}
         >
-          <For each={props.columns}>{(c) => <td class={c.cellClass} data-free-text={c.freeText && import.meta.env.MODE === "test" ? "" : undefined}>{c.cellAt ? untrack(() => c.cellAt!(p.row)) : c.cell?.(p.row())}</td>}</For>
+          <For each={props.columns}>{(c) => <td class={c.cellClass} {...(import.meta.env.MODE === "test" && c.freeText ? { "data-free-text": "" } : {})}>{c.cellAt ? untrack(() => c.cellAt!(p.row)) : c.cell?.(p.row())}</td>}</For>
           <Show when={hasTrailing()}>
             <td class={props.trailingClass ?? "w-10 min-w-10 px-1 text-right"} data-testid="row-actions">
               {props.trailingAt ? untrack(() => props.trailingAt!(p.row)) : props.trailing!(p.row())}
