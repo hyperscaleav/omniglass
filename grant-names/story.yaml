@@ -1,0 +1,32 @@
+title: Grants read in plain words
+description: The role picker and a new grant show the role's name, and an empty group speaks about the group.
+setup:
+  - post: /users
+    body: { username: jordan, label: Jordan }
+  - post: /user-groups
+    body: { name: help-desk, label: Help Desk }
+steps:
+  - goto: /users
+    caption: Jordan is a new user with no grants yet.
+  - click: 'text="Jordan"'
+    caption: Open Jordan.
+  - click: { role: button, name: Edit }
+    caption: Edit to add a role grant.
+  - type: { target: '[aria-label="Add a grant"]', text: view }
+    caption: The role list shows names, not long ids.
+  - press: Enter
+    caption: Pick Viewer. It still reads as viewer.
+  - type: { target: '[aria-label="Add a grant"]', text: all }
+    caption: Choose the scope.
+  - press: Enter
+    caption: The new grant reads viewer @ all.
+  - click: { role: button, name: Save }
+    caption: Save it.
+  - wait: { text: 'viewer @ all' }
+    caption: The saved grant reads the same way.
+  - goto: /user-groups
+    caption: Now a user group with no grants.
+  - click: 'text="Help Desk"'
+    caption: Open Help Desk.
+  - wait: { text: Members of this group inherit nothing from it }
+    caption: The note now talks about the group.
