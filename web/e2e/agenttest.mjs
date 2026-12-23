@@ -18,11 +18,11 @@
 // Every step reads and writes the folder OG_AGENT_TEST_DIR. What a step prints
 // is public, so it prints counts of what was done, never what was found.
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  MAX_ROUTES, MAX_SETUP_MS, MAX_STEPS, advisory, aboutAccess, apiShapes, bareEnv, captureName, changedRoutes, chooseScripts, comment, errorNames, failureOf, isCapture, keysIn, outcome, reachesTheApp, readRoutes, readyMission, resultOf, seal, split, timeLeft, tryThis, unseal,
+  MAX_ROUTES, MAX_SETUP_MS, MAX_STEPS, advisory, aboutAccess, accessLast, apiShapes, bareEnv, captureName, changedRoutes, chooseScripts, comment, errorNames, failureOf, isCapture, keysIn, outcome, reachesTheApp, readRoutes, readyMission, resultOf, seal, split, timeLeft, tryThis, unseal,
 } from './agenttestlib.mjs';
 
 const ROOT = join(import.meta.dirname, '..', '..');
@@ -245,7 +245,9 @@ async function play() {
   const plays = load('plays.json', {});
   const rulings = load('rulings.json', {});
   const pages = load('look.json', { first: [] });
-  const due = scripts.filter((s) => {
+  // The checks of access go last: what one leaves behind on this copy must not
+  // show in a picture the comment may carry.
+  const due = accessLast(scripts).filter((s) => {
     const p = plays[s.id] ?? {};
     if (!p.first) return true;
     return !p.second && p.first.unplayed === undefined && failureOf(p.first) && (!p.first.failure || ['app', 'security'].includes(rulings[s.id]?.ruling));

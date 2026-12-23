@@ -208,6 +208,10 @@ const ACCESS = /permission|access|authori[sz]|unauthori[sz]|forbid|denied|not al
  * the maintainers alone. @param {...unknown} texts */
 export const aboutAccess = (...texts) => texts.some((t) => ACCESS.test(String(t ?? '')));
 
+/** The scripts in the order they are played on one copy.
+ * @template {{ access: boolean }} S @param {S[]} scripts @returns {S[]} */
+export const accessLast = (scripts) => [...scripts.filter((s) => !s.access), ...scripts.filter((s) => s.access)];
+
 /**
  * The scripts to play, from what the model wrote. The order and the limits are
  * the workflow's: each Try this line first, then the ready-made mission, then
@@ -404,10 +408,11 @@ const maybe = (title, issues) => possibleDuplicates(title, issues.map((i) => ({ 
 // whatever is in it, and there is one for every run.
 const SEALED_BYTES = 96 * 1024;
 
-/** @param {unknown} report @param {string} publicKey PEM @returns {Buffer} */
+/** A report too long for the one size keeps what the last job acts on, and as
+ * much of the rest as fits. @param {any} report @param {string} publicKey PEM @returns {Buffer} */
 export function seal(report, publicKey) {
   const all = JSON.stringify(report);
-  const text = Buffer.from(Buffer.byteLength(all) > SEALED_BYTES ? JSON.stringify({ cut: all.slice(0, SEALED_BYTES / 6) }) : all);
+  const text = Buffer.from(Buffer.byteLength(all) > SEALED_BYTES ? JSON.stringify({ number: report.number, head: report.head, alarm: report.alarm, found: [], cut: all.slice(0, SEALED_BYTES / 6) }) : all);
   const plain = Buffer.alloc(SEALED_BYTES + 4);
   plain.writeUInt32BE(text.length);
   text.copy(plain, 4);
@@ -439,9 +444,11 @@ export function advisory(secret, runUrl) {
   const text = (secret.found ?? [])
     .filter((/** @type {any} */ f) => f.result !== 'worked')
     .map((/** @type {any} */ f) => [`### ${plain(f.title)}`, `Result: ${plain(f.result)}. Signed in as: ${plain(f.user ?? 'the owner')}.`, f.expected && `Expected: ${plain(f.expected)}`, f.happened && `Happened: ${plain(f.happened)}`, f.names?.length && `Seen: ${plain(f.names.join('; '))}`, f.script && fenced(f.script)].filter(Boolean).join('\n\n'))
+    .concat(secret.cut ? [`The report was too long to seal whole. It starts:\n\n${fenced(secret.cut)}`] : [])
     .join('\n\n');
   return {
-    summary: `agent-test: a possible security problem in pull request ${n}`,
+    // Named by its commit, so a finding on a later push gets one of its own.
+    summary: `agent-test: a possible security problem in pull request ${n} at ${String(secret.head).slice(0, 12)}`,
     description: `Found by agent-test on pull request ${n} at ${String(secret.head).slice(0, 40)} ([run](${runUrl})). An agent wrote this from what the pull request's own build showed, so check it before you act on it. Nothing about it was said in public.\n\n${text}`.slice(0, 60_000),
     severity: 'high',
     vulnerabilities: [{ package: { ecosystem: 'other', name: 'omniglass' } }],

@@ -10,6 +10,7 @@ import {
   RUN_LIMIT_MS,
   WHY,
   aboutAccess,
+  accessLast,
   apiShapes,
   advisory,
   bareEnv,
@@ -167,6 +168,9 @@ describe("the scripts it plays", () => {
     // A limited person's script is about access whatever the model called it.
     expect(got.scripts[1].access).toBe(true);
   });
+  it("are played with the checks of access last, so what one does shows in no public picture", () => {
+    expect(accessLast([script({ id: "a", access: true }), script({ id: "b" }), script({ id: "c" })]).map((s) => s.id)).toEqual(["b", "c", "a"]);
+  });
   it("takes an answer of any shape", () => {
     for (const bad of [null, {}, { missions: "x" }, { missions: [null, 3, {}] }]) expect(chooseScripts(bad, { tries: ["a"], ready: null })).toEqual({ scripts: [], notReached: [1] });
   });
@@ -314,7 +318,7 @@ describe("a security finding", () => {
     const { secret } = ran(bypass);
     const a = advisory(secret, AT.runUrl);
     expect(a?.description).toContain("The viewer deleted the tag.");
-    expect(a?.summary).toBe("agent-test: a possible security problem in pull request 7");
+    expect(a?.summary).toBe(`agent-test: a possible security problem in pull request 7 at ${HEAD.slice(0, 12)}`);
     expect(advisory(ran({ s: access }).secret, AT.runUrl)).toBeNull();
   });
   it("found by a script about something else reads as an ordinary muddle", () => {
@@ -359,6 +363,15 @@ describe("the sealed report", () => {
     expect(small.length).toBe(big.length);
     expect(unseal(big, privateKey).cut).toContain("xxx");
     expect(small.includes("found")).toBe(false);
+  });
+  it("still wakes a maintainer when the report is too long to seal whole", () => {
+    const found = Array(40).fill({ title: "A viewer deletes a tag", result: "failed", script: "x".repeat(9_000) });
+    const got = unseal(seal({ number: 7, head: HEAD, alarm: true, found }, publicKey), privateKey);
+    const a = advisory(got, AT.runUrl);
+    expect(a?.summary).toContain("pull request 7");
+    expect(a?.description).toContain(HEAD);
+    expect(a?.description).toContain("A viewer deletes a tag");
+    expect(advisory(unseal(seal({ alarm: false, found }, publicKey), privateKey), AT.runUrl)).toBeNull();
   });
   it("does not open once changed", () => {
     const b = seal({ a: 1 }, publicKey);
