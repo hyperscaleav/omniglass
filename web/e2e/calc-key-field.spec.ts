@@ -16,11 +16,16 @@ for (const [label, viewport] of [["desktop", { width: 1440, height: 900 }], ["ph
     await page.getByRole("button", { name: "New rule" }).click();
     const key = page.getByRole("combobox", { name: "Input 1 key", exact: true });
     await expect(key).toBeVisible();
-    const [words, room] = await key.evaluate((el: HTMLInputElement) => {
+    // What the field says before a key is chosen, against the room its padding
+    // leaves for it (a select's padding holds its arrow).
+    const [says, words, room] = await key.evaluate((el: HTMLInputElement | HTMLSelectElement) => {
+      const text = el instanceof HTMLSelectElement ? el.options[el.selectedIndex].text : el.placeholder;
+      const style = getComputedStyle(el);
       const pen = document.createElement("canvas").getContext("2d")!;
-      pen.font = getComputedStyle(el).font;
-      return [pen.measureText(el.placeholder).width, el.clientWidth];
+      pen.font = style.font;
+      return [text, pen.measureText(text).width, el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)] as const;
     });
-    expect(words, "the placeholder is wider than the field").toBeLessThanOrEqual(room);
+    expect(says, "the field says what to do").not.toBe("");
+    expect(words, `"${says}" is wider than the field`).toBeLessThanOrEqual(room);
   });
 }
