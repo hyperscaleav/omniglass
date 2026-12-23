@@ -174,7 +174,7 @@ function MatchFacts(props: { match: RecordMatch; approvals?: string }): JSX.Elem
         <Show when={m().waiting && props.approvals}>
           {(id) => (
             <span>
-              <a href={withBase(`/approvals?upstream=${id()}&kind=${waitsAs(m())}`)} class="link link-hover" onClick={(e: MouseEvent) => e.stopPropagation()}>Approvals</a>
+              <a href={withBase(`/approvals?upstream=${encodeURIComponent(id())}&kind=${waitsAs(m())}`)} class="link link-hover" onClick={(e: MouseEvent) => e.stopPropagation()}>Approvals</a>
             </span>
           )}
         </Show>
@@ -258,8 +258,15 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   // actions; one whose row is not found cannot be chosen.
   const mayChoose = (c: { kind: string; id: string }) => {
     const hit = (c.kind === "system" ? systemById() : componentById()).get(c.id);
-    return !!hit && mayLink(me.data, c.kind as DownstreamKind, hit.actions);
+    return !!hit && mayLink(me.data, componentById().get(props.id), c.kind as DownstreamKind, hit.actions);
   };
+
+  // This component as an address names it: its name, or its uuid when another
+  // component has the same name.
+  const serviceRef = createMemo(() => {
+    const name = componentById().get(props.id)?.name;
+    return name && (components.data ?? []).filter((c) => c.name === name).length === 1 ? name : props.id;
+  });
 
   const choices = createMemo(() => {
     const { systems: s, components: c } = downstreamChoices(systems.data ?? [], components.data ?? [], props.id, me.data);
@@ -479,7 +486,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
               type={type}
               things={thingsOf(type)}
               unmatched={unmatchedOf(type)}
-              serviceId={props.kind === "component" && props.canUpdate ? props.id : undefined}
+              service={props.kind === "component" && props.canUpdate ? serviceRef() : undefined}
               now={now()}
               freshness={endFreshness}
               worstRow={worstRow}
@@ -581,7 +588,7 @@ function TypeCard(props: {
   things: Thing[];
   unmatched: UnmatchedRecord[];
   // This page, when the reader may approve what waits on its records.
-  serviceId?: string;
+  service?: string;
   now: number;
   freshness: (end: PanelEnd) => FreshnessState;
   worstRow: (end: PanelEnd) => PanelRow;
@@ -661,7 +668,7 @@ function TypeCard(props: {
           />
         </span>
         <Show when={differs(t)}>
-          {(r) => <div data-testid="match-differs" class="whitespace-normal text-xs font-normal"><MatchFacts match={r().rel.match!} approvals={r().side === "upstream" ? props.serviceId : undefined} /></div>}
+          {(r) => <div data-testid="match-differs" class="whitespace-normal text-xs font-normal"><MatchFacts match={r().rel.match!} approvals={r().side === "upstream" ? props.service : undefined} /></div>}
         </Show>
       </span>
     );
@@ -790,7 +797,7 @@ function TypeCard(props: {
           key: "matched",
           label: "Matched on",
           cellClass: "text-xs min-w-56",
-          cell: (u: UnmatchedRecord) => <Show when={u.match}>{(m) => <MatchFacts match={m()} approvals={props.serviceId} />}</Show>,
+          cell: (u: UnmatchedRecord) => <Show when={u.match}>{(m) => <MatchFacts match={m()} approvals={props.service} />}</Show>,
         }]
       : []),
     {

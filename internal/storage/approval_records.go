@@ -135,13 +135,17 @@ func rejectedSQL(kind, service, key, value, targets string) string {
 		and j.key_id = ` + key + ` and j.value = ` + value + ` and j.target_ids = ` + targets + `)`
 }
 
+// mayWaitSQL is what the service_record row s says of itself when it may wait, as
+// the partial index over those rows reads it (service_record_waiting_idx).
+const mayWaitSQL = `(s.outcome in ('several', 'shared') or s.moved or s.first_match)`
+
 // recordWaitsArms is a row for each record of the services in $1 that waits, as
-// each kind.
-func recordWaitsArms() string {
+// each kind, read from a table or one with its columns.
+func recordWaitsArms(from string) string {
 	var arms []string
 	for _, w := range recordWaits {
 		arms = append(arms, `select '`+w.kind+`'::text as kind, s.service_id, s.key_id, s.value, `+w.link+` as link, `+w.targets+` as targets, s.decided_at
-		from service_record s where `+w.where+` and s.service_id = any($1::uuid[])`)
+		from `+from+` s where `+w.where+` and s.service_id = any($1::uuid[])`)
 	}
 	return strings.Join(arms, `
 		union all
@@ -162,9 +166,10 @@ func recordWaitsArms() string {
 // fleet once per item decided.
 //
 // ends, when given, are the caller's update filters for components and systems,
-// which narrow it further to the items that propose one of theirs.
+// which narrow it to the items that propose one of theirs. Those records are
+// picked first, so no link or rejection of any other is looked up.
 func waitingRecordsSQL(ends ...readFilter) string {
-	with, theirs := "with ", ""
+	with, from := "with ", "service_record"
 	if len(ends) > 0 {
 		if ctes := joinReadFilters(ends...); ctes != "" {
 			with = ctes + ", "
@@ -173,11 +178,16 @@ func waitingRecordsSQL(ends ...readFilter) string {
 		for _, f := range ends {
 			may = append(may, f.Pred("e.id"))
 		}
-		theirs = `
-	  and exists (select 1 from unnest(w.targets) e(id) where ` + strings.Join(may, " or ") + `)`
+		from = "theirs"
+		with += `theirs as materialized (
+		select s.service_id, s.key_id, s.value, s.outcome, s.proposed_since, s.candidate_ids, s.first_match, s.moved, s.decided_at
+		from service_record s where s.service_id = any($1::uuid[]) and ` + mayWaitSQL + `
+		  and exists (select 1 from unnest(case s.outcome when 'several' then s.candidate_ids else s.candidate_ids[1:1] end) e(id)
+			where ` + strings.Join(may, " or ") + `)
+	), `
 	}
 	return with + `waiting as not materialized (
-		` + recordWaitsArms() + `
+		` + recordWaitsArms(from) + `
 	), placed as materialized (
 		select t.id from (
 			select distinct t.id from waiting w left join manages_relationship r on r.id = w.link
@@ -195,7 +205,7 @@ func waitingRecordsSQL(ends ...readFilter) string {
 	  and ($5::text is null or w.kind = $5)
 	  and ($6::uuid[] is null or exists (
 		select 1 from placed p where p.id = any(w.targets) or p.id = coalesce(r.downstream_component_id, r.downstream_system_id)))
-	  and not ` + rejectedSQL("w.kind", "w.service_id", "w.key_id", "w.value", "w.targets") + theirs + `
+	  and not ` + rejectedSQL("w.kind", "w.service_id", "w.key_id", "w.value", "w.targets") + `
 	order by w.decided_at desc nulls last, w.service_id, w.key_id, w.value
 	limit ` + strconv.Itoa(approvalsMost)
 }
@@ -309,7 +319,7 @@ func readWaitingRecords(ctx context.Context, tx pgx.Tx, services []string, f App
 func servicesWaiting(ctx context.Context, tx pgx.Tx, upstreamID string, set scope.Set) ([]string, error) {
 	rf := newReadFilter(componentTable, set, 2)
 	rows, err := tx.Query(ctx, rf.With+` select distinct s.service_id::text from service_record s
-		where (s.outcome in ('several', 'shared') or s.moved or s.first_match) and ($1::uuid is null or s.service_id = $1) and `+rf.Pred("s.service_id"), append([]any{nullIfEmpty(upstreamID)}, rf.Args...)...)
+		where `+mayWaitSQL+` and ($1::uuid is null or s.service_id = $1) and `+rf.Pred("s.service_id"), append([]any{nullIfEmpty(upstreamID)}, rf.Args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read the services with records waiting: %w", err)
 	}
@@ -426,15 +436,16 @@ func describeWaitingRecords(ctx context.Context, q querier, ws []waitingRecord, 
 		}
 		out = append(out, a)
 	}
-	return out, fillMatchedOn(ctx, q, out, ws, found, sc.ComponentRead)
+	return out, fillMatchedOn(ctx, q, out, ws, found, things, sc.ComponentRead)
 }
 
 // fillMatchedOn names, on each item for a system found through a component in
 // it, the components that carry the value (#3889): those whose own value it is,
 // or whose live link's record says it, as the match reads them. One statement
-// reads them all, and none when no item needs it. The choices to pick from
-// for an ambiguous match say what they are themselves.
-func fillMatchedOn(ctx context.Context, q querier, items []Approval, ws []waitingRecord, found []*recordFinding, components scope.Set) error {
+// reads them all, and none when no item needs it. A system the caller may not
+// read names none, since that would tell them what is in it. The choices to pick
+// from for an ambiguous match say what they are themselves.
+func fillMatchedOn(ctx context.Context, q querier, items []Approval, ws []waitingRecord, found []*recordFinding, things map[string]approvalThing, components scope.Set) error {
 	at := map[string]int{}
 	for i, a := range items {
 		at[a.ID] = i
@@ -443,7 +454,7 @@ func fillMatchedOn(ctx context.Context, q querier, items []Approval, ws []waitin
 	var systems, fields, says []string
 	for i, w := range ws {
 		n, listed := at[w.id()]
-		if !listed || w.target == "" || w.targetKind != relationship.KindSystem {
+		if _, readable := things[w.target]; !listed || !readable || w.targetKind != relationship.KindSystem {
 			continue
 		}
 		l, err := match.Compile(found[i].Line, w.targetKind)

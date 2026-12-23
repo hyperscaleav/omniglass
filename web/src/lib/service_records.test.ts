@@ -14,9 +14,9 @@ const systems: System[] = [
   { id: uuidFor("sys-ro"), name: "lobby", label: "Lobby", member_count: 1, actions: [] },
 ];
 const components: Component[] = [
-  { id: uuidFor("service"), name: "ucc-platform", system_count: 0, actions: ["update"] },
-  { id: uuidFor("panel"), name: "panel-1", label: "Panel 1", system_count: 1, actions: ["update"] },
-  { id: uuidFor("bar-ro"), name: "bar-1", system_count: 1, actions: ["read"] },
+  { id: uuidFor("service"), name: "ucc-platform", system_count: 0, actions: ["update", "link"] },
+  { id: uuidFor("panel"), name: "panel-1", label: "Panel 1", system_count: 1, actions: ["update", "link"] },
+  { id: uuidFor("bar-ro"), name: "bar-1", system_count: 1, actions: ["update"] },
 ];
 
 describe("downstreamChoices", () => {
@@ -26,10 +26,10 @@ describe("downstreamChoices", () => {
     expect(c.components.map((s) => s.name)).toEqual(["panel-1"]);
   });
 
-  it("offers no component to someone who cannot issue commands, and no system without update on it", () => {
-    const deploy = { ...admin, permissions: ["component:update", "system:update"] };
-    expect(downstreamChoices(systems, components, uuidFor("service"), deploy).components).toEqual([]);
-    expect(downstreamChoices(systems, components, uuidFor("service"), deploy).systems.map((s) => s.name)).toEqual(["annex", "briefing"]);
+  it("offers no component when the service itself cannot be linked, and no system without update on it", () => {
+    const service = components.map((c) => (c.name === "ucc-platform" ? { ...c, actions: ["update"] } : c));
+    expect(downstreamChoices(systems, service, uuidFor("service"), admin).components).toEqual([]);
+    expect(downstreamChoices(systems, service, uuidFor("service"), admin).systems.map((s) => s.name)).toEqual(["annex", "briefing"]);
     expect(downstreamChoices(systems, components, uuidFor("service"), componentOnly).systems).toEqual([]);
   });
 });

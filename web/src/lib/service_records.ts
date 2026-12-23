@@ -63,20 +63,24 @@ export const recordRowKey = (key: string, value: string) => `${key}\u0000${value
 export const mayUpdateEnd = (me: Me | null | undefined, kind: DownstreamKind, actions?: string[]) =>
   can(me, kind, "update") && (Array.isArray(actions) ? actions.includes("update") : true);
 
-// mayLink is whether the caller may link a record to one system or component: it
-// may update it, and issue commands when it is a component (#3889). The server has
-// the last word, since a row does not say where the command permission reaches.
-export const mayLink = (me: Me | null | undefined, kind: DownstreamKind, actions?: string[]) =>
-  mayUpdateEnd(me, kind, actions) && (kind === "system" || can(me, "command", "issue"));
+// mayLink is whether the caller may link a record of a service to one system or
+// component (#3889), by what the server says on each row: update on both ends for a
+// system, and link on both for a component, which is update and command:issue where
+// each of them reaches.
+export function mayLink(me: Me | null | undefined, service: { actions?: string[] } | undefined, kind: DownstreamKind, actions?: string[]): boolean {
+  if (kind === "system") return mayUpdateEnd(me, "component", service?.actions) && mayUpdateEnd(me, "system", actions);
+  return !!service?.actions?.includes("link") && !!actions?.includes("link");
+}
 
 // downstreamChoices is what the picker offers: the systems and components the
 // caller may link to, never the service itself (its own values already land on
 // it), each kind sorted by what it reads as.
 export function downstreamChoices(systems: System[], components: Component[], serviceId: string, me: Me | null | undefined) {
   const byLabel = (a: { name: string; label?: string }, b: { name: string; label?: string }) => entityLabel(a).localeCompare(entityLabel(b));
+  const service = components.find((c) => c.id === serviceId);
   return {
-    systems: systems.filter((s) => mayLink(me, "system", s.actions)).sort(byLabel),
-    components: components.filter((c) => c.id !== serviceId && mayLink(me, "component", c.actions)).sort(byLabel),
+    systems: systems.filter((s) => mayLink(me, service, "system", s.actions)).sort(byLabel),
+    components: components.filter((c) => c.id !== serviceId && mayLink(me, service, "component", c.actions)).sort(byLabel),
   };
 }
 

@@ -1561,14 +1561,34 @@ func TestQueryCostOfListingApprovals(t *testing.T) {
 			return s
 		}
 	}
-	querycost.Check(t, listApprovalsCostPath("list the approvals waiting", every))
-	querycost.Check(t, listApprovalsCostPath("list the approvals waiting for someone with a grant on each component", named(`true`)))
-	querycost.Check(t, listApprovalsCostPath("list the approvals waiting for someone with rights on every component but the service", named(`name <> 'ucc'`)))
+	newest := func(items int) int { return min(2*items, 1000) }
+	querycost.Check(t, listApprovalsCostPath("list the approvals waiting", every, newest))
+	querycost.Check(t, listApprovalsCostPath("list the approvals waiting for someone with a grant on each component", named(`true`), newest))
+	querycost.Check(t, listApprovalsCostPath("list the approvals waiting for someone with rights on every component but the service", named(`name <> 'ucc'`), newest))
+	// Someone with rights on one component, and read of the service, is shown the
+	// one item that proposes it. It reads the records that wait, many to a page, and
+	// looks up no link or rejection of the rest.
+	r := querycost.Check(t, listApprovalsCostPath("list the approvals waiting for someone with rights on one component", named(`name = 'c-1'`), func(int) int { return 1 }))
+	found := false
+	for sql, large := range r.Large.Costs {
+		if !strings.Contains(sql, "own_comp") {
+			continue
+		}
+		found = true
+		t.Logf("%d pages for %d items, %d for %d", r.Small.Costs[sql].Pages, r.Small.Items, large.Pages, r.Large.Items)
+		if most := int64(r.Large.Items) / 2; large.Pages > most {
+			t.Errorf("it read %d pages for %d waiting records of each kind, want no lookup for each one (at most %d)", large.Pages, r.Large.Items, most)
+		}
+	}
+	if !found {
+		t.Error("the narrowed read did not run")
+	}
 }
 
 // listApprovalsCostPath lists what waits in a waiting fleet, for someone who reads
-// everything and holds edit and command rights on the components rights says.
-func listApprovalsCostPath(name string, rights func(testing.TB, *querycost.DB) scope.Set) querycost.Path {
+// everything and holds edit and command rights on the components rights says, and
+// is shown as many as listed says.
+func listApprovalsCostPath(name string, rights func(testing.TB, *querycost.DB) scope.Set, listed func(items int) int) querycost.Path {
 	return querycost.Path{
 		Name: name,
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
@@ -1578,8 +1598,8 @@ func listApprovalsCostPath(name string, rights func(testing.TB, *querycost.DB) s
 			sc := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: mine, SystemRead: all, ComponentCommand: mine}, LocationRead: all}
 			return func() error {
 				got, err := gw.ListApprovals(context.Background(), storage.ApprovalFilter{}, sc)
-				if err == nil && len(got) != min(2*items, 1000) {
-					err = fmt.Errorf("%d items listed, want %d", len(got), min(2*items, 1000))
+				if err == nil && len(got) != listed(items) {
+					err = fmt.Errorf("%d items listed, want %d", len(got), listed(items))
 				}
 				return err
 			}

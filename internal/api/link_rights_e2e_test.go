@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -137,8 +138,45 @@ func TestALinkToASystemTakesUpdateOnBothEnds(t *testing.T) {
 	}
 }
 
-// The built-in roles: an Operator holds what a link takes in its own scope, and
-// a Deploy grant does not, since it cannot send commands (#3889).
+// The console offers a component to link to by its row's own actions (#3889):
+// link is there exactly when the row's end of a link would be allowed, by the
+// scope of both permissions and not only by holding them somewhere.
+func TestAComponentsRowSaysWhetherItMayBeLinked(t *testing.T) {
+	t.Parallel()
+	f := newRelationshipE2E(t)
+	for _, c := range []string{"edited", "both", "seen"} {
+		f.component(c, f.display)
+		f.ids[c] = entityID(t, f.c, f.owner, "/components", c)
+	}
+	on := func(role, component string) grant {
+		return grant{role: role, scopeKind: "component", scopeID: f.ids[component]}
+	}
+	tok := f.user("linker", grant{role: "viewer", scopeKind: "all"}, on("operator", "ucc-cloud"), on("operator", "both"), on("component-editor", "edited"))
+	var l struct {
+		Components []struct {
+			Name    string   `json:"name"`
+			Actions []string `json:"actions"`
+		} `json:"components"`
+	}
+	mustJSON(t, f.c.do(tok, http.MethodGet, "/components", nil, http.StatusOK), &l)
+	offered := map[string]bool{}
+	for _, c := range l.Components {
+		offered[c.Name] = slices.Contains(c.Actions, "link")
+	}
+	if !offered["ucc-cloud"] {
+		t.Error("the service's own row has no link action")
+	}
+	for i, c := range []string{"edited", "both", "seen"} {
+		st, raw := f.c.send(tok, http.MethodPost, "/relationships", manageBody("ucc-cloud", fmt.Sprintf("D-%d", i), c))
+		if want := st == http.StatusCreated; offered[c] != want || want != (c == "both") {
+			t.Errorf("%s: its row offers a link %v, and making one answers %d %s", c, offered[c], st, raw)
+		}
+	}
+}
+
+// The built-in roles (#3889): a link to a component takes what Operator holds and
+// Deploy lacks (command:issue), and one to a system what Deploy holds and Operator
+// lacks (system:update). Admin holds both.
 func TestWhichBuiltInRolesMakeALink(t *testing.T) {
 	t.Parallel()
 	f := newFirstMatchE2E(t)
@@ -155,6 +193,13 @@ func TestWhichBuiltInRolesMakeALink(t *testing.T) {
 	for _, role := range []string{"operator", "admin"} {
 		if got := f.approvals(t, both(role)).Approvals; len(got) != 1 || !got[0].CanApprove {
 			t.Errorf("%s on both ends reads %+v, want one it may approve", role, got)
+		}
+	}
+	for role, want := range map[string]int{"operator": http.StatusForbidden, "deploy": http.StatusCreated, "admin": http.StatusCreated} {
+		tok := f.user(role+"-everywhere", grant{role: role, scopeKind: "all"})
+		st, raw := f.c.send(tok, http.MethodPost, "/relationships", map[string]any{"type": "schedules", "upstream": "cloud", "downstream_kind": "system", "downstream": "room-a", "key": "ucc-room-id", "value": "R-" + role})
+		if st != want {
+			t.Errorf("%s linking a system = %d %s, want %d", role, st, raw, want)
 		}
 	}
 }

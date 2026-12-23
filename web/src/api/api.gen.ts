@@ -1482,7 +1482,7 @@ export type ComponentBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * The scope-aware actions the caller may perform on this row (create a child, update, delete); a UI hint, the server still enforces.
+     * The scope-aware actions the caller may perform on this row: create (a child), update, delete, and link (be an end of a relationship to another component, which takes update and command:issue on it); a UI hint, the server still enforces.
      * @nullable
      */
   actions?: string[] | null;

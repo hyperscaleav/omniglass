@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { screen, waitFor, fireEvent, within, renderRoutes } from "../testing/render";
+import { cleanup, screen, waitFor, fireEvent, within, renderRoutes } from "../testing/render";
 import Approvals from "./Approvals";
 import { type Me } from "../lib/auth";
 import type { Approval } from "../lib/approvals";
@@ -314,12 +314,12 @@ describe("Approvals", () => {
       id: "first_match~8", kind: "first_match", upstream: second,
       subject: { kind: "record", name: "D-8", key: "ucc-device-id" },
     });
-    const server = await mount({ list: (req) => [move, other].filter((a) => !req.query.get("upstream") || a.upstream!.id === req.query.get("upstream")) });
+    const server = await mount({ list: (req) => [move, other].filter((a) => !req.query.get("upstream") || a.upstream!.name === req.query.get("upstream")) });
     const pick = (await screen.findByRole("combobox", { name: "Service" })) as HTMLSelectElement;
     expect(Array.from(pick.options).map((o) => o.textContent)).toEqual(["Every service", "UCC platform", "Second platform"]);
-    fireEvent.change(pick, { target: { value: uuidFor("cloud-2") } });
+    fireEvent.change(pick, { target: { value: "cloud-2" } });
     await waitFor(() => expect(screen.getByTestId("approvals-count").textContent).toBe("1"));
-    expect(server.callsTo("GET", "/approvals").some((c) => c.query.includes(`upstream=${uuidFor("cloud-2")}`))).toBe(true);
+    expect(server.callsTo("GET", "/approvals").some((c) => c.query.includes("upstream=cloud-2"))).toBe(true);
     // The other service is still there to go back to.
     expect(Array.from(pick.options)).toHaveLength(3);
   });
@@ -328,6 +328,23 @@ describe("Approvals", () => {
     await mount({ at: `/approvals?upstream=${cloud.id}&kind=link_move`, list: () => [move] });
     const pick = (await screen.findByRole("combobox", { name: "Service" })) as HTMLSelectElement;
     await waitFor(() => expect(pick.selectedOptions[0]!.textContent).toBe("UCC platform"));
+  });
+
+  it("lists a service once, whether the address has its name or its uuid (#3889)", async () => {
+    for (const ref of [cloud.id, cloud.name]) {
+      cleanup();
+      await mount({ at: `/approvals?upstream=${ref}`, list: () => [move] });
+      const pick = (await screen.findByRole("combobox", { name: "Service" })) as HTMLSelectElement;
+      await waitFor(() => expect(Array.from(pick.options).map((o) => o.textContent)).toEqual(["Every service", "UCC platform"]));
+      expect(pick.selectedOptions[0]!.textContent).toBe("UCC platform");
+    }
+  });
+
+  it("addresses two services of one name by their uuids (#3889)", async () => {
+    const twin = { ...cloud, id: uuidFor("other-ucc"), label: "Other platform" };
+    await mount({ list: () => [move, item({ id: "first_match~11", kind: "first_match", upstream: twin })] });
+    const pick = (await screen.findByRole("combobox", { name: "Service" })) as HTMLSelectElement;
+    expect(Array.from(pick.options).map((o) => o.value)).toEqual(["", cloud.id, twin.id]);
   });
 
   it("teaches what lands here when nothing waits", async () => {

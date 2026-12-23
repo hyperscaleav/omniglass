@@ -518,8 +518,9 @@ link the platform's record of the boardroom display to a spare component of your
 your spare, and the platform would reboot the boardroom display. Asking for `command:issue` on the platform closes
 that door: a link never lets anyone command something they could not command before.
 
-Of the built-in roles, Owner, Admin and Operator hold all of these in their scope. Deploy can edit both ends but
-cannot send commands, so it can link a system and not a component.
+Of the built-in roles, Owner and Admin hold all of these in their scope. Operator can link a component and not a
+system, since it cannot update systems. Deploy can link a system and not a component, since it cannot send
+commands.
 
 ### A command sent through a managing component
 

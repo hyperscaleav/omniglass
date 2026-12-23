@@ -77,10 +77,10 @@ const systems: System[] = [
   { id: uuidFor("annex"), name: "annex", label: "Annex", member_count: 1, actions: ["update"] },
 ];
 const components: Comp[] = [
-  { id: PLATFORM, name: "ucc-platform", label: "UCC Platform", system_count: 0, actions: ["update"] },
-  { id: CODEC, name: "codec-1", label: "Codec 1", system_count: 1, actions: ["update"] },
-  { id: uuidFor("panel-1"), name: "panel-1", label: "Panel 1", system_count: 1, actions: ["update"] },
-  { id: BOOKING, name: "booking-calendar", label: "Booking Calendar", system_count: 0, actions: ["update"] },
+  { id: PLATFORM, name: "ucc-platform", label: "UCC Platform", system_count: 0, actions: ["update", "link"] },
+  { id: CODEC, name: "codec-1", label: "Codec 1", system_count: 1, actions: ["update", "link"] },
+  { id: uuidFor("panel-1"), name: "panel-1", label: "Panel 1", system_count: 1, actions: ["update", "link"] },
+  { id: BOOKING, name: "booking-calendar", label: "Booking Calendar", system_count: 0, actions: ["update", "link"] },
 ];
 // The same components to someone who may update none of them.
 const readOnly: Comp[] = components.map((c) => ({ ...c, actions: ["read"] }));
@@ -284,7 +284,7 @@ describe("RelationshipsPanel", () => {
       const campus = { id: uuidFor("campus"), name: "campus", label: "Campus" } as unknown as Location;
       const sites = ["Hq", "Regional 01"].map((label) => ({ id: uuidFor(label), name: label.toLowerCase().replace(" ", "-"), label, parent_id: campus.id }) as unknown as Location);
       const huddles = sites.map((site) => ({ ...systems[0]!, id: uuidFor(`h-${site.name}`), name: `h-${site.name}`, label: "Huddle 1", location_id: site.id }));
-      const bars: Comp[] = huddles.map((s) => ({ id: uuidFor(`bar-${s.name}`), name: `bar-${s.name}`, label: "Conferencing Bar", system: s.name, system_id: s.id, system_count: 1, actions: ["update"] }));
+      const bars: Comp[] = huddles.map((s) => ({ id: uuidFor(`bar-${s.name}`), name: `bar-${s.name}`, label: "Conferencing Bar", system: s.name, system_id: s.id, system_count: 1, actions: ["update", "link"] }));
       const rels = bars.map((b, i) => rel(`dev-${i}`, { downstream: b.name, downstream_id: b.id, downstream_label: b.label }));
       const q = await mount({ rels: { relationships: rels }, systems: [...systems, ...huddles], components: [...components, ...bars], locations: [campus, ...sites] });
       expect(flat(row(q, rels[0]!))).toContain("Campus / Hq / Huddle 1");
@@ -548,7 +548,7 @@ describe("RelationshipsPanel", () => {
     it("lists components that share a label in the order of the systems they are in", async () => {
       const huddles = ["Huddle 2", "Huddle 10", "Huddle 1"].map((label) => ({ ...systems[0]!, id: uuidFor(label), name: label.toLowerCase().replace(" ", "-"), label }));
       const bars: Comp[] = huddles.map((s) => ({
-        id: uuidFor(`bar-${s.name}`), name: `bar-${s.name}`, label: "Conferencing Bar", system: s.name, system_id: s.id, system_count: 1, actions: ["update"],
+        id: uuidFor(`bar-${s.name}`), name: `bar-${s.name}`, label: "Conferencing Bar", system: s.name, system_id: s.id, system_count: 1, actions: ["update", "link"],
       }));
       const rels = bars.map((b, i) => rel(`dev-${i}`, { downstream: b.name, downstream_id: b.id, downstream_label: b.label }));
       const q = await mount({ rels: { relationships: rels }, systems: [...systems, ...huddles], components: [...components, ...bars] });
@@ -575,7 +575,7 @@ describe("RelationshipsPanel", () => {
 
     it("tells components that share a label apart by the system each is in, on a row, in the picker and in the search", async () => {
       const bars: Comp[] = ["boardroom-a", "annex"].map((system) => ({
-        id: uuidFor(`bar-${system}`), name: `bar-${system}`, label: "Conferencing Bar", system, system_id: uuidFor(system), system_count: 1, actions: ["update"],
+        id: uuidFor(`bar-${system}`), name: `bar-${system}`, label: "Conferencing Bar", system, system_id: uuidFor(system), system_count: 1, actions: ["update", "link"],
       }));
       const rels = bars.map((b, i) => rel(`dev-${i}`, { downstream: b.name, downstream_id: b.id, downstream_label: b.label }));
       const q = await mount({ rels: { relationships: rels }, unmatched: inbox(annex), components: [...components, ...bars] });
@@ -597,7 +597,7 @@ describe("RelationshipsPanel", () => {
     it("adds the name in the picker where a label and its system both repeat, as two sites' Huddle 1 do", async () => {
       const huddles = ["hq", "regional"].map((site) => ({ ...systems[0]!, id: uuidFor(`${site}-huddle`), name: `${site}-huddle`, label: "Huddle 1" }));
       const bars: Comp[] = huddles.map((s) => ({
-        id: uuidFor(`bar-${s.name}`), name: `bar-${s.name}`, label: "Conferencing Bar", system: s.name, system_id: s.id, system_count: 1, actions: ["update"],
+        id: uuidFor(`bar-${s.name}`), name: `bar-${s.name}`, label: "Conferencing Bar", system: s.name, system_id: s.id, system_count: 1, actions: ["update", "link"],
       }));
       const q = await mount({ unmatched: inbox(annex), systems: [...systems, ...huddles], components: [...components, ...bars] });
       const panel = await openUnmatched(q);
@@ -653,7 +653,7 @@ describe("RelationshipsPanel", () => {
         expect(q.getAllByRole("columnheader").map(flat)).toContain("Matched on");
         expect(lines(u)).toEqual(["Serial number SN1", "Codec 1 and more", "Approvals"]);
         expect(within(u).getByRole("link", { name: "Codec 1" }).getAttribute("href")).toBe(`/components/${CODEC}`);
-        expect(within(u).getByRole("link", { name: "Approvals" }).getAttribute("href")).toBe(`/approvals?upstream=${PLATFORM}&kind=ambiguous_match`);
+        expect(within(u).getByRole("link", { name: "Approvals" }).getAttribute("href")).toBe(`/approvals?upstream=ucc-platform&kind=ambiguous_match`);
       });
 
       it("keeps a serial number on one line, so it can be read and compared whole", async () => {
@@ -684,18 +684,18 @@ describe("RelationshipsPanel", () => {
         expect(made!.body).toEqual({ type: "manages", upstream: PLATFORM, key: "ucc-device-id", value: "dev-9", downstream_kind: "component", downstream: uuidFor("panel-1") });
       });
 
-      it("offers a candidate only when the reader may update that candidate's row (#3835, #3889)", async () => {
+      it("offers a candidate only when the reader may link to that candidate's row (#3835, #3889)", async () => {
         const three = { ...codec9, match: { ...codec9.match, found: 3, candidates: [
           { kind: "component", id: CODEC, name: "codec-1", label: "Codec 1" },
           { kind: "component", id: uuidFor("panel-1"), name: "panel-1", label: "Panel 1" },
           { kind: "component", id: uuidFor("elsewhere"), name: "elsewhere", label: "Elsewhere" },
         ] } };
-        const comps = components.map((c) => (c.id === uuidFor("panel-1") ? { ...c, actions: ["read"] } : c));
+        const comps = components.map((c) => (c.id === uuidFor("panel-1") ? { ...c, actions: ["update"] } : c));
         const q = await mount({ rels: bound, unmatched: inbox(three), components: comps });
         const panel = await openUnmatched(q, "dev-9", "ucc-device-id");
         const found = within(panel).getByTestId("unmatched-candidates");
         expect((within(found).getByRole("button", { name: "Manage dev-9 as Codec 1" }) as HTMLButtonElement).disabled).toBe(false);
-        // Read only on its own row, and a row the page does not know: neither may be chosen.
+        // Update alone on its own row, and a row the page does not know: neither may be chosen.
         expect((within(found).getByRole("button", { name: "Manage dev-9 as Panel 1" }) as HTMLButtonElement).disabled).toBe(true);
         expect((within(found).getByRole("button", { name: "Manage dev-9 as Elsewhere" }) as HTMLButtonElement).disabled).toBe(true);
         // The picker leaves them out too.
@@ -1274,7 +1274,7 @@ describe("RelationshipsPanel", () => {
       const other = rel("dev-77", { downstream: "codec-2", downstream_id: uuidFor("codec-2"), ...label });
       const q = await mount({
         rels: { relationships: [first, byRoom, other] },
-        components: [...components, { id: uuidFor("codec-2"), name: "codec-2", label: "Codec 1", system_count: 1, actions: ["update"] }],
+        components: [...components, { id: uuidFor("codec-2"), name: "codec-2", label: "Codec 1", system_count: 1, actions: ["update", "link"] }],
       });
       const lines = things(q);
       expect(lines).toHaveLength(2);

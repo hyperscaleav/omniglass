@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useSearchParams } from "@solidjs/router";
 
@@ -47,14 +47,22 @@ export default function Approvals(): JSX.Element {
 
   // The services to filter by: those with something waiting, as the lists read
   // so far named them, so picking one does not take the others away.
-  const [services, setServices] = createSignal<ReadonlyMap<string, string>>(new Map());
+  const [services, setServices] = createSignal<ReadonlyMap<string, { name: string; label: string }>>(new Map());
   createEffect(rows, (list) => {
     setServices((cur) => {
       const next = new Map(cur);
-      for (const a of list) if (a.upstream) next.set(a.upstream.id, entityLabel(a.upstream));
+      for (const a of list) if (a.upstream) next.set(a.upstream.id, { name: a.upstream.name, label: entityLabel(a.upstream) });
       return next.size === cur.size ? cur : next;
     });
   });
+
+  // Each service as the address names it: its name, or its uuid when two of them
+  // share one. The address may hold either, and selects the same service.
+  const options = createMemo(() => {
+    const all = [...services()];
+    return all.map(([id, s]) => ({ id, label: s.label, ref: all.filter(([, o]) => o.name === s.name).length > 1 ? id : s.name }));
+  });
+  const picked = () => options().find((o) => o.id === upstream() || o.ref === upstream());
 
   const title = (
     <span class="flex items-center gap-2">
@@ -81,14 +89,14 @@ export default function Approvals(): JSX.Element {
               <select
                 class="select select-bordered select-sm w-56"
                 aria-label="Service"
-                value={upstream()}
+                value={picked()?.ref ?? upstream()}
                 onChange={(e) => setParams({ upstream: e.currentTarget.value || undefined }, { replace: true })}
               >
                 <option value="">Every service</option>
-                <Show when={upstream() && !services().has(upstream())}>
+                <Show when={upstream() && !picked()}>
                   <option value={upstream()} selected>{upstream()}</option>
                 </Show>
-                <For each={[...services()]}>{(s) => <option value={s[0]} selected={s[0] === upstream()}>{s[1]}</option>}</For>
+                <For each={options()}>{(o) => <option value={o.ref} selected={o.id === picked()?.id}>{o.label}</option>}</For>
               </select>
             </Show>
             <LocationSelect

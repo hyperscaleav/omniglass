@@ -44,8 +44,11 @@ service. So deciding on one, yes or no, takes rights on
 - **For a system:** `component:update` on the service and `system:update` on the system. A system takes no
   commands itself.
 
-This is the same for every kind of item. Owner, Admin and Operator hold all of it in their own scope. Deploy
-does not, since it cannot send commands.
+This is the same for every kind of item. Of the built-in roles:
+
+- **Owner and Admin** can decide any item in their scope.
+- **Operator** can decide one for a component, and not one for a system, since it cannot update systems.
+- **Deploy** can decide one for a system, and not one for a component, since it cannot send commands.
 
 **If you hold only one side, you still see the item.** You see every item of a service you may update. You
 also see an item that proposes a component or system you may update, when you can read the service. The row

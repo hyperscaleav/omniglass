@@ -83,6 +83,13 @@ func TestAFirstMatchToASystemSaysWhatMatched(t *testing.T) {
 	if got := choiceNames(a); !slices.Equal(got, []string{"boardroom"}) || a.Choices[0].Kind != "system" {
 		t.Errorf("it links to %+v, want the system boardroom", a.Choices)
 	}
+	// Naming the components would say what is in the system, so one who may not
+	// read the system is told neither.
+	blind := allApprovalScopes()
+	blind.SystemRead = scope.Set{}
+	if got := r.approvals(storage.ApprovalFilter{}, blind); len(got) != 1 || len(got[0].Choices) != 0 || !on(got[0], "UCC room id", "room-9") {
+		t.Errorf("one who may not read the system sees %+v, want neither it nor what is in it", got)
+	}
 	if res := r.approve(a.ID, ""); res.Err != nil {
 		t.Fatalf("approve: %v", res.Err)
 	}
