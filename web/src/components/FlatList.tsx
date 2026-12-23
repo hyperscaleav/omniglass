@@ -68,8 +68,8 @@ export type FlatConfig<T> = {
   // archived" toggle on the Users directory).
   railExtra?: () => JSX.Element;
   // A trailing row under the table (counts, load-older); receives the shown/total
-  // counts and whether a filter is active.
-  footer?: (info: { shown: number; total: number; filtering: boolean }) => JSX.Element;
+  // counts, the shown rows and whether a filter is active.
+  footer?: (info: { shown: number; total: number; filtering: boolean; rows: T[] }) => JSX.Element;
   // Open a row's detail by id (a stable key), so another surface can deep-link to
   // it (e.g. clicking a group on a user's detail opens that group here). `rowId`
   // supplies the key; when `openId` changes to a new value whose row is loaded, its
@@ -302,7 +302,7 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
               </div>
               <Show when={cfg.footer}>
                 <div class="flex items-center justify-between border-t border-base-300 px-3 py-2.5 text-xs text-faint">
-                  {cfg.footer!({ shown: shown().length, total: cfg.rows().length, filtering: filtering() })}
+                  {cfg.footer!({ shown: shown().length, total: cfg.rows().length, filtering: filtering(), rows: shown() })}
                 </div>
               </Show>
             </>

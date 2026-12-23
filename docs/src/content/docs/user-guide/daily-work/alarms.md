@@ -182,6 +182,8 @@ you cannot read is never named. Acknowledging many at once is not built yet.
 When a network switch or a PDU fails, everything that depends on it stops answering too, and a display fed
 by a dead video server has no signal. One failure can fill the page. So what an alarm **caused** is folded under it: the switch's line says
 **caused 20 alarms**, and you see one line, not twenty-one.
+The count under the list still holds every one of them, so it says how many are folded away:
+**21 active, 20 folded under a cause**.
 
 Click **caused 20 alarms** to open the group. It opens as a card, with a line from the cause down to each
 alarm it caused. When one of them is more severe than the cause, its severity shows beside the count, so a
