@@ -27,6 +27,7 @@ import { load } from 'js-yaml';
 import { dirname, join } from 'node:path';
 import { CAPTURE_CSS, RENDER_SCALE, frameSizeProblem, LOOP_MAX_SECONDS, PACE, beatEnds, beatStill, budgetProblems, buildManifest, cameraTail, FRAME_FALLBACK_SECONDS, concatList, conditionMet, destProblem, clickFrame, expandAddress, followFrame, frameFor, landWaitMs, frameRect, lapseSpeed, loopMaxBytes, memberRefs, missingText, overrunReport, parseShots, pick, pointerX, referencedResources, replayProblems, retime, shotFiles, stepAuthoredSeconds, substituteRefs, thinFrames } from './marketinglib.mjs';
 import { describeTarget, locate } from './walkthroughlib.mjs';
+import { signInState } from './drive.mjs';
 
 // How long the drawn pointer takes to hop to a field's middle as it is clicked.
 const CLICK_HOP = 0.12;
@@ -173,7 +174,7 @@ async function capture(file, out, only) {
   const { chromium } = await import('@playwright/test');
   const browser = await chromium.launch();
   try {
-    const state = await signIn(browser, base);
+    const state = await signInState(browser, { base });
     await runSetup(api, 'the list', list.setup);
     // Kept as each shot finishes (and merged over a previous run's), so a run
     // that plays only some shots, or stops at a failure, loses nothing.
@@ -270,20 +271,6 @@ async function runSetup(api, where, items) {
       process.exit(1);
     }
   }
-}
-
-/** @param {import('@playwright/test').Browser} browser @param {string} base */
-async function signIn(browser, base) {
-  const ctx = await browser.newContext();
-  const page = await ctx.newPage();
-  await page.goto(`${base}/web/login`);
-  await page.locator('#login-username').fill(process.env.OG_E2E_USER ?? 'dev');
-  await page.locator('#login-password').fill(process.env.OG_E2E_PASSWORD ?? 'dev');
-  await page.keyboard.press('Enter');
-  await page.waitForURL((u) => !u.pathname.endsWith('/login'));
-  const state = await ctx.storageState();
-  await ctx.close();
-  return state;
 }
 
 // The capture-only stylesheet, added to every document before the console paints.
