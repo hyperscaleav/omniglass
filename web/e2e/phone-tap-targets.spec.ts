@@ -5,9 +5,11 @@ import { gotoSettled } from "./settle.mjs";
 // A finger needs at least 24 by 24 pixels (#3938), however small the icon is
 // drawn. Measured in a real browser, since jsdom has no layout: a point 11.5px
 // from the control's centre in each direction must still land on the control.
-// Skips without the e2e login (make test-e2e).
+// Tagged @simulator: the controls it taps need a seeded world, which the
+// empty lab of the first e2e run does not have. Skips without it.
 const USER = process.env.OG_E2E_USER;
 const PASSWORD = process.env.OG_E2E_PASSWORD;
+const SIMULATOR = process.env.OG_E2E_SIMULATOR;
 
 const CASES = [
   { route: "/web/explore", name: /^More about/ },
@@ -34,8 +36,8 @@ async function missed(page: Page, name: string | RegExp) {
   });
 }
 
-test.describe("tap areas at a phone width", () => {
-  test.skip(!USER || !PASSWORD, "set OG_E2E_USER/OG_E2E_PASSWORD (run via `make test-e2e`)");
+test.describe("tap areas at a phone width @simulator", () => {
+  test.skip(!USER || !PASSWORD || !SIMULATOR, "needs the seeded lab (run via `make test-e2e`)");
 
   for (const { route, name } of CASES) {
     test(`${route} ${name}`, async ({ page }) => {
