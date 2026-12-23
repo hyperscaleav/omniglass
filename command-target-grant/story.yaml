@@ -1,46 +1,37 @@
-# #3889: a person with command:issue on one codec, and nothing on the meeting
-# platform that manages it, reboots the codec through the platform, and still
-# cannot open the platform. The codec is hung first (off camera), so its own
-# endpoint reads down and the reboot has to go through the platform.
-title: Reboot one codec through its platform, with no grant on the platform
-description: A technician allowed to command one codec reboots it through the meeting platform that manages it, and still cannot open the platform.
+# #3889: a match only proposes, the platform's side approves, and a command
+# through the platform needs permission only on the component it is for. The
+# lab leaves the training room's components for a person to approve.
+title: Approve what a platform found, then reboot through it with a grant on one panel
+description: A meeting platform's proposals wait on its own page, an admin approves them all, and a technician with a grant on one panel alone reboots it through the platform.
 setup:
   - post: /users
-    body: { username: codec-tech, label: Codec Tech, password: Delegated-Service-42 }
-  - post: /users/codec-tech/grants
-    body: { role: operator, scope_kind: component, scope_id: hq-divisible-conference-1-codec-1 }
-  - put: /components/hq-divisible-conference-1-codec-1/impairment
-    body: { faults: [{ name: hangs }] }
-  - until: { get: /components/hq-divisible-conference-1-codec-1/reachability, contains: '"value":"down"', timeout: 300000 }
+    body: { username: panel-tech, label: Panel Tech, password: Delegated-Service-42 }
+  - post: /users/panel-tech/grants
+    body: { role: operator, scope_kind: component, scope_id: hq-mr55-1-scheduling-panel-1 }
+  - put: /components/hq-training-room-1-podium-mic-1/properties/serial-number
+    body: { value: SN-PODIUM-MIC }
+  - until: { get: '/approvals?upstream=hq-meeting-1&kind=first_match', contains: 'hq-training-room-1-scheduling-panel-1', timeout: 120000 }
+  - until: { get: /components/hq-mr55-1-scheduling-panel-1/relationships, contains: last_reported_at, timeout: 120000 }
 steps:
   - goto: /components/hq-meeting-1
-    caption: The meeting platform, as the owner sees it. It manages the conference room's codec.
-  - click: { role: button, name: Sign out }
-    caption: Sign in as Codec Tech, an operator on that one codec and nothing else.
-  - type: { target: '#login-username', text: codec-tech }
-    caption: Codec Tech.
-  - type: { target: '#login-password', text: Delegated-Service-42 }
-    caption: Their password.
-  - click: { role: button, name: Sign in, exact: true }
-    caption: Sign in.
-  - goto: /components/hq-divisible-conference-1-codec-1?tab=timeline
-    caption: The codec is hung, so the platform has to send its reboot.
-  - click: { role: button, name: Issue a command }
-    caption: Issue a command.
-  - select: { target: 'form select', value: reboot }
-    caption: Reboot.
-  - click: { role: button, name: Issue, exact: true }
-    caption: Issue it. A grant on the codec is all it takes.
-  - wait: { selector: '[data-testid=command-toast]', timeout: 20000 }
-    caption: The platform sent it, and its reply settled it.
-  - click: { role: button, name: Open }
-    caption: Open it.
-  - wait: { text: a component you cannot see }
-    caption: It went through the platform, which Codec Tech may not see, so it is not named.
+    caption: The meeting platform's own page. Its driver found two of its records in the fleet.
+  - hover: '[data-testid=approvals-list]'
+    caption: They wait first on its page, each with the serial number it matched on. Nothing is linked yet.
     poster: true
-  - goto: /components/hq-meeting-1
-    caption: Now open the platform itself.
-  - wait: { text: No component answers this address }
-    caption: Not found. The codec grant gives nothing else on the platform.
-  - cli: { run: "omniglass audit-log list --resource command --verb issue --limit 1 | grep -E '\"(actor_name|command_type|owner|via)\"'", shows: codec-tech, lines: 6 }
-    caption: The audit row names the person, the codec (owner) and the platform it went through (via).
+  - click: '[data-testid=approvals-list] [aria-label="Pick every item"]'
+    caption: Pick them all.
+  - click: '[data-testid=approvals-list] button:has-text("Approve")'
+    caption: Approve them in one go.
+  - wait: { selector: '[data-testid=approvals-said]', timeout: 15000 }
+    caption: Both are linked. Someone who runs the platform decided it.
+  - wait: { selector: '[data-testid=approval-first_match-hq-training-room-1]', timeout: 30000 }
+    caption: Now the system they are in matches too, so it waits next.
+  - cli: { run: "curl -sD - $OMNIGLASS_SERVER/api/v1/auth/login -H 'content-type: application/json' -d '{\"username\":\"panel-tech\",\"password\":\"Delegated-Service-42\"}' | sed -n 's/.*og-session=\\([^;]*\\).*/\\1/p' > /tmp/panel-tech && OMNIGLASS_TOKEN=$(cat /tmp/panel-tech) omniglass auth me | grep '\"username\"'", shows: panel-tech, lines: 3 }
+    caption: Sign in as Panel Tech, an operator on one panel the platform manages. They have no grant on the platform.
+  - cli: { run: "OMNIGLASS_TOKEN=$(cat /tmp/panel-tech) omniglass component command issue hq-mr55-1-scheduling-panel-1 --command-type reboot --wait | grep -E '\"(command_type|component|hidden|phase|status)\"'", shows: '"status": "settled"', lines: 8 }
+    caption: They reboot the panel. The platform sends it, and they see its name and nothing else of it.
+    hold: 1500
+  - cli: { run: "OMNIGLASS_TOKEN=$(cat /tmp/panel-tech) omniglass component get hq-meeting-1", shows: not found, exits: 1, lines: 4 }
+    caption: They still cannot open the platform. The grant on the panel gives nothing else.
+  - cli: { run: "omniglass audit-log list --resource command --verb issue --limit 1 | grep -E '\"(actor_name|command_type|owner|via)\"'", shows: panel-tech, lines: 6 }
+    caption: The audit row names the person, the panel (owner) and the platform it went through (via).
