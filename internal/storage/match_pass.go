@@ -309,13 +309,18 @@ type matchCandidate struct {
 func (c matchCandidate) proven() bool { return len(c.words) == 0 }
 
 // steeredBySQL is who set up the endpoints of the component a match value v
-// is on, when an outpost read it (#3889): null when nobody known set up any
-// of them, so the reading is the component's own word. Whoever may edit an
-// endpoint can aim it at a host that answers with another device's values, so
-// a reading through it is that person's word.
+// is on, when an outpost read it (#3889): those who did when it was read
+// (polled_through) and those who do now, null when nobody known did either,
+// so the reading is the component's own word. Whoever may edit an endpoint can
+// aim it at a host that answers with another device's values, so a reading
+// through it is that person's word, and stays so after the endpoint goes or is
+// set up again, until the outpost reads the value again.
 func steeredBySQL(v string) string {
-	return `select array_agg(distinct e.set_by) as by from endpoint e
-		where e.component = ` + v + `.component_id and e.set_by is not null and not ` + v + `.declared and ` + v + `.polled`
+	return `select array_agg(distinct s.by) as by from (
+			select unnest(` + v + `.polled_through)
+			union all
+			select e.set_by from endpoint e where e.component = ` + v + `.component_id and e.set_by is not null) s(by)
+		where not ` + v + `.declared and ` + v + `.polled`
 }
 
 // vouchers is whose word a value is, as the entries of a candidate's words: a

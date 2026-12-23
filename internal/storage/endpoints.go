@@ -851,6 +851,10 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 		}
 	}
 	setLabel, labelVal := labelPatch(patch.Label)
+	// The editor becomes who set the endpoint up (#3889) only when the edit
+	// changes what it reads from or where it is collected: a label or
+	// out-of-band edit vouches for no host, so it leaves the setter as it was.
+	reaims := params != nil || inputs != nil || moved || pinned != before.PinnedToServer
 	after, err := scanEndpoint(tx.QueryRow(ctx, `
 		update endpoint set
 			outpost_id = case when $8::boolean then $2 else outpost_id end,
@@ -859,11 +863,11 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 			inputs    = coalesce($6, inputs),
 			label     = case when $5::boolean then $4 else label end,
 			out_of_band = coalesce($7, out_of_band),
-			set_by    = $10::uuid,
+			set_by    = case when $11::boolean then $10::uuid else set_by end,
 			updated_at = now()
 		where id = $1
 		returning `+endpointCols,
-		before.ID, outpostID, nullableJSON(params), labelVal, setLabel, nullableJSON(inputs), patch.OutOfBand, moved, pinned, typist(actorID)))
+		before.ID, outpostID, nullableJSON(params), labelVal, setLabel, nullableJSON(inputs), patch.OutOfBand, moved, pinned, typist(actorID), reaims))
 	if err != nil {
 		return nil, mapEndpointWriteErr(err)
 	}

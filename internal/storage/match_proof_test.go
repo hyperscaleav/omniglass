@@ -377,9 +377,11 @@ func TestATypistsGrantChangeLooksAtTheirLinksAgain(t *testing.T) {
 // Whoever may edit a component's endpoint can aim it at a host that answers
 // with another device's serial number, and its outpost would then read that
 // value from "the component". So a reading is proof only while every endpoint
-// of the component was last set up by nobody known (the lab seed, config) or by
-// someone who could make the link by hand; any other reading is that person's
-// word, and the record waits in Approvals.
+// of the component, when it was read and now, was last set up by nobody known
+// (the lab seed, config) or by someone who could make the link by hand; any
+// other reading is that person's word, and the record waits in Approvals. Only
+// an edit that changes what the endpoint reads from, or where it is collected,
+// sets it up again.
 func TestAReadingThroughAnEndpointItsEditorSteeredIsTheirWord(t *testing.T) {
 	t.Parallel()
 	r := newMatchRig(t)
@@ -406,9 +408,26 @@ func TestAReadingThroughAnEndpointItsEditorSteeredIsTheirWord(t *testing.T) {
 	r.wantFound("read through an endpoint its editor set up", "cloud", "d9", storage.MatchTyped, 1)
 	r.wantWaits("read through an endpoint its editor set up", "d9")
 
-	// Someone who may link it sets the endpoint up again: the reading is proof.
-	_, err := r.gw.UpdateEndpoint(r.ctx, admin, steered, storage.EndpointPatch{Params: []byte(`{"target":"10.0.0.1"}`)}, all, all)
+	// Someone who may link it edits only the endpoint's label: that vouches
+	// for no host, so the endpoint is still the editor's, and so is the next
+	// reading through it.
+	label := "front panel"
+	_, err := r.gw.UpdateEndpoint(r.ctx, admin, steered, storage.EndpointPatch{Label: &label}, all, all)
 	r.must(err)
+	r.says("panel-1", "serial-number", "SN9")
+	r.match()
+	r.wantLink("only the label edited by someone who may link", "cloud", "d9", "")
+	r.wantWaits("only the label edited by someone who may link", "d9")
+
+	// They set the endpoint up again: the reading taken before is still the
+	// editor's word, and the next one, through the endpoint they set up, is
+	// proof.
+	_, err = r.gw.UpdateEndpoint(r.ctx, admin, steered, storage.EndpointPatch{Params: []byte(`{"target":"10.0.0.1"}`)}, all, all)
+	r.must(err)
+	r.match()
+	r.wantLink("a reading from before the endpoint was set up again", "cloud", "d9", "")
+	r.wantWaits("a reading from before the endpoint was set up again", "d9")
+	r.says("panel-1", "serial-number", "SN9")
 	r.match()
 	r.wantLink("the endpoint set up by someone who may link", "cloud", "d9", "panel-1 by match")
 	r.wantTrusted("the endpoint set up by someone who may link", "cloud", "d9", true)
@@ -424,9 +443,17 @@ func TestAReadingThroughAnEndpointItsEditorSteeredIsTheirWord(t *testing.T) {
 	r.match()
 	r.wantLink("the editor repointed the endpoint", "cloud", "d2", "")
 	r.wantWaits("the editor repointed the endpoint", "d2")
+	r.says("panel-2", "serial-number", "SN2")
+	r.match()
+	r.wantWaits("read through the endpoint the editor repointed", "d2")
 
-	// The editor's endpoint goes: the readings are the component's again.
+	// The editor's endpoint goes: the reading taken through it is still their
+	// word, and the next one is the component's own.
 	r.must(r.gw.DeleteEndpoint(r.ctx, admin, ep2, all, all))
+	r.match()
+	r.wantLink("a reading from before the editor's endpoint was deleted", "cloud", "d2", "")
+	r.wantWaits("a reading from before the editor's endpoint was deleted", "d2")
+	r.says("panel-2", "serial-number", "SN2")
 	r.match()
 	r.wantLink("the editor's endpoint deleted", "cloud", "d2", "panel-2 by match")
 	r.wantTrusted("the editor's endpoint deleted", "cloud", "d2", true)

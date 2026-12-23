@@ -124,7 +124,10 @@ The lab's UCC platform has two lines for a codec or a panel, and one for a syste
   typed links on its own only when that person could have made the link by hand: `update` on the component
   or system and on the service. A value that somebody pushed does not say who sent it, so it counts as typed
   by nobody known. A value read through an endpoint a person made or edited counts as that person's word,
-  since they chose the host it reads, and a host they run could answer with any serial number. Otherwise nothing is linked, and a
+  since they chose the host it reads, and a host they run could answer with any serial number. Only an edit
+  that changes what the endpoint reads from, or where it is collected, counts: a label edit does not. A reading
+  stays that person's word after the endpoint is deleted or set up again, until the outpost reads the value
+  again. Otherwise nothing is linked, and a
   **typed match** waits in [Approvals](/admin-guide/approvals/) for someone who may. Without this, someone
   who may edit one display could give it another device's serial number, and the link would hand them that
   device's values and commands. Every value a line compares is held to this. Each typed value keeps who

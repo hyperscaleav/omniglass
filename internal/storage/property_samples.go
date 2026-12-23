@@ -448,17 +448,23 @@ func polledReadingsOf(evs []PropertySampleWrite, arcs []string, stamps []time.Ti
 // read last, and mark it polled. A value that is not polled was pushed, or is
 // from before the mark: a reading takes its place, even one that says what the
 // outpost's last one did and so lands no row, unless it is older than that
-// value and says another. A value already polled is left to match_value_keep,
-// so a steady reading writes nothing. Its placeholders start at the one named.
+// value and says another. Each takes who sets up the component's endpoints now
+// (polled_through, #3889), since the reading is their word. A value already
+// polled is left to match_value_keep, unless the reading says it again through
+// endpoints someone else set up, so a steady reading writes nothing. Its
+// placeholders start at the one named.
 func markPolledCTEs(first int) string {
 	return readNowCTE(first) + `, unpolled as materialized (
 			-- Each found by its key. lockMatchValues took them already.
-			select v.owner_id, v.key_id, r.value, least(greatest(r.at, v.seen_ts), now()) as seen_ts
-			from read_now r cross join lateral (select v.owner_id, v.key_id, v.value, v.seen_ts from match_value v
-				where v.owner_id = r.owner_id and v.key_id = r.key_id and not v.declared and not v.polled for update) v
-			where r.at >= v.seen_ts or r.value is not distinct from v.value
+			select v.owner_id, v.key_id, r.value, case when v.polled then v.seen_ts else least(greatest(r.at, v.seen_ts), now()) end as seen_ts, st.by
+			from read_now r cross join lateral (select v.owner_id, v.key_id, v.value, v.seen_ts, v.polled, v.polled_through from match_value v
+				where v.owner_id = r.owner_id and v.key_id = r.key_id and not v.declared for update) v
+			cross join lateral (select array_agg(distinct e.set_by order by e.set_by) as by from endpoint e
+				where e.component = v.owner_id and e.set_by is not null) st
+			where (not v.polled and (r.at >= v.seen_ts or r.value is not distinct from v.value))
+			   or (v.polled and r.value is not distinct from v.value and v.polled_through is distinct from st.by)
 		), marked as (
-			update match_value v set value = u.value, seen_ts = u.seen_ts, polled = true
+			update match_value v set value = u.value, seen_ts = u.seen_ts, polled = true, polled_through = u.by
 			from unpolled u where v.owner_id = u.owner_id and v.key_id = u.key_id and not v.declared
 		)`
 }
@@ -482,7 +488,11 @@ func readNowCTE(first int) string {
 // statement sorted by owner and key, before the batch lands anything. A push
 // takes them in that order too (match_value_keep), so the two never hold each
 // other's rows: without it, a reading that lands takes its row in the insert,
-// and one that does not lands takes its row later, in markPolled.
+// and one that does not lands takes its row later, in markPolled. It takes
+// every one the readings name, a steady one too, since markPolled reads each
+// to see whether who set up its endpoints changed: a steady tick writes no
+// match value, but holds a row lock on each one it reads until the batch
+// commits, so a person's write of one waits for the batch.
 func lockMatchValues(ctx context.Context, tx pgx.Tx, r polledReadings) error {
 	if len(r.owners) == 0 {
 		return nil
