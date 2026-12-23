@@ -333,15 +333,21 @@ type instanceCandidate struct {
 // catalog facts, by name: each observed key holding an instance other than
 // the empty one on either lane, or key alone (on whichever lane holds it).
 // A key is held when a service keeps it under a record that names the
-// component, too (#3820). Each key asks for its own type's rows, so one is
-// found by an index probe and no key reads the history a record keeps.
+// component, too (#3820). The keys are found by the instances their rows are
+// at (ownPropertyTypesSQL), so none reads the history a record keeps.
 func (p *PG) instanceCandidates(ctx context.Context, arc, key string) ([]instanceCandidate, error) {
+	// Unasked for by name, a key counts by an instance of its own other than the
+	// empty one, which a record's value never has.
+	types, want, linked := "", "x.instance <> ''", ""
+	if key != "" {
+		types, want = "= (select k.id from property_type_in_effect() k where k.name = $2)", "true"
+		linked = ` or exists (select 1 from ` + recordLinksSQL("$1::uuid", false) + ` l join property v on v.component_id = l.service
+			and v.property_type_id = pt.id and v.instance = l.record and v.upstream_component_id is null and v.provenance = 'observed')`
+	}
 	rows, err := p.pool.Query(ctx, `
 		select pt.name, 'property', coalesce(pt.label, ''), pt.data_type, ''
 		from property_type_in_effect() pt
-		where exists (select 1 from `+propertiesOfSQL("= $1::uuid", "= pt.id", false)+` v where v.owner_kind = 'component' and v.component_id = $1::uuid
-			and v.property_type_id = pt.id and v.provenance = 'observed' and ($2 <> '' or v.instance <> '')
-			and not (v.upstream_component_id is null and `+ownRecordInstanceSQL("$1::uuid", "v.instance")+`))
+		where (pt.id in (select t.id from `+ownPropertyTypesSQL("$1::uuid", types, want)+` t)`+linked+`)
 		  and ($2 = '' or pt.name = $2)
 		union all
 		select mt.name, 'metric', coalesce(mt.label, ''), mt.data_type, coalesce(mt.unit, '')

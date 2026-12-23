@@ -204,10 +204,18 @@ func severalObservers(values []CurrentValue) bool {
 // the arc), stopping at the first row. Whether the observation is live, and
 // whether the command left an intended value, is the per-key reconcileKey's to
 // judge.
+//
+// A component's own keys are found by ownPropertyTypesSQL instead: a service
+// keeps rows under its records too, and a probe that passed over each of those
+// would read every change they ever kept, on a page read every few seconds.
 func seriesKeysSQL(col string) string {
+	held := fmt.Sprintf(`exists (select 1 from property s
+				where s.owner_kind = $1 and s.%s = $2 and s.property_type_id = pt.id and s.provenance = 'observed')`, col)
+	if col == "component_id" {
+		held = `pt.id in (select t.id from ` + ownPropertyTypesSQL("$2::uuid", "", "true") + ` t)`
+	}
 	return fmt.Sprintf(`select pt.name, pt.id::text, pt.label, pt.data_type from property_type pt
-		where (exists (select 1 from property s
-				where s.owner_kind = $1 and s.%[1]s = $2 and s.property_type_id = pt.id and s.provenance = 'observed'%[2]s)
+		where (%[2]s
 		   or exists (select 1 from command c join command_type ct on ct.id = c.command_type_id
 				where c.owner_kind = $1 and c.%[1]s = $2 and ct.target_property_type_id = pt.id)
 		   -- A key a service reports under a record that names the
@@ -216,7 +224,7 @@ func seriesKeysSQL(col string) string {
 				join property s on s.component_id = l.service and s.instance = l.record
 				where s.property_type_id = pt.id and s.provenance = 'observed' and s.upstream_component_id is null)))
 		  and not (pt.name = any($3::text[]))
-		order by pt.name`, col, notOwnRecordSQL(col, "$2::uuid", "s.instance"))
+		order by pt.name`, col, held)
 }
 
 // seriesKeys reads seriesKeysSQL into catalog-only rows: no contract, no

@@ -1308,6 +1308,69 @@ func TestQueryCostOfReadingAServicesOwnValues(t *testing.T) {
 	})
 }
 
+// A service's page is read every few seconds, and asks which keys the service
+// reports itself (#3820). It keeps a history under each of its records too,
+// here an item's changes under each of 50 rooms, of ten keys it never reports
+// itself. Which keys are its own is asked of the instances its rows are at, so
+// the page costs the same however long the records' histories grow.
+func TestQueryCostOfReadingAServicesOwnKeysBesideLongHistories(t *testing.T) {
+	t.Parallel()
+	const rooms = 50
+	r := querycost.Check(t, querycost.Path{
+		Name: "read a service's own keys, an item's changes under each of 50 records",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) values ('ucc', (select id from product where name = 'generic-service'))`)
+			db.Exec(t, `insert into property_type (name, data_type) select 'cost-' || n, 'string' from generate_series(1, 10) n`)
+			db.Exec(t, `insert into kept_record (service_id, key_id, value)
+				select (select id from component where name = 'ucc'), (select id from property_type where name = 'ucc-room-id'), 'R-' || n from generate_series(1, $1::int) n`, rooms)
+			db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source)
+				select now() - n * interval '1 minute', 'component', (select id from component where name = 'ucc'), pt.id,
+					(select id::text from property_type where name = 'ucc-room-id') || ':R-' || room, to_jsonb(n::text), 'observed', 'feed'
+				from generate_series(1, $1::int) n, generate_series(1, $2::int) room, property_type pt where pt.name like 'cost-%'`, items, rooms)
+			db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source)
+				select now(), 'component', (select id from component where name = 'ucc'), (select id from property_type where name = 'call-state'), '', '"active"', 'observed', 'feed'`)
+			db.Exec(t, `analyze`)
+			return func() error {
+				props, err := gw.EffectiveProperties(ctx, "component", "ucc", all)
+				if err != nil {
+					return err
+				}
+				var own bool
+				for _, p := range props {
+					own = own || p.PropertyTypeName == "call-state"
+					if strings.HasPrefix(p.PropertyTypeName, "cost-") {
+						return fmt.Errorf("the service's own keys hold %s, which it only keeps under its records", p.PropertyTypeName)
+					}
+				}
+				if !own {
+					return fmt.Errorf("the service's own keys lack call-state, which it reports itself")
+				}
+				keys, err := gw.ComponentInstances(ctx, "ucc", "", all)
+				if err == nil && len(keys) != 0 {
+					err = fmt.Errorf("the service lists %d keys by instance, want none: its records' are not its own", len(keys))
+				}
+				return err
+			}
+		},
+	})
+	pages := func(run querycost.Run) (n int64) {
+		for _, c := range run.Costs {
+			n += c.Pages
+		}
+		return n
+	}
+	small, large := pages(r.Small), pages(r.Large)
+	t.Logf("the page's reads: %d pages with %d changes a record, %d with %d", small, r.Small.Items, large, r.Large.Items)
+	if large > 2*small {
+		t.Errorf("the page reads %d pages with %d changes a record and %d with %d: it grows with the records' history", small, r.Small.Items, large, r.Large.Items)
+	}
+}
+
 // A service's own events and log lines pages, and its reported ones, while it
 // keeps three events and three lines under each of its records (#3820). Its
 // own rows are older than every kept row, so a newest-first read of its own
