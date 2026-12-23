@@ -7,7 +7,7 @@ sidebar:
 
 Some changes should not happen by themselves. When a driver's match finds more than one thing a record
 could be, finds something new for a record that is already linked, or finds a thing only by a value that
-someone typed or pushed and could not link by hand, Omniglass does not guess. It puts the change in **Admin > Approvals** and waits for a person to say yes or no.
+someone typed, pushed or read through an endpoint they set up, and could not link by hand, Omniglass does not guess. It puts the change in **Admin > Approvals** and waits for a person to say yes or no.
 
 ## What waits
 
