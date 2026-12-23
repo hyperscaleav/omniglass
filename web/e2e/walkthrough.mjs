@@ -45,6 +45,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFile, mkdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { PREVIEW } from './walkthroughcore.mjs';
+import { signInState } from './drive.mjs';
 import {
   budgetLimits,
   budgetProblems,
@@ -188,7 +189,7 @@ async function record(file, out) {
   const browser = await chromium.launch();
   try {
     // Sign in off camera, then record in a fresh context holding the session.
-    const storageState = await signIn(browser, base, user, password);
+    const storageState = await signInState(browser, { base, user, password }, { viewport: VIEWPORT, colorScheme: 'dark' });
     if (w.ready) {
       const reason = await awaitReady(browser, base, storageState, w.ready);
       if (reason !== null) {
@@ -303,19 +304,6 @@ async function clearOutputs(out) {
   for (const f of await readdir(out)) {
     if (/^step-\d+(-failed)?\.png$|^poster\.png$|^preview\.webp$|^card-painted\.txt$|^walkthrough\.json$|\.webm$|\.mp4$/.test(f)) await unlink(join(out, f));
   }
-}
-
-async function signIn(browser, base, user, password) {
-  const ctx = await browser.newContext({ viewport: VIEWPORT, colorScheme: 'dark' });
-  const page = await ctx.newPage();
-  await page.goto(`${base}/web/login`);
-  await page.locator('#login-username').fill(user);
-  await page.locator('#login-password').fill(password);
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.waitForURL((u) => !u.pathname.endsWith('/login'));
-  const state = await ctx.storageState();
-  await ctx.close();
-  return state;
 }
 
 // The script's ready condition, waited for off camera (no video) in its own

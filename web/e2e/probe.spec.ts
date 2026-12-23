@@ -5,6 +5,7 @@ import { ROUTE_MANIFEST } from "../src/lib/routemanifest";
 import { locate, parseWalkthrough, probeTimeout, runSetup } from "./walkthroughlib.mjs";
 import { loadShift } from "./digestlib.mjs";
 import { settle as quiet, trackRequests } from "./settle.mjs";
+import { signIn, watchPage } from "./drive.mjs";
 
 // The probe (#965): drive every console route and replay every walkthrough at
 // machine speed against a running stack, recording what each surface did as
@@ -62,22 +63,9 @@ function emit(event: Record<string, unknown>) {
 // on one the 404s and the browser's resource-load line for them are not
 // recorded; everything else is.
 function watch(page: Page, surface: string, miss = false) {
-  page.on("pageerror", (e) => emit({ kind: "pageerror", surface, text: e.message }));
-  page.on("console", (m) => {
-    if (m.type() !== "error") return;
-    if (miss && m.text().startsWith("Failed to load resource") && m.text().includes("404")) return;
-    emit({ kind: "console", surface, text: m.text() });
-  });
-  page.on("requestfinished", async (req) => {
-    if (!req.url().includes("/api/")) return;
-    const res = await req.response().catch(() => null);
-    if (miss && res?.status() === 404) return;
-    const t = req.timing();
-    emit({ kind: "response", surface, method: req.method(), url: req.url(), status: res?.status() ?? 0, ms: t.responseEnd >= 0 ? Math.round(t.responseEnd) : undefined });
-  });
-  page.on("requestfailed", (req) => {
-    if (req.url().includes("/api/")) emit({ kind: "response", surface, method: req.method(), url: req.url(), status: 0 });
-  });
+  // The recorder itself is drive.mjs's watchPage, shared with whoever else
+  // drives the console; the probe adds the surface to each event.
+  watchPage(page, ({ kind, ...rest }) => emit({ kind, surface, ...rest }), { miss });
 }
 
 // The surface's vitals and its accessibility violations, once it settled.
@@ -128,11 +116,7 @@ test.describe("probe", () => {
     ctx = await browser.newContext();
     const page = await ctx.newPage();
     trackRequests(page);
-    await page.goto("/web/login");
-    await page.locator("#login-username").fill(USER as string);
-    await page.locator("#login-password").fill(PASSWORD as string);
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await page.waitForURL((url) => !url.pathname.endsWith("/login"));
+    await signIn(page, { user: USER, password: PASSWORD });
     await page.close();
     signedIn = await ctx.storageState();
     await ctx.addInitScript(VITALS);
