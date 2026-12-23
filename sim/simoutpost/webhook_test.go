@@ -49,7 +49,7 @@ func TestTheSimulatorSubscribesAServiceToItsWebhookEndpoint(t *testing.T) {
 	s := newSubscriber("http://server:8080", shipped.Catalog(t))
 	op := s.operate
 	s.operate = func(d *sim.Component, o sim.Operation) sim.OperationResult { calls++; return op(d, o) }
-	if errs := s.reconcile(listed, engine.Components()); len(errs) != 0 {
+	if errs, _ := s.reconcile(listed, engine.Components()); len(errs) != 0 {
 		t.Fatalf("subscribe: %v", errs)
 	}
 	hook := func() map[string]any {
@@ -60,7 +60,7 @@ func TestTheSimulatorSubscribesAServiceToItsWebhookEndpoint(t *testing.T) {
 	if h := hook(); h["target_url"] != "http://server:8080/api/v1/webhooks/TOKEN" || h["scheme"] != "hmac" || h["secret"] != "lab-key" {
 		t.Fatalf("the service's webhook = %v, want it posting to the endpoint, hmac-signed with the lab key", h)
 	}
-	if errs := s.reconcile(listed, engine.Components()); len(errs) != 0 || calls != 1 {
+	if errs, _ := s.reconcile(listed, engine.Components()); len(errs) != 0 || calls != 1 {
 		t.Fatalf("a re-pull with nothing changed: %d subscribe calls (%v), want 1", calls, errs)
 	}
 
@@ -76,7 +76,7 @@ func TestTheSimulatorSubscribesAServiceToItsWebhookEndpoint(t *testing.T) {
 	if h := hook(); h["target_url"] != "" {
 		t.Fatalf("a restarted service kept %v; the test needs it to start from its defaults", h["target_url"])
 	}
-	if errs := s.reconcile(listed, engine.Components()); len(errs) != 0 || calls != 2 {
+	if errs, _ := s.reconcile(listed, engine.Components()); len(errs) != 0 || calls != 2 {
 		t.Fatalf("after a restart: %d subscribe calls (%v), want 2", calls, errs)
 	}
 	if h := hook(); h["target_url"] != "http://server:8080/api/v1/webhooks/TOKEN" {
@@ -85,7 +85,7 @@ func TestTheSimulatorSubscribesAServiceToItsWebhookEndpoint(t *testing.T) {
 
 	// No subscription listed: nothing is sent.
 	listed[0].Webhook = nil
-	if errs := s.reconcile(listed, engine.Components()); len(errs) != 0 || calls != 2 {
+	if errs, _ := s.reconcile(listed, engine.Components()); len(errs) != 0 || calls != 2 {
 		t.Fatalf("with no subscription: %d calls (%v), want none more", calls, errs)
 	}
 }
@@ -130,7 +130,7 @@ func TestTheSimulatorAddsEveryBoundRoomToItsPlatform(t *testing.T) {
 	s := newSubscriber("http://server:8080", shipped.Catalog(t))
 	op := s.operate
 	s.operate = func(d *sim.Component, o sim.Operation) sim.OperationResult { calls++; return op(d, o) }
-	if errs := s.reconcile(listed, engine.Components()); len(errs) != 0 {
+	if errs, _ := s.reconcile(listed, engine.Components()); len(errs) != 0 {
 		t.Fatalf("subscribe: %v", errs)
 	}
 	room := func(id string) map[string]any {
@@ -148,11 +148,11 @@ func TestTheSimulatorAddsEveryBoundRoomToItsPlatform(t *testing.T) {
 	if calls != 3 {
 		t.Fatalf("%d calls, want the subscribe and one per bound room", calls)
 	}
-	if errs := s.reconcile(listed, engine.Components()); len(errs) != 0 || calls != 3 {
+	if errs, _ := s.reconcile(listed, engine.Components()); len(errs) != 0 || calls != 3 {
 		t.Fatalf("a re-pull with nothing changed: %d calls (%v), want 3", calls, errs)
 	}
 	listed[0].Webhook.Identities = append(listed[0].Webhook.Identities, "hq-conf-2")
-	if errs := s.reconcile(listed, engine.Components()); len(errs) != 0 {
+	if errs, _ := s.reconcile(listed, engine.Components()); len(errs) != 0 {
 		t.Fatalf("a newly bound room: %v", errs)
 	}
 	if r := room("hq-conf-2"); r == nil || r["state"] != "idle" {
