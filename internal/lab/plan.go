@@ -923,6 +923,14 @@ func Plan(o Options) (Spec, error) {
 		if o.SimClockOffset != 0 {
 			worldEnv = append(worldEnv, simoutpost.ClockOffsetEnv+"="+o.SimClockOffset.String())
 		}
+		// An outpost per site means a simulator per site, and the meeting
+		// platform at one manages the components of all of them, so each
+		// answers the others on the lab network (#3984). The address is the
+		// outpost's own name there, and no port is published.
+		if len(o.SiteOutposts) > 1 {
+			worldEnv = append(worldEnv, simoutpost.PeerAddrEnv+"="+name+":"+strconv.Itoa(peerPort),
+				simoutpost.PeerTokenEnv+"="+peerToken(o.SiteOutposts))
+		}
 		memory := OutpostMemoryLimit(components)
 		return Service{
 			Name: service, Container: o.Project + "-" + service + "-1", Image: o.Image,
@@ -995,6 +1003,19 @@ func Plan(o Options) (Spec, error) {
 		p.Labels[LabelComposeFiles] = ""
 	}
 	return spec, nil
+}
+
+// peerPort is where each site's simulator answers the others.
+const peerPort = 9970
+
+// peerToken is the token the simulators of one start share: from the outpost
+// tokens minted for it, so it changes when they do and nothing else holds it.
+func peerToken(outposts []SiteOutpost) string {
+	h := sha256.New()
+	for _, n := range outposts {
+		fmt.Fprintf(h, "%s\x00", n.Token)
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // SiteOutpostTokenHashesEnv carries a scale lab's outpost enrollment token hashes

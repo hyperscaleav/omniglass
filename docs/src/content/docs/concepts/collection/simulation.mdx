@@ -872,9 +872,11 @@ Components that read the calendar:
     reboots a managed codec. A volume route takes a number from 0 to 100 and sets the
     codec's volume. A volumes list is a token-paged list of each managed component's volume
     (`device_id`, `volume`), only for components that have one. The platform does not hold these
-    values: it passes the command to the codec's own simulation in the same world and reads the volume back
-    from it. A component the platform does not list answers 404, and one it lists but cannot reach
-    answers 409. The `ucc-rooms` driver's `manages` entry for components sends a codec's `reboot` and its volume
+    values: it passes the command to the codec's own simulation and reads the volume back
+    from it. A lab with a simulator per site has the platform's simulator ask the one that serves the
+    component, over the lab's own network, so it manages the components of every site. A component the
+    platform does not list answers 404, and one it lists but cannot reach (its site's simulator does not
+    answer) answers 409. The `ucc-rooms` driver's `manages` entry for components sends a codec's `reboot` and its volume
     through these routes (see [relationships](/concepts/fleet/relationships/)), and its `volumes` poll reads
     each codec's volume back to the codec.
   - **Webhooks**, signed as every post is: a meeting's start and end at each calendar boundary, one a
