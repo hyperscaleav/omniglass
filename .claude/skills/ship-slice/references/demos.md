@@ -83,6 +83,10 @@ Captions are the narration: short, plain, in the order a person would think. End
 make story ID=<id>      # records web/e2e/stories/<id>.yaml on a throwaway lab to web/e2e/stories/out/<id>/
 ```
 
+Recording a PR you did not change (or a bug's "before" on `main`) takes no build: check out that
+commit, `make fetch-build PR=<n>` (or `MAIN=1`), then `make story ID=<id> SKIP_BUILD=1`
+([fetch or build](../../contribute/references/release-ci.md#fetch-cis-build-or-build-your-own)).
+
 A story is a test: a step whose result never shows, a command that fails, or a recording over the
 budget fails it. The agent cannot watch video, so read its stills (`step-NN.png`) with
 [`/assess-ui`](https://github.com/hyperscaleav/omniglass/tree/main/.claude/skills/assess-ui) before
