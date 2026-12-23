@@ -420,7 +420,8 @@ test.describe("operator console", () => {
     const exploreCrumb = page.getByTestId("breadcrumb").getByRole("link", { name: "Explore" });
     await expect(exploreCrumb).toHaveAttribute("href", `/web/explore?node=${systemId}`);
     await exploreCrumb.click();
-    await page.waitForURL(new RegExp(`/web/explore\\?node=${systemId}$`));
+    // The outline adds what it has opened to the address (#3893).
+    await page.waitForURL(new RegExp(`/web/explore\\?node=${systemId}(&expanded=|$)`));
     await expect(rowOf(buildingLabel)).toHaveAttribute("aria-selected", "true");
 
     // The campus holds two buildings and no system: a folder, its own card
@@ -436,7 +437,7 @@ test.describe("operator console", () => {
 
     // The retired canvas address lands on the outline.
     await page.goto("/web/fleet");
-    await page.waitForURL(/\/web\/explore$/);
+    await page.waitForURL(/\/web\/explore(\?expanded=[^&]*)?$/);
     await expect(page.getByRole("tree", { name: "Locations" })).toBeVisible();
 
     // Clean up: the system through its blade (the blade delete under test),
