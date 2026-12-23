@@ -17,6 +17,9 @@ const waits = (n: number): Approval[] =>
     permission: "component:update", can_approve: true, locations: [], waiting_since: new Date().toISOString(),
   }) as Approval);
 
+// The lists the choices' places are read from.
+const places = { "/components": { components: [] }, "/systems": { systems: [] }, "/locations": { locations: [] } };
+
 type Items = { items: { id: string }[] };
 
 describe("ApprovalList on a service's page", () => {
@@ -28,6 +31,7 @@ describe("ApprovalList on a service's page", () => {
     const held = new Promise<void>((r) => { release = r; });
     let decided = 0;
     serve({
+      ...places,
       "POST /approvals:approve": async (req: Req) => {
         const { items } = req.body as Items;
         sizes.push(items.length);
@@ -55,6 +59,7 @@ describe("ApprovalList on a service's page", () => {
   it("says what went through when a later call fails", async () => {
     let calls = 0;
     serve({
+      ...places,
       "POST /approvals:approve": (req: Req) =>
         ++calls === 1 ? { results: (req.body as Items).items.map((x) => ({ id: x.id, outcome: "approved" })) } : reply({ status: 500, title: "Internal Server Error", detail: "try later" }, 500),
     });

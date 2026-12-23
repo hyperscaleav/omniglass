@@ -220,12 +220,17 @@ describe("Approvals", () => {
     let body: unknown;
     const server = await mount({
       list: (req) => [first, move].filter((a) => !req.query.get("kind") || a.kind === req.query.get("kind")),
-      routes: { "POST /approvals:approve": (req: Req) => ((body = req.body), { results: [{ id: first.id, outcome: "approved" }] }) },
+      routes: {
+        ...places,
+        "/components": { components: [{ id: uuidFor("codec-6"), name: "codec-6", label: "Codec 6", location_id: uuidFor("wilkins") }] },
+        "POST /approvals:approve": (req: Req) => ((body = req.body), { results: [{ id: first.id, outcome: "approved" }] }),
+      },
     });
     const row = await screen.findByTestId("approval-first_match-D-600");
     expect(within(row).getByText("First match")).toBeTruthy();
     expect(within(row).getByText(/^Same serial number, SN6\./)).toBeTruthy();
-    expect(within(row).getByTestId("approval-links").textContent!.trim()).toBe("Codec 6");
+    // The one thing it links to, with where it is: many share a name.
+    await waitFor(() => expect(within(row).getByTestId("approval-links").textContent!.trim()).toBe("Codec 6HQ / Wilkins"));
     fireEvent.click(screen.getByRole("radio", { name: "First matches" }));
     await waitFor(() => expect(screen.getByTestId("approvals-count").textContent).toBe("1"));
     expect(server.callsTo("GET", "/approvals").some((c) => c.query.includes("kind=first_match"))).toBe(true);
@@ -252,7 +257,11 @@ describe("Approvals", () => {
   });
 
   it("narrows to one service, by the ones that have something waiting (#3889)", async () => {
-    const other = item({ id: "first_match~8", kind: "first_match", upstream: { kind: "component", id: uuidFor("cloud-2"), name: "cloud-2", label: "Second platform" }, subject: { kind: "record", name: "D-8", key: "ucc-device-id" } });
+    const second = { kind: "component" as const, id: uuidFor("cloud-2"), name: "cloud-2", label: "Second platform" };
+    const other = item({
+      id: "first_match~8", kind: "first_match", upstream: second,
+      subject: { kind: "record", name: "D-8", key: "ucc-device-id" },
+    });
     const server = await mount({ list: (req) => [move, other].filter((a) => !req.query.get("upstream") || a.upstream!.id === req.query.get("upstream")) });
     const pick = (await screen.findByRole("combobox", { name: "Service" })) as HTMLSelectElement;
     expect(Array.from(pick.options).map((o) => o.textContent)).toEqual(["Every service", "UCC platform", "Second platform"]);

@@ -723,7 +723,10 @@ describe("RelationshipsPanel", () => {
           choices: [{ kind: "component", id: CODEC, name: "codec-1", label: "Codec 1" }], found: 1, can_approve: true, permission: "component:update", waiting_since: new Date().toISOString(),
         };
         let done = false;
-        const q = await mount({ rels: bound, routes: {
+        // Every record was unmatched, so for a moment the page has nothing else to
+        // draw: what was approved is still said.
+        const q = await mount({ unmatched: inbox(codec9), routes: {
+          [UNMATCHED]: () => (done ? inbox() : inbox(codec9)),
           "/approvals": (req: Req) => ({ approvals: !done && req.query.get("upstream") === PLATFORM ? [first] : [] }),
           "POST /approvals:approve": () => ((done = true), { results: [{ id: first.id, outcome: "approved" }] }),
         } });

@@ -426,6 +426,11 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   const cards = createMemo(() => CARD_TYPES.filter((t) => rows().some((r) => r.rel.type === t) || unmatchedOf(t).length > 0));
 
   return (
+    <>
+    {/* Outside the cards, so its word on what was approved stays while they are read again. */}
+    <Show when={props.kind === "component" && props.canUpdate}>
+      <ApprovalList rows={waitingQ.data ?? []} title="Waiting for approval" hint={HINT_WAITING} ofOne onDecided={refresh} />
+    </Show>
     <Show when={!!failure() || content()}>
       <div data-testid="relationships" class="flex flex-col gap-3">
         <Show when={failure()}>
@@ -435,9 +440,6 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
               <Button size="xs" icon={RefreshCw} onClick={() => void refresh()}>Retry</Button>
             </div>
           )}
-        </Show>
-        <Show when={reports()}>
-          <ApprovalList rows={waitingQ.data ?? []} title="Waiting for approval" hint={HINT_WAITING} ofOne onDecided={refresh} />
         </Show>
         <For each={cards()}>
           {(type) => (
@@ -539,6 +541,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
         </Show>
       </div>
     </Show>
+    </>
   );
 }
 

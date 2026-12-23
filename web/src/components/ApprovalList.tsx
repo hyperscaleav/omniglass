@@ -74,9 +74,9 @@ export default function ApprovalList(props: {
 }): JSX.Element {
   const [limit, setLimit] = createSignal(SHOWN_STEP);
   const shown = () => (props.ofOne ? props.rows.slice(0, limit()) : props.rows);
-  // Where each candidate is, read from the lists the Relationships card reads,
-  // and only once some item has candidates to choose from.
-  const need = () => props.rows.some((a) => a.kind === "ambiguous_match") && ([] as const);
+  // Where each choice is, read from the lists the Relationships card reads: a
+  // platform's list holds many things of one name, told apart by their place.
+  const need = () => props.rows.length > 0 && ([] as const);
   const components = useRead(componentsQuery, need);
   const systems = useRead(systemsQuery, need);
   const locations = useRead(locationsQuery, need);
@@ -324,8 +324,11 @@ function LinksTo(props: { item: Approval; wheres: ReadonlyMap<string, string>; c
         fallback={
           <For each={choices()}>
             {(c) => (
-              <span>
-                <ThingLink {...c} />
+              <span class="flex min-w-0 flex-col">
+                <span>
+                  <ThingLink {...c} />
+                </span>
+                <Show when={props.wheres.get(c.id)}>{(w) => <Truncate start class="text-muted" text={w()} />}</Show>
               </span>
             )}
           </For>
