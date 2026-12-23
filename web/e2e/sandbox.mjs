@@ -18,7 +18,9 @@ export const CLI_TIMEOUT = 30_000;
 export function cliCommand(base, cmd, env) {
   // Its errors fold in for the whole of it, not only its last command.
   const run = ['-c', `exec 2>&1\n${cmd}`];
-  const vars = { ...env, OMNIGLASS_TOKEN: env.OG_TOKEN ?? '', NO_COLOR: '1' };
+  // OG_CLI_TOKEN is the person's own, when the script plays as someone who is not
+  // the owner (#3944); the script's setup keeps the owner's.
+  const vars = { ...env, OMNIGLASS_TOKEN: env.OG_CLI_TOKEN ?? env.OG_TOKEN ?? '', NO_COLOR: '1' };
   if (env.LAB_SANDBOX) {
     // The server's address inside is the container's own setting. A command that
     // hangs is ended in there: ending docker exec would leave it running.
@@ -56,6 +58,8 @@ export function browserOptions(base, env) {
   if (!env.LAB_SANDBOX) return {};
   const { host, hostname } = new URL(base);
   return {
+    // Chromium's own sandbox around each page, where the machine allows it.
+    ...(env.OG_CHROMIUM_SANDBOX === '1' ? { chromiumSandbox: true } : {}),
     // Chromium sends loopback straight unless told not to.
     proxy: { server: 'http://127.0.0.1:9', bypass: `<-loopback>,${host}` },
     args: [`--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE ${hostname}`, '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'],

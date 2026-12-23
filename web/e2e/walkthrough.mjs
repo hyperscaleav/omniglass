@@ -9,6 +9,13 @@
 //       (step-NN.png), poster.png and walkthrough.json. A step whose expected
 //       result never appears fails the run naming the step, keeping the stills
 //       taken so far (and the failing frame as step-NN-failed.png).
+//   node e2e/walkthrough.mjs try <file.yaml> <out-dir>
+//       play the script for evidence, not for a viewer (#3944): no video, no
+//       captions or cursor drawn on the page, and no reading time. Writes a clean
+//       still per step and try.json: whether it reached its end, the step that
+//       failed and why, the page it was on, and the errors the page met. Exits 0
+//       when it reached its end, 1 when a step failed, 2 when it never played.
+//       OG_E2E_VIEWPORT (WIDTHxHEIGHT) sizes the page, for a phone.
 //   node e2e/walkthrough.mjs preview-start <id> <painted-file> <lumas-file>
 //       choose where the animated preview opens (#1271): the first frame at or
 //       after the title card's paint time (<painted-file>, seconds, written by
@@ -46,7 +53,7 @@ import { copyFile, mkdir, readFile, readdir, rename, stat, unlink, writeFile } f
 import { basename, dirname, join } from 'node:path';
 import { CLI_TIMEOUT, browserOptions, consoleFetch, runCli } from './sandbox.mjs';
 import { PREVIEW } from './walkthroughcore.mjs';
-import { signInState } from './drive.mjs';
+import { captureErrors, settle, signInState } from './drive.mjs';
 import {
   budgetLimits,
   budgetProblems,
@@ -54,6 +61,7 @@ import {
   describeTarget,
   idProblem,
   locate,
+  movePage,
   parseWalkthrough,
   readMs,
   titleMs,
@@ -80,6 +88,9 @@ const PACE = {
   aside: 300, // the cursor stepping off a field it typed into
   load: 600, // after a navigation, for the page to settle
 };
+// The pace of a script played for evidence: a beat for a menu or a drawer to
+// finish opening before the next key lands.
+const QUICK = { read: 0, glide: 0, settle: 50, after: 300, key: 10, aside: 0, load: 300 };
 const ACT_TIMEOUT = 10_000;
 // A cli step (#3360): how fast its command is typed
 // (per character, capped so a long command does not eat the budget).
@@ -283,11 +294,74 @@ async function record(file, out) {
   }
 }
 
+// Plays a script for its evidence alone: the same steps, through the same
+// play(), on a page nothing is drawn on.
+async function tryOut(file, out) {
+  const id = basename(file, '.yaml');
+  const { OG_E2E_BASE: base, OG_E2E_USER: user, OG_E2E_PASSWORD: password, OG_E2E_VIEWPORT: size } = process.env;
+  if (!base || !user || !password) {
+    console.error('walkthrough: set OG_E2E_BASE, OG_E2E_USER and OG_E2E_PASSWORD');
+    return 2;
+  }
+  await mkdir(out, { recursive: true });
+  await clearOutputs(out);
+  Object.assign(PACE, QUICK);
+  const [width, height] = (size ?? '').split('x').map(Number);
+  const view = { viewport: width && height ? { width, height } : VIEWPORT, colorScheme: 'dark' };
+  const browser = await chromium.launch(browserOptions(base, process.env));
+  try {
+    const w = parseWalkthrough(await readFile(file, 'utf8'), id);
+    await runSetup(w.setup, { base, token: process.env.OG_TOKEN, fetch: consoleFetch(process.env) });
+    const storageState = await signInState(browser, { base, user, password }, view);
+    const reason = w.ready ? await awaitReady(browser, base, storageState, w.ready) : null;
+    if (reason !== null) throw new Error(readyFailure(id, /** @type {any} */ (w.ready), reason));
+    const page = await (await browser.newContext({ ...view, storageState })).newPage();
+    const errors = captureErrors(page);
+    const cursor = { x: view.viewport.width / 2, y: view.viewport.height / 2 };
+    const said = { ok: true, stills: [], failure: null, errors };
+    for (const step of w.steps) {
+      const phase = { name: 'act', timeoutMs: ACT_TIMEOUT };
+      const shot = async (name) => {
+        await page.screenshot({ path: join(out, name) });
+        said.stills.push({ n: step.n, name, caption: step.caption });
+      };
+      try {
+        const printed = await play(page, base, step, w.steps.length, cursor, phase);
+        await page.waitForTimeout(PACE.after);
+        await settle(page, { timeout: 5_000 }).catch(() => {});
+        Object.assign(phase, { name: 'still', timeoutMs: null });
+        await shot(stillName(step.n));
+        if (printed) said.stills.at(-1).printed = printed;
+      } catch (e) {
+        said.ok = false;
+        said.failure = { step: step.n, kind: step.kind, phase: phase.name, caption: step.caption, text: stepFailure(id, step, phase, e?.message ?? e), detail: String(e?.message ?? e), ...(await whereItIs(page)) };
+        await shot(stillName(step.n).replace('.png', '-failed.png')).catch(() => {});
+        break;
+      }
+    }
+    await writeFile(join(out, 'try.json'), JSON.stringify(said));
+    return said.ok ? 0 : 1;
+  } catch (e) {
+    await writeFile(join(out, 'try.json'), JSON.stringify({ ok: false, unplayed: String(e?.message ?? e) }));
+    return 2;
+  } finally {
+    await browser.close();
+  }
+}
+
+// The page a step failed on: its path, its heading, and its outline as a screen
+// reader has it, which is what a reader needs to see why.
+async function whereItIs(page) {
+  const heading = await page.getByRole('heading').first().innerText({ timeout: 1_000 }).catch(() => '');
+  const outline = await page.locator('body').ariaSnapshot({ timeout: 3_000 }).catch(() => '');
+  return { path: new URL(page.url()).pathname, heading, outline };
+}
+
 // The files a run writes, cleared first so a shorter script never leaves a
 // previous run's stills behind. Only the recorder's own outputs are touched.
 async function clearOutputs(out) {
   for (const f of await readdir(out)) {
-    if (/^step-\d+(-failed)?\.png$|^poster\.png$|^preview\.webp$|^card-painted\.txt$|^walkthrough\.json$|\.webm$|\.mp4$/.test(f)) await unlink(join(out, f));
+    if (/^step-\d+(-failed)?\.png$|^poster\.png$|^preview\.webp$|^card-painted\.txt$|^try\.json$|^walkthrough\.json$|\.webm$|\.mp4$/.test(f)) await unlink(join(out, f));
   }
 }
 
@@ -351,6 +425,13 @@ async function play(page, base, step, total, cursor, phase, redraw = async () =>
     case 'press':
       at('act', null);
       await page.keyboard.press(step.key);
+      return;
+    case 'page':
+      at('load', ACT_TIMEOUT);
+      await movePage(page, step.move, ACT_TIMEOUT);
+      await overlay(page, 'caption', { text: step.caption, n: step.n, total });
+      await redraw();
+      await page.waitForTimeout(PACE.load);
       return;
     case 'wait': {
       // Any visible match will do: a result can render in more than one place.
@@ -604,11 +685,13 @@ const OVERLAY = () => {
 const [mode, ...args] = process.argv.slice(2);
 if (mode === 'record' && args.length === 2) {
   process.exit(await record(args[0], args[1]));
+} else if (mode === 'try' && args.length === 2) {
+  process.exit(await tryOut(args[0], args[1]));
 } else if (mode === 'budget' && args.length === 3) {
   process.exit(await budget(args[0], Number(args[1]), Number(args[2])));
 } else if (mode === 'preview-start' && args.length === 3) {
   process.exit(await previewStart(args[0], args[1], args[2]));
 } else {
-  console.error('usage: node e2e/walkthrough.mjs record <file.yaml> <out-dir> | preview-start <id> <painted-file> <lumas-file> | budget <file.mp4> <seconds> <opening-ymax>');
+  console.error('usage: node e2e/walkthrough.mjs record <file.yaml> <out-dir> | try <file.yaml> <out-dir> | preview-start <id> <painted-file> <lumas-file> | budget <file.mp4> <seconds> <opening-ymax>');
   process.exit(2);
 }

@@ -59,5 +59,8 @@ describe("the browser", () => {
   it("is held to the console's own address for a sandbox, and as it was for any other lab", () => {
     expect(browserOptions("http://127.0.0.1:4321", sandbox).proxy?.bypass).toBe("<-loopback>,127.0.0.1:4321");
     expect(browserOptions("http://server:8080", {})).toEqual({});
+    // agent-test asks for the browser's own sandbox too (#3944).
+    expect(browserOptions("http://127.0.0.1:4321", { ...sandbox, OG_CHROMIUM_SANDBOX: "1" }).chromiumSandbox).toBe(true);
+    expect(browserOptions("http://127.0.0.1:4321", sandbox).chromiumSandbox).toBeUndefined();
   });
 });

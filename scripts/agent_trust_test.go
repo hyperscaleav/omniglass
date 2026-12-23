@@ -338,3 +338,26 @@ func TestAgentTrustSettleNeverWaitsForItselfOrALaterRun(t *testing.T) {
 		}
 	}
 }
+
+// run:agent-test runs a PR's code and a model, so it starts only for a
+// maintainer, on a same-repo PR, with every fact there (#3944).
+func TestAgentTrustTestRunsOnlyForAMaintainerOnASameRepoPR(t *testing.T) {
+	const good = `"fork":false,"something":true,"ready":true,"sandbox":true,` + teams
+	for _, c := range []struct{ name, facts, want string }{
+		{"a maintainer, whatever the case", `{"labeler":"fred",` + good + `}`, "run"},
+		{"a contributor", `{"labeler":"casey",` + good + `}`, "refuse: run:agent-test was applied by @casey"},
+		{"a stranger", `{"labeler":"stranger",` + good + `}`, "refuse: run:agent-test was applied by @stranger"},
+		{"nobody", `{` + good + `}`, "refuse: the event names no labeler"},
+		{"the teams could not be read", `{"labeler":"fred","fork":false,"something":true,"ready":true,"sandbox":true}`, "refuse:"},
+		{"a fork, even from a maintainer", `{"labeler":"fred","fork":true,"something":true,"ready":true,"sandbox":true,` + teams + `}`, "refuse: the PR comes from a fork"},
+		{"no word on the fork", `{"labeler":"fred","something":true,"ready":true,"sandbox":true,` + teams + `}`, "refuse: the PR comes from a fork"},
+		{"docs only", `{"labeler":"fred","fork":false,"something":false,"ready":true,"sandbox":true,` + teams + `}`, "nothing"},
+		{"nowhere private for a security finding", `{"labeler":"fred","fork":false,"something":true,"ready":false,"sandbox":true,` + teams + `}`, "setup"},
+		{"no word on that", `{"labeler":"fred","fork":false,"something":true,"sandbox":true,` + teams + `}`, "setup"},
+		{"a branch from before the sandbox", `{"labeler":"fred","fork":false,"something":true,"ready":true,"sandbox":false,` + teams + `}`, "old"},
+	} {
+		if got, _ := agentTrust(t, "test", c.facts); !strings.HasPrefix(got, c.want) || (c.want == "run" && got != "run") {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+}

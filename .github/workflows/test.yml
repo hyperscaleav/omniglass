@@ -449,6 +449,11 @@ jobs:
         if: steps.gate.outputs.run == 'true'
         run: bash scripts/lab-smoke.sh
 
+      # agent-test tries pull requests in the sandbox on this kind of runner.
+      - name: Start the sandbox, and look for a key inside it
+        if: steps.gate.outputs.run == 'true'
+        run: bash scripts/sandbox-smoke.sh
+
       - name: Dump the lab's logs on failure
         if: failure()
         run: |

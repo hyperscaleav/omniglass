@@ -1,0 +1,455 @@
+name: agent-test
+
+# An agent tries a pull request out in a running copy of the app and posts one
+# comment on what it saw (#3944, ADR-3944). A maintainer adds the label
+# run:agent-test; it comes off as the run starts, so adding it again is the
+# retry. The result is a plain comment: it blocks nothing, changes no check and
+# starts no agent-fix.
+#
+# The PR's code and the keys never meet. Five jobs, each holding only what it
+# needs:
+#
+#   plan     App token. Decides, and reads the diff as text. Runs nothing of the PR's.
+#   build    Nothing: no secret, no permission, no cache. Runs the PR's own build steps.
+#   test     The model's token, in the steps that ask the model and only those. The
+#            PR's app runs in the sealed sandbox (ADR-3945), in steps with no key. The
+#            model has no tools: it returns text, and that is its whole reach.
+#   post     App token. Stores the captures and writes the comment. No PR code, no model.
+#   private  The key of the sealed report, and the App token that may open a draft
+#            advisory. Reads the same on every run, whatever the report holds.
+#
+# Every script comes from the default branch's checkout, never the PR's. Never
+# pull_request_target: a fork's PR gets no secrets and starts nothing here.
+# Off until the repo variable AGENT_CI_ENABLED is "true". The guide is
+# .claude/skills/contribute/references/agents-in-ci.md.
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions: {}
+
+concurrency:
+  # Another label is a run of its own, so it never ends a test in flight.
+  group: agent-test-${{ github.event.label.name == 'run:agent-test' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  REPO: ${{ github.repository }}
+  NUMBER: ${{ github.event.pull_request.number }}
+  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+jobs:
+  plan:
+    if: >-
+      vars.AGENT_CI_ENABLED == 'true'
+      && github.event.label.name == 'run:agent-test'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      # run, nothing, setup, old, or refuse (scripts/agent-trust.sh test).
+      decision: ${{ steps.decide.outputs.decision }}
+      base: ${{ steps.read.outputs.base }}
+      plan: ${{ steps.keep.outputs.artifact-id }}
+    env:
+      OG_AGENT_TEST_DIR: ${{ github.workspace }}/plan
+    steps:
+      - name: Mint the agent App token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.AGENT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: read
+          permission-issues: write
+          permission-pull-requests: write
+          permission-members: read
+
+      - name: Take the label off
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: gh api -X DELETE "repos/${REPO}/issues/${NUMBER}/labels/run:agent-test" --silent || true
+
+      # The history, so the PR's commits can be read as objects. They are never
+      # checked out here.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      # The PR's comments are never read, and the issue only when one of the two
+      # teams wrote it.
+      - name: Read the diff and what the PR says to try
+        id: read
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$OG_AGENT_TEST_DIR"
+          git fetch --quiet --no-tags "https://github.com/${REPO}.git" "$HEAD_SHA"
+          base=$(git merge-base "origin/${{ github.event.repository.default_branch }}" "$HEAD_SHA")
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          scripts/agent-test.sh gather "$OG_AGENT_TEST_DIR" "$HEAD_SHA" "$base"
+          gh api "repos/${REPO}/pulls/${NUMBER}" \
+            | jq --arg head "$HEAD_SHA" --arg base "$base" '{number, title, body: (.body // ""), head: $head, base: $base, started: (now * 1000 | floor)}' > "$OG_AGENT_TEST_DIR/pr.json"
+          gh api "repos/${REPO}/issues?state=open&per_page=100" --paginate \
+            --jq '.[] | select(.pull_request | not) | {number, title}' | jq -s . > "$OG_AGENT_TEST_DIR/issues.json"
+          teams=$(scripts/agent-trust.sh teams "${{ github.repository_owner }}")
+          echo "$teams" > "$RUNNER_TEMP/teams.json"
+          closes=$(jq -r '.body' "$OG_AGENT_TEST_DIR/pr.json" | grep -oiE '^(closes|fixes|resolves|refs) #[0-9]+' | grep -oE '[0-9]+' | head -n 1 || true)
+          if [ -n "$closes" ]; then
+            gh api "repos/${REPO}/issues/${closes}" | jq --argjson t "$teams" \
+              'if (.user.login | ascii_downcase) as $by | ($t.maintainers + $t.contributors | map(ascii_downcase) | index($by)) then {number, title, body: (.body // "")} else null end' \
+              > "$OG_AGENT_TEST_DIR/issue.json" || echo null > "$OG_AGENT_TEST_DIR/issue.json"
+          fi
+          echo "found=$(node web/e2e/agenttest.mjs facts)" >> "$GITHUB_OUTPUT"
+
+      - name: Decide
+        id: decide
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          SEAL_PUBLIC_KEY: ${{ vars.AGENT_TEST_SEAL_PUBLIC_KEY }}
+          LABELER: ${{ github.event.sender.login }}
+          FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+          FOUND: ${{ steps.read.outputs.found }}
+        run: |
+          set -euo pipefail
+          ready=$([ "$(scripts/agent-test.sh ready)" = yes ] && echo true || echo false)
+          sandbox=$(git cat-file -e "$HEAD_SHA:internal/lab/sandbox.go" 2>/dev/null && echo true || echo false)
+          said=$(jq -c --arg labeler "$LABELER" --argjson fork "$FORK" --argjson ready "$ready" --argjson sandbox "$sandbox" --arg found "$FOUND" \
+            '. + {labeler: $labeler, fork: $fork, ready: $ready, sandbox: $sandbox, something: ($found == "try")}' "$RUNNER_TEMP/teams.json" \
+            | scripts/agent-trust.sh test)
+          echo "agent-test: $said" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "decision=${said%%:*}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: keep
+        if: steps.decide.outputs.decision != 'refuse'
+        with:
+          name: agent-test-plan
+          path: |
+            plan/facts.json
+            plan/diff.patch
+          retention-days: 3
+
+  # Runs the PR's Dockerfile and its packages' scripts, with the internet and no
+  # seal. So there is nothing here to take: no secret, no permission on the
+  # token, no credentials in the checkout, and no cache read or written. What it
+  # hands on is one file, which the next job treats as hostile.
+  build:
+    needs: plan
+    if: needs.plan.outputs.decision == 'run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: {}
+    strategy:
+      fail-fast: false
+      matrix:
+        which: [head, base]
+    outputs:
+      head: ${{ steps.keep.outputs.head }}
+      base: ${{ steps.keep.outputs.base }}
+    steps:
+      - name: Fetch the default branch's build script, and the commit to build
+        env:
+          SHA: ${{ matrix.which == 'head' && github.event.pull_request.head.sha || needs.plan.outputs.base }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          for at in "tools $DEFAULT" "src $SHA"; do
+            read -r dir ref <<<"$at"
+            git init --quiet "$dir"
+            git -C "$dir" fetch --quiet --depth 1 "https://github.com/${REPO}.git" "$ref"
+            git -C "$dir" checkout --quiet FETCH_HEAD
+          done
+
+      - name: Build it, and keep the one file the sandbox takes
+        run: |
+          mkdir -p out
+          bash tools/scripts/agent-test.sh build src out/omniglass
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: up
+        with:
+          name: agent-test-${{ matrix.which }}
+          path: out/omniglass
+          if-no-files-found: error
+          retention-days: 1
+
+      # By number, so the next job takes this file and no other of its name.
+      - name: Say which file it is
+        id: keep
+        env:
+          WHICH: ${{ matrix.which }}
+          ID: ${{ steps.up.outputs.artifact-id }}
+        run: echo "$WHICH=$ID" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: [plan, build]
+    # A base that would not build only costs the comparison.
+    if: ${{ !cancelled() && needs.plan.outputs.decision == 'run' && needs.build.outputs.head != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      out: ${{ steps.keep.outputs.artifact-id }}
+    env:
+      OG_AGENT_TEST_DIR: ${{ github.workspace }}/work
+      # The model and the CLI it is called with, pinned.
+      MODEL: claude-sonnet-5-5
+      CLAUDE_CODE_VERSION: 2.1.329
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      # No caches: another workflow's run on this PR can write one, with the PR's
+      # own code, that a run of this one would then read.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Build the default branch's sandbox and its driver
+        run: |
+          set -euo pipefail
+          go build -o bin/omniglass ./cmd/omniglass
+          cd web
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+          npm install --global "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.plan.outputs.plan }}
+          path: work
+          merge-multiple: true
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.head }}
+          path: work/in/head
+          merge-multiple: true
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.build.outputs.base != ''
+        with:
+          artifact-ids: ${{ needs.build.outputs.base }}
+          path: work/in/base
+          merge-multiple: true
+
+      # The runner's Ubuntu keeps Chromium from sandboxing its pages until told.
+      - name: Let the browser keep its own sandbox
+        run: sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      # From here a step either runs the PR's app and holds no key, or asks the
+      # model and runs nothing. agenttest.mjs refuses the first kind when a key is
+      # set, and scripts/agent_test_workflow_test.go holds this file to it.
+      - name: Open every page
+        run: node web/e2e/agenttest.mjs look
+
+      - name: Ask what to try
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: node web/e2e/agenttest.mjs ask plan
+
+      - name: Try it
+        run: node web/e2e/agenttest.mjs play
+
+      - name: Ask why a script stopped
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: node web/e2e/agenttest.mjs ask review
+
+      - name: Try again on a fresh copy
+        run: node web/e2e/agenttest.mjs play
+
+      - name: Ask why a corrected script stopped
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: node web/e2e/agenttest.mjs ask review
+
+      - name: Try once more
+        run: node web/e2e/agenttest.mjs play
+
+      - name: Try the commit the PR branched from
+        run: node web/e2e/agenttest.mjs base
+
+      - name: Ask how it looks and feels
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: node web/e2e/agenttest.mjs ask opinions
+
+      - name: Split what is public from what is sealed
+        if: always()
+        env:
+          SEAL_PUBLIC_KEY: ${{ vars.AGENT_TEST_SEAL_PUBLIC_KEY }}
+        run: node web/e2e/agenttest.mjs finish
+
+      # The folder finish wrote, and nothing else of the run: the artifact is
+      # public.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: keep
+        if: always()
+        with:
+          name: agent-test-out
+          path: work/out
+          if-no-files-found: error
+          retention-days: 14
+
+  post:
+    needs: [plan, build, test]
+    if: ${{ !cancelled() && needs.plan.outputs.decision != '' && needs.plan.outputs.decision != 'refuse' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    env:
+      OG_AGENT_TEST_DIR: ${{ github.workspace }}/work
+      # What the comment is about: a test that ran, or why there was none.
+      STATE: >-
+        ${{ needs.plan.outputs.decision != 'run' && needs.plan.outputs.decision
+          || needs.test.outputs.out != '' && 'ran'
+          || needs.build.outputs.head == '' && 'build'
+          || 'unknown' }}
+    steps:
+      - name: Mint the agent App token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.AGENT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      # Its credentials push the captures to the PR's evidence ref, never to a
+      # branch.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          token: ${{ steps.app.outputs.token }}
+          sparse-checkout: |
+            scripts
+            web/e2e
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.plan.outputs.plan }}
+          path: work
+          merge-multiple: true
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.test.outputs.out != ''
+        with:
+          artifact-ids: ${{ needs.test.outputs.out }}
+          path: work/out
+          merge-multiple: true
+
+      - name: Store the captures and write the comment
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BOT: ${{ steps.app.outputs.app-slug }}[bot]
+          GIT_AUTHOR_NAME: ${{ steps.app.outputs.app-slug }}[bot]
+          GIT_AUTHOR_EMAIL: ${{ steps.app.outputs.app-slug }}[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: ${{ steps.app.outputs.app-slug }}[bot]
+          GIT_COMMITTER_EMAIL: ${{ steps.app.outputs.app-slug }}[bot]@users.noreply.github.com
+        run: |
+          set -euo pipefail
+          node web/e2e/agenttest.mjs comment
+          if [ -d work/store ]; then
+            EVIDENCE=$(bash scripts/agent-test.sh evidence "$NUMBER" work/store) || echo "::warning::the captures could not be stored"
+            export EVIDENCE
+            node web/e2e/agenttest.mjs comment
+          fi
+          bash scripts/agent-test.sh post "$NUMBER" "$BOT" work/comment.md
+
+  # A security finding is never public (#3944), and neither is that there is
+  # one: this job runs, prints and ends the same whatever the report holds, and
+  # whatever goes wrong. A maintainer can always open the run's sealed report by
+  # hand (the guide says how).
+  private:
+    needs: [plan, test]
+    if: ${{ !cancelled() && needs.test.outputs.out != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    env:
+      OG_AGENT_TEST_DIR: ${{ github.workspace }}/work
+    steps:
+      # Not narrowed to one permission: the action has no name for security
+      # advisories. This job runs no code but the default branch's.
+      - name: Mint the agent App token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.AGENT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            web/e2e
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.test.outputs.out }}
+          path: work/out
+          merge-multiple: true
+
+      # Checks the setup, not the report, so it may fail in the open.
+      - name: Check the keys fit
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          SEAL_PUBLIC_KEY: ${{ vars.AGENT_TEST_SEAL_PUBLIC_KEY }}
+          SEAL_PRIVATE_KEY: ${{ secrets.AGENT_TEST_SEAL_PRIVATE_KEY }}
+        run: |
+          node web/e2e/agenttest.mjs keys
+          gh api "repos/${REPO}/security-advisories?per_page=1" --silent
+
+      - name: Hand the sealed report to the maintainers
+        if: always()
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          SEAL_PRIVATE_KEY: ${{ secrets.AGENT_TEST_SEAL_PRIVATE_KEY }}
+        run: |
+          {
+            node web/e2e/agenttest.mjs advisory
+            if [ -f work/advisory.json ]; then bash scripts/agent-test.sh advise work/advisory.json; fi
+          } >/dev/null 2>&1 || true
+          echo "agent-test: the sealed report is handled"

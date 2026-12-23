@@ -1,6 +1,6 @@
 # Agents in CI
 
-Three workflows run Claude Code agents (Anthropic's `claude-code-action`) on GitHub-hosted
+Four workflows run Claude Code agents (Anthropic's `claude-code-action`) on GitHub-hosted
 runners, the same runners the [test gate](release-ci.md) uses, so testcontainers work
 and no self-hosted runner ever runs code from a public repo. They are the only builder: the
 homelab harness dispatcher they replace is retired. None of them changes a required check or a
@@ -11,6 +11,7 @@ ruleset, and none can merge ([ADR-2175](https://docs.omniglass.hyperscaleav.com/
 | `agent-build.yml` | `run:dev-gha` on an issue | builds the ticket into a draft PR that closes it, and marks it ready when done |
 | `agent-review.yml` | every same-repo PR that is opened, pushed, reopened, marked ready or labeled, every merge-queue entry, and a manual run | runs the [adversarial review](https://github.com/hyperscaleav/omniglass/tree/main/.claude/skills/adversarial-review) read-only, as one call or as parallel lenses, posts its findings as one review, and passes its check only when it says ship |
 | `agent-fix.yml` | `@hyperscale-agent` (or `@claude`) on a PR, a review that requests changes or mentions either name, or agent-review's own Changes requested; an approval or a plain comment review starts nothing and leaves no check (#3384) | pushes a fix to the PR's branch |
+| `agent-test.yml` | `run:agent-test` on a same-repo PR | tries the PR out in a running copy of the app and posts one comment on what it saw; it blocks nothing ([below](#trying-a-pr-out)) |
 
 Two more go with them. `agent-open-pr.yml` runs no agent: it opens a PR as the agents' App from a
 branch a Claude session pushed, as described in [PRs from a session](#prs-from-a-session).
@@ -332,6 +333,70 @@ A push of a new commit always reviews, since the new head has no review of its o
 `review:deep` label and a manual run started with `force: true`. A draft that was skipped as a draft
 has no review, so marking it ready reviews it.
 
+## Trying a PR out
+
+A maintainer adds `run:agent-test` to a PR. `agent-test.yml` builds the app from it, starts the app in the
+[sealed sandbox](https://docs.omniglass.hyperscaleav.com/developer/contributing/lab/sandbox/), and has an
+agent use it. It then posts one comment, and updates that comment on the next run. The label comes off as
+the run starts, so adding it again is the retry
+([ADR-3944](https://docs.omniglass.hyperscaleav.com/developer/architecture/decisions/adr-3944/)).
+
+**What it tries**, three missions at most, in this order:
+
+1. The PR body's `Try this` list: plain sentences under a line that says only "Try this". Lines it does not
+   get to are named in the comment.
+2. One ready-made mission from `web/e2e/explorer/missions.yaml`, when the diff touches the files it lists.
+3. The agent's own, from the diff and the issue the PR closes (read only when one of the two teams wrote it).
+
+Then up to four checks past the happy path: bad input, Escape, a reload, Back, a phone width, a read-only
+person. It also opens every page and looks for errors, and it gives at most five opinions on how the changed
+screens look and feel.
+
+**How to read the comment**
+
+| It says | It means |
+| --- | --- |
+| broke | it failed the same way twice, on two fresh copies, and not on the commit the PR branched from |
+| worked on a second try | it failed once and not again, so it is not a finding |
+| broken before this PR | the older commit fails the same way |
+| no clear result | not a pass: the agent could not do it, or has a picture it will not show |
+| checked | a check of who may do what, or of a secret; the result is never public |
+| not tested | nothing was tried, and why: the build failed, the app did not start, time ran out |
+
+It is a plain comment, so it blocks nothing and starts no `agent-fix`. A maintainer who agrees with a
+finding asks for the fix with `@hyperscale-agent`. The pictures live on the PR's evidence ref, under
+`agent-test/`, beside the PR's story. The run's summary has its time and cost.
+
+A PR branched from before the sandbox (#3968) reads "not tested": merge main in and add the label again. A PR
+that conflicts with main gets no run at all, because GitHub starts none.
+
+**The model has no tools.** It returns text: scripts in the walkthrough format, a word on why one stopped, and
+opinions. The default branch's own code checks that text and plays the scripts. So a PR that talks the model
+round can only change what it says.
+
+| Job | Holds | Runs the PR's code |
+| --- | --- | --- |
+| `plan` | the App's token | no: it reads the diff as text |
+| `build` | nothing | yes: its build steps, with the internet |
+| `test` | the model's token, only in the steps that ask it | yes: in the sandbox, in steps with no key |
+| `post` | the App's token | no |
+| `private` | the key of the sealed report, the App's token | no |
+
+### A security finding stays private
+
+The comment, the log, the artifacts and the evidence ref of a public repo are all public. So a check of access
+reads "checked" whether it passed or failed. What was found goes into one encrypted file, `sealed.bin`, in the
+run's `agent-test-out` artifact. Every run has one, and it is always the same size. The `private` job opens it and,
+when something in it needs a person, opens a draft security advisory, which only maintainers can read. That
+job always prints the same line, so when it cannot open the advisory nothing public says so. To read a run's
+report by hand:
+
+```bash
+node web/e2e/agenttest.mjs unseal sealed.bin seal.key
+```
+
+Without the key, or without the App's permission to write advisories, nothing is tried and the comment says so.
+
 ## Asking for a fix
 
 Mention `@hyperscale-agent` in a PR comment or a review comment, or submit a review that requests
@@ -460,7 +525,7 @@ open PR. The gate is `scripts/agent-trust.sh open`; a refusal fails the run with
 
 | Who | Can start |
 | --- | --- |
-| `maintainers` team | builds (`run:dev-gha`), fixes, PRs from a session's branch |
+| `maintainers` team | builds (`run:dev-gha`), fixes, tries (`run:agent-test`), PRs from a session's branch |
 | `contributors` team | fixes, and their comments reach a building agent |
 | anyone else | nothing; their comments never reach a model |
 
@@ -477,7 +542,8 @@ enforced in the workflow rather than asked of the model:
 1. **The ticket arrives as a file.** The build reads a file the workflow writes: the issue body
    and only the two teams' comments. The fix reads only the feedback that started it.
 2. **The conversation is locked** to collaborators while a build runs.
-3. **No outside code runs next to a token.** The workflows use `pull_request`, never
+3. **No outside code runs next to a token.** `agent-test` runs a PR's code only in a job that holds nothing, or in
+   the sandbox in a step that holds nothing. The workflows use `pull_request`, never
    `pull_request_target`, and skip forks. No bot is admitted but the agents' own App and the
    reviewer App.
 4. **The token is narrow.** The agents' App has no Workflows permission, so an agent cannot edit
@@ -502,7 +568,18 @@ org owner:
 - adds the variable `REVIEWER_APP_CLIENT_ID` and the secret `REVIEWER_APP_PRIVATE_KEY` for the
   reviewer App, `hyperscale-reviewer`, which needs only Contents read and Pull requests write;
   without them agent-review posts as the agents' App, as above;
-- creates the `contributors` team (`maintainers` exists), and creates the `run:dev-gha` label.
+- creates the `contributors` team (`maintainers` exists), and creates the `run:dev-gha` label;
+- for [trying a PR out](#trying-a-pr-out): creates the `run:agent-test` label, gives the agents' App
+  "Repository security advisories" write and accepts it on the installation, and makes the pair of keys below. The
+  public half is the variable `AGENT_TEST_SEAL_PUBLIC_KEY` and the private half the secret
+  `AGENT_TEST_SEAL_PRIVATE_KEY`. Keep a copy of the private half where only maintainers can reach it.
+
+```bash
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out seal.key
+openssl pkey -in seal.key -pubout -out seal.pub
+gh variable set AGENT_TEST_SEAL_PUBLIC_KEY <seal.pub
+gh secret set AGENT_TEST_SEAL_PRIVATE_KEY <seal.key
+```
 
 Every run draws on the subscription the token belongs to, and parallel runs share its limits. A
 run that hits a limit fails and is retried by applying the label again.

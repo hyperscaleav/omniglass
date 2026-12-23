@@ -23,6 +23,8 @@
 //     - type: { target: '#login-username', text: dev }
 //     - select: { target: '#product', value: generic-display }
 //     - press: Escape
+//     - page: reload                                # or back: the browser's own
+//       caption: ...                                # buttons, on the page as it is
 //     - wait: { text: Hits, timeout: 10000 }        # a visible result: text, a
 //       caption: ...                                # selector, or a role and name
 //     - cli: { run: omniglass system list, shows: hq-mr65-1 }
@@ -36,7 +38,7 @@
 // end on one. It is how a story shows the CLI and the
 // console in one video.
 //
-// A script may not end on an action (click, hover, type, select, press): its last step
+// A script may not end on an action (click, hover, type, select, press, page): its last step
 // is a wait for the result the action should produce, or nothing proves it.
 //
 // An optional `setup` makes what the scene needs that the walkthrough does not
@@ -92,7 +94,7 @@
 import { load } from 'js-yaml';
 import { PREVIEW } from './walkthroughcore.mjs';
 
-/** @typedef {'goto' | 'click' | 'hover' | 'type' | 'select' | 'press' | 'wait' | 'cli'} Kind */
+/** @typedef {'goto' | 'click' | 'hover' | 'type' | 'select' | 'press' | 'page' | 'wait' | 'cli'} Kind */
 /**
  * A selector string, an accessible role and name, or (wait only) text or a
  * selector. `exact` applies to a name or text match only.
@@ -107,6 +109,7 @@ import { PREVIEW } from './walkthroughcore.mjs';
  * @property {boolean} poster
  * @property {string} [path]
  * @property {string} [key]
+ * @property {'back' | 'reload'} [move]
  * @property {Target} [target]
  * @property {string} [text]
  * @property {string} [value]
@@ -129,12 +132,12 @@ import { PREVIEW } from './walkthroughcore.mjs';
  */
 
 /** @type {Kind[]} */
-export const KINDS = ['goto', 'click', 'hover', 'type', 'select', 'press', 'wait', 'cli'];
+export const KINDS = ['goto', 'click', 'hover', 'type', 'select', 'press', 'page', 'wait', 'cli'];
 // The most output lines a cli step shows.
 export const MAX_CLI_LINES = 24;
 // The kinds that do something; a script may not end on one.
 /** @type {string[]} */
-const ACTIONS = ['click', 'hover', 'type', 'select', 'press'];
+const ACTIONS = ['click', 'hover', 'type', 'select', 'press', 'page'];
 /** @type {string[]} */
 const KIND_NAMES = KINDS;
 
@@ -339,6 +342,10 @@ function validateStep(raw, n) {
     case 'press':
       if (!isStr(v)) problems.push(`${where} must name a key (Enter, Escape, Tab, ...)`);
       step.key = v;
+      break;
+    case 'page':
+      if (v !== 'back' && v !== 'reload') problems.push(`${where} must be back or reload`);
+      step.move = v;
       break;
     case 'type':
     case 'select': {
@@ -663,6 +670,18 @@ export function locate(page, t) {
   return page.locator(t.selector);
 }
 
+// The browser's Back and Reload, played the same by the recorder and the
+// probe. Back within the console changes no document, so it waits for none.
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {'back' | 'reload'} move
+ * @param {number} timeout
+ */
+export async function movePage(page, move, timeout) {
+  if (move === 'reload') await page.reload({ waitUntil: 'load', timeout });
+  else await page.goBack({ waitUntil: 'commit', timeout });
+}
+
 // What a target names, for logs and failure messages.
 /**
  * @param {Target} t
@@ -686,6 +705,7 @@ function describePhase(step, { name, timeoutMs }) {
   const target = step.target === undefined ? '' : describeTarget(step.target);
   switch (name) {
     case 'load':
+      if (step.kind === 'page') return `${waited} for the page to ${step.move === 'back' ? 'go back' : 'reload'}`;
       return `${waited} for the console path ${step.path} to load`;
     case 'visible':
       return `${waited} for ${target} to be visible`;

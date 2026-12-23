@@ -53,3 +53,9 @@ At most 4 walkthrough replays (`bash web/e2e/probe.sh replay <file>`: exit 0 rea
 1 failed at a step, 2 never ran, which is not evidence of anything; it keeps a still per step in
 the directory it prints) and 6 images opened.
 Prefer text: the CLI, curl, the digest, the replay digest.
+
+## In a pull request's test (#3944)
+
+`agent-test` gives you these rules with captures and no tools. There is no digest, stack or notes to read and
+nothing to run. Look at the captures, answer in the shape it asks for, and raise only what the pull request
+changed.

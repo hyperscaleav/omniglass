@@ -82,7 +82,7 @@ describe("walkthrough script validation", () => {
 
   it("rejects an unknown kind, naming the step", () => {
     expect(bad({ title: "T", steps: [{ press: "Enter", caption: "a" }, { drag: "#x", caption: "b" }] })).toContain(
-      'w.yaml: step 2 has no kind: one of goto, click, hover, type, select, press, wait, cli (unknown kind or key "drag")',
+      'w.yaml: step 2 has no kind: one of goto, click, hover, type, select, press, page, wait, cli (unknown kind or key "drag")',
     );
   });
 
@@ -113,6 +113,13 @@ describe("walkthrough script validation", () => {
       "w.yaml: only one step may be the poster (steps 1, 2 are)",
     );
     expect(bad({ title: "T", steps: [{ press: "a", caption: "a", poster: "yes" }, done] })).toBe("w.yaml: step 1 (press): poster is true or absent");
+  });
+
+  it("goes back and reloads as the browser's own buttons do, and proves neither on its own", () => {
+    const done = { wait: { text: "x" }, caption: "c" };
+    expect(ok([{ page: "reload", caption: "a" }, { page: "back", caption: "b" }, done]).steps.map((s) => s.move)).toEqual(["reload", "back", undefined]);
+    expect(bad({ title: "T", steps: [{ page: "forward", caption: "a" }, done] })).toBe("w.yaml: step 1 (page) must be back or reload");
+    expect(bad({ title: "T", steps: [{ page: "back", caption: "a" }] })).toContain("step 1 (page) is the last step");
   });
 
   it("holds modifier keys through a click, and only a click", () => {
