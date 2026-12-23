@@ -1,0 +1,12 @@
+title: A place's empty tag note matches its header
+steps:
+  - goto: /explore
+    caption: Open Explore.
+  - click: 'text=Headquarters >> nth=0'
+    caption: Open Headquarters. Its header shows a tag.
+  - click: { role: tab, name: Configure }
+    caption: Now open Configure and look at Tags.
+  - wait: { text: No tags set on this place. }
+    caption: That tag comes from above. None is set on this place.
+    hold: 2000
+    poster: true
