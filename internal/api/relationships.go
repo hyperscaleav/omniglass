@@ -34,7 +34,7 @@ type relationshipBody struct {
 	Key                string           `json:"key,omitempty" doc:"The record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id)"`
 	Value              string           `json:"value,omitempty" doc:"The record's value: the upstream's own id for what it manages or schedules"`
 	By                 string           `json:"by" enum:"hand,proposal,match,derived,seed" doc:"How the relationship was made: by hand (a person or a token), an approved proposal, a match (an older version made these by itself), derived from another, or the lab seed"`
-	CreatedAt          time.Time        `json:"created_at" doc:"When the relationship was made"`
+	CreatedAt          time.Time        `json:"created_at" doc:"When the relationship starts. That is when it was made, or, for a proposal someone approved, when the match first proposed it"`
 	EndedAt            *time.Time       `json:"ended_at,omitempty" doc:"When the relationship was ended; absent while it is live"`
 	LastReportedAt     *time.Time       `json:"last_reported_at,omitempty" doc:"For a manages relationship, when the managing component last reported the record; absent until it has"`
 	Presence           string           `json:"presence" enum:"live,missing,ended,never_reported,unknown" doc:"What the upstream says of the record: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the upstream has reported it, unknown while the upstream is not heard. A schedules relationship keeps no presence: unknown while it is live"`

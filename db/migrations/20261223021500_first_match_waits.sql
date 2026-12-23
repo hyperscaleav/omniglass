@@ -6,6 +6,11 @@
 -- index.
 ALTER TABLE public.service_record ADD COLUMN IF NOT EXISTS first_match boolean NOT NULL DEFAULT false;
 
+-- Since when the match has proposed each of candidate_ids, in its order, empty
+-- while it proposes nothing. An approved link starts from then, not from the
+-- approval.
+ALTER TABLE public.service_record ADD COLUMN IF NOT EXISTS proposed_since timestamp with time zone[] NOT NULL DEFAULT '{}';
+
 DROP INDEX IF EXISTS public.service_record_waiting_idx;
 CREATE INDEX IF NOT EXISTS service_record_waiting_idx ON public.service_record (service_id) WHERE outcome IN ('several', 'shared') OR moved OR first_match;
 
@@ -24,4 +29,5 @@ ALTER TABLE public.approval_rejection DROP CONSTRAINT IF EXISTS approval_rejecti
 ALTER TABLE public.approval_rejection ADD CONSTRAINT approval_rejection_kind_check CHECK (kind IN ('ambiguous_match', 'link_move', 're_point'));
 DROP INDEX IF EXISTS public.service_record_waiting_idx;
 CREATE INDEX IF NOT EXISTS service_record_waiting_idx ON public.service_record (service_id) WHERE outcome IN ('several', 'shared') OR moved;
+ALTER TABLE public.service_record DROP COLUMN IF EXISTS proposed_since;
 ALTER TABLE public.service_record DROP COLUMN IF EXISTS first_match;

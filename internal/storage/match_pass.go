@@ -291,6 +291,9 @@ type matchRecord struct {
 	outcome string
 	line    *match.Line
 	found   []matchCandidate
+	// sharedWith is how many other records of the service are linked to the one
+	// thing a shared record fits: with one, a re-point waits.
+	sharedWith int
 }
 
 // matchCandidate is one component or system the record's value was found on.
@@ -304,6 +307,14 @@ type matchCandidate struct {
 // proposes reports whether the record has a first match for someone to approve:
 // it fits one thing, and is linked to nothing.
 func (r *matchRecord) proposes() bool { return r.outcome == MatchMatched && r.link == "" }
+
+// offers reports whether what was found is something a person can link the
+// record to: one thing, linked or not, or, for a record with no link, several to
+// choose from or a re-point. A link approved for one of them starts from when it
+// was first offered (linkStart).
+func (r *matchRecord) offers() bool {
+	return r.outcome == MatchMatched || (r.link == "" && (r.outcome == MatchSeveral || (r.outcome == MatchShared && r.sharedWith == 1)))
+}
 
 // dueRecords reads the records the marks touch, each with its fields, its live
 // link and its driver's lines: a marked record, every record of a marked
@@ -918,6 +929,9 @@ func markShared(ctx context.Context, tx pgx.Tx, recs []*matchRecord) error {
 				continue
 			}
 			shared = true
+			if x.linked {
+				r.sharedWith++
+			}
 			if x.outcome != MatchShared && !told[[3]string{r.service, x.keyID, x.value}] {
 				told[[3]string{r.service, x.keyID, x.value}] = true
 				tellService, tellKey, tellValue = append(tellService, r.service), append(tellKey, x.keyID), append(tellValue, x.value)
@@ -960,7 +974,7 @@ func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) error {
 	}
 	var outcomes, lines, fields, says, kinds, cands []string
 	var found []int32
-	var moved, first []bool
+	var moved, first, offers []bool
 	for _, r := range recs {
 		line, field, kind := "", "", ""
 		if r.line != nil {
@@ -979,7 +993,7 @@ func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) error {
 		// A move waits for an approver: the match finds one target and the live
 		// link leads to another.
 		moved = append(moved, r.outcome == MatchMatched && r.link != "" && r.target != r.found[0].id)
-		first = append(first, r.proposes())
+		first, offers = append(first, r.proposes()), append(offers, r.offers())
 	}
 	// A rejection answers one finding (#3761): where the finding changes, it
 	// goes, so the same finding coming back later waits again. The delete reads
@@ -1001,12 +1015,16 @@ func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) error {
 			target_kind = nullif(u.kind, ''), found = u.found, candidate_ids = u.cands::uuid[], moved = u.moved, first_match = u.first,
 			-- When the finding last changed, so an approval waits since it first stood (#3761).
 			decided_at = case when s.outcome is distinct from u.outcome or s.candidate_ids is distinct from u.cands::uuid[]
-				then now() else s.decided_at end
-		from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::int[], $10::text[], $11::bool[], $12::bool[])
-			as u(service, key_id, value, outcome, line, field, says, kind, found, cands, moved, first)
+				then now() else s.decided_at end,
+			-- A candidate offered before keeps its time; a new one starts now.
+			proposed_since = case when u.offers then array(
+				select coalesce(s.proposed_since[array_position(s.candidate_ids, c.id)], now())
+				from unnest(u.cands::uuid[]) with ordinality as c(id, n) order by c.n) else '{}' end
+		from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::int[], $10::text[], $11::bool[], $12::bool[], $13::bool[])
+			as u(service, key_id, value, outcome, line, field, says, kind, found, cands, moved, first, offers)
 		left join property_type_in_effect() t on t.name = u.field
 		where s.service_id = u.service and s.key_id = u.key_id and s.value = u.value`,
-		services, keyIDs, values, outcomes, lines, fields, says, kinds, found, cands, moved, first); err != nil {
+		services, keyIDs, values, outcomes, lines, fields, says, kinds, found, cands, moved, first, offers); err != nil {
 		return fmt.Errorf("storage: keep what the records matched: %w", err)
 	}
 	return nil

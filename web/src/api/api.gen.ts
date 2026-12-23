@@ -7042,7 +7042,7 @@ export type RelationshipBody = {
      * @nullable
      */
   comes_through: RelationshipBodyComesThroughItem[] | null;
-  /** When the relationship was made */
+  /** When the relationship starts. That is when it was made, or, for a proposal someone approved, when the match first proposed it */
   created_at: string;
   /** Name of the downstream end, the thing the relationship points to: the system or component managed, or the system scheduled */
   downstream: string;

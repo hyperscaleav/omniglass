@@ -154,6 +154,8 @@ type ApprovalResult struct {
 // made, if any, and what the audit row says of the item.
 type ApprovalDone struct {
 	RelationshipID string
+	// Start is when that relationship starts, which may be before the approval.
+	Start *time.Time
 	// Name is what the audit trail names the item by, such as its record.
 	Name  string
 	Audit any
@@ -318,7 +320,10 @@ type approvalAudit struct {
 	Decision       string `json:"decision"`
 	Choice         string `json:"choice,omitempty"`
 	RelationshipID string `json:"relationship_id,omitempty"`
-	Item           any    `json:"item,omitempty"`
+	// Start is when that relationship starts; the row's own time is the
+	// approval's.
+	Start *time.Time `json:"start,omitempty"`
+	Item  any        `json:"item,omitempty"`
 }
 
 func (p *PG) decideApprovals(ctx context.Context, actorID string, ds []ApprovalDecision, approve bool, sc ApprovalScopes) ([]ApprovalResult, error) {
@@ -337,7 +342,7 @@ func (p *PG) decideApprovals(ctx context.Context, actorID string, ds []ApprovalD
 		}
 		done, err := p.decideOne(ctx, src, actorID, d, approve, sc, func(tx pgx.Tx, done ApprovalDone) error {
 			return writeAuditRes(ctx, tx, actorID, verb, "approval", d.ID, nil,
-				approvalAudit{Name: done.Name, Kind: kind, Decision: decision, Choice: d.Choice, RelationshipID: done.RelationshipID, Item: done.Audit})
+				approvalAudit{Name: done.Name, Kind: kind, Decision: decision, Choice: d.Choice, RelationshipID: done.RelationshipID, Start: done.Start, Item: done.Audit})
 		})
 		out[i].Err, out[i].RelationshipID = err, done.RelationshipID
 	}

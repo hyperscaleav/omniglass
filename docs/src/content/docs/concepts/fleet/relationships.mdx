@@ -139,6 +139,24 @@ The lab's UCC platform has two lines for a codec or a panel, and one for a syste
   component cannot be the reason that same link is right.
 - **Finding a match writes no audit row.** Approving or rejecting one does.
 
+**An approved link starts when it was proposed, not when it was approved.** A proposal can wait for days, and
+the match was already right on the first of them. So the link's `created_at` is the time the match first found
+that same thing for the record, and the audit row keeps the time of the approval.
+
+- **A changed answer starts again.** If the match first found one codec and later another, the link starts
+  when it found the second.
+- **An ambiguous match starts when your pick became a choice.** A codec that joined the list on Tuesday
+  starts on Tuesday, even if the others were there on Monday.
+- **It never starts before an earlier link of the same record ended**, so a record is never linked to two
+  things at one time.
+- **A move or a re-point leaves no gap.** The new link starts when the move was proposed, and the old link
+  ends at that same time.
+- **A link you make by hand starts when you make it.** If the match was already proposing that same link, it
+  starts when that was proposed.
+
+A proposal that was waiting before you upgraded has no such time until the match next looks at its record. Approve
+it before then and it starts at the approval.
+
 **A link stands once it is made.** Changing a value later never moves or ends it, and neither does the
 person who made it leaving. A changed value can only add something to Approvals:
 

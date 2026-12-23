@@ -152,6 +152,8 @@ type RelationshipSpec struct {
 	// By is how it is made: hand for a person or a token, seed for the lab
 	// seed. Only a person's or a token's write is audited.
 	By string
+	// start is when an approved one starts, zero for linkStart to say.
+	start time.Time
 }
 
 // RelationshipScopes are the caller's sets for a relationship read or write:
@@ -186,21 +188,24 @@ type RelationshipFilter struct {
 // relationshipAudit is the audit image of a relationship: its type and both
 // ends by name, so the row reads as the relationship it records.
 type relationshipAudit struct {
-	Type             string     `json:"relationship_type"`
-	UpstreamKind     string     `json:"upstream_kind"`
-	Upstream         string     `json:"upstream"`
-	UpstreamInstance string     `json:"upstream_instance"`
-	DownstreamKind   string     `json:"downstream_kind"`
-	Downstream       string     `json:"downstream"`
-	Key              string     `json:"key,omitempty"`
-	Value            string     `json:"value,omitempty"`
-	By               string     `json:"by"`
-	EndedAt          *time.Time `json:"ended_at,omitempty"`
+	Type             string `json:"relationship_type"`
+	UpstreamKind     string `json:"upstream_kind"`
+	Upstream         string `json:"upstream"`
+	UpstreamInstance string `json:"upstream_instance"`
+	DownstreamKind   string `json:"downstream_kind"`
+	Downstream       string `json:"downstream"`
+	Key              string `json:"key,omitempty"`
+	Value            string `json:"value,omitempty"`
+	By               string `json:"by"`
+	// Start is since when it counts, which for an approved one is before the
+	// row's own time (linkStart).
+	Start   time.Time  `json:"start"`
+	EndedAt *time.Time `json:"ended_at,omitempty"`
 }
 
 func (r *Relationship) audit() relationshipAudit {
 	return relationshipAudit{Type: r.Type, UpstreamKind: r.UpstreamKind, Upstream: r.UpstreamName, UpstreamInstance: r.UpstreamInstance,
-		DownstreamKind: r.DownstreamKind, Downstream: r.DownstreamName, Key: r.Key, Value: r.Value, By: r.By, EndedAt: r.EndedAt}
+		DownstreamKind: r.DownstreamKind, Downstream: r.DownstreamName, Key: r.Key, Value: r.Value, By: r.By, Start: r.CreatedAt, EndedAt: r.EndedAt}
 }
 
 // relationshipSQL is how one type's table reads as a Relationship: the read
@@ -529,11 +534,17 @@ func insertRecordRelationship(ctx context.Context, tx pgx.Tx, t relationship.Typ
 			return "", ErrRelationshipCycle
 		}
 	}
+	start := spec.start
+	if start.IsZero() {
+		if start, err = linkStart(ctx, tx, t.Name, upID, keyID, spec.Value, downID); err != nil {
+			return "", err
+		}
+	}
 	var id string
 	if err := tx.QueryRow(ctx, `insert into `+t.Table()+`
-			(upstream_component_id, upstream_instance, `+relationship.EndColumn("downstream", spec.DownstreamKind)+`, key_id, value, by)
-		values ($1, $2, $3, $4, $5, $6) returning id`,
-		upID, spec.UpstreamInstance, downID, keyID, spec.Value, spec.By).Scan(&id); err != nil {
+			(upstream_component_id, upstream_instance, `+relationship.EndColumn("downstream", spec.DownstreamKind)+`, key_id, value, by, created_at)
+		values ($1, $2, $3, $4, $5, $6, $7) returning id`,
+		upID, spec.UpstreamInstance, downID, keyID, spec.Value, spec.By, start).Scan(&id); err != nil {
 		// The lock and the check above make this unreachable today; a
 		// unique violation still reads as the record being taken, a 409,
 		// never a raw database error.
@@ -557,6 +568,24 @@ func insertRecordRelationship(ctx context.Context, tx pgx.Tx, t relationship.Typ
 	return id, nil
 }
 
+// linkStart is when a new relationship on a record starts (#3889): when the match
+// first proposed this same thing for it, when that is what waits, so what the
+// service reported while the proposal waited counts, and otherwise now. It is
+// never before an earlier relationship of the record, of either type, ended.
+func linkStart(ctx context.Context, tx pgx.Tx, relType, upID, keyID, value, downID string) (time.Time, error) {
+	var at time.Time
+	if err := tx.QueryRow(ctx, `select greatest(
+			coalesce((select s.proposed_since[array_position(s.candidate_ids, $4::uuid)] from service_record s
+				where $5 and s.service_id = $1 and s.key_id = $2 and s.value = $3
+				  and not exists (select 1 from approval_rejection j where j.service_id = s.service_id and j.key_id = s.key_id
+					and j.value = s.value and $4::uuid = any(j.target_ids))), now()),
+			(select max(r.ended_at) from `+recordRows+` r where r.upstream_component_id = $1 and r.key_id = $2 and r.value = $3))`,
+		upID, keyID, value, downID, relType == relationship.TypeManages).Scan(&at); err != nil {
+		return at, fmt.Errorf("storage: read when a relationship starts: %w", err)
+	}
+	return at, nil
+}
+
 // EndRelationship ends a live relationship: ended_at is set and the row
 // stays, so it reads in relationship history as true until now. Either side
 // may end it (#3889): update on one end is enough, whether or not the caller
@@ -571,7 +600,7 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 	if err != nil {
 		return err
 	}
-	if err := endLockedRelationship(ctx, tx, actorID, before); err != nil {
+	if err := endLockedRelationship(ctx, tx, actorID, before, time.Time{}); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -582,12 +611,13 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 
 // endLockedRelationship ends a relationship lockRelationshipToEnd holds,
 // as a person does: the row stays as history, a manages one is remembered so
-// the match never proposes it again, and one audit row says who ended it.
-func endLockedRelationship(ctx context.Context, tx pgx.Tx, actorID string, before *Relationship) error {
+// the match never proposes it again, and one audit row says who ended it. It
+// ends now, or at the time given.
+func endLockedRelationship(ctx context.Context, tx pgx.Tx, actorID string, before *Relationship, at time.Time) error {
 	if before.EndedAt != nil {
 		return ErrRelationshipEnded
 	}
-	if _, err := tx.Exec(ctx, `update `+relationshipTable(before.Type)+` set ended_at = greatest(now(), created_at) where id = $1`, before.ID); err != nil {
+	if _, err := tx.Exec(ctx, `update `+relationshipTable(before.Type)+` set ended_at = greatest(coalesce($2::timestamptz, now()), created_at) where id = $1`, before.ID, zeroNil(at)); err != nil {
 		return fmt.Errorf("storage: end relationship: %w", err)
 	}
 	if err := keepEnded(ctx, tx, before); err != nil {

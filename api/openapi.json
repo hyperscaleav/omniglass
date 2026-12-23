@@ -19341,7 +19341,7 @@
             ]
           },
           "created_at": {
-            "description": "When the relationship was made",
+            "description": "When the relationship starts. That is when it was made, or, for a proposal someone approved, when the match first proposed it",
             "format": "date-time",
             "type": "string"
           },

@@ -317,11 +317,10 @@ func TestLabScaleSeedEnrollsEverySiteOutpost(t *testing.T) {
 			t.Errorf("outpost %s holds %d webhooks to post, want its site's %d platforms", name, len(hooks), senders[site.Name])
 		}
 		for comp, h := range hooks {
-			// The seed links none of the platform's rooms (#3760): its driver's
-			// match does, once it is polled. The simulator lists them from the
-			// world it is served, so it is handed none here.
-			if len(h.Identities) != 0 {
-				t.Errorf("platform %s is handed rooms %v at the seed, want none: its driver's match links them", comp, h.Identities)
+			// The seed links every room with something signed in to the
+			// platform (#3889), at every site, so it is handed each here.
+			if want := []string{"branch-01-huddle-room-1", "hq-huddle-room-1", "regional-01-huddle-room-1"}; !slices.Equal(h.Identities, want) {
+				t.Errorf("platform %s is handed rooms %v at the seed, want %v", comp, h.Identities, want)
 			}
 			if h.Path == "" || h.Secret == "" {
 				t.Errorf("platform %s posts to %q (secret set %v), want a path and a secret", comp, h.Path, h.Secret != "")

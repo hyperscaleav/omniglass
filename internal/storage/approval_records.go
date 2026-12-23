@@ -502,12 +502,22 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 		}
 		target = choice
 	}
+	start, err := linkStart(ctx, tx, relationship.TypeManages, it.service, it.keyID, w.value, target)
+	if err != nil {
+		return ApprovalDone{}, err
+	}
 	if w.link != "" {
 		before, err := lockRelationshipToEnd(ctx, tx, w.link, sc.RelationshipScopes)
 		if err != nil {
 			return ApprovalDone{}, err
 		}
-		if err := endLockedRelationship(ctx, tx, actorID, before); err != nil {
+		// The old link ends where the new one starts, so the two meet: what was
+		// reported since the move was proposed belongs to the new one. The move
+		// was proposed no earlier than the link it moves was made.
+		if before.CreatedAt.After(start) {
+			start = before.CreatedAt
+		}
+		if err := endLockedRelationship(ctx, tx, actorID, before, start); err != nil {
 			return ApprovalDone{}, err
 		}
 		if w.kind == ApprovalRePoint {
@@ -531,7 +541,7 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 	// record under that other row.
 	t, _ := relationship.ByName(relationship.TypeManages)
 	spec := RelationshipSpec{Type: t.Name, UpstreamKind: relationship.KindComponent, Upstream: it.service, DownstreamKind: w.targetKind,
-		Downstream: target, Key: w.keyID, Value: w.value, By: relationship.ByProposal}
+		Downstream: target, Key: w.keyID, Value: w.value, By: relationship.ByProposal, start: start}
 	if err := spec.nameInstance(); err != nil {
 		return ApprovalDone{}, err
 	}
@@ -550,5 +560,5 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 	if err := writeAuditRes(ctx, tx, actorID, "create", "relationship", after.ID, nil, after.audit()); err != nil {
 		return ApprovalDone{}, err
 	}
-	return ApprovalDone{RelationshipID: id, Name: w.value, Audit: img}, nil
+	return ApprovalDone{RelationshipID: id, Start: &start, Name: w.value, Audit: img}, nil
 }
