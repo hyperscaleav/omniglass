@@ -1,0 +1,22 @@
+title: Explore keeps your view in the address
+description: The open side panel and the opened locations survive Back and reload.
+steps:
+  - goto: /explore
+    caption: Explore starts with every location closed
+  - click: { role: button, name: Expand Headquarters }
+    caption: Open Headquarters
+  - click: '[role=treeitem]:has-text("Booking Service") [data-label]'
+    caption: Click Booking Service to open its side panel
+  - wait: { selector: 'aside[data-blade]' }
+    caption: The panel is open
+  - back: true
+    caption: Press Back
+  - wait: { selector: '[role=treeitem]:has-text("Booking Service")' }
+    caption: Still on Explore. The panel closed and Headquarters is open
+  - click: '[role=treeitem]:has-text("Booking Service") [data-label]'
+    caption: Open the panel again
+  - reload: true
+    caption: Reload the page
+  - wait: { selector: 'aside[data-blade]', timeout: 30000 }
+    caption: The same panel is open again
+    poster: true
