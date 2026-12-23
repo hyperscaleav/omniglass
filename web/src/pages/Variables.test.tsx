@@ -152,3 +152,11 @@ describe("Variables create owner picker survives duplicate names (#627)", () => 
     await pickTree(target as HTMLElement, "HQ");
   });
 });
+
+describe("Variables page row names", () => {
+  it("names each open button by the variable's label or name, not its id", async () => {
+    await mount(owner, { variables: [{ ...seed[0], label: "Poll Interval" }, seed[1]] });
+    expect(screen.getByRole("button", { name: "Open Poll Interval" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open room_poll" })).toBeTruthy();
+  });
+});

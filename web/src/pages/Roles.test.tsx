@@ -30,6 +30,12 @@ async function mount() {
 }
 
 describe("Roles page", () => {
+  it("names each open button by the role's label, not its id", async () => {
+    await mount();
+    expect(screen.getByRole("button", { name: "Open Viewer" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open Administrator" })).toBeTruthy();
+  });
+
   it("renders a directory row per role, ordered by tier (viewer before owner)", async () => {
     await mount();
     expect(screen.getByText("Owner")).toBeTruthy();

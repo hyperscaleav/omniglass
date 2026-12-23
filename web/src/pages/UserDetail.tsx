@@ -583,7 +583,7 @@ function IdentityLinksSection(props: { id: string; linkable: boolean }) {
           <Button size="sm" intent="action" loading={busy()} disabled={!identifier().includes("|")} onClick={onLink}>Link</Button>
         </div>
         <p class="text-[11px] text-faint">
-          The subject is in the provider's admin console, and an unlinked sign-in logs the whole identifier on the server's `sso: sign-in refused` line.
+          The subject is in the provider's admin console, and an unlinked sign-in logs the whole identifier on the server's <code class="font-data">sso: sign-in refused</code> line.
         </p>
       </Show>
     </div>
