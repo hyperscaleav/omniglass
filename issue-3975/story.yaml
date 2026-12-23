@@ -1,0 +1,22 @@
+title: Long names in Explore stay in their column
+description: A room with a long system label and a long address keeps both inside the Name column, and the full names show on hover.
+setup:
+  - post: /locations
+    body: { name: story-campus, label: Branch Office Campus Long Name, location_type: campus }
+  - post: /locations
+    body: { name: story-building, label: Main Administration Building, location_type: building, parent: story-campus }
+  - post: /locations
+    body: { name: story-room, label: Mille Lacs East Wing Conference, location_type: room, parent: story-building }
+  - post: /systems
+    body: { name: story-system, label: Fourth Floor Video Conferencing, location: story-room }
+steps:
+  - goto: /explore
+    caption: Explore lists every place and the system it holds.
+  - wait: { selector: '[data-system-label]:has-text("Fourth Floor Video Conferencing")' }
+    caption: This room has a long system label and a long address. Both shorten to fit the Name column.
+    hold: 1500
+  - hover: '[data-system-label]:has-text("Fourth Floor Video Conferencing")'
+    caption: Hover the system's label to read all of it.
+  - wait: { selector: '[role=tooltip]:has-text("Fourth Floor Video Conferencing")' }
+    caption: The full label shows in a tooltip. The address has one too.
+    hold: 1500
