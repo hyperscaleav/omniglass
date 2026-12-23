@@ -282,6 +282,9 @@ type matchRecord struct {
 	outcome string
 	line    *match.Line
 	found   []matchCandidate
+	// waits is a first match its service does not link automatically: it
+	// waits in Approvals (#3889).
+	waits bool
 }
 
 // matchCandidate is one component or system the record's value was found on.
@@ -966,8 +969,9 @@ func markShared(ctx context.Context, tx pgx.Tx, recs []*matchRecord) error {
 }
 
 // writeMatches links each record one candidate was found for and that has no
-// link yet, by a manages relationship (the only type a match makes), and keeps
-// what was found for every record. A link a record
+// link yet, by a manages relationship (the only type a match makes), unless its
+// service does not link matches automatically (the record then waits for an
+// approver, #3889), and keeps what was found for every record. A link a record
 // already has is left where it is, whoever made it: what was found is kept
 // beside it, so the link can say the match disagrees.
 func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, error) {
@@ -1004,7 +1008,7 @@ func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, err
 	}
 	var outcomes, lines, fields, says, kinds, cands []string
 	var found []int32
-	var moved []bool
+	var moved, first []bool
 	for _, r := range recs {
 		line, field, kind := "", "", ""
 		if r.line != nil {
@@ -1023,6 +1027,7 @@ func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, err
 		// A move waits for an approver: the match finds one target and the live
 		// link leads to another.
 		moved = append(moved, r.outcome == MatchMatched && r.link != "" && r.target != r.found[0].id)
+		first = append(first, r.waits)
 	}
 	// A rejection answers one finding (#3761): where the finding changes, it
 	// goes, so the same finding coming back later waits again. The delete reads
@@ -1041,15 +1046,15 @@ func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, err
 	}
 	if _, err := tx.Exec(ctx, `
 		update service_record s set outcome = u.outcome, line = nullif(u.line, ''), field_key_id = t.id, said_value = nullif(u.says, ''),
-			target_kind = nullif(u.kind, ''), found = u.found, candidate_ids = u.cands::uuid[], moved = u.moved,
+			target_kind = nullif(u.kind, ''), found = u.found, candidate_ids = u.cands::uuid[], moved = u.moved, first_match = u.first,
 			-- When the finding last changed, so an approval waits since it first stood (#3761).
 			decided_at = case when s.outcome is distinct from u.outcome or s.candidate_ids is distinct from u.cands::uuid[]
 				then now() else s.decided_at end
-		from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::int[], $10::text[], $11::bool[])
-			as u(service, key_id, value, outcome, line, field, says, kind, found, cands, moved)
+		from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::int[], $10::text[], $11::bool[], $12::bool[])
+			as u(service, key_id, value, outcome, line, field, says, kind, found, cands, moved, first)
 		left join property_type_in_effect() t on t.name = u.field
 		where s.service_id = u.service and s.key_id = u.key_id and s.value = u.value`,
-		services, keyIDs, values, outcomes, lines, fields, says, kinds, found, cands, moved); err != nil {
+		services, keyIDs, values, outcomes, lines, fields, says, kinds, found, cands, moved, first); err != nil {
 		return 0, fmt.Errorf("storage: keep what the records matched: %w", err)
 	}
 	return linked, nil
@@ -1093,6 +1098,36 @@ func leaveLoops(ctx context.Context, tx pgx.Tx, byRecord map[[3]string]*matchRec
 	return s, k, v, kn, t, nil
 }
 
+// leaveWaiting takes out of the links about to be made each one of a service
+// that does not link matches automatically (#3889): its record waits for an
+// approver. One read covers every service of the round. It returns the rest,
+// in the same order.
+func leaveWaiting(ctx context.Context, tx pgx.Tx, byRecord map[[3]string]*matchRecord, services, keyIDs, values, kinds, targets []string) ([]string, []string, []string, []string, []string, error) {
+	if len(services) == 0 {
+		return nil, nil, nil, nil, nil, nil
+	}
+	rows, err := tx.Query(ctx, `select id::text from component where id = any($1::uuid[]) and not link_matches_automatically`, services)
+	if err != nil {
+		return nil, nil, nil, nil, nil, fmt.Errorf("storage: read which services link matches automatically: %w", err)
+	}
+	off, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, nil, nil, nil, nil, fmt.Errorf("storage: read which services link matches automatically: %w", err)
+	}
+	if len(off) == 0 {
+		return services, keyIDs, values, kinds, targets, nil
+	}
+	var s, k, v, kn, t []string
+	for i := range services {
+		if slices.Contains(off, services[i]) {
+			byRecord[[3]string{services[i], keyIDs[i], values[i]}].waits = true
+			continue
+		}
+		s, k, v, kn, t = append(s, services[i]), append(k, keyIDs[i]), append(v, values[i]), append(kn, kinds[i]), append(t, targets[i])
+	}
+	return s, k, v, kn, t, nil
+}
+
 // linkMatched writes the manages relationship of every record that matched
 // one thing and has none, and lets go of its unmatched record. The scope is
 // asked again in the statement that writes, so a service or a candidate moved
@@ -1101,6 +1136,8 @@ func leaveLoops(ctx context.Context, tx pgx.Tx, byRecord map[[3]string]*matchRec
 // a loop, which a person is refused too. A match link whose proof has ended
 // stands on the proof found now. A match to a system makes the relationship
 // and nothing more: putting the service in one of its slots is a person's.
+// A record of a service that does not link matches automatically is left
+// unlinked, to wait for an approver (#3889).
 func linkMatched(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, error) {
 	var services, keyIDs, values, kinds, targets []string
 	var again, onLines, onProofs []string
@@ -1134,19 +1171,21 @@ func linkMatched(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, erro
 		return 0, nil
 	}
 	// The lock a person's manages relationship to a component takes too, so
-	// the loop check reads a settled set.
+	// the loop check reads a settled set. A write of the setting read below
+	// takes it as well.
+	if err := relationshipLoopLock(ctx, tx, relationship.TypeManages); err != nil {
+		return 0, err
+	}
+	var err error
 	if slices.Contains(kinds, relationship.KindComponent) {
-		if err := lockAdvisory(ctx, tx, "relationship:"+relationship.TypeManages); err != nil {
-			return 0, err
-		}
-		var err error
 		services, keyIDs, values, kinds, targets, err = leaveLoops(ctx, tx, byRecord, services, keyIDs, values, kinds, targets)
 		if err != nil {
 			return 0, err
 		}
-		if len(services) == 0 {
-			return 0, nil
-		}
+	}
+	services, keyIDs, values, kinds, targets, err = leaveWaiting(ctx, tx, byRecord, services, keyIDs, values, kinds, targets)
+	if err != nil || len(services) == 0 {
+		return 0, err
 	}
 	rows, err := tx.Query(ctx, `
 		with recursive aimed as materialized (

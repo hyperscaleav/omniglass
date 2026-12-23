@@ -108,7 +108,7 @@ Fetches a component by name within the caller's read scope. Out of scope is a no
 
 Update a component
 
-Patches a component's label or product. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. Product is required, so it is unchanged when omitted and reclassified when named, but an explicit empty string is refused (422), not a clear. A product whose driver matches records to components and systems by itself lets the component match what is at its location and below, or the whole fleet with no location, so setting one also needs system:update over that (403). Gated by component:update; read and update scopes drive the 404 versus 403 split.
+Patches a component's label, its product, or whether it links matches automatically. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. Product is required, so it is unchanged when omitted and reclassified when named, but an explicit empty string is refused (422), not a clear. A product whose driver matches records to components and systems by itself lets the component match what is at its location and below, or the whole fleet with no location, so setting one also needs system:update over that (403). Gated by component:update; read and update scopes drive the 404 versus 403 split.
 
 - Route: `PATCH /api/v1/components/{name}`
 - Gate: `component:update`
@@ -118,6 +118,7 @@ Patches a component's label or product. The name is not patchable: renaming is t
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `label` | string | no | A new operator-facing label |
+| `link_matches_automatically` | boolean | no | Link matches automatically: true links the first match of each record this service reports by itself, false leaves each one in Approvals for someone who may update the service. Turning it off keeps the links there are; turning it on links the first matches that wait, except those a person rejected. Refused (422) on a component whose driver matches no records |
 | `name` | string | yes | The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
 | `product` | string | no | Re-classifies the component to this product (catalog SKU), by name or uuid. Required once set: an empty string is refused (422), not a clear. Explicitly-set property values persist; the new product's contract defaults follow. |
 
@@ -259,7 +260,7 @@ One command, whole: what it was told and the value it set, its recorded status w
 
 Issue a command to a component
 
-Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer), which needs command:issue on that component too (else a 403). A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.
+Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer). command:issue on this component is the whole check: the caller needs no grant on the managing component and gains none there. To a caller who may not read the managing component, via is hidden and a refusal names it by its name alone. A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.
 
 - Route: `POST /api/v1/components/{name}/commands:issue`
 - Gate: `command:issue`

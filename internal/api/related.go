@@ -165,7 +165,13 @@ func (a *authenticator) componentOut(ctx context.Context, gw storage.Gateway, c 
 	if err != nil {
 		return nil, err
 	}
-	return &componentOutput{Body: r.componentBody(c)}, nil
+	matching, err := gw.ProductsThatMatchRecords(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := &componentOutput{Body: r.componentBody(c)}
+	out.Body.linkSetting(c, matching)
+	return out, nil
 }
 
 func (a *authenticator) systemOut(ctx context.Context, gw storage.Gateway, s *storage.System) (*systemOutput, error) {

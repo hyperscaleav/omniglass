@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/transport"
 	"github.com/jackc/pgx/v5"
@@ -120,6 +121,11 @@ type Component struct {
 	// write that can change one of the rule's inputs. Setting the label by
 	// hand clears it; clearing the field returns it.
 	LabelGenerated bool
+	// LinkMatchesAutomatically is whether the component, as a service whose
+	// driver matches records, links the first match of each record by itself
+	// (#3889). Off, a first match waits in Approvals. True unless turned off,
+	// and it means nothing for a component whose driver matches no records.
+	LinkMatchesAutomatically bool
 	// Path, PathSegments, and Renders are the dotted address and its two
 	// display-only compact forms (#627 Task 15), attached by attachComponentPaths
 	// after every GET or LIST fetch (see scopedConfig.attachPaths). Zero-value
@@ -183,6 +189,10 @@ type ComponentSpec struct {
 type ComponentPatch struct {
 	Label       *string
 	ProductName *string
+	// LinkMatchesAutomatically turns the setting on or off, nil unchanged. A
+	// component whose driver matches no records refuses it
+	// (ErrComponentMatchesNothing).
+	LinkMatchesAutomatically *bool
 	// Match is the caller's update scopes, asked for when the new product's
 	// driver matches records (guardMatchScope, #3760).
 	Match MatchUse
@@ -223,7 +233,7 @@ const componentCols = `id, name, coalesce(label, ''), parent_id,
 	(select p.name from component p where p.id = component.parent_id) as parent_name,
 	(select l.name from location l where l.id = component.location_id) as location_name,
 	(select pr.name from product pr where pr.id = component.product_id) as product_handle,
-	name_generated, ordinal, label_generated,
+	name_generated, ordinal, label_generated, link_matches_automatically,
 	created_at, updated_at,
 	-- Whether it manages or schedules anything, or did, ended relationships too:
 	-- the fact a page needs to ask what it reported on others (#3739). One probe
@@ -234,7 +244,7 @@ const componentCols = `id, name, coalesce(label, ''), parent_id,
 func scanComponent(row pgx.Row) (*Component, error) {
 	var c Component
 	if err := row.Scan(&c.ID, &c.Name, &c.Label, &c.ParentID, &c.PrimarySystem, &c.PrimarySystemID, &c.SystemCount,
-		&c.LocationID, &c.ProductID, &c.ParentName, &c.LocationName, &c.ProductHandle, &c.NameGenerated, &c.Ordinal, &c.LabelGenerated, &c.CreatedAt, &c.UpdatedAt, &c.ReportsOnOthers); err != nil {
+		&c.LocationID, &c.ProductID, &c.ParentName, &c.LocationName, &c.ProductHandle, &c.NameGenerated, &c.Ordinal, &c.LabelGenerated, &c.LinkMatchesAutomatically, &c.CreatedAt, &c.UpdatedAt, &c.ReportsOnOthers); err != nil {
 		return nil, err
 	}
 	return &c, nil
@@ -743,6 +753,15 @@ func (p *PG) updateComponentOnce(ctx context.Context, actorID, name string, patc
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	// The matching pass holds this lock from reading the setting to making its
+	// links, so once a change to it is committed no link is made by the old
+	// one. It comes before any row lock, as the pass takes it before it writes
+	// a link that names the component.
+	if patch.LinkMatchesAutomatically != nil {
+		if err := relationshipLoopLock(ctx, tx, relationship.TypeManages); err != nil {
+			return nil, err
+		}
+	}
 	before, err := resolveScoped(ctx, tx, componentConfig, name, read, action)
 	if err != nil {
 		return nil, err
@@ -895,13 +914,21 @@ func (p *PG) updateComponentOnce(ctx context.Context, actorID, name string, patc
 				when $3 = '' then (select id from product where namespace = 'builtin' and name = 'generic-device')
 				else $4::uuid
 			end,
+			link_matches_automatically = coalesce($9::boolean, link_matches_automatically),
 			updated_at   = now()
 		where id = $1
 		returning `+componentCols,
 		before.ID, labelVal, patch.ProductName, patchProductID, namePatch, ordinalPatch,
-		labelPen(before.LabelGenerated, patch.Label), setLabel))
+		labelPen(before.LabelGenerated, patch.Label), setLabel, patch.LinkMatchesAutomatically))
 	if err != nil {
 		return nil, mapComponentWriteErr(err)
+	}
+	if patch.LinkMatchesAutomatically != nil {
+		if ok, err := matchesRecords(ctx, tx, after.ID); err != nil {
+			return nil, err
+		} else if !ok {
+			return nil, ErrComponentMatchesNothing
+		}
 	}
 	if matches {
 		if err := guardMatchScope(ctx, tx, after.ID, reachedBefore, patch.Match); err != nil {

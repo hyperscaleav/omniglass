@@ -123,6 +123,7 @@ func TestACatalogRowTheCodeCannotHonorIsRefused(t *testing.T) {
 		"an unknown field":             {"freshness: next_poll\n", "freshness: next_poll\n    colour: blue\n", "colour"},
 		"a limit below one":            {"freshness: next_poll\n", "freshness: next_poll\n    per_downstream: 0\n", "below one"},
 		"a type name of two words":     {"name: watches", "name: watched-by", "one lower-case word"},
+		"routes values for a reader":   {"upstream_permission: update", "upstream_permission: read\n    extra_columns: [key, value]\n    behaviors: [{ name: routes_values }]", "needs update on the upstream"},
 		"routes values with no record": {"freshness: next_poll\n", "freshness: next_poll\n    behaviors: [{ name: routes_values }]\n", "key and value columns"},
 	} {
 		_, err := relationship.Parse([]byte(strings.Replace(base, c.from, c.to, 1)))

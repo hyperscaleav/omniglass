@@ -59,7 +59,9 @@ type recordFinding struct {
 	kind string
 	// atLocation is a service that matches only at its location and below.
 	atLocation bool
-	targets    []string
+	// first is a first match that waits in Approvals (#3889).
+	first   bool
+	targets []string
 }
 
 // readFindings reads what is kept for each record, in the order asked, nil for
@@ -96,7 +98,7 @@ func readFindings(ctx context.Context, q querier, asks []recordAsk, components, 
 			from (select distinct service from ask) s
 		)
 		select ask.n, case when svc.matches then coalesce(s.outcome, '') else '' end, coalesce(s.line, ''), coalesce(ft.label, ''), coalesce(s.said_value, ''),
-			coalesce(s.target_kind, ''), s.found, svc.at_location, s.candidate_ids::text[],
+			coalesce(s.target_kind, ''), s.found, svc.at_location, s.first_match, s.candidate_ids::text[],
 			array(select array[f.name, f.label, sf.said_value] from service_record_field sf join property_type f on f.id = sf.field_key_id
 				where sf.service_id = s.service_id and sf.key_id = s.key_id and sf.value = s.value and sf.field_key_id <> s.key_id and sf.compared
 				order by case f.name when 'manufacturer' then 0 when 'model-number' then 1 else 2 end, f.label, f.name),
@@ -115,7 +117,7 @@ func readFindings(ctx context.Context, q querier, asks []recordAsk, components, 
 		var n int
 		f := &recordFinding{}
 		var says, things [][]string
-		if err := rows.Scan(&n, &f.Outcome, &f.Line, &f.Field, &f.said, &f.kind, &f.Found, &f.atLocation, &f.targets, &says, &things); err != nil {
+		if err := rows.Scan(&n, &f.Outcome, &f.Line, &f.Field, &f.said, &f.kind, &f.Found, &f.atLocation, &f.first, &f.targets, &says, &things); err != nil {
 			return nil, fmt.Errorf("storage: read what records matched: %w", err)
 		}
 		for _, s := range says {
@@ -262,6 +264,11 @@ func (f *recordFinding) reason() string {
 		where = " in this service's location"
 	}
 	switch f.Outcome {
+	case MatchMatched:
+		if !f.first {
+			return ""
+		}
+		return "It waits in Approvals, since this service does not link matches automatically. One " + f.kind + where + " " + has + " " + f.lookedUp()
 	case MatchNone:
 		return "No " + f.kind + where + " " + has + " " + f.lookedUp()
 	case MatchSeveral:
@@ -276,13 +283,32 @@ func (f *recordFinding) reason() string {
 		}
 		return thing + " also has another " + inSentence(f.Field)
 	case MatchUnlinked:
-		return "A person ended its link to the " + f.kind + " with " + f.lookedUp() + ", so it does not link there again by itself"
+		return "A person ended or rejected its link to the " + f.kind + " with " + f.lookedUp() + ", so it does not link there by itself"
 	case MatchNoLocation:
 		return "This service is inside another component and neither has a location, so it can match nothing. Give it a location"
 	case MatchLoop:
 		return "The component with " + f.lookedUp() + " already manages this service, so this service does not manage it back"
 	}
 	return ""
+}
+
+// same says what a first match found the same on both sides, for whoever
+// approves it: "Same serial number, SN4".
+func (f *recordFinding) same() string {
+	l, err := match.Compile(f.Line, f.kind)
+	if err != nil {
+		l = &match.Line{Whole: true}
+	}
+	what := "ame " + inSentence(f.Field) + ", " + f.said
+	if l.Members {
+		what = "A component in it has the s" + what
+	} else {
+		what = "S" + what
+	}
+	if !l.Whole {
+		what += ", and the rest of the driver's match line fits"
+	}
+	return what
 }
 
 // comparedLabels is the labels of the fields a service's driver looks records

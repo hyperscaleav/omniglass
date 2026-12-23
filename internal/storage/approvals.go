@@ -25,11 +25,16 @@ import (
 // the filters and the routes stay as they are.
 //
 // The first source is the matching pass's findings (approval_records.go): a
-// record with several candidates, a link the match now says belongs to
-// another thing, and a record that came back under a new ID.
+// first match on a service that does not link them automatically, a record
+// with several candidates, a link the match now says belongs to another thing,
+// and a record that came back under a new ID.
 
 // The kinds built today.
 const (
+	// ApprovalFirstMatch is a record the driver's match found one thing for,
+	// on a service that does not link matches automatically (#3889). Approving
+	// it links it.
+	ApprovalFirstMatch = "first_match"
 	// ApprovalAmbiguousMatch is a record the driver's match found two or more
 	// candidates for. Approving it links it to the one chosen.
 	ApprovalAmbiguousMatch = "ambiguous_match"
@@ -86,16 +91,15 @@ type Approval struct {
 	// Choices is what approving it links the subject to: one, or the
 	// candidates to choose from. Found counts them all, those the caller may
 	// not read too.
-	Choices []ApprovalChoice
+	Choices []MatchedThing
 	Found   int
 	// More is whether the match found more than it names: Found then counts
 	// one past the choices it keeps, those the caller may not read too.
 	More bool
-	// Permission is what approving it needs on what it links to, beyond
-	// update on the subject's upstream that every item in the list needs.
+	// Permission is what approving it needs on the subject's upstream, beside
+	// read of what it links to.
 	Permission string
-	// CanApprove is whether the caller holds it, there and on what the subject
-	// is linked to now.
+	// CanApprove is whether the caller holds it and can read a choice.
 	CanApprove bool
 	// Locations is where its choices and its current link are, among those
 	// the caller may read: what the location filter looks at.
@@ -107,13 +111,6 @@ type Approval struct {
 // record's ID), what it reads as (its make and model, when the service says
 // them), and, for a record, its key.
 type ApprovalSubject struct{ Kind, Name, Label, Key string }
-
-// ApprovalChoice is one thing an approval may link the subject to, and
-// whether the caller may update it.
-type ApprovalChoice struct {
-	MatchedThing
-	CanChoose bool
-}
 
 // ApprovalPlace is a location by id, name and label.
 type ApprovalPlace struct{ ID, Name, Label string }

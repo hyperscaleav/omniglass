@@ -75,7 +75,7 @@ func TestAnUnmatchedRecordSaysWhy(t *testing.T) {
 	r.wantReason("none", "cloud", "early", "No component has serial number SN1")
 	r.wantReason("two", "cloud", "several", "More than one component has serial number SN2")
 	r.wantReason("a component with two", "cloud", "disagrees", "The component with serial number SN3 also has another serial number")
-	r.wantReason("ended by a person", "cloud", "unlinked", "A person ended its link to the component with serial number SN4, so it does not link there again by itself")
+	r.wantReason("ended by a person", "cloud", "unlinked", "A person ended or rejected its link to the component with serial number SN4, so it does not link there by itself")
 	r.wantReason("nothing to compare", "cloud", "bare", "The service did not say its serial number or MAC address, which the driver matches by")
 	r.wantReason("a room nothing is in", "cloud", "room-9", "No system has a component with UCC room id room-9")
 	r.wantReason("a service at a location", "north-cloud", "far", "No component in this service's location has serial number SN2")

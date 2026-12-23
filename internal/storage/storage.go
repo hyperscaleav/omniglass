@@ -829,6 +829,10 @@ type Gateway interface {
 	// system its driver's match lines say it is (#3760), in system mode, over
 	// what changed since it last ran.
 	MatchRecords(ctx context.Context) (MatchResult, error)
+	// ProductsThatMatchRecords is the ids of the products whose driver matches
+	// records, where whether a component links them automatically applies
+	// (#3889).
+	ProductsThatMatchRecords(ctx context.Context) (map[string]bool, error)
 	// ComparedRecordFields is the fields kept with each record a service
 	// reports, for the ingest to keep beside its catalog.
 	ComparedRecordFields(ctx context.Context) (map[string]bool, error)

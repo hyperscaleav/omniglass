@@ -21,10 +21,10 @@ type approvalsList struct {
 			Name string `json:"name"`
 		} `json:"subject"`
 		Choices []struct {
-			ID        string `json:"id"`
-			Name      string `json:"name"`
-			CanChoose bool   `json:"can_choose"`
+			ID   string `json:"id"`
+			Name string `json:"name"`
 		} `json:"choices"`
+		Reason     string `json:"reason"`
 		Permission string `json:"permission"`
 		CanApprove bool   `json:"can_approve"`
 	} `json:"approvals"`
@@ -41,9 +41,9 @@ type approvalResults struct {
 }
 
 // The approvals inbox over the API (#3761): the list names each item's kind,
-// subject and permission, a caller who may update the service sees it, one
-// who may not update its choices may not approve it, and several items are
-// decided at once, each audited.
+// subject and permission, a caller who may update the service sees it and
+// approves it, one who may only read the service does neither, and several
+// items are decided at once, each audited.
 func TestTheApprovalsInboxOverTheAPI(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -104,22 +104,18 @@ func TestTheApprovalsInboxOverTheAPI(t *testing.T) {
 	// One who reads everything and may update nothing is not let in.
 	viewer := f.user("approvals-viewer", grant{role: "viewer", scopeKind: "all"})
 	f.c.do(viewer, http.MethodGet, "/approvals", nil, http.StatusForbidden)
-	// One who may update the service alone sees its items and may approve none.
+	// One who may update the service, and only read what it links to, sees its
+	// items and approves one (#3889).
 	svcAdmin := f.user("service-admin", grant{role: "component-editor", scopeKind: "component", scopeID: cloud, scopeOp: "self"}, grant{role: "viewer", scopeKind: "all"})
 	var theirs approvalsList
 	must(json.Unmarshal(f.c.do(svcAdmin, http.MethodGet, "/approvals", nil, http.StatusOK), &theirs))
-	if len(theirs.Approvals) != 2 || theirs.Approvals[0].CanApprove || theirs.Approvals[0].Choices[0].CanChoose {
-		t.Fatalf("the service's admin reads %+v, want two items it may not approve", theirs)
+	if len(theirs.Approvals) != 2 || !theirs.Approvals[0].CanApprove || len(theirs.Approvals[0].Choices) != 2 {
+		t.Fatalf("the service's admin reads %+v, want two items it may approve", theirs)
 	}
 	var res approvalResults
-	a := theirs.Approvals[0]
-	must(json.Unmarshal(f.c.do(svcAdmin, http.MethodPost, "/approvals:approve", map[string]any{"items": []map[string]any{{"id": a.ID, "choice": a.Choices[0].ID}}}, http.StatusOK), &res))
-	if len(res.Results) != 1 || res.Results[0].Outcome != "refused" || res.Results[0].Status != http.StatusForbidden {
-		t.Fatalf("approving without update on the choice: %+v", res)
-	}
 
-	// The owner approves one and rejects the other in two calls; a choice is
-	// needed, and an item read again after it is decided is refused.
+	// It approves one and rejects the other in two calls; a choice is needed,
+	// and an item read again after it is decided is refused.
 	byName := map[string]string{}
 	for _, it := range list.Approvals {
 		byName[it.Subject.Name] = it.ID
@@ -131,13 +127,13 @@ func TestTheApprovalsInboxOverTheAPI(t *testing.T) {
 		}
 	}
 	// The choice is the candidate's uuid only (#3835): its name is refused.
-	must(json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/approvals:approve", map[string]any{"items": []map[string]any{
+	must(json.Unmarshal(f.c.do(svcAdmin, http.MethodPost, "/approvals:approve", map[string]any{"items": []map[string]any{
 		{"id": byName["d1"]}, {"id": byName["d1"], "choice": d1Name}, {"id": byName["d1"], "choice": d1Choice}}}, http.StatusOK), &res))
 	if res.Results[0].Status != http.StatusUnprocessableEntity || res.Results[1].Status != http.StatusUnprocessableEntity ||
 		!strings.Contains(res.Results[1].Reason, "uuid") || res.Results[2].Outcome != "approved" || res.Results[2].RelationshipID == "" {
 		t.Fatalf("approving d1: %+v", res)
 	}
-	must(json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/approvals:reject", map[string]any{"ids": []string{byName["d2"], byName["d1"]}}, http.StatusOK), &res))
+	must(json.Unmarshal(f.c.do(svcAdmin, http.MethodPost, "/approvals:reject", map[string]any{"ids": []string{byName["d2"], byName["d1"]}}, http.StatusOK), &res))
 	if res.Results[0].Outcome != "rejected" || res.Results[1].Outcome != "refused" || res.Results[1].Status != http.StatusConflict {
 		t.Fatalf("rejecting: %+v", res)
 	}

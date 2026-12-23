@@ -79,7 +79,7 @@ type relationshipTypeBody struct {
 	PerUpstreamInstance *int                       `json:"per_upstream_instance,omitempty" doc:"How many live downstreams one upstream instance may have; absent when there is no limit"`
 	PerDownstream       *int                       `json:"per_downstream,omitempty" doc:"How many live upstreams one downstream may have; absent when there is no limit"`
 	ExtraColumns        []string                   `json:"extra_columns" doc:"The type's own fields beyond every relationship's, such as key and value"`
-	UpstreamPermission  string                     `json:"upstream_permission" enum:"read,update" doc:"What making one needs on the upstream, beyond update on the downstream"`
+	UpstreamPermission  string                     `json:"upstream_permission" enum:"read,update" doc:"What making one needs on the upstream, beside read of the downstream"`
 	OnDelete            relationshipOnDeleteBody   `json:"on_delete" doc:"What deleting each end does to the relationship"`
 	QuorumAllowed       bool                       `json:"quorum_allowed" doc:"Whether a relationship of this type may join a quorum group"`
 	FillsSlots          bool                       `json:"fills_slots" doc:"Whether a system slot can be filled through a relationship of this type"`
@@ -187,10 +187,11 @@ type listRelationshipTypesOutput struct {
 // the fleet list and a system's or a component's list, made with POST, ended with DELETE (the
 // row and its history stay) and, once ended, purged; and the type catalog.
 // Reads filter each end by its own kind's read scope and leave out, without
-// a count, what they hide. Writes are stamped component:update or system:update; the gateway
-// then holds the downstream to its own kind's update scope and the upstream
-// to the type's upstream_permission, an end outside read being a
-// non-disclosing 404.
+// a count, what they hide. The upstream's side decides a relationship (#3889):
+// making one is gated by component:update, and the gateway then holds the
+// upstream to it and the downstream to its kind's read. Ending one is gated by
+// component:update or system:update, on either end. A purge takes both ends.
+// An end outside read is a non-disclosing 404.
 func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 	huma.Register(api, a.gated(huma.Operation{
 		OperationID: "list-relationship-types",
@@ -269,15 +270,15 @@ func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		return out, nil
 	})
 
-	huma.Register(api, a.gatedEither(huma.Operation{
+	huma.Register(api, a.gated(huma.Operation{
 		OperationID:   "create-relationship",
 		Extensions:    mcpExposed(),
 		Method:        http.MethodPost,
 		Path:          "/relationships",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Make a relationship",
-		Description:   "Makes one relationship on one record the upstream reports, named by its key (a registered property type) and value, so the upstream's values for that record land on the downstream. manages: a component (such as a UCC platform) manages a system or another component; a managed component's commands and declared values can also be sent through it, as its driver allows. schedules: a booking service schedules a system, the value its calendar resource ID. A component does not manage itself (422): its own values already land on it. A record has one subject: one that already has a live relationship of either type on this upstream is a 409. A manages relationship that would close a loop of managing components is a 409. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system, component:update for a component) and on the upstream (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new relationship takes its record off the upstream's unmatched records.",
-	}, []string{"component", "update"}, []string{"system", "update"}), func(ctx context.Context, in *createRelationshipInput) (*relationshipOutput, error) {
+		Description:   "Makes one relationship on one record the upstream reports, named by its key (a registered property type) and value, so the upstream's values for that record land on the downstream. manages: a component (such as a UCC platform) manages a system or another component; a managed component's commands and declared values can also be sent through it, as its driver allows. schedules: a booking service schedules a system, the value its calendar resource ID. A component does not manage itself (422): its own values already land on it. A record has one subject: one that already has a live relationship of either type on this upstream is a 409. A manages relationship that would close a loop of managing components is a 409. The upstream's side decides what its records are about: gated by component:update, it needs that on the upstream, and read of the downstream (system:read for a system, component:read for a component). An end outside the caller's read is a non-disclosing 404, and an upstream it can read but not update a 403. A new relationship takes its record off the upstream's unmatched records.",
+	}, "component", "update"), func(ctx context.Context, in *createRelationshipInput) (*relationshipOutput, error) {
 		r, err := gw.CreateRelationship(ctx, actorID(ctx), storage.RelationshipSpec{
 			Type: in.Body.Type, UpstreamKind: in.Body.UpstreamKind, Upstream: in.Body.Upstream, UpstreamInstance: in.Body.UpstreamInstance,
 			DownstreamKind: in.Body.DownstreamKind, Downstream: in.Body.Downstream, Key: in.Body.Key, Value: in.Body.Value,
@@ -296,7 +297,7 @@ func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		Path:          "/relationships/{id}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "End a relationship",
-		Description:   "Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended relationship lands no more of its record's values, and no command goes through an ended manages relationship). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs update on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409.",
+		Description:   "Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended relationship lands no more of its record's values, and no command goes through an ended manages relationship). A relationship that was never true is removed with :purge once ended. Either side may end it: gated by component:update or system:update, it needs that on the upstream or on the downstream, whichever the caller holds, even when it cannot read the other end. One the caller can read at both ends and update at neither is a 403; any other is a 404, as one that does not exist is; one already ended is a 409. The driver's match never makes a manages relationship a person ended again.",
 	}), []string{"component", "update"}, []string{"system", "update"}), func(ctx context.Context, in *relationshipIDInput) (*struct{}, error) {
 		if err := gw.EndRelationship(ctx, actorID(ctx), in.ID, relationshipScopes(ctx, a)); err != nil {
 			return nil, mapRelationshipErr(err)
@@ -311,7 +312,7 @@ func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		Path:          "/relationships/{id}:purge",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Purge an ended relationship",
-		Description:   "Removes an ended relationship and its whole history, for one that was never true (made by mistake). An audit row records who purged it. A live relationship is a 409: end it with DELETE first. One that a command not settled yet was sent through is a 409 naming the command. Gated by component:update or system:update, with the same checks on both ends as ending it.",
+		Description:   "Removes an ended relationship and its whole history, for one that was never true (made by mistake). An audit row records who purged it. A live relationship is a 409: end it with DELETE first. One that a command not settled yet was sent through is a 409 naming the command. Gated by component:update or system:update, and it needs update on both ends, since it removes history either side may need.",
 	}), []string{"component", "update"}, []string{"system", "update"}), func(ctx context.Context, in *relationshipIDInput) (*struct{}, error) {
 		if err := gw.PurgeRelationship(ctx, actorID(ctx), in.ID, relationshipScopes(ctx, a)); err != nil {
 			return nil, mapRelationshipErr(err)
@@ -338,7 +339,7 @@ func relationshipScopes(ctx context.Context, a *authenticator) storage.Relations
 // ErrRelationshipEndOutOfScope is the 403 for an end the caller reads but
 // holds no update over. Reached only for an end the caller can read, so
 // naming it discloses nothing.
-const ErrRelationshipEndOutOfScope = "the %s %s is outside the %s:update scope your grants resolve to; a relationship writes onto both its ends, so both must be in scope. Ask for a %s:update grant covering it."
+const ErrRelationshipEndOutOfScope = "the %s %s is outside the %s:update scope your grants resolve to. Ask for a %s:update grant covering it."
 
 func mapRelationshipErr(err error) error {
 	var inUse *storage.RelationshipInUseError
@@ -361,6 +362,8 @@ func mapRelationshipErr(err error) error {
 	switch {
 	case errors.Is(err, storage.ErrRelationshipNotFound):
 		return huma.Error404NotFound("relationship not found")
+	case errors.Is(err, storage.ErrRelationshipForbidden):
+		return huma.Error403Forbidden("ending a relationship takes update on one of its ends, and both are outside the scope your grants resolve to. Ask for a component:update or system:update grant covering either one.")
 	case errors.Is(err, storage.ErrRelationshipTypeUnknown):
 		return huma.Error422UnprocessableEntity("unknown relationship type: GET /relationship-types lists them")
 	case errors.Is(err, storage.ErrMembershipListNeedsEnd):

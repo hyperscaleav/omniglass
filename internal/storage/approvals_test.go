@@ -263,8 +263,8 @@ func TestARejectedItemStaysGoneUntilTheFindingChanges(t *testing.T) {
 }
 
 // The inbox filters by kind and by location, and lists only the items of a
-// service the caller may update. An item whose choice the caller may not
-// update says so, and its approval is refused.
+// service the caller may update. Update of the service and read of the choice
+// approve one (#3889); update of the choice alone lists nothing.
 func TestTheInboxFiltersAndHoldsEachItemToItsPermission(t *testing.T) {
 	t.Parallel()
 	r := newMatchRig(t)
@@ -302,30 +302,38 @@ func TestTheInboxFiltersAndHoldsEachItemToItsPermission(t *testing.T) {
 	if got := r.approvals(storage.ApprovalFilter{}, east); len(got) != 1 || got[0].Subject.Name != "de" {
 		t.Errorf("the east's admin sees %+v, want de alone", got)
 	}
-	// One who may update the service and not what it would link to sees the
-	// item and may not approve it.
+	// One who may update the service and only read what it would link to sees
+	// the item and approves it.
 	svc := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, SystemRead: all,
 		ComponentUpdate: scope.Set{SelfIDs: []string{r.ids["cloud-e"]}}}, LocationRead: all}
 	got := r.approvals(storage.ApprovalFilter{}, svc)
-	if len(got) != 1 || got[0].CanApprove || slices.ContainsFunc(got[0].Choices, func(c storage.ApprovalChoice) bool { return c.CanChoose }) {
-		t.Fatalf("the service's admin sees %+v, want one item it may not approve", got)
+	if len(got) != 1 || !got[0].CanApprove || len(got[0].Choices) != 2 {
+		t.Fatalf("the service's admin sees %+v, want one item it may approve", got)
 	}
-	res, err := r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{{ID: got[0].ID, Choice: r.ids["e1"]}}, svc)
+	// One who may update the choice and not the service sees nothing, and its
+	// approval is refused.
+	display := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, SystemRead: all,
+		ComponentUpdate: scope.Set{SelfIDs: []string{r.ids["e1"]}}}, LocationRead: all}
+	if n := len(r.approvals(storage.ApprovalFilter{}, display)); n != 0 {
+		t.Errorf("the choice's editor sees %d items, want none", n)
+	}
+	res, err := r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{{ID: got[0].ID, Choice: r.ids["e1"]}}, display)
 	r.must(err)
 	var end *storage.RelationshipEndError
-	if !errors.As(res[0].Err, &end) {
-		t.Errorf("approving without update on the choice: %v", res[0].Err)
+	if !errors.As(res[0].Err, &end) || end.End != "upstream" {
+		t.Errorf("approving with update on the choice alone: %v", res[0].Err)
 	}
 	r.wantLink("refused", "cloud-e", "de", "")
-	// Several at once: each item on its own.
+	// Several at once: each item on its own, so the west's is refused to the
+	// east service's admin and the east's goes through.
 	ws := r.approvals(storage.ApprovalFilter{Location: "west"}, sc)
-	res, err = r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{{ID: got[0].ID, Choice: r.ids["e1"]}, {ID: ws[0].ID, Choice: r.ids["w2"]}}, sc)
+	res, err = r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{{ID: got[0].ID, Choice: r.ids["e1"]}, {ID: ws[0].ID, Choice: r.ids["w2"]}}, svc)
 	r.must(err)
-	if res[0].Err != nil || res[1].Err != nil {
-		t.Fatalf("approving two: %+v", res)
+	if res[0].Err != nil || res[1].Err == nil {
+		t.Fatalf("approving the east's and the west's as the east service's admin: %+v", res)
 	}
-	r.wantLink("both approved", "cloud-e", "de", "e1 by proposal")
-	r.wantLink("both approved", "cloud-w", "dw", "w2 by proposal")
+	r.wantLink("approved", "cloud-e", "de", "e1 by proposal")
+	r.wantLink("refused", "cloud-w", "dw", "")
 }
 
 // fakeSource is a kind the inbox does not know, as proposed connections will

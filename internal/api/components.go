@@ -31,13 +31,16 @@ type componentBody struct {
 	// The LABEL's pen (#682), read-only for the same reason name_generated is:
 	// an operator claims it by writing label and returns it by clearing
 	// label, so there is exactly one way to say who owns the label.
-	LabelGenerated bool              `json:"label_generated" doc:"Whether the platform rendered this label from a label rule rather than an operator typing it. Read-only: write label to claim it, write an empty label to hand it back."`
-	Path           string            `json:"path,omitempty" doc:"The dotted address (e.g. boi.17c.415a.$comp.display-1): derived from the component's own placement, never from a system it belongs to. Set on a GET or LIST response; empty on a create/update/move/rename/resetName response (refetch the row to see it)."`
-	PathSegments   []string          `json:"path_segments,omitempty" doc:"path split on '.', accessors included, so the round trip through the resolver stays lossless."`
-	Renders        *renderBody       `json:"renders,omitempty" doc:"Two display-only compact forms of path, dash and bare. Neither is accepted back by the resolver: stripping/compacting is lossy."`
-	Actions        []string          `json:"actions,omitempty" doc:"The scope-aware actions the caller may perform on this row (create a child, update, delete); a UI hint, the server still enforces."`
-	Placement      *placementBody    `json:"placement,omitempty" doc:"Who collects this component's unpinned endpoints, and where that came from (a binding on a component, a location or the platform, else the server by default). Set on a GET; an endpoint's own pin beats it and shows on the endpoint. Empty on a list and on a write response (refetch the row to see it)."`
-	EffectiveTags  map[string]string `json:"effective_tags,omitempty" doc:"The resolved effective tags (key -> winning value) that cascade onto this component; for the Tags column. Provenance is in the effective-tags detail view."`
+	LabelGenerated bool           `json:"label_generated" doc:"Whether the platform rendered this label from a label rule rather than an operator typing it. Read-only: write label to claim it, write an empty label to hand it back."`
+	Path           string         `json:"path,omitempty" doc:"The dotted address (e.g. boi.17c.415a.$comp.display-1): derived from the component's own placement, never from a system it belongs to. Set on a GET or LIST response; empty on a create/update/move/rename/resetName response (refetch the row to see it)."`
+	PathSegments   []string       `json:"path_segments,omitempty" doc:"path split on '.', accessors included, so the round trip through the resolver stays lossless."`
+	Renders        *renderBody    `json:"renders,omitempty" doc:"Two display-only compact forms of path, dash and bare. Neither is accepted back by the resolver: stripping/compacting is lossy."`
+	Actions        []string       `json:"actions,omitempty" doc:"The scope-aware actions the caller may perform on this row (create a child, update, delete); a UI hint, the server still enforces."`
+	Placement      *placementBody `json:"placement,omitempty" doc:"Who collects this component's unpinned endpoints, and where that came from (a binding on a component, a location or the platform, else the server by default). Set on a GET; an endpoint's own pin beats it and shows on the endpoint. Empty on a list and on a write response (refetch the row to see it)."`
+	// LinkMatchesAutomatically is absent, not false, on a component it means
+	// nothing for (#3889).
+	LinkMatchesAutomatically *bool             `json:"link_matches_automatically,omitempty" doc:"Whether this service links the first match of each record by itself. On (the default), a record that fits one component or system links to it, so anyone who can edit a component the service covers can bring one of its unlinked records onto that component. Off, each first match waits in GET /approvals for someone who may update the service. A move, a re-point and an unclear match always wait. Absent on a component whose driver matches no records"`
+	EffectiveTags            map[string]string `json:"effective_tags,omitempty" doc:"The resolved effective tags (key -> winning value) that cascade onto this component; for the Tags column. Provenance is in the effective-tags detail view."`
 }
 
 func toComponentBody(c *storage.Component) componentBody {
@@ -46,6 +49,14 @@ func toComponentBody(c *storage.Component) componentBody {
 		ParentID: c.ParentID, Parent: c.ParentName, SystemID: c.PrimarySystemID, System: c.PrimarySystem, SystemCount: c.SystemCount, ReportsOnOthers: c.ReportsOnOthers, LocationID: c.LocationID, Location: c.LocationName, ProductID: c.ProductID, Product: c.ProductHandle,
 		NameGenerated: c.NameGenerated, LabelGenerated: c.LabelGenerated,
 		Path: c.Path, PathSegments: c.PathSegments, Renders: toRenderBody(c.Path, c.Renders),
+	}
+}
+
+// linkSetting says whether a component links matches automatically, when its
+// product is one of matching, whose driver matches records (#3889).
+func (b *componentBody) linkSetting(c *storage.Component, matching map[string]bool) {
+	if c.ProductID != nil && matching[*c.ProductID] {
+		b.LinkMatchesAutomatically = &c.LinkMatchesAutomatically
 	}
 }
 
@@ -155,6 +166,9 @@ type updateComponentInput struct {
 		// unchanged and a name reclassifies, but an explicit empty string is a
 		// 422, not a clear.
 		Product *string `json:"product,omitempty" doc:"Re-classifies the component to this product (catalog SKU), by name or uuid. Required once set: an empty string is refused (422), not a clear. Explicitly-set property values persist; the new product's contract defaults follow."`
+		// LinkMatchesAutomatically has two states: true or false, unchanged
+		// when omitted.
+		LinkMatchesAutomatically *bool `json:"link_matches_automatically,omitempty" doc:"Link matches automatically: true links the first match of each record this service reports by itself, false leaves each one in Approvals for someone who may update the service. Turning it off keeps the links there are; turning it on links the first matches that wait, except those a person rejected. Refused (422) on a component whose driver matches no records"`
 	}
 }
 
@@ -295,6 +309,10 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list components")
 		}
+		matching, err := gw.ProductsThatMatchRecords(ctx)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list components")
+		}
 		out := &listComponentsOutput{}
 		out.Body.Total = total
 		out.Body.NextPageToken = nextToken
@@ -303,6 +321,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 			b := rel.componentBody(&comps[i])
 			b.Actions = acts[comps[i].ID]
 			b.EffectiveTags = effTags[comps[i].ID]
+			b.linkSetting(&comps[i], matching)
 			out.Body.Components = append(out.Body.Components, b)
 		}
 		return out, nil
@@ -376,15 +395,16 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Method:      http.MethodPatch,
 		Path:        "/components/{name}",
 		Summary:     "Update a component",
-		Description: "Patches a component's label or product. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. Product is required, so it is unchanged when omitted and reclassified when named, but an explicit empty string is refused (422), not a clear. A product whose driver matches records to components and systems by itself lets the component match what is at its location and below, or the whole fleet with no location, so setting one also needs system:update over that (403). Gated by component:update; read and update scopes drive the 404 versus 403 split.",
+		Description: "Patches a component's label, its product, or whether it links matches automatically. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. Product is required, so it is unchanged when omitted and reclassified when named, but an explicit empty string is refused (422), not a clear. A product whose driver matches records to components and systems by itself lets the component match what is at its location and below, or the whole fleet with no location, so setting one also needs system:update over that (403). Gated by component:update; read and update scopes drive the 404 versus 403 split.",
 	}, "component", "update"), func(ctx context.Context, in *updateComponentInput) (*componentOutput, error) {
 		if in.Body.Product != nil && *in.Body.Product == "" {
 			return nil, huma.Error422UnprocessableEntity("product cannot be cleared; a component must always be an instance of a product")
 		}
 		c, err := gw.UpdateComponent(ctx, actorID(ctx), in.Name, storage.ComponentPatch{
-			Label:       in.Body.Label,
-			ProductName: in.Body.Product,
-			Match:       a.matchUse(ctx),
+			Label:                    in.Body.Label,
+			ProductName:              in.Body.Product,
+			LinkMatchesAutomatically: in.Body.LinkMatchesAutomatically,
+			Match:                    a.matchUse(ctx),
 		}, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "update"))
 		if err != nil {
 			return nil, mapComponentErr(err)
@@ -565,6 +585,8 @@ func mapComponentErr(err error) error {
 	switch {
 	case errors.Is(err, storage.ErrComponentNotFound):
 		return huma.Error404NotFound("component not found")
+	case errors.Is(err, storage.ErrComponentMatchesNothing):
+		return huma.Error422UnprocessableEntity("this component's driver matches no records, so there are no matches for it to link automatically")
 	// Both wrap ErrComponentForbidden, so they are matched before it (#1499).
 	case errors.Is(err, storage.ErrComponentRootForbidden):
 		return huma.Error403Forbidden(ErrComponentRootOutOfScope)

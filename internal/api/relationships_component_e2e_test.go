@@ -6,15 +6,15 @@ import (
 	"testing"
 )
 
-// A manages relationship costs a write on both of its ends, whichever
-// kind the downstream is (#3633). The fixture is a service (ucc-cloud), two
+// The service's side makes a manages relationship, whichever kind the
+// downstream is, and either side ends it (#3889). The fixture is a service (ucc-cloud), two
 // rooms and a panel; each refusal is checked to make nothing and to name
 // nothing the caller cannot read.
 
-// Holding update on the service alone makes no relationship: a downstream
-// outside the caller's read is a 404 that reads the same as one that does not
-// exist, and one it reads but cannot write is a 403 naming the downstream.
-func TestManagingNeedsUpdateOnTheDownstream(t *testing.T) {
+// Update on the service makes a relationship to what the caller can read. A
+// downstream outside its read is a 404 that reads the same as one that does
+// not exist.
+func TestManagingNeedsReadOfTheDownstream(t *testing.T) {
 	t.Parallel()
 	f := newRelationshipE2E(t)
 	service := grant{role: "component-editor", scopeKind: "component", scopeID: f.ids["ucc-cloud"]}
@@ -30,16 +30,17 @@ func TestManagingNeedsUpdateOnTheDownstream(t *testing.T) {
 		if st != http.StatusNotFound || stNone != http.StatusNotFound || string(raw) != string(rawNone) {
 			t.Errorf("%s outside read = %d %s, one that does not exist = %d %s; want the same 404", c.name, st, raw, stNone, rawNone)
 		}
-		if st, raw := f.c.send(serviceReader, http.MethodPost, "/relationships", c.body("ucc-cloud", "X-1", c.real)); st != http.StatusForbidden || !strings.Contains(string(raw), "downstream") {
-			t.Errorf("%s readable, not writable = %d %s, want 403 naming the downstream", c.name, st, raw)
+		if l := f.relationships(f.owner, "/components/ucc-cloud/relationships"); len(l.Relationships) != 0 {
+			t.Fatalf("after every refusal the service has %+v, want none", l)
 		}
-	}
-	if l := f.relationships(f.owner, "/components/ucc-cloud/relationships"); len(l.Relationships) != 0 {
-		t.Fatalf("after every refusal the service has %+v, want none", l)
+		var made relationshipWire
+		mustJSON(t, f.c.do(serviceReader, http.MethodPost, "/relationships", c.body("ucc-cloud", "X-1", c.real), http.StatusCreated), &made)
+		f.c.do(serviceReader, http.MethodDelete, "/relationships/"+made.ID, nil, http.StatusNoContent)
 	}
 }
 
-// Holding update on the managed component alone makes none either.
+// Update on the managed component alone makes none, and it can end one: a 404
+// or a 403 on making it, by what the caller can read, and an end either way.
 func TestManagingNeedsUpdateOnTheService(t *testing.T) {
 	t.Parallel()
 	f := newRelationshipE2E(t)
@@ -57,12 +58,22 @@ func TestManagingNeedsUpdateOnTheService(t *testing.T) {
 	if l := f.relationships(f.owner, "/components/panel-1/relationships"); len(l.Relationships) != 0 {
 		t.Fatalf("after every refusal the panel has %+v, want none", l)
 	}
+	serviceEditor := f.user("service-editor", grant{role: "viewer", scopeKind: "all"}, grant{role: "component-editor", scopeKind: "component", scopeID: f.ids["ucc-cloud"], scopeOp: "self"})
+	stranger := f.user("room-editor-only", grant{role: "viewer", scopeKind: "all"}, grant{role: "room-editor", scopeKind: "system", scopeID: f.ids["room-a"]})
+	for _, tok := range []string{panelOnly, panelReader, serviceEditor} {
+		var made relationshipWire
+		mustJSON(t, f.c.do(f.owner, http.MethodPost, "/relationships", manageComponentBody("ucc-cloud", "D-1", "panel-1"), http.StatusCreated), &made)
+		if st, raw := f.c.send(stranger, http.MethodDelete, "/relationships/"+made.ID, nil); st != http.StatusForbidden || !strings.Contains(string(raw), "one of its ends") {
+			t.Errorf("ending one with update on neither end = %d %s, want 403 saying either is enough", st, raw)
+		}
+		f.c.do(tok, http.MethodDelete, "/relationships/"+made.ID, nil, http.StatusNoContent)
+	}
 }
 
 // A component's list reads from both ends: the service lists what it
 // manages, the panel what manages it. A relationship whose other end the
-// caller cannot read is left out, with no count of it (#3633), and such a
-// relationship cannot be ended by it.
+// caller cannot read is left out, with no count of it (#3633). One neither end
+// of which the caller may update is not there for it to end.
 func TestAComponentsRelationshipsLeaveOutAnEndTheCallerCannotRead(t *testing.T) {
 	t.Parallel()
 	f := newRelationshipE2E(t)
@@ -87,8 +98,11 @@ func TestAComponentsRelationshipsLeaveOutAnEndTheCallerCannotRead(t *testing.T) 
 	if st, raw := f.c.send(narrow, http.MethodGet, "/components/panel-1/relationships", nil); st != http.StatusNotFound {
 		t.Errorf("the panel's list to a caller who cannot read it = %d %s, want 404", st, raw)
 	}
-	if st, raw := f.c.send(narrow, http.MethodDelete, "/relationships/"+panel.ID, nil); st != http.StatusNotFound {
-		t.Errorf("ending a relationship with an end out of read = %d %s, want 404", st, raw)
+	roomOnly := f.user("room-reader", grant{role: "room-editor", scopeKind: "system", scopeID: f.ids["room-b"]})
+	st, raw404 := f.c.send(roomOnly, http.MethodDelete, "/relationships/"+panel.ID, nil)
+	stNone, rawNone := f.c.send(roomOnly, http.MethodDelete, "/relationships/"+f.ids["panel-1"], nil)
+	if st != http.StatusNotFound || stNone != st || string(raw404) != string(rawNone) {
+		t.Errorf("ending a relationship it can read neither end of = %d %s, one that does not exist = %d %s; want the same 404", st, raw404, stNone, rawNone)
 	}
 	f.c.do(narrow, http.MethodDelete, "/relationships/"+room.ID, nil, http.StatusNoContent)
 	if got := f.relationshipAudits(room.ID); len(got) != 2 || !strings.HasPrefix(got[1], "end:narrow-reader:") {

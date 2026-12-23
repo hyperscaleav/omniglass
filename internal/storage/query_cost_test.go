@@ -273,8 +273,8 @@ func matchingService(t testing.TB, db *querycost.DB, gw *storage.PG, service str
 // at ten times the items, which no count of calls can see.
 func TestQueryCostOfMatchingRecords(t *testing.T) {
 	t.Parallel()
-	querycost.Check(t, matchCostPath("match a service's records to components and link them", false))
-	shared := querycost.Check(t, matchCostPath("match a service's records that all say one value many components say too", true))
+	querycost.Check(t, matchCostPath("match a service's records to components and link them", matchLinks))
+	shared := querycost.Check(t, matchCostPath("match a service's records that all say one value many components say too", matchShared))
 	pages := func(r querycost.Run) (n int64) {
 		for _, c := range r.Costs {
 			n += c.Pages
@@ -291,10 +291,35 @@ func TestQueryCostOfMatchingRecords(t *testing.T) {
 	}
 }
 
+// A service that does not link matches automatically (#3889) has its whole list
+// matched and held for an approver, and then starts to link them itself: each
+// is a fixed number of statements a round, whatever the records.
+func TestQueryCostOfHoldingFirstMatches(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, matchCostPath("match a service's records and hold each first match for an approver", matchHeld))
+	querycost.Check(t, matchCostPath("turn on a service's links and link every first match that waits", matchTurnedOn))
+}
+
+// What a matchCostPath's service does with its records.
+type matchCostMode int
+
+const (
+	// matchLinks: each record fits one component and links.
+	matchLinks matchCostMode = iota
+	// matchShared: every record says N/A, and so do as many components as
+	// there are records, so none can link.
+	matchShared
+	// matchHeld: each record fits one, and the service does not link matches
+	// automatically.
+	matchHeld
+	// matchTurnedOn: each record is held, and the setting is turned on.
+	matchTurnedOn
+)
+
 // matchCostPath is a service's records waiting to be matched against a fleet
-// of 5,000 components. Shared, every record says N/A, and so do as many
-// components as there are records, so none can link.
-func matchCostPath(name string, shared bool) querycost.Path {
+// of 5,000 components.
+func matchCostPath(name string, mode matchCostMode) querycost.Path {
+	shared := mode == matchShared
 	return querycost.Path{
 		Name: name,
 		// A round is up to matchMarksAtOnce records, so its locks are taken once
@@ -327,20 +352,40 @@ func matchCostPath(name string, shared bool) querycost.Path {
 			for _, table := range []string{"component", "match_value", "service_record", "service_record_field", "unmatched_record", "match_due", "manages_relationship"} {
 				db.Exec(t, `analyze `+table)
 			}
-			return func() error { _, err := gw.MatchRecords(ctx); return err }
+			match := func() error { _, err := gw.MatchRecords(ctx); return err }
+			set := func(on bool) error {
+				_, err := gw.UpdateComponent(ctx, "", "ucc", storage.ComponentPatch{LinkMatchesAutomatically: &on}, all, all)
+				return err
+			}
+			if mode == matchHeld || mode == matchTurnedOn {
+				if err := set(false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == matchTurnedOn {
+				if err := match(); err != nil {
+					t.Fatal(err)
+				}
+				db.Exec(t, `analyze service_record`)
+				return func() error {
+					if err := set(true); err != nil {
+						return err
+					}
+					return match()
+				}
+			}
+			return match
 		},
 		Verify: func(t testing.TB, db *querycost.DB, items int) {
-			var linked, several, due int
+			var linked, several, held, due int
 			if err := db.Conn.QueryRow(context.Background(), `select (select count(*) from manages_relationship where by = 'match' and ended_at is null),
-				(select count(*) from service_record where outcome = 'several'), (select count(*) from match_due)`).Scan(&linked, &several, &due); err != nil {
+				(select count(*) from service_record where outcome = 'several'), (select count(*) from service_record where first_match),
+				(select count(*) from match_due)`).Scan(&linked, &several, &held, &due); err != nil {
 				t.Fatal(err)
 			}
-			want, wantSeveral := items, 0
-			if shared {
-				want, wantSeveral = 0, items
-			}
-			if linked != want || several != wantSeveral || due != 0 {
-				t.Errorf("linked %d records, found several for %d and left %d marks, want %d, %d and none", linked, several, due, want, wantSeveral)
+			want := map[matchCostMode][3]int{matchLinks: {items, 0, 0}, matchShared: {0, items, 0}, matchHeld: {0, 0, items}, matchTurnedOn: {items, 0, 0}}[mode]
+			if got := [3]int{linked, several, held}; got != want || due != 0 {
+				t.Errorf("linked, found several for and held %v records and left %d marks, want %v and none", got, due, want)
 			}
 		},
 	}
@@ -1257,7 +1302,7 @@ func TestQueryCostOfApprovingABatch(t *testing.T) {
 		},
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
-			gw := waitingFleet(t, db, items)
+			gw := waitingFleet(t, db, items, true)
 			sc := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}, LocationRead: all}
 			items_, err := gw.ListApprovals(ctx, storage.ApprovalFilter{}, sc)
 			if err != nil {
@@ -1293,8 +1338,9 @@ func TestQueryCostOfApprovingABatch(t *testing.T) {
 
 // waitingFleet is a service with items records of each of two kinds among 3
 // times as many components: d-n fits a-n and b-n, so it waits as an
-// ambiguous match, and e-n fits c-n alone, so it links (#3761).
-func waitingFleet(t testing.TB, db *querycost.DB, items int) *storage.PG {
+// ambiguous match, and e-n fits c-n alone, so it links (#3761), or waits as a
+// first match when the service does not link them automatically (#3889).
+func waitingFleet(t testing.TB, db *querycost.DB, items int, links bool) *storage.PG {
 	ctx := context.Background()
 	gw := db.Gateway(t)
 	if err := seed.Run(ctx, gw); err != nil {
@@ -1317,6 +1363,7 @@ func waitingFleet(t testing.TB, db *querycost.DB, items int) *storage.PG {
 			select upstream_component_id, key_id, value, (select id from property_type where name = 'serial-number'), true,
 				case when value like 'd-%' then 'X-' else 'Y-' end || substr(value, 3) from unmatched_record`)
 	db.Exec(t, `update match_key set refilled = true`)
+	db.Exec(t, `update component set link_matches_automatically = $1 where name = 'ucc'`, links)
 	if _, err := gw.MatchRecords(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -1326,8 +1373,8 @@ func waitingFleet(t testing.TB, db *querycost.DB, items int) *storage.PG {
 	return gw
 }
 
-// An admin opens Approvals with a batch of ambiguous matches waiting
-// (#3761). The list is read in a fixed number of statements whatever the
+// An admin opens Approvals with a batch of ambiguous matches and as many first
+// matches waiting (#3761, #3889). The list is read in a fixed number of statements whatever the
 // count: each one reads the whole list at once, bounded at the newest 1,000.
 func TestQueryCostOfListingApprovals(t *testing.T) {
 	t.Parallel()
@@ -1335,22 +1382,23 @@ func TestQueryCostOfListingApprovals(t *testing.T) {
 	querycost.Check(t, querycost.Path{
 		Name: "list the approvals waiting",
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
-			gw := waitingFleet(t, db, items)
+			// Half of what waits is ambiguous, and half is a first match.
+			gw := waitingFleet(t, db, items, false)
 			return func() error {
 				got, err := gw.ListApprovals(context.Background(), storage.ApprovalFilter{}, sc)
-				if err == nil && len(got) != min(items, 1000) {
-					err = fmt.Errorf("%d items listed, want %d", len(got), min(items, 1000))
+				if err == nil && len(got) != min(2*items, 1000) {
+					err = fmt.Errorf("%d items listed, want %d", len(got), min(2*items, 1000))
 				}
 				return err
 			}
 		},
 		Verify: func(t testing.TB, db *querycost.DB, items int) {
-			var n int
-			if err := db.Conn.QueryRow(context.Background(), `select count(*) from service_record where outcome = 'several'`).Scan(&n); err != nil {
+			var several, first int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) filter (where outcome = 'several'), count(*) filter (where first_match) from service_record`).Scan(&several, &first); err != nil {
 				t.Fatal(err)
 			}
-			if n != items {
-				t.Errorf("%d records wait, want %d", n, items)
+			if several != items || first != items {
+				t.Errorf("%d ambiguous matches and %d first matches wait, want %d of each", several, first, items)
 			}
 		},
 	})
@@ -1366,7 +1414,7 @@ func TestQueryCostOfListingApprovalsAmongLinkedRecords(t *testing.T) {
 		Name:         "list the approvals when only linked records exist",
 		LogEveryPlan: true,
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
-			gw := waitingFleet(t, db, items)
+			gw := waitingFleet(t, db, items, true)
 			// Only the linked records stay: the ambiguous ones are let go.
 			db.Exec(t, `delete from service_record where outcome = 'several'`)
 			db.Exec(t, `analyze service_record`)
