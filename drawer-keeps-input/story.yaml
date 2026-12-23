@@ -1,0 +1,29 @@
+title: A new form asks before it throws away what you typed
+description: Escape or the close button on a form with typed input asks first.
+steps:
+  - goto: /calc-rules
+    caption: Calc rules. Start a new one.
+  - click: { role: button, name: New rule }
+    caption: A panel opens with an empty form.
+  - type: { target: '[role=dialog] input >> nth=0', text: Room is too warm }
+    caption: Type a name for the rule.
+  - press: Escape
+    caption: Now press Escape by mistake.
+  - wait: { role: alertdialog, name: Discard what you typed? }
+    caption: It asks first. Nothing is lost yet.
+    poster: true
+  - click: { role: button, name: Keep editing }
+    caption: Keep editing.
+  - wait: { selector: '[role=dialog] input >> nth=0' }
+    caption: What you typed is still there.
+    hold: 800
+  - click: { role: button, name: Close }
+    caption: The close button asks too.
+  - wait: { role: alertdialog, name: Discard what you typed? }
+    caption: Choose Discard when you mean it.
+    hold: 800
+  - click: { role: button, name: Discard }
+    caption: The panel closes.
+  - wait: { role: button, name: New rule }
+    caption: Nothing was made.
+    hold: 800
