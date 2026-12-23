@@ -2,7 +2,7 @@
 title: "A match proposes, both sides decide a link, and a component governs its commands"
 date: 2026-12-22
 status: Accepted
-summary: "Two rules. `command:issue` on a component is the whole check for a command that goes through the platform that manages it, and the caller gains nothing else there. Because reads and commands follow a link, a person with rights on both sides decides each one: a driver's match only proposes, and making or approving a link takes `component:update` and `command:issue` on both the service and the component. A link to a system takes update on both ends. Update on either end ends one. A new platform's proposals are listed on its own page, to approve in one go."
+summary: "Two rules. `command:issue` on a component is the whole check for a command that goes through the platform that manages it, and the caller gains nothing else there. Because reads and commands follow a link, a person with rights on both sides decides each one: a driver's match only proposes, and making a link, or approving or rejecting one, takes `component:update` and `command:issue` on both the service and the component. A link to a system takes update on both ends. Update on either end ends one. A new platform's proposals are listed on its own page, to approve in one go."
 refs: [3889, 3764, 3633, 3753, 3760, 3761, 1282]
 ---
 
@@ -26,9 +26,10 @@ refs: [3889, 3764, 3633, 3753, 3760, 3761, 1282]
      `command:issue` on the service and on the component. A system takes no commands itself, so a link to one
      takes `component:update` on the service and `system:update` on the system. It is one check, the same for a
      manages and a schedules relationship. Missing one is a 403 that says which right, and on what.
+     Rejecting a proposal takes the same rights, since deciding it is one act either way.
      This is what keeps point 2 true: nobody can link a platform's record to a component of their own and
      then command the real device through it.
-     Someone who may edit one side only sees the proposal, with what they are missing, and cannot approve it.
+     Someone who may edit one side only sees the proposal, with what they are missing, and cannot decide it.
      They have to be able to read the service. A caller cannot approve what it cannot see: it is counted for
      them, not named. Owner, Admin and Operator hold all of it in their scope. Deploy does not, since it has no
      `command:issue`.

@@ -13,10 +13,10 @@ import (
 
 // The approvals inbox (#3761, ADR-3624): every change that waits for an
 // approver, from every source, in one list. Each item says its kind, what it is
-// about, what approving it takes, what the caller is missing, and whether they may.
+// about, what deciding it takes, what the caller is missing, and whether they may.
 // Its first kinds come from the driver's match: first_match, ambiguous_match,
-// link_move and re_point. Approving one makes a link, so it takes edit and command
-// rights on both ends (#3889). Someone who may edit one side sees the item and
+// link_move and re_point. Approving one makes a link, so deciding one, either way,
+// takes edit and command rights on both ends (#3889). Someone who may edit one side sees the item and
 // what they are missing. The routes are gated by component:update, which every
 // link takes on its service.
 
@@ -52,9 +52,9 @@ type approvalBody struct {
 	Choices       []matchedThingBody  `json:"choices" doc:"What approving links the subject to: the one for a first_match, a link_move or a re_point, the candidates to choose from for an ambiguous_match, each named by its uuid in an approval. Only those the caller can read are named, and each of those may be chosen"`
 	Found         int                 `json:"found" doc:"How many choices there are, those the caller cannot read too. With more, the match stopped counting here"`
 	More          bool                `json:"more" doc:"Whether the match found more things than it names: the choices are the first it found, and found counts one past them"`
-	Permissions   []linkRightBody     `json:"permissions" doc:"What approving it takes on each end of the link it makes: component:update and command:issue on both the upstream and the downstream, or, when it links to a system, component:update on the upstream and system:update on the system"`
+	Permissions   []linkRightBody     `json:"permissions" doc:"What approving or rejecting it takes on each end of the link it proposes: component:update and command:issue on both the upstream and the downstream, or, when it links to a system, component:update on the upstream and system:update on the system"`
 	Missing       []missingRightBody  `json:"missing" doc:"Those of them the caller does not have, each with the component or system it is missing on, among those the caller can read. With several choices it says what is missing for each of them. Empty when nothing is missing"`
-	CanApprove    bool                `json:"can_approve" doc:"Whether the caller has every permission for at least one choice it can read. An item it cannot approve is refused"`
+	CanApprove    bool                `json:"can_approve" doc:"Whether the caller has every permission for at least one choice it can read, and so may approve or reject it. An item it may not decide is refused"`
 	Locations     []approvalPlaceBody `json:"locations" doc:"Where its choices and current link are, among those the caller can read: what the location filter looks at"`
 	ProposedAt    time.Time           `json:"proposed_at" doc:"Since when the driver's match has found this: it moves only when what it found changes"`
 }
@@ -124,7 +124,7 @@ func registerApprovalRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Method:      http.MethodGet,
 		Path:        "/approvals",
 		Summary:     "List what waits for someone to approve or reject",
-		Description: "The approvals inbox: every change that waits for someone who may approve it, newest first, each with its kind, its subject, what it matched on, what approving it links to, and the permissions that takes. Today its items come from the driver's match: a record with no link that fits one thing (first_match; a match never links by itself), a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update. An item about a record lists when the caller may update the service that reports it, or may read that service and update one of the things it would link to. Its choices and current link are named only within the caller's read. missing says which of the permissions the caller does not have, and on what, and can_approve whether it may approve the item; POST /approvals:approve refuses one it may not.",
+		Description: "The approvals inbox: every change that waits for someone who may approve it, newest first, each with its kind, its subject, what it matched on, what approving it links to, and the permissions that takes. Today its items come from the driver's match: a record with no link that fits one thing (first_match; a match never links by itself), a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update. An item about a record lists when the caller may update the service that reports it, or may read that service and update one of the things it would link to. Its choices and current link are named only within the caller's read. missing says which of the permissions the caller does not have, and on what, and can_approve whether it may approve or reject the item; POST /approvals:approve and :reject refuse one it may not.",
 	}, "component", "update"), func(ctx context.Context, in *listApprovalsInput) (*listApprovalsOutput, error) {
 		items, err := gw.ListApprovals(ctx, storage.ApprovalFilter{Kind: in.Kind, Upstream: in.Upstream, Location: in.Location}, approvalScopes(ctx, a))
 		if err != nil {
@@ -163,7 +163,7 @@ func registerApprovalRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Method:      http.MethodPost,
 		Path:        "/approvals:reject",
 		Summary:     "Reject several waiting items at once",
-		Description: "Rejects each item, each on its own, as :approve approves them. Rejecting changes nothing in the fleet: a record stays as it is, linked or not, and its item stays gone until the driver's match finds something else for it. Each rejection writes an audit row in the same transaction. Gated by component:update on the item's service.",
+		Description: "Rejects each item, each on its own, as :approve approves them. Rejecting changes nothing in the fleet: a record stays as it is, linked or not, and its item stays gone until the driver's match finds something else for it. Each rejection writes an audit row in the same transaction. Rejecting takes what approving does, on both ends of the link the item proposes; for an ambiguous_match, on the service and at least one of its choices. An item that lacks one is refused with a 403 that says which, and on what. Gated by component:update.",
 	}, "component", "update"), func(ctx context.Context, in *rejectApprovalsInput) (*approvalResultsOutput, error) {
 		rs, err := gw.RejectApprovals(ctx, actorID(ctx), in.Body.IDs, approvalScopes(ctx, a))
 		if err != nil {

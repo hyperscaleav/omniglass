@@ -452,7 +452,7 @@ func (p *PG) CreateRelationship(ctx context.Context, actorID string, spec Relati
 	if err != nil {
 		return nil, err
 	}
-	if err := holdToLink(ctx, tx, linkEnds{upID, spec.DownstreamKind, downID}, sc); err != nil {
+	if err := holdToLink(ctx, tx, []linkEnds{{upID, spec.DownstreamKind, downID}}, sc); err != nil {
 		return nil, err
 	}
 	id, err := insertRecordRelationship(ctx, tx, t, upID, downID, spec)
@@ -1168,4 +1168,12 @@ func relationshipEndForbidden(kind string) error {
 		return ErrComponentForbidden
 	}
 	return ErrSystemForbidden
+}
+
+// relationshipEndNotFound is the not-found of an end's kind.
+func relationshipEndNotFound(kind string) error {
+	if kind == relationship.KindComponent {
+		return ErrComponentNotFound
+	}
+	return ErrSystemNotFound
 }

@@ -4,7 +4,7 @@ import type { ApprovalBody, ApprovalResultBody } from "../api/api.gen";
 
 // The approvals inbox (#3761): every change that waits for an approver, from
 // every source, in one list. Each item has a kind, a subject (what it is
-// about), and what the reader is missing to approve it.
+// about), and what the reader is missing to decide it.
 // The first kinds come from the driver's match. The server holds every item to
 // its permission; this only keeps the page from offering what it would refuse.
 
@@ -82,11 +82,12 @@ export type MissingLine = { permissions: string; on: NonNullable<Approval["missi
 // missingLines is what the reader lacks to approve an item (#3889), a line for
 // each set of permissions with the things they are missing on, the service first.
 // Of an item with several choices it says the rest of only the one picked, and of
-// all of them when none can be approved.
-export function missingLines(a: Approval, picked: string | undefined): MissingLine[] {
+// all of them when none can be approved. A service's own page says what is missing
+// on the service once (missingOnService), so its rows leave that out.
+export function missingLines(a: Approval, picked: string | undefined, ofOne = false): MissingLine[] {
   const byThing = new Map<string, MissingLine>();
   for (const m of a.missing ?? []) {
-    if (m.end === "downstream" && (picked ? m.on.id !== picked : a.can_approve)) continue;
+    if (m.end === "upstream" ? ofOne : picked ? m.on.id !== picked : a.can_approve) continue;
     const line = byThing.get(m.on.id);
     if (line) line.permissions += `, ${m.permission}`;
     else byThing.set(m.on.id, { permissions: m.permission, on: [m.on] });
@@ -98,6 +99,13 @@ export function missingLines(a: Approval, picked: string | undefined): MissingLi
     else out.push(line);
   }
   return out;
+}
+
+// missingOnService is what the reader lacks on the one service all these items are
+// on, undefined for nothing.
+export function missingOnService(items: Approval[]): MissingLine | undefined {
+  const missing = items.flatMap((a) => a.missing ?? []).filter((m) => m.end === "upstream");
+  return missing.length > 0 ? { permissions: [...new Set(missing.map((m) => m.permission))].join(", "), on: [missing[0]!.on] } : undefined;
 }
 
 // resultWords sums up what became of a batch: how many went through, and

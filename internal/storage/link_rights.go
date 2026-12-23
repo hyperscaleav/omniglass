@@ -13,9 +13,9 @@ import (
 // What making a link takes (#3889). A link lets a service write about a
 // component, and lets people send commands to the component through the service.
 // So whoever makes one holds edit and command rights on both ends. This file is
-// the one check: making a manages or a schedules relationship by hand and
-// approving any kind of proposal both go through holdToLink, and the list of
-// what waits says what it would answer (missingLinkRights).
+// the one check: making a manages or a schedules relationship by hand, and
+// approving or rejecting any kind of proposal, all go through holdToLink, and the
+// list of what waits says what it would answer (missingLinkRights).
 
 // The two ends of a relationship, as the API names them.
 const (
@@ -123,23 +123,45 @@ func missingLinkRights(ctx context.Context, q querier, links []linkEnds, sc Rela
 	return out, nil
 }
 
-// holdToLink holds a caller to every right a link takes, and otherwise refuses
-// it with those it lacks (LinkRightsError). A right it lacks on a thing it may
-// not read is left out: that end is refused as not found, by whoever resolves
-// it.
-func holdToLink(ctx context.Context, q querier, l linkEnds, sc RelationshipScopes) error {
-	missing, err := missingLinkRights(ctx, q, []linkEnds{l}, sc)
-	if err != nil || len(missing[0]) == 0 {
-		return err
-	}
-	things, err := approvalThings(ctx, q, []string{l.upID, l.downID}, sc)
+// holdToLink holds a caller to every right a link takes, for one at least of the
+// links given: the one to make, or each a proposal offers when it is rejected. It
+// otherwise refuses with the rights the caller lacks (LinkRightsError). One it
+// lacks on a thing it may not read is left out, and an end it may not read, with
+// nothing else to say, is not found.
+func holdToLink(ctx context.Context, q querier, links []linkEnds, sc RelationshipScopes) error {
+	missing, err := missingLinkRights(ctx, q, links, sc)
 	if err != nil {
 		return err
 	}
-	if lacks := nameMissing(l, missing[0], things); len(lacks) > 0 {
+	kind, downs := links[0].downKind, make([]string, len(links))
+	for i, l := range links {
+		downs[i] = l.downID
+	}
+	readable, err := inScopeTreeMany(ctx, q, relationshipEndTable(kind), downs, sc.read(kind))
+	if err != nil {
+		return err
+	}
+	for i, l := range links {
+		if readable[l.downID] && len(missing[i]) == 0 {
+			return nil
+		}
+	}
+	things, err := approvalThings(ctx, q, append(downs, links[0].upID), sc)
+	if err != nil {
+		return err
+	}
+	var lacks []MissingRight
+	for i, l := range links {
+		for _, m := range nameMissing(l, missing[i], things) {
+			if !slices.Contains(lacks, m) {
+				lacks = append(lacks, m)
+			}
+		}
+	}
+	if len(lacks) > 0 {
 		return &LinkRightsError{Missing: lacks}
 	}
-	return nil
+	return &RelationshipEndError{End: endDownstream, Kind: kind, Err: relationshipEndNotFound(kind)}
 }
 
 // nameMissing says which thing each missing right is on, among those the caller

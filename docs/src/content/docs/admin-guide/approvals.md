@@ -34,10 +34,10 @@ compared and its value, such as "Serial number SN4". **Links to** is what approv
 An item goes away by itself when its record gets linked some other way, or when the match finds
 something else.
 
-## Who can approve
+## Who can decide
 
 A link lets a service write about a component, and lets people send the component commands through the
-service. So approving one takes rights on
+service. So deciding on one, yes or no, takes rights on
 [both sides](/concepts/access/identity-access/#who-decides-a-link):
 
 - **For a component:** `component:update` and `command:issue`, on the service and on the component.
@@ -51,8 +51,10 @@ does not, since it cannot send commands.
 also see an item that proposes a component or system you may update, when you can read the service. The row
 says what you are missing and on what, such as "Missing command:issue on UCC Platform", and it cannot be picked.
 Give that line to whoever hands out access, or ask someone who holds both
-sides to approve it. The console picks only rows you may approve; through the API, rejecting one takes only
-`component:update` on the service.
+sides to decide it. On a service's own page, what you are missing on the service itself is said once, above the list.
+
+**Rejecting takes the same rights as approving.** For an ambiguous match, both take rights on the service and on
+at least one of the things to choose from.
 
 A row names only the choices and the locations you may read: one you may not read is left out, and the row
 says how many it left out ("and 2 you cannot see"). When you can see none of them, the row cannot be
@@ -94,7 +96,7 @@ match that waits shows there in the same way.
 
 - `GET /approvals` lists the items (`omniglass approval list`), with `kind`, `upstream` (the
   service) and `location` to filter. `matched_on` has the `field`, the `value` and the `components` that
-  carry it, `proposed_at` is since when the match has found it, `permissions` is what approving takes on
+  carry it, `proposed_at` is since when the match has found it, `permissions` is what approving or rejecting takes on
   each end, and `missing` is what you lack of that.
 - `POST /approvals:approve` approves up to 500 at once (`omniglass approval approve`). An ambiguous
   match names its `choice` by the uuid the list gives it, never by its name, since two choices can

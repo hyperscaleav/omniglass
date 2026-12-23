@@ -26,8 +26,8 @@ import (
 // (approval_rejection), for the targets rejected, so the item comes back only
 // when the match finds something else.
 //
-// Approving one makes a link, so it takes edit and command rights on both ends
-// (#3889, link_rights.go). Someone who may edit one side sees the item and what
+// Approving one makes a link, so deciding one, either way, takes edit and command
+// rights on both ends (#3889, link_rights.go). Someone who may edit one side sees the item and what
 // they are missing: update on the service shows all of its items, and update on a
 // component or system shows those that propose it, on a service the caller may
 // read.
@@ -626,9 +626,8 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 	if !ok {
 		return ApprovalDone{}, ErrApprovalNotFound
 	}
-	// The service: outside read is not found. Rejecting takes update on it.
-	// Approving takes every right a link does, checked once the item says what
-	// it links to.
+	// The service: outside read is not found. Deciding, either way, takes every
+	// right a link does, checked once the item says what it links to.
 	readable, err := inScopeTree(ctx, tx, componentTable, it.service, sc.ComponentRead)
 	if err != nil {
 		return ApprovalDone{}, err
@@ -639,10 +638,6 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 	edits, err := inScopeTree(ctx, tx, componentTable, it.service, sc.ComponentUpdate)
 	if err != nil {
 		return ApprovalDone{}, err
-	}
-	forbidden := &RelationshipEndError{End: endUpstream, Kind: relationship.KindComponent, Err: ErrComponentForbidden}
-	if !edits && !approve {
-		return ApprovalDone{}, forbidden
 	}
 	// The record is held first, and what it waits for now is read after. A
 	// re-point writes the record it takes the link from too, so it holds both.
@@ -665,14 +660,14 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 	}
 	i := slices.IndexFunc(ws, func(w waitingRecord) bool { return w.kind == it.kind && w.moveDigest() == it.digest })
 	// Someone the list does not show the item to is refused the same whether it
-	// waits or not, so approving is no way to ask.
+	// waits or not, so deciding is no way to ask.
 	if !edits {
 		sees, err := mayUpdateTarget(ctx, tx, ws, sc.RelationshipScopes)
 		if err != nil {
 			return ApprovalDone{}, err
 		}
 		if i < 0 || !sees[i] {
-			return ApprovalDone{}, forbidden
+			return ApprovalDone{}, &RelationshipEndError{End: endUpstream, Kind: relationship.KindComponent, Err: ErrComponentForbidden}
 		}
 	}
 	if i < 0 {
@@ -685,6 +680,14 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 	}
 	img := recordApprovalAudit{Service: it.service, Key: w.key, Value: w.value, Targets: w.targets, Ends: w.link}
 	if !approve {
+		// With no choice made, rejecting takes the rights to approve one of them.
+		links := make([]linkEnds, len(w.targets))
+		for i, id := range w.targets {
+			links[i] = linkEnds{it.service, w.targetKind, id}
+		}
+		if err := holdToLink(ctx, tx, links, sc.RelationshipScopes); err != nil {
+			return ApprovalDone{}, err
+		}
 		if _, err := tx.Exec(ctx, `insert into approval_rejection (kind, service_id, key_id, value, target_ids) values ($1, $2, $3, $4, $5::uuid[])
 			on conflict (service_id, key_id, value, kind) do update set target_ids = excluded.target_ids, rejected_at = now()`,
 			w.kind, w.service, w.keyID, w.value, w.targets); err != nil {
@@ -708,7 +711,7 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 		}
 		target = choice
 	}
-	if err := holdToLink(ctx, tx, linkEnds{it.service, w.targetKind, target}, sc.RelationshipScopes); err != nil {
+	if err := holdToLink(ctx, tx, []linkEnds{{it.service, w.targetKind, target}}, sc.RelationshipScopes); err != nil {
 		return ApprovalDone{}, err
 	}
 	start, err := linkStart(ctx, tx, relationship.TypeManages, it.service, it.keyID, w.value, target)

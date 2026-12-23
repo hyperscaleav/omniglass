@@ -69,7 +69,7 @@ describe("ApprovalList on a service's page", () => {
     await waitFor(() => expect(screen.getByTestId("approvals-said").textContent).toContain("500 approved of 501, then it stopped: try later"));
   });
 
-  it("names what is missing on a row the reader cannot approve, and leaves it unpicked", async () => {
+  it("says once what is missing on the service, and on each row what is missing on the thing it links to", async () => {
     serve(places);
     const [mine, ...rest] = waits(2);
     const bar = mine!.choices![0]!;
@@ -88,11 +88,24 @@ describe("ApprovalList on a service's page", () => {
       />
     ));
     const row = await screen.findByTestId("approval-first_match-D-0");
-    expect(within(row).getAllByTestId("approval-missing").map((x) => x.textContent)).toEqual(["Missing command:issue on Cloud", "Missing component:update, command:issue on bar-0"]);
+    expect(within(row).getAllByTestId("approval-missing").map((x) => x.textContent)).toEqual(["Missing component:update, command:issue on bar-0"]);
+    expect(screen.getByTestId("approvals-missing").textContent).toBe("Missing command:issue on Cloud");
     expect((within(row).getByRole("checkbox") as HTMLInputElement).disabled).toBe(true);
     expect(within(screen.getByTestId("approval-first_match-D-1")).queryByTestId("approval-missing")).toBeNull();
     fireEvent.click(screen.getByRole("checkbox", { name: "Pick every item" }));
     expect(await screen.findByRole("button", { name: /^Approve 1/ })).toBeTruthy();
+  });
+
+  it("says nothing above the list when nothing is missing on the service, and keeps it on the rows of a list of many", () => {
+    serve(places);
+    const [mine] = waits(1);
+    const row = { ...mine!, can_approve: false, missing: [{ end: "upstream" as const, permission: "command:issue" as const, on: mine!.upstream! }] };
+    const one = render(() => <ApprovalList rows={waits(2)} ofOne />);
+    expect(screen.queryByTestId("approvals-missing")).toBeNull();
+    one.unmount();
+    render(() => <ApprovalList rows={[row]} />);
+    expect(screen.queryByTestId("approvals-missing")).toBeNull();
+    expect(screen.getByTestId("approval-missing").textContent).toBe("Missing command:issue on Cloud");
   });
 
   it("draws nothing when nothing waits", () => {

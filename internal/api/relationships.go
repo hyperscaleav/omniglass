@@ -339,7 +339,7 @@ func relationshipScopes(ctx context.Context, a *authenticator) storage.Relations
 }
 
 // ErrRelationshipEndOutOfScope is the 403 for an end the caller reads but
-// holds no update over, on a purge or a rejection. A link refused for the rights
+// holds no update over, such as on a purge. A link refused for the rights
 // it needs says them all (linkRefusal). Reached only for an end the caller can read, so
 // naming it discloses nothing.
 const ErrRelationshipEndOutOfScope = "the %s %s is outside the %s:update scope your grants resolve to. Ask for a %s:update grant covering it."

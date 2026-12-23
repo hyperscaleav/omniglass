@@ -30,10 +30,12 @@ import {
   kindWord,
   mayApprove,
   missingLines,
+  missingOnService,
   reject,
   resultWords,
   type Approval,
   type ApprovalResult,
+  type MissingLine,
 } from "../lib/approvals";
 
 // ApprovalList is what waits for an approver, to pick and approve or reject
@@ -68,8 +70,8 @@ export default function ApprovalList(props: {
   rows: Approval[];
   title?: string;
   hint?: string;
-  // The list of one service, on its own page: no row repeats its name, and a
-  // long list opens a part at a time.
+  // The list of one service, on its own page: no row repeats its name or what the
+  // reader is missing on it, and a long list opens a part at a time.
   ofOne?: boolean;
   // What else the page shows that a decision changes.
   onDecided?: () => Promise<unknown> | void;
@@ -236,7 +238,7 @@ export default function ApprovalList(props: {
       label: "Links to",
       // Wide enough for a typical path; a longer one is cut at the front, whole in its tip.
       cellClass: "max-w-0 min-w-72 w-1/4",
-      cellAt: (a) => <LinksTo item={a()} wheres={wheresOf(a())} chosen={chosen()[a().id] ?? ""} onChoose={(c) => choose(a().id, c)} />,
+      cellAt: (a) => <LinksTo item={a()} wheres={wheresOf(a())} chosen={chosen()[a().id] ?? ""} ofOne={props.ofOne} onChoose={(c) => choose(a().id, c)} />,
     },
     {
       key: "proposed",
@@ -293,6 +295,13 @@ export default function ApprovalList(props: {
               {selected().length > 0 ? `Reject ${selected().length}` : "Reject"}
             </Button>
           </div>
+          <Show when={props.ofOne && missingOnService(props.rows)}>
+            {(m) => (
+              <p class="border-b border-base-300 px-4 py-2 text-xs" data-testid="approvals-missing">
+                <Missing line={m()} />
+              </p>
+            )}
+          </Show>
           <div class="overflow-x-auto">
             <FlatTable
               label="Approvals"
@@ -328,10 +337,18 @@ function choiceOptions(choices: Choice[], wheres: ReadonlyMap<string, string>): 
 // what its other record is linked to already, so it moves from nothing else.
 const movesFrom = (a: Approval) => (a.kind === "re_point" ? undefined : a.current);
 
+// Missing names the permissions the reader lacks, and what they are missing on.
+const Missing = (p: { line: MissingLine }) => (
+  <span class="text-warning">
+    Missing <span class="font-data">{p.line.permissions}</span> on{" "}
+    <For each={p.line.on}>{(t, i) => <>{i() > 0 ? ", " : ""}<ThingLink {...t} /></>}</For>
+  </span>
+);
+
 // LinksTo is what approving an item links its subject to: a choice to make
 // for an ambiguous match, the one thing for the rest, with what it is linked
 // to now and what the reader is missing to approve it.
-function LinksTo(props: { item: Approval; wheres: ReadonlyMap<string, string>; chosen: string; onChoose: (id: string) => void }): JSX.Element {
+function LinksTo(props: { item: Approval; wheres: ReadonlyMap<string, string>; chosen: string; ofOne?: boolean; onChoose: (id: string) => void }): JSX.Element {
   const a = () => props.item;
   const choices = () => a().choices ?? [];
   // The server says when the match found more than it names: found then
@@ -390,11 +407,10 @@ function LinksTo(props: { item: Approval; wheres: ReadonlyMap<string, string>; c
       <Show when={a().kind !== "re_point" && a().current_hidden}>
         <span class="text-faint">now on something you cannot see</span>
       </Show>
-      <For each={missingLines(a(), props.chosen || undefined)}>
+      <For each={missingLines(a(), props.chosen || undefined, props.ofOne)}>
         {(m) => (
-          <span class="text-warning" data-testid="approval-missing">
-            Missing <span class="font-data">{m.permissions}</span> on{" "}
-            <For each={m.on}>{(t, i) => <>{i() > 0 ? ", " : ""}<ThingLink {...t} /></>}</For>
+          <span data-testid="approval-missing">
+            <Missing line={m} />
           </span>
         )}
       </For>

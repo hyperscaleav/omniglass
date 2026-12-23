@@ -16,7 +16,7 @@ import (
 
 // The approvals inbox (#3761, Epic #3624, ADR-3624): one platform-wide list of
 // every change that waits for someone who may approve it. Each item has a kind, a subject (what
-// it is about), the permission that approves it, and what approving it does.
+// it is about), the permissions deciding it takes, and what approving it does.
 //
 // Items come from sources. A source knows its own kinds, lists the items of
 // them the caller may see, and carries out an approval or a rejection inside
@@ -94,11 +94,12 @@ type Approval struct {
 	// More is whether the match found more than it names: Found then counts
 	// one past the choices it keeps, those the caller may not read too.
 	More bool
-	// Permissions is what approving it takes on each end, and Missing those of
+	// Permissions is what deciding it takes on each end, and Missing those of
 	// them the caller lacks: on the upstream, and on each choice it may read.
 	Permissions []LinkRight
 	Missing     []MissingRight
-	// CanApprove is whether the caller holds them all for a choice it may read.
+	// CanApprove is whether the caller holds them all for a choice it may read,
+	// and so may approve or reject it.
 	CanApprove bool
 	// Locations is where its choices and its current link are, among those
 	// the caller may read: what the location filter looks at.

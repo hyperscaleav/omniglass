@@ -343,8 +343,9 @@ func TestApprovingTakesBothSidesAndReadOfItsTarget(t *testing.T) {
 	if !errors.As(res[0].Err, &rights) || !lacksOnly(rights.Missing) {
 		t.Errorf("approving with rights on the component alone: %v, want what is missing on the service", res[0].Err)
 	}
-	if res, err = r.gw.RejectApprovals(r.ctx, "", []string{items["d2"].ID}, editor); err != nil || !errors.As(res[0].Err, &end) || end.End != "upstream" {
-		t.Errorf("rejecting with rights on the component alone: %v %v, want the service's refusal", res, err)
+	rights = nil
+	if res, err = r.gw.RejectApprovals(r.ctx, "", []string{items["d2"].ID}, editor); err != nil || !errors.As(res[0].Err, &rights) || !lacksOnly(rights.Missing) {
+		t.Errorf("rejecting with rights on the component alone: %v %v, want what is missing on the service", res, err)
 	}
 	r.wantLink("the components' editor", "cloud", "d2", "")
 	// One who may only read both is told the same whether the item waits or not.
@@ -357,11 +358,25 @@ func TestApprovingTakesBothSidesAndReadOfItsTarget(t *testing.T) {
 	if !errors.As(res[0].Err, &end) || !errors.As(res[1].Err, &end) || res[0].Err.Error() != res[1].Err.Error() {
 		t.Errorf("a reader approving one that waits: %v, and one that is gone: %v; want the same refusal", res[0].Err, res[1].Err)
 	}
+	res, err = r.gw.RejectApprovals(r.ctx, "", []string{items["d2"].ID, items["d1"].ID}, reader)
+	r.must(err)
+	if !errors.As(res[0].Err, &end) || !errors.As(res[1].Err, &end) || res[0].Err.Error() != res[1].Err.Error() {
+		t.Errorf("a reader rejecting one that waits: %v, and one that is gone: %v; want the same refusal", res[0].Err, res[1].Err)
+	}
+	// Rejecting one whose target it cannot read is refused as approving it is.
+	res, err = r.gw.RejectApprovals(r.ctx, "", []string{items["d2"].ID}, sc)
+	r.must(err)
+	if !errors.As(res[0].Err, &end) || end.End != "downstream" || !errors.Is(end.Err, storage.ErrComponentNotFound) {
+		t.Errorf("rejecting what it cannot read: %v, want the target not found", res[0].Err)
+	}
+	if n := r.count(`select count(*) from approval_rejection`); n != 0 {
+		t.Errorf("%d rejections kept, want none", n)
+	}
 }
 
-// Every kind of proposal takes the same four rights (#3889): a first match, an
-// ambiguous match, a move and a re-point are each refused to someone who lacks
-// one of them, and go through with all four. A move also ends a link, which
+// Every kind of proposal takes the same four rights (#3889), to approve it and to
+// reject it: a first match, an ambiguous match, a move and a re-point are each
+// refused to someone who lacks one of them, and go through with all four. A move also ends a link, which
 // update on the service is enough for: the component it leaves needs nothing.
 func TestEveryKindOfProposalTakesTheSameRights(t *testing.T) {
 	t.Parallel()
@@ -411,9 +426,17 @@ func TestEveryKindOfProposalTakesTheSameRights(t *testing.T) {
 				}
 				return s
 			}
+			scopes := func(update, command scope.Set) storage.ApprovalScopes {
+				return storage.ApprovalScopes{LocationRead: all,
+					RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: update, ComponentCommand: command}}
+			}
 			approve := func(update, command scope.Set) error {
-				res, err := r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{{ID: a.ID, Choice: choice}}, storage.ApprovalScopes{LocationRead: all,
-					RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: update, ComponentCommand: command}})
+				res, err := r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{{ID: a.ID, Choice: choice}}, scopes(update, command))
+				r.must(err)
+				return res[0].Err
+			}
+			reject := func(update, command scope.Set) error {
+				res, err := r.gw.RejectApprovals(r.ctx, "", []string{a.ID}, scopes(update, command))
 				r.must(err)
 				return res[0].Err
 			}
@@ -427,16 +450,37 @@ func TestEveryKindOfProposalTakesTheSameRights(t *testing.T) {
 				{"downstream", "component:update", "codec-2", on("cloud"), both},
 				{"downstream", "command:issue", "codec-2", both, on("cloud")},
 			} {
-				var rights *storage.LinkRightsError
-				if err := approve(c.update, c.command); !errors.As(err, &rights) || len(rights.Missing) != 1 || rights.Missing[0].End != c.end ||
-					rights.Missing[0].Permission != c.permission || rights.Missing[0].On.Name != c.on {
-					t.Errorf("without %s on %s: %v, want a refusal that says so", c.permission, c.on, err)
+				for verb, decide := range map[string]func(update, command scope.Set) error{"approving": approve, "rejecting": reject} {
+					// No choice is made to reject, so it is held to having one the
+					// caller could approve, and says what is missing on each.
+					says := func(m storage.MissingRight) bool {
+						return m.End == c.end && m.Permission == c.permission && m.On.Name == c.on
+					}
+					var rights *storage.LinkRightsError
+					if err := decide(c.update, c.command); !errors.As(err, &rights) || !slices.ContainsFunc(rights.Missing, says) ||
+						(len(rights.Missing) != 1 && !(verb == "rejecting" && kind == storage.ApprovalAmbiguousMatch)) {
+						t.Errorf("%s without %s on %s: %v, want a refusal that says so", verb, c.permission, c.on, err)
+					}
 				}
 			}
 			if err := approve(both, both); err != nil {
 				t.Fatalf("with all four: %v", err)
 			}
 			r.wantLink("approved", "cloud", "d1", "codec-2 by proposal")
+
+			// And the same proposal on another fleet is rejected with all four.
+			r = newMatchRig(t)
+			r.at("cloud", "platform", "")
+			r.at("codec-1", "", "")
+			r.at("codec-2", "", "")
+			set(r)
+			r.match()
+			a = r.only(kind)
+			both = on("cloud", "codec-2")
+			if err := reject(both, both); err != nil {
+				t.Fatalf("rejecting with all four: %v", err)
+			}
+			r.none("rejected")
 		})
 	}
 }

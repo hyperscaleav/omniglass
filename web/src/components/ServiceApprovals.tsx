@@ -7,7 +7,7 @@ import { subjectRelationshipsQuery } from "../lib/relationships";
 import { unmatchedRecordsQuery } from "../lib/service_records";
 
 const HINT =
-  "What this service's records match. Nothing links until someone approves it. A link brings the record's values in and lets commands out, so approving one takes edit and command rights on both this service and the component, or edit rights on both this service and the system. A system can match once a component in it is linked.";
+  "What this service's records match. Nothing links until someone approves it. A link brings the record's values in and lets commands out, so approving or rejecting one takes edit and command rights on both this service and the component, or edit rights on both this service and the system. A system can match once a component in it is linked.";
 
 // ServiceApprovals is what waits for an approver on one service's records
 // (#3889): the Approvals list for this service alone, first on its Overview, to
