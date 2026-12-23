@@ -1,0 +1,31 @@
+title: The alarm count, the snooze tip and Bind a rule
+description: The count says how many alarms are folded, the tip leaves the snooze menu alone, and a button answers to its words.
+setup:
+  - until: { get: /alarms, contains: root_alarm, timeout: 180000 }
+  - until: { get: /alarms, contains: Battery low, timeout: 180000 }
+steps:
+  - goto: /alarms
+    caption: One is folded.
+  - wait: { selector: '[data-testid=alarm-count]' }
+    caption: Count says so.
+    hold: 1500
+  - click: { role: button, name: caused 1 alarm }
+    caption: Open the cause. Every alarm is a row now.
+  - wait: { selector: '[data-testid=alarm-row][data-caused=true]' }
+    caption: So the count drops the folded note.
+    hold: 1500
+  - click: { role: button, name: Snooze Battery low }
+    caption: Open the snooze menu.
+  - wait: { role: button, name: 15 minutes }
+    caption: Only the menu shows. The tip is gone.
+    hold: 1500
+    poster: true
+  - press: Escape
+    caption: Close it.
+  - goto: /components/hq-auditorium-1-dsp-1
+    caption: This device has Bind a rule buttons.
+  - click: { role: button, name: 'Bind a rule: event rule here' }
+    caption: 'Their spoken name now starts with "Bind a rule".'
+  - wait: { selector: '[data-testid=bind-here-component-event]' }
+    caption: The rule picker opens.
+    hold: 1500
