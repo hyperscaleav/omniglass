@@ -20,11 +20,14 @@ type Report struct {
 	Measurement bool `json:"measurement"`
 	// DigestVersion is what the candidates' digests cover (DigestVersion);
 	// digests of two versions are never compared.
-	DigestVersion int         `json:"digest_version"`
-	Host          Host        `json:"host"`
-	Settings      Settings    `json:"settings"`
-	Fleet         FleetReport `json:"fleet"`
-	Candidates    []Candidate `json:"candidates"`
+	DigestVersion int `json:"digest_version"`
+	// Build is the build that measured the run: the commit and a hash of
+	// the evaluator's source (#3618).
+	Build      Build       `json:"build"`
+	Host       Host        `json:"host"`
+	Settings   Settings    `json:"settings"`
+	Fleet      FleetReport `json:"fleet"`
+	Candidates []Candidate `json:"candidates"`
 	// EntityRAM is the heap per entry of each structure the production
 	// evaluator holds, built at the fleet's scale in this process.
 	EntityRAM []storage.EntityRAM `json:"entity_ram,omitempty"`
@@ -78,9 +81,18 @@ type Settings struct {
 	CalcEvery       int          `json:"calc_tick_every_s"`
 	SweepEvery      int          `json:"sweep_every_s"`
 	Stream          StreamConfig `json:"stream"`
-	Replicas        int          `json:"replicas"`
-	EvalBatch       int          `json:"eval_batch"`
-	DropWakes       float64      `json:"drop_wakes_percent"`
+	// Scenario is the shipped scenario the fleet was resolved from; a run
+	// that names none ran the corporate one (#3618).
+	Scenario string `json:"scenario,omitempty"`
+	// Standard is the one standard every system of the fleet was made of,
+	// empty for the scenario's mix (#3618).
+	Standard string `json:"standard,omitempty"`
+	// ChurnRate is the churn dial of a standard run (the fault dial is
+	// Stream.FaultRate); omitted when 0 or 1, the rates as they are.
+	ChurnRate float64 `json:"churn_rate,omitempty"`
+	Replicas  int     `json:"replicas"`
+	EvalBatch int     `json:"eval_batch"`
+	DropWakes float64 `json:"drop_wakes_percent"`
 	// Actions is whether the action rules were bound and the outbox worker
 	// driven (#3354).
 	Actions     bool     `json:"actions"`
@@ -99,9 +111,11 @@ type Settings struct {
 
 // FleetReport is the fleet the run seeded and what it drives.
 type FleetReport struct {
-	Seed        FleetSeed                     `json:"seed"`
-	Units       int                           `json:"units"`
-	Series      int                           `json:"series"`
+	Seed   FleetSeed `json:"seed"`
+	Units  int       `json:"units"`
+	Series int       `json:"series"`
+	// Members is the members of the fleet's systems (#3618).
+	Members     MembersPerSystem              `json:"members_per_system"`
 	BoundOwners map[storage.EvalKind]int      `json:"bound_owners"`
 	Driven      map[storage.EvalKind][]string `json:"driven_rules"`
 	Undriven    []Omission                    `json:"undriven_rules"`
@@ -134,8 +148,11 @@ type Candidate struct {
 	Refused      int                `json:"refused_groups"`
 	SamplesPerS  float64            `json:"samples_per_s"`
 	// Burst is a scripted burst as the outcomes saw it, on a run with one.
-	Burst     *BurstFigures `json:"burst,omitempty"`
-	EvalsPerS float64       `json:"evaluations_per_s"`
+	Burst *BurstFigures `json:"burst,omitempty"`
+	// AlarmChanges are the alarms each rule opened and cleared in the
+	// measured window, by rule (#3618).
+	AlarmChanges []RuleChanges `json:"alarm_changes_by_rule,omitempty"`
+	EvalsPerS    float64       `json:"evaluations_per_s"`
 	// PipelinePhases are the pipeline's phases and the sweep over the run:
 	// passes, wall time, and their counts by kind.
 	PipelinePhases []PipelinePhase `json:"pipeline_phases,omitempty"`

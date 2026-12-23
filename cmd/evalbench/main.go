@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -33,6 +34,10 @@ func run() error {
 	d := evalbench.DefaultConfig()
 	var (
 		systems    = flag.Int("systems", d.Systems, "corporate systems in the fleet")
+		scenarioN  = flag.String("scenario", "", "the shipped scenario the fleet is resolved from (default corporate; university has the reference standards)")
+		standard   = flag.String("standard", "", "make every system of the fleet one standard of the scenario, each device driven at its product's rates (a name, or parent/variant such as classroom/medium); empty is the scenario's mix at the stream's cadence")
+		faultRate  = flag.Float64("fault-rate", 1, "with -standard: multiply how often devices go into and out of a fault, which moves the alarms (2 doubles the fault toggles)")
+		churnRate  = flag.Float64("churn-rate", 1, "with -standard: multiply how often values change without a fault, which moves the evaluations they set off and nothing else (2 doubles the value changes)")
 		clock      = flag.String("clock", d.Clock, "wall (a measurement, at the real cadence) or sim (a simulated clock the database reads; for development, its report is not a measurement)")
 		warmup     = flag.Duration("warmup", 0, "run the stream this long before the measured window, unmeasured: every rate, share and count of a run covers the steady window after it (-duration), not the warm-up (0: measure from the start)")
 		duration   = flag.Duration("duration", time.Duration(d.SimSeconds)*time.Second, "how long the measured stream runs, on the run's clock (after -warmup)")
@@ -61,6 +66,8 @@ func run() error {
 	flag.Parse()
 	cfg := d
 	cfg.Systems, cfg.Clock, cfg.SimSeconds, cfg.Speed, cfg.BatchRows = *systems, *clock, int(duration.Seconds()), *speed, *batch
+	cfg.Scenario, cfg.Standard = *scenarioN, *standard
+	cfg.FaultRate, cfg.ChurnRate = *faultRate, *churnRate
 	cfg.WarmupSeconds = int(warmup.Seconds())
 	cfg.EvalBatch, cfg.Replicas, cfg.DropWakes = *evalBatch, *replicas, *dropWakes
 	cfg.Stream = evalbench.StreamConfig{Seed: *seed, Cadence: int(cadence.Seconds()), ChangeEvery: int(every.Seconds()), BurstUnits: *burst}
@@ -137,6 +144,13 @@ func run() error {
 			}
 			fmt.Printf("  %6d systems: %s; calc p99 %.0f ms, steady sweep p99 %.0f ms, ingest start p99 %.0f ms, %.0f evaluations/s, evaluator %.0f millicores\n",
 				st.Systems, st.Verdict, st.CalcTickLag.P99Ms, st.SweepLag.P99Ms, st.IngestStartLag.P99Ms, st.EvalsPerS, st.EvaluatorMillicores)
+			fmt.Printf("          members per system: mean %.2f, %d to %d, over %d systems\n", st.Members.Mean, st.Members.Min, st.Members.Max, st.Members.Systems)
+			var opened, cleared int64
+			for _, c := range st.AlarmChanges {
+				opened += c.Opened
+				cleared += c.Cleared
+			}
+			fmt.Printf("          alarm changes: %d opened, %d cleared, by %d rules\n", opened, cleared, len(st.AlarmChanges))
 			for _, p := range st.PipelinePhases {
 				fmt.Printf("          %s: %d passes, %.0f ms; %d statements, %.0f database ms; %d commits, %.0f commit ms\n",
 					p.Phase, p.Passes, p.WallMs, p.Statements, p.DBMs, p.Commits, p.CommitMs)
@@ -148,6 +162,9 @@ func run() error {
 				}
 				fmt.Printf("          burst: %d sweeps, the slowest %.0f ms; %s\n", b.Sweeps, b.SweepMaxMs, drain)
 			}
+		}
+		if r.StopsHoldingAt != nil {
+			fmt.Printf("  stops holding at %d systems\n", *r.StopsHoldingAt)
 		}
 		if b := r.Next; b != nil {
 			fmt.Printf("  bottleneck at %d systems: %s (%.2f of its limit), %.0f of %.0f database ms/s\n", b.Systems, b.Phase, b.LagRatio, b.PhaseDBMsPerS, b.TotalDBMsPerS)
@@ -205,16 +222,21 @@ func run() error {
 // merge is `evalbench merge`: it puts run reports into the one file the
 // scaling page renders, a section a question:
 //
-//	evalbench merge [-out path] [-host-kind what] [-standby-on where] section=report.json[,report.json...] ...
+//	evalbench merge [-out path] [-host-kind what] [-standby-on where] [-standards-ref ref:dir] section=report.json[,report.json...] ...
 //
 // The sections are single_replica, wake_drops, two_replicas, capacity (runs
 // of -capacity-steps), no_actions (the single-replica run with -actions=false,
-// for the action rules' effect on the evaluators) and correctness; every run must come from one host class.
+// for the action rules' effect on the evaluators), correctness and standards
+// (the capacity campaign, #3618); every run must come from one host class.
+// The standards runs are stored slim: each names where its full report is
+// kept (-standards-ref, a git ref and the directory in it that holds the
+// reports by file name) and the SHA-256 of its bytes.
 func merge(args []string) error {
 	fs := flag.NewFlagSet("merge", flag.ContinueOnError)
 	out := fs.String("out", "docs/src/generated/eval-bench.json", "the merged report's path")
 	kind := fs.String("host-kind", "", "what the host is (VM, laptop), as the page says it")
 	standbyOn := fs.String("standby-on", "", "where the synchronous standby ran (no run can read it), as the page says it")
+	standardsRef := fs.String("standards-ref", "", "where the standards runs' full reports are kept, as <git ref>:<directory> (refs/bench/campaign-3618:bench/campaign-3618); each report is the file of its name there")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -229,11 +251,14 @@ func merge(args []string) error {
 		}
 		s := evalbench.SectionInput{ID: id}
 		for _, p := range strings.Split(paths, ",") {
-			r, err := evalbench.ReadReport(p)
+			r, sum, err := evalbench.ReadReport(p)
 			if err != nil {
 				return err
 			}
 			s.Reports = append(s.Reports, r)
+			if id == evalbench.SectionStandards && *standardsRef != "" {
+				s.Stored = append(s.Stored, evalbench.StoredReport{Ref: storedAt(*standardsRef, p), SHA256: sum})
+			}
 		}
 		in = append(in, s)
 	}
@@ -243,4 +268,10 @@ func merge(args []string) error {
 	}
 	fmt.Println(m.HostClass.Summary)
 	return evalbench.WriteMerged(*out, m)
+}
+
+// storedAt is where the report read from path is kept under ref
+// ("<git ref>:<directory>"): the file of its name in that directory.
+func storedAt(ref, path string) string {
+	return strings.TrimSuffix(ref, "/") + "/" + filepath.Base(path)
 }
