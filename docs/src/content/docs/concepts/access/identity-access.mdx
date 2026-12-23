@@ -516,7 +516,9 @@ They gain nothing else there:
   refusal names the platform by its name, and nothing else of it.
 
 **A match never does what you could not do by hand**
-([ADR-3889.2](/developer/architecture/decisions/adr-3889-2/)). Whoever may edit a display, or push
+([ADR-3889.2](/developer/architecture/decisions/adr-3889-2/)). Edit access is trusted inside your own
+scope. The guarded door is the link that reaches outside it, so a match may not open that door for someone
+who could not open it by hand. Whoever may edit a display, or push
 telemetry for it, could give it the id of a record the platform lists for some other device. A link from
 that record to their display would hand them that device's values, and a way to command it. So the match
 links a record on its own in two cases only: the display's own outpost read the value from it, or the
