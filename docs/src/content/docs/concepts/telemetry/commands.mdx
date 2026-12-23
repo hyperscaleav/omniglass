@@ -152,8 +152,9 @@ picks the way:
 
 The command stays on the codec. Its row, its events, its outcome and the value it sets are all the
 codec's. The read adds `via`, which names the relationship and the component that sends it. A reader
-who may not see that component gets `hidden` and no name. In the console, the opened command says
-**Sent via** and links to that component.
+who may not see that component gets its name and label and nothing else of it: `hidden` is true, and its
+id, its endpoint, its outpost, its driver and its answer are left out. In the console, the opened command says
+**Sent via** and links to that component, or names it as plain text when you may not open it.
 
 **It takes permission on the codec alone.** You need `command:issue` on the codec, as for any command,
 and nothing on the component that sends it. That grant gives you nothing else of the sender: you still

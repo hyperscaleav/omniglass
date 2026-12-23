@@ -304,7 +304,7 @@ func endpointOrigin(ep Endpoint, key string) Origin {
 
 // Restrict is the origin as a caller who cannot read its upstream component
 // sees it: the component's name and the word for how it relates stay (a
-// source names it anyway, ADR-3633) and its driver, endpoint and functions go.
+// source names it anyway, ADR-3869) and its driver, endpoint and functions go.
 func (o Origin) Restrict() Origin {
 	if o.Upstream == "" {
 		return o

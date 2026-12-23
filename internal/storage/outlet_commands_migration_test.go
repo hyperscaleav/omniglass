@@ -108,7 +108,7 @@ func TestOutletCommandsBecomeSetOutlet(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatalf("seed after the backfill: %v", err)
 	}
-	rec, err := gw.GetComponentCommand(ctx, comp.ID, offID)
+	rec, err := gw.GetComponentCommand(ctx, comp.ID, offID, scope.Set{All: true})
 	if err != nil || rec.CommandType != "set-outlet" || rec.Status != "settled" {
 		t.Fatalf("the rewritten outlet-off read back = %+v (%v), want a settled set-outlet", rec, err)
 	}

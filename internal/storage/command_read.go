@@ -13,6 +13,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/redact"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -131,26 +132,20 @@ type CommandRecord struct {
 	RelationshipID   string
 	ViaID            string
 	Via              string
-	// ViaHidden is a command whose sending component the reader may not read:
-	// what names or quotes that component is left out (HideVia).
+	ViaLabel         string
+	// ViaHidden is a command whose sending component the reader may not read, or
+	// one deleted since. It is named by Via and ViaLabel, and the read selects
+	// nothing else of it (#3869): not its id, the relationship, the endpoint,
+	// outpost and driver that carry the command, or its answer.
 	ViaHidden bool
 }
 
-// HideVia leaves out what a command says of the component that sends it, for
-// a reader who may not read that component: its name, the endpoint, outpost
-// and driver that carry the command, and its answer.
-func (r *CommandRecord) HideVia() {
-	r.ViaHidden, r.ViaID, r.Via, r.RelationshipID = true, "", "", ""
-	r.Endpoint, r.EndpointID, r.Outpost, r.Driver, r.Reply = "", "", "", "", nil
-	if r.ExecError != "" {
-		r.ExecError = "it could not be sent"
-	}
-	// A reason that quotes the execution error, the reply or the outpost says
-	// only how the command ended.
-	if r.Reason != "" && r.SettledBy != SettledByObservation {
-		r.Reason = "it was sent through a component you may not read, so what that component answered is not shown"
-	}
-}
+// What a command says in place of an error or a reason that quotes a sending
+// component its reader may not read.
+const (
+	hiddenViaError  = "it could not be sent"
+	hiddenViaReason = "it was sent through a component you may not read, so what that component answered is not shown"
+)
 
 // CommandFilter narrows a component's command history: by recorded status,
 // by when the command was issued (inclusive bounds), and a page size.
@@ -230,22 +225,32 @@ var commandRideSQL = `left join lateral (
 // commandReadCols is the read shape, in the order scanCommandRecord reads it.
 // The two intended-value subselects order by id, insertion order (#712): an
 // intended row's ts is the database's now at the command's open, never a
-// caller's (see latestIntendedSQL).
+// caller's (see latestIntendedSQL). What belongs to the sending component is
+// selected only where sender.open says the reader may read it. The driver's id
+// and spec are read for every row, to work out how the command settles, and
+// never leave this file.
 var commandReadCols = `c.id, c.ts, c.component_id::text, comp.name, ct.name, c.instance, c.params, c.status,
-	c.dispatched_at, c.first_dispatched_at, c.delivery_count, c.executed_at, c.settled_at, coalesce(c.exec_error, ''), c.reply, coalesce(c.reason, ''),
+	c.dispatched_at, c.first_dispatched_at, c.delivery_count, c.executed_at, c.settled_at, case when sender.open or coalesce(c.exec_error, '') = '' then coalesce(c.exec_error, '') else '` + hiddenViaError + `' end,
+	case when sender.open then c.reply end,
+	case when sender.open or coalesce(c.reason, '') = '' or c.settled_by = '` + SettledByObservation + `' then coalesce(c.reason, '') else '` + hiddenViaReason + `' end,
 	coalesce(c.settled_by, ''), c.observed_value, c.observed_at, c.caused_event_id, c.settled_event_id,
 	coalesce(c.actor::text, ''), ` + userIdentCols("c.actor") + `,
 	ct.settle_window_seconds, coalesce(pt.name, ''), coalesce(mt.name, ''),
 	(select pr.value from property pr where pr.command_id = c.id and pr.provenance = 'intended' order by pr.id desc limit 1),
 	(select m.value from metric_declared m where m.command_id = c.id order by m.id desc limit 1),
-	coalesce(ride.id::text, ''), coalesce(ride.name, ''),
-	coalesce(` + collectorNameSQL("ride.outpost_id", "ride.transport") + `, ''),
-	coalesce(drv.name, ''), drv.spec,
-	coalesce(c.relationship_type, ''), coalesce(c.relationship_id::text, ''), coalesce(via.id::text, ''), coalesce(via.name, ''),
+	ride.id is not null, case when sender.open then coalesce(ride.id::text, '') else '' end, case when sender.open then coalesce(ride.name, '') else '' end,
+	case when sender.open then coalesce(` + collectorNameSQL("ride.outpost_id", "ride.transport") + `, '') else '' end,
+	case when sender.open then coalesce(drv.name, '') else '' end, coalesce(drv.id::text, ''), drv.spec,
+	coalesce(c.relationship_type, ''), case when sender.open then coalesce(c.relationship_id::text, '') else '' end,
+	case when sender.open then coalesce(via.id::text, '') else '' end, coalesce(via.name, ''), coalesce(via.label, ''), not sender.open,
 	coalesce(route_key.name, '')`
 
-// commandReadFrom joins what the read shape needs.
-var commandReadFrom = `from command c
+// commandReadFrom joins what the read shape needs. sender.open is whether the
+// reader may read the component that sent the command: true for a component's
+// own command, and by pred over the sending component's id for one sent
+// through another. It is worked out once for each command (offset 0).
+func commandReadFrom(pred func(col string) string) string {
+	return `from command c
 	join command_type ct on ct.id = c.command_type_id
 	join component comp on comp.id = c.component_id
 	left join property_type pt on pt.id = ct.target_property_type_id
@@ -253,23 +258,35 @@ var commandReadFrom = `from command c
 	` + commandRideSQL + `
 	left join driver drv on drv.id = ride.driver_id
 	left join component via on via.id = c.via_component_id
+	cross join lateral (select c.relationship_type is null or coalesce(` + pred(`via.id`) + `, false) as open offset 0) sender
 	left join manages_relationship route on route.id = c.relationship_id
 	left join property_type route_key on route_key.id = route.key_id`
+}
+
+// commandSelect opens a read of commands for a reader whose component:read set
+// is read, its filter bound from $first, with the binds to append.
+func commandSelect(read scope.Set, first int) (sql string, args []any, err error) {
+	if err := checkScopeWiring(read, "component"); err != nil {
+		return "", nil, err
+	}
+	f := newReadFilter(componentTable, read, first)
+	return f.With + ` select ` + commandReadCols + ` ` + commandReadFrom(f.Pred), f.Args, nil
+}
 
 // specCache parses each driver spec once per read.
 type specCache map[string]*driver.Spec
 
-func (sc specCache) spec(driverName string, raw []byte) *driver.Spec {
-	if driverName == "" || len(raw) == 0 {
+func (sc specCache) spec(driverID string, raw []byte) *driver.Spec {
+	if driverID == "" || len(raw) == 0 {
 		return nil
 	}
-	sp, seen := sc[driverName]
+	sp, seen := sc[driverID]
 	if !seen {
 		parsed, err := driver.Parse(raw)
 		if err != nil {
 			parsed = nil // a stored spec is validated at write; read nothing from corruption
 		}
-		sc[driverName], sp = parsed, parsed
+		sc[driverID], sp = parsed, parsed
 	}
 	return sp
 }
@@ -283,14 +300,16 @@ func scanCommandRecord(row pgx.Row, specs specCache) (*CommandRecord, error) {
 		propTarget, metricTarget       string
 		spec                           []byte
 		routeKey                       string
+		carried                        bool
+		driverID                       string
 	)
 	if err := row.Scan(&r.ID, &r.IssuedAt, &r.ComponentID, &r.Component, &r.CommandType, &r.Instance, &r.Params, &r.Status,
 		&r.DeliveredAt, &r.FirstDeliveredAt, &r.DeliveryCount, &r.ExecutedAt, &r.SettledAt, &r.ExecError, &r.Reply, &r.Reason,
 		&r.SettledBy, &r.ObservedValue, &r.ObservedAt, &r.CausedEventID, &r.SettledEventID,
 		&r.IssuerID, &username, &service, &outpostName,
 		&r.SettleWindowSeconds, &propTarget, &metricTarget, &intendedProp, &intendedMetric,
-		&r.EndpointID, &r.Endpoint, &r.Outpost, &r.Driver, &spec,
-		&r.RelationshipType, &r.RelationshipID, &r.ViaID, &r.Via, &routeKey); err != nil {
+		&carried, &r.EndpointID, &r.Endpoint, &r.Outpost, &r.Driver, &driverID, &spec,
+		&r.RelationshipType, &r.RelationshipID, &r.ViaID, &r.Via, &r.ViaLabel, &r.ViaHidden, &routeKey); err != nil {
 		return nil, err
 	}
 	r.Issuer = userIdent(username, service, outpostName)
@@ -315,8 +334,8 @@ func scanCommandRecord(row pgx.Row, specs specCache) (*CommandRecord, error) {
 		r.Intended = json.RawMessage(strconv.FormatFloat(*intendedMetric, 'g', -1, 64))
 	}
 	var binding *driver.CommandBinding
-	if sp := specs.spec(r.Driver, spec); sp != nil {
-		if binding = ownBinding(sp, r.CommandType); r.RelationshipID != "" {
+	if sp := specs.spec(driverID, spec); sp != nil {
+		if binding = ownBinding(sp, r.CommandType); r.RelationshipType != "" {
 			_, binding = sp.Managed(routeKey, r.CommandType, r.Target)
 		}
 	}
@@ -325,7 +344,7 @@ func scanCommandRecord(row pgx.Row, specs specCache) (*CommandRecord, error) {
 	if r.SettleMode == SettleModeNone {
 		r.Deadline = r.IssuedAt.Add(CommandDeliveryWindow)
 	}
-	r.Phase = CommandPhase(r.Status, r.SettleMode, r.DeliveredAt != nil, r.ExecutedAt != nil, r.EndpointID != "")
+	r.Phase = CommandPhase(r.Status, r.SettleMode, r.DeliveredAt != nil, r.ExecutedAt != nil, carried)
 	return &r, nil
 }
 
@@ -337,9 +356,16 @@ func scanCommandRecord(row pgx.Row, specs specCache) (*CommandRecord, error) {
 // then read only under that component, so a command id that belongs to
 // another component is ErrCommandNotFound, the refusal an out-of-scope
 // component gets. A command id is never a way around the component's scope.
-func (p *PG) GetComponentCommand(ctx context.Context, componentID string, id int64) (*CommandRecord, error) {
-	row := p.pool.QueryRow(ctx, `select `+commandReadCols+` `+commandReadFrom+`
-		where c.owner_kind = 'component' and c.component_id = $1 and c.id = $2`, componentID, id)
+//
+// read is the caller's component:read set. It decides one thing: what the
+// command says of the component that sent it (ViaHidden).
+func (p *PG) GetComponentCommand(ctx context.Context, componentID string, id int64, read scope.Set) (*CommandRecord, error) {
+	sel, scoped, err := commandSelect(read, 3)
+	if err != nil {
+		return nil, err
+	}
+	row := p.pool.QueryRow(ctx, sel+`
+		where c.owner_kind = 'component' and c.component_id = $1 and c.id = $2`, append([]any{componentID, id}, scoped...)...)
 	rec, err := scanCommandRecord(row, specCache{})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrCommandNotFound
@@ -356,9 +382,9 @@ func (p *PG) GetComponentCommand(ctx context.Context, componentID string, id int
 // ListComponentCommands reads a component's command history, newest first,
 // narrowed by f. It lists commands by their own ts: a history, not a series'
 // current row, so the insertion-order rule of #712 does not apply. componentID
-// is RESOLVED, as for GetComponentCommand. A limit outside 1..MaxCommandListLimit reads DefaultCommandListLimit or the
+// is RESOLVED, and read is, as for GetComponentCommand. A limit outside 1..MaxCommandListLimit reads DefaultCommandListLimit or the
 // ceiling.
-func (p *PG) ListComponentCommands(ctx context.Context, componentID string, f CommandFilter) ([]CommandRecord, error) {
+func (p *PG) ListComponentCommands(ctx context.Context, componentID string, f CommandFilter, read scope.Set) ([]CommandRecord, error) {
 	limit := f.Limit
 	switch {
 	case limit <= 0:
@@ -366,13 +392,17 @@ func (p *PG) ListComponentCommands(ctx context.Context, componentID string, f Co
 	case limit > MaxCommandListLimit:
 		limit = MaxCommandListLimit
 	}
-	rows, err := p.pool.Query(ctx, `select `+commandReadCols+` `+commandReadFrom+`
+	sel, scoped, err := commandSelect(read, 6)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := p.pool.Query(ctx, sel+`
 		where c.owner_kind = 'component' and c.component_id = $1
 		  and ($2 = '' or c.status = $2)
 		  and ($3::timestamptz is null or c.ts >= $3)
 		  and ($4::timestamptz is null or c.ts <= $4)
 		order by c.ts desc, c.id desc
-		limit $5`, componentID, f.Status, f.Since, f.Until, limit)
+		limit $5`, append([]any{componentID, f.Status, f.Since, f.Until, limit}, scoped...)...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list commands: %w", err)
 	}

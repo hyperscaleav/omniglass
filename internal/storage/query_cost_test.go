@@ -1052,6 +1052,103 @@ func TestQueryCostOfListingComponentsThatMayManage(t *testing.T) {
 	})
 }
 
+// A component's memberships name every system it is in, for a reader who may
+// open none of them, one of them, or all (#3869). Whether the reader may open
+// each is decided in the one statement, from the reader's own scope, so the
+// read costs the same however many systems the fleet holds.
+func TestQueryCostOfReadingAComponentsMemberships(t *testing.T) {
+	t.Parallel()
+	for _, r := range []struct {
+		name string
+		read func(first string) scope.Set
+		open int // how many of the component's systems the reader may open
+	}{
+		{"none of its systems", func(string) scope.Set { return scope.Set{} }, 0},
+		{"one of its systems", func(id string) scope.Set { return scope.Set{IDs: []string{id}} }, 1},
+	} {
+		querycost.Check(t, querycost.Path{
+			Name: "read a component's memberships as a reader who may open " + r.name,
+			Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+				ctx, all := context.Background(), scope.Set{All: true}
+				gw := db.Gateway(t)
+				if err := seed.Run(ctx, gw); err != nil {
+					t.Fatal(err)
+				}
+				db.Exec(t, `insert into component (name, product_id) select 'comp-' || n, id from generate_series(1, $1::int) n, product where name = 'generic-device'`, items)
+				db.Exec(t, `insert into system (name, label) select 'sys-' || n, 'System ' || n from generate_series(1, $1::int) n`, items)
+				db.Exec(t, `insert into membership_relationship (downstream_system_id, upstream_component_id, is_primary, by)
+					select s.id, c.id, s.name = c.name, 'hand' from (select id, substr(name, 6) as name from component where name like 'comp-%') c
+					join (select id, substr(name, 5) as name from system where name like 'sys-%') s on s.name = c.name or (c.name = '1' and s.name in ('2', '3'))`)
+				db.Exec(t, `analyze`)
+				var first string
+				if err := db.Conn.QueryRow(ctx, `select id from system where name = 'sys-1'`).Scan(&first); err != nil {
+					t.Fatal(err)
+				}
+				read := r.read(first)
+				return func() error {
+					got, err := gw.ComponentMemberships(ctx, "comp-1", all, read)
+					if err != nil {
+						return err
+					}
+					open := 0
+					for _, m := range got {
+						if m.SystemUUID != "" {
+							open++
+						}
+						if m.SystemLabel == "" {
+							return fmt.Errorf("a membership with no label: %+v", m)
+						}
+					}
+					if len(got) != 3 || open != r.open {
+						return fmt.Errorf("%d systems named and %d open, want 3 and %d", len(got), open, r.open)
+					}
+					return nil
+				}
+			},
+		})
+	}
+}
+
+// A page of caused alarms names their causes, then reads what each cause the
+// reader may open says of itself (#3869): one search by id for each cause on the
+// page, however many alarms the fleet holds.
+func TestQueryCostOfReadingWhatRootAlarmsSay(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "read what the causes on a page of alarms say",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'comp-' || n, id from generate_series(1, $1::int) n, product where name = 'generic-device'`, items)
+			db.Exec(t, `insert into alarm (component_id, severity, message, dedup_key) select id, 'high', name || ' is down', name from component where name like 'comp-%'`)
+			db.Exec(t, `analyze`)
+			rows, err := db.Conn.Query(ctx, `select id::text from alarm order by dedup_key limit 10`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+			if err != nil {
+				t.Fatal(err)
+			}
+			return func() error {
+				got, err := gw.RootAlarms(ctx, ids)
+				if err != nil {
+					return err
+				}
+				for _, id := range ids {
+					if a := got[id]; a.Message == "" || a.RaisedAt.IsZero() {
+						return fmt.Errorf("the cause %s says %+v, want its message and when it was raised", id, a)
+					}
+				}
+				return nil
+			}
+		},
+	})
+}
+
 // The fleet queue lists the system alarms a service's values hold, from a
 // service that manages a large fleet of records but none of these systems
 // (#3633). How it relates is read by a probe per type that stops at its first

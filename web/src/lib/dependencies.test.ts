@@ -29,6 +29,8 @@ describe("refusalWords", () => {
 });
 
 describe("upstreamHolds", () => {
+  const pairs = (hs: { id: string; name: string }[]) => hs.map((h) => [h.id, h.name]);
+
   it("collects the sources of upstream gate reasons only", () => {
     const reach = {
       component: "x",
@@ -37,15 +39,16 @@ describe("upstreamHolds", () => {
         { gate_reasons: null },
       ],
     } as unknown as Reachability;
-    expect([...upstreamHolds(reach)]).toEqual([["u1", "switch-1"]]);
-    expect(upstreamHolds(undefined).size).toBe(0);
+    expect(pairs(upstreamHolds(reach))).toEqual([["u1", "switch-1"]]);
+    expect(upstreamHolds(undefined)).toEqual([]);
   });
 
-  it("keeps a hold whose holder the reader may not open, unnamed (#3040)", () => {
-    const reach = { component: "x", endpoints: [{ gate_reasons: [{ kind: "upstream", source: "", since: "" }] }] } as unknown as Reachability;
-    expect([...upstreamHolds(reach)]).toEqual([["", ""]]);
-    const held = distantHolders(upstreamHolds(reach), [{ upstream_id: uuidFor("sw") }]);
-    expect(held.map((h) => [h.id, h.name])).toEqual([["", ""]]);
+  it("names a holder the reader cannot open, with no id to link (#3869)", () => {
+    const hold = (component?: string, component_label?: string) => ({ gate_reasons: [{ kind: "upstream", source: "", since: "", component, component_label }] });
+    const reach = { component: "x", endpoints: [hold("core-1", "Core Switch"), hold("core-1", "Core Switch"), hold("pdu-1", "Rack PDU"), hold()] } as unknown as Reachability;
+    const want = [["", "Core Switch"], ["", "Rack PDU"], ["", ""]];
+    expect(pairs(upstreamHolds(reach))).toEqual(want);
+    expect(pairs(distantHolders(upstreamHolds(reach), [{ upstream_id: uuidFor("sw") }]))).toEqual(want);
   });
 });
 
@@ -67,9 +70,9 @@ describe("distantHolders", () => {
   it("names a holder that is not a direct upstream (the root of a chain)", () => {
     const core = uuidFor("core");
     const sw = uuidFor("sw");
-    const holds = new Map([[core, "core-switch"], [sw, "switch-1"]]);
+    const holds = [{ id: core, name: "core-switch" }, { id: sw, name: "switch-1" }];
     expect(distantHolders(holds, [{ upstream_id: sw }])).toEqual([{ id: core, name: "core-switch" }]);
-    expect(distantHolders(new Map(), [])).toEqual([]);
+    expect(distantHolders([], [])).toEqual([]);
   });
 });
 

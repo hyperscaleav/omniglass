@@ -93,8 +93,8 @@ async function mount(path = `/web/components/${uuidFor("cf-c-bar")}`, membership
     "/tags": { tags: [] },
     "/components/{name}/memberships": {
       memberships: memberships ?? [
-        { component: "videobar-1", system: "boardroom", primary: true, system_count: 2 },
-        { component: "videobar-1", system: "overflow", primary: false, system_count: 2 },
+        { component: "videobar-1", system: "boardroom", system_id: uuidFor("cf-s-a"), primary: true, system_count: 2 },
+        { component: "videobar-1", system: "overflow", system_id: uuidFor("cf-s-b"), primary: false, system_count: 2 },
       ],
     },
     "/components/{name}/reachability": seed?.reach ?? reach,
@@ -354,36 +354,51 @@ describe("the component leaf", () => {
       expect(within(card).queryByRole("link")).toBeNull();
     });
 
-    it("keeps the location card, saying Hidden from you, with no link when the location is withheld", async () => {
-      await mount(undefined, one, { ...bar, location: undefined, location_id: undefined, location_withheld: true } as unknown as Component);
+    // Whoever reads a component sees the name of its location and of each system it is in
+    // (#3869). One they cannot open has no id on the wire, so its name is plain text.
+    it("names a location the reader cannot open as plain text, with no link and no button", async () => {
+      await mount(undefined, one, { ...bar, location: "vault", location_label: "Records Vault", location_id: undefined, location_withheld: true } as unknown as Component);
       const card = screen.getByTestId("location-card");
-      expect(within(card).getByText("Hidden from you")).toBeTruthy();
+      expect(within(card).getByText("Records Vault")).toBeTruthy();
       expect(within(card).queryByRole("link")).toBeNull();
+      expect(within(card).queryByRole("button", { name: /Location details/ })).toBeNull();
+      expect(within(card).queryByText(/Configure location/)).toBeNull();
+      expect(card.textContent).not.toMatch(/hidden from you|None/i);
     });
 
-    // A system the reader may not read is not in the memberships, but system_count counts it:
-    // the card must not say None for a component that is in a system.
-    it("reads Hidden from you, never None, when its only system is one the reader may not read", async () => {
-      await mount(undefined, [], { ...bar, system_count: 1 } as unknown as Component);
+    it("names its only system as plain text when the reader cannot open it", async () => {
+      await mount(undefined, [{ component: "videobar-1", system: "vault-av", system_label: "Vault AV", primary: true, system_count: 1 }], { ...bar, system_count: 1 } as unknown as Component);
       const strip = screen.getByTestId("strip-systems");
       expect(within(strip).getByText("System")).toBeTruthy();
-      expect(within(strip).getByText("Hidden from you")).toBeTruthy();
-      expect(within(strip).queryByText("None")).toBeNull();
+      expect(within(strip).getByText("Vault AV", { selector: "[data-system-label]" })).toBeTruthy();
+      expect(within(strip).queryByRole("link")).toBeNull();
+      expect(within(strip).queryByText(/healthy|degraded|outage/)).toBeNull();
+      expect(strip.textContent).not.toMatch(/hidden from you|None/i);
     });
 
-    it("says Systems and Hidden from you when several are all hidden", async () => {
-      await mount(undefined, [], { ...bar, system_count: 2 } as unknown as Component);
+    it("names every system it is in, a link only on the ones the reader can open", async () => {
+      await mount(undefined, [
+        { ...one[0], system_count: 3 },
+        { component: "videobar-1", system: "vault-av", system_label: "Vault AV", primary: false, system_count: 3 },
+        { component: "videobar-1", system: "annex", primary: false, system_count: 3 },
+      ], { ...bar, system_count: 3 } as unknown as Component);
       const strip = screen.getByTestId("strip-systems");
       expect(within(strip).getByText("Systems")).toBeTruthy();
-      expect(within(strip).getByText("Hidden from you")).toBeTruthy();
+      expect(within(strip).getAllByTestId("strip-system")).toHaveLength(3);
+      expect(within(strip).getAllByRole("link")).toHaveLength(1);
+      expect(within(strip).getByText("Vault AV", { selector: "[data-system-label]" })).toBeTruthy();
+      // A system with no label reads by its name.
+      expect(within(strip).getByText("annex", { selector: "[data-system-label]" })).toBeTruthy();
+      expect(strip.textContent).not.toMatch(/hidden from you/i);
     });
 
-    it("adds one line, and N more hidden from you, after the rows it can read", async () => {
-      await mount(undefined, one, { ...bar, system_count: 3 } as unknown as Component);
+    // A system the reader cannot open may share its name with one they can: the
+    // name alone never links to the other.
+    it("does not link a system it cannot open to one of the same name it can", async () => {
+      await mount(undefined, [{ component: "videobar-1", system: "boardroom", system_label: "Annex Boardroom", primary: true, system_count: 1 }]);
       const strip = screen.getByTestId("strip-systems");
-      expect(within(strip).getAllByTestId("strip-system")).toHaveLength(1);
-      expect(within(strip).getByText("and 2 more hidden from you")).toBeTruthy();
-      expect(within(strip).queryByText("None")).toBeNull();
+      expect(within(strip).getByText("Annex Boardroom", { selector: "[data-system-label]" })).toBeTruthy();
+      expect(within(strip).queryByRole("link")).toBeNull();
     });
 
     it("says nothing hidden when it can read every system", async () => {
@@ -394,14 +409,6 @@ describe("the component leaf", () => {
     it("reads None only when system_count is 0", async () => {
       await mount(undefined, [], { ...bar, system_count: 0 } as unknown as Component);
       expect(within(screen.getByTestId("strip-systems")).getByText("None")).toBeTruthy();
-    });
-
-    it("names a system the reader cannot open as plain text, no link and no health", async () => {
-      await mount(undefined, [{ component: "videobar-1", system: "hidden-sys", primary: true, system_count: 1 }]);
-      const strip = screen.getByTestId("strip-systems");
-      expect(within(strip).getByText("hidden-sys")).toBeTruthy();
-      expect(within(strip).queryByRole("link")).toBeNull();
-      expect(within(strip).queryByText(/healthy|degraded|outage/)).toBeNull();
     });
 
     it("lets a long system name truncate inside its strip, the full name on hover", async () => {

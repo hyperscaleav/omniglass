@@ -55,3 +55,6 @@ refs: [3040, 510, 1964, 3032]
   to a caller who cannot read it. The caller already holds `command:issue` on the component the command is
   for, and nothing else of the managing component reaches it
   ([ADR-3889](/developer/architecture/decisions/adr-3889/)).
+- **Amended (2026-12-22, #3869):** the memberships read names every system a component is in again, by name
+  and label ([ADR-3869](/developer/architecture/decisions/adr-3869/)), so the reason point 4 gives no longer
+  holds. Its answer stands: `?system=` with a system the caller cannot read resolves the empty band.

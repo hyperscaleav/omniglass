@@ -200,7 +200,7 @@ const openAlarm = async (box: HTMLElement, message: string) => {
   return (await screen.findByTestId("alarm-full-message")).closest<HTMLElement>("[role=dialog]")!;
 };
 
-describe("a location the reader may not read (#3040)", () => {
+describe("a location the reader may not open (#3040, #3869)", () => {
   // A second system shares the room, so the room is not the component's
   // system's alone and its location card shows.
   const shared = { ...view, systems: [...(view.systems ?? []), { id: uuidFor("cd-s-b"), name: "huddle", label: "Huddle", location: uuidFor("cd-room"), health: "healthy", dots: [] }] } as unknown as FleetView;
@@ -213,10 +213,11 @@ describe("a location the reader may not read (#3040)", () => {
   });
 
   it("a location withheld from the reader is still its own: the system's is not put in its place", async () => {
-    await mountPage(undefined, unplaced({ location_withheld: true }));
+    await mountPage(undefined, unplaced({ location: "vault", location_label: "Records Vault", location_withheld: true }));
     await screen.findByTestId("component-detail");
     expect(screen.queryByTestId("location-provenance")).toBeNull();
-    expect(within(screen.getByTestId("location-card")).getByText("Hidden from you")).toBeTruthy();
+    expect(within(screen.getByTestId("location-card")).getByText("Records Vault")).toBeTruthy();
+    expect(within(screen.getByTestId("location-card")).queryByRole("link")).toBeNull();
   });
 });
 

@@ -14,7 +14,8 @@ import (
 // default for context-free callers, not a resolution rule.
 type systemMemberBody struct {
 	System      string `json:"system" doc:"Name of the system, or a dotted address (e.g. boi.17c.$sys.av)"`
-	SystemID    string `json:"system_id" doc:"The system's uuid, the address to navigate by: a bare name is unique only within its placement, so a shared component's memberships can name two systems that share a name"`
+	SystemLabel string `json:"system_label,omitempty" doc:"The system's label; absent when it has none"`
+	SystemID    string `json:"system_id,omitempty" doc:"The system's uuid, the address to navigate by: a bare name is unique only within its placement, so a shared component's memberships can name two systems that share a name. Absent where the caller may not read the system (system:read), who sees its name and label alone"`
 	Component   string `json:"component" doc:"Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)"`
 	ComponentID string `json:"component_id" doc:"The component's uuid"`
 	Primary     bool   `json:"primary" doc:"Whether this membership is the component's default when no system is given"`
@@ -25,7 +26,7 @@ type systemMemberBody struct {
 }
 
 func toSystemMemberBody(m storage.Member) systemMemberBody {
-	return systemMemberBody{System: m.SystemID, SystemID: m.SystemUUID, Component: m.ComponentID, ComponentID: m.ComponentUUID, Primary: m.IsPrimary, SystemCount: m.SystemCount, ComponentHealth: m.ComponentHealth}
+	return systemMemberBody{System: m.SystemID, SystemLabel: m.SystemLabel, SystemID: m.SystemUUID, Component: m.ComponentID, ComponentID: m.ComponentUUID, Primary: m.IsPrimary, SystemCount: m.SystemCount, ComponentHealth: m.ComponentHealth}
 }
 
 func toSystemMemberBodies(ms []storage.Member) []systemMemberBody {
@@ -122,7 +123,7 @@ func registerMemberRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/memberships",
 		Summary:     "List the systems a component is in",
-		Description: "The systems this component is bound into, ordered by name. A component may belong to several: a rack DSP serving three rooms is a member of all three, and each of them depends on it. Exactly one membership may be marked primary, the default for a question asked without a system in hand. Lists only the systems the caller's system:read admits; each membership's system_count still counts every system. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
+		Description: "The systems this component is bound into, ordered by name. A component may belong to several: a rack DSP serving three rooms is a member of all three, and each of them depends on it. Exactly one membership may be marked primary, the default for a question asked without a system in hand. Every system is listed: one outside the caller's system:read is named by its name and label alone, with no system_id. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
 	}, "component", "read"), func(ctx context.Context, in *componentMembershipsInput) (*listComponentMembershipsOutput, error) {
 		ms, err := gw.ComponentMemberships(ctx, in.Name, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "system", "read"))
 		if err != nil {

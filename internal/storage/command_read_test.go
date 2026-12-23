@@ -129,7 +129,7 @@ func (r *statusRig) dispatch(t *testing.T, id int64) {
 
 func (r *statusRig) read(t *testing.T, id int64) *storage.CommandRecord {
 	t.Helper()
-	rec, err := r.gw.GetComponentCommand(r.ctx, r.compID, id)
+	rec, err := r.gw.GetComponentCommand(r.ctx, r.compID, id, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("read command %d: %v", id, err)
 	}
@@ -474,7 +474,7 @@ func TestListComponentCommandsFilters(t *testing.T) {
 
 	ids := func(f storage.CommandFilter) []int64 {
 		t.Helper()
-		recs, err := r.gw.ListComponentCommands(r.ctx, r.compID, f)
+		recs, err := r.gw.ListComponentCommands(r.ctx, r.compID, f, scope.Set{All: true})
 		if err != nil {
 			t.Fatalf("list %+v: %v", f, err)
 		}
@@ -508,7 +508,7 @@ func TestListComponentCommandsFilters(t *testing.T) {
 	if got := ids(storage.CommandFilter{Since: &future}); len(got) != 0 {
 		t.Fatalf("since the future = %v, want none", got)
 	}
-	if _, err := r.gw.GetComponentCommand(r.ctx, otherID, settled); !errors.Is(err, storage.ErrCommandNotFound) {
+	if _, err := r.gw.GetComponentCommand(r.ctx, otherID, settled, scope.Set{All: true}); !errors.Is(err, storage.ErrCommandNotFound) {
 		t.Fatalf("a command read under another component = %v, want ErrCommandNotFound", err)
 	}
 }

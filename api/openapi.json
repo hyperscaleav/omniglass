@@ -786,7 +786,7 @@
             "type": "string"
           },
           "managed_by": {
-            "description": "The components that manage the alarm's owner and that values holding its rule firing came through (#3633), by current name: each reported a value the rule read. The last set the firing held, kept once the alarm clears. A component the caller may not read (component:read) is named by its name and label alone, as plain text with no id (ADR-3633). Absent for a hand-raised alarm, when the values were the owner's own, and when every such component schedules the owner (scheduled_by)",
+            "description": "The components that manage the alarm's owner and that values holding its rule firing came through (#3633), by current name: each reported a value the rule read. The last set the firing held, kept once the alarm clears. A component the caller may not read (component:read) is named by its name and label alone, as plain text with no id (ADR-3869). Absent for a hand-raised alarm, when the values were the owner's own, and when every such component schedules the owner (scheduled_by)",
             "items": {
               "$ref": "#/components/schemas/UpstreamComponentBody"
             },
@@ -833,7 +833,7 @@
           },
           "root_alarm": {
             "$ref": "#/components/schemas/AlarmRootBody",
-            "description": "The root alarm this one is (or, once promoted, was) caused by: the nearest alarm that caused it, a chain naming one root. When the root's component is outside the caller's component:read, it names that component by component and component_label alone, with no id, message or times (ADR-3633). Absent for a root"
+            "description": "The root alarm this one is (or, once promoted, was) caused by: the nearest alarm that caused it, a chain naming one root. When the root's component is outside the caller's component:read, it names that component by component and component_label alone, with no id, message or times (ADR-3869). Absent for a root"
           },
           "scheduled_by": {
             "description": "The components that schedule the alarm's owner and that values holding its rule firing came through (#3633), named as managed_by names its components. A component is in one list or the other, by the relationship its values came through",
@@ -932,7 +932,7 @@
         "additionalProperties": false,
         "properties": {
           "cleared_at": {
-            "description": "When the root alarm cleared; absent while it is open, and when the caller may not read the root's component (ADR-3633), so a root with neither time may be hidden, not open",
+            "description": "When the root alarm cleared; absent while it is open, and when the caller may not read the root's component (ADR-3869), so a root with neither time may be hidden, not open",
             "format": "date-time",
             "type": "string"
           },
@@ -941,7 +941,7 @@
             "type": "string"
           },
           "component_id": {
-            "description": "That component's uuid; absent for a system's own alarm, and when the caller may not read the component (component:read), which is then named by component and component_label alone (ADR-3633)",
+            "description": "That component's uuid; absent for a system's own alarm, and when the caller may not read the component (component:read), which is then named by component and component_label alone (ADR-3869)",
             "type": "string"
           },
           "component_label": {
@@ -957,7 +957,7 @@
             "type": "string"
           },
           "raised_at": {
-            "description": "When the root alarm was raised: the outage's start. Absent when the caller may not read the root's component (ADR-3633)",
+            "description": "When the root alarm was raised: the outage's start. Absent when the caller may not read the root's component (ADR-3869)",
             "format": "date-time",
             "type": "string"
           }
@@ -4384,11 +4384,15 @@
             "type": "string"
           },
           "component_id": {
-            "description": "The sending component's uuid",
+            "description": "The sending component's uuid; absent where the caller may not read it (component:read)",
+            "type": "string"
+          },
+          "component_label": {
+            "description": "That component's current label; absent when it has none",
             "type": "string"
           },
           "hidden": {
-            "description": "True when the sending component is outside your component:read: its name, the endpoint, outpost and driver that carry the command, and its answer are left out",
+            "description": "True when the sending component is outside your component:read: component and component_label name it, and its id, the relationship's id, the endpoint, outpost and driver that carry the command, and its answer are left out",
             "type": "boolean"
           },
           "relationship_id": {
@@ -4449,15 +4453,19 @@
             "type": "boolean"
           },
           "location": {
-            "description": "The location's name, for display; absent, with location_id, where the caller may not read it (location:read)",
+            "description": "The location's name, for display; absent when the component has no location of its own. A caller who may not read the location still sees its name and label, with no location_id",
             "type": "string"
           },
           "location_id": {
-            "description": "The location's id, the canonical handle",
+            "description": "The location's id, the canonical handle; absent when the component has no location of its own, and where the caller may not read the location (location:read)",
+            "type": "string"
+          },
+          "location_label": {
+            "description": "The location's label; absent when it has none",
             "type": "string"
           },
           "location_withheld": {
-            "description": "True when the component is placed at a location the caller may not read, so location and location_id are absent: it has a location of its own, and none is to be inferred from its system",
+            "description": "True when the component is placed at a location the caller may not read (location:read): location and location_label name it, and location_id is absent",
             "type": "boolean"
           },
           "name": {
@@ -4468,11 +4476,15 @@
             "type": "boolean"
           },
           "parent": {
-            "description": "The parent component's name, for display; absent for a root component, and (with parent_id) where the caller may not read the parent",
+            "description": "The parent component's name, for display; absent for a root component. A caller who may not read the parent still sees its name and label, with no parent_id",
             "type": "string"
           },
           "parent_id": {
-            "description": "The parent component's id, the canonical handle",
+            "description": "The parent component's id, the canonical handle; absent for a root component, and where the caller may not read the parent (component:read)",
+            "type": "string"
+          },
+          "parent_label": {
+            "description": "The parent component's label; absent when it has none",
             "type": "string"
           },
           "path": {
@@ -4510,7 +4522,7 @@
             "type": "boolean"
           },
           "system": {
-            "description": "Name of the component's primary system, its default when no system is named. A component may belong to several; read /components/{name}/memberships for each one the caller may read. Absent, with system_id, where the caller may not read the primary system (system:read); system_count still counts it.",
+            "description": "Name of the component's primary system, its default when no system is named. A component may belong to several; read /components/{name}/memberships for each one. A caller who may not read the system still sees its name and label, with no system_id",
             "type": "string"
           },
           "system_count": {
@@ -4519,7 +4531,11 @@
             "type": "integer"
           },
           "system_id": {
-            "description": "The primary system's id, the canonical handle",
+            "description": "The primary system's id, the canonical handle; absent when it is in no system, and where the caller may not read the system (system:read)",
+            "type": "string"
+          },
+          "system_label": {
+            "description": "The primary system's label; absent when it has none",
             "type": "string"
           }
         },
@@ -10199,7 +10215,7 @@
           },
           "root_alarm": {
             "$ref": "#/components/schemas/AlarmRootBody",
-            "description": "The root alarm behind the health. For a system, the root of the earliest-opened alarm holding it, own or impacted; an alarm that is a root names itself. Absent for none. When its component is outside the caller's component:read it is named by component and component_label alone (ADR-3633)"
+            "description": "The root alarm behind the health. For a system, the root of the earliest-opened alarm holding it, own or impacted; an alarm that is a root names itself. Absent for none. When its component is outside the caller's component:read it is named by component and component_label alone (ADR-3869)"
           },
           "slots": {
             "description": "Every slot the system needs filled, as information: who fills it, how many are working and healthy, and whether it counts. It does not decide the health; the alarms do. Empty for a location",
@@ -10694,7 +10710,7 @@
           },
           "root_alarm": {
             "$ref": "#/components/schemas/AlarmRootBody",
-            "description": "The root alarm this one is caused by; absent for a root. When the root's component is outside the caller's component:read it is named by component and component_label alone (ADR-3633)"
+            "description": "The root alarm this one is caused by; absent for a root. When the root's component is outside the caller's component:read it is named by component and component_label alone (ADR-3869)"
           },
           "severity": {
             "type": "string"
@@ -10962,7 +10978,7 @@
           },
           "root_alarm": {
             "$ref": "#/components/schemas/AlarmRootBody",
-            "description": "The earliest root alarm the owner sat under from this transition, impacted or mixed; absent for none. When its component is outside the caller's component:read it is named by component and component_label alone (ADR-3633)"
+            "description": "The earliest root alarm the owner sat under from this transition, impacted or mixed; absent for none. When its component is outside the caller's component:read it is named by component and component_label alone (ADR-3869)"
           },
           "ts": {
             "format": "date-time",
@@ -14902,7 +14918,7 @@
           },
           "root_alarm": {
             "$ref": "#/components/schemas/AlarmRootBody",
-            "description": "On a row suppressed because its alarm is caused by an upstream's outage: the root alarm that notifies for it. When the caller's component:read does not admit the root's component, it is named by component and component_label alone (ADR-3633)"
+            "description": "On a row suppressed because its alarm is caused by an upstream's outage: the root alarm that notifies for it. When the caller's component:read does not admit the root's component, it is named by component and component_label alone (ADR-3869)"
           },
           "sent_at": {
             "format": "date-time",
@@ -18808,7 +18824,11 @@
         "additionalProperties": false,
         "properties": {
           "component": {
-            "description": "An upstream reason only: the name of the component source names, when the caller may read it; absent otherwise, and for every other kind",
+            "description": "An upstream reason only: the name of the component the endpoint is held by; absent once that one is deleted, and for every other kind",
+            "type": "string"
+          },
+          "component_label": {
+            "description": "That component's current label; absent when it has none",
             "type": "string"
           },
           "kind": {
@@ -18821,7 +18841,7 @@
             "type": "string"
           },
           "source": {
-            "description": "What added the reason: for disrupted, the command (command-<id>); for unreachable, the reachability probe's task id; for upstream, the uuid of the component it is held by: the root of the chain (a gateway behind a gateway names the one whose own gate is closed), or the direct upstream once that one opens and waits on its own probe. An upstream the caller may not read (component:read), or one since deleted, leaves it empty: the reason still says the endpoint is held upstream",
+            "description": "What added the reason: for disrupted, the command (command-<id>); for unreachable, the reachability probe's task id; for upstream, the uuid of the component it is held by: the root of the chain (a gateway behind a gateway names the one whose own gate is closed), or the direct upstream once that one opens and waits on its own probe. An upstream the caller may not read (component:read) leaves it empty and is named by component and component_label alone; one since deleted leaves all three empty: the reason still says the endpoint is held upstream",
             "type": "string"
           }
         },
@@ -23783,11 +23803,15 @@
             "type": "boolean"
           },
           "location": {
-            "description": "The location's name, for display; absent, with location_id, where the caller may not read it (location:read)",
+            "description": "The location's name, for display; absent when the system has no location of its own. A caller who may not read the location still sees its name and label, with no location_id",
             "type": "string"
           },
           "location_id": {
-            "description": "The location's id, the canonical handle",
+            "description": "The location's id, the canonical handle; absent when the system has no location of its own, and where the caller may not read the location (location:read)",
+            "type": "string"
+          },
+          "location_label": {
+            "description": "The location's label; absent when it has none",
             "type": "string"
           },
           "member_count": {
@@ -23803,11 +23827,15 @@
             "type": "boolean"
           },
           "parent": {
-            "description": "The parent system's name, for display; absent for a root system, and (with parent_id) where the caller may not read the parent",
+            "description": "The parent system's name, for display; absent for a root system. A caller who may not read the parent still sees its name and label, with no parent_id",
             "type": "string"
           },
           "parent_id": {
-            "description": "The parent system's id, the canonical handle",
+            "description": "The parent system's id, the canonical handle; absent for a root system, and where the caller may not read the parent (system:read)",
+            "type": "string"
+          },
+          "parent_label": {
+            "description": "The parent system's label; absent when it has none",
             "type": "string"
           },
           "path": {
@@ -24696,13 +24724,16 @@
             "type": "integer"
           },
           "system_id": {
-            "description": "The system's uuid, the address to navigate by: a bare name is unique only within its placement, so a shared component's memberships can name two systems that share a name",
+            "description": "The system's uuid, the address to navigate by: a bare name is unique only within its placement, so a shared component's memberships can name two systems that share a name. Absent where the caller may not read the system (system:read), who sees its name and label alone",
+            "type": "string"
+          },
+          "system_label": {
+            "description": "The system's label; absent when it has none",
             "type": "string"
           }
         },
         "required": [
           "system",
-          "system_id",
           "component",
           "component_id",
           "primary",
@@ -27465,15 +27496,15 @@
         "additionalProperties": false,
         "properties": {
           "id": {
-            "description": "The managing component's uuid, the stable form of name, so a link survives a rename; left out when the caller may not read the managing component (component:read), who then sees its name and label alone, as plain text (ADR-3633)",
+            "description": "The managing component's uuid, the stable form of name, so a link survives a rename; left out when the caller may not read the managing component (component:read), who then sees its name and label alone, as plain text (ADR-3869)",
             "type": "string"
           },
           "label": {
-            "description": "What an operator reads for the managing component; absent when it has no label, and the name stands in",
+            "description": "What an operator reads for it; absent when it has no label, and the name stands in",
             "type": "string"
           },
           "name": {
-            "description": "The service, by its current name",
+            "description": "Its current name",
             "type": "string"
           }
         },
@@ -34244,7 +34275,7 @@
     },
     "/components/{name}/memberships": {
       "get": {
-        "description": "The systems this component is bound into, ordered by name. A component may belong to several: a rack DSP serving three rooms is a member of all three, and each of them depends on it. Exactly one membership may be marked primary, the default for a question asked without a system in hand. Lists only the systems the caller's system:read admits; each membership's system_count still counts every system. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
+        "description": "The systems this component is bound into, ordered by name. A component may belong to several: a rack DSP serving three rooms is a member of all three, and each of them depends on it. Exactly one membership may be marked primary, the default for a question asked without a system in hand. Every system is listed: one outside the caller's system:read is named by its name and label alone, with no system_id. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
         "operationId": "list-component-memberships",
         "parameters": [
           {

@@ -862,6 +862,19 @@ describe("the location is context, the system the subject (#872)", () => {
     expect(screen.queryByTestId("location-card")).toBeNull();
   });
 
+  // The reader of a system sees the name of the location it sits in, plain
+  // text where they cannot open it (#3869): no id comes with it.
+  it("names a location the reader cannot open as plain text", async () => {
+    const other = uuidFor("szp-other");
+    await mount(`/web/systems/${other}`, undefined, undefined, undefined, undefined, undefined, {
+      "/systems": { systems: [{ id: other, name: "overflow", label: "Overflow Room", location: "vault", location_label: "Records Vault", member_count: 0 }] },
+    });
+    const card = await screen.findByTestId("location-card");
+    expect(within(card).getByText("Records Vault")).toBeTruthy();
+    expect(within(card).queryByRole("link")).toBeNull();
+    expect(within(card).queryByRole("button", { name: "Location details" })).toBeNull();
+  });
+
   it("offers Retry when a read fails, instead of a blank", async () => {
     await mount(undefined, health, [], [], me, undefined, { "/systems/{name}/health": () => reply({ title: "Internal Server Error", status: 500, detail: "boom" }, 500) });
     expect(await screen.findByRole("button", { name: "Retry" })).toBeTruthy();

@@ -25,6 +25,7 @@ import { rel } from "../lib/format";
 import { inputRows, paramRows, boundSecrets, pollRows } from "../lib/endpoint_detail";
 import { valueWords } from "../lib/value_format";
 import Tooltip from "./ui/Tooltip";
+import { entityLabel } from "../lib/entities";
 import { withBase } from "../lib/base";
 
 // EndpointDetail (#2436): the one body that tells an endpoint's whole story.
@@ -193,7 +194,7 @@ export default function EndpointDetail(props: {
                           {(r) => (
                             <li class="rounded-md bg-warning/10 px-2 py-1.5">
                               <span class="font-data">{r.kind}</span>
-                              <Show when={r.component}> <span class="text-muted">via {r.component}</span></Show>
+                              <Show when={r.component}> <span class="text-muted">via {entityLabel({ name: r.component!, label: r.component_label })}</span></Show>
                               <span class="text-faint"> · held since {rel(r.since, now())}</span>
                             </li>
                           )}

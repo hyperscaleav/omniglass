@@ -275,36 +275,39 @@ grant shape admitted the location.
 A `self` location grant reads the location and no system placed in it, so its location health lists
 no system, while the health itself is still the location's own, over every system beneath it.
 
-The same holds for a read that lists a relation's other end on another tier. A system's slots, its
-members and its health name only the components the caller's own `component:read` admits, and a
-component's memberships name only the systems its `system:read` admits; each is filtered in the query,
-so a row outside that scope is never fetched (#3021, #3032). The counts beside the names stay the
+The same holds for a read that lists who is in a system. A system's slots, its members and its health
+name only the components the caller's own `component:read` admits, filtered in the query, so a row outside that scope is never fetched (#3021, #3032). The counts beside the names stay the
 relation's own, over every row: a slot's `assigned` and `understaffed`, and a membership's
 `system_count`, read the same for everyone who may read the parent. A system's member alarms, events and log lines follow
 the same filter.
 
-Every field that names a row beside the one a read serves holds the same line:
-a component's primary `system`, its `location` and its `parent`, a system's `location` and `parent`,
-a location's `parent`, a cascade band's owner, an alarm's location and a search hit's system each
-carry the row's name and id only where the caller's read on that row's tier admits it, and are absent
-otherwise. A cascade keeps every value that reaches a component the caller reads; it drops only the
-owner it cannot name. `TestNoReadNamesARowItsReaderCannotOpen` sweeps every GET route with readers
-scoped to one component, one system and one location and fails on a body naming a row they cannot
-open. A row's dotted address and a label generated from its placement still spell the ancestors it
-sits under; whether they should is the open question of #3040. A filter that names a row resolves it
+**If you can read a component or a system, you see the name of everything it points at and of everything
+that touched it** ([ADR-3869](/developer/architecture/decisions/adr-3869/)). Where you cannot open that
+thing, you get its name and label and nothing else of it: no id, no health, no location, no tags.
+
+| you read | you see the name of |
+| --- | --- |
+| a component | each system it is in, its location, its parent |
+| a system | its location, its parent |
+| an alarm on either | the component whose alarm caused it (`root_alarm`), and each component its values came through (`managed_by`, `scheduled_by`) |
+| a value, an event or a log line | the component it came through |
+| a command | the component that sent it (`via`) |
+| an endpoint's reachability | the upstream component that holds it |
+
+A missing id is how a client knows: the console draws such a name as plain text, with no link. A
+component whose location you cannot open also says `location_withheld`.
+
+Every other field that names a row beside the one a read serves carries it only where the caller's read
+on that row's tier admits it, and is absent otherwise: a location's `parent`, a cascade band's owner, an
+alarm's location and a search hit's system. A cascade keeps every value that reaches a component the
+caller reads; it drops only the owner it cannot name. A list of relationships leaves out each one whose
+other end the reader cannot read, with no count; a slot still counts the occupants it hides (`hidden`).
+`TestNoReadNamesARowItsReaderCannotOpen` sweeps every GET route with readers
+scoped to one component, one system and one location. It fails on a body naming a row they cannot
+open, unless it names it by a name and a label alone. A row's dotted address and a label generated
+from its placement still spell the ancestors it sits under; whether they should is the open question of #3040. A filter that names a row resolves it
 within read too: `GET /alarms?location=` naming a location the caller cannot read narrows to nothing, as
 a location that does not exist does.
-
-What touched a row the caller can read is the one exception
-([ADR-3633](/developer/architecture/decisions/adr-3633/)). A reader of a component or a system sees all
-of its data, and each outside thing that touched it by that thing's name and label, as plain text: the
-component whose alarm caused one of its alarms (`root_alarm`, on the alarm, health and notification
-reads) and each service that reported the values behind an alarm (`managed_by` and `scheduled_by`). Neither
-carries an id, so the console links nowhere, and nothing else of the outside thing travels: not its
-alarm's id, message or times, not its location. The reader still cannot open it or read its other data.
-A list of relationships leaves out each one whose other end the reader cannot read, with no count; a
-slot still counts the occupants it hides (`hidden`). The guard exempts these two fields by key, so an id
-or any other field of a hidden root or managing component still fails it.
 
 Each resource registers which grant kinds can contain it (`applicableKinds` in `internal/scope`): a
 tier (an alarm, a command or an endpoint on the component tier; pushed telemetry on the component
@@ -521,8 +524,9 @@ They gain nothing else there:
 - They cannot read the platform, its other components, its endpoints or its secrets. Each is the same
   404 a missing one gets.
 - A command to another display the platform manages needs a grant on that display.
-- The command they sent shows the platform as hidden. When the platform cannot pass a command on, the
-  refusal names the platform by its name, and nothing else of it.
+- The command they sent names the platform, as plain text and with nothing else of it
+  ([ADR-3869](/developer/architecture/decisions/adr-3869/)). When the platform cannot pass a command on,
+  the refusal names it the same way.
 
 The audit row of each command names the person, the component and the platform it went through.
 

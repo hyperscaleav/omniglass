@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -117,8 +116,9 @@ type reachRejectionBody struct {
 type reachGateReasonBody struct {
 	Kind      string    `json:"kind" doc:"The reason's kind: disrupted, a disruptive command (a reboot) delivered to the endpoint's component, which lifts on the endpoint's first up reading after the command type's quiet period or at its hold backstop; unreachable, two consecutive down readings from the endpoint's reachability probe, which lifts on its next up reading; upstream, a component the endpoint's component is reached through (a path dependency, #1652) has a closed gate on this outpost, which holds the endpoint's probes as well as its polls until the upstream opens, then lifts on the endpoint's own next up reading (at once when it has no probe)"`
 	Since     time.Time `json:"since" doc:"When the reason began: for disrupted, the command's delivery; for unreachable, the first of the down readings that closed the gate; for upstream, when the upstream's gate closed this endpoint's"`
-	Source    string    `json:"source" doc:"What added the reason: for disrupted, the command (command-<id>); for unreachable, the reachability probe's task id; for upstream, the uuid of the component it is held by: the root of the chain (a gateway behind a gateway names the one whose own gate is closed), or the direct upstream once that one opens and waits on its own probe. An upstream the caller may not read (component:read), or one since deleted, leaves it empty: the reason still says the endpoint is held upstream"`
-	Component string    `json:"component,omitempty" doc:"An upstream reason only: the name of the component source names, when the caller may read it; absent otherwise, and for every other kind"`
+	Source    string    `json:"source" doc:"What added the reason: for disrupted, the command (command-<id>); for unreachable, the reachability probe's task id; for upstream, the uuid of the component it is held by: the root of the chain (a gateway behind a gateway names the one whose own gate is closed), or the direct upstream once that one opens and waits on its own probe. An upstream the caller may not read (component:read) leaves it empty and is named by component and component_label alone; one since deleted leaves all three empty: the reason still says the endpoint is held upstream"`
+	Component string    `json:"component,omitempty" doc:"An upstream reason only: the name of the component the endpoint is held by; absent once that one is deleted, and for every other kind"`
+	Label     string    `json:"component_label,omitempty" doc:"That component's current label; absent when it has none"`
 }
 
 // reachTLSBody is the handshake and certificate of an endpoint over the tls
@@ -223,41 +223,46 @@ func registerReachabilityRoutes(api huma.API, a *authenticator, gw storage.Gatew
 	})
 }
 
-// nameUpstreams serves each upstream reason's component name beside the uuid
-// the outpost published as its source (#1652), resolved under the caller's read:
-// a component outside it, or gone, leaves both the name and the uuid absent
-// rather than disclosing either (#3040); the reason itself stays, since the
-// endpoint is held upstream whoever holds it. Each source is looked up once
-// per read.
+// nameUpstreams serves the name and label of each upstream reason's component
+// beside the uuid the outpost published as its source (#1652). A component
+// outside the caller's read keeps the name and label and loses the uuid, since
+// it touched the component being read (ADR-3869). One that is gone leaves all
+// three absent; the reason itself stays, since the endpoint is held upstream
+// whoever holds it. Every source is looked up together, once per read.
 func nameUpstreams(ctx context.Context, gw storage.Gateway, read scope.Set, rows []reachEndpointBody) error {
-	names := map[string]string{}
-	for i := range rows {
-		for j := range rows[i].GateReasons {
-			r := &rows[i].GateReasons[j]
-			if r.Kind != "upstream" || r.Source == "" {
-				continue
-			}
-			name, seen := names[r.Source]
-			if !seen {
-				comp, err := gw.GetComponent(ctx, r.Source, read)
-				switch {
-				case err == nil:
-					name = comp.Name
-				case errors.Is(err, storage.ErrComponentNotFound):
-				default:
-					var refErr *storage.ErrPathNotFound
-					if !errors.As(err, &refErr) {
-						return err
-					}
+	var ids []string
+	upstream := func(visit func(r *reachGateReasonBody)) {
+		for i := range rows {
+			for j := range rows[i].GateReasons {
+				if r := &rows[i].GateReasons[j]; r.Kind == "upstream" && r.Source != "" {
+					visit(r)
 				}
-				names[r.Source] = name
-			}
-			r.Component = name
-			if name == "" {
-				r.Source = ""
 			}
 		}
 	}
+	upstream(func(r *reachGateReasonBody) { ids = append(ids, r.Source) })
+	if len(ids) == 0 {
+		return nil
+	}
+	names, err := gw.ComponentNames(ctx, ids)
+	if err != nil {
+		return err
+	}
+	labels, err := gw.EntityLabels(ctx, ids)
+	if err != nil {
+		return err
+	}
+	readable, err := gw.InScopeIDs(ctx, "component", ids, read)
+	if err != nil {
+		return err
+	}
+	upstream(func(r *reachGateReasonBody) {
+		id := r.Source
+		r.Component, r.Label = names[id], labels[id]
+		if r.Component == "" || !readable[id] {
+			r.Source = ""
+		}
+	})
 	return nil
 }
 

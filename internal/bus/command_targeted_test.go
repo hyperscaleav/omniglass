@@ -98,7 +98,7 @@ func TestACommandTypeCreatedBetweenBatchesSettlesOnTheNext(t *testing.T) {
 	}
 
 	land("b-2", "eco")
-	rec, err := gw.GetComponentCommand(ctx, comp.ID, cmd.ID)
+	rec, err := gw.GetComponentCommand(ctx, comp.ID, cmd.ID, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("read command: %v", err)
 	}

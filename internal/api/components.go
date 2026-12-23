@@ -16,15 +16,18 @@ type componentBody struct {
 	ID               string  `json:"id"`
 	Name             string  `json:"name"`
 	Label            string  `json:"label,omitempty"`
-	ParentID         *string `json:"parent_id,omitempty" doc:"The parent component's id, the canonical handle"`
-	Parent           *string `json:"parent,omitempty" doc:"The parent component's name, for display; absent for a root component, and (with parent_id) where the caller may not read the parent"`
-	SystemID         *string `json:"system_id,omitempty" doc:"The primary system's id, the canonical handle"`
-	System           *string `json:"system,omitempty" doc:"Name of the component's primary system, its default when no system is named. A component may belong to several; read /components/{name}/memberships for each one the caller may read. Absent, with system_id, where the caller may not read the primary system (system:read); system_count still counts it."`
+	ParentID         *string `json:"parent_id,omitempty" doc:"The parent component's id, the canonical handle; absent for a root component, and where the caller may not read the parent (component:read)"`
+	Parent           *string `json:"parent,omitempty" doc:"The parent component's name, for display; absent for a root component. A caller who may not read the parent still sees its name and label, with no parent_id"`
+	ParentLabel      string  `json:"parent_label,omitempty" doc:"The parent component's label; absent when it has none"`
+	SystemID         *string `json:"system_id,omitempty" doc:"The primary system's id, the canonical handle; absent when it is in no system, and where the caller may not read the system (system:read)"`
+	System           *string `json:"system,omitempty" doc:"Name of the component's primary system, its default when no system is named. A component may belong to several; read /components/{name}/memberships for each one. A caller who may not read the system still sees its name and label, with no system_id"`
+	SystemLabel      string  `json:"system_label,omitempty" doc:"The primary system's label; absent when it has none"`
 	ReportsOnOthers  bool    `json:"reports_on_others" doc:"True when this component manages or schedules anything, or did, so it may have reported values, events or log lines on others (the reported reads). A relationship that has ended still counts"`
 	SystemCount      int     `json:"system_count" doc:"How many systems this component belongs to; more than one means it is shared."`
-	LocationID       *string `json:"location_id,omitempty" doc:"The location's id, the canonical handle"`
-	Location         *string `json:"location,omitempty" doc:"The location's name, for display; absent, with location_id, where the caller may not read it (location:read)"`
-	LocationWithheld bool    `json:"location_withheld,omitempty" doc:"True when the component is placed at a location the caller may not read, so location and location_id are absent: it has a location of its own, and none is to be inferred from its system"`
+	LocationID       *string `json:"location_id,omitempty" doc:"The location's id, the canonical handle; absent when the component has no location of its own, and where the caller may not read the location (location:read)"`
+	Location         *string `json:"location,omitempty" doc:"The location's name, for display; absent when the component has no location of its own. A caller who may not read the location still sees its name and label, with no location_id"`
+	LocationLabel    string  `json:"location_label,omitempty" doc:"The location's label; absent when it has none"`
+	LocationWithheld bool    `json:"location_withheld,omitempty" doc:"True when the component is placed at a location the caller may not read (location:read): location and location_label name it, and location_id is absent"`
 	ProductID        *string `json:"product_id,omitempty" doc:"The product (catalog SKU) this component is an instance of, if any; the stable handle that survives a rename."`
 	Product          *string `json:"product,omitempty" doc:"The product's name, for display; the form a body round-trips."`
 	NameGenerated    bool    `json:"name_generated" doc:"Whether the platform picked this name (a server-side generator) rather than an operator typing it."`
@@ -43,7 +46,7 @@ type componentBody struct {
 func toComponentBody(c *storage.Component) componentBody {
 	return componentBody{
 		ID: c.ID, Name: c.Name, Label: c.Label,
-		ParentID: c.ParentID, Parent: c.ParentName, SystemID: c.PrimarySystemID, System: c.PrimarySystem, SystemCount: c.SystemCount, ReportsOnOthers: c.ReportsOnOthers, LocationID: c.LocationID, Location: c.LocationName, ProductID: c.ProductID, Product: c.ProductHandle,
+		ParentID: c.ParentID, Parent: c.ParentName, ParentLabel: c.ParentLabel, SystemID: c.PrimarySystemID, System: c.PrimarySystem, SystemLabel: c.PrimarySystemLabel, SystemCount: c.SystemCount, ReportsOnOthers: c.ReportsOnOthers, LocationID: c.LocationID, Location: c.LocationName, LocationLabel: c.LocationLabel, ProductID: c.ProductID, Product: c.ProductHandle,
 		NameGenerated: c.NameGenerated, LabelGenerated: c.LabelGenerated,
 		Path: c.Path, PathSegments: c.PathSegments, Renders: toRenderBody(c.Path, c.Renders),
 	}

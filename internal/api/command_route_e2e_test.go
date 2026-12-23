@@ -139,17 +139,23 @@ func TestRoutedCommandOverHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A reader of the panel alone sees the command, and nothing of the platform.
+	// A reader of the panel alone sees the command and what it was sent through,
+	// by its name and label (ADR-3869), and nothing else of the platform.
+	f.c.do(f.owner, http.MethodPatch, "/components/ucc-cloud", map[string]any{"label": "Meeting Platform"}, http.StatusOK)
 	one := fmt.Sprintf("/components/panel-1/commands/%d", sent.ID)
 	for name, body := range map[string][]byte{"the read": f.c.do(panelOnly, http.MethodGet, one, nil, http.StatusOK),
 		"the list": f.c.do(panelOnly, http.MethodGet, "/components/panel-1/commands", nil, http.StatusOK)} {
-		for _, secret := range []string{"ucc", "D-1", "edge-cloud", f.ids["ucc-cloud"], rel.ID} {
+		for _, secret := range []string{"ucc-proto", "ucc.example", "D-1", "edge-cloud", f.ids["ucc-cloud"], rel.ID} {
 			if strings.Contains(string(body), secret) {
 				t.Errorf("%s by someone who may not read the platform holds %q: %s", name, secret, body)
 			}
 		}
-		if !strings.Contains(string(body), `"hidden":true`) || !strings.Contains(string(body), `"status":"failed"`) {
-			t.Errorf("%s = %s, want the failed command with its sender hidden", name, body)
+		if !strings.Contains(string(body), `"via":{"component":"ucc-cloud","component_label":"Meeting Platform","hidden":true,"relationship_type":"manages"}`) &&
+			!strings.Contains(string(body), `"via":{"relationship_type":"manages","component":"ucc-cloud","component_label":"Meeting Platform","hidden":true}`) {
+			t.Errorf("%s = %s, want the sender named by its name and label and nothing more", name, body)
+		}
+		if !strings.Contains(string(body), `"status":"failed"`) {
+			t.Errorf("%s = %s, want the failed command", name, body)
 		}
 	}
 	var full routedWire
@@ -208,7 +214,7 @@ func TestACommandThroughAPlatformNeedsOnlyTheDisplay(t *testing.T) {
 	raw := f.c.do(panelOnly, http.MethodPost, "/components/panel-1/commands:issue", reboot, http.StatusOK)
 	var sent routedWire
 	mustJSON(t, raw, &sent)
-	if sent.CommandType != "reboot" || sent.Component != "panel-1" || sent.Status != "issued" || sent.Via == nil || !sent.Via.Hidden {
+	if sent.CommandType != "reboot" || sent.Component != "panel-1" || sent.Status != "issued" || sent.Via == nil || !sent.Via.Hidden || sent.Via.Component != "ucc-cloud" || sent.Via.ComponentID != "" {
 		t.Errorf("the reboot = %+v via %+v", sent, sent.Via)
 	}
 	tells("the reboot's answer", raw)

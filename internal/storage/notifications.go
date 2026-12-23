@@ -92,7 +92,7 @@ type Notification struct {
 	// The root of a row suppressed as a caused alarm (#3100): read through
 	// the alarm at read time, never stored on the row, so a reader's scope
 	// decides whether it is named (the API scrubs it). Empty otherwise.
-	RootAlarmID, RootComponentID, RootComponentName, RootComponentLabel, RootMessage string
+	RootAlarmID, RootComponentID, RootComponentName, RootComponentLabel string
 }
 
 // Notification sentinels.
@@ -110,11 +110,11 @@ const notificationCols = `n.id::text, n.alarm_id::text, coalesce(n.component_id:
 	coalesce(n.recipient_user_id::text, ''), n.read_at, n.subject, n.text, n.status, n.attempts,
 	case when n.status = 'queued' then n.next_attempt_at end, n.last_status, coalesce(n.last_error, ''), n.sent_at, n.created_at, n.updated_at,
 	coalesce(nr.id::text, ''), coalesce(nr.component_id::text, ''), coalesce((select c.name from component c where c.id = nr.component_id), ''),
-	coalesce((select c.label from component c where c.id = nr.component_id), ''), coalesce(nr.message, '')`
+	coalesce((select c.label from component c where c.id = nr.component_id), '')`
 
 // notificationRootJoin joins a row suppressed as a caused alarm to its alarm's
 // root (#3100), aliased nr; every read of notificationCols carries it.
-const notificationRootJoin = ` left join lateral (select r.id, r.component_id, r.message from alarm na join alarm r on r.id = na.root_alarm_id
+const notificationRootJoin = ` left join lateral (select r.id, r.component_id from alarm na join alarm r on r.id = na.root_alarm_id
 		where na.id = n.alarm_id and n.status = 'suppressed' and n.last_error = '` + CausedSuppressed + `') nr on true`
 
 // RecipientView is who may see a person-addressed row's recipient (#1341,
@@ -149,7 +149,7 @@ func scanNotification(row pgx.Row) (*Notification, error) {
 	if err := row.Scan(&n.ID, &n.AlarmID, &n.ComponentID, &n.ComponentName, &n.SystemID, &n.SystemName, &n.Transition, &n.Rule, &n.Type, &n.Target,
 		&n.Channel, &n.Personal, &n.Recipient, &n.RecipientID, &n.ReadAt,
 		&n.Subject, &n.Text, &n.Status, &n.Attempts, &n.NextAttemptAt, &n.LastStatus, &n.LastError, &n.SentAt, &n.CreatedAt, &n.UpdatedAt,
-		&n.RootAlarmID, &n.RootComponentID, &n.RootComponentName, &n.RootComponentLabel, &n.RootMessage); err != nil {
+		&n.RootAlarmID, &n.RootComponentID, &n.RootComponentName, &n.RootComponentLabel); err != nil {
 		return nil, err
 	}
 	return &n, nil

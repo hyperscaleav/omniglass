@@ -39,10 +39,9 @@ page shows to anyone who can update components (`component:update`), and an item
 only if you may update the service that reports it. Approving it needs nothing more than to see what it
 links to. Someone who can update only the component does not see the item and cannot approve it.
 
-A row names only the choices and the locations you may read: one you may not read is left out, as a
-component's own page leaves it out, and the row says how many it left out ("and 2 you cannot see"). When
-you can see none of them, the row cannot be picked and says "You can approve only what you can see". The
-API says the same in `can_approve`.
+A row names only the choices and the locations you may read: one you may not read is left out, and the row
+says how many it left out ("and 2 you cannot see"). When you can see none of them, the row cannot be
+picked and says "You can approve only what you can see". The API says the same in `can_approve`.
 
 ## Find and decide
 
