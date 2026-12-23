@@ -112,18 +112,20 @@ async function withSandbox(which, fn) {
 // A token for a person of the sandbox's own, made inside it.
 function tokenFor(box, user) {
   if (user === box.LAB_USER) return box.LAB_TOKEN;
-  const r = spawnSync('docker', ['exec', '--user', box.LAB_SANDBOX_USER, '--env', `OMNIGLASS_DSN=${box.LAB_DSN}`, box.LAB_SANDBOX, 'omniglass', 'token', user], { env: bareEnv(process.env), encoding: 'utf8', timeout: 30_000 });
+  const r = spawnSync('docker', ['exec', '--user', box.LAB_SANDBOX_USER, '--env', `OMNIGLASS_DSN=${box.LAB_DSN}`, box.LAB_SANDBOX, 'omniglass', 'token', user, '--description', 'agent-test'], { env: bareEnv(process.env), encoding: 'utf8', timeout: 30_000 });
   return /ogp_[\w-]+/.exec(r.stdout ?? '')?.[0] ?? '';
 }
 
 // One play of one script, as its person, by the walkthrough player.
 async function playOne(box, s, dir) {
   mkdirSync(dir, { recursive: true });
+  const token = tokenFor(box, s.user);
+  if (!token) return { ok: false, unplayed: `no token could be made for ${s.user}`, dir };
   const file = join(dir, `${s.id}.yaml`);
   writeFileSync(file, s.script);
   const env = {
     ...bareEnv(process.env), LAB_SANDBOX: box.LAB_SANDBOX, LAB_SANDBOX_USER: box.LAB_SANDBOX_USER, OG_CHROMIUM_SANDBOX: box.OG_CHROMIUM_SANDBOX,
-    OG_E2E_BASE: box.LAB_HOST_URL, OG_TOKEN: box.LAB_TOKEN, OG_CLI_TOKEN: tokenFor(box, s.user), OG_E2E_USER: s.user, OG_E2E_PASSWORD: box.LAB_PASSWORD, ...(s.phone ? { OG_E2E_VIEWPORT: '390x844' } : {}),
+    OG_E2E_BASE: box.LAB_HOST_URL, OG_TOKEN: box.LAB_TOKEN, OG_CLI_TOKEN: token, OG_E2E_USER: s.user, OG_E2E_PASSWORD: box.LAB_PASSWORD, ...(s.phone ? { OG_E2E_VIEWPORT: '390x844' } : {}),
   };
   const child = spawn('node', ['e2e/walkthrough.mjs', 'try', file, dir], { cwd: join(ROOT, 'web'), env, stdio: 'ignore', detached: true });
   const timer = setTimeout(() => process.kill(-child.pid, 'SIGKILL'), SCRIPT_MS);

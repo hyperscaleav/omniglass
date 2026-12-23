@@ -202,7 +202,7 @@ const LIMITED = ['tech-regional', 'viewer', 'viewer-hq'];
 // Words that mark a check, or a finding, as about who may do what or about a
 // secret. Wide on purpose: what they catch by mistake still reaches the
 // maintainers, only not in public.
-const ACCESS = /permission|access|authori[sz]|unauthori[sz]|forbid|denied|not allowed|may not|must not|read.?only|\bviewer\b|\bscope|privilege|bypass|escalat|impersonat|secret|password|credential|\btoken|api key|private key|leak|expos(e|ed|es|ing)\b|injection|\bxss\b|sign(ed|s)? ?in as|\b40[13]\b/i;
+const ACCESS = /permission|access|authori[sz]|unauthori[sz]|forbid|denied|not allowed|may not|must not|read.?only|\bviewer\b|\bscope|privilege|bypass|escalat|impersonat|secret|password|credential|(?<!unexpected )\btoken|api key|private key|leak|expos(e|ed|es|ing)\b|injection|\bxss\b|sign(ed|s)? ?in as|\b40[13]\b/i;
 
 /** Whether text is about access or a secret, so what a check of it found is for
  * the maintainers alone. @param {...unknown} texts */

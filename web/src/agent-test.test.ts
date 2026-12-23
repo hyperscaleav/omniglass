@@ -328,6 +328,8 @@ describe("a security finding", () => {
     expect(r.secret.alarm).toBe(true);
     expect(aboutAccess("a viewer can delete it without permission")).toBe(true);
     expect(aboutAccess("the save button does nothing")).toBe(false);
+    // A script's own bad selector, in the player's words.
+    expect(aboutAccess('Unexpected token "=" while parsing css selector')).toBe(false);
   });
   it("in a capture or an opinion keeps both out, and wakes a maintainer", () => {
     const r = ran({ cleared: [], held: ["m1/step-02.png"] });
