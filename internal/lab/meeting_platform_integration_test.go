@@ -84,14 +84,14 @@ func TestIntegrationCorporateMeetingPlatformFansOut(t *testing.T) {
 			continue
 		}
 		signedIn[l.System] = true
-		// A training room's scheduling panel may be the one whose serial number
-		// the seed typed on another component too (#3760), which never links.
-		if l.Type != "scheduling-panel" || !strings.Contains(l.System, "training-room") {
+		// The seed leaves one training room for a learner to approve (#3889), so
+		// what the platform says of it lands nowhere.
+		if !strings.Contains(l.System, "training-room") {
 			listed = append(listed, l)
 		}
 	}
 	// A sign's room has nothing signed in to the platform, so it lists none.
-	covers = slices.DeleteFunc(covers, func(sys string) bool { return !signedIn[sys] })
+	covers = slices.DeleteFunc(covers, func(sys string) bool { return !signedIn[sys] || strings.Contains(sys, "training-room") })
 	if len(listed) <= pageOfDevices {
 		t.Fatalf("the world lists %d devices, want more than the %d a page holds so the poll must walk", len(listed), pageOfDevices)
 	}
@@ -267,35 +267,40 @@ func TestIntegrationCorporateMeetingPlatformFansOut(t *testing.T) {
 		time.Sleep(15 * time.Second)
 	}
 
-	// Every link above is the driver's match, not the seed's (#3760), and what
-	// stays unmatched says why: the device nobody added, and the scheduling panel
-	// whose serial number was typed on another component too.
+	// Every link above is the seed's (#3889), and what stays unmatched says what
+	// the match found: nothing for the device nobody added, two components for the
+	// scheduling panel whose serial number was typed on another one too, one for
+	// what waits for approval in the training room, and no system for that room
+	// until something in it is linked.
 	var unmatched struct {
 		Records []struct {
 			Value string
-			Match struct{ Reason string }
+			Match struct{ Outcome string }
 		} `json:"records"`
 	}
 	deadline = time.Now().Add(6 * time.Minute)
 	for {
-		spare, twice, others := false, 0, 0
+		spare, twice, waits, others := false, 0, 0, 0
 		if err := get("/components/"+url.PathEscape(managedBy)+"/unmatched", &unmatched); err == nil {
 			for _, u := range unmatched.Records {
 				switch {
-				case u.Value == "zd-spare-bar" && strings.HasPrefix(u.Match.Reason, "No component has serial number"):
+				case u.Value == "zd-spare-bar" && u.Match.Outcome == "none":
 					spare = true
-				case strings.HasPrefix(u.Match.Reason, "More than one component has serial number"):
+				case u.Match.Outcome == "several":
 					twice++
+				case u.Match.Outcome == "matched":
+					waits++
+				case strings.Contains(u.Value, "training-room") && u.Match.Outcome == "none":
 				default:
 					others++
 				}
 			}
-			if spare && twice <= 1 && others == 0 {
+			if spare && twice <= 1 && waits == 1 && others == 0 {
 				break
 			}
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("after six minutes the managing component %s holds %+v unmatched, want the device nobody added and at most one serial number typed twice", managedBy, unmatched.Records)
+			t.Fatalf("after six minutes the managing component %s holds %+v unmatched, want the device nobody added, the training room and its one first match, and at most one serial number typed twice", managedBy, unmatched.Records)
 		}
 		time.Sleep(10 * time.Second)
 	}

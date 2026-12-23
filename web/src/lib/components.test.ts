@@ -1,12 +1,22 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
-import { COMPONENTS_PAGE, listComponents } from "./components";
+import { COMPONENTS_PAGE, componentRef, listComponents } from "./components";
 
 afterEach(() => vi.restoreAllMocks());
 
 const row = (n: number) => ({ id: `id-${n}`, name: `c-${n}`, system_count: 0 });
 type Query = { limit: number; page_token?: string };
 const call = (init: unknown) => (init as { params: { query: Query } }).params.query;
+
+describe("componentRef", () => {
+  it("names a component by its name when that is its alone, and otherwise by its uuid", () => {
+    const seen = [row(1), row(2), { ...row(3), name: "c-2" }];
+    expect(componentRef(seen, "id-1")).toBe("c-1");
+    expect(componentRef(seen, "id-2")).toBe("id-2");
+    expect(componentRef(seen, "id-9")).toBe("id-9");
+    expect(componentRef(undefined, "id-1")).toBe("id-1");
+  });
+});
 
 describe("listComponents", () => {
   it("follows next_page_token until the last page (#2942)", async () => {

@@ -46,7 +46,7 @@ func newRelFixture(t *testing.T) relFixture {
 
 func allRelScopes() storage.RelationshipScopes {
 	all := scope.Set{All: true}
-	return storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
+	return storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all, ComponentCommand: all}
 }
 
 func manageRoom(value, system string) storage.RelationshipSpec {

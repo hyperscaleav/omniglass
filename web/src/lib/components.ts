@@ -87,6 +87,14 @@ export async function listComponents(): Promise<Component[]> {
   }
 }
 
+// componentRef is a component as an address (a URL, an API filter) names it: its
+// name when no other component the reader sees has it, and otherwise its uuid,
+// since the server refuses a name two of them share. It is the uuid too until the
+// components are read.
+export function componentRef(components: Component[] | undefined, id: string): string {
+  const name = components?.find((c) => c.id === id)?.name;
+  return name && components!.filter((c) => c.name === name).length === 1 ? name : id;
+}
 
 export type CreateComponent = {
   // Optional (#627 Task 14): omit it and the platform mints "<stem>-<n>" from

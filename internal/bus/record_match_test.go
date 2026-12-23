@@ -10,6 +10,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
 )
 
@@ -129,7 +130,7 @@ func TestAPushLandsOnlyOnWhatMatchesInItsServicesLocation(t *testing.T) {
 		f.deliver(t, collection.APITelemetrySubject, ev, "")
 	}
 	push()
-	_, err = f.gw.MatchRecords(f.ctx)
+	_, err = storagetest.MatchAndApprove(f.ctx, f.gw)
 	must(err)
 	push()
 	landed := `select count(*) from property p join property_type t on t.id = p.property_type_id

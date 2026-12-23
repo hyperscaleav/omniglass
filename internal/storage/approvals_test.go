@@ -63,6 +63,16 @@ func (r *matchRig) audits(verb, resource string) int {
 	return r.count(`select count(*) from audit_log where verb = $1 and resource = $2`, verb, resource)
 }
 
+// on is whether an item says it matched on a field's value, and on these
+// components of the system.
+func on(a storage.Approval, field, value string, components ...string) bool {
+	var got []string
+	for _, c := range a.MatchedOn.Components {
+		got = append(got, c.Name)
+	}
+	return a.MatchedOn.Field == field && a.MatchedOn.Value == value && slices.Equal(got, components)
+}
+
 func (r *matchRig) approve(id, choice string) storage.ApprovalResult {
 	r.t.Helper()
 	res, err := r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{{ID: id, Choice: choice}}, allApprovalScopes())
@@ -85,7 +95,7 @@ func TestAnAmbiguousRecordWaitsNamingEveryCandidate(t *testing.T) {
 		r.says(c, "serial-number", "SN1")
 	}
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	r.match()
+	r.matchAndApprove()
 	r.wantLink("four have it", "cloud", "d1", "")
 	a := r.only("four have it")
 	if a.Kind != storage.ApprovalAmbiguousMatch || a.Subject.Name != "d1" || a.Upstream.Name != "cloud" {
@@ -94,8 +104,8 @@ func TestAnAmbiguousRecordWaitsNamingEveryCandidate(t *testing.T) {
 	if got := choiceNames(a); !slices.Equal(got, []string{"codec-1", "codec-2", "codec-3", "codec-4"}) || a.Found != 4 {
 		t.Errorf("the item names %v of %d, want all four", got, a.Found)
 	}
-	if a.Permission != "component:update" || !a.CanApprove || a.Reason == "" {
-		t.Errorf("the item needs %q (may approve: %v), says %q", a.Permission, a.CanApprove, a.Reason)
+	if len(a.Permissions) != 4 || !a.CanApprove || !on(a, "Serial number", "SN1") {
+		t.Errorf("the item needs %+v (may approve: %v), matched on %+v", a.Permissions, a.CanApprove, a.MatchedOn)
 	}
 	// The pairing panel names every one too.
 	us, err := r.gw.ListUnmatchedRecords(r.ctx, "cloud", all, all)
@@ -115,12 +125,12 @@ func TestAnAmbiguousRecordWaitsNamingEveryCandidate(t *testing.T) {
 		t.Errorf("audit rows: approve %d, create %d, want one each", r.audits("approve", "approval"), r.audits("create", "relationship"))
 	}
 	r.none("once chosen")
-	r.match()
+	r.matchAndApprove()
 	r.wantLink("the match ran again", "cloud", "d1", "codec-2 by proposal")
 	r.none("the match ran again")
 }
 
-// A link a match made stays where it is when the match finds another thing; the
+// An approved link stays where it is when the match finds another thing; the
 // move waits in the inbox and happens only on approval, the old link kept as
 // history.
 func TestALinkMoveWaitsForApprovalAndKeepsHistory(t *testing.T) {
@@ -131,23 +141,23 @@ func TestALinkMoveWaitsForApprovalAndKeepsHistory(t *testing.T) {
 	r.at("codec-2", "", "")
 	r.says("codec-1", "serial-number", "SN1")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	r.match()
+	r.matchAndApprove()
 	r.none("it matched one")
 	old := r.relationship("manages_relationship", "cloud", "d1")
 	r.says("codec-1", "serial-number", "SN9")
 	r.says("codec-2", "serial-number", "SN1")
-	r.match()
-	r.wantLink("the serial number moved", "cloud", "d1", "codec-1 by match")
+	r.matchAndApprove()
+	r.wantLink("the serial number moved", "cloud", "d1", "codec-1 by proposal")
 	a := r.only("the serial number moved")
-	if a.Kind != storage.ApprovalLinkMove || a.Current == nil || a.Current.Name != "codec-1" || a.CurrentBy != "match" {
+	if a.Kind != storage.ApprovalLinkMove || a.Current == nil || a.Current.Name != "codec-1" || a.CurrentBy != "proposal" || !on(a, "Serial number", "SN1") {
 		t.Fatalf("the item is %+v, want a move from codec-1", a)
 	}
 	if got := choiceNames(a); !slices.Equal(got, []string{"codec-2"}) {
 		t.Errorf("the move is to %v, want codec-2", got)
 	}
 	// Running the match again moves nothing.
-	r.match()
-	r.wantLink("the match ran again", "cloud", "d1", "codec-1 by match")
+	r.matchAndApprove()
+	r.wantLink("the match ran again", "cloud", "d1", "codec-1 by proposal")
 	if res := r.approve(a.ID, ""); res.Err != nil {
 		t.Fatalf("approve: %v", res.Err)
 	}
@@ -155,11 +165,11 @@ func TestALinkMoveWaitsForApprovalAndKeepsHistory(t *testing.T) {
 	if n := r.count(`select count(*) from manages_relationship where id = $1 and ended_at is not null`, old); n != 1 {
 		t.Errorf("the old link is not kept as history")
 	}
-	if r.audits("approve", "approval") != 1 || r.audits("end", "relationship") != 1 || r.audits("create", "relationship") != 1 {
-		t.Errorf("audit rows: approve %d, end %d, create %d, want one each",
+	if r.audits("approve", "approval") != 2 || r.audits("end", "relationship") != 1 || r.audits("create", "relationship") != 2 {
+		t.Errorf("audit rows: approve %d, end %d, create %d, want 2, 1 and 2 for the first match and the move",
 			r.audits("approve", "approval"), r.audits("end", "relationship"), r.audits("create", "relationship"))
 	}
-	r.match()
+	r.matchAndApprove()
 	r.none("after the move")
 	// An item read before it was approved is gone.
 	if res := r.approve(a.ID, ""); !errors.Is(res.Err, storage.ErrApprovalChanged) {
@@ -180,8 +190,8 @@ func TestALinkMadeByHandIsPinned(t *testing.T) {
 		Downstream: "codec-2", Key: "ucc-device-id", Value: "d1"}, allRelScopes())
 	r.must(err)
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	r.match()
-	r.match()
+	r.matchAndApprove()
+	r.matchAndApprove()
 	r.wantLink("the match disagrees", "cloud", "d1", "codec-2 by hand")
 	a := r.only("the match disagrees")
 	if a.Kind != storage.ApprovalLinkMove || a.CurrentBy != "hand" || a.Current == nil || a.Current.Name != "codec-2" {
@@ -201,14 +211,15 @@ func TestARecordThatChangesIDRaisesARePoint(t *testing.T) {
 	r.at("codec-1", "", "")
 	r.says("codec-1", "serial-number", "SN1")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	r.match()
+	r.matchAndApprove()
 	old := r.relationship("manages_relationship", "cloud", "d1")
 	r.hears("cloud", "ucc-device-id", "d2", "serial-number=SN1")
-	r.match()
+	r.matchAndApprove()
 	r.wantLink("a new ID", "cloud", "d2", "")
-	r.wantLink("a new ID", "cloud", "d1", "codec-1 by match")
+	r.wantLink("a new ID", "cloud", "d1", "codec-1 by proposal")
+	r.wantMatch("a new ID", "cloud", "d2", "shared: Serial number SN1; also on d1 of 1; waiting")
 	a := r.only("a new ID")
-	if a.Kind != storage.ApprovalRePoint || a.Subject.Name != "d2" || a.Current == nil || a.Current.Name != "codec-1" || a.Replaces != "d1" {
+	if a.Kind != storage.ApprovalRePoint || a.Subject.Name != "d2" || a.Current == nil || a.Current.Name != "codec-1" || a.Replaces != "d1" || !on(a, "Serial number", "SN1") {
 		t.Fatalf("the item is %+v, want a re-point of d1's link to d2", a)
 	}
 	if res := r.approve(a.ID, ""); res.Err != nil {
@@ -220,7 +231,7 @@ func TestARecordThatChangesIDRaisesARePoint(t *testing.T) {
 	if n := r.count(`select count(*) from manages_relationship where id = $1 and ended_at is not null`, old); n != 1 {
 		t.Errorf("the old link is not kept as history")
 	}
-	r.match()
+	r.matchAndApprove()
 	r.none("after the re-point")
 }
 
@@ -235,7 +246,7 @@ func TestARejectedItemStaysGoneUntilTheFindingChanges(t *testing.T) {
 	r.says("codec-1", "serial-number", "SN1")
 	r.says("codec-2", "serial-number", "SN1")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	r.match()
+	r.matchAndApprove()
 	a := r.only("two have it")
 	res, err := r.gw.RejectApprovals(r.ctx, "", []string{a.ID}, allApprovalScopes())
 	r.must(err)
@@ -251,20 +262,20 @@ func TestARejectedItemStaysGoneUntilTheFindingChanges(t *testing.T) {
 	if named != "d1" {
 		t.Errorf("the reject audit row names %q, want the record d1", named)
 	}
-	r.match()
+	r.matchAndApprove()
 	r.none("rejected")
 	r.wantLink("rejected", "cloud", "d1", "")
 	r.at("codec-3", "", "")
 	r.says("codec-3", "serial-number", "SN1")
-	r.match()
+	r.matchAndApprove()
 	if b := r.only("a third has it"); len(b.Choices) != 3 {
 		t.Errorf("the item came back with %v, want all three", choiceNames(b))
 	}
 }
 
 // The inbox filters by kind and by location, and lists only the items of a
-// service the caller may update. An item whose choice the caller may not
-// update says so, and its approval is refused.
+// service the caller may update. Update of the service and read of the choice
+// approve one (#3889); update of the choice alone lists nothing.
 func TestTheInboxFiltersAndHoldsEachItemToItsPermission(t *testing.T) {
 	t.Parallel()
 	r := newMatchRig(t)
@@ -278,7 +289,7 @@ func TestTheInboxFiltersAndHoldsEachItemToItsPermission(t *testing.T) {
 	}
 	r.hears("cloud-e", "ucc-device-id", "de", "serial-number=SN-east")
 	r.hears("cloud-w", "ucc-device-id", "dw", "serial-number=SN-west")
-	r.match()
+	r.matchAndApprove()
 	sc := allApprovalScopes()
 	if n := len(r.approvals(storage.ApprovalFilter{}, sc)); n != 2 {
 		t.Fatalf("%d items, want two", n)
@@ -296,36 +307,53 @@ func TestTheInboxFiltersAndHoldsEachItemToItsPermission(t *testing.T) {
 	if _, err := r.gw.ListApprovals(r.ctx, storage.ApprovalFilter{Kind: "nonsense"}, sc); !errors.Is(err, storage.ErrApprovalKind) {
 		t.Errorf("an unknown kind: %v", err)
 	}
-	// A caller who may update in the east alone sees the east's item.
+	// A caller who may edit and command in the east alone sees the east's item,
+	// and may approve it.
+	inEast := scope.Set{LocationIDs: []string{r.ids["east"]}}
 	east := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, SystemRead: all,
-		ComponentUpdate: scope.Set{LocationIDs: []string{r.ids["east"]}}, SystemUpdate: scope.Set{LocationIDs: []string{r.ids["east"]}}}, LocationRead: all}
-	if got := r.approvals(storage.ApprovalFilter{}, east); len(got) != 1 || got[0].Subject.Name != "de" {
-		t.Errorf("the east's admin sees %+v, want de alone", got)
+		ComponentUpdate: inEast, ComponentCommand: inEast, SystemUpdate: inEast}, LocationRead: all}
+	if got := r.approvals(storage.ApprovalFilter{}, east); len(got) != 1 || got[0].Subject.Name != "de" || !got[0].CanApprove {
+		t.Errorf("the east's admin sees %+v, want de alone, approvable", got)
 	}
-	// One who may update the service and not what it would link to sees the
-	// item and may not approve it.
+	// One who holds both rights on the service and on one of its two choices sees
+	// the item, and may approve it with that choice and not the other.
+	some := scope.Set{SelfIDs: []string{r.ids["cloud-e"], r.ids["e1"]}}
 	svc := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, SystemRead: all,
-		ComponentUpdate: scope.Set{SelfIDs: []string{r.ids["cloud-e"]}}}, LocationRead: all}
+		ComponentUpdate: some, ComponentCommand: some}, LocationRead: all}
 	got := r.approvals(storage.ApprovalFilter{}, svc)
-	if len(got) != 1 || got[0].CanApprove || slices.ContainsFunc(got[0].Choices, func(c storage.ApprovalChoice) bool { return c.CanChoose }) {
-		t.Fatalf("the service's admin sees %+v, want one item it may not approve", got)
+	if len(got) != 1 || !got[0].CanApprove || len(got[0].Choices) != 2 || len(got[0].Missing) != 2 || got[0].Missing[0].On.Name != "e2" || got[0].Missing[1].On.Name != "e2" {
+		t.Fatalf("the service's admin sees %+v, want one item it may approve, with two rights missing on e2", got)
 	}
-	res, err := r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{{ID: got[0].ID, Choice: r.ids["e1"]}}, svc)
+	var rights *storage.LinkRightsError
+	res, err := r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{{ID: got[0].ID, Choice: r.ids["e2"]}}, svc)
 	r.must(err)
-	var end *storage.RelationshipEndError
-	if !errors.As(res[0].Err, &end) {
-		t.Errorf("approving without update on the choice: %v", res[0].Err)
+	if !errors.As(res[0].Err, &rights) {
+		t.Errorf("approving with the choice it lacks rights on: %v", res[0].Err)
+	}
+	// One who holds them on a choice and not the service sees the item, and its
+	// approval is refused.
+	e1 := scope.Set{SelfIDs: []string{r.ids["e1"]}}
+	display := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, SystemRead: all,
+		ComponentUpdate: e1, ComponentCommand: e1}, LocationRead: all}
+	if theirs := r.approvals(storage.ApprovalFilter{}, display); len(theirs) != 1 || theirs[0].ID != got[0].ID || theirs[0].CanApprove {
+		t.Errorf("the choice's editor sees %+v, want the item and no say in it", theirs)
+	}
+	res, err = r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{{ID: got[0].ID, Choice: r.ids["e1"]}}, display)
+	r.must(err)
+	if !errors.As(res[0].Err, &rights) || rights.Missing[0].End != "upstream" {
+		t.Errorf("approving with rights on the choice alone: %v", res[0].Err)
 	}
 	r.wantLink("refused", "cloud-e", "de", "")
-	// Several at once: each item on its own.
+	// Several at once: each item on its own, so the west's is refused to the
+	// east service's admin and the east's goes through.
 	ws := r.approvals(storage.ApprovalFilter{Location: "west"}, sc)
-	res, err = r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{{ID: got[0].ID, Choice: r.ids["e1"]}, {ID: ws[0].ID, Choice: r.ids["w2"]}}, sc)
+	res, err = r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{{ID: got[0].ID, Choice: r.ids["e1"]}, {ID: ws[0].ID, Choice: r.ids["w2"]}}, svc)
 	r.must(err)
-	if res[0].Err != nil || res[1].Err != nil {
-		t.Fatalf("approving two: %+v", res)
+	if res[0].Err != nil || res[1].Err == nil {
+		t.Fatalf("approving the east's and the west's as the east service's admin: %+v", res)
 	}
-	r.wantLink("both approved", "cloud-e", "de", "e1 by proposal")
-	r.wantLink("both approved", "cloud-w", "dw", "w2 by proposal")
+	r.wantLink("approved", "cloud-e", "de", "e1 by proposal")
+	r.wantLink("refused", "cloud-w", "dw", "")
 }
 
 // fakeSource is a kind the inbox does not know, as proposed connections will
@@ -336,7 +364,7 @@ func (fakeSource) Kinds() []string { return []string{"proposed_connection"} }
 
 func (fakeSource) List(context.Context, pgx.Tx, storage.ApprovalFilter, storage.ApprovalScopes) ([]storage.Approval, error) {
 	return []storage.Approval{{ID: "proposed_connection~1", Kind: "proposed_connection", Subject: storage.ApprovalSubject{Kind: "port", Name: "gi1/0/3"},
-		Permission: "component:update", CanApprove: true}}, nil
+		Permissions: []storage.LinkRight{{End: "upstream", Permission: "component:update"}}, CanApprove: true}}, nil
 }
 
 func (f fakeSource) Decide(_ context.Context, _ pgx.Tx, _ string, d storage.ApprovalDecision, _ bool, _ storage.ApprovalScopes) (storage.ApprovalDone, error) {
@@ -377,8 +405,8 @@ func TestAnItemWaitsSinceItsFindingFirstStood(t *testing.T) {
 		r.says(c, "serial-number", "SN1")
 	}
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	r.match()
-	if first := r.only("three have it").WaitingSince; !first.Equal(start) {
+	r.matchAndApprove()
+	if first := r.only("three have it").ProposedAt; !first.Equal(start) {
 		t.Fatalf("the item waits since %v, want %v", first, start)
 	}
 	storagetest.StopClock(t, r.dsn, start.Add(time.Minute))
@@ -387,16 +415,16 @@ func TestAnItemWaitsSinceItsFindingFirstStood(t *testing.T) {
 	r.at("panel-1", "", "")
 	r.says("panel-1", "serial-number", "SN9")
 	r.typed("codec-2", "mac-address", "02:00:00:00:00:02")
-	r.match()
-	if again := r.only("the same three").WaitingSince; !again.Equal(start) {
+	r.matchAndApprove()
+	if again := r.only("the same three").ProposedAt; !again.Equal(start) {
 		t.Errorf("the same finding waits since %v, want %v, when it first stood", again, start)
 	}
 	storagetest.StopClock(t, r.dsn, start.Add(2*time.Minute))
 	r.at("codec-4", "", "")
 	r.says("codec-4", "serial-number", "SN1")
-	r.match()
-	if moved := r.only("four have it"); !moved.WaitingSince.Equal(start.Add(2 * time.Minute)) {
-		t.Errorf("a new finding (%v) waits since %v, want %v", choiceNames(moved), moved.WaitingSince, start.Add(2*time.Minute))
+	r.matchAndApprove()
+	if moved := r.only("four have it"); !moved.ProposedAt.Equal(start.Add(2 * time.Minute)) {
+		t.Errorf("a new finding (%v) waits since %v, want %v", choiceNames(moved), moved.ProposedAt, start.Add(2*time.Minute))
 	}
 }
 
@@ -411,15 +439,15 @@ func TestALinkedRecordIsNotItsOwnCandidate(t *testing.T) {
 	r.at("codec-2", "", "")
 	r.typed("codec-1", "serial-number", "SN1")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	r.match()
-	r.wantLink("by its own serial number", "cloud", "d1", "codec-1 by match")
+	r.matchAndApprove()
+	r.wantLink("by its own serial number", "cloud", "d1", "codec-1 by proposal")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
 	// codec-1 no longer says it, so its only SN1 is what d1 sends through its link.
 	_, err := r.conn.Exec(r.ctx, `delete from match_value where component_id = $1`, r.ids["codec-1"])
 	r.must(err)
 	r.says("codec-2", "serial-number", "SN1")
-	r.match()
-	r.wantLink("the link stays", "cloud", "d1", "codec-1 by match")
+	r.matchAndApprove()
+	r.wantLink("the link stays", "cloud", "d1", "codec-1 by proposal")
 	r.wantFound("codec-2 alone says it", "cloud", "d1", storage.MatchMatched, 1)
 	if a := r.only("codec-2 alone says it"); a.Kind != storage.ApprovalLinkMove || !slices.Equal(choiceNames(a), []string{"codec-2"}) {
 		t.Errorf("the item is %s naming %v, want a link move to codec-2", a.Kind, choiceNames(a))
@@ -439,7 +467,7 @@ func TestAnItemNamesOnlyTheLocationsTheCallerMayRead(t *testing.T) {
 	r.says("codec-1", "serial-number", "SN1")
 	r.says("codec-2", "serial-number", "SN1")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	r.match()
+	r.matchAndApprove()
 	if a := r.only("two have it"); len(a.Locations) != 1 || a.Locations[0].Name != "exec-floor" {
 		t.Fatalf("with location read the item is at %+v, want exec-floor", a.Locations)
 	}
@@ -462,7 +490,7 @@ func TestARejectionEndsWithTheFindingItAnswered(t *testing.T) {
 	r.says("codec-1", "serial-number", "SN1")
 	r.says("codec-2", "serial-number", "SN1")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	r.match()
+	r.matchAndApprove()
 	a := r.only("two have it")
 	res, err := r.gw.RejectApprovals(r.ctx, "", []string{a.ID}, allApprovalScopes())
 	r.must(err)
@@ -471,10 +499,10 @@ func TestARejectionEndsWithTheFindingItAnswered(t *testing.T) {
 	}
 	r.none("rejected")
 	r.says("codec-3", "serial-number", "SN1")
-	r.match()
+	r.matchAndApprove()
 	r.only("a third has it")
 	r.says("codec-3", "serial-number", "SN9")
-	r.match()
+	r.matchAndApprove()
 	if b := r.only("back to the two"); !slices.Equal(choiceNames(b), []string{"codec-1", "codec-2"}) {
 		t.Errorf("the item came back naming %v, want the two", choiceNames(b))
 	}
@@ -492,7 +520,7 @@ func TestAnItemIDThatIsNotTextIsNotFound(t *testing.T) {
 	r.says("codec-1", "serial-number", "SN1")
 	r.says("codec-2", "serial-number", "SN1")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	r.match()
+	r.matchAndApprove()
 	a := r.only("two have it")
 	parts := strings.Split(a.ID, "~")
 	nul, bad := slices.Clone(parts), slices.Clone(parts)
@@ -524,7 +552,7 @@ func TestAChoiceIsACandidatesUUIDOnly(t *testing.T) {
 	r.says("codec-1", "serial-number", "SN1")
 	r.says("codec-2", "serial-number", "SN1")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	r.match()
+	r.matchAndApprove()
 	a := r.only("two have it")
 	if res := r.approve(a.ID, "codec-2"); !errors.Is(res.Err, storage.ErrApprovalChoice) {
 		t.Errorf("choosing a candidate by its name: %v, want refused as no choice", res.Err)
@@ -554,7 +582,7 @@ func TestAChoiceThatIsNotTextNamesNothing(t *testing.T) {
 	r.says("panel-2", "serial-number", "SN2")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
 	r.hears("cloud", "ucc-device-id", "d2", "serial-number=SN2")
-	r.match()
+	r.matchAndApprove()
 	ids := map[string]string{}
 	for _, a := range r.approvals(storage.ApprovalFilter{}, allApprovalScopes()) {
 		ids[a.Subject.Name] = a.ID
@@ -586,7 +614,7 @@ func TestTwoCandidatesThatShareANameAreChosenByUUID(t *testing.T) {
 	r.at("codec", "", "room-b")
 	r.says("codec", "serial-number", "SN1")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	r.match()
+	r.matchAndApprove()
 	item := r.only("two named codec have it")
 	if res := r.approve(item.ID, "codec"); !errors.Is(res.Err, storage.ErrApprovalChoice) {
 		t.Errorf("choosing a name two candidates share: %v", res.Err)
@@ -612,10 +640,10 @@ func TestAChoiceNamesOnlyACandidateTheCallerMayRead(t *testing.T) {
 		r.says(c, "serial-number", "SN1")
 	}
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	r.match()
+	r.matchAndApprove()
 	some := scope.Set{SelfIDs: []string{r.ids["cloud"], r.ids["codec-1"], r.ids["codec-2"]}}
 	sc := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: some, SystemRead: some,
-		ComponentUpdate: all, SystemUpdate: all}, LocationRead: all}
+		ComponentUpdate: all, SystemUpdate: all, ComponentCommand: all}, LocationRead: all}
 	got := r.approvals(storage.ApprovalFilter{}, sc)
 	if len(got) != 1 || len(got[0].Choices) != 2 {
 		t.Fatalf("the reader of two sees %+v, want one item naming two", got)
@@ -649,7 +677,7 @@ func TestAnItemSaysWhenTheMatchFoundMoreThanItNames(t *testing.T) {
 	r.says("panel-2", "serial-number", "SN2")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
 	r.hears("cloud", "ucc-device-id", "d2", "serial-number=SN2")
-	r.match()
+	r.matchAndApprove()
 	items := r.approvals(storage.ApprovalFilter{}, allApprovalScopes())
 	if len(items) != 2 {
 		t.Fatalf("%d items, want two", len(items))
@@ -668,7 +696,7 @@ func TestAnItemSaysWhenTheMatchFoundMoreThanItNames(t *testing.T) {
 	}
 }
 
-// moveRig is a record the match linked to codec-1 and now finds codec-2 for:
+// moveRig is a record linked to codec-1 that the match now finds codec-2 for:
 // one link move waits.
 func moveRig(t *testing.T) (*matchRig, storage.Approval) {
 	t.Helper()
@@ -679,10 +707,10 @@ func moveRig(t *testing.T) (*matchRig, storage.Approval) {
 	}
 	r.says("codec-1", "serial-number", "SN1")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	r.match()
+	r.matchAndApprove()
 	r.says("codec-1", "serial-number", "SN9")
 	r.says("codec-2", "serial-number", "SN1")
-	r.match()
+	r.matchAndApprove()
 	return r, r.only("the serial number moved")
 }
 
@@ -697,7 +725,7 @@ func TestAnItemWithOneChoiceTakesThatOneOrNone(t *testing.T) {
 			t.Errorf("choice %q on a link move: %v, want it refused as no choice", choice, res.Err)
 		}
 	}
-	r.wantLink("the stray choices refused", "cloud", "d1", "codec-1 by match")
+	r.wantLink("the stray choices refused", "cloud", "d1", "codec-1 by proposal")
 	if res := r.approve(a.ID, r.ids["codec-2"]); res.Err != nil {
 		t.Fatalf("its own target: %v", res.Err)
 	}
@@ -706,7 +734,8 @@ func TestAnItemWithOneChoiceTakesThatOneOrNone(t *testing.T) {
 
 // An item names the link it ends: when a person changes that link after the
 // list was read, approving the item read before is refused, rather than
-// ending a link the admin was never shown. Read again, it goes through.
+// ending a link the admin was never shown. The match proposes the move again,
+// from the new link, and that one goes through.
 func TestAMoveWhoseLinkChangedSinceItWasReadIsRefused(t *testing.T) {
 	t.Parallel()
 	r, a := moveRig(t)
@@ -718,6 +747,8 @@ func TestAMoveWhoseLinkChangedSinceItWasReadIsRefused(t *testing.T) {
 		t.Errorf("approving the move read before the link changed: %v, want it refused as changed", res.Err)
 	}
 	r.wantLink("the stale approval refused", "cloud", "d1", "codec-3 by hand")
+	r.none("before the match looks at the new link")
+	r.match()
 	b := r.only("read again")
 	if b.Current == nil || b.Current.Name != "codec-3" {
 		t.Fatalf("read again, the move is %+v, want it to end the link to codec-3", b)
@@ -742,7 +773,7 @@ func TestALocationFilterSearchesPastTheNewestTheListHolds(t *testing.T) {
 	r.says("w1", "serial-number", "SN-W")
 	r.says("w2", "serial-number", "SN-W")
 	r.hears("cloud", "ucc-device-id", "dw", "serial-number=SN-W")
-	r.match()
+	r.matchAndApprove()
 	n := storage.ApprovalsMost + 1
 	rows, err := r.conn.Query(r.ctx, `insert into component (name, location_id, product_id)
 		select 'e-' || g || '-' || p, $1, (select product_id from component where id = $3)
@@ -765,7 +796,7 @@ func TestALocationFilterSearchesPastTheNewestTheListHolds(t *testing.T) {
 	}
 	_, err = r.gw.LandBatch(r.ctx, b)
 	r.must(err)
-	r.match()
+	r.matchAndApprove()
 	if all := r.approvals(storage.ApprovalFilter{}, allApprovalScopes()); len(all) != storage.ApprovalsMost {
 		t.Fatalf("%d items list, want the newest %d", len(all), storage.ApprovalsMost)
 	}
@@ -788,7 +819,7 @@ func TestAnApprovalTakesTheRecordsRowsInThePasssOrder(t *testing.T) {
 	r.says("codec-1", "serial-number", "SN1")
 	r.says("codec-2", "serial-number", "SN1")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	r.match()
+	r.matchAndApprove()
 	a := r.only("two have it")
 
 	// The pass's side: the unmatched record FOR UPDATE, as writeMatches takes it.
@@ -840,7 +871,7 @@ func TestAnItemIDNamesNothingTheCallerMayNotRead(t *testing.T) {
 	link := r.relationship("manages_relationship", "cloud", "d1")
 	cloud := scope.Set{SelfIDs: []string{r.ids["cloud"]}}
 	sc := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: cloud, SystemRead: cloud,
-		ComponentUpdate: all, SystemUpdate: all}, LocationRead: all}
+		ComponentUpdate: all, SystemUpdate: all, ComponentCommand: all}, LocationRead: all}
 	got := r.approvals(storage.ApprovalFilter{}, sc)
 	if len(got) != 1 || len(got[0].Choices) != 0 || !got[0].CurrentHidden || got[0].CanApprove {
 		t.Fatalf("the reader of the service alone sees %+v, want one move naming neither end", got)
@@ -888,7 +919,7 @@ func TestAnItemKeepsToItsRecordsOwnKey(t *testing.T) {
 	if res := r.approve(a.ID, ""); !errors.Is(res.Err, storage.ErrRecordKeyNotInEffect) {
 		t.Errorf("approving a record under a shadowed key: %v, want it refused as a key not in effect", res.Err)
 	}
-	r.wantLink("refused", "cloud", "d1", "codec-1 by match")
+	r.wantLink("refused", "cloud", "d1", "codec-1 by proposal")
 	if n := r.count(`select count(*) from manages_relationship where key_id = $1`, local); n != 0 {
 		t.Errorf("%d links under the operator's key, want none", n)
 	}

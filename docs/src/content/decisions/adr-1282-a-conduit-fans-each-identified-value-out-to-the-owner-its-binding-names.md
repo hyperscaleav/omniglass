@@ -30,6 +30,9 @@ refs: [1282, 456, 1024, 510, 422, 161]
      update on the system it observes), and one record is held by one store only: a binding and an
      observation relationship never hold the same record. See
      [ADR-3624](/developer/architecture/decisions/adr-3624/).
+     **Amended (#3889):** bindings are now relationships, and making one takes rights on both ends: edit and
+     command on both components, or update on both when the record is about a system
+     ([ADR-3889](/developer/architecture/decisions/adr-3889/)).
   3. **Where it lives** (decision 2). Under the conduit,
      `/components/{name}/identity-bindings/{key}/{value}`, beside the unbound inbox it is bound from;
      an owner-side read is later. The list names an owner only inside the caller's read on its tier

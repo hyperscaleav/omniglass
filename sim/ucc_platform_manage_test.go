@@ -108,7 +108,7 @@ func TestARebootThroughThePlatformClearsAHungCodec(t *testing.T) {
 }
 
 // Every kind of component the platform lists can be rebooted through it, and a
-// bar's volume set (#3760): a match makes the platform manage all it lists.
+// bar's volume set (#3760): the platform can manage all it lists.
 func TestThePlatformManagesABarAndItsPanels(t *testing.T) {
 	for product, profile := range map[string]string{"kestrel-vroom": "kestrel-bar", "newtron-panel-7": "newtron-panel", "newtron-slate-5": "newtron-slate"} {
 		e := shippedEngine(t)

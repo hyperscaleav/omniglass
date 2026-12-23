@@ -120,7 +120,9 @@ func belowNarrowMetric(t *testing.T, dsn string) {
 			e.Name() == metricTrendFirstLastFile {
 			continue
 		}
-		if _, err := conn.Exec(context.Background(), strings.TrimPrefix(up, "-- migrate:up")); err != nil {
+		// The migrate:up line goes with any options on it, such as transaction:false.
+		_, sql, _ := strings.Cut(strings.TrimPrefix(up, "-- migrate:up"), "\n")
+		if _, err := conn.Exec(context.Background(), sql); err != nil {
 			t.Fatalf("re-apply %s beside the wide metric lane: %v", e.Name(), err)
 		}
 	}

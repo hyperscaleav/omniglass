@@ -117,12 +117,12 @@ func newOriginRig(t *testing.T) *originRig {
 	}
 	if _, err := gw.CreateRelationship(ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: "meetings-cloud",
 		DownstreamKind: "system", Downstream: "boardroom", Key: "ucc-room-id", Value: "zr-1"},
-		storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}); err != nil {
+		storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all, ComponentCommand: all}); err != nil {
 		t.Fatalf("manage the boardroom: %v", err)
 	}
 	if _, err := gw.CreateRelationship(ctx, "", storage.RelationshipSpec{Type: "schedules", Upstream: "bookings-cloud",
 		DownstreamKind: "system", Downstream: "huddle", Key: "ucc-room-id", Value: "cal-1"},
-		storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}); err != nil {
+		storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all, ComponentCommand: all}); err != nil {
 		t.Fatalf("schedule the huddle: %v", err)
 	}
 	busSrv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, gw)

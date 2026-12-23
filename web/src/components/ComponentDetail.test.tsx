@@ -131,6 +131,7 @@ function world(w: World = {}): Table {
     "/components/{name}/ports": { component: "x", ports: [] },
     "/components/{name}/relationships": { relationships: [], hidden_upstreams: 0, hidden_downstreams: 0 },
     "/components/{name}/unmatched": { records: [] },
+    "/approvals": { approvals: [] },
     "/views/components/{name}/event-rules": { event_rules: [], actions: [] },
     "/views/components/{name}/calc-rules": { calc_rules: [], actions: [] },
     ...w.over,
@@ -957,6 +958,55 @@ describe("what a service reported on others (#3739)", () => {
     await screen.findByTestId("timeline-tab");
     await timeline.server.settle();
     expect(reportedCalls(timeline.server).map((c) => c.path).sort()).toEqual([`/components/${CID}/reported/events`, `/components/${CID}/reported/logs`]);
+  });
+});
+
+// What a service's match proposes is the first thing on its Overview (#3889),
+// and takes no space once nothing waits.
+describe("what waits for approval on a service", () => {
+  const waits = { id: "first_match~1", // an item's address, not a uuid
+    kind: "first_match", subject: { kind: "record", name: "dev-9", key: "ucc-device-id" }, matched_on: { field: "Serial number", value: "SN9", components: [] },
+    choices: [{ kind: "component", id: uuidFor("cd-codec"), name: "codec-1" }], found: 1, can_approve: true, permission: "component:update", proposed_at: iso(60) };
+
+  it("is the first card on Overview, above What it is and the alarms", async () => {
+    await mountPage(undefined, { component: { reports_on_others: true }, over: { "/approvals": { approvals: [waits] } } });
+    const list = await screen.findByTestId("approvals-list");
+    expect(list.previousElementSibling).toBeNull();
+    expect(list.compareDocumentPosition(screen.getByTestId("leaf-identity")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getAllByTestId("approvals-list")).toHaveLength(1);
+  });
+
+  it("is not there when nothing waits", async () => {
+    await mountPage(undefined, { component: { reports_on_others: true } });
+    await screen.findByTestId("leaf-identity");
+    expect(screen.queryByTestId("approvals-list")).toBeNull();
+  });
+
+  it("is there for a new service, whose records are all unmatched, and still says what was approved once none are", async () => {
+    let done = false;
+    const heard = { relationship_type: "manages", key: "ucc-device-id", value: "dev-9", count: 1, first_heard_at: iso(60), last_heard_at: iso(60), keys_carried: [] };
+    const { server } = await mountPage(undefined, { over: {
+      "/components/{name}/unmatched": () => ({ component: "x", records: done ? [] : [heard] }),
+      "/approvals": (req: Req) => ({ approvals: !done && req.query.get("upstream") === CID ? [waits] : [] }),
+      "POST /approvals:approve": () => ((done = true), { results: [{ id: waits.id, outcome: "approved" }] }),
+    } });
+    const list = await screen.findByTestId("approvals-list");
+    expect(within(list).getByText("Waiting for approval")).toBeTruthy();
+    const before = server.callsTo("GET", `/components/${CID}/relationships`).length;
+    fireEvent.click(within(list).getByRole("checkbox", { name: "Pick every item" }));
+    fireEvent.click(within(list).getByRole("button", { name: /^Approve 1/ }));
+    await waitFor(() => expect(screen.queryByTestId("approvals-list")).toBeNull());
+    expect(screen.getByTestId("approvals-said").textContent).toContain("1 approved.");
+    // The relationship cards read again, so the new link shows.
+    expect(server.callsTo("GET", `/components/${CID}/relationships`).length).toBeGreaterThan(before);
+  });
+
+  it("is not asked for on a component that reports on no other, or for a reader who cannot approve", async () => {
+    const quiet = await mountPage();
+    expect(quiet.server.calls.some((c) => c.path === "/approvals")).toBe(false);
+    cleanup();
+    const viewer = await mountPage(undefined, { actions: ["read"], component: { reports_on_others: true } });
+    expect(viewer.server.calls.some((c) => c.path === "/approvals" || c.path.endsWith("/unmatched"))).toBe(false);
   });
 });
 
