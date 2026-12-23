@@ -155,8 +155,8 @@ func (p *PG) chooseManager(ctx context.Context, tx pgx.Tx, ct *CommandType, comp
 		m := &managers[i]
 		if !m.trusted && !issuable[m.id] {
 			if forbidden == nil {
-				forbidden = &CommandRouteRefusal{Forbidden: true, Reason: fmt.Sprintf("%s manages this component through a link that what the component reports does not confirm, "+
-					"so a command through %s needs your permission to send commands to %s too", m.name, m.name, m.name)}
+				forbidden = &CommandRouteRefusal{Forbidden: true, Reason: fmt.Sprintf("%s sends commands to this component, but nothing the component reports confirms that link yet. "+
+					"To send this command you also need permission to send commands to %s", m.name, m.name)}
 			}
 			continue
 		}

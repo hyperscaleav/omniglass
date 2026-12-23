@@ -790,7 +790,7 @@ func TestAMatchGivesNobodyACommand(t *testing.T) {
 	before := r.count(t, `select count(*) from command where component_id = $1`, r.codec)
 	err = reboot(codecOnly)
 	var refused *storage.CommandRouteRefusal
-	if !errors.As(err, &refused) || !refused.Forbidden || !strings.Contains(refused.Reason, "ucc-cloud manages this component through a link that what the component reports does not confirm") {
+	if !errors.As(err, &refused) || !refused.Forbidden || refused.Reason != "ucc-cloud sends commands to this component, but nothing the component reports confirms that link yet. To send this command you also need permission to send commands to ucc-cloud" {
 		t.Fatalf("with the codec alone over an untrusted link = %v, want a forbidden refusal naming the platform", err)
 	}
 	if strings.Contains(refused.Reason, "D-1") || strings.Contains(refused.Reason, r.uccEP) {
