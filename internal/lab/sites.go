@@ -228,7 +228,12 @@ func (r *Runner) waitSites(ctx context.Context, lab *Lab, c *http.Client, cfg Co
 			return false, nil
 		}
 		last = states
-		if line := SitesSummary(states); line != lastLine {
+		line := SitesSummary(states)
+		if cfg.Sandbox {
+			// Its one outpost is not a site.
+			_, line, _ = strings.Cut(line, "; ")
+		}
+		if line != lastLine {
 			r.step("sites", line)
 			lastLine = line
 		}
@@ -240,7 +245,7 @@ func (r *Runner) waitSites(ctx context.Context, lab *Lab, c *http.Client, cfg Co
 		return true, nil
 	})
 	if errors.Is(err, errTimedOut) || errors.Is(err, context.DeadlineExceeded) {
-		return &SitesNotUpError{Timeout: cfg.ScaleRun.Timeout, States: last}
+		return &SitesNotUpError{Timeout: cfg.ScaleRun.Timeout, Sandbox: cfg.Sandbox, States: last}
 	}
 	return err
 }
@@ -248,6 +253,8 @@ func (r *Runner) waitSites(ctx context.Context, lab *Lab, c *http.Client, cfg Co
 // SitesNotUpError is a scale lab that did not come up in time: what it
 // waited for last, and how far every site had come.
 type SitesNotUpError struct {
+	// Sandbox says it was a sandbox (#3945), not a scale lab.
+	Sandbox bool
 	Timeout time.Duration
 	// Stage, when set, is the bring-up's stage the time ran out in, before
 	// the sites were waited on.
@@ -256,7 +263,11 @@ type SitesNotUpError struct {
 }
 
 func (e *SitesNotUpError) Error() string {
-	head := fmt.Sprintf("The scale lab did not come up within %s", e.Timeout)
+	what := "scale lab"
+	if e.Sandbox {
+		what = "sandbox"
+	}
+	head := fmt.Sprintf("The %s did not come up within %s", what, e.Timeout)
 	if e.Stage != "" {
 		head += ": the time ran out " + e.Stage
 	}

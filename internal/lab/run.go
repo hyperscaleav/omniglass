@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/cookiejar"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,6 +40,10 @@ type Runner struct {
 	// measurement restarts the server to run its retention pass, #1556) is
 	// a gap of seconds, a crash is not.
 	RestartGrace time.Duration
+	// DropsUnroutable reports whether this machine drops packets from a bridge
+	// it has no address on, which is what keeps the sandbox's from being
+	// answered or acted on here. A sandbox is refused without it.
+	DropsUnroutable func(bridge string) error
 }
 
 // Config is one run's settings.
@@ -66,6 +71,8 @@ type Config struct {
 	// WhilePID, when set, ends the hold once that process is gone, so a
 	// script killed too hard to stop its lab leaves none behind.
 	WhilePID int
+	// Sandbox runs the plan sealed, in one container (#3945).
+	Sandbox bool
 	// ScaleRun is a scale lab's capacity check and bring-up bound; it is
 	// set exactly when the options plan one (Options.Scale).
 	ScaleRun *ScaleRun
@@ -91,6 +98,9 @@ type Lab struct {
 	// client carries the login's session, for the readiness reads and the
 	// ready file's token.
 	client *http.Client
+	// lifeline is held open for as long as the lab is: a sandbox ends when it
+	// closes, which it does however this process ends.
+	lifeline io.Closer
 }
 
 // ID is the container id of a service.
@@ -114,7 +124,18 @@ func (r *Runner) Run(ctx context.Context, cfg Config) (*Lab, error) {
 		return nil, err
 	}
 	var capacity *Capacity
-	if cfg.ScaleRun != nil {
+	if cfg.Sandbox {
+		// Its size is the container's own limits, not the host's.
+		if spec, err = spec.Sandboxed(); err != nil {
+			return nil, err
+		}
+		if err := r.checkSandboxHost(ctx, spec.Sandbox); err != nil {
+			return nil, err
+		}
+		wary := *r
+		wary.HTTP = waryClient(r.HTTP)
+		r = &wary
+	} else if cfg.ScaleRun != nil {
 		// A scale lab's Postgres is sized from the host and the fleet
 		// (#1930): once the options are known good, the host is read and the
 		// lab planned again with the buffers the assessment settles.
@@ -154,6 +175,7 @@ func (r *Runner) Run(ctx context.Context, cfg Config) (*Lab, error) {
 		}
 	}
 	err = r.hold(ctx, lab, cfg.WhilePID)
+	runtime.KeepAlive(lab.lifeline)
 	r.say("")
 	var gone *heldForGone
 	if errors.As(err, &gone) {
@@ -220,13 +242,17 @@ func (r *Runner) preflight(ctx context.Context, spec Spec, cfg Config, capacity 
 // up creates the project and waits until it is ready. A scale lab's whole
 // bring-up is bounded by its timeout; past it, the error names what is not up.
 func (r *Runner) up(ctx context.Context, spec Spec, cfg Config) (*Lab, error) {
+	stages := r.upStages
+	if spec.Sandbox != nil {
+		stages = r.upSandbox
+	}
 	if cfg.ScaleRun == nil || cfg.ScaleRun.Timeout <= 0 {
-		return r.upStages(ctx, spec, cfg, new(string))
+		return stages(ctx, spec, cfg, new(string))
 	}
 	bounded, cancel := context.WithTimeout(ctx, cfg.ScaleRun.Timeout)
 	defer cancel()
 	stage := new(string)
-	lab, err := r.upStages(bounded, spec, cfg, stage)
+	lab, err := stages(bounded, spec, cfg, stage)
 	var notUp *SitesNotUpError
 	if err != nil && !errors.As(err, &notUp) && ctx.Err() == nil &&
 		(errors.Is(err, errTimedOut) || errors.Is(bounded.Err(), context.DeadlineExceeded)) {
@@ -234,9 +260,48 @@ func (r *Runner) up(ctx context.Context, spec Spec, cfg Config) (*Lab, error) {
 		for i, n := range cfg.SiteOutposts {
 			states[i] = SiteState{Outpost: n.Name, Want: n.Components}
 		}
-		return nil, &SitesNotUpError{Timeout: cfg.ScaleRun.Timeout, Stage: *stage, States: states}
+		return nil, &SitesNotUpError{Timeout: cfg.ScaleRun.Timeout, Sandbox: cfg.Sandbox, Stage: *stage, States: states}
 	}
 	return lab, err
+}
+
+// images makes sure the omniglass image and the others the lab runs are here,
+// pulling what is not, and returns the omniglass image's ID.
+func (r *Runner) images(ctx context.Context, img ImageChoice, others ...string) (string, error) {
+	imageID := img.ID
+	for _, ref := range append([]string{img.Ref}, others...) {
+		if ref == img.Ref && imageID != "" {
+			// Preflight found it and pinned its ID; the tag is not read again.
+			continue
+		}
+		_, found, err := r.Engine.InspectImage(ctx, ref)
+		if err != nil {
+			return "", err
+		}
+		if found {
+			continue
+		}
+		if ref == img.Ref && !img.Pull {
+			return "", fmt.Errorf("the image %s is not built; run `make`", ref)
+		}
+		r.step("image", "pulling "+ref+" (a one-time download)")
+		if err := pullImage(ctx, ref, r.Engine.PullImage, func(m string) { r.step("image", m) }); err != nil {
+			return "", fmt.Errorf("pull %s: %w", ref, err)
+		}
+	}
+	if imageID == "" {
+		// A pulled image has no ID until it is local.
+		info, found, err := r.Engine.InspectImage(ctx, img.Ref)
+		if err != nil {
+			return "", err
+		}
+		if !found {
+			return "", fmt.Errorf("the image %s is not present after its pull", img.Ref)
+		}
+		imageID = info.ID
+	}
+	r.step("image", fmt.Sprintf("%s (%s)", img.Ref, img.Why))
+	return imageID, nil
 }
 
 // upStages is the bring-up, stage by stage, recording in stage the one it
@@ -244,43 +309,14 @@ func (r *Runner) up(ctx context.Context, spec Spec, cfg Config) (*Lab, error) {
 func (r *Runner) upStages(ctx context.Context, spec Spec, cfg Config, stage *string) (*Lab, error) {
 	lab := &Lab{Spec: spec, ids: map[string]string{}, guarded: []string{"db", "server"}}
 	*stage = "pulling the images"
-	imageID := cfg.Image.ID
-	refs := []string{cfg.Image.Ref, PostgresImage}
+	refs := []string{PostgresImage}
 	if spec.IdP.Name != "" {
 		refs = append(refs, spec.IdP.Image)
 	}
-	for _, ref := range refs {
-		if ref == cfg.Image.Ref && imageID != "" {
-			// Preflight found it and pinned its ID; the tag is not read again.
-			continue
-		}
-		_, found, err := r.Engine.InspectImage(ctx, ref)
-		if err != nil {
-			return nil, err
-		}
-		if found {
-			continue
-		}
-		if ref == cfg.Image.Ref && !cfg.Image.Pull {
-			return nil, fmt.Errorf("the image %s is not built; run `make`", ref)
-		}
-		r.step("image", "pulling "+ref+" (a one-time download)")
-		if err := pullImage(ctx, ref, r.Engine.PullImage, func(m string) { r.step("image", m) }); err != nil {
-			return nil, fmt.Errorf("pull %s: %w", ref, err)
-		}
+	imageID, err := r.images(ctx, cfg.Image, refs...)
+	if err != nil {
+		return nil, err
 	}
-	if imageID == "" {
-		// A pulled image has no ID until it is local.
-		info, found, err := r.Engine.InspectImage(ctx, cfg.Image.Ref)
-		if err != nil {
-			return nil, err
-		}
-		if !found {
-			return nil, fmt.Errorf("the image %s is not present after its pull", cfg.Image.Ref)
-		}
-		imageID = info.ID
-	}
-	r.step("image", fmt.Sprintf("%s (%s)", cfg.Image.Ref, cfg.Image.Why))
 	// The lab reports the spec as planned (the reference a person gave);
 	// its containers run the pinned image.
 	run := spec.WithImage(imageID)
@@ -302,7 +338,7 @@ func (r *Runner) upStages(ctx context.Context, spec Spec, cfg Config, stage *str
 			return nil, fmt.Errorf("create the volume %s: %w", v.Name, err)
 		}
 	}
-	if err := r.Engine.CreateNetwork(ctx, spec.Network, spec.NetworkLabels); err != nil {
+	if _, err := r.Engine.CreateNetwork(ctx, Network{Name: spec.Network, Labels: spec.NetworkLabels}); err != nil {
 		return nil, fmt.Errorf("create the network %s: %w", spec.Network, err)
 	}
 	r.step("network", spec.Network+" (a private bridge; only the console is published)")
@@ -378,47 +414,13 @@ func (r *Runner) upStages(ctx context.Context, spec Spec, cfg Config, stage *str
 	if err != nil {
 		return nil, fmt.Errorf("start the server: %w", err)
 	}
-	var st ContainerState
-	if err := r.waitFor(ctx, "the server's published port", func() (bool, error) {
-		st, err = r.Engine.Inspect(ctx, id)
-		if err != nil {
-			return false, err
-		}
-		return st.Published[consolePort] != "", nil
-	}); err != nil {
+	if err := r.waitConsole(ctx, lab, "server", "server"); err != nil {
 		return nil, err
 	}
-	pub := st.Published[consolePort]
-	lab.ConsoleURL, lab.BaseURL = consoleURLs(pub)
-	if err := r.waitFor(ctx, "the server to answer", func() (bool, error) {
-		st, err := r.Engine.Inspect(ctx, id)
-		if err != nil {
-			return false, err
-		}
-		if !st.Running && !st.Restarting {
-			return false, r.stopped(ctx, "server", id, st)
-		}
-		resp, err := r.HTTP.Get(lab.BaseURL + "/api/v1/healthz")
-		if err != nil {
-			return false, nil
-		}
-		resp.Body.Close()
-		return resp.StatusCode == http.StatusOK, nil
-	}); err != nil {
-		return nil, r.withLogs(ctx, err, "server", id)
-	}
-	r.step("server", "answering at "+lab.ConsoleURL)
 
-	user, password := Login(spec)
-	client, err := r.signIn(ctx, lab.BaseURL, spec.Public, user, password)
+	client, err := r.proveLogin(ctx, lab)
 	if err != nil {
 		return nil, err
-	}
-	lab.client = client
-	if spec.Public {
-		r.step("sign in", "guest sign-in works (read-only; every other login is disabled)")
-	} else {
-		r.step("sign in", fmt.Sprintf("the login %s / %s works", user, password))
 	}
 
 	if cfg.ScaleRun != nil && cfg.NoOutpost {
@@ -477,6 +479,60 @@ func (r *Runner) upStages(ctx context.Context, spec Spec, cfg Config, stage *str
 		return nil, r.withLogs(ctx, err, "outpost", id)
 	}
 	return lab, nil
+}
+
+// waitConsole waits until the console answers on this machine, through the port
+// the publisher service publishes, for as long as the service that runs the
+// server is up.
+func (r *Runner) waitConsole(ctx context.Context, lab *Lab, publisher, server string) error {
+	var st ContainerState
+	if err := r.waitFor(ctx, "the server's published port", func() (bool, error) {
+		var err error
+		st, err = r.Engine.Inspect(ctx, lab.ID(publisher))
+		if err != nil {
+			return false, err
+		}
+		return st.Published[consolePort] != "", nil
+	}); err != nil {
+		return err
+	}
+	lab.ConsoleURL, lab.BaseURL = consoleURLs(st.Published[consolePort])
+	id := lab.ID(server)
+	if err := r.waitFor(ctx, "the server to answer", func() (bool, error) {
+		st, err := r.Engine.Inspect(ctx, id)
+		if err != nil {
+			return false, err
+		}
+		if !st.Running && !st.Restarting {
+			return false, r.stopped(ctx, server, id, st)
+		}
+		resp, err := r.HTTP.Get(lab.BaseURL + "/api/v1/healthz")
+		if err != nil {
+			return false, nil
+		}
+		resp.Body.Close()
+		return resp.StatusCode == http.StatusOK, nil
+	}); err != nil {
+		return r.withLogs(ctx, err, server, id)
+	}
+	r.step("server", "answering at "+lab.ConsoleURL)
+	return nil
+}
+
+// proveLogin signs in with the lab's login, keeping the session on the lab.
+func (r *Runner) proveLogin(ctx context.Context, lab *Lab) (*http.Client, error) {
+	user, password := Login(lab.Spec)
+	client, err := r.signIn(ctx, lab.BaseURL, lab.Spec.Public, user, password)
+	if err != nil {
+		return nil, err
+	}
+	lab.client = client
+	if lab.Spec.Public {
+		r.step("sign in", "guest sign-in works (read-only; every other login is disabled)")
+	} else {
+		r.step("sign in", fmt.Sprintf("the login %s / %s works", user, password))
+	}
+	return client, nil
 }
 
 // checkPushers says, by name, each pusher whose token the server refuses, and
@@ -596,6 +652,9 @@ func (r *Runner) stopped(ctx context.Context, service, id string, st ContainerSt
 }
 
 func (r *Runner) withLogs(ctx context.Context, err error, service, id string) error {
+	if service == sandboxService {
+		return r.withSandboxLogs(ctx, err, id)
+	}
 	logs, lerr := r.Engine.Logs(context.WithoutCancel(ctx), id, 20)
 	if lerr != nil || strings.TrimSpace(logs) == "" {
 		return err
@@ -882,6 +941,10 @@ func (r *Runner) reapThrowaway(ctx context.Context) error {
 // readyBanner is what a person needs once the lab is up: where to go, how to
 // sign in, how to stop it, and what to do next.
 func (r *Runner) readyBanner(lab *Lab, cfg Config) {
+	if lab.Spec.Sandbox != nil {
+		r.sandboxBanner(lab)
+		return
+	}
 	r.say("")
 	r.say("Your omniglass lab is ready (it took %s).", lab.Took)
 	if lab.Pending != "" {

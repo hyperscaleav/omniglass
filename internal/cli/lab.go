@@ -46,7 +46,7 @@ func newLabCmd(version, imageDigest string) *cobra.Command {
 		Use:   "lab",
 		Short: "A working omniglass on Docker, to learn on",
 	}
-	group.AddCommand(newLabRunCmd(version, imageDigest), newLabMeasureCmd(), newLabPerfCmd(), newLabSoakCmd(), newLabSeedCmd())
+	group.AddCommand(newLabRunCmd(version, imageDigest), newLabSandboxCmd(version, imageDigest), newLabMeasureCmd(), newLabPerfCmd(), newLabSoakCmd(), newLabSeedCmd())
 	return group
 }
 
@@ -85,22 +85,8 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 			"database.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			sigs := []os.Signal{os.Interrupt, syscall.SIGTERM}
-			if script.whilePID != 0 {
-				// A lab held for a script is the script's to stop, with
-				// one SIGTERM from its trap: the terminal's Ctrl-C and
-				// hangup, which reach the whole process group, are the
-				// script's, a second signal would cut the teardown short,
-				// and a reader of its output that went away (the script's
-				// prefixer, a tee) must not end it before it tears down.
-				signal.Ignore(os.Interrupt, syscall.SIGHUP, syscall.SIGPIPE)
-				sigs = sigs[1:]
-			}
-			ctx, stop := signal.NotifyContext(cmd.Context(), sigs...)
+			ctx, stop := labSignals(cmd.Context(), script.whilePID)
 			defer stop()
-			// A second Ctrl-C during teardown kills the process: the next run
-			// reaps what is left.
-			go func() { <-ctx.Done(); stop() }()
 			return runLab(ctx, cmd.OutOrStdout(), version, labFlags{
 				imageDigest: imageDigest, port: port, listen: listen, fresh: fresh, keep: keep, scenario: scenario, image: image, project: project,
 				systems: systems, plan: plan, scene: scene, presentation: namedPresentation(cmd, presentation), script: script, scale: scale, omnibotKeyEnv: keyEnv, omnibotReplay: replay,
@@ -163,6 +149,27 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 		_ = cmd.Flags().MarkHidden(name)
 	}
 	return cmd
+}
+
+// labSignals is a context that ends when the lab is to stop: on Ctrl-C or
+// SIGTERM, or on SIGTERM alone when a script holds it.
+func labSignals(parent context.Context, whilePID int) (context.Context, context.CancelFunc) {
+	sigs := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if whilePID != 0 {
+		// A lab held for a script is the script's to stop, with
+		// one SIGTERM from its trap: the terminal's Ctrl-C and
+		// hangup, which reach the whole process group, are the
+		// script's, a second signal would cut the teardown short,
+		// and a reader of its output that went away (the script's
+		// prefixer, a tee) must not end it before it tears down.
+		signal.Ignore(os.Interrupt, syscall.SIGHUP, syscall.SIGPIPE)
+		sigs = sigs[1:]
+	}
+	ctx, stop := signal.NotifyContext(parent, sigs...)
+	// A second Ctrl-C during teardown kills the process: the next run
+	// reaps what is left.
+	go func() { <-ctx.Done(); stop() }()
+	return ctx, stop
 }
 
 // runLabScenario resolves a scale lab scenario manifest at --systems and,
@@ -260,6 +267,9 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 			return err
 		}
 	}
+	if f.sandbox {
+		outposts, pushers = onOneOutpost(outposts, pushers)
+	}
 	project := f.project
 	if project == lab.DefaultProject && !learner {
 		project = lab.ScaleProject
@@ -281,20 +291,27 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 			return err
 		}
 	}
-	omnibotKey, err := labOmnibotKey(f.omnibotKeyEnv, config.Named)
-	if err != nil {
-		return err
+	// A sandbox runs code nobody has approved, so it is handed nothing of this
+	// shell's: no model key, setting or secret.
+	var omnibotKey string
+	var settingsEnv []string
+	if !f.sandbox {
+		if omnibotKey, err = labOmnibotKey(f.omnibotKeyEnv, config.Named); err != nil {
+			return err
+		}
+		if settingsEnv, err = labServerEnv(append(config.Environ(settings.EnvPrefix), config.Environ(secret.EnvPrefix)...)); err != nil {
+			return err
+		}
+		settingsEnv = publicServerEnv(out, f.public, settingsEnv)
 	}
-	settingsEnv, err := labServerEnv(append(config.Environ(settings.EnvPrefix), config.Environ(secret.EnvPrefix)...))
-	if err != nil {
-		return err
-	}
-	settingsEnv = publicServerEnv(out, f.public, settingsEnv)
 	choice, err := lab.SelectImage(f.version, f.imageDigest, labImage(f))
 	if err != nil {
 		return err
 	}
-	if learner {
+	if f.sandbox {
+		fmt.Fprintf(out, "Starting a sandbox: the %s world at %d systems, %d sites on one outpost, %d simulated components.\n",
+			m.Name, plan.Totals.Systems, len(plan.Sites), plan.Simulated())
+	} else if learner {
 		fmt.Fprintln(out, "Starting your omniglass lab. The first run takes a few minutes; later ones, under one.")
 		fmt.Fprintf(out, "The %s world at %d systems, %d sites (an outpost each), with the %s scene.\n", m.Name, plan.Totals.Systems, len(plan.Sites), f.scene)
 	} else {
@@ -309,6 +326,11 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 	if start == nil {
 		start = startScaleLab
 	}
+	// A sandbox's database is sized for its container, not for the host.
+	var buffers int64
+	if f.sandbox {
+		buffers = lab.SandboxBuffersMiB
+	}
 	host, _ := os.Hostname()
 	wd, _ := os.Getwd()
 	return start(ctx, out, lab.Config{
@@ -319,8 +341,10 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 			Ephemeral: ephemeral, Learner: learner, Cadence: cadence, InduceUnregistered: f.scale.induce, SimClockOffset: f.scale.simClockOffset, HealthHistory: f.scale.healthHistory,
 			NoOutpost: f.script.noOutpost, PlatformHistory: f.script.platformHistory, SSO: f.script.sso, Scene: f.scene, Presentation: f.presentation,
 			ServerEnv: settingsEnv, OmnibotKey: omnibotKey, OmnibotReplay: f.omnibotReplay, Public: f.public, PublicKeep: f.public && f.keep,
+			OneOutpost: f.sandbox, SharedBuffersMiB: buffers,
 		},
-		Image: choice, Fresh: f.fresh, Hold: true, ReadyFile: f.script.readyFile, WhilePID: f.script.whilePID,
+		Sandbox: f.sandbox,
+		Image:   choice, Fresh: f.fresh, Hold: true, ReadyFile: f.script.readyFile, WhilePID: f.script.whilePID,
 		ScaleRun: scale, PlantedFaults: planted, Faulted: faulted,
 	})
 }
@@ -412,6 +436,10 @@ func scaleHost(ctx context.Context, forcedMem int64) (lab.HostResources, error) 
 // defaultScaleTimeout bounds a scale lab's bring-up, the seed included.
 const defaultScaleTimeout = 20 * time.Minute
 
+// defaultSandboxTimeout bounds a sandbox's start, which does not grow with
+// the machine or a kept fleet.
+const defaultSandboxTimeout = 10 * time.Minute
+
 // labScale are a scale lab's proving knobs.
 type labScale struct {
 	hostMemory string
@@ -483,6 +511,8 @@ type labFlags struct {
 	script  labScript
 	scale   labScale
 	version string
+	// sandbox runs the lab sealed, in one container (#3945).
+	sandbox bool
 	// imageDigest is the release image's digest stamped into this binary.
 	imageDigest string
 	// readHost, when set, stands in for this machine's Docker host in a
@@ -640,6 +670,7 @@ func labRunner(eng lab.Engine, daemon lab.Daemon, out io.Writer) *lab.Runner {
 		Engine: eng, Daemon: daemon, Out: out, Host: host,
 		Alive: lab.ProcessAlive, PIDNS: lab.CurrentPIDNS(), PortFree: lab.PortFree,
 		HTTP: &http.Client{Timeout: 10 * time.Second}, Poll: time.Second, ReadyTimeout: 4 * time.Minute, RestartGrace: 30 * time.Second,
+		DropsUnroutable: lab.DropsUnroutable,
 	}
 }
 

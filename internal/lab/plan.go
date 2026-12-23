@@ -555,6 +555,13 @@ type Service struct {
 	// CPUs and MemoryBytes cap the container (#1892); zero is no cap.
 	CPUs        float64
 	MemoryBytes int64
+	// Aliases are more names it answers to on its network, and AlsoOn more
+	// networks it joins. The sandbox's (#3945), as Confine is.
+	Aliases []string
+	AlsoOn  []string
+	// Confine takes away what a container is given by default; nil leaves
+	// Docker's defaults, as every container of lab run has.
+	Confine *Confinement
 }
 
 // Volume is a named volume the project keeps across runs.
@@ -589,6 +596,9 @@ type Spec struct {
 	// IdP is the identity provider a lab with SSO runs (Options.SSO); empty
 	// in every other lab.
 	IdP Service
+	// Sandbox, when set, is the sealed form of this plan (#3945): its processes
+	// run in one container, so none of the services above is started.
+	Sandbox *Sandbox
 }
 
 // Services are the project's containers in start order.

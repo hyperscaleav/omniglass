@@ -1,6 +1,7 @@
 package lab
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	"errors"
@@ -33,7 +34,8 @@ type Engine interface {
 	// the image a container is created from by that ID (#1422).
 	InspectImage(ctx context.Context, ref string) (info ImageInfo, found bool, err error)
 	PullImage(ctx context.Context, ref string) error
-	CreateNetwork(ctx context.Context, name string, labels map[string]string) error
+	// CreateNetwork creates a bridge network and returns its ID.
+	CreateNetwork(ctx context.Context, n Network) (id string, err error)
 	RemoveNetwork(ctx context.Context, name string) error
 	Networks(ctx context.Context, labels map[string]string) ([]Resource, error)
 	CreateVolume(ctx context.Context, name string, labels map[string]string) error
@@ -42,6 +44,14 @@ type Engine interface {
 	// CreateContainer creates and starts a service's container on the
 	// network, reachable there by its service name.
 	RunContainer(ctx context.Context, svc Service, network string) (id string, err error)
+	// RunAttached is RunContainer with the container's stdin attached: the
+	// container reads what is written, and sees the end of it when the writer
+	// closes or this process dies.
+	RunAttached(ctx context.Context, svc Service, network string) (id string, stdin io.WriteCloser, err error)
+	// ImageFile reads one regular file out of an image without running anything
+	// in it. The container it is read through is never started, carries labels
+	// and is gone once the reader is closed.
+	ImageFile(ctx context.Context, image, path string, labels map[string]string) (size int64, r io.ReadCloser, err error)
 	Inspect(ctx context.Context, id string) (ContainerState, error)
 	Wait(ctx context.Context, id string) (exitCode int, err error)
 	Logs(ctx context.Context, id string, tail int) (string, error)
@@ -60,6 +70,18 @@ type ImageInfo struct {
 type EngineInfo struct {
 	APIVersion string
 	OSType     string
+}
+
+// Network is a bridge network to create. The zero options are a plain bridge.
+type Network struct {
+	Name   string
+	Labels map[string]string
+	// Internal gives it no route out.
+	Internal bool
+	// IPv6 turns IPv6 on for it, off by the daemon's own default otherwise.
+	IPv6 bool
+	// Options are the bridge driver's.
+	Options map[string]string
 }
 
 // Resource is a container, network or volume the lab found by its labels.
@@ -147,9 +169,14 @@ func (d *dockerEngine) PullImage(ctx context.Context, ref string) error {
 	return r.Wait(ctx)
 }
 
-func (d *dockerEngine) CreateNetwork(ctx context.Context, name string, labels map[string]string) error {
-	_, err := d.c.NetworkCreate(ctx, name, client.NetworkCreateOptions{Driver: "bridge", Labels: labels})
-	return err
+func (d *dockerEngine) CreateNetwork(ctx context.Context, n Network) (string, error) {
+	opts := client.NetworkCreateOptions{Driver: "bridge", Labels: n.Labels, Internal: n.Internal, Options: n.Options}
+	if n.IPv6 {
+		on := true
+		opts.EnableIPv6 = &on
+	}
+	r, err := d.c.NetworkCreate(ctx, n.Name, opts)
+	return r.ID, err
 }
 
 func (d *dockerEngine) RemoveNetwork(ctx context.Context, name string) error {
@@ -212,6 +239,70 @@ func (d *dockerEngine) RunContainer(ctx context.Context, svc Service, net string
 	return created.ID, nil
 }
 
+func (d *dockerEngine) RunAttached(ctx context.Context, svc Service, net string) (string, io.WriteCloser, error) {
+	opts, err := createOptions(svc, net)
+	if err != nil {
+		return "", nil, err
+	}
+	opts.Config.AttachStdin, opts.Config.OpenStdin, opts.Config.StdinOnce = true, true, true
+	created, err := d.c.ContainerCreate(ctx, opts)
+	if err != nil {
+		return "", nil, err
+	}
+	// Attached before the start, so nothing written is lost.
+	at, err := d.c.ContainerAttach(ctx, created.ID, client.ContainerAttachOptions{Stream: true, Stdin: true})
+	if err != nil {
+		return created.ID, nil, err
+	}
+	if _, err := d.c.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
+		at.Close()
+		return created.ID, nil, err
+	}
+	return created.ID, at.Conn, nil
+}
+
+func (d *dockerEngine) ImageFile(ctx context.Context, image, path string, labels map[string]string) (int64, io.ReadCloser, error) {
+	created, err := d.c.ContainerCreate(ctx, client.ContainerCreateOptions{
+		Config:     &container.Config{Image: image, Labels: labels, Entrypoint: []string{"/never-started"}},
+		HostConfig: &container.HostConfig{NetworkMode: "none"},
+	})
+	if err != nil {
+		return 0, nil, err
+	}
+	remove := func() error { return d.remove(context.WithoutCancel(ctx), created.ID) }
+	copied, err := d.c.CopyFromContainer(ctx, created.ID, client.CopyFromContainerOptions{SourcePath: path})
+	if err != nil {
+		return 0, nil, errors.Join(fmt.Errorf("read %s from the image: %w", path, err), remove())
+	}
+	size, r, err := regularFile(copied.Content)
+	if err != nil {
+		return 0, nil, errors.Join(fmt.Errorf("read %s from the image: %w", path, err), copied.Content.Close(), remove())
+	}
+	return size, &closeFunc{Reader: r, close: func() error { return errors.Join(copied.Content.Close(), remove()) }}, nil
+}
+
+// closeFunc is a reader whose Close runs close.
+type closeFunc struct {
+	io.Reader
+	close func() error
+}
+
+func (c *closeFunc) Close() error { return c.close() }
+
+// regularFile is the one file of an archive Docker made of a path in an image:
+// a link or a folder there is refused, never followed.
+func regularFile(archive io.Reader) (int64, io.Reader, error) {
+	tr := tar.NewReader(archive)
+	h, err := tr.Next()
+	if err != nil {
+		return 0, nil, err
+	}
+	if h.Typeflag != tar.TypeReg || h.Size == 0 {
+		return 0, nil, errors.New("it is not a regular file with something in it")
+	}
+	return h.Size, io.LimitReader(tr, h.Size), nil
+}
+
 // createOptions is the container a service runs as: on the lab network
 // under its service name, or in the network namespace of the container its
 // NetworkOf names, which gives it no network, alias or published port of its
@@ -258,6 +349,9 @@ func createOptions(svc Service, net string) (client.ContainerCreateOptions, erro
 		cfg.ExposedPorts = network.PortSet{port: struct{}{}}
 		host.PortBindings = network.PortMap{port: {{HostIP: ip, HostPort: hostPort}}}
 	}
+	if c := svc.Confine; c != nil {
+		c.apply(host)
+	}
 	opts := client.ContainerCreateOptions{Config: cfg, HostConfig: host, Name: svc.Container}
 	if svc.NetworkOf != "" {
 		if svc.Publish != nil {
@@ -267,8 +361,11 @@ func createOptions(svc Service, net string) (client.ContainerCreateOptions, erro
 		return opts, nil
 	}
 	opts.NetworkingConfig = &network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{
-		net: {Aliases: []string{svc.Name}},
+		net: {Aliases: append([]string{svc.Name}, svc.Aliases...)},
 	}}
+	for _, also := range svc.AlsoOn {
+		opts.NetworkingConfig.EndpointsConfig[also] = &network.EndpointSettings{}
+	}
 	return opts, nil
 }
 
@@ -346,7 +443,13 @@ func (d *dockerEngine) StopAndRemove(ctx context.Context, id string) error {
 	if _, err := d.c.ContainerStop(ctx, id, client.ContainerStopOptions{Timeout: &timeout}); err != nil && !cerrdefs.IsNotFound(err) {
 		return fmt.Errorf("stop %s: %w", id, err)
 	}
-	if _, err := d.c.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true}); err != nil && !cerrdefs.IsNotFound(err) {
+	return d.remove(ctx, id)
+}
+
+// remove removes a container and any volume Docker made for it alone (one its
+// image declares); a named volume stays.
+func (d *dockerEngine) remove(ctx context.Context, id string) error {
+	if _, err := d.c.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true}); err != nil && !cerrdefs.IsNotFound(err) {
 		return fmt.Errorf("remove %s: %w", id, err)
 	}
 	return nil

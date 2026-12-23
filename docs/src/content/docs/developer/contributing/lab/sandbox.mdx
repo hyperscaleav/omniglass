@@ -1,0 +1,110 @@
+---
+title: Sandbox
+description: "Trying a build you do not trust yet: omniglass, its database and its simulated fleet sealed in one throwaway container, when to use it instead of the lab, how to drive it, and what it does not protect you from."
+sidebar:
+  order: 215
+---
+
+`omniglass lab sandbox` runs a whole omniglass in one sealed container and throws it away afterwards. Use it to try a
+pull request before anyone has approved it. The code in there cannot reach the internet, your machine or your keys, but
+you can open its console, break its simulated components and run its command line.
+
+## Sandbox or lab
+
+| | `omniglass lab run` | `omniglass lab sandbox` |
+| --- | --- | --- |
+| Use it to | learn omniglass, build a change of your own, run a large fleet | try code you have not read |
+| Containers | the database, the server, one outpost per site | one for all of it, and a small relay |
+| Network | a normal Docker network, with internet access | none out; the console's port is passed in |
+| Settings and secrets in your shell | passed to the server | never passed |
+| Data | kept until `--fresh` | gone when it stops |
+| Outposts | one per site | one for every site |
+
+Both seed the same fleet from the same `--scenario`, `--systems` and `--scene`, and start the server, the outpost and the
+seed with the same commands. The sandbox takes no size for its container, so keep to small fleets.
+
+## Try a pull request
+
+You need Docker 28 or newer and 3 GiB of memory. Build the pull request's image, then start the sandbox with an
+`omniglass` binary from code you trust, such as `main`:
+
+```bash
+docker build -t omniglass:pr-123 --build-arg GO_VERSION=$(bash scripts/go-version.sh) \
+  "https://github.com/hyperscaleav/omniglass.git#refs/pull/123/head"
+./bin/omniglass lab sandbox --image omniglass:pr-123
+```
+
+The build runs the pull request's code too, and it runs outside the sandbox. [What it does not protect you
+from](#what-it-does-not-protect-you-from) says what to do about that.
+
+When it is ready, it prints the console's address, the login (`dev`, password `dev`) and a command that runs the
+pull request's own command line inside the container. Press **Ctrl-C** to stop it. Both containers and both networks go,
+and there is no volume to leave behind.
+
+## Drive it from a script
+
+`--ready-file` names a file the sandbox writes once it is ready. The file holds shell assignments. `--while-pid` stops the
+sandbox when that process ends.
+
+```bash
+./bin/omniglass lab sandbox --image omniglass:pr-123 --ready-file /tmp/sandbox.env --while-pid $$ &
+until [ -s /tmp/sandbox.env ]; do kill -0 $! || exit 1; sleep 1; done
+. /tmp/sandbox.env
+
+docker exec --user "$LAB_SANDBOX_USER" -e OMNIGLASS_TOKEN="$LAB_TOKEN" "$LAB_SANDBOX" omniglass system list
+web/e2e/sandbox-record.sh /tmp/sandbox.env my-script.yaml /tmp/recording
+```
+
+| Variable | What it holds |
+| --- | --- |
+| `LAB_HOST_URL` | the console and API, from this machine |
+| `LAB_TOKEN` | an owner's token, good in this sandbox only |
+| `LAB_USER`, `LAB_PASSWORD` | the login |
+| `LAB_SANDBOX` | the container, for `docker exec` |
+| `LAB_SANDBOX_USER` | the user to run as in it. Always pass it: without it, `docker exec` runs as root |
+
+`web/e2e/sandbox-record.sh` plays a [walkthrough script](/getting-started/walkthroughs/) against the sandbox and records
+it. A `cli` step's command runs inside the container. The browser can reach the console and no other address, because the
+page it opens runs the pull request's code. If you write a client of your own, hold it to the same two rules: follow no
+redirect from the sandbox, and load nothing from another address.
+
+## How it is sealed
+
+The pull request's image is never started. The sandbox takes one file out of it, the `omniglass` binary, and runs that in a
+stock Postgres image held to an exact digest. So nothing else in the image, such as its startup command or its settings, has
+any effect.
+
+- **No way out.** The container is on a network with no internet access, no address of your machine and no name lookup. IPv6
+  is off.
+- **One way in.** The relay is a fixed image that passes the console's port, and only that port, from `127.0.0.1` to the
+  container. It forwards no other traffic.
+- **Few rights.** The server and the outpost each run as a user of their own, not root, and cannot gain rights. Only the
+  outpost holds `NET_ADMIN`, for the simulated faults, and it covers the container's own network alone.
+- **Hard limits.** 3 GiB of memory, 4 CPUs and 1,024 processes. The container's own files are read-only, and all it writes
+  is kept in memory, so it cannot fill your disk.
+- **It ends with the command.** If the command is killed, the sandbox stops at once. The next `omniglass lab sandbox` or
+  `omniglass lab run` on the machine removes what is left.
+
+The sandbox checks from the inside that it is sealed before it runs the pull request's code. It refuses to start on a
+Linux machine whose reverse path filter is off, because that machine would accept packets the sandbox sends it, and it
+prints the setting to change.
+
+## What it does not protect you from
+
+- **An attack on the kernel.** A container shares your machine's kernel. Code that can break out of a container can break
+  out of this one. For code you think is hostile, run the sandbox in a virtual machine you can throw away.
+- **The build.** `docker build` runs the pull request's own build steps, with internet access. They run before the sandbox
+  exists. Build where there are no keys to find.
+- **Your own browser.** Opening the console in your everyday browser runs the pull request's page with all that browser can
+  reach. `sandbox-record.sh` uses one that can reach only the console.
+- **Lies.** The console, the command line and the log are the pull request's own code, and can claim anything.
+- **Other users of your machine.** Anyone signed in to it can open the console on `127.0.0.1`.
+
+## Limits today
+
+- The other sites' outposts are in the fleet but never connect, so they read as not enrolled. Their components and booking
+  services run under the one outpost.
+- All its data is in memory and grows while it runs. At the default size it started near 550 MiB and was near 1.1 GiB
+  after 35 minutes. It stops when it reaches its limit.
+- An image built before the sandbox existed does not start in it, because its seed cannot put every site on one outpost.
+- The machine's own reverse path filter can be read only on Linux. With Docker Desktop, the check is skipped.

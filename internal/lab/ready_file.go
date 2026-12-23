@@ -107,7 +107,19 @@ func ReadyVars(lab *Lab, token string) [][2]string {
 		}
 		outposts = append(outposts, o.Container)
 	}
-	return [][2]string{
+	db, server := s.DB.Container, s.Server.Container
+	var sandbox [][2]string
+	if sb := s.Sandbox; sb != nil {
+		// Every part runs in the one container, and a command run in it runs as
+		// a user that holds nothing.
+		db, server, outpost, outposts = sb.Box.Container, sb.Box.Container, sb.Box.Container, []string{sb.Box.Container}
+		sandbox = [][2]string{
+			{"LAB_SANDBOX", sb.Box.Container},
+			{"LAB_SANDBOX_USER", SandboxUser},
+			{"LAB_RELAY", sb.Relay.Container},
+		}
+	}
+	return append([][2]string{
 		{"LAB_PROJECT", s.Project},
 		{"LAB_NETWORK", s.Network},
 		{"LAB_SERVER_URL", ServerURL},
@@ -117,13 +129,13 @@ func ReadyVars(lab *Lab, token string) [][2]string {
 		{"LAB_PASSWORD", password},
 		{"LAB_IMAGE", s.Server.Image},
 		{"LAB_DSN", DSN},
-		{"LAB_DB", s.DB.Container},
-		{"LAB_SERVER", s.Server.Container},
+		{"LAB_DB", db},
+		{"LAB_SERVER", server},
 		{"LAB_OUTPOST", outpost},
 		{"LAB_OUTPOSTS", strings.Join(outposts, " ")},
 		{"LAB_LABELS", strings.Join(pairs, " ")},
 		{"LAB_OWNER_PID", strconv.Itoa(s.Owner.PID)},
-	}
+	}, sandbox...)
 }
 
 // FormatReadyEnv renders variables as shell assignments a script sources,
@@ -131,7 +143,7 @@ func ReadyVars(lab *Lab, token string) [][2]string {
 func FormatReadyEnv(vars [][2]string) string {
 	var b strings.Builder
 	for _, v := range vars {
-		fmt.Fprintf(&b, "%s='%s'\n", v[0], strings.ReplaceAll(v[1], "'", `'\''`))
+		fmt.Fprintf(&b, "%s=%s\n", v[0], shellQuote(v[1]))
 	}
 	return b.String()
 }
