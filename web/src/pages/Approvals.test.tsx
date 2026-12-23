@@ -3,7 +3,7 @@ import { cleanup, screen, waitFor, fireEvent, within, renderRoutes } from "../te
 import Approvals from "./Approvals";
 import { type Me } from "../lib/auth";
 import type { Approval } from "../lib/approvals";
-import { serve, type Req, type Table } from "../testing/server";
+import { reply, serve, type Req, type Table } from "../testing/server";
 import { ago, freezeClock } from "../testing/clock";
 import { uuidFor } from "../lib/testids";
 import { pickInPicker, typeInPicker } from "../components/ui/Picker.testkit";
@@ -76,7 +76,7 @@ async function mount(opts: { me?: Me; list?: (req: Req) => Approval[]; routes?: 
   const server = serve({
     "/auth/me": opts.me ?? admin,
     "/locations": [],
-    "/components": { components: [] },
+    "/components": { components: [{ id: cloud.id, name: cloud.name, system_count: 0 }, { id: uuidFor("cloud-2"), name: "cloud-2", system_count: 0 }] },
     "/systems": { systems: [] },
     "/location-types": [],
     "/approvals": (req: Req) => ({ approvals: (opts.list ?? (() => [ambiguous, move, notMine]))(req) }),
@@ -340,11 +340,29 @@ describe("Approvals", () => {
     }
   });
 
-  it("addresses two services of one name by their uuids (#3889)", async () => {
-    const twin = { ...cloud, id: uuidFor("other-ucc"), label: "Other platform" };
-    await mount({ list: () => [move, item({ id: "first_match~11", kind: "first_match", upstream: twin })] });
+  it("addresses a service by its uuid when any component the reader sees has its name (#3889)", async () => {
+    // The other ucc-cloud has nothing waiting, so no item names it. The server
+    // still answers a bare name that two components share with a 409.
+    const second = { kind: "component" as const, id: uuidFor("cloud-2"), name: "cloud-2", label: "Second platform" };
+    const other = item({
+      id: "first_match~11", kind: "first_match", upstream: second,
+      subject: { kind: "record", name: "D-11", key: "ucc-device-id" },
+    });
+    const seen = [cloud, second, { id: uuidFor("other-ucc"), name: cloud.name }].map((c) => ({ id: c.id, name: c.name, system_count: 0 }));
+    await mount({ routes: {
+      "/components": { components: seen },
+      "/approvals": (req: Req) => {
+        const ref = req.query.get("upstream");
+        if (ref === cloud.name) return reply({ status: 409, title: "Conflict", detail: "more than one component is named ucc-cloud" }, 409);
+        return { approvals: [move, other].filter((a) => !ref || ref === a.upstream!.id || ref === a.upstream!.name) };
+      },
+    } });
     const pick = (await screen.findByRole("combobox", { name: "Service" })) as HTMLSelectElement;
-    expect(Array.from(pick.options).map((o) => o.value)).toEqual(["", cloud.id, twin.id]);
+    await waitFor(() => expect(Array.from(pick.options).map((o) => o.value)).toEqual(["", cloud.id, "cloud-2"]));
+    fireEvent.change(pick, { target: { value: pick.options[1]!.value } });
+    await waitFor(() => expect(screen.getByTestId("approvals-count").textContent).toBe("1"));
+    expect(screen.getByTestId("approval-link_move-D-500")).toBeTruthy();
+    expect(screen.queryByTestId("approvals-error")).toBeNull();
   });
 
   it("teaches what lands here when nothing waits", async () => {

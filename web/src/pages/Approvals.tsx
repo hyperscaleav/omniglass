@@ -14,6 +14,7 @@ import { entityLabel } from "../lib/entities";
 import { describeError } from "../lib/format";
 import { useRead } from "../lib/read";
 import { approvalsQuery } from "../lib/approvals";
+import { componentRef, componentsQuery } from "../lib/components";
 
 // Approvals (#3761): the approvals inbox, every change that waits for an
 // approver in one list (ApprovalList). Each row says what kind it is, what it is
@@ -47,21 +48,19 @@ export default function Approvals(): JSX.Element {
 
   // The services to filter by: those with something waiting, as the lists read
   // so far named them, so picking one does not take the others away.
-  const [services, setServices] = createSignal<ReadonlyMap<string, { name: string; label: string }>>(new Map());
+  const [services, setServices] = createSignal<ReadonlyMap<string, string>>(new Map());
   createEffect(rows, (list) => {
     setServices((cur) => {
       const next = new Map(cur);
-      for (const a of list) if (a.upstream) next.set(a.upstream.id, { name: a.upstream.name, label: entityLabel(a.upstream) });
+      for (const a of list) if (a.upstream) next.set(a.upstream.id, entityLabel(a.upstream));
       return next.size === cur.size ? cur : next;
     });
   });
 
-  // Each service as the address names it: its name, or its uuid when two of them
-  // share one. The address may hold either, and selects the same service.
-  const options = createMemo(() => {
-    const all = [...services()];
-    return all.map(([id, s]) => ({ id, label: s.label, ref: all.filter(([, o]) => o.name === s.name).length > 1 ? id : s.name }));
-  });
+  // Each service as the address names it (componentRef), its name or its uuid. The
+  // address may hold either, and selects the same service.
+  const components = useRead(componentsQuery, () => services().size > 0 && ([] as const));
+  const options = createMemo(() => [...services()].map(([id, label]) => ({ id, label, ref: componentRef(components.data, id) })));
   const picked = () => options().find((o) => o.id === upstream() || o.ref === upstream());
 
   const title = (

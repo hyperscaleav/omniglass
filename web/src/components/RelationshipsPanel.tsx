@@ -21,7 +21,7 @@ import { describeError, rel } from "../lib/format";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
 import { APPROVALS_PREFIX } from "../lib/approvals";
 import { useMe } from "../lib/auth";
-import { componentsQuery } from "../lib/components";
+import { componentRef, componentsQuery } from "../lib/components";
 import { systemsQuery, type System } from "../lib/systems";
 import { locationsQuery } from "../lib/locations";
 import { componentWithAddress, distinctTexts, systemWithAddress, wherePath } from "../lib/system_name";
@@ -261,12 +261,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
     return !!hit && mayLink(me.data, componentById().get(props.id), c.kind as DownstreamKind, hit.actions);
   };
 
-  // This component as an address names it: its name, or its uuid when another
-  // component has the same name.
-  const serviceRef = createMemo(() => {
-    const name = componentById().get(props.id)?.name;
-    return name && (components.data ?? []).filter((c) => c.name === name).length === 1 ? name : props.id;
-  });
+  const serviceRef = createMemo(() => componentRef(components.data, props.id));
 
   const choices = createMemo(() => {
     const { systems: s, components: c } = downstreamChoices(systems.data ?? [], components.data ?? [], props.id, me.data);
