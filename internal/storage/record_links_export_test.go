@@ -23,3 +23,9 @@ func ExportLinkedLogRead() string {
 // of its next live relationships of type t (#3820): $1 the service, $2 how
 // many, as liveServiceLinks passes them.
 func ExportLiveServiceLinks(t string) string { return liveServiceLinksSQL(t) }
+
+// ExportOwnRecordProbe asks whether the instance $2 the component $1 holds is
+// one of its records' (#3820), as each of its own reads asks of a row.
+func ExportOwnRecordProbe() string {
+	return `select ` + ownRecordInstanceSQL("$1::uuid", "$2::text")
+}

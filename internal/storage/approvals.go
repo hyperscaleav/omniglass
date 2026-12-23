@@ -334,6 +334,11 @@ func (p *PG) decideApprovals(ctx context.Context, actorID string, ds []ApprovalD
 
 func (p *PG) decideOne(ctx context.Context, src ApprovalSource, actorID string, d ApprovalDecision, approve bool, sc ApprovalScopes,
 	audit func(pgx.Tx, ApprovalDone) error) (ApprovalDone, error) {
+	return retryDeadlock(ctx, func() (ApprovalDone, error) { return p.decideOnce(ctx, src, actorID, d, approve, sc, audit) })
+}
+
+func (p *PG) decideOnce(ctx context.Context, src ApprovalSource, actorID string, d ApprovalDecision, approve bool, sc ApprovalScopes,
+	audit func(pgx.Tx, ApprovalDone) error) (ApprovalDone, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return ApprovalDone{}, fmt.Errorf("storage: begin decide approval: %w", err)

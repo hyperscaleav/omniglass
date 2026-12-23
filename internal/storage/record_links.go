@@ -77,6 +77,32 @@ func recordKeySQL(instance string) string {
 	return `(case when ` + instance + ` ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:' then left(` + instance + `, 36)::uuid end)`
 }
 
+// recordAtSQL is the predicate that a relationship row r (an alias of
+// recordRows) names the record whose own rows are kept at instance (an SQL
+// expression): recordInstanceSQL(r) = instance, said by key and by value so an
+// index on (upstream, key, value) finds the row. A part of a record names no
+// relationship.
+func recordAtSQL(r, instance string) string {
+	return r + `.key_id = ` + recordKeySQL(instance) + ` and ` + r + `.value = substr(` + instance + `, 38)`
+}
+
+// recordSourcesSQL is the observers a service has a property of a record from,
+// as one column, source (service, typeID and record, the record's instance,
+// SQL expressions). It walks the service's sources of the key one index probe
+// at a time and keeps those with a row under the record, so it reads none of
+// the record's history. The walk names no record: a service has a source an
+// endpoint.
+func recordSourcesSQL(service, typeID, record string) string {
+	of := `x.component_id = ` + service + ` and x.property_type_id = ` + typeID + ` and x.provenance = 'observed'`
+	return `(with recursive src(source) as (
+			(select x.source from property x where ` + of + ` order by x.source limit 1)
+			union all
+			select nx.source from src cross join lateral (select x.source from property x
+				where ` + of + ` and x.source > src.source order by x.source limit 1) nx)
+		select src.source from src where exists (select 1 from property x where ` + of + ` and x.source = src.source
+			and x.instance = ` + record + ` and x.upstream_component_id is null))`
+}
+
 // recordValuesSQL is the values a record's instance (an SQL expression) may
 // name: the text after the key, whole, and up to its first slash (a part of
 // the record).
@@ -813,7 +839,8 @@ func keptAsIn(ctx context.Context, rec *KeptRecord, s evalSeries) (evalSeries, b
 // read and looks up each record's series by key, so it reads one record's
 // rows, not every record the service keeps. The lookups are lateral and
 // fenced (offset 0) so the planner cannot fold them into one scan of every
-// series the service keeps.
+// series the service keeps. A property's sources are walked
+// (recordSourcesSQL), never read off the record's history.
 func markLinkedRecordsDue(ctx context.Context, tx pgx.Tx, ids []string) error {
 	if len(ids) == 0 {
 		return nil
@@ -837,11 +864,7 @@ func markLinkedRecordsDue(ctx context.Context, tx pgx.Tx, ids []string) error {
 			from `+recordRows+` r
 			cross join (select distinct ru.sample_key from component_event_rule ru where ru.enabled and ru.sample_lane = 'property') k
 			join property_type_in_effect() pt on pt.name = k.sample_key
-			cross join lateral (
-				select pr.source from property pr
-				where pr.component_id = r.upstream_component_id and pr.property_type_id = pt.id and pr.instance = `+recordInstanceSQL("r")+`
-					and pr.upstream_component_id is null and pr.provenance = 'observed'
-				offset 0) pr
+			cross join lateral `+recordSourcesSQL("r.upstream_component_id", "pt.id", recordInstanceSQL("r"))+` pr
 			where r.id = any($1::uuid[]) and r.downstream_component_id is not null
 		) x
 		order by x.c, x.lane, x.key, x.source
@@ -855,12 +878,10 @@ func markLinkedRecordsDue(ctx context.Context, tx pgx.Tx, ids []string) error {
 
 // wakeLinkedComponents asks, in tx, every component the relationships ids
 // link a record to, and every system it is a member of, to evaluate again
-// (#3820): a record's values began or stopped describing the component, so
-// its calc rules compute again and its systems' rules read it again. Every
-// enabled calc rule bound to the component is marked; its serve settles
-// whether it computes there, as it does for a landing's mark. The systems'
-// marks carry the write's time, as any write that changes what a system's
-// rules read does (markSystemsChanged).
+// (#3820): a record's values began to describe the component, so its event
+// rules read its current value (markLinkedRecordsDue), its calc rules compute
+// again and its systems' rules read it again. The marks go in the order of
+// Locking: calc marks, then due marks, then the systems'.
 func wakeLinkedComponents(ctx context.Context, tx pgx.Tx, ids []string) error {
 	if len(ids) == 0 {
 		return nil
@@ -874,13 +895,21 @@ func wakeLinkedComponents(ctx context.Context, tx pgx.Tx, ids []string) error {
 	if err != nil {
 		return err
 	}
-	return wakeComponents(ctx, tx, comps)
+	if err := markLinkedCalcs(ctx, tx, comps); err != nil {
+		return err
+	}
+	if err := markLinkedRecordsDue(ctx, tx, ids); err != nil {
+		return err
+	}
+	return wakeLinkedSystems(ctx, tx, comps)
 }
 
-// wakeComponents marks, in tx, the calc rules of the components comps (in
-// id order) and the standard rules of their systems due, so each reads the
-// values a record's link brings or takes away (#3820).
-func wakeComponents(ctx context.Context, tx pgx.Tx, comps []string) error {
+// markLinkedCalcs marks, in tx, the calc rules of the components comps (in
+// id order), so each computes with the values a record's link brings or
+// without those it takes away (#3820). Every enabled calc rule bound to a
+// component is marked; its serve settles whether it computes there, as it does
+// for a landing's mark.
+func markLinkedCalcs(ctx context.Context, tx pgx.Tx, comps []string) error {
 	if len(comps) == 0 {
 		return nil
 	}
@@ -891,6 +920,17 @@ func wakeComponents(ctx context.Context, tx pgx.Tx, comps []string) error {
 		order by r.id, o.id
 		on conflict on constraint component_calc_rule_pending_key do update set marked_at = component_calc_rule_pending.marked_at where false`, comps); err != nil {
 		return fmt.Errorf("storage: mark the linked components' calc rules: %w", err)
+	}
+	return nil
+}
+
+// wakeLinkedSystems marks, in tx, the standard rules of the systems the
+// components comps are members of due (#3820). The marks carry the write's
+// time, as any write that changes what a system's rules read does
+// (markSystemsChanged).
+func wakeLinkedSystems(ctx context.Context, tx pgx.Tx, comps []string) error {
+	if len(comps) == 0 {
+		return nil
 	}
 	rows, err := tx.Query(ctx, `select distinct downstream_system_id::text from membership_relationship where upstream_component_id = any($1::uuid[]) order by 1`, comps)
 	if err != nil {
@@ -1009,9 +1049,7 @@ func (p *PG) linkSeriesLimit() int {
 const ruleKeysLockKey = "event-rule/keys"
 
 // lockRuleKeys takes ruleKeysLockKey: shared for an end of record links,
-// exclusive for a rule write. A rule write takes it after its names and its
-// point's rows and before the rule's row; an end takes it before the rows
-// of the rules it reads. See the lock order note on newRuleEvaluator.
+// exclusive for a rule write (Locking says where in the order).
 func lockRuleKeys(ctx context.Context, q txQuerier, shared bool) error {
 	fn := "pg_advisory_xact_lock"
 	if shared {
@@ -1055,28 +1093,23 @@ func linkedPart(rels []string, reach []linkedSeries, limit int) int {
 }
 
 // lockLinkedHolds takes, in tx, the locks that settling what the records of
-// the live relationships ids hold on their components needs. Then it reads
-// what they hold (#3820). It takes them for the first of ids whose series
+// the live relationships rels hold on their components needs. Then it reads
+// what they hold (#3820). It takes them for the first of rels whose series
 // fit in limit (linkedPart; 0 for no limit) and says how many that is.
 //
-// The locks come in this order, each set once:
-//
-//  1. the rules' keys, shared (lockRuleKeys), so no rule moves onto a key
-//     the records carry before this transaction commits;
-//  2. the row of every rule on such a key, FOR SHARE, by id;
-//  3. the due marks a release may park, in one statement (lockDue's order);
-//  4. every series lock, sorted, in one statement.
-//
-// This is the order the sweep's batch and a release take them in (prepare,
-// sweepStreakBatch, rejudgeSeries). Nothing after step 4 takes a series
-// lock, so an end never waits on one out of key order.
+// The locks come in the order of Locking, each set once: the rules' keys
+// (shared, so no rule moves onto a key the records carry before this
+// transaction commits), the rows of the rules the records reach, the
+// components' calc marks, the due marks a release may park, and every series
+// lock in one statement. Nothing after that takes a series lock, so an end
+// never waits on one out of key order.
 //
 // What the records hold is read last, in a statement of its own. A batch
 // may have written a firing under one of these series locks: once the batch
 // commits, this read sees it. Read before the locks, the firing would be
 // missed, and its alarm left with nothing that could clear it. The holds
 // are keyed by relationship. A record that holds nothing has none.
-func (p *PG) lockLinkedHolds(ctx context.Context, tx pgx.Tx, ids []string, limit int) (map[string]*linkedHold, int, error) {
+func (p *PG) lockLinkedHolds(ctx context.Context, tx pgx.Tx, rels []*Relationship, limit int) (map[string]*linkedHold, int, error) {
 	if err := lockRuleKeys(ctx, tx, true); err != nil {
 		return nil, 0, err
 	}
@@ -1085,6 +1118,10 @@ func (p *PG) lockLinkedHolds(ctx context.Context, tx pgx.Tx, ids []string, limit
 	// statements are short, so none is compiled (as systemPrints).
 	if _, err := tx.Exec(ctx, `set local jit = off`); err != nil {
 		return nil, 0, fmt.Errorf("storage: what the linked records reach: %w", err)
+	}
+	ids := make([]string, len(rels))
+	for i, r := range rels {
+		ids[i] = r.ID
 	}
 	reach, err := readLinkedSeries(ctx, tx, ids, false)
 	if err != nil {
@@ -1098,26 +1135,19 @@ func (p *PG) lockLinkedHolds(ctx context.Context, tx pgx.Tx, ids []string, limit
 		ids = ids[:taken]
 		reach = slices.DeleteFunc(reach, func(s linkedSeries) bool { return !slices.Contains(ids, s.rel) })
 	}
+	byID, err := lockLinkedRules(ctx, tx, reach)
+	if err != nil {
+		return nil, 0, err
+	}
+	if err := markLinkedCalcs(ctx, tx, linkedComponents(rels[:taken])); err != nil {
+		return nil, 0, err
+	}
 	if len(reach) == 0 {
 		return nil, taken, nil
 	}
-	var ruleIDs, locks []string
+	var locks []string
 	for _, s := range reach {
-		ruleIDs = append(ruleIDs, s.rule)
 		locks = append(locks, ruleSeriesLockKey(s.rule, s.component, ""))
-	}
-	slices.Sort(ruleIDs)
-	rrows, err := tx.Query(ctx, `select `+eventRuleCols+` from component_event_rule where id = any($1::uuid[]) order by id for share`, slices.Compact(ruleIDs))
-	if err != nil {
-		return nil, 0, fmt.Errorf("storage: lock the linked records' rules: %w", err)
-	}
-	rs, err := pgx.CollectRows(rrows, func(r pgx.CollectableRow) (EventRule, error) { return scanEventRule(r) })
-	if err != nil {
-		return nil, 0, fmt.Errorf("storage: lock the linked records' rules: %w", err)
-	}
-	byID := make(map[string]EventRule, len(rs))
-	for _, r := range rs {
-		byID[r.ID] = r
 	}
 	var comps, keys, insts []string
 	for _, s := range reach {
@@ -1158,6 +1188,32 @@ func (p *PG) lockLinkedHolds(ctx context.Context, tx pgx.Tx, ids []string, limit
 		}
 	}
 	return holds, taken, nil
+}
+
+// lockLinkedRules takes, in tx, the row of every rule reach names FOR SHARE,
+// by id, and returns the rules by id.
+func lockLinkedRules(ctx context.Context, tx pgx.Tx, reach []linkedSeries) (map[string]EventRule, error) {
+	if len(reach) == 0 {
+		return nil, nil
+	}
+	ids := make([]string, len(reach))
+	for i, s := range reach {
+		ids[i] = s.rule
+	}
+	slices.Sort(ids)
+	rows, err := tx.Query(ctx, `select `+eventRuleCols+` from component_event_rule where id = any($1::uuid[]) order by id for share`, slices.Compact(ids))
+	if err != nil {
+		return nil, fmt.Errorf("storage: lock the linked records' rules: %w", err)
+	}
+	rs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (EventRule, error) { return scanEventRule(r) })
+	if err != nil {
+		return nil, fmt.Errorf("storage: lock the linked records' rules: %w", err)
+	}
+	byID := make(map[string]EventRule, len(rs))
+	for _, r := range rs {
+		byID[r.ID] = r
+	}
+	return byID, nil
 }
 
 // sweepLinkedDueStreaks acts, in tx, on every streak of h whose sustain has

@@ -27,7 +27,8 @@ import (
 // judge it and downstream calc rules are marked in turn. A rule never marks
 // itself (ADR-0069 at runtime: the write knows its producer).
 //
-// Lock order. A sample write (the ingest's, or the tick's own output write)
+// Lock order (Locking in locking.go has every writer's; this is the calc
+// tick's part of it). A sample write (the ingest's, or the tick's own output write)
 // takes the event rule rows reading its keys FOR SHARE (newRuleEvaluator),
 // then its marks (insert or update of calc_pending rows, in rule and owner
 // order), then the series and health locks its samples' judging takes. An

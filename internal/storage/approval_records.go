@@ -471,11 +471,13 @@ func (recordApprovals) Decide(ctx context.Context, p *PG, tx pgx.Tx, actorID str
 	} else if !ok {
 		return ApprovalDone{}, &RelationshipEndError{End: "upstream", Kind: relationship.KindComponent, Err: ErrComponentForbidden}
 	}
-	// The service's row before any other, as a person's end and a purge take
-	// it (lockUpstreamComponent, #3820): what follows writes rows that name
-	// the service, and its delete locks its row and then its links.
-	if _, err := tx.Exec(ctx, `select 1 from component where id = $1 for key share`, it.service); err != nil {
-		return ApprovalDone{}, fmt.Errorf("storage: hold the record's service: %w", err)
+	// The rules' keys, since approving may end a link, then the service's row,
+	// then the record's own (Locking).
+	if err := lockRuleKeys(ctx, tx, true); err != nil {
+		return ApprovalDone{}, err
+	}
+	if err := lockServiceRows(ctx, tx, it.service); err != nil {
+		return ApprovalDone{}, err
 	}
 	// The record's lock, which every write placing it takes, then its rows in
 	// the matching pass's order (writeMatches): its unmatched record, which
@@ -532,7 +534,7 @@ func (recordApprovals) Decide(ctx context.Context, p *PG, tx pgx.Tx, actorID str
 		target = choice
 	}
 	if w.link != "" {
-		before, err := lockRelationshipForWrite(ctx, tx, w.link, sc.RelationshipScopes)
+		before, err := lockRelationshipForWrite(ctx, tx, w.link, "no key update", sc.RelationshipScopes)
 		if err != nil {
 			return ApprovalDone{}, err
 		}

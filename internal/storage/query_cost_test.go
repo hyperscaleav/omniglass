@@ -1470,6 +1470,60 @@ func TestQueryCostOfReadingARecordsCurrentValue(t *testing.T) {
 	}
 }
 
+// Linking a record marks each of its values an event rule reads due on the
+// component (#3820). It needs the sources that report the key, not the changes
+// they reported: a record can sit unmatched for weeks, its history kept on the
+// service, before anything links it.
+func TestQueryCostOfLinkingARecordWithALongHistory(t *testing.T) {
+	t.Parallel()
+	r := querycost.Check(t, querycost.Path{
+		Name: "link a record, its history 25 changes an item",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select n, (select id from product where name = 'generic-device') from unnest(array['ucc', 'codec-1']) n`)
+			if _, err := gw.CreateEventRule(ctx, "", storage.EventRuleSpec{Name: "in-a-call", SampleKey: "call-state",
+				Fire: exprCriteria(`value == "active"`), Severity: "warning", FireEventType: "rule-fired"}, all); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source)
+				select now() - n * interval '1 second', 'component', (select id from component where name = 'ucc'), (select id from property_type where name = 'call-state'),
+					(select id::text from property_type where name = 'ucc-room-id') || ':' || rec, to_jsonb(case when n % 2 = 1 then 'active' else 'idle' end), 'observed', s
+				from generate_series(1, $1::int * 25) n, unnest(array['zr-1', 'zr-2']) rec, unnest(array['feed', 'poll']) s`, items)
+			db.Exec(t, `analyze property`)
+			return func() error {
+				_, err := gw.CreateRelationship(ctx, "", manage("ucc", "zr-1", "codec-1"), allRelScopes())
+				return err
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var due int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from component_event_due where key = 'call-state' and source in ('ucc/feed', 'ucc/poll')`).Scan(&due); err != nil {
+				t.Fatal(err)
+			}
+			if due != 2 {
+				t.Errorf("%d marks on codec-1 after the link, want one for each of the record's two sources", due)
+			}
+		},
+	})
+	pages := func(run querycost.Run) (n int64) {
+		for sql, c := range run.Costs {
+			if strings.Contains(sql, "insert into component_event_due") {
+				n += c.Pages
+			}
+		}
+		return n
+	}
+	small, large := pages(r.Small), pages(r.Large)
+	t.Logf("marking the record due: %d pages for %d items of history, %d for %d", small, r.Small.Items, large, r.Large.Items)
+	if large > 2*small && large-small >= 10 {
+		t.Errorf("linking a record read %d pages for %d items of its history and %d for %d: it grows with the history", small, r.Small.Items, large, r.Large.Items)
+	}
+}
+
 // Before a service is deleted, the console asks how many components lose
 // history with it (#3820). The answer is one read, asked when the dialog
 // opens. It stops at a record's first row, so it costs the records the service
@@ -1591,22 +1645,22 @@ func TestQueryCostOfApprovingABatch(t *testing.T) {
 		Name:         "approve a batch of ambiguous matches among as many live links",
 		LocksPerItem: "each item takes its own record's lock and row, and the manages lock a person's link takes, in its own transaction",
 		PerItem: map[string]string{
-			"advisory_xact_lock(hashtextextended(":              own,
-			"select pg_advisory_xact_lock":                      own,
-			"from service_record where service_id":              own,
-			"with recursive anc":                                own,
-			"with live as":                                      own,
-			"insert into manages_relationship":                  own,
-			"from manages_relationship":                         own,
-			"from component where id = $1 for key share":        own,
-			"property_type property_type where id":              own,
-			"from unmatched_record where upstream_component_id": own,
-			"select exists (select $4 from":                     own,
-			"delete from unmatched_record where":                own,
-			"delete from service_record_field":                  own,
-			"insert into audit_log":                             own,
-			"begin":                                             own,
-			"commit":                                            own,
+			"advisory_xact_lock(hashtextextended(": own,
+			"select pg_advisory_xact_lock":         own,
+			"from service_record where service_id": own,
+			"with recursive anc":                   own,
+			"with live as":                         own,
+			"insert into manages_relationship":     own,
+			"from manages_relationship":            own,
+			"from component where id = any($1::uuid[]) order by id for key share": own,
+			"property_type property_type where id":                                own,
+			"from unmatched_record where upstream_component_id":                   own,
+			"select exists (select $4 from":                                       own,
+			"delete from unmatched_record where":                                  own,
+			"delete from service_record_field":                                    own,
+			"insert into audit_log":                                               own,
+			"begin":                                                               own,
+			"commit":                                                              own,
 			// #3820: a new link wakes what the record now describes.
 			"insert into component_event_due":                                         wake,
 			"select distinct r.downstream_component_id":                               wake,

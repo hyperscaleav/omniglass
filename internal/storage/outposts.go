@@ -332,22 +332,25 @@ func (p *PG) deleteOutpost(ctx context.Context, actorID, name string, use Secret
 	} else if err != nil {
 		return fmt.Errorf("storage: delete outpost lookup %q: %w", name, err)
 	}
-	// What its platform component's records held on the components they
-	// link is settled before anything else goes, so a part committed alone
-	// leaves the outpost as it was. A part commits alone, so every refusal
-	// the rest of the delete can make comes first.
+	// Its platform component goes in a component delete's two steps
+	// (componentBeforeDelete): its live links end first, in runs that commit
+	// alone, so every refusal the rest of the delete can make comes first.
 	if componentID != nil {
-		if err := lockComponentForDelete(ctx, tx, *componentID); err != nil {
-			return err
-		}
 		if err := p.refuseOutpostDelete(ctx, tx, pid, *componentID, use); err != nil {
 			return err
 		}
-		if err := p.endServiceLinks(ctx, tx, actorID, *componentID, nil); errors.Is(err, errDeleteInParts) {
+		ended, err := p.endServiceLinks(ctx, tx, actorID, *componentID)
+		if err != nil {
+			return err
+		}
+		if ended {
 			if err := tx.Commit(ctx); err != nil {
 				return fmt.Errorf("storage: commit part of delete outpost: %w", err)
 			}
-			return err
+			return errDeleteInParts
+		}
+		if err := lockComponentForDelete(ctx, tx, *componentID); errors.Is(err, errLinkedAgain) {
+			return errDeleteInParts
 		} else if err != nil {
 			return err
 		}
@@ -430,17 +433,17 @@ func (p *PG) deleteOutpostUser(ctx context.Context, tx pgx.Tx, pid string, use S
 // end, nothing commits early, and the delete's own run refuses in one
 // transaction.
 func (p *PG) refuseOutpostDelete(ctx context.Context, tx pgx.Tx, pid, component string, use SecretUse) error {
-	var staffs, links bool
-	if err := tx.QueryRow(ctx, `select exists (select 1 from slot_fill f join membership_relationship m on m.id = f.membership_relationship_id where m.upstream_component_id = $1::uuid),
-		exists (select 1 from manages_relationship where upstream_component_id = $1::uuid and ended_at is null)
-		or exists (select 1 from schedules_relationship where upstream_component_id = $1::uuid and ended_at is null)`, component).Scan(&staffs, &links); err != nil {
+	var staffs bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from slot_fill f join membership_relationship m on m.id = f.membership_relationship_id
+		where m.upstream_component_id = $1::uuid)`, component).Scan(&staffs); err != nil {
 		return fmt.Errorf("storage: whether outpost's platform component %s can go: %w", component, err)
 	}
 	if staffs {
 		return ErrReferenced
 	}
-	if !links {
-		return nil
+	links, err := hasLiveServiceLinks(ctx, tx, component)
+	if err != nil || !links {
+		return err
 	}
 	if _, err := tx.Exec(ctx, `savepoint outpost_delete_check`); err != nil {
 		return fmt.Errorf("storage: savepoint the outpost delete's checks: %w", err)

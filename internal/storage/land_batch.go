@@ -303,6 +303,11 @@ func (p *PG) landBatch(ctx context.Context, b IngestBatch, isolate bool, drop ma
 		} else if ok {
 			groups = append(groups, g)
 		}
+		// The services' rows before any mark, series or relationship (Locking,
+		// #3820).
+		if err := lockRecordServices(ctx, bt, groups); err != nil {
+			return err
+		}
 		if err := fanGroups(ctx, bt, groups); err != nil {
 			return err
 		}

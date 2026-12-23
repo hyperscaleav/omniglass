@@ -79,7 +79,8 @@ type ruleOwner struct {
 // whatever the batch raised). The rules a batch judges by are therefore the
 // current version for the whole batch, with no re-check needed per sample.
 //
-// Lock order, the same on every path that acts on a rule's alarms: the
+// Lock order (the whole of it, for every writer, is Locking in locking.go;
+// this is why each step here is taken). On every path that acts on a rule's alarms: the
 // rule's row first (FOR SHARE here and in the sweep, FOR UPDATE in a rule
 // write), then the series lock (ruleSeriesLockKey), then the health locks a
 // raise or clear takes. A rule write takes no series lock while its row is
@@ -91,21 +92,13 @@ type ruleOwner struct {
 // level write (UpdateSeverityLevel) enters the same order at its top: the
 // rules naming the level FOR UPDATE, then the level's row, then health.
 // Ending a record's relationship (EndRelationship, or the delete of the
-// service that kept the record, #3820) holds the relationship's row, then
-// takes, once each and in order, the rules' keys lock shared
-// (lockRuleKeys), the rows of the rules on a key the record carries (FOR
-// SHARE, by id), the due marks a release may park, and every one of those
-// series locks in one sorted statement, and only then reads what the record
-// holds (lockLinkedHolds); it takes no series lock after that, so it never
-// waits on one out of key order against a batch. Health comes last. A rule
-// create, edit or upsert takes the keys lock exclusive after its names and
-// its point's rows and before the rule's row, so no rule comes onto a key a
-// record carries between an end's read and its commit. A service's delete
-// takes the position locks of the slots it fills, the label and member locks
-// and its own row above all of these (componentBeforeDelete), and marks its
-// systems due after the keys lock, since a rule write may mark systems due
-// while it holds the lock. One end locks at most
-// linkSeriesLimit series; a delete that reaches more ends its links in
+// service that kept the record, #3820) takes every one of its series locks in
+// one sorted statement, and only then reads what the record holds
+// (lockLinkedHolds); it takes no series lock after that, so it never waits on
+// one out of key order against a batch. A rule create, edit or upsert takes
+// the rules' keys lock exclusive before any rule's row, so no rule comes onto a
+// key a record carries between an end's read and its commit. One end locks at
+// most linkSeriesLimit series; a delete that reaches more ends its links in
 // parts, each its own transaction (endServiceLinks).
 //
 // Above the rule rows sit the rows a binding's reach turns on (#3252): a
@@ -2370,7 +2363,7 @@ func ruleCandidatesSQL(lane rules.Lane, days string) string {
 			where not `+keptRowSQL("t.component_id", "t.instance")+`
 			union
 			select r.downstream_component_id, t.type_id, ''::text from raw t
-			join `+recordRows+` r on r.upstream_component_id = t.component_id and r.value = t.instance
+			join `+recordRows+` r on r.upstream_component_id = t.component_id and `+recordAtSQL("r", "t.instance")+`
 				and r.ended_at is null and r.downstream_component_id is not null
 		)
 		select %[3]s, tc.component_id::text, tc.instance, n.value,

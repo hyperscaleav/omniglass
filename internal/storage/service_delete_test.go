@@ -98,47 +98,31 @@ func TestARefusedOutpostDeleteEndsNoLinkEvenInParts(t *testing.T) {
 	}
 }
 
-// A component delete locks the component's row before the rules' keys
-// (#3820). A rule write bound to the component locks that row first and
-// the keys after, so a delete taking them the other way round could wait on
-// the row while holding the keys the rule write waits for, and Postgres
-// would abort one of them. Here a transaction holds the row the way a bound
-// rule write does: the delete must wait on it without holding the keys.
-func TestAComponentDeleteLocksItsRowBeforeTheRulesKeys(t *testing.T) {
+// A component delete takes the rules' keys before the component's row (#3820,
+// Locking). A rule edit holds the keys while it writes rows that name the
+// component, so a delete that held the row while it waited for the keys would
+// wait on the edit, and the edit on it. Here a transaction holds the keys the
+// way an edit does: the delete must wait without holding the row.
+func TestAComponentDeleteTakesTheRulesKeysBeforeItsRow(t *testing.T) {
 	t.Parallel()
 	f := newSysAlarmFixture(t)
-	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "dev-gone"}, f.all, f.all, f.all, f.all, f.all); err != nil {
-		t.Fatal(err)
-	}
-	conn, err := pgx.Connect(f.ctx, f.dsn)
+	gone, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "dev-gone"}, f.all, f.all, f.all, f.all, f.all)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close(f.ctx)
-	tx, err := conn.Begin(f.ctx)
+	tx, err := connectDSN(t, f.dsn).Begin(f.ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(f.ctx) }()
-	if _, err := tx.Exec(f.ctx, `select 1 from component where name = 'dev-gone' for no key update`); err != nil {
+	if _, err := tx.Exec(f.ctx, `select pg_advisory_xact_lock(hashtextextended('event-rule/keys', 0))`); err != nil {
 		t.Fatal(err)
 	}
 	deleted := make(chan error, 1)
 	go func() { deleted <- f.gw.DeleteComponent(f.ctx, "", "dev-gone", f.all, f.all) }()
-	waiting := false
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline) && !waiting; time.Sleep(10 * time.Millisecond) {
-		waiting = len(f.rows(t, `select 1 from pg_stat_activity where wait_event_type = 'Lock'
-			and datname = current_database()`)) > 0
-	}
-	if !waiting {
-		t.Fatal("the delete never waited on the component's row")
-	}
-	var got bool
-	if err := tx.QueryRow(f.ctx, `select pg_try_advisory_xact_lock(hashtextextended('event-rule/keys', 0))`).Scan(&got); err != nil {
-		t.Fatal(err)
-	}
-	if !got {
-		t.Error("the delete held the rules' keys while it waited on the component's row, want the row first")
+	waitersReach(t, f.ctx, connectDSN(t, f.dsn), 1)
+	if _, err := tx.Exec(f.ctx, `select 1 from component where id = $1::uuid for key share nowait`, gone.ID); err != nil {
+		t.Errorf("the delete held the component's row while it waited for the rules' keys (%v), want the keys first", err)
 	}
 	if err := tx.Rollback(f.ctx); err != nil {
 		t.Fatal(err)
@@ -384,5 +368,87 @@ func TestAServiceDeletedInPartsLeavesItsSlotInTheLast(t *testing.T) {
 	}
 	if got := r.rows(t, `select resource_id from audit_log where verb = 'delete' and resource = 'slot_fill'`); !slices.Equal(got, before) {
 		t.Errorf("audited fill deletes = %v, want the one fill %v, once", got, before)
+	}
+}
+
+// A delete that stops half-way loses no history (#3820). A service's links end
+// in runs that each commit, before its row goes. Here the caller goes away
+// after the first: the service still stands, the link that run ended reads as
+// ended, not deleted, both components still show what the service kept about
+// them, and the match does not make the ended link again. Running the delete
+// again finishes it.
+func TestAServiceDeleteThatStopsHalfWayKeepsItsHistory(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "dev-b"}, r.all, r.all, r.all, r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	second, err := r.gw.CreateRelationship(r.ctx, "", manage("meetings-cloud", "zr-2", "dev-b"), allRelScopes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.keepPropertyFor(t, r.service, r.rel, "zr-1", "power-state", "on")
+	r.keepPropertyFor(t, r.service, second.ID, "zr-2", "power-state", "on")
+	shown := func(component string) int {
+		t.Helper()
+		got, err := r.gw.ListPropertySeries(r.ctx, "component", component, "power-state", time.Hour, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(got)
+	}
+	r.gw.ExportSetLinkSeriesCap(1)
+	ctx, stop := context.WithCancel(r.ctx)
+	defer stop()
+	parts := 0
+	r.gw.ExportSetLinkHook(func(stage string) {
+		if stage == "reach" {
+			if parts++; parts == 2 {
+				stop()
+			}
+		}
+	})
+	if err := r.gw.DeleteComponent(ctx, "", "meetings-cloud", r.all, r.all); !errors.Is(err, context.Canceled) {
+		t.Fatalf("the interrupted delete = %v, want it stopped", err)
+	}
+	r.gw.ExportSetLinkHook(nil)
+	const links = `select case when ended_at is null then 'live' else 'ended' end from manages_relationship where upstream_component_id = $1::uuid order by 1`
+	if got := r.rows(t, links, r.service); !slices.Equal(got, []string{"ended", "live"}) {
+		t.Errorf("the service's links = %v after the delete stopped half-way, want both there, one ended and one live", got)
+	}
+	for _, c := range []string{r.projectorN, "dev-b"} {
+		if n := shown(c); n != 1 {
+			t.Errorf("%s shows %d of the service's values after the delete stopped half-way, want its 1", c, n)
+		}
+	}
+	if n := r.rows(t, `select 1 from match_ended where service_id = $1::uuid`, r.service); len(n) != 1 {
+		t.Errorf("the match remembers %d ended links, want the 1 that ended, so it does not make it again", len(n))
+	}
+	if err := r.gw.DeleteComponent(r.ctx, "", "meetings-cloud", r.all, r.all); err != nil {
+		t.Fatalf("the delete run again: %v", err)
+	}
+	if got := r.rows(t, links, r.service); len(got) != 0 {
+		t.Errorf("the service's links = %v after the delete finished, want none", got)
+	}
+	for _, c := range []string{r.projectorN, "dev-b"} {
+		if n := shown(c); n != 0 {
+			t.Errorf("%s still shows %d of the service's values once it is deleted", c, n)
+		}
+	}
+}
+
+// Whether a row a service holds is one of its records' is asked by the service,
+// the key and the value, of ended relationships too (#3820). A booking service
+// schedules thousands, so its table answers by an index on all three, as the
+// manages table does; one on the service alone would walk every row it has.
+func TestTheOwnRecordProbeUsesAnIndexOnTheWholeRecord(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	plan, err := accesspath.Explain(r.ctx, connectDSN(t, r.dsn), storage.ExportOwnRecordProbe(), r.service, r.rec(t, "zr-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, why := plan.MustReach("schedules_relationship", "schedules_relationship_upstream_record_idx"); !ok {
+		t.Errorf("the probe of schedules_relationship: %s", why)
 	}
 }

@@ -955,7 +955,7 @@ const placementLockKey = "placement/write"
 // component move already takes the label lock before it writes (#2552), and a
 // label cascade holds it and then waits on rows, so taking the two always in
 // that order, ahead of every row, keeps the lock graph acyclic (see Locking in
-// label_recompute.go and the row-lock-before-advisory-lock catalog entry). It
+// locking.go and the row-lock-before-advisory-lock catalog entry). It
 // is reentrant, so a later label lock in the same transaction costs nothing.
 func lockPlacementWrite(ctx context.Context, q txQuerier) error {
 	if err := lockLabelRecompute(ctx, q); err != nil {

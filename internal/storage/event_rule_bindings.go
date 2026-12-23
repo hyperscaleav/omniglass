@@ -498,6 +498,12 @@ func (p *PG) CreateEventRuleBinding(ctx context.Context, actorID, rule string, s
 // createBinding is CreateEventRuleBinding, its fit check skipped when fit is
 // false (a test binding a rule on a key no catalog row declares).
 func (p *PG) createBinding(ctx context.Context, actorID, rule string, spec EventRuleBindingSpec, read, action scope.Set, fit bool) (*EventRuleBinding, error) {
+	return retryDeadlock(ctx, func() (*EventRuleBinding, error) {
+		return p.createBindingOnce(ctx, actorID, rule, spec, read, action, fit)
+	})
+}
+
+func (p *PG) createBindingOnce(ctx context.Context, actorID, rule string, spec EventRuleBindingSpec, read, action scope.Set, fit bool) (*EventRuleBinding, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin bind event rule: %w", err)
@@ -684,6 +690,12 @@ func lockBindingForWrite(ctx context.Context, tx pgx.Tx, rule, ref string, read,
 // override changing the criteria, the severity or a sustain re-judges there,
 // and one disabling it ends what it held.
 func (p *PG) UpdateEventRuleBinding(ctx context.Context, actorID, rule, binding string, patch EventRuleBindingPatch, read, action scope.Set) (*EventRuleBinding, error) {
+	return retryDeadlock(ctx, func() (*EventRuleBinding, error) {
+		return p.updateEventRuleBindingOnce(ctx, actorID, rule, binding, patch, read, action)
+	})
+}
+
+func (p *PG) updateEventRuleBindingOnce(ctx context.Context, actorID, rule, binding string, patch EventRuleBindingPatch, read, action scope.Set) (*EventRuleBinding, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin update event rule binding: %w", err)
@@ -776,6 +788,13 @@ func (p *PG) UpdateEventRuleBinding(ctx context.Context, actorID, rule, binding 
 // ended with its clear event and the alarm it resolves). A shipped binding
 // is refused (ErrEventRuleBindingOfficial): it is disabled with an override.
 func (p *PG) DeleteEventRuleBinding(ctx context.Context, actorID, rule, binding string, read, action scope.Set) error {
+	_, err := retryDeadlock(ctx, func() (struct{}, error) {
+		return struct{}{}, p.deleteEventRuleBindingOnce(ctx, actorID, rule, binding, read, action)
+	})
+	return err
+}
+
+func (p *PG) deleteEventRuleBindingOnce(ctx context.Context, actorID, rule, binding string, read, action scope.Set) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin delete event rule binding: %w", err)

@@ -1037,10 +1037,10 @@ func TestDeletingAServiceSettlesItsLinksAFewSeriesAtATime(t *testing.T) {
 	if got := r.rows(t, `select 1 from component_event_rule_firing`); len(got) != 0 {
 		t.Errorf("%d firings left after the service was deleted, want none", len(got))
 	}
-	// Each part commits on its own, so each names who removed its links.
-	audited := r.rows(t, `select resource_id from audit_log where verb = 'delete' and resource = 'relationship' and resource_id = any($1) order by 1`, rels)
+	// Each part commits on its own, so each names who ended its links.
+	audited := r.rows(t, `select resource_id from audit_log where verb = 'end' and resource = 'relationship' and resource_id = any($1) order by 1`, rels)
 	if want := slices.Sorted(slices.Values(rels)); !slices.Equal(audited, want) {
-		t.Errorf("audited relationship deletes = %v, want one for each of %v", audited, want)
+		t.Errorf("audited relationship ends = %v, want one for each of %v", audited, want)
 	}
 }
 
@@ -1295,46 +1295,20 @@ func TestASystemsEventsAndLogsFollowTheRelationship(t *testing.T) {
 	}
 }
 
-// Ending a link and deleting its service take the service before the link
-// (#3820): the delete locks the service row, then the service's links; the end
-// takes the service row too before the link's, so neither holds what the
-// other waits on. Here the delete starts while the end is under way. It waits
-// on the service row, not on the link, and both finish.
-func TestALinkEndAndAServiceDeleteTakeTheServiceFirst(t *testing.T) {
+// Ending a link writes a row that names the service, and deleting the service
+// ends its links and then takes its row (#3820). Neither waits on the other
+// while it holds what the other wants (Locking): the end is held here after it
+// has the link, and the delete starts behind it.
+func TestALinkEndAndAServiceDeleteNeverWaitOnEachOther(t *testing.T) {
 	t.Parallel()
 	r := newRecordRig(t)
-	deleted := make(chan error, 1)
-	var waitedOn []string
-	var once sync.Once
-	r.gw.ExportSetLinkHook(func(stage string) {
-		if stage != "reach" {
-			return
-		}
-		once.Do(func() {
-			go func() { deleted <- r.gw.DeleteComponent(r.ctx, "", "meetings-cloud", r.all, r.all) }()
-			// The row a waiting lock is on: the tuple lock its waiter holds.
-			for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline) && len(waitedOn) == 0; time.Sleep(10 * time.Millisecond) {
-				waitedOn = r.rows(t, `select l.relation::regclass::text from pg_locks l
-					where l.locktype = 'tuple' and l.pid in (select a.pid from pg_stat_activity a
-						where a.wait_event_type = 'Lock' and a.datname = current_database())`)
-			}
+	r.ruledRecord(t)
+	gw := patientGateway(t, r.ctx, r.dsn)
+	bothFinish(t, r.ctx, r.dsn, `select 1 from component_event_rule where name = 'left-on' for update`, nil,
+		func(ctx context.Context) error { return gw.EndRelationship(ctx, "", r.rel, allRelScopes()) },
+		func(ctx context.Context) error {
+			return gw.DeleteComponent(ctx, "", "meetings-cloud", r.all, r.all)
 		})
-	})
-	if err := r.gw.EndRelationship(r.ctx, "", r.rel, allRelScopes()); err != nil {
-		t.Fatalf("end the link while its service is deleted: %v", err)
-	}
-	r.gw.ExportSetLinkHook(nil)
-	select {
-	case err := <-deleted:
-		if err != nil {
-			t.Fatalf("delete the service while its link ends: %v", err)
-		}
-	case <-time.After(30 * time.Second):
-		t.Fatal("the service was never deleted")
-	}
-	if !slices.Equal(waitedOn, []string{"component"}) {
-		t.Errorf("the delete waited on %v, want the service's row (component): an end that takes the link first deadlocks with it", waitedOn)
-	}
 }
 
 // A link that ends while its record first reports a key leaves no alarm on
@@ -1566,5 +1540,39 @@ func TestALandingAsksOnceWhichComponentsARecordLinks(t *testing.T) {
 	}
 	if asked != 1 {
 		t.Errorf("a batch of 20 samples of one component asked %d times which components a record links to, want once", asked)
+	}
+}
+
+// The rules' own drift check reads the rows that arrived since it last ran,
+// and one a service keeps under a linked record is evaluated on the component
+// it describes (#3820). Here the alarm its value raised is lost, so only that
+// check can raise it again.
+func TestTheDriftCheckFindsALinkedRecordsValue(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "lamp-on", SampleKey: "power-state",
+		Fire: exprCriteria(`value == "on"`), Severity: "warning", FireEventType: "rule-fired"}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	bindComponents(t, r.gw, "lamp-on", r.projectorN)
+	r.tick(t)
+	state := &storage.RuleReconcileState{}
+	if err := r.gw.ReconcileEventRules(r.ctx, state); err != nil {
+		t.Fatal(err)
+	}
+	r.keepProperty(t, "power-state", "on", time.Now().UTC())
+	r.tick(t)
+	r.exec(t, `delete from component_event_rule_firing`)
+	r.exec(t, `delete from alarm`)
+	r.exec(t, `delete from component_event_due`)
+	open := `select a.id::text from alarm a where a.component_id = $1::uuid and a.cleared_at is null`
+	if got := r.rows(t, open, r.projector); len(got) != 0 {
+		t.Fatalf("proj-1's open alarms = %v before the drift check, so it proves nothing", got)
+	}
+	if err := r.gw.ReconcileEventRules(r.ctx, state); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.rows(t, open, r.projector); len(got) != 1 {
+		t.Errorf("proj-1's open alarms = %v after the drift check, want lamp-on from the platform's on", got)
 	}
 }

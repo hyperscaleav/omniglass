@@ -429,6 +429,10 @@ func (p *PG) CreateRelationship(ctx context.Context, actorID string, spec Relati
 	if err := spec.nameInstance(); err != nil {
 		return nil, err
 	}
+	return retryDeadlock(ctx, func() (*Relationship, error) { return p.createRelationshipOnce(ctx, actorID, t, spec, sc) })
+}
+
+func (p *PG) createRelationshipOnce(ctx context.Context, actorID string, t relationship.Type, spec RelationshipSpec, sc RelationshipScopes) (*Relationship, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin create relationship: %w", err)
@@ -445,6 +449,9 @@ func (p *PG) CreateRelationship(ctx context.Context, actorID string, spec Relati
 	}
 	upID, err := resolveRelationshipEnd(ctx, tx, "upstream", spec.UpstreamKind, spec.Upstream, sc.read(spec.UpstreamKind), upAction)
 	if err != nil {
+		return nil, err
+	}
+	if err := lockServiceRows(ctx, tx, upID); err != nil {
 		return nil, err
 	}
 	id, err := insertRecordRelationship(ctx, tx, t, upID, downID, spec)
@@ -554,9 +561,6 @@ func insertRecordRelationship(ctx context.Context, tx pgx.Tx, t relationship.Typ
 		return "", fmt.Errorf("storage: let go of the values kept to read: %w", err)
 	}
 	// The component's rules evaluate the record's current value.
-	if err := markLinkedRecordsDue(ctx, tx, []string{id}); err != nil {
-		return "", err
-	}
 	if err := wakeLinkedComponents(ctx, tx, []string{id}); err != nil {
 		return "", err
 	}
@@ -569,15 +573,25 @@ func insertRecordRelationship(ctx context.Context, tx pgx.Tx, t relationship.Typ
 // the downstream inside its update, and the upstream inside the type's
 // upstream_permission. A person's or a token's end writes one audit row.
 func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc RelationshipScopes) error {
+	_, err := retryDeadlock(ctx, func() (struct{}, error) {
+		return struct{}{}, p.endRelationshipOnce(ctx, actorID, id, sc)
+	})
+	return err
+}
+
+func (p *PG) endRelationshipOnce(ctx context.Context, actorID, id string, sc RelationshipScopes) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin end relationship: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err := lockUpstreamComponent(ctx, tx, id); err != nil {
+	if err := lockRuleKeys(ctx, tx, true); err != nil {
 		return err
 	}
-	before, err := lockRelationshipForWrite(ctx, tx, id, sc)
+	if err := lockLinkService(ctx, tx, id); err != nil {
+		return err
+	}
+	before, err := lockRelationshipForWrite(ctx, tx, id, "no key update", sc)
 	if err != nil {
 		return err
 	}
@@ -590,15 +604,11 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 	return nil
 }
 
-// lockUpstreamComponent takes, in tx, a key-share lock on the component a
-// relationship (by id) starts at, if it starts at one, before the end locks
-// the relationship's row (#3820). Deleting a service locks the service's row
-// first and then its links (lockComponentForDelete, liveServiceLinks), and
-// an end writes a row naming the service (keepEnded), which waits on the
-// service's row: taken in the other order, the two would each hold what the
-// other waits on. Taken first, the end waits for the delete, or the delete
-// for the end. An id that names no relationship locks nothing.
-func lockUpstreamComponent(ctx context.Context, tx pgx.Tx, id string) error {
+// lockLinkService takes, in tx, the row of the component a relationship (by id)
+// starts at, if it starts at one, FOR KEY SHARE, before the relationship's own
+// row (Locking, #3820): what an end and a purge write names the service. An id
+// that names no relationship locks nothing.
+func lockLinkService(ctx context.Context, tx pgx.Tx, id string) error {
 	if !isUUID(id) {
 		return nil
 	}
@@ -622,46 +632,35 @@ func (p *PG) endLockedRelationship(ctx context.Context, tx pgx.Tx, actorID strin
 	if before.EndedAt != nil {
 		return ErrRelationshipEnded
 	}
-	if _, err := p.endRecordLinks(ctx, tx, actorID, []*Relationship{before}, 0, func([]*Relationship) error {
-		if _, err := tx.Exec(ctx, `update `+relationshipTable(before.Type)+` set ended_at = greatest(now(), created_at) where id = $1`, before.ID); err != nil {
-			return fmt.Errorf("storage: end relationship: %w", err)
-		}
-		return keepEnded(ctx, tx, before)
-	}); err != nil {
-		return err
-	}
-	after, err := readRelationship(ctx, tx, before.Type, before.ID)
-	if err != nil {
-		return fmt.Errorf("storage: read ended relationship: %w", err)
-	}
-	return writeAuditRes(ctx, tx, actorID, "end", "relationship", before.ID, before.audit(), after.audit())
+	_, err := p.endRecordLinks(ctx, tx, actorID, []*Relationship{before}, 0)
+	return err
 }
 
 // endRecordLinks ends, in tx, the live relationships rels, whose rows the
 // caller holds, and settles what each one's record held on its component
-// (#3820). Every way a link goes comes through here: a person's end, and the
-// delete of the service that kept the record. It takes the first of rels
-// whose series fit in limit (0 for no limit) and says how many it took.
+// (#3820). Every way a live link goes comes through here: a person's end, and
+// the delete of the service that kept the record. It takes the first of rels
+// whose series fit in limit (0 for no limit) and says how many it took. The
+// caller holds the rules' keys, the services' rows and the relationships'
+// (Locking); this takes the rest.
 //
 // The steps, in order:
 //
 //  1. Lock what the records' values hold, then read it (lockLinkedHolds).
 //  2. Pay what the sweep owes the components from them, while they still
 //     describe them.
-//  3. end takes the relationships away: an end sets ended_at, a delete
-//     removes the rows.
-//  4. Judge each series a record held again without it, so an alarm that
+//  3. End the relationships: each row stays, as history, with ended_at set, a
+//     manages one is remembered so the match never makes it again, and each
+//     writes one audit row naming who ended it (endLinkRows).
+//  4. Evaluate each series a record held again without it, so an alarm that
 //     stood on a record's value alone ends with the link.
-//  5. Wake the components they linked.
+//  5. Wake the systems of the components they linked. The components' calc
+//     rules were marked in step 1, where the order has them.
 //
 // The health locks wait for the end, after every mark, as the sweep's batch
 // takes them (#3489).
-func (p *PG) endRecordLinks(ctx context.Context, tx pgx.Tx, actorID string, rels []*Relationship, limit int, end func(taken []*Relationship) error) (int, error) {
-	ids := make([]string, len(rels))
-	for i, r := range rels {
-		ids[i] = r.ID
-	}
-	holds, taken, err := p.lockLinkedHolds(ctx, tx, ids, limit)
+func (p *PG) endRecordLinks(ctx context.Context, tx pgx.Tx, actorID string, rels []*Relationship, limit int) (int, error) {
+	holds, taken, err := p.lockLinkedHolds(ctx, tx, rels, limit)
 	if err != nil {
 		return 0, err
 	}
@@ -678,98 +677,129 @@ func (p *PG) endRecordLinks(ctx context.Context, tx pgx.Tx, actorID string, rels
 	if err := p.flushComponentTransitions(hctx, tx, tb); err != nil {
 		return 0, err
 	}
-	if err := end(rels); err != nil {
+	if err := endLinkRows(ctx, tx, actorID, rels); err != nil {
 		return 0, err
 	}
-	var comps []string
 	for _, r := range rels {
 		if err := p.endLinkedHold(hctx, tx, actorID, r, holds[r.ID]); err != nil {
 			return 0, err
 		}
-		if r.DownstreamKind == relationship.KindComponent {
-			comps = append(comps, r.DownstreamID)
-		}
 	}
-	slices.Sort(comps)
-	if err := wakeComponents(ctx, tx, slices.Compact(comps)); err != nil {
+	if err := wakeLinkedSystems(ctx, tx, linkedComponents(rels)); err != nil {
 		return 0, err
 	}
 	return taken, deferred.flush(ctx, p, tx)
 }
 
+// linkedComponents is the components the relationships rels link a record to,
+// once each, in id order. Pure.
+func linkedComponents(rels []*Relationship) []string {
+	var comps []string
+	for _, r := range rels {
+		if r.DownstreamKind == relationship.KindComponent {
+			comps = append(comps, r.DownstreamID)
+		}
+	}
+	slices.Sort(comps)
+	return slices.Compact(comps)
+}
+
+// endLinkRows sets, in tx, ended_at on the live relationships rels, remembers
+// the manages ones (keepEnded) and audits each, one statement a type for
+// each, however many there are.
+func endLinkRows(ctx context.Context, tx pgx.Tx, actorID string, rels []*Relationship) error {
+	byType := map[string][]string{}
+	at := map[string]int{}
+	ids, olds, news := make([]string, len(rels)), make([]any, len(rels)), make([]any, len(rels))
+	for i, r := range rels {
+		byType[r.Type] = append(byType[r.Type], r.ID)
+		ids[i], olds[i], at[r.ID] = r.ID, r.audit(), i
+	}
+	for _, t := range slices.Sorted(maps.Keys(byType)) {
+		rows, err := tx.Query(ctx, `update `+relationshipTable(t)+` set ended_at = greatest(now(), created_at) where id = any($1::uuid[])
+			returning id::text, ended_at`, byType[t])
+		if err != nil {
+			return fmt.Errorf("storage: end relationships: %w", err)
+		}
+		var id string
+		var ended time.Time
+		if _, err := pgx.ForEachRow(rows, []any{&id, &ended}, func() error {
+			image := rels[at[id]].audit()
+			when := ended
+			image.EndedAt = &when
+			news[at[id]] = image
+			return nil
+		}); err != nil {
+			return fmt.Errorf("storage: end relationships: %w", err)
+		}
+		if t == relationship.TypeManages {
+			if err := keepEnded(ctx, tx, byType[t]); err != nil {
+				return err
+			}
+		}
+	}
+	return writeAuditEach(ctx, tx, actorID, "end", "relationship", ids, olds, news)
+}
+
 // errDeleteInParts is what a delete's beforeDelete returns when it did only
 // part of its work, a part that must be kept: scopedDelete commits that part
 // and returns this, and the caller runs the delete again for the rest. A
-// service's links end in parts (endServiceLinks).
+// service's links end before its row goes, each part its own transaction
+// (endServiceLinks).
 var errDeleteInParts = errors.New("storage: the delete goes on in another transaction")
 
-// endServiceLinks ends, in tx, the live relationships the component service
-// is the upstream of, before its delete takes them (#3820). The delete would
-// cascade them away, and nothing would then settle what their records held
-// on the components they link. The rows are locked FOR UPDATE, in id order,
-// as an end locks its one, and deleted here, so their history reads as the
-// cascade's delete would.
+// endServiceLinks ends, in tx, live relationships the component service is the
+// upstream of, before its delete takes them (#3820). The delete would cascade
+// them away, and nothing would then settle what their records held on the
+// components they link. It reports whether there were any: true means the
+// caller keeps this transaction and runs again, false that none is left.
 //
-// One transaction locks at most linkSeriesLimit series. A service whose
-// records reach more ends them in parts: this ends the first part and
-// returns errDeleteInParts, the delete commits it, and the delete runs
-// again, so each part is its own transaction. Each run checks the delete
-// is allowed before it ends anything, so a refused delete ends nothing. Each
-// link removed writes its own audit row, in the part that removes it.
+// They are ended, as a person ends one, and not deleted: the delete can stop
+// before the service's row goes (the server stops, the caller goes away, an
+// endpoint is added in between), and the service then still stands with its
+// history, on its own page and on the components', until the delete is run
+// again. The last run's cascade takes the ended rows with the service.
 //
-// last, when given, is what else goes with the service. It runs once, in the
-// last part, the one that goes on to delete the service's row: after every
-// series lock an end takes, and before the health locks. So its marks never
-// wait on a batch that holds a series this end still wants.
-func (p *PG) endServiceLinks(ctx context.Context, tx pgx.Tx, actorID, service string, last func() error) error {
-	if last == nil {
-		last = func() error { return nil }
+// One transaction locks at most linkSeriesLimit series, so a service whose
+// records reach more ends them in parts. It never holds the service's row
+// against another's insert (Locking).
+func (p *PG) endServiceLinks(ctx context.Context, tx pgx.Tx, actorID, service string) (bool, error) {
+	if live, err := hasLiveServiceLinks(ctx, tx, service); err != nil || !live {
+		return false, err
+	}
+	if err := lockRuleKeys(ctx, tx, true); err != nil {
+		return false, err
+	}
+	if err := lockServiceRows(ctx, tx, service); err != nil {
+		return false, err
 	}
 	limit := p.linkSeriesLimit()
-	// One more than a part can take, to know whether any are left after it.
-	rels, err := liveServiceLinks(ctx, tx, service, limit+1)
+	rels, err := liveServiceLinks(ctx, tx, service, limit)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if len(rels) == 0 {
-		return last()
+	if len(rels) > 0 {
+		if _, err := p.endRecordLinks(ctx, tx, actorID, rels, limit); err != nil {
+			return false, err
+		}
 	}
-	more := len(rels) > limit
-	rels = rels[:min(len(rels), limit)]
-	taken, err := p.endRecordLinks(ctx, tx, actorID, rels, limit, func(part []*Relationship) error {
-		byType := map[string][]string{}
-		ids, olds := make([]string, 0, len(part)), make([]any, 0, len(part))
-		for _, r := range part {
-			byType[r.Type] = append(byType[r.Type], r.ID)
-			ids, olds = append(ids, r.ID), append(olds, r.audit())
-		}
-		// Each part commits on its own, so each link it removes names who
-		// removed it, as an end does: one statement for the part.
-		if err := writeAuditDeletes(ctx, tx, actorID, "relationship", ids, olds); err != nil {
-			return err
-		}
-		for _, t := range slices.Sorted(maps.Keys(byType)) {
-			if _, err := tx.Exec(ctx, `delete from `+relationshipTable(t)+` where id = any($1::uuid[])`, byType[t]); err != nil {
-				return fmt.Errorf("storage: the service's relationships go with it: %w", err)
-			}
-		}
-		if more || len(part) < len(rels) {
-			return nil
-		}
-		return last()
-	})
-	if err != nil {
-		return err
+	return true, nil
+}
+
+// hasLiveServiceLinks is whether the component service is the upstream of any
+// live relationship.
+func hasLiveServiceLinks(ctx context.Context, q txQuerier, service string) (bool, error) {
+	var live bool
+	if err := q.QueryRow(ctx, `select exists (select 1 from manages_relationship where upstream_component_id = $1::uuid and ended_at is null)
+		or exists (select 1 from schedules_relationship where upstream_component_id = $1::uuid and ended_at is null)`, service).Scan(&live); err != nil {
+		return false, fmt.Errorf("storage: whether %s has live relationships: %w", service, err)
 	}
-	if more || taken < len(rels) {
-		return errDeleteInParts
-	}
-	return nil
+	return live, nil
 }
 
 // liveServiceLinks reads, in tx, up to limit live relationships the
 // component service is the upstream of, manages before schedules and each in
-// id order, with their rows locked FOR UPDATE: one statement a type.
+// id order, with their rows locked FOR NO KEY UPDATE (Locking): one statement a type.
 func liveServiceLinks(ctx context.Context, tx pgx.Tx, service string, limit int) ([]*Relationship, error) {
 	var rels []*Relationship
 	for _, t := range []string{relationship.TypeManages, relationship.TypeSchedules} {
@@ -797,21 +827,18 @@ func liveServiceLinks(ctx context.Context, tx pgx.Tx, service string, limit int)
 func liveServiceLinksSQL(t string) string {
 	rd := relationshipReads[t]
 	return `select ` + rd.cols + rd.from + `
-		where r.upstream_component_id = $1 and r.ended_at is null order by r.id limit $2 for update of r`
+		where r.upstream_component_id = $1 and r.ended_at is null order by r.id limit $2 for no key update of r`
 }
 
-// keepEnded remembers a manages relationship a person ended, whoever made it,
-// so the driver's match never makes it again, even once the ended row is
-// purged (#3760). A match makes nothing else, so a schedules relationship has
-// nothing to remember.
-func keepEnded(ctx context.Context, tx pgx.Tx, r *Relationship) error {
-	if r.Type != relationship.TypeManages {
-		return nil
-	}
+// keepEnded remembers the manages relationships ids a person ended, whoever
+// made them, so the driver's match never makes them again, even once an ended
+// row is purged (#3760). A match makes no other type, so a schedules
+// relationship has nothing to remember.
+func keepEnded(ctx context.Context, tx pgx.Tx, ids []string) error {
 	if _, err := tx.Exec(ctx, `insert into match_ended (service_id, key_id, value, component_id, system_id)
 		select upstream_component_id, key_id, value, downstream_component_id, downstream_system_id from manages_relationship
-		where id = $1
-		on conflict do nothing`, r.ID); err != nil {
+		where id = any($1::uuid[]) order by id
+		on conflict do nothing`, ids); err != nil {
 		return fmt.Errorf("storage: remember what a person ended: %w", err)
 	}
 	return nil
@@ -826,6 +853,13 @@ func keepEnded(ctx context.Context, tx pgx.Tx, r *Relationship) error {
 // command not yet settled was sent through is refused, naming each command
 // (RelationshipInUseError). The checks are EndRelationship's.
 func (p *PG) PurgeRelationship(ctx context.Context, actorID, id string, sc RelationshipScopes) error {
+	_, err := retryDeadlock(ctx, func() (struct{}, error) {
+		return struct{}{}, p.purgeRelationshipOnce(ctx, actorID, id, sc)
+	})
+	return err
+}
+
+func (p *PG) purgeRelationshipOnce(ctx context.Context, actorID, id string, sc RelationshipScopes) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin purge relationship: %w", err)
@@ -833,10 +867,10 @@ func (p *PG) PurgeRelationship(ctx context.Context, actorID, id string, sc Relat
 	defer func() { _ = tx.Rollback(ctx) }()
 	// A purge writes a row naming the service (kept_record), so it takes the
 	// service's row before the relationship's, as an end does.
-	if err := lockUpstreamComponent(ctx, tx, id); err != nil {
+	if err := lockLinkService(ctx, tx, id); err != nil {
 		return err
 	}
-	before, err := lockRelationshipForWrite(ctx, tx, id, sc)
+	before, err := lockRelationshipForWrite(ctx, tx, id, "update", sc)
 	if err != nil {
 		return err
 	}
@@ -885,16 +919,16 @@ func (p *PG) PurgeRelationship(ctx context.Context, actorID, id string, sc Relat
 }
 
 // lockRelationshipForWrite reads and locks one relationship by id for a
-// write, and holds the caller to it: both ends inside read (else not found),
+// write (strength "no key update" to end it, "update" to delete it, Locking), and holds the caller to it: both ends inside read (else not found),
 // the downstream inside update and the upstream inside the type's
 // upstream_permission (else the refusing end's forbidden, wrapped).
-func lockRelationshipForWrite(ctx context.Context, tx pgx.Tx, id string, sc RelationshipScopes) (out *Relationship, err error) {
+func lockRelationshipForWrite(ctx context.Context, tx pgx.Tx, id, strength string, sc RelationshipScopes) (out *Relationship, err error) {
 	if !isUUID(id) {
 		return nil, ErrRelationshipNotFound
 	}
 	var r *Relationship
 	for _, name := range relationship.Names() {
-		tag, err := tx.Exec(ctx, `select 1 from `+relationshipTable(name)+` where id = $1 for update`, id)
+		tag, err := tx.Exec(ctx, `select 1 from `+relationshipTable(name)+` where id = $1 for `+strength, id)
 		if err != nil {
 			return nil, fmt.Errorf("storage: lock relationship: %w", err)
 		}

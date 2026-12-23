@@ -13,7 +13,16 @@ CREATE INDEX IF NOT EXISTS schedules_relationship_live_upstream_idx
     ON public.schedules_relationship (upstream_component_id, id)
     WHERE ended_at IS NULL;
 
+-- Whether a row a service holds is one of its records' is asked by the
+-- service, the key and the value, of ended relationships as well as live ones
+-- (ownRecordInstanceSQL). Manages has this index already
+-- (manages_relationship_upstream_record_idx, 20261218172548). Without it on
+-- schedules, each such question read every row a booking service schedules.
+CREATE INDEX IF NOT EXISTS schedules_relationship_upstream_record_idx
+    ON public.schedules_relationship (upstream_component_id, key_id, value);
+
 -- migrate:down
 
+DROP INDEX IF EXISTS public.schedules_relationship_upstream_record_idx;
 DROP INDEX IF EXISTS public.schedules_relationship_live_upstream_idx;
 DROP INDEX IF EXISTS public.manages_relationship_live_upstream_idx;

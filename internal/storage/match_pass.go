@@ -987,6 +987,12 @@ func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, err
 			linkServices, linkKeyIDs, linkValues = append(linkServices, r.service), append(linkKeyIDs, r.keyID), append(linkValues, r.value)
 		}
 	}
+	// The services' rows before any of theirs (Locking).
+	held := slices.Clone(services)
+	slices.Sort(held)
+	if err := lockServiceRows(ctx, tx, slices.Compact(held)...); err != nil {
+		return 0, err
+	}
 	if _, err := tx.Exec(ctx, `
 		select 1 from (select * from unnest($1::uuid[], $2::uuid[], $3::text[]) as u(service, key_id, value) order by 1, 2, 3) u
 		cross join lateral (select from unmatched_record m
@@ -1194,9 +1200,6 @@ func linkMatched(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, erro
 		return 0, fmt.Errorf("storage: let go of the values kept to read: %w", err)
 	}
 	// The components' rules evaluate their records' current values.
-	if err := markLinkedRecordsDue(ctx, tx, ids); err != nil {
-		return 0, err
-	}
 	if err := wakeLinkedComponents(ctx, tx, ids); err != nil {
 		return 0, err
 	}

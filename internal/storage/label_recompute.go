@@ -62,7 +62,7 @@ import (
 //     classification must not silently rewrite 15,000 rows any more than
 //     editing a rule may.
 //
-// # Locking
+// # The label lock
 //
 // A recompute is compare-then-act (read the row, render, compare, write), which
 // is wrong under READ COMMITTED unless serialized. Two locks do it:
@@ -84,12 +84,10 @@ import (
 // takes it first, then the label lock and the component's membership lock, so a
 // delete of a component or system that fills a slot takes the position locks of
 // its slots (lockFillSlots) before the label lock, then reads its fills again.
-// A component's delete goes on from there to its own row, and only then to what
-// ending its records' links takes: the links' rows, the rules' keys, the rules'
-// rows, their series and the health locks (componentBeforeDelete, #3820). Each
-// of those is below the label lock on every path that takes both.
 //
-// The order is fixed and stated so it cannot drift. The label lock comes before
+// The order is fixed and stated so it cannot drift: Locking in locking.go holds
+// the whole of it, for every writer, and this is why the label lock sits where
+// it does. The label lock comes before
 // every row this file locks and before any lock a membership write takes (the
 // component's membership lock, and the system row a first-time bind's foreign
 // key shares): a cascade holds the label lock and then waits for system rows
@@ -106,7 +104,7 @@ const labelRecomputeKey = "label/recompute"
 
 // lockLabelRecompute takes the label lock for the rest of the transaction. A
 // write that restamps labels takes it before it takes anything a cascade also
-// waits on (see Locking above); it is reentrant within a transaction, so taking
+// waits on (see The label lock above); it is reentrant within a transaction, so taking
 // it early costs the later cascade nothing.
 func lockLabelRecompute(ctx context.Context, q txQuerier) error {
 	return lockAdvisory(ctx, q, labelRecomputeKey)

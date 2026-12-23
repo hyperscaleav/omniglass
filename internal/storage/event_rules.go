@@ -545,6 +545,10 @@ func (p *PG) GetEventRule(ctx context.Context, name string, visible scope.Set) (
 // bound nowhere until a binding is made. The counts
 // it returns are fleet-wide; a caller narrower than that re-reads the rule.
 func (p *PG) CreateEventRule(ctx context.Context, actorID string, spec EventRuleSpec, create scope.Set) (*EventRule, error) {
+	return retryDeadlock(ctx, func() (*EventRule, error) { return p.createEventRuleOnce(ctx, actorID, spec, create) })
+}
+
+func (p *PG) createEventRuleOnce(ctx context.Context, actorID string, spec EventRuleSpec, create scope.Set) (*EventRule, error) {
 	if !create.All {
 		return nil, ErrEventRuleForbidden
 	}
@@ -560,9 +564,9 @@ func (p *PG) CreateEventRule(ctx context.Context, actorID string, spec EventRule
 		return nil, fmt.Errorf("storage: begin create event rule: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	// The names its criteria read, locked first (rule_variables.go). A create
-	// that binds takes the bind route's order: the names its criteria and the
-	// binding's overrides read, then the point's rows, before any other row.
+	// The names its criteria read, locked first (rule_variables.go), its
+	// binding's overrides' too, then the rules' keys, then the point's rows,
+	// before any other row (Locking).
 	srcs := criteriaSources(&r.FireCriteria, r.ClearCriteria)
 	if spec.Bind != nil {
 		srcs = append(srcs, criteriaSources(spec.Bind.Overrides.Fire, spec.Bind.Overrides.Clear)...)
@@ -570,14 +574,14 @@ func (p *PG) CreateEventRule(ctx context.Context, actorID string, spec EventRule
 	if err := lockVariableNames(ctx, tx, srcs...); err != nil {
 		return nil, err
 	}
+	// A new rule comes onto its key: not while a record's link ends (#3820).
+	if err := lockRuleKeys(ctx, tx, false); err != nil {
+		return nil, err
+	}
 	if spec.Bind != nil {
 		if err := lockPoint(ctx, tx, spec.Bind.Product, spec.Bind.Component); err != nil {
 			return nil, err
 		}
-	}
-	// A new rule comes onto its key: not while a record's link ends (#3820).
-	if err := lockRuleKeys(ctx, tx, false); err != nil {
-		return nil, err
 	}
 	if err := prepareEventRule(ctx, tx, &r, checkAll); err != nil {
 		return nil, err
@@ -645,6 +649,10 @@ func lockMutableEventRule(ctx context.Context, tx pgx.Tx, name string) (EventRul
 // UpdateEventRule patches an operator rule, bumping its version, audited; it
 // needs an all-scope update grant. Its counts are fleet-wide, as on create.
 func (p *PG) UpdateEventRule(ctx context.Context, actorID, name string, patch EventRulePatch, action scope.Set) (*EventRule, error) {
+	return retryDeadlock(ctx, func() (*EventRule, error) { return p.updateEventRuleOnce(ctx, actorID, name, patch, action) })
+}
+
+func (p *PG) updateEventRuleOnce(ctx context.Context, actorID, name string, patch EventRulePatch, action scope.Set) (*EventRule, error) {
 	if !action.All {
 		return nil, ErrEventRuleForbidden
 	}
@@ -835,6 +843,13 @@ func (p *PG) RenameEventRule(ctx context.Context, actorID, name, newName string,
 // DeleteEventRule removes an operator rule, audited; it needs an all-scope
 // delete grant.
 func (p *PG) DeleteEventRule(ctx context.Context, actorID, name string, action scope.Set) error {
+	_, err := retryDeadlock(ctx, func() (struct{}, error) {
+		return struct{}{}, p.deleteEventRuleOnce(ctx, actorID, name, action)
+	})
+	return err
+}
+
+func (p *PG) deleteEventRuleOnce(ctx context.Context, actorID, name string, action scope.Set) error {
 	if !action.All {
 		return ErrEventRuleForbidden
 	}
@@ -980,6 +995,13 @@ func sameAuthoredRule(a, b EventRule) bool {
 // spec's Enabled (nil is on) is the shipped state, authoritative like the
 // rest: an operator runs a rule that ships off by authoring their own (#1985).
 func (p *PG) UpsertEventRule(ctx context.Context, spec EventRuleSpec) error {
+	_, err := retryDeadlock(ctx, func() (struct{}, error) {
+		return struct{}{}, p.upsertEventRuleOnce(ctx, spec)
+	})
+	return err
+}
+
+func (p *PG) upsertEventRuleOnce(ctx context.Context, spec EventRuleSpec) error {
 	r := EventRule{Name: spec.Name, Label: spec.Label, Description: spec.Description,
 		SampleKey: spec.SampleKey, FireCriteria: spec.Fire, ClearCriteria: spec.Clear, FireSustain: spec.FireSustain,
 		ClearSustain: spec.ClearSustain, SampleWindow: spec.SampleWindow, Severity: spec.Severity, FireEventType: spec.FireEventType,

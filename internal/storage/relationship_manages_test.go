@@ -267,11 +267,20 @@ func TestAManagesRelationshipGoesWithEitherEndAndKeepsHistory(t *testing.T) {
 	if got := f.relHistory(t, purged.ID); len(got) != 0 || audits(purged.ID) != 3 {
 		t.Errorf("after the purge: history %v and %d audit rows, want none and three", got, audits(purged.ID))
 	}
-	for _, c := range []struct{ name, id, rel string }{{"codec-a", byDown.ID, "ucc-cloud:codec-a"}, {"processor", byUp.ID, "processor:codec-b"}} {
+	// Deleting the component a relationship starts at ends it first, so what its
+	// record held on the other is settled, and then takes it (#3820).
+	for _, c := range []struct {
+		name, id, rel string
+		ends          bool
+	}{{"codec-a", byDown.ID, "ucc-cloud:codec-a", false}, {"processor", byUp.ID, "processor:codec-b", true}} {
 		if err := f.gw.DeleteComponent(f.ctx, f.actor, c.name, all, all); err != nil {
 			t.Fatalf("delete %s: %v", c.name, err)
 		}
-		if got := f.relHistory(t, c.id); !slices.Equal(got, []string{"manages:created:" + c.rel, "manages:deleted:" + c.rel}) {
+		want := []string{"manages:created:" + c.rel}
+		if c.ends {
+			want = append(want, "manages:ended:"+c.rel)
+		}
+		if got := f.relHistory(t, c.id); !slices.Equal(got, append(want, "manages:deleted:"+c.rel)) {
 			t.Errorf("history after deleting %s = %v", c.name, got)
 		}
 	}

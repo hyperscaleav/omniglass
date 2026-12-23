@@ -614,13 +614,13 @@ var systemConfig = scopedConfig[System]{
 			return err
 		}
 		// The slots it fills first, as an assignment takes them: their position
-		// locks come before the label lock (see Locking in label_recompute.go).
+		// locks come before the label lock (see Locking in locking.go).
 		if err := lockFillSlots(ctx, tx, "upstream_system_id", before.ID); err != nil {
 			return err
 		}
 		// The label lock before any row, as a move takes it: releasing the
 		// members below needs it, and a label cascade holding it goes on to
-		// lock this system's row (see Locking in label_recompute.go).
+		// lock this system's row (see Locking in locking.go).
 		if err := lockLabelRecompute(ctx, tx); err != nil {
 			return err
 		}
@@ -1366,7 +1366,7 @@ func (p *PG) moveSystemOnce(ctx context.Context, actorID, name string, move Syst
 	// pre-edit label while the cascade's scan snapshot predates this row.
 	// Queued behind the cascade, the stamp reads the committed label; ahead of it,
 	// the cascade's scan sees the row. Taken before this transaction locks any
-	// row, so it closes no cycle with a cascade (see Locking in label_recompute.go).
+	// row, so it closes no cycle with a cascade (see Locking in locking.go).
 	if locationPatch != nil && *locationPatch != "" {
 		if err := lockLabelRecompute(ctx, tx); err != nil {
 			return nil, err

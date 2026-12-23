@@ -204,7 +204,8 @@ func isDeadlock(err error) bool {
 // sampleWrite does for a sample write: a write that takes event rule rows
 // and calc marks (a retype) can cross a calc tick that holds a mark while it
 // waits on a rule (calc_eval.go's lock order), and the operator's edit should
-// not fail for it. The abort comes before anything commits, so nothing is
+// not fail for it. Every write a person makes on the list in Locking runs
+// under it. The abort comes before anything commits, so nothing is
 // written twice.
 func retryDeadlock[T any](ctx context.Context, write func() (T, error)) (T, error) {
 	for attempt := 1; ; attempt++ {

@@ -251,74 +251,93 @@ var componentConfig = scopedConfig[Component]{
 // init, not in componentConfig's literal: ending the service's links reaches
 // code that reads componentConfig, an initialization cycle otherwise.
 //
-// It takes its locks in the order every other writer takes them, so a delete
-// never closes a cycle with one:
+// A delete takes two steps, each its own transaction (Locking says why):
 //
-//  1. the position lock of each slot it fills (lockFillSlots), then the label
-//     and member locks (lockMemberWrite), as an assignment does (#3755);
-//  2. its own row, before the rules' keys: a rule write bound to it locks the
-//     row and then the keys;
-//  3. the locks ending its links takes (endServiceLinks): the links' rows, the
-//     rules' keys, the rules' rows, then the rules' series;
-//  4. the marks its slots and systems get, then the health locks, last.
+//   - While the component is the upstream of a live relationship, a run ends
+//     them, or a part of them, as a person ends one (endServiceLinks, #3820):
+//     what its records held on the components they link is settled while the
+//     rows are there to read. Then the delete runs again (errDeleteInParts).
+//   - With none left, a run takes the component's row and deletes it. What it
+//     leaves of its own goes with it: each slot it fills is left (#3755),
+//     since its admin may not be able to update the system that holds the
+//     slot, and each system it is in is marked due while its memberships still
+//     say which they are (#3696). The fills are read again under the member
+//     locks (releaseFills), so a fill that landed since is seen too.
 //
-// An outpost's platform component goes only with its outpost (#1625). A component
-// that still owns endpoints is occupied too (#138): the FK would SET NULL
-// their component and strand them, and their tasks, in the all-scope-only
-// bucket, so the delete is refused instead of cascaded (#528 owns cascade).
-// Both are checked under its row's lock, before anything ends.
-//
-// The relationships it is the upstream of go with it, each as an ended link
-// goes (#3820): what its records held on the components they link is settled
-// while the rows are there to read. Many links end in parts, each its own
-// transaction. What it leaves of its own goes in the last part, with its row:
-// each slot it fills is left (#3755), since its admin may not be able to
-// update the system that holds the slot, and each system it is in is marked
-// due while its memberships still say which they are (#3696). The fills are
-// read again there, under the member locks (releaseFills), so a fill that
-// landed since the first step is seen too.
+// Every run makes every refusal first (refuseComponentDelete), so a delete
+// refused at its start ends no link.
 func componentBeforeDelete(ctx context.Context, p *PG, tx pgx.Tx, actorID string, before *Component) error {
+	if err := refuseComponentDelete(ctx, tx, before.ID); err != nil {
+		return err
+	}
+	if ended, err := p.endServiceLinks(ctx, tx, actorID, before.ID); err != nil {
+		return err
+	} else if ended {
+		return errDeleteInParts
+	}
 	if err := lockFillSlots(ctx, tx, "upstream_component_id", before.ID); err != nil {
 		return err
 	}
 	if err := lockMemberWrite(ctx, tx, before.ID); err != nil {
 		return err
 	}
-	if err := lockComponentForDelete(ctx, tx, before.ID); err != nil {
+	if err := lockComponentForDelete(ctx, tx, before.ID); errors.Is(err, errLinkedAgain) {
+		return errDeleteInParts
+	} else if err != nil {
 		return err
 	}
-	if err := refusePlatformComponent(ctx, tx, before.ID); err != nil {
+	if err := refuseComponentDelete(ctx, tx, before.ID); err != nil {
 		return err
 	}
-	if err := refuseOwnedEndpoints(ctx, tx, before.ID); err != nil {
+	if err := p.releaseFills(ctx, tx, actorID, "upstream_component_id", before.ID); err != nil {
 		return err
 	}
-	return p.endServiceLinks(ctx, tx, actorID, before.ID, func() error {
-		if err := p.releaseFills(ctx, tx, actorID, "upstream_component_id", before.ID); err != nil {
-			return err
-		}
-		rows, err := tx.Query(ctx, `select downstream_system_id::text from membership_relationship where upstream_component_id = $1::uuid order by 1`, before.ID)
-		if err != nil {
-			return fmt.Errorf("storage: systems of component %s: %w", before.ID, err)
-		}
-		systems, err := scanNames(rows, "systems of a component")
-		if err != nil {
-			return err
-		}
-		return p.markSystemsChanged(ctx, tx, systems...)
-	})
+	rows, err := tx.Query(ctx, `select downstream_system_id::text from membership_relationship where upstream_component_id = $1::uuid order by 1`, before.ID)
+	if err != nil {
+		return fmt.Errorf("storage: systems of component %s: %w", before.ID, err)
+	}
+	systems, err := scanNames(rows, "systems of a component")
+	if err != nil {
+		return err
+	}
+	return p.markSystemsChanged(ctx, tx, systems...)
+}
+
+// refuseComponentDelete makes the refusals a component's delete can make past
+// its children: an outpost's platform component goes only with its outpost
+// (#1625), and one that still owns endpoints is occupied too (#138): the FK
+// would SET NULL their component and strand them, and their tasks, in the
+// all-scope-only bucket, so the delete is refused instead of cascaded (#528
+// owns cascade).
+func refuseComponentDelete(ctx context.Context, tx pgx.Tx, id string) error {
+	if err := refusePlatformComponent(ctx, tx, id); err != nil {
+		return err
+	}
+	return refuseOwnedEndpoints(ctx, tx, id)
 }
 
 func init() { componentConfig.beforeDelete = componentBeforeDelete }
 
-// lockComponentForDelete locks, in tx, the row of the component id a delete
-// takes, ahead of the rules' keys (lockRuleKeys) and the locks ending its
-// links takes. A rule write bound to the component locks its row before the
-// keys; a landing that names it as a record's service waits here, not
-// half-way through the end.
+// errLinkedAgain is a component found linked again as its delete took its row.
+var errLinkedAgain = errors.New("storage: the component is the upstream of a live relationship again")
+
+// lockComponentForDelete takes, in tx, the rules' keys and then the row of the
+// component id FOR UPDATE, for the step of a delete that removes it (Locking).
+// The keys come first because a rule edit holds them while it writes rows that
+// name the component. From here nothing new can name it, so a link made since
+// the last one ended is seen, and is errLinkedAgain: it ends first, in a
+// transaction that does not hold this row.
 func lockComponentForDelete(ctx context.Context, tx pgx.Tx, id string) error {
+	if err := lockRuleKeys(ctx, tx, true); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `select 1 from component where id = $1::uuid for update`, id); err != nil {
 		return fmt.Errorf("storage: lock component %s for its delete: %w", id, err)
+	}
+	if live, err := hasLiveServiceLinks(ctx, tx, id); err != nil {
+		return err
+	} else if live {
+		return errLinkedAgain
 	}
 	return nil
 }
@@ -416,8 +435,8 @@ func (p *PG) DeleteComponent(ctx context.Context, actorID, name string, read, ac
 	for {
 		// Its variables go with it, re-evaluating what they reached, which
 		// can cross a batch's locks: retried whole on a deadlock abort. A
-		// service with many links ends them in parts, each committed, and
-		// the delete runs again for the rest (endServiceLinks).
+		// service's links end first, in parts, each committed, and the
+		// delete runs again for the rest (componentBeforeDelete).
 		_, err := retryDeadlock(ctx, func() (struct{}, error) {
 			return struct{}{}, scopedDelete(ctx, p, componentConfig, actorID, name, read, action)
 		})
@@ -1067,7 +1086,7 @@ func (p *PG) moveComponentOnce(ctx context.Context, actorID, name string, move C
 	// pre-edit label while the cascade's scan snapshot predates this row.
 	// Queued behind the cascade, the stamp reads the committed label; ahead of it,
 	// the cascade's scan sees the row. Taken before this transaction locks any
-	// row, so it closes no cycle with a cascade (see Locking in label_recompute.go).
+	// row, so it closes no cycle with a cascade (see Locking in locking.go).
 	if locationPatch != nil && *locationPatch != "" {
 		if err := lockLabelRecompute(ctx, tx); err != nil {
 			return nil, err
