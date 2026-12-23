@@ -46,7 +46,7 @@ func newLabCmd(version, imageDigest string) *cobra.Command {
 		Use:   "lab",
 		Short: "A working omniglass on Docker, to learn on",
 	}
-	group.AddCommand(newLabRunCmd(version, imageDigest), newLabMeasureCmd(), newLabPerfCmd(), newLabSoakCmd(), newLabSeedCmd())
+	group.AddCommand(newLabRunCmd(version, imageDigest), newLabSandboxCmd(version, imageDigest), newLabMeasureCmd(), newLabPerfCmd(), newLabSoakCmd(), newLabSeedCmd())
 	return group
 }
 
@@ -85,22 +85,8 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 			"database.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			sigs := []os.Signal{os.Interrupt, syscall.SIGTERM}
-			if script.whilePID != 0 {
-				// A lab held for a script is the script's to stop, with
-				// one SIGTERM from its trap: the terminal's Ctrl-C and
-				// hangup, which reach the whole process group, are the
-				// script's, a second signal would cut the teardown short,
-				// and a reader of its output that went away (the script's
-				// prefixer, a tee) must not end it before it tears down.
-				signal.Ignore(os.Interrupt, syscall.SIGHUP, syscall.SIGPIPE)
-				sigs = sigs[1:]
-			}
-			ctx, stop := signal.NotifyContext(cmd.Context(), sigs...)
+			ctx, stop := labSignals(cmd.Context(), script.whilePID, false)
 			defer stop()
-			// A second Ctrl-C during teardown kills the process: the next run
-			// reaps what is left.
-			go func() { <-ctx.Done(); stop() }()
 			return runLab(ctx, cmd.OutOrStdout(), version, labFlags{
 				imageDigest: imageDigest, port: port, listen: listen, fresh: fresh, keep: keep, scenario: scenario, image: image, project: project,
 				systems: systems, plan: plan, scene: scene, presentation: namedPresentation(cmd, presentation), script: script, scale: scale, omnibotKeyEnv: keyEnv, omnibotReplay: replay,
@@ -163,6 +149,39 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 		_ = cmd.Flags().MarkHidden(name)
 	}
 	return cmd
+}
+
+// stopGrace is how long after a sandbox is told to stop another signal is
+// taken for the same one.
+const stopGrace = 5 * time.Second
+
+// labSignals is a context that ends when the lab is to stop: on Ctrl-C or
+// SIGTERM, or on SIGTERM alone when a script holds it.
+func labSignals(parent context.Context, whilePID int, sandbox bool) (context.Context, context.CancelFunc) {
+	sigs := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if whilePID != 0 {
+		// A lab held for a script is the script's to stop, with
+		// one SIGTERM from its trap: the terminal's Ctrl-C and
+		// hangup, which reach the whole process group, are the
+		// script's, a second signal would cut the teardown short,
+		// and a reader of its output that went away (the script's
+		// prefixer, a tee) must not end it before it tears down.
+		signal.Ignore(os.Interrupt, syscall.SIGHUP, syscall.SIGPIPE)
+		sigs = sigs[1:]
+	}
+	var grace time.Duration
+	if sandbox {
+		// It promises to leave nothing. timeout signals a command and then its
+		// whole group, so one stop can arrive as two signals; and a reader of its
+		// output that the same signal ended must not end it either.
+		grace = stopGrace
+		signal.Ignore(syscall.SIGPIPE)
+	}
+	ctx, stop := signal.NotifyContext(parent, sigs...)
+	// A second Ctrl-C during teardown kills the process: the next run
+	// reaps what is left.
+	go func() { <-ctx.Done(); time.Sleep(grace); stop() }()
+	return ctx, stop
 }
 
 // runLabScenario resolves a scale lab scenario manifest at --systems and,
@@ -260,6 +279,9 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 			return err
 		}
 	}
+	if f.sandbox {
+		outposts, pushers = onOneOutpost(outposts, pushers)
+	}
 	project := f.project
 	if project == lab.DefaultProject && !learner {
 		project = lab.ScaleProject
@@ -281,20 +303,29 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 			return err
 		}
 	}
-	omnibotKey, err := labOmnibotKey(f.omnibotKeyEnv, config.Named)
-	if err != nil {
-		return err
+	// A sandbox runs code nobody has approved, so it is handed nothing of this
+	// shell's: no model key, setting or secret.
+	var omnibotKey string
+	var settingsEnv []string
+	if !f.sandbox {
+		if omnibotKey, err = labOmnibotKey(f.omnibotKeyEnv, config.Named); err != nil {
+			return err
+		}
+		if settingsEnv, err = labServerEnv(append(config.Environ(settings.EnvPrefix), config.Environ(secret.EnvPrefix)...)); err != nil {
+			return err
+		}
+		settingsEnv = publicServerEnv(out, f.public, settingsEnv)
 	}
-	settingsEnv, err := labServerEnv(append(config.Environ(settings.EnvPrefix), config.Environ(secret.EnvPrefix)...))
-	if err != nil {
-		return err
-	}
-	settingsEnv = publicServerEnv(out, f.public, settingsEnv)
 	choice, err := lab.SelectImage(f.version, f.imageDigest, labImage(f))
 	if err != nil {
 		return err
 	}
-	if learner {
+	if f.sandbox {
+		// Another image than this binary's is what it is for.
+		choice.Warning = ""
+		fmt.Fprintf(out, "Starting a sandbox: the %s world at %d systems, %d sites on one outpost, %d simulated components.\n",
+			m.Name, plan.Totals.Systems, len(plan.Sites), plan.Simulated())
+	} else if learner {
 		fmt.Fprintln(out, "Starting your omniglass lab. The first run takes a few minutes; later ones, under one.")
 		fmt.Fprintf(out, "The %s world at %d systems, %d sites (an outpost each), with the %s scene.\n", m.Name, plan.Totals.Systems, len(plan.Sites), f.scene)
 	} else {
@@ -309,6 +340,11 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 	if start == nil {
 		start = startScaleLab
 	}
+	// A sandbox's database is sized for its container, not for the host.
+	var buffers int64
+	if f.sandbox {
+		buffers = lab.SandboxBuffersMiB
+	}
 	host, _ := os.Hostname()
 	wd, _ := os.Getwd()
 	return start(ctx, out, lab.Config{
@@ -319,8 +355,10 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 			Ephemeral: ephemeral, Learner: learner, Cadence: cadence, InduceUnregistered: f.scale.induce, SimClockOffset: f.scale.simClockOffset, HealthHistory: f.scale.healthHistory,
 			NoOutpost: f.script.noOutpost, PlatformHistory: f.script.platformHistory, SSO: f.script.sso, Scene: f.scene, Presentation: f.presentation,
 			ServerEnv: settingsEnv, OmnibotKey: omnibotKey, OmnibotReplay: f.omnibotReplay, Public: f.public, PublicKeep: f.public && f.keep,
+			OneOutpost: f.sandbox, SharedBuffersMiB: buffers,
 		},
-		Image: choice, Fresh: f.fresh, Hold: true, ReadyFile: f.script.readyFile, WhilePID: f.script.whilePID,
+		Sandbox: f.sandbox,
+		Image:   choice, Fresh: f.fresh, Hold: true, ReadyFile: f.script.readyFile, WhilePID: f.script.whilePID,
 		ScaleRun: scale, PlantedFaults: planted, Faulted: faulted,
 	})
 }
@@ -412,6 +450,10 @@ func scaleHost(ctx context.Context, forcedMem int64) (lab.HostResources, error) 
 // defaultScaleTimeout bounds a scale lab's bring-up, the seed included.
 const defaultScaleTimeout = 20 * time.Minute
 
+// defaultSandboxTimeout bounds a sandbox's start, which does not grow with
+// the machine or a kept fleet.
+const defaultSandboxTimeout = 10 * time.Minute
+
 // labScale are a scale lab's proving knobs.
 type labScale struct {
 	hostMemory string
@@ -483,6 +525,8 @@ type labFlags struct {
 	script  labScript
 	scale   labScale
 	version string
+	// sandbox runs the lab sealed, in one container (#3945).
+	sandbox bool
 	// imageDigest is the release image's digest stamped into this binary.
 	imageDigest string
 	// readHost, when set, stands in for this machine's Docker host in a
@@ -640,6 +684,7 @@ func labRunner(eng lab.Engine, daemon lab.Daemon, out io.Writer) *lab.Runner {
 		Engine: eng, Daemon: daemon, Out: out, Host: host,
 		Alive: lab.ProcessAlive, PIDNS: lab.CurrentPIDNS(), PortFree: lab.PortFree,
 		HTTP: &http.Client{Timeout: 10 * time.Second}, Poll: time.Second, ReadyTimeout: 4 * time.Minute, RestartGrace: 30 * time.Second,
+		DropsUnroutable: lab.DropsUnroutable,
 	}
 }
 
@@ -664,7 +709,7 @@ func dialDaemon(host string) error {
 
 func newLabSeedCmd() *cobra.Command {
 	var scenario, outpost, user, password, replay string
-	var noOutpost, induce, keep, platformHistory, ssoDemo, healthHistory, public bool
+	var noOutpost, induce, keep, platformHistory, ssoDemo, healthHistory, public, oneOutpost bool
 	var scene string
 	var systems, reportSeconds int
 	cmd := &cobra.Command{
@@ -690,7 +735,7 @@ func newLabSeedCmd() *cobra.Command {
 			if systems > 0 {
 				err = runLabScaleSeed(cmd.Context(), cmd.OutOrStdout(), scenario, systems, user, password, config.Get(lab.SiteOutpostTokenHashesEnv), pushers, scaleSeedFlags{
 					induce: induce, keep: keep, healthHistory: healthHistory, noOutpost: noOutpost, platformHistory: platformHistory, sso: ssoDemo,
-					scene: scene, reportSeconds: reportSeconds, public: public,
+					scene: scene, reportSeconds: reportSeconds, public: public, oneOutpost: oneOutpost,
 				})
 			} else if scene != "" {
 				return errors.New("--scene layers a scene onto a scale lab scenario's world: it needs --systems")
@@ -698,6 +743,8 @@ func newLabSeedCmd() *cobra.Command {
 				return errors.New("--induce-unregistered is a scale lab's: it needs --systems")
 			} else if healthHistory {
 				return errors.New("--health-history seeds a scale scenario's storyline: it needs --systems")
+			} else if oneOutpost {
+				return errors.New("--one-outpost has one outpost serve every site of a scenario's world: it needs --systems")
 			} else {
 				err = runLabSeed(cmd.Context(), cmd.OutOrStdout(), outpost, user, password, config.Get("OMNIGLASS_LAB_OUTPOST_TOKEN_HASH"), noOutpost,
 					reportSeconds, platformHistory, ssoDemo, public, keep)
@@ -709,7 +756,7 @@ func newLabSeedCmd() *cobra.Command {
 			// file per site outpost, beside the omnibot recording in the data
 			// volume the outposts mount read-only.
 			if systems > 0 {
-				if err := writeLabWorlds(scenario, systems, filepath.Join(cfg().DataDir, filepath.Base(lab.WorldDir))); err != nil {
+				if err := writeLabWorlds(scenario, systems, oneOutpost, filepath.Join(cfg().DataDir, filepath.Base(lab.WorldDir))); err != nil {
 					return err
 				}
 			}
@@ -733,14 +780,17 @@ func newLabSeedCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&healthHistory, "health-history", false, "with --systems: seed the scenario's health storyline, 30 days of made-up health and the alarms behind it (#2728)")
 	cmd.Flags().StringVar(&replay, "omnibot-replay", lab.DefaultOmnibotReplay, "the omnibot recording to write for the server to play")
 	cmd.Flags().BoolVar(&ssoDemo, "sso", false, "configure single sign-on against the lab's Dex and link its demo person (#2362)")
+	cmd.Flags().BoolVar(&oneOutpost, "one-outpost", false, "with --systems: enroll the first site's outpost alone and bind every site to it (#3945), so one outpost serves the whole fleet")
 	cmd.Flags().BoolVar(&public, "public", false, "a public lab (#3226): turn guest sign-in on and make every person's password random and unshown; on an empty database only, unless --keep")
 	return cmd
 }
 
 // writeLabWorlds resolves a scale lab's scenario at its size to each site's
 // world and writes them under dir (#2773): the sim is, and a world file is how
-// the simulator beside each outpost learns it, not from the server.
-func writeLabWorlds(scenario string, systems int, dir string) error {
+// the simulator beside each outpost learns it, not from the server. With
+// oneOutpost it writes one file, the whole fleet's, for the outpost that serves
+// every site (#3945).
+func writeLabWorlds(scenario string, systems int, oneOutpost bool, dir string) error {
 	m, err := labscenario.Shipped(scenario)
 	if err != nil {
 		return err
@@ -751,6 +801,15 @@ func writeLabWorlds(scenario string, systems int, dir string) error {
 	}
 	plan, err := labscenario.Resolve(m, cat, systems)
 	if err != nil {
+		return err
+	}
+	if oneOutpost {
+		outpost := servingOutposts(plan, true)[0]
+		w, err := labscenario.OneWorld(m, cat, plan, outpost)
+		if err != nil {
+			return err
+		}
+		_, err = lab.WriteWorlds(dir, map[string]*world.World{outpost: w})
 		return err
 	}
 	worlds, err := labscenario.SiteWorlds(m, cat, plan)
@@ -1180,6 +1239,21 @@ type scaleSeedFlags struct {
 	reportSeconds int
 	// public is a public lab's seed (#3226): guest sign-in alone.
 	public bool
+	// oneOutpost has the first site's outpost serve every site (#3945).
+	oneOutpost bool
+}
+
+// servingOutposts is the outpost that serves each of the plan's sites, in the
+// plan's order: the site's own, or with one outpost the first site's for all.
+func servingOutposts(plan *labscenario.Plan, one bool) []string {
+	out := make([]string, len(plan.Sites))
+	for i, site := range plan.Sites {
+		if one {
+			site = plan.Sites[0]
+		}
+		out[i] = labscenario.SiteOutpost(site.Name)
+	}
+	return out
 }
 
 // runLabScaleSeed is a scale lab's seed (#1554): the scale lab scenario
@@ -1217,12 +1291,18 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 	if err != nil {
 		return err
 	}
-	// Every site's outpost needs its hash, checked before the database is touched.
+	// Every outpost that serves a site needs its hash, checked before the database
+	// is touched.
+	serving := servingOutposts(plan, f.oneOutpost)
+	servedBy := make(map[string]string, len(serving))
+	for i, site := range plan.Sites {
+		servedBy[site.Name] = serving[i]
+	}
 	for _, site := range plan.Sites {
 		if f.noOutpost {
 			break
 		}
-		if outpost := labscenario.SiteOutpost(site.Name); hashes[outpost] == "" {
+		if outpost := servedBy[site.Name]; hashes[outpost] == "" {
 			return fmt.Errorf("lab seed: %s carries no token hash for the outpost %s", lab.SiteOutpostTokenHashesEnv, outpost)
 		}
 		for _, p := range site.Pushers {
@@ -1283,7 +1363,7 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 			return fmt.Errorf("lab seed: %w", err)
 		}
 	}
-	seeded, err := devseed.SeedPlan(ctx, gw, "", plan, devseed.PlanOptions{Endpoints: !f.noOutpost, OutpostFor: labscenario.SiteOutpost, Unpinned: true,
+	seeded, err := devseed.SeedPlan(ctx, gw, "", plan, devseed.PlanOptions{Endpoints: !f.noOutpost, OutpostFor: func(site string) string { return servedBy[site] }, Unpinned: true,
 		InduceUnregistered: f.induce && !kept, Scene: f.scene})
 	if err != nil {
 		return err
@@ -1305,8 +1385,7 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 		if err := placeSiteOutposts(ctx, gw, plan); err != nil {
 			return fmt.Errorf("lab seed: %w", err)
 		}
-		for _, site := range plan.Sites {
-			outpost := labscenario.SiteOutpost(site.Name)
+		for _, outpost := range slices.Compact(serving) {
 			if _, err := gw.SetEnrollmentToken(ctx, "", outpost, hashes[outpost], all); err != nil {
 				return err
 			}

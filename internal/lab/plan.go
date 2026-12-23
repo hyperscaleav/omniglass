@@ -410,6 +410,12 @@ type Options struct {
 	// each site's outpost with its token's hash.
 	Systems      int
 	SiteOutposts []SiteOutpost
+	// OneOutpost has the lab's one site outpost serve every site (#3945), where
+	// a lab otherwise runs an outpost per site. The sandbox runs this way: it is
+	// one container, and outposts sharing a loopback overwrite each other's fault
+	// rules. The seed lays down the same fleet, every site's outpost included, and
+	// binds every site to this one, so the other sites' outposts never connect.
+	OneOutpost bool
 	// Scene names a scene to seed beside a scale lab's plan (#2932, ADR-2863):
 	// content layered onto the scenario's world, such as the training scene's
 	// people, rules, faults, method zoo and worked telemetry a learner's lab
@@ -549,6 +555,13 @@ type Service struct {
 	// CPUs and MemoryBytes cap the container (#1892); zero is no cap.
 	CPUs        float64
 	MemoryBytes int64
+	// Aliases are more names it answers to on its network, and AlsoOn more
+	// networks it joins. The sandbox's (#3945), as Confine is.
+	Aliases []string
+	AlsoOn  []string
+	// Confine takes away what a container is given by default; nil leaves
+	// Docker's defaults, as every container of lab run has.
+	Confine *Confinement
 }
 
 // Volume is a named volume the project keeps across runs.
@@ -583,6 +596,9 @@ type Spec struct {
 	// IdP is the identity provider a lab with SSO runs (Options.SSO); empty
 	// in every other lab.
 	IdP Service
+	// Sandbox, when set, is the sealed form of this plan (#3945): its processes
+	// run in one container, so none of the services above is started.
+	Sandbox *Sandbox
 }
 
 // Services are the project's containers in start order.
@@ -678,6 +694,9 @@ func Plan(o Options) (Spec, error) {
 		return Spec{}, fmt.Errorf("a scale lab runs an outpost per site: plan them, or run with --no-outpost")
 	case o.Scene != "" && !o.Scale():
 		return Spec{}, fmt.Errorf("--scene layers a scene onto a scale lab scenario's world: it needs --systems")
+	}
+	if o.OneOutpost && (len(o.SiteOutposts) != 1 || !o.Ephemeral) {
+		return Spec{}, fmt.Errorf("lab: one outpost for every site is a throwaway lab's, planned with that one outpost")
 	}
 	if err := checkPusherOutposts(o); err != nil {
 		return Spec{}, err
@@ -822,6 +841,9 @@ func Plan(o Options) (Spec, error) {
 		}
 		if o.Scene != "" {
 			seedCmd = append(seedCmd, "--scene", o.Scene)
+		}
+		if o.OneOutpost {
+			seedCmd = append(seedCmd, "--one-outpost")
 		}
 		if o.Public {
 			seedCmd = append(seedCmd, "--public")
