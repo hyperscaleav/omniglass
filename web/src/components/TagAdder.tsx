@@ -102,7 +102,10 @@ export default function TagAdder(props: { kind: EntityKind; name: string; canUpd
 
       <Show
         when={(bindings.data ?? []).length}
-        fallback={<span class="text-sm text-faint">No tags on this {props.kind}.</span>}
+        // Only the tags set here are listed, so the note must not say there are
+        // none at all: the header can show one from above (#3906). Location
+        // types are the customer's own words, so a location is a "place".
+        fallback={<span class="text-sm text-faint">No tags set on this {props.kind === "location" ? "place" : props.kind}.</span>}
       >
         <div class="flex flex-wrap items-center gap-1.5">
           <For each={bindings.data} keyed={(b) => b.key}>
