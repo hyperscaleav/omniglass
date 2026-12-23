@@ -1,0 +1,19 @@
+title: The inbox says when, in your own time
+description: Each inbox entry says when its alarm was raised and cleared in the reader's time zone, and the stored message holds no raw machine time.
+ready:
+  goto: /inbox
+  wait: { text: 'Raised by the rule battery-low.', timeout: 180000 }
+steps:
+  - goto: /
+    caption: An alarm told you something. Open your inbox from the bell.
+  - click: '[data-testid=inbox-indicator]'
+    caption: Each entry says when its alarm was raised, in your own time zone.
+  - wait: { selector: '[data-testid=inbox-entry-times]' }
+    caption: No more raw times like 2026-12-22T14:43:43Z in the message.
+    hold: 1500
+    poster: true
+  - hover: '[data-testid=inbox-entry]:has-text("[Cleared]") [data-testid=inbox-entry-times]'
+    caption: An entry about a cleared alarm also says when it cleared.
+  - cli: { run: "omniglass auth me notification list --limit 1", shows: raised_at, lines: 24 }
+    caption: In the API the time is its own field, raised_at, and the text no longer repeats it.
+    hold: 1500
