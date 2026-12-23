@@ -156,6 +156,14 @@ func landSharePath(name string, kept bool) querycost.Path {
 				insert into slot_fill (system_id, slot_id, position, membership_relationship_id) select m.downstream_system_id, sl.id, 1, m.id from m, system_slot sl where sl.name = 'seat'`)
 			db.Exec(t, `insert into component_calc_rule_binding (rule_id, product_id) select r.id, (select product_id from component where name = 'codec-1') from component_calc_rule r where r.name = 'cost-component'`)
 			db.Exec(t, `insert into system_calc_rule_binding (rule_id, standard_id) select r.id, (select id from standard where name = 'cost-std') from system_calc_rule r where r.name = 'cost-system'`)
+			// An event rule reads the metric too; the server's pipeline evaluates it,
+			// so the landing only marks.
+			if _, err := gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "cost-many", SampleKey: "participant-count",
+				Fire: criteria("gt", 100), Severity: "warning", Message: "many"}, all); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component_event_rule_binding (rule_id, product_id) select r.id, (select product_id from component where name = 'codec-1') from component_event_rule r where r.name = 'cost-many'`)
+			gw.EventKicks()
 			var service, key string
 			if err := db.Conn.QueryRow(ctx, `select (select id::text from component where name = 'ucc'), (select id::text from property_type where name = 'ucc-room-id')`).Scan(&service, &key); err != nil {
 				t.Fatal(err)
@@ -188,6 +196,7 @@ func landSharePath(name string, kept bool) querycost.Path {
 			if err := land("first", links, 1); err != nil {
 				t.Fatal(err)
 			}
+			db.Exec(t, `delete from component_event_due`)
 			return func() error {
 				// As with statistics from a time few relationships were live:
 				// Postgres then takes the live ones for a handful, and a read that
@@ -206,6 +215,12 @@ func landSharePath(name string, kept bool) querycost.Path {
 			}
 			if want := recordsPerItem*items + recordsLanded; n != want {
 				t.Errorf("%d values landed, want %d", n, want)
+			}
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from component_event_due where lane = 'metric'`).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n != 0 {
+				t.Errorf("%d event due marks for values that did not change, want none", n)
 			}
 		},
 	}
@@ -233,7 +248,7 @@ func TestQueryCostOfLandingAFewRecordsOfALargeService(t *testing.T) {
 				small.Pages, recordsPerItem*kept.Small.Items, large.Pages, recordsPerItem*kept.Large.Items, strings.Join(strings.Fields(sql), " "))
 		}
 	}
-	for _, part := range []string{"::text, sc.name", "moved(component_id", "insert into kept_record"} {
+	for _, part := range []string{"::text, sc.name", "moved(component_id", "insert into kept_record", "insert into component_event_due"} {
 		small, _ := pages(kept.Small, part)
 		large, calls := pages(kept.Large, part)
 		ownPages, _ := pages(own.Large, part)
@@ -242,6 +257,10 @@ func TestQueryCostOfLandingAFewRecordsOfALargeService(t *testing.T) {
 	moved, calls := pages(kept.Large, "moved(component_id")
 	if ownMoved, _ := pages(own.Large, "moved(component_id"); calls != 2 || moved > ownMoved+ownMoved/10 {
 		t.Errorf("finding whether the values moved read %d pages in %d calls, want 2 calls and the %d a component's own values read", moved, calls, ownMoved)
+	}
+	due, calls := pages(kept.Large, "insert into component_event_due")
+	if ownDue, _ := pages(own.Large, "insert into component_event_due"); calls == 0 || due > ownDue+ownDue/10 {
+		t.Errorf("finding which values the event rules need read %d pages in %d calls, want the %d a component's own values read", due, calls, ownDue)
 	}
 	if _, calls := pages(kept.Large, "insert into kept_record"); calls != 1 {
 		t.Errorf("a push noted its records %d times, want once", calls)

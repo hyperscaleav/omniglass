@@ -108,11 +108,12 @@ type markSeries struct {
 }
 
 // storedSeries is where a sample a mark reads is stored: on its component, or
-// on the service that keeps it under a record (#3820). shared is the record's
-// recordRoute's.
+// on the service that keeps it under a record (#3820). shared and changedAt
+// are the record's recordRoute's.
 type storedSeries struct {
 	owner, instance, source string
 	shared                  bool
+	changedAt               time.Time
 }
 
 func newCalcMarks() *calcMarks {
@@ -167,39 +168,48 @@ func (m *calcMarks) add(ownerKind, ownerID string, lane rules.Lane, key string) 
 // and key, the owner, instance and source it is stored at, its value, first
 // time, force flag and shared flag, then the staleness bound.
 //
-// Each series is read where it is stored: a component's own on it, and one a
-// service keeps under a record (#3820) on the service, under the record. With
-// shared, a series that says so is also looked for wherever else the
-// component's value from the same service and endpoint can be (recordRoute):
-// under each of the service's records linked to it now, and on the component,
-// where an older release stored it. The newest of them is the one compared.
+// Each series is read where it is stored (storedValueSQL).
 func movedSQL(first int, days string, shared bool) string {
 	n := func(i int) string { return "$" + strconv.Itoa(first+i) }
-	stored := `select x.ts, x.value from metric_series ms cross join lateral (` + metricNewestSQL("ms.id", days) + `) x
-				where s.l = 'metric' and ms.owner_id = s.o and ms.instance = s.i and ms.source = s.src
-					and ms.metric_type_id = (select mt.id from metric_type_in_effect() mt where mt.name = s.k)`
-	newest := stored + `
-				order by x.ts desc limit 1`
-	if shared {
-		links := componentLinksSQL("s.c", "s.o")
-		at := func(where string) string {
-			return `
-				union all
-				select x.ts, x.value from ` + links + ` l join metric_series ms on ` + where + `
-				cross join lateral (` + metricNewestSQL("ms.id", days) + `) x
-				where s.shared and s.l = 'metric' and ms.owner_kind = 'component'
-					and ms.metric_type_id = (select mt.id from metric_type_in_effect() mt where mt.name = s.k)`
-		}
-		newest = `select y.ts, y.value from ((` + newest + `)` +
-			at(`ms.owner_id = l.service and ms.instance = l.record and ms.source = s.src and ms.upstream_component_id is null`) +
-			at(`ms.owner_id = l.component and ms.instance = '' and ms.source = l.service_name || '/' || s.src`) + `) y
-				order by y.ts desc limit 1`
-	}
+	newest := storedValueSQL("s", func(series string) string { return metricNewestSQL(series, days) }, shared)
 	return `moved(component_id, lane, key, moved) as (
 			select s.c, s.l, s.k, s.force or p.ts is null or p.value is distinct from s.v or p.ts < s.t - ` + n(10) + `::interval
 			from unnest(` + n(0) + `::uuid[], ` + n(1) + `::text[], ` + n(2) + `::text[], ` + n(3) + `::uuid[], ` + n(4) + `::text[], ` + n(5) + `::text[], ` + n(6) + `::float8[], ` + n(7) + `::timestamptz[], ` + n(8) + `::bool[], ` + n(9) + `::bool[])
 				as s(c, l, k, o, i, src, v, t, force, shared)
 			left join lateral (` + newest + `) p on true)`
+}
+
+// storedValueSQL is the sample (ts, value) a landed metric sample is compared
+// with, of a row r (an alias) that names the series: its component c, lane l,
+// key k, and the owner o, instance i and source src it is stored at. sample
+// is the read of one series' sample (series an SQL expression). A component's
+// own series is on it, and one a service keeps under a record (#3820) is on
+// the service, under the record.
+//
+// With shared, a row whose shared says so is also looked for wherever else the
+// component's value from the same service and endpoint can be (recordRoute):
+// under each of the service's records linked to it now, and on the component,
+// where an older release stored it. The newest of them is the one compared.
+func storedValueSQL(r string, sample func(series string) string, shared bool) string {
+	ofKey := `ms.metric_type_id = (select mt.id from metric_type_in_effect() mt where mt.name = ` + r + `.k)`
+	stored := `select x.ts, x.value from metric_series ms cross join lateral (` + sample("ms.id") + `) x
+				where ` + r + `.l = 'metric' and ms.owner_id = ` + r + `.o and ms.instance = ` + r + `.i and ms.source = ` + r + `.src
+					and ` + ofKey + `
+				order by x.ts desc limit 1`
+	if !shared {
+		return stored
+	}
+	at := func(where string) string {
+		return `
+				union all
+				select x.ts, x.value from ` + componentLinksSQL(r+".c", r+".o") + ` l join metric_series ms on ` + where + `
+				cross join lateral (` + sample("ms.id") + `) x
+				where ` + r + `.shared and ` + r + `.l = 'metric' and ms.owner_kind = 'component' and ` + ofKey
+	}
+	return `select y.ts, y.value from ((` + stored + `)` +
+		at(`ms.owner_id = l.service and ms.instance = l.record and ms.source = `+r+`.src and ms.upstream_component_id is null`) +
+		at(`ms.owner_id = l.component and ms.instance = '' and ms.source = l.service_name || '/' || `+r+`.src`) + `) y
+				order by y.ts desc limit 1`
 }
 
 // shared is whether a mark's value can come from more series than the one it

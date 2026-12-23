@@ -756,7 +756,7 @@ func (p *PG) lockGroups(ctx context.Context, tx *batchTx, live []landGroup) erro
 			marks[w.rule()] = m
 		}
 		if lane == rules.LaneMetric {
-			m.addSeries(as, storedSeries{owner: arc, instance: instance, source: source, shared: keptShared(ctx, rec)}, key, sampleTime(ts), value)
+			m.addSeries(as, storedAt(ctx, rec, arc, instance, source), key, sampleTime(ts), value)
 		} else {
 			m.add(as.kind, as.owner, lane, key)
 		}

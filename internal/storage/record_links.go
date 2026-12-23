@@ -683,6 +683,11 @@ type recordRoute struct {
 	// stored on the component. A reader of the component's newest value then
 	// looks at all of them (movedSQL).
 	shared bool
+	// changedAt is when a relationship of the service to the component last
+	// began or ended, or the service was last edited: a landing before it says
+	// nothing about what the component's rules have evaluated since
+	// (dueMarkOnChangeSQL).
+	changedAt time.Time
 }
 
 // keptRoutes reads, in one statement, which of the relationships ids are
@@ -693,16 +698,18 @@ type recordRoute struct {
 // The relationships are read by id alone, and which are live is asked of the
 // rows found (offset 0 keeps the two apart): on a table with no statistics
 // yet, Postgres takes the live rows for few and reads every one of them. A
-// component's other relationships are read the same way (componentLinksSQL).
+// component's other relationships are read the same way (componentRelationshipsSQL).
 func keptRoutes(ctx context.Context, q txQuerier, ids []string) (map[string]recordRoute, error) {
 	rows, err := q.Query(ctx, `with r as materialized (
 			select r.id, r.upstream_component_id as service, r.downstream_component_id as component
 			from (select * from `+recordRows+` x where x.id = any($1::uuid[]) offset 0) r
 			where r.ended_at is null and r.downstream_component_id is not null)
 		select r.id::text, r.component::text, sc.name,
-			exists (select 1 from `+componentLinksSQL("r.component", "r.service")+` o where o.id <> r.id)
-			or exists (select 1 from metric_series ms where ms.owner_id = r.component and ms.owner_kind = 'component' and ms.upstream_component_id is not null)
-		from r join (select c.id, c.name from component c where c.id = any(array(select distinct service from r))) sc on sc.id = r.service`, ids)
+			o.others or exists (select 1 from metric_series ms where ms.owner_id = r.component and ms.owner_kind = 'component' and ms.upstream_component_id is not null),
+			greatest(o.changed, sc.updated_at)
+		from r join (select c.id, c.name, c.updated_at from component c where c.id = any(array(select distinct service from r))) sc on sc.id = r.service
+		cross join lateral (select coalesce(bool_or(k.ended_at is null and k.id <> r.id), false) as others, max(greatest(k.created_at, k.ended_at)) as changed
+			from `+componentRelationshipsSQL("r.component", "r.service")+` k) o`, ids)
 	if err != nil {
 		return nil, fmt.Errorf("storage: where the kept records lead: %w", err)
 	}
@@ -711,7 +718,7 @@ func keptRoutes(ctx context.Context, q txQuerier, ids []string) (map[string]reco
 	for rows.Next() {
 		var id string
 		var r recordRoute
-		if err := rows.Scan(&id, &r.component, &r.serviceName, &r.shared); err != nil {
+		if err := rows.Scan(&id, &r.component, &r.serviceName, &r.shared, &r.changedAt); err != nil {
 			return nil, fmt.Errorf("storage: where the kept records lead: %w", err)
 		}
 		out[id] = r
@@ -719,16 +726,21 @@ func keptRoutes(ctx context.Context, q txQuerier, ids []string) (map[string]reco
 	return out, rows.Err()
 }
 
-// componentLinksSQL is the relationships that link a record of the service to
-// the component now (SQL expressions), as (id, service, service_name,
-// component, record). Every relationship of the component is read by the
-// component alone, and which are live and the service's is asked of the few
-// rows found: offset 0 keeps the two apart, so no statistics can lead
-// Postgres to start from all the live relationships, or all the service's.
+// componentRelationshipsSQL is every relationship, live or ended, of the
+// service to the component (SQL expressions). They are read by the component
+// alone, and which are the service's is asked of the few rows found: offset 0
+// keeps the two apart, so no statistics can lead Postgres to start from all
+// the live relationships, or all the service's.
+func componentRelationshipsSQL(component, service string) string {
+	return `(select x.* from (select * from ` + recordRows + ` x where x.downstream_component_id = ` + component + ` offset 0) x
+		where x.upstream_component_id = ` + service + `)`
+}
+
+// componentLinksSQL is those of componentRelationshipsSQL that are live, as
+// (service, service_name, component, record).
 func componentLinksSQL(component, service string) string {
-	return `(select k.id, k.upstream_component_id as service, ` + serviceNameSQL("k") + ` as service_name, k.downstream_component_id as component, ` + recordInstanceSQL("k") + ` as record
-		from (select * from ` + recordRows + ` x where x.downstream_component_id = ` + component + ` offset 0) k
-		where k.ended_at is null and k.upstream_component_id = ` + service + `)`
+	return `(select k.upstream_component_id as service, ` + serviceNameSQL("k") + ` as service_name, k.downstream_component_id as component, ` + recordInstanceSQL("k") + ` as record
+		from ` + componentRelationshipsSQL(component, service) + ` k where k.ended_at is null)`
 }
 
 type keptRoutesKey struct{}
@@ -860,14 +872,18 @@ func keptAsIn(ctx context.Context, rec *KeptRecord, s evalSeries) (evalSeries, b
 	return keptAs(rec, routes, s)
 }
 
-// keptShared is whether the component rec's record leads to can hold the same
-// value from another series (recordRoute, by the routes ctx carries).
-func keptShared(ctx context.Context, rec *KeptRecord) bool {
-	if rec == nil {
-		return false
+// storedAt is where a row of the owner at instance from source is stored, with
+// what its record's route (by the routes ctx carries) says of it when rec is
+// one's. A mark of the series a rule evaluates it as (keptAs) reads the value
+// before it from there.
+func storedAt(ctx context.Context, rec *KeptRecord, owner, instance, source string) storedSeries {
+	at := storedSeries{owner: owner, instance: instance, source: source}
+	if rec != nil {
+		routes, _ := ctx.Value(keptRoutesKey{}).(map[string]recordRoute)
+		r := routes[rec.Relationship]
+		at.shared, at.changedAt = r.shared, r.changedAt
 	}
-	routes, _ := ctx.Value(keptRoutesKey{}).(map[string]recordRoute)
-	return routes[rec.Relationship].shared
+	return at
 }
 
 // markLinkedRecordsDue marks due, in tx, every series a service keeps under

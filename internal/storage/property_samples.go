@@ -390,7 +390,7 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 		// A qualified row is one no rule and no command type addresses: each
 		// reads the key by its bare name, which reaches another row (#1433).
 		if judged[i] {
-			noteDue(ctx, rules.LaneProperty, as.kind, as.owner, ev.Key, as.instance, as.source, stamps[i], ev.Value)
+			noteDue(ctx, rules.LaneProperty, as, storedAt(ctx, ev.Record, arcs[i], ev.Instance, ev.Source), ev.Key, stamps[i], ev.Value)
 			if err := eval.observe(ctx, tx, rules.LaneProperty, as.kind, as.owner, ev.Key, as.instance, as.source, as.by, stamps[i], ev.Value); err != nil {
 				return 0, err
 			}

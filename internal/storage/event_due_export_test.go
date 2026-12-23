@@ -44,7 +44,7 @@ func ExportWriteDueMarks(ctx context.Context, p *PG, tx pgx.Tx, marks []ExportDu
 		ws[i] = wake{mark: seriesMark{rules.Lane(m.Lane), m.Component, m.Key, m.Instance, m.Source}, s: newestSample{ts: m.TS, value: value}}
 		safe[m.Key] = compare
 	}
-	out, err := p.writeDueMarksOnChange(ctx, tx, ws, safe)
+	out, err := p.writeDueMarksOnChange(ctx, tx, ws, nil, safe)
 	if err != nil {
 		return nil, err
 	}

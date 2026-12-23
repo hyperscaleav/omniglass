@@ -336,7 +336,7 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) (
 			arcs = append(arcs, arc)
 			rows[i] = keyedWrite{namespace: ev.Namespace, key: ev.Key, instance: ev.Instance, ownerKind: ev.OwnerKind, owner: arc}
 			if as, ok := keptAsIn(ctx, ev.Record, evalSeries{kind: ev.OwnerKind, owner: arc, instance: ev.Instance, source: ev.Source}); ok && ev.judgedBare() {
-				marks.addSeries(as, storedSeries{owner: arc, instance: ev.Instance, source: ev.Source, shared: keptShared(ctx, ev.Record)}, ev.Key, sampleTime(ev.TS), ev.Value)
+				marks.addSeries(as, storedAt(ctx, ev.Record, arc, ev.Instance, ev.Source), ev.Key, sampleTime(ev.TS), ev.Value)
 			}
 		}
 		if err := admitWrites(ctx, tx, writeMetric, set.w, rows); err != nil {
@@ -578,7 +578,7 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) (
 		// A qualified row is one no rule addresses: each reads the key by its
 		// bare name, which reaches another row (#1433).
 		if judged {
-			noteDue(ctx, rules.LaneMetric, as.kind, as.owner, ev.Key, as.instance, as.source, ts, ev.Value)
+			noteDue(ctx, rules.LaneMetric, as, storedAt(ctx, ev.Record, arcs[i], ev.Instance, ev.Source), ev.Key, ts, ev.Value)
 			if err := eval.observe(ctx, tx, rules.LaneMetric, as.kind, as.owner, ev.Key, as.instance, as.source, as.by, ts, ev.Value); err != nil {
 				return err
 			}

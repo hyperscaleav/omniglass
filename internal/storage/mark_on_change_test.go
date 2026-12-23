@@ -363,3 +363,123 @@ func TestAnUnchangedRecordValueMarksNoCalcRuleUnlessTheComponentsMoved(t *testin
 		t.Errorf("the same value again left %d marks, want none", n)
 	}
 }
+
+// The event lane compares a record's value the same way (#3358, #3820): an
+// unchanged one writes no due mark, whichever series the component's value
+// came from before, and a landing after the service's links to the component
+// changed marks it once, since nothing evaluated the component's value after.
+func TestAnUnchangedRecordValueWritesNoEventDueMark(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t) // zr-1 is linked to proj-1
+	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "due-record", SampleKey: "light-source-hours",
+		Fire: criteria("gt", 100), Severity: "warning", Message: "old"}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	bindComponents(t, r.gw, "due-record", r.projectorN)
+	r.gw.EventKicks() // the test drives: a landing evaluates nothing itself
+	marks := func() []string {
+		return r.rows(t, `select component_id::text || ' ' || instance || ' ' || source from component_event_due where key = 'light-source-hours'`)
+	}
+	spend := func() {
+		t.Helper()
+		if err := r.gw.EventTick(r.ctx); err != nil {
+			t.Fatal(err)
+		}
+		if got := marks(); len(got) != 0 {
+			t.Fatalf("a tick left the due marks %v", got)
+		}
+	}
+	land := func(what, record, rel string, v float64, want int) {
+		t.Helper()
+		if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.service,
+			Key: "light-source-hours", Instance: r.rec(t, record), Value: v, Source: "feed", TS: time.Now(), Record: &storage.KeptRecord{Relationship: rel}}}); err != nil {
+			t.Fatal(err)
+		}
+		if got := marks(); len(got) != want {
+			t.Errorf("%s (%s = %v) left the due marks %v, want %d", what, record, v, got, want)
+		}
+		spend()
+	}
+	link := func(record string) string {
+		t.Helper()
+		rel, err := r.gw.CreateRelationship(r.ctx, "", manage("meetings-cloud", record, r.projectorN), allRelScopes())
+		if err != nil {
+			t.Fatal(err)
+		}
+		spend()
+		return rel.ID
+	}
+	end := func(rel string) {
+		t.Helper()
+		if err := r.gw.EndRelationship(r.ctx, "", rel, allRelScopes()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	land("a first value", "zr-1", r.rel, 5, 1)
+	land("the same value again", "zr-1", r.rel, 5, 0)
+	land("a changed value", "zr-1", r.rel, 6, 1)
+	land("the changed value again", "zr-1", r.rel, 6, 0)
+
+	end(r.rel)
+	again := link("zr-1")
+	land("the same value after the record is linked again", "zr-1", again, 6, 1)
+	land("and once more", "zr-1", again, 6, 0)
+
+	second := link("zr-2")
+	land("a second record's first value", "zr-2", second, 7, 1)
+	land("the first record's old value, no longer the component's newest", "zr-1", again, 6, 1)
+	land("the second record's old value, no longer the newest either", "zr-2", second, 7, 1)
+	end(second)
+	land("the first record's old value once the second's link ends", "zr-1", again, 6, 1)
+	land("and once more", "zr-1", again, 6, 0)
+
+	r.exec(t, `with s as (insert into metric_series (metric_type_id, owner_kind, component_id, provenance, source, upstream_component_id)
+			select mt.id, 'component', c.id, 'observed', 'meetings-cloud/feed', $2::uuid from metric_type mt, component c where mt.name = 'light-source-hours' and c.name = $1 returning id)
+		insert into metric (ts, series_id, value) select now(), id, 9 from s`, r.projectorN, r.service)
+	land("a record's old value over a newer one an older release stored", "zr-1", again, 6, 1)
+	land("and once more", "zr-1", again, 6, 0)
+}
+
+// A record that ends gives the component's value back to the other record of
+// the service linked to it. That record's value has not changed, but no rule
+// has evaluated it since the ended one's was the newest, so its next landing
+// is evaluated and raises.
+func TestAnEndedRecordLeavesTheOthersValueToBeEvaluated(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "due-other", SampleKey: "light-source-hours",
+		Fire: criteria("gt", 100), Severity: "warning", Message: "old"}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	bindComponents(t, r.gw, "due-other", r.projectorN)
+	second, err := r.gw.CreateRelationship(r.ctx, "", manage("meetings-cloud", "zr-2", r.projectorN), allRelScopes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	land := func(record, rel string, v float64) {
+		t.Helper()
+		if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.service,
+			Key: "light-source-hours", Instance: r.rec(t, record), Value: v, Source: "feed", TS: time.Now(), Record: &storage.KeptRecord{Relationship: rel}}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.gw.EventTick(r.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open := func() int {
+		t.Helper()
+		return len(r.rows(t, `select a.id::text from alarm a join component c on c.id = a.component_id where c.name = $1 and a.cleared_at is null`, r.projectorN))
+	}
+	land("zr-1", r.rel, 200)
+	land("zr-2", second.ID, 5)
+	if n := open(); n != 0 {
+		t.Fatalf("%d open alarms while the newest value is 5, want none", n)
+	}
+	if err := r.gw.EndRelationship(r.ctx, "", second.ID, allRelScopes()); err != nil {
+		t.Fatal(err)
+	}
+	land("zr-1", r.rel, 200)
+	if n := open(); n != 1 {
+		t.Errorf("%d open alarms once zr-1's 200 is the component's value again, want 1", n)
+	}
+}

@@ -169,15 +169,18 @@ func (p *PG) wakeHolder() Waker {
 // due marks (flushDue).
 type dueCollector struct {
 	series map[seriesMark]newestSample
+	// stored is where each series' samples are stored (storedAt).
+	stored map[seriesMark]storedSeries
 }
 
 type dueCollectorKey struct{}
 
-// noteDue records a sample the landing is writing, for its due mark. A sample
+// noteDue records a sample the landing is writing, for its due mark: as is the
+// series a rule evaluates it as, and stored where it lands. A sample
 // of a system or location owner, or a landing that does not leave its rules to
 // the pipeline, records nothing.
-func noteDue(ctx context.Context, lane rules.Lane, ownerKind, ownerID, key, instance, source string, ts time.Time, value any) {
-	if ownerKind != rules.OwnerComponent || ingestEventsOf(ctx) != eventsDue {
+func noteDue(ctx context.Context, lane rules.Lane, as evalSeries, stored storedSeries, key string, ts time.Time, value any) {
+	if as.kind != rules.OwnerComponent || ingestEventsOf(ctx) != eventsDue {
 		return
 	}
 	c, _ := ctx.Value(dueCollectorKey{}).(*dueCollector)
@@ -185,9 +188,10 @@ func noteDue(ctx context.Context, lane rules.Lane, ownerKind, ownerID, key, inst
 		return
 	}
 	if c.series == nil {
-		c.series = map[seriesMark]newestSample{}
+		c.series, c.stored = map[seriesMark]newestSample{}, map[seriesMark]storedSeries{}
 	}
-	m := seriesMark{lane, ownerID, key, instance, source}
+	m := seriesMark{lane, as.owner, key, as.instance, as.source}
+	c.stored[m] = stored
 	// Every sample is kept, in timestamp order: a series a batch carries twice
 	// is evaluated by each, as an ingest evaluated them.
 	n := newestSample{ts: ts, value: value}
@@ -242,7 +246,7 @@ func (p *PG) flushDue(ctx context.Context, tx pgx.Tx, c *dueCollector) error {
 		}
 	}
 	slices.SortFunc(wakes, func(a, b wake) int { return compareMarks(a.mark, b.mark) })
-	wakes, err = p.writeDueMarksOnChange(ctx, tx, wakes, safe)
+	wakes, err = p.writeDueMarksOnChange(ctx, tx, wakes, c.stored, safe)
 	if err != nil {
 		return err
 	}
@@ -354,32 +358,34 @@ func (p *PG) eventKeysRead(ctx context.Context, tx pgx.Tx, keys []string) (map[s
 // only when the series needs evaluating again (#3358): $7 forces a series whose
 // value cannot be compared (a property's, a text, one the batch carried at
 // two values, a key a rule reads a window, an age or a variable of), $8 is the
-// value the batch carried and $9 the time of its first sample. A series with
+// value the batch carried and $9 the time of its first sample. $10 to $12 are
+// where the series is stored (storedValueSQL): the owner, instance and source,
+// which for a component's own are its own. $13 is its shared flag, and $14 when
+// what the component reads from the service last changed (recordRoute), null for
+// a component's own. A series with
 // no earlier stored sample, one whose earlier sample's value differs, one a
-// rule on it holds a streak on, and one a rule or binding was written after
+// rule on it holds a streak on, and one a rule or binding was written, or the service's links to the component changed, after
 // its earlier sample landed (so no evaluation of it stood under the rules as
 // they are), and one a release parked a mark on (parkReleasedSQL: what the rule
 // held on it ended outside an evaluation) is marked; the rest is unchanged, and evaluating it again would find
 // what the last evaluation did. A mark already there keeps its marked_at unless
 // it was parked (dueMarkInsertSQL).
-func dueMarkOnChangeSQL(days string) string {
+func dueMarkOnChangeSQL(days string, shared bool) string {
 	return `insert into component_event_due (component_id, lane, key, instance, source, ts, marked_at, eval_key)
-		select k.c, k.l, k.k, k.i, k.s, k.t, now(), ` + evalKeySQL("'component'", "k.c", "null::uuid", "null::uuid") + `
-		from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[], $7::bool[], $8::float8[], $9::timestamptz[])
-			as k(c, l, k, i, s, t, force, v, t0)
-		left join lateral (select x.ts, x.value from metric_series ms cross join lateral (` + metricAsOfSQL("ms.id", "k.t0", days) + `) x
-			where k.l = 'metric' and ms.owner_id = k.c and ms.instance = k.i and ms.source = k.s
-				and ms.metric_type_id = (select mt.id from metric_type_in_effect() mt where mt.name = k.k)
-			order by x.ts desc limit 1) p on true
+		select k.c, k.l, k.k, k.inst, k.s, k.t, now(), ` + evalKeySQL("'component'", "k.c", "null::uuid", "null::uuid") + `
+		from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[], $7::bool[], $8::float8[], $9::timestamptz[],
+				$10::uuid[], $11::text[], $12::text[], $13::bool[], $14::timestamptz[])
+			as k(c, l, k, inst, s, t, force, v, t0, o, i, src, shared, changed)
+		left join lateral (` + storedValueSQL("k", func(series string) string { return metricAsOfSQL(series, "k.t0", days) }, shared) + `) p on true
 		where exists (select 1 from component cx where cx.id = k.c)
-			and (k.force or p.ts is null or p.value is distinct from k.v
+			and (k.force or p.ts is null or p.value is distinct from k.v or k.changed >= p.ts
 				or exists (select 1 from component_event_rule_state st join component_event_rule r on r.id = st.rule_id
 					where st.component_id = k.c and r.enabled and r.sample_key = k.k)
 				or exists (select 1 from component_event_rule r where r.enabled and r.sample_key = k.k and r.updated_at >= p.ts)
 				or exists (select 1 from component_event_rule_binding b join component_event_rule r on r.id = b.rule_id
 					where r.enabled and r.sample_key = k.k and b.updated_at >= p.ts)
 				or exists (select 1 from component_event_due pk where pk.component_id = k.c and pk.lane = k.l and pk.key = k.k
-					and pk.instance = k.i and pk.source = k.s and pk.marked_at = 'infinity'))
+					and pk.instance = k.inst and pk.source = k.s and pk.marked_at = 'infinity'))
 		on conflict (component_id, lane, key, instance, source) do update
 			set ts = greatest(component_event_due.ts, excluded.ts), eval_key = excluded.eval_key,
 				marked_at = ` + unparkedAtSQL
@@ -400,10 +406,12 @@ func unparkedReturning(upsert string) string {
 }
 
 // writeDueMarksOnChange upserts a due mark for each wake whose series needs
-// evaluating again (dueMarkOnChangeSQL), and returns those wakes. safe is the
+// evaluating again (dueMarkOnChangeSQL), and returns those wakes. stored is
+// where each one's samples are stored, on its component when it is not named.
+// safe is the
 // keys a rule reads, with whether an unchanged sample of the key moves
 // nothing (eventKeysRead). A wake whose mark was parked comes back unparked.
-func (p *PG) writeDueMarksOnChange(ctx context.Context, tx pgx.Tx, wakes []wake, safe map[string]bool) ([]wake, error) {
+func (p *PG) writeDueMarksOnChange(ctx context.Context, tx pgx.Tx, wakes []wake, stored map[seriesMark]storedSeries, safe map[string]bool) ([]wake, error) {
 	if len(wakes) == 0 {
 		return nil, nil
 	}
@@ -441,7 +449,20 @@ func (p *PG) writeDueMarksOnChange(ctx context.Context, tx pgx.Tx, wakes []wake,
 		if days, err = p.metricLaneOf(ctx, tx); err != nil {
 			return nil, err
 		}
-		rows, err = tx.Query(ctx, unparkedReturning(dueMarkOnChangeSQL(days)), comps, lanes, keys, insts, srcs, tss, force, vals, first)
+		owners, sinsts, ssrcs := make([]string, len(marks)), make([]string, len(marks)), make([]string, len(marks))
+		shared, changed := make([]bool, len(marks)), make([]*time.Time, len(marks))
+		for i, m := range marks {
+			at, ok := stored[m]
+			if !ok {
+				at = storedSeries{owner: m.component, instance: m.instance, source: m.source}
+			}
+			owners[i], sinsts[i], ssrcs[i], shared[i] = at.owner, at.instance, at.source, at.shared
+			if !at.changedAt.IsZero() {
+				changed[i] = &at.changedAt
+			}
+		}
+		rows, err = tx.Query(ctx, unparkedReturning(dueMarkOnChangeSQL(days, slices.Contains(shared, true))), comps, lanes, keys, insts, srcs, tss, force, vals, first,
+			owners, sinsts, ssrcs, shared, changed)
 	} else {
 		rows, err = tx.Query(ctx, unparkedReturning(dueMarkInsertSQL), comps, lanes, keys, insts, srcs, tss)
 	}
