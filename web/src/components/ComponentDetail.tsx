@@ -6,7 +6,10 @@ import ConfigureFace from "./ConfigureFace";
 import DependenciesPanel from "./DependenciesPanel";
 import PortsCard from "./PortsCard";
 import { portsQuery } from "../lib/ports";
+import { approvalsQuery } from "../lib/approvals";
+import { unmatchedRecordsQuery } from "../lib/service_records";
 import RelationshipsPanel from "./RelationshipsPanel";
+import ServiceApprovals from "./ServiceApprovals";
 import SystemsStrip, { type StripSystem } from "./SystemsStrip";
 import HealthBadge from "./HealthBadge";
 import ImpactedBy from "./ImpactedBy";
@@ -199,6 +202,12 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   const portsQ = useRead(portsQuery, () => !!component() && ([id()] as const), { refetchInterval: LEAF_POLL_MS });
   const instanceKeys = createMemo(() => instanceTableKeys(instancesQ.data));
   const canUpdate = () => can(me.data, "component", "update") && (Array.isArray(component()?.actions) ? component()!.actions!.includes("update") : true);
+  // What waits for an approver on its records (#3889), on the same poll. Only a
+  // component that reports on others has any: one that manages or schedules
+  // something, or did, or a new one whose records are all unmatched.
+  const unmatchedQ = useRead(unmatchedRecordsQuery, () => !!component() && canUpdate() && ([component()!.id] as const));
+  const reportsOnOthers = createMemo(() => !!component()?.reports_on_others || (unmatchedQ.data?.records ?? []).length > 0);
+  const waitingQ = useRead(approvalsQuery, () => canUpdate() && reportsOnOthers() && (["", "", component()!.id] as const), { refetchInterval: LEAF_POLL_MS });
   // An operator's remove (the audited soft DELETE): the instance leaves the table, and
   // the reads that count instances or hold an alarm on one read it again.
   const removeRow = async (instance: string, reads: { endpoint: string; poll: string }[]) => {
@@ -377,6 +386,10 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
             </Show>
             <Show when={leafTab() === "overview"}>
               <div class="flex min-w-0 flex-1 flex-col gap-5 p-4">
+                {/* What waits for a decision comes first (#3889); keyed, so another component is another list. */}
+                <Show when={canUpdate() && component()?.id} keyed>
+                  {(cid) => <ServiceApprovals id={cid} rows={waitingQ.data ?? []} />}
+                </Show>
                 <AlarmsBox
                   alarms={boxAlarms()}
                   error={alarmsQ.error}

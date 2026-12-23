@@ -58,7 +58,7 @@ export function relatedParties(end: PanelEnd, subject: { kind: SubjectKind; id: 
 
 export type RelatedActions = {
   busy: boolean;
-  mayWrite: (row: PanelRow) => boolean;
+  mayEnd: (row: PanelRow) => boolean;
   detail: (row: PanelRow) => string | undefined;
   freshness: (row: PanelRow) => FreshnessState;
   onEnd: (row: PanelRow) => void;
@@ -214,11 +214,11 @@ function idLines(rows: PanelRow[]): { rows: PanelRow[] }[] {
 // what its buttons do.
 function Rail(props: { end: PanelEnd; actions: RelatedActions }): JSX.Element {
   const a = () => props.actions;
-  const many = () => props.end.rows.filter(a().mayWrite).length > 1;
+  const many = () => props.end.rows.filter(a().mayEnd).length > 1;
   useFormActions().bind({
     busy: () => a().busy,
     destructives: () =>
-      props.end.rows.filter(a().mayWrite).map((row) => {
+      props.end.rows.filter(a().mayEnd).map((row) => {
         const detail = a().detail(row);
         const twin = props.end.rows.filter((r) => r.rel.type === row.rel.type).length > 1;
         return {

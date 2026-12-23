@@ -59,7 +59,7 @@ func numbered(prefix string, from, n int) []string {
 // A value hundreds of records and components share, such as N/A, is looked up
 // once, never record by component: the pass finishes well inside the clock's
 // time, the records it cannot tell apart wait in Unmatched, and another
-// service's record links in the same pass.
+// service's record is proposed in the same pass.
 func TestASharedValueIsLookedUpOnce(t *testing.T) {
 	t.Parallel()
 	r := newMatchRig(t)
@@ -79,7 +79,8 @@ func TestASharedValueIsLookedUpOnce(t *testing.T) {
 	res, err := r.gw.MatchRecords(ctx)
 	r.must(err)
 	t.Logf("700 records x 700 components, all N/A: %+v in %v", res, time.Since(start).Round(time.Millisecond))
-	r.wantLink("another service's record", "good", "g1", "codec by match")
+	r.matchAndApprove()
+	r.wantLink("another service's record", "good", "g1", "codec by proposal")
 	r.wantFound("a shared value", "bad", "a1", storage.MatchSeveral, storage.MatchCountedMost+1)
 	r.wantFound("a shared value", "bad", "a700", storage.MatchSeveral, storage.MatchCountedMost+1)
 	if n := r.count(`select count(*) from match_due`); n != 0 {
@@ -105,9 +106,9 @@ func TestAFailingRoundNeverBlocksTheQueue(t *testing.T) {
 		}
 		return nil
 	})
-	res := r.match()
+	res := r.matchAndApprove()
 	restore()
-	r.wantLink("the record in the same round", "good", "g1", "codec by match")
+	r.wantLink("the record in the same round", "good", "g1", "codec by proposal")
 	if res.SetAside == 0 {
 		t.Errorf("%+v: nothing set aside", res)
 	}
@@ -117,7 +118,7 @@ func TestAFailingRoundNeverBlocksTheQueue(t *testing.T) {
 	// Set aside, they are tried again once their time comes.
 	r.wantFound("set aside", "bad", "b1", "", 0)
 	r.must(r.conn.QueryRow(r.ctx, `update match_due set held_until = now() - interval '1 second' returning 1`).Scan(new(int)))
-	r.match()
+	r.matchAndApprove()
 	r.wantFound("tried again", "bad", "b1", storage.MatchNone, 0)
 }
 
@@ -140,8 +141,8 @@ func TestEveryRecordIsMatchedPastTheUnmatchedBound(t *testing.T) {
 		return "SN-other-" + v
 	}
 	r.must(r.hearsMany("cloud", values, serial))
-	r.match()
-	r.wantLink("the last of 1,524 records", "cloud", mine, "codec by match")
+	r.matchAndApprove()
+	r.wantLink("the last of 1,524 records", "cloud", mine, "codec by proposal")
 	if n := r.count(`select count(*) from service_record`); n != len(values) {
 		t.Errorf("%d records kept, want all %d", n, len(values))
 	}
@@ -159,7 +160,7 @@ func TestTheMatchAndLandingsNeverDeadlock(t *testing.T) {
 	r.location("north", "")
 	r.at("cloud", "platform", "north")
 	r.fleet("n-", 4000, "north", "SN-%")
-	r.match()
+	r.matchAndApprove()
 	serial := func(v string) string { return "SN-" + v[1:] }
 	var mu sync.Mutex
 	failed := map[string]int{}
@@ -197,7 +198,7 @@ func TestTheMatchAndLandingsNeverDeadlock(t *testing.T) {
 		})
 		wg.Wait()
 	}
-	r.match()
+	r.matchAndApprove()
 	for e, n := range failed {
 		t.Errorf("%d times: %s", n, e)
 	}
@@ -242,7 +243,7 @@ func TestABroadMarkIsSplitSoATooBigRoundCanBe(t *testing.T) {
 			}
 			return nil
 		})
-		res := r.match()
+		res := r.matchAndApprove()
 		restore()
 		if res.SetAside != 0 {
 			t.Errorf("%s: %d marks set aside", mark, res.SetAside)
@@ -321,18 +322,17 @@ func TestALandingLocksItsRecordsInOneOrder(t *testing.T) {
 	}
 }
 
-// The pass holds the rows a landing also writes in the landing's order: the
-// unmatched records of the records it links, then the records, each sorted.
-// Here another transaction holds the unmatched d2. The pass, which takes d1
-// before d2, waits on it holding the unmatched d1 and no record yet; once d2
-// is let go it links both.
+// The pass holds the records a landing also writes in the landing's order,
+// sorted. Here another transaction holds the record d2. The pass, which takes
+// d1 before d2, waits on it holding d1; once d2 is let go it keeps what it found
+// for both.
 func TestThePassLocksItsRecordsInOneOrder(t *testing.T) {
 	t.Parallel()
 	r := newMatchRig(t)
 	r.location("north", "")
 	r.at("cloud", "platform", "north")
 	r.fleet("n-", 2, "north", "SN-%")
-	r.match()
+	r.matchAndApprove()
 	r.must(r.hearsMany("cloud", []string{"d2", "d1"}, func(v string) string { return "SN-" + v[1:] }))
 	holder, err := pgx.Connect(r.ctx, r.dsn)
 	r.must(err)
@@ -340,7 +340,7 @@ func TestThePassLocksItsRecordsInOneOrder(t *testing.T) {
 	tx, err := holder.Begin(r.ctx)
 	r.must(err)
 	defer func() { _ = tx.Rollback(r.ctx) }()
-	_, err = tx.Exec(r.ctx, `select 1 from unmatched_record where upstream_component_id = $1 and value = 'd2' for update`, r.ids["cloud"])
+	_, err = tx.Exec(r.ctx, `select 1 from service_record where service_id = $1 and value = 'd2' for update`, r.ids["cloud"])
 	r.must(err)
 	matched := make(chan error, 1)
 	go func() {
@@ -352,33 +352,21 @@ func TestThePassLocksItsRecordsInOneOrder(t *testing.T) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("the pass never waited on the unmatched d2")
+			t.Fatal("the pass never waited on d2")
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
 	// What the pass holds, asked without waiting: a row it holds is refused.
-	held := func(table, column, value string) bool {
-		_, err := r.conn.Exec(r.ctx, `select 1 from `+table+` where `+column+` = $1 and value = $2 for update nowait`, r.ids["cloud"], value)
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "55P03" {
-			return true
-		}
-		r.must(err)
-		return false
-	}
-	if !held("unmatched_record", "upstream_component_id", "d1") {
-		t.Error("the pass waits on the unmatched d2 without holding d1, which comes first")
-	}
-	for _, v := range []string{"d1", "d2"} {
-		if held("service_record", "service_id", v) {
-			t.Errorf("the pass holds the record %s before every unmatched record it needs", v)
-		}
+	_, err = r.conn.Exec(r.ctx, `select 1 from service_record where service_id = $1 and value = 'd1' for update nowait`, r.ids["cloud"])
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "55P03" {
+		t.Errorf("the pass waits on d2 without holding d1, which comes first: %v", err)
 	}
 	r.must(tx.Commit(r.ctx))
 	if err := <-matched; err != nil {
 		t.Fatalf("the pass: %v", err)
 	}
-	if n := r.count(`select count(*) from manages_relationship where ended_at is null`); n != 2 {
-		t.Errorf("linked %d of 2 records", n)
+	if n := r.count(`select count(*) from service_record where first_match`); n != 2 {
+		t.Errorf("proposed %d of 2 records", n)
 	}
 }
