@@ -1598,6 +1598,7 @@ func TestQueryCostOfApprovingABatch(t *testing.T) {
 			"with live as":                                      own,
 			"insert into manages_relationship":                  own,
 			"from manages_relationship":                         own,
+			"from component where id = $1 for key share":        own,
 			"property_type property_type where id":              own,
 			"from unmatched_record where upstream_component_id": own,
 			"select exists (select $4 from":                     own,
