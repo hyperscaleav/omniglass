@@ -59,6 +59,7 @@ test.describe("a long system label and a long place label stay in the Name colum
       await post("locations", { name: `e2e-ov-bldg-${tag}`, label: labels.building, location_type: "building", parent: `e2e-ov-campus-${tag}` });
       await post("locations", { name: `e2e-ov-room-${tag}`, label: labels.place, location_type: "room", parent: `e2e-ov-bldg-${tag}` });
       await post("systems", { name: `e2e-ov-sys-${tag}`, label: labels.system, location: `e2e-ov-room-${tag}` });
+    await post("components", { name: `e2e-ov-comp-${tag}`, product: "generic-device", location: `e2e-ov-room-${tag}` });
     } catch (e) {
       await clean(page, made);
       throw e;
@@ -69,6 +70,27 @@ test.describe("a long system label and a long place label stay in the Name colum
   async function clean(page: Page, made: { kind: string; name: string }[]) {
     for (const m of [...made].reverse()) await page.request.delete(`/api/v1/${m.kind}/${m.name}`);
   }
+
+  test("a component's search row holds its whole address in one tooltip", async ({ page }) => {
+    await signIn(page);
+    const tag = `comp-${Date.now()}`;
+    const { labels, made } = await build(page, tag);
+    try {
+      await page.setViewportSize({ width: 900, height: 800 });
+      await page.goto("/web/explore");
+      const filter = page.getByPlaceholder(/filter by name/);
+      await filter.fill(`e2e-ov-comp-${tag}`);
+      await filter.press("Enter");
+      const row = page.getByRole("list", { name: "Matches" }).getByRole("listitem").first();
+      await expect(row).toBeVisible();
+      await settleLayout(page);
+      await row.locator("[data-label]").hover();
+      await expect(page.getByRole("tooltip")).toHaveCount(1);
+      await expect(page.getByRole("tooltip")).toContainText(`${labels.place}`);
+    } finally {
+      await clean(page, made);
+    }
+  });
 
   for (const width of [1320, 900, 640]) {
     test(`the outline row keeps both names in the Name column at ${width}px`, async ({ page }) => {
@@ -108,8 +130,14 @@ test.describe("a long system label and a long place label stay in the Name colum
         await settleLayout(page);
         await expectInsideName(row.first(), `${width}px`);
         // The system's label is whole in its own tooltip.
+        // Exactly one tooltip shows: the label's, not the row's hint on top of it.
         await row.first().locator("[data-system-label]").hover();
-        await expect(page.getByRole("tooltip").filter({ hasText: labels.system })).toBeVisible();
+        await expect(page.getByRole("tooltip")).toHaveCount(1);
+        await expect(page.getByRole("tooltip")).toHaveText(labels.system);
+        // The address (its path and name) is whole in its own tooltip.
+        await row.first().locator("[data-label]").hover();
+        await expect(page.getByRole("tooltip")).toHaveCount(1);
+        await expect(page.getByRole("tooltip")).toContainText(`${labels.campus} / ${labels.building} / ${labels.place}`);
       } finally {
         await clean(page, made);
       }
