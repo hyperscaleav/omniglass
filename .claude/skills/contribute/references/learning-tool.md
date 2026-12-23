@@ -10,6 +10,11 @@ we judge it done.
 sense, a page is not just a control panel over data; it is an interactive explanation of
 the concept and the data flow behind it, driven by real or simulated data.
 
+**Teaching is not explaining on the page.** Someone fixing a fault reads names and values, not
+sentences. So an operator page names things and states values
+([words on screen](../../assess-ui/references/design-system.md#words-on-screen)), and teaches in the
+`(i)` hint, in the docs, and on surfaces built for learning.
+
 A feature that introduces a concept (a collection function, an edge parse step, a calc rollup, an
 alarm lifecycle) should ship a surface where a learner can *see the concept happen*:
 

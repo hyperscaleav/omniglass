@@ -104,6 +104,9 @@ looked at. The rubric, each line pass or fail with a word of evidence:
 7. **Pedagogy.** The surface teaches through `InfoTip` and `Eyebrow` hints (the
    learning-tool doctrine), and carries no inline explanatory prose (tooltips, not
    prose).
+   **Words.** Read every heading and one full column of every table aloud. A heading that
+   asks or explains, a cell that is a sentence, or words that repeat down a column fails
+   ([words on screen](references/design-system.md#words-on-screen)).
 8. **Honesty.** The shots show the real seeded fleet, never mocked data, and the
    capture rendered the vendored faces (the fontguard aborts a capture in fallback
    metrics; a capture that aborted is not evidence).
