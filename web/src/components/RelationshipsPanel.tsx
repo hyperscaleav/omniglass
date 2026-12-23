@@ -732,7 +732,7 @@ function TypeCard(props: {
     ...(described()
       ? [{
           key: "what",
-          label: "What it is",
+          label: "Description",
           headClass: "w-56",
           cellClass: "text-xs text-base-content/70",
           cell: (u: UnmatchedRecord) => <For each={whatItIs(u)}>{(line) => <Truncate text={line} />}</For>,

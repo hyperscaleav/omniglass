@@ -34,6 +34,11 @@ export type FlatColumn<T> = {
   width?: string; // a CSS width for the colgroup, e.g. "180px"
   headClass?: string;
   cellClass?: string;
+  // The cell holds text a person or a device wrote (a message, a description,
+  // a reason someone typed), so it may be a full sentence. Every other cell is
+  // a value: the test build fails a table cell that reads as a sentence
+  // ("Words on screen", design-system.md). The marker is drawn in tests only.
+  freeText?: boolean;
 };
 
 export type SortState = { key: string; dir: 1 | -1 } | null;
@@ -106,7 +111,7 @@ export default function FlatTable<T>(props: {
           class={`group border-base-200 ${props.rowClass?.(p.row()) ?? ""}`}
           onClick={props.onRowClick ? (e) => props.onRowClick!(p.row(), e) : undefined}
         >
-          <For each={props.columns}>{(c) => <td class={c.cellClass}>{c.cellAt ? untrack(() => c.cellAt!(p.row)) : c.cell?.(p.row())}</td>}</For>
+          <For each={props.columns}>{(c) => <td class={c.cellClass} data-free-text={c.freeText && import.meta.env.MODE === "test" ? "" : undefined}>{c.cellAt ? untrack(() => c.cellAt!(p.row)) : c.cell?.(p.row())}</td>}</For>
           <Show when={hasTrailing()}>
             <td class={props.trailingClass ?? "w-10 min-w-10 px-1 text-right"} data-testid="row-actions">
               {props.trailingAt ? untrack(() => props.trailingAt!(p.row)) : props.trailing!(p.row())}
