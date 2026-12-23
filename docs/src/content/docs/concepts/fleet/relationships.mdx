@@ -120,7 +120,9 @@ The lab's UCC platform has two lines for a codec or a panel, and one for a syste
   person typed it. When the two differ, the component is not linked until they agree. A name is never compared:
   two things can share one, and anyone can change it.
 - **A match never does what you could not do by hand.** A value that an outpost reads from the component
-  itself needs nobody's say-so, as long as nobody known set up the component's endpoints. A value a person
+  itself needs nobody's say-so, as long as nobody known set up the component's endpoints. So does one an
+  outpost reads from another service, over a link to the component that a match made and trusts. A link a
+  person made by hand is their word, not proof, so a value read over it vouches for nobody. A value a person
   typed links on its own only when that person could have made the link by hand: `update` on the component
   or system and on the service. A value that somebody pushed does not say who sent it, so it counts as typed
   by nobody known. A value read through an endpoint a person made or edited counts as that person's word,

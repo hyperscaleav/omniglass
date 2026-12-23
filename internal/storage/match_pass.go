@@ -469,6 +469,17 @@ func trustedLinkSQL(rel string) string {
 	return `not exists (select 1 from manages_match mm where mm.relationship_id = ` + rel + ` and not mm.trusted)`
 }
 
+// provingLinkSQL is whether a value an outpost read from a service, over the
+// live link rel names, proves what the link leads to (#3889): a match made the
+// link and trusts it, or the lab seed did. A link a person made or approved is
+// trusted for what they may do with it, but it is their word, not proof: they
+// could link a display they may edit to a record that says another device's
+// serial number. Nothing keeps who made it, so it vouches for nobody.
+func provingLinkSQL(rel string) string {
+	return `(exists (select 1 from manages_match mm where mm.relationship_id = ` + rel + ` and mm.trusted)
+		or exists (select 1 from manages_relationship pr where pr.id = ` + rel + ` and pr.by = '` + relationship.BySeed + `'))`
+}
+
 // findCandidates tries each record's lines in order, all records at once: the
 // first line that finds anything decides. A line with a field the record does
 // not say is skipped.
@@ -647,7 +658,7 @@ func lookupCandidates(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int
 			where (v.component_id is not null) = (q.kind = 'component' or q.members)
 			union all
 			select q.qn, q.most, q.service, q.kind, q.members, q.cand, q.says, r.downstream_component_id, r.downstream_system_id, r.id,
-				f.polled and `+trustedLinkSQL("r.id")+`, null::uuid, null::uuid[]
+				f.polled and `+provingLinkSQL("r.id")+`, null::uuid, null::uuid[]
 			from q cross join lateral (
 				select f.service_id, f.key_id, f.value, f.polled from service_record_field f
 				where f.said_value = q.says and f.field_key_id = q.cand and f.compared offset 0) f
@@ -869,7 +880,7 @@ func holdWholeLine(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int, h
 			select w.*, v.value as says, null::uuid as rel, not v.declared and v.polled and st.by is null as proven, v.declared_by as typist, st.by as steered
 			from want w join match_value v on v.owner_id = w.owner and v.key_id = w.key_id cross join lateral (`+steeredBySQL("v")+`) st where v.value is not null
 			union all
-			select w.*, r.said_value, r.id, r.polled and `+trustedLinkSQL("r.id")+`, null::uuid, null::uuid[] from want w
+			select w.*, r.said_value, r.id, r.polled and `+provingLinkSQL("r.id")+`, null::uuid, null::uuid[] from want w
 			cross join lateral (
 				select r.id, f.said_value, f.polled from manages_relationship r
 				join service_record_field f on f.service_id = r.upstream_component_id and f.key_id = r.key_id and f.value = r.value and f.field_key_id = w.key_id and f.compared

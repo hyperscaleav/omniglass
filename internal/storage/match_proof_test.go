@@ -238,6 +238,30 @@ func TestAPushedRecordIsNoProofForAnotherService(t *testing.T) {
 	r.wantWaits("proved by a link that is not trusted", "e9")
 }
 
+// A link a person made by hand is their word, not proof: they could make it to
+// a display they may edit from a record that says another device's serial
+// number. Nothing keeps who made it, so a value an outpost read from the
+// service over it vouches for nobody, and a record another service matches by
+// it waits in Approvals.
+func TestAValueThroughAHandMadeLinkIsNoProofForAnotherService(t *testing.T) {
+	t.Parallel()
+	r := newMatchRig(t)
+	r.at("cloud", "platform", "")
+	r.at("edge", "platform", "")
+	r.at("codec-1", "", "")
+	r.hears("edge", "ucc-device-id", "e1", "serial-number=SN9")
+	r.match()
+	_, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: "edge", DownstreamKind: "component",
+		Downstream: "codec-1", Key: "ucc-device-id", Value: "e1"}, allRelScopes())
+	r.must(err)
+	r.hears("cloud", "ucc-device-id", "d9", "serial-number=SN9")
+	r.match()
+	r.wantLink("the hand-made link", "edge", "e1", "codec-1 by hand")
+	r.wantLink("found over a hand-made link", "cloud", "d9", "")
+	r.wantFound("found over a hand-made link", "cloud", "d9", storage.MatchTyped, 1)
+	r.wantWaits("found over a hand-made link", "d9")
+}
+
 // A reading the outpost took before a push, landing after it, is not what the
 // codec says now: it does not take the pushed value's place, whether it says
 // what the outpost's last reading did or something else. The next reading does.
