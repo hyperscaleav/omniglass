@@ -664,7 +664,7 @@ func dialDaemon(host string) error {
 
 func newLabSeedCmd() *cobra.Command {
 	var scenario, outpost, user, password, replay string
-	var noOutpost, induce, keep, platformHistory, ssoDemo, healthHistory, public bool
+	var noOutpost, induce, keep, platformHistory, ssoDemo, healthHistory, public, oneOutpost bool
 	var scene string
 	var systems, reportSeconds int
 	cmd := &cobra.Command{
@@ -690,7 +690,7 @@ func newLabSeedCmd() *cobra.Command {
 			if systems > 0 {
 				err = runLabScaleSeed(cmd.Context(), cmd.OutOrStdout(), scenario, systems, user, password, config.Get(lab.SiteOutpostTokenHashesEnv), pushers, scaleSeedFlags{
 					induce: induce, keep: keep, healthHistory: healthHistory, noOutpost: noOutpost, platformHistory: platformHistory, sso: ssoDemo,
-					scene: scene, reportSeconds: reportSeconds, public: public,
+					scene: scene, reportSeconds: reportSeconds, public: public, oneOutpost: oneOutpost,
 				})
 			} else if scene != "" {
 				return errors.New("--scene layers a scene onto a scale lab scenario's world: it needs --systems")
@@ -698,6 +698,8 @@ func newLabSeedCmd() *cobra.Command {
 				return errors.New("--induce-unregistered is a scale lab's: it needs --systems")
 			} else if healthHistory {
 				return errors.New("--health-history seeds a scale scenario's storyline: it needs --systems")
+			} else if oneOutpost {
+				return errors.New("--one-outpost has one outpost serve every site of a scenario's world: it needs --systems")
 			} else {
 				err = runLabSeed(cmd.Context(), cmd.OutOrStdout(), outpost, user, password, config.Get("OMNIGLASS_LAB_OUTPOST_TOKEN_HASH"), noOutpost,
 					reportSeconds, platformHistory, ssoDemo, public, keep)
@@ -709,7 +711,7 @@ func newLabSeedCmd() *cobra.Command {
 			// file per site outpost, beside the omnibot recording in the data
 			// volume the outposts mount read-only.
 			if systems > 0 {
-				if err := writeLabWorlds(scenario, systems, filepath.Join(cfg().DataDir, filepath.Base(lab.WorldDir))); err != nil {
+				if err := writeLabWorlds(scenario, systems, oneOutpost, filepath.Join(cfg().DataDir, filepath.Base(lab.WorldDir))); err != nil {
 					return err
 				}
 			}
@@ -733,14 +735,17 @@ func newLabSeedCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&healthHistory, "health-history", false, "with --systems: seed the scenario's health storyline, 30 days of made-up health and the alarms behind it (#2728)")
 	cmd.Flags().StringVar(&replay, "omnibot-replay", lab.DefaultOmnibotReplay, "the omnibot recording to write for the server to play")
 	cmd.Flags().BoolVar(&ssoDemo, "sso", false, "configure single sign-on against the lab's Dex and link its demo person (#2362)")
+	cmd.Flags().BoolVar(&oneOutpost, "one-outpost", false, "with --systems: enroll the first site's outpost alone and bind every site to it (#3945), so one outpost serves the whole fleet")
 	cmd.Flags().BoolVar(&public, "public", false, "a public lab (#3226): turn guest sign-in on and make every person's password random and unshown; on an empty database only, unless --keep")
 	return cmd
 }
 
 // writeLabWorlds resolves a scale lab's scenario at its size to each site's
 // world and writes them under dir (#2773): the sim is, and a world file is how
-// the simulator beside each outpost learns it, not from the server.
-func writeLabWorlds(scenario string, systems int, dir string) error {
+// the simulator beside each outpost learns it, not from the server. With
+// oneOutpost it writes one file, the whole fleet's, for the outpost that serves
+// every site (#3945).
+func writeLabWorlds(scenario string, systems int, oneOutpost bool, dir string) error {
 	m, err := labscenario.Shipped(scenario)
 	if err != nil {
 		return err
@@ -751,6 +756,15 @@ func writeLabWorlds(scenario string, systems int, dir string) error {
 	}
 	plan, err := labscenario.Resolve(m, cat, systems)
 	if err != nil {
+		return err
+	}
+	if oneOutpost {
+		outpost := servingOutposts(plan, true)[0]
+		w, err := labscenario.OneWorld(m, cat, plan, outpost)
+		if err != nil {
+			return err
+		}
+		_, err = lab.WriteWorlds(dir, map[string]*world.World{outpost: w})
 		return err
 	}
 	worlds, err := labscenario.SiteWorlds(m, cat, plan)
@@ -1180,6 +1194,21 @@ type scaleSeedFlags struct {
 	reportSeconds int
 	// public is a public lab's seed (#3226): guest sign-in alone.
 	public bool
+	// oneOutpost has the first site's outpost serve every site (#3945).
+	oneOutpost bool
+}
+
+// servingOutposts is the outpost that serves each of the plan's sites, in the
+// plan's order: the site's own, or with one outpost the first site's for all.
+func servingOutposts(plan *labscenario.Plan, one bool) []string {
+	out := make([]string, len(plan.Sites))
+	for i, site := range plan.Sites {
+		if one {
+			site = plan.Sites[0]
+		}
+		out[i] = labscenario.SiteOutpost(site.Name)
+	}
+	return out
 }
 
 // runLabScaleSeed is a scale lab's seed (#1554): the scale lab scenario
@@ -1217,12 +1246,18 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 	if err != nil {
 		return err
 	}
-	// Every site's outpost needs its hash, checked before the database is touched.
+	// Every outpost that serves a site needs its hash, checked before the database
+	// is touched.
+	serving := servingOutposts(plan, f.oneOutpost)
+	servedBy := make(map[string]string, len(serving))
+	for i, site := range plan.Sites {
+		servedBy[site.Name] = serving[i]
+	}
 	for _, site := range plan.Sites {
 		if f.noOutpost {
 			break
 		}
-		if outpost := labscenario.SiteOutpost(site.Name); hashes[outpost] == "" {
+		if outpost := servedBy[site.Name]; hashes[outpost] == "" {
 			return fmt.Errorf("lab seed: %s carries no token hash for the outpost %s", lab.SiteOutpostTokenHashesEnv, outpost)
 		}
 		for _, p := range site.Pushers {
@@ -1283,7 +1318,7 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 			return fmt.Errorf("lab seed: %w", err)
 		}
 	}
-	seeded, err := devseed.SeedPlan(ctx, gw, "", plan, devseed.PlanOptions{Endpoints: !f.noOutpost, OutpostFor: labscenario.SiteOutpost, Unpinned: true,
+	seeded, err := devseed.SeedPlan(ctx, gw, "", plan, devseed.PlanOptions{Endpoints: !f.noOutpost, OutpostFor: func(site string) string { return servedBy[site] }, Unpinned: true,
 		InduceUnregistered: f.induce && !kept, Scene: f.scene})
 	if err != nil {
 		return err
@@ -1305,8 +1340,7 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 		if err := placeSiteOutposts(ctx, gw, plan); err != nil {
 			return fmt.Errorf("lab seed: %w", err)
 		}
-		for _, site := range plan.Sites {
-			outpost := labscenario.SiteOutpost(site.Name)
+		for _, outpost := range slices.Compact(serving) {
 			if _, err := gw.SetEnrollmentToken(ctx, "", outpost, hashes[outpost], all); err != nil {
 				return err
 			}
