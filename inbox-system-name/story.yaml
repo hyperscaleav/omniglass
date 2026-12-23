@@ -1,0 +1,19 @@
+title: The inbox names the system
+description: A system alarm's inbox entry says which system, and leads to it.
+setup:
+  - post: /systems
+    body: { name: story-room, label: Story room, standard_id: mr55, location: hq-tower-2 }
+ready:
+  goto: /inbox
+  wait: { text: "Story room", timeout: 120000 }
+steps:
+  - goto: /inbox
+    caption: A new room has empty slots, so it raised an alarm.
+  - wait: { text: "[Warning] Story room: A slot has fewer components than it needs" }
+    caption: The entry now says which system, in the title and the message.
+    poster: true
+    hold: 2000
+  - click: { role: link, name: story-room, exact: true }
+    caption: The name under it opens that system.
+  - wait: { selector: 'h1:has-text("Story room"), h2:has-text("Story room")', timeout: 15000 }
+    caption: This is the room that needs its components.
