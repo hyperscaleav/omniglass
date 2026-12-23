@@ -17,7 +17,7 @@ you can open its console, break its simulated components and run its command lin
 | Containers | the database, the server, one outpost per site | one for all of it, and a small relay |
 | Network | a normal Docker network, with internet access | none out; the console's port is passed in |
 | Settings and secrets in your shell | passed to the server | never passed |
-| Data | kept until `--fresh` | gone when it stops |
+| Data | kept until `--fresh`; a lab you size with `--systems` keeps none without `--keep` | gone when it stops |
 | Outposts | one per site | one for every site |
 
 Both seed the same fleet from the same `--scenario`, `--systems` and `--scene`, and start the server, the outpost and the
@@ -107,4 +107,5 @@ prints the setting to change.
 - All its data is in memory and grows while it runs. At the default size it started near 550 MiB and was near 1.1 GiB
   after 35 minutes. It stops when it reaches its limit.
 - An image built before the sandbox existed does not start in it, because its seed cannot put every site on one outpost.
-- The machine's own reverse path filter can be read only on Linux. With Docker Desktop, the check is skipped.
+- The check for a reverse path filter reads the machine you run the command on. When Docker is in a virtual machine (as
+  Docker Desktop is) or on another machine, the sandbox starts with a warning that it could not check.

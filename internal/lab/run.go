@@ -42,8 +42,9 @@ type Runner struct {
 	RestartGrace time.Duration
 	// DropsUnroutable reports whether this machine drops packets from a bridge
 	// it has no address on, which is what keeps the sandbox's from being
-	// answered or acted on here. A sandbox is refused without it.
-	DropsUnroutable func(bridge string) error
+	// answered or acted on here. A sandbox is refused without it, and warned when
+	// it is not known.
+	DropsUnroutable func(bridge string) (known bool, err error)
 }
 
 // Config is one run's settings.
@@ -101,6 +102,9 @@ type Lab struct {
 	// lifeline is held open for as long as the lab is: a sandbox ends when it
 	// closes, which it does however this process ends.
 	lifeline io.Closer
+	// token is a sandbox's own, minted for the command its banner prints: one
+	// that took the token from the shell would hand the build the shell's.
+	token string
 }
 
 // ID is the container id of a service.

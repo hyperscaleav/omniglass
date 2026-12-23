@@ -60,21 +60,21 @@ func apiAtLeast(have, want string) bool {
 // it has no address on (reverse path filtering off everywhere the bridge looks).
 // The sandbox holds NET_ADMIN on its own network, so it can address this
 // machine there: nothing it sends could be answered, but a datagram would
-// arrive. A machine whose settings are not here to read (Docker Desktop's, in a
-// VM of its own) passes, since that VM is what the sandbox would reach.
-func DropsUnroutable(bridge string) error {
+// arrive. When the bridge is not on this machine (Docker runs in a VM or on
+// another machine), there is nothing here to read and known is false.
+func DropsUnroutable(bridge string) (known bool, err error) {
 	return dropsUnroutable("/proc/sys/net/ipv4/conf", bridge)
 }
 
 // dropsUnroutable reads the filter under conf, for a few seconds when it reads
 // off: a machine that sets it on every new interface does so a moment after the
 // interface appears.
-func dropsUnroutable(conf, bridge string) error {
+func dropsUnroutable(conf, bridge string) (known bool, err error) {
 	deadline := time.Now().Add(filterSettles)
 	for {
-		err := readUnroutable(conf, bridge)
+		known, err = readUnroutable(conf, bridge)
 		if err == nil || time.Now().After(deadline) {
-			return err
+			return known, err
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -82,20 +82,20 @@ func dropsUnroutable(conf, bridge string) error {
 
 const filterSettles = 2 * time.Second
 
-func readUnroutable(conf, bridge string) error {
+func readUnroutable(conf, bridge string) (known bool, err error) {
 	for _, name := range []string{bridge, "all"} {
 		b, err := os.ReadFile(filepath.Join(conf, name, "rp_filter"))
 		if errors.Is(err, os.ErrNotExist) {
-			return nil
+			return false, nil
 		}
 		if err != nil {
-			return fmt.Errorf("read this machine's reverse path filter: %w", err)
+			return false, fmt.Errorf("read this machine's reverse path filter: %w", err)
 		}
 		if strings.TrimSpace(string(b)) != "0" {
-			return nil
+			return true, nil
 		}
 	}
-	return &PreflightError{
+	return true, &PreflightError{
 		Cause: "This machine takes packets from networks it has no address on (reverse path filtering is off), so a sandbox could send it datagrams.",
 		Fix:   "turn the filter on with `sudo sysctl -w net.ipv4.conf.all.rp_filter=2`, then run the sandbox again.",
 	}
@@ -160,8 +160,12 @@ func (r *Runner) upSandbox(ctx context.Context, spec Spec, cfg Config, stage *st
 	if err != nil {
 		return nil, fmt.Errorf("create the sealed network %s: %w", sb.Sealed.Name, err)
 	}
-	if err := r.DropsUnroutable(bridgeName(sealed)); err != nil {
+	known, err := r.DropsUnroutable(bridgeName(sealed))
+	if err != nil {
 		return nil, err
+	}
+	if !known {
+		r.step("warning", "Docker is in a virtual machine or on another machine, so whether that machine drops what the sandbox may send it could not be checked")
 	}
 	if _, err := r.Engine.CreateNetwork(ctx, sb.Front); err != nil {
 		return nil, fmt.Errorf("create the network %s: %w", sb.Front.Name, err)
@@ -202,6 +206,14 @@ func (r *Runner) upSandbox(ctx context.Context, spec Spec, cfg Config, stage *st
 	if err != nil {
 		return nil, r.withLogs(ctx, err, sandboxService, id)
 	}
+	if lab.token, err = readyToken(ctx, lab); err != nil {
+		return nil, err
+	}
+	// It is printed in a command to paste, and the server that made it is not
+	// trusted.
+	if !plainToken.MatchString(lab.token) {
+		return nil, errors.New("the sandbox's server made a token that does not read as one")
+	}
 	// The one outpost serves every site, in the sandbox with the rest.
 	lab.OutpostRunning, lab.ids[spec.Outposts[0].Name] = true, id
 	*stage = "waiting for the sites"
@@ -210,6 +222,8 @@ func (r *Runner) upSandbox(ctx context.Context, spec Spec, cfg Config, stage *st
 	}
 	return lab, nil
 }
+
+var plainToken = regexp.MustCompile(`^[A-Za-z0-9_.=-]{1,256}$`)
 
 // sandboxBanner is what a script's reader needs once the sandbox is up.
 func (r *Runner) sandboxBanner(lab *Lab) {
@@ -220,7 +234,7 @@ func (r *Runner) sandboxBanner(lab *Lab) {
 	r.say("")
 	r.say("  Console    %s", lab.ConsoleURL)
 	r.say("  Sign in    user %s, password %s", user, password)
-	r.say("  Run in it  docker exec --user %s -e OMNIGLASS_TOKEN %s omniglass system list", SandboxUser, box)
+	r.say("  Run in it  docker exec --user %s -e OMNIGLASS_TOKEN=%s %s omniglass system list", SandboxUser, lab.token, box)
 	r.say("  Its logs   docker logs %s", box)
 	r.say("  Stop it    press Ctrl-C here. Everything it made goes with it.")
 	r.say("")

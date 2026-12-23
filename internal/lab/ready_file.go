@@ -40,6 +40,9 @@ func (r *Runner) writeReady(ctx context.Context, lab *Lab, path string) error {
 // the lab's login, or on a public lab (#3226) the guest's own session, since
 // the guest mints no token.
 func readyToken(ctx context.Context, lab *Lab) (string, error) {
+	if lab.token != "" {
+		return lab.token, nil
+	}
 	if !lab.Spec.Public {
 		return mintToken(ctx, lab.client, lab.BaseURL)
 	}

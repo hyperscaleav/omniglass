@@ -83,11 +83,7 @@ func startSandbox(t *testing.T, eng Engine, binary, name, image string, args ...
 	t.Helper()
 	s := &sandboxRun{project: fmt.Sprintf("omniglass-sbx-it-%s-%d", name, os.Getpid()), out: &lockedBuffer{}, exited: make(chan struct{})}
 	file := t.TempDir() + "/lab.env"
-	flags := []string{"lab", "sandbox", "--project", s.project, "--image", image, "--ready-file", file}
-	if binary == "timeout" {
-		flags, args = append(args, flags...), nil
-	}
-	s.cmd = exec.Command(binary, append(flags, args...)...)
+	s.cmd = exec.Command(binary, append([]string{"lab", "sandbox", "--project", s.project, "--image", image, "--ready-file", file}, args...)...)
 	s.cmd.Env = append(os.Environ(), canaryEnv...)
 	s.cmd.Stdout, s.cmd.Stderr = s.out, s.out
 	if err := s.cmd.Start(); err != nil {
@@ -341,8 +337,10 @@ func TestIntegrationSandbox(t *testing.T) {
 			if v := verdicts(t, client, base, d); v != "up" {
 				t.Errorf("%s reads %s while slow, want up", d, v)
 			}
-			if after := consoleTime(t, client, base); after > before+200*time.Millisecond {
-				t.Errorf("the console answers in %s with %s slowed by 400 ms, %s before", after, d, before)
+			// A fault that reached the console would put its whole delay on every
+			// answer, however busy this machine is.
+			if after := consoleTime(t, client, base); after >= 400*time.Millisecond {
+				t.Errorf("the console answers in %s at best with %s slowed by 400 ms, %s before", after, d, before)
 			} else {
 				t.Logf("%s connects in %.0f ms; the console answers in %s, %s before", d, connectMs(t, client, base, d), after, before)
 			}
@@ -522,7 +520,7 @@ func TestIntegrationSandbox(t *testing.T) {
 	})
 }
 
-// consoleTime is the middle of nine answers of the console's API.
+// consoleTime is the fastest of nine answers of the console's API.
 func consoleTime(t *testing.T, c *http.Client, base string) time.Duration {
 	t.Helper()
 	var took []time.Duration
@@ -533,8 +531,7 @@ func consoleTime(t *testing.T, c *http.Client, base string) time.Duration {
 		}
 		took = append(took, time.Since(at))
 	}
-	slices.Sort(took)
-	return took[len(took)/2]
+	return slices.Min(took)
 }
 
 // connectMs is how long a component's port took to answer, as its reachability
@@ -587,9 +584,13 @@ func TestIntegrationSandboxLeavesNothing(t *testing.T) {
 
 	// What a script or an agent stops it with: timeout signals the command, then
 	// its whole group, so the command is told twice.
-	t.Run("timeout stops it", func(t *testing.T) {
-		s := startSandbox(t, eng, "timeout", "timeout", image.Ref, "20", binary)
+	t.Run("a stop that arrives twice", func(t *testing.T) {
+		s := startSandbox(t, eng, binary, "twice", image.Ref)
 		sandboxUp(s)
+		for range 2 {
+			_ = s.cmd.Process.Signal(syscall.SIGTERM)
+			time.Sleep(300 * time.Millisecond)
+		}
 		s.ends(t, time.Minute)
 		nothingLeft(t, eng, s)
 	})

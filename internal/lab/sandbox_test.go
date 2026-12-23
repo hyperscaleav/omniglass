@@ -5,14 +5,17 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -152,12 +155,12 @@ func TestSandboxedRefusesWhatItCannotSeal(t *testing.T) {
 
 func sandboxRunner(eng Engine, out io.Writer) *Runner {
 	r := testRunner(eng, out)
-	r.DropsUnroutable = func(string) error { return nil }
+	r.DropsUnroutable = func(string) (bool, error) { return true, nil }
 	return r
 }
 
 func TestRunSandbox(t *testing.T) {
-	srv := fakeServer(t)
+	srv := fakeServerWithTokens(t, new(atomic.Int32))
 	eng := newFakeEngine(strings.TrimPrefix(srv.URL, "http://"))
 	var out bytes.Buffer
 	r := sandboxRunner(eng, &out)
@@ -190,6 +193,15 @@ func TestRunSandbox(t *testing.T) {
 			t.Errorf("%s=%q, want %q", k, vars[k], want)
 		}
 	}
+	// The command it prints carries the sandbox's own token: one that named the
+	// variable alone would hand the build whatever this shell holds.
+	r.sandboxBanner(lab)
+	if want := "-e OMNIGLASS_TOKEN=" + lab.token + " sbx-1-sandbox-1 omniglass"; lab.token == "" || !strings.Contains(out.String(), want) {
+		t.Errorf("the banner has no %q:\n%s", want, out.String())
+	}
+	if strings.Contains(out.String(), "could not be checked") {
+		t.Errorf("warned of a check that was made:\n%s", out.String())
+	}
 	r.TearDown(lab.Spec)
 	if len(eng.containers)+len(eng.networks)+len(eng.volumes) != 0 {
 		t.Errorf("left: %v %v %v", eng.containers, eng.networks, eng.volumes)
@@ -206,9 +218,54 @@ func TestRunSandboxRefusesAMachineItCannotSealOn(t *testing.T) {
 	// Found once the network is there, and nothing of it stays.
 	eng = newFakeEngine("")
 	r := sandboxRunner(eng, io.Discard)
-	r.DropsUnroutable = func(string) error { return &PreflightError{Cause: "no"} }
+	r.DropsUnroutable = func(string) (bool, error) { return true, &PreflightError{Cause: "no"} }
 	if _, err := r.Run(context.Background(), sandboxConfig()); !errors.As(err, &refused) || len(eng.networks)+len(eng.containers) != 0 || eng.took != "" {
 		t.Errorf("a machine that takes any packet: %v, networks %v", err, eng.networks)
+	}
+}
+
+// Docker in a VM or on another machine: the sandbox starts, and says what it
+// could not check.
+func TestRunSandboxWarnsOfWhatItCannotCheck(t *testing.T) {
+	srv := fakeServerWithTokens(t, new(atomic.Int32))
+	var out bytes.Buffer
+	r := sandboxRunner(newFakeEngine(strings.TrimPrefix(srv.URL, "http://")), &out)
+	r.DropsUnroutable = func(string) (bool, error) { return false, nil }
+	if _, err := r.Run(context.Background(), sandboxConfig()); err != nil || !strings.Contains(out.String(), "could not be checked") {
+		t.Errorf("%v\n%s", err, out.String())
+	}
+}
+
+// The page's facts are the code's: its limits, and the ready file's names a
+// script copies from it.
+func TestTheSandboxPageStatesTheCodesFacts(t *testing.T) {
+	b, err := os.ReadFile("../../docs/src/content/docs/developer/contributing/lab/sandbox.mdx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := Plan(sandboxConfig().Options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan, err = plan.Sandboxed(); err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for _, v := range ReadyVars(&Lab{Spec: plan}, "t") {
+		names[v[0]] = true
+	}
+	for _, n := range regexp.MustCompile(`LAB_[A-Z_]+`).FindAllString(string(b), -1) {
+		if !names[n] {
+			t.Errorf("the page names %s, which the ready file does not hold", n)
+		}
+	}
+	for _, want := range []string{
+		fmt.Sprintf("%d GiB of memory, %d CPUs and %d,%03d processes", SandboxMemory>>30, SandboxCPUs, SandboxPids/1000, SandboxPids%1000),
+		"Docker 28", "LAB_SANDBOX_USER",
+	} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("the page does not say %q", want)
+		}
 	}
 }
 
@@ -236,12 +293,12 @@ func TestReadUnroutable(t *testing.T) {
 		dir := t.TempDir()
 		write(dir, "br-1", c.bridge)
 		write(dir, "all", c.all)
-		if err := readUnroutable(dir, "br-1"); (err != nil) != c.refused {
+		if known, err := readUnroutable(dir, "br-1"); !known || (err != nil) != c.refused {
 			t.Errorf("bridge %s, all %s: %v, want refused %v", c.bridge, c.all, err, c.refused)
 		}
 	}
-	if err := readUnroutable(t.TempDir(), "br-1"); err != nil {
-		t.Errorf("settings that are not here to read: %v", err)
+	if known, err := readUnroutable(t.TempDir(), "br-1"); known || err != nil {
+		t.Errorf("settings that are not here to read: known %v, %v", known, err)
 	}
 }
 
