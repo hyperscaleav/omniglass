@@ -1545,6 +1545,82 @@ func waitingFleet(t testing.TB, db *querycost.DB, items int, linked bool) *stora
 	return gw
 }
 
+// Someone links a booking service's records to its systems one at a time, on a
+// service that schedules many already, half of those ended (#3889). When a new
+// link starts is read from the record's own earlier links, so it reads none of the
+// service's other ones. It is the same on a table Postgres has no statistics for,
+// as it is while links are being made.
+func TestQueryCostOfSchedulingASystem(t *testing.T) {
+	t.Parallel()
+	// The links made, and how many others the service has for each item: enough
+	// that reading them all is never the cheap way to find one.
+	const made, others = 5, 20
+	for name, analyzed := range map[string]bool{"schedule a few systems on a busy booking service": true, "schedule a few systems with no statistics yet": false} {
+		r := querycost.Check(t, querycost.Path{
+			Name:         name,
+			LogEveryPlan: true,
+			Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+				ctx := context.Background()
+				gw := db.Gateway(t)
+				if err := seed.Run(ctx, gw); err != nil {
+					t.Fatal(err)
+				}
+				if !analyzed {
+					db.Exec(t, `alter table schedules_relationship set (autovacuum_enabled = false)`)
+				}
+				db.Exec(t, `insert into component (name, product_id) values ('booking', (select id from product where name = 'generic-device'))`)
+				db.Exec(t, `insert into system (name) select 'sys-' || n from generate_series(1, $1::int) n`, others*items+made)
+				db.Exec(t, `insert into schedules_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by, created_at, ended_at)
+					select (select id from component where name = 'booking'), s.name, s.id, (select id from property_type where name = 'ucc-room-id'), s.name, 'hand',
+						now() - interval '2 days', case when n % 2 = 0 then now() - interval '1 day' end
+					from generate_series(1, $1::int) n join system s on s.name = 'sys-' || n`, others*items)
+				return func() error {
+					if !analyzed {
+						if _, err := db.Conn.Exec(ctx, `delete from pg_statistic where starelid = 'schedules_relationship'::regclass`); err != nil {
+							return err
+						}
+					}
+					for i := range made {
+						sys := fmt.Sprintf("sys-%d", others*items+1+i)
+						if _, err := gw.CreateRelationship(ctx, "", storage.RelationshipSpec{Type: "schedules", Upstream: "booking", DownstreamKind: "system", Downstream: sys,
+							Key: "ucc-room-id", Value: sys}, allRelScopes()); err != nil {
+							return err
+						}
+					}
+					return nil
+				}
+			},
+			Verify: func(t testing.TB, db *querycost.DB, items int) {
+				var live, ended int
+				if err := db.Conn.QueryRow(context.Background(), `select count(*) filter (where ended_at is null), count(*) filter (where ended_at is not null) from schedules_relationship`).Scan(&live, &ended); err != nil {
+					t.Fatal(err)
+				}
+				if ended != others*items/2 || live != others*items/2+made {
+					t.Errorf("%d live and %d ended, want %d and %d", live, ended, others*items/2+made, others*items/2)
+				}
+			},
+		})
+		found := false
+		for sql, large := range r.Large.Costs {
+			if !strings.Contains(sql, "s.proposed_since[") {
+				continue
+			}
+			found = true
+			small := r.Small.Costs[sql]
+			t.Logf("%s: when a link starts read %d rows of %d and %d of %d", name, small.Read, others*r.Small.Items, large.Read, others*r.Large.Items)
+			if small.Read < 0 || large.Read < 0 {
+				t.Fatal("no plan was logged")
+			}
+			if large.Read > small.Read {
+				t.Errorf("%s: it read %d rows with %d other relationships and %d with %d: it must not grow\n%s", name, small.Read, others*r.Small.Items, large.Read, others*r.Large.Items, large.Plan)
+			}
+		}
+		if !found {
+			t.Error("the read of when a link starts did not run")
+		}
+	}
+}
+
 // An admin opens Approvals with a batch of ambiguous matches and as many first
 // matches waiting (#3761, #3889). The list is read in a fixed number of statements whatever the
 // count: each one reads the whole list at once, bounded at the newest 1,000. What
