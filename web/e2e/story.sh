@@ -58,7 +58,7 @@ record)
       echo "story: bin/omniglass is the fetched build of ${commit:0:7}, this checkout is at $(git rev-parse --short HEAD); check out ${commit:0:7}, or fetch again" >&2
       exit 1
     fi
-    # An image the lab will not take by itself (main's) is named to it.
+    # An image the lab will not take by itself (a main image published before #3970) is named to it.
     if [ "$(bin/omniglass --version | awk '{print $NF}')" = "$build" ] && [ -n "$image" ]; then
       export OMNIGLASS_LAB_IMAGE="${OMNIGLASS_LAB_IMAGE:-$image}"
     fi
