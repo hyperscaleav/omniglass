@@ -452,3 +452,45 @@ func TestTheOwnRecordProbeUsesAnIndexOnTheWholeRecord(t *testing.T) {
 		t.Errorf("the probe of schedules_relationship: %s", why)
 	}
 }
+
+// An outpost whose platform component fills a slot is refused by name even
+// when the fill commits after the delete first looked (#3820). Here another
+// session holds the component's row with a fill not yet committed: the delete
+// sees none, waits for the row, and must look again once it has it.
+func TestAnOutpostDeleteSeesAFillThatLandsWhileItWaits(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	o, err := r.gw.CreateOutpost(r.ctx, "", storage.OutpostSpec{Name: "edge-x"}, r.all, r.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.gw.SetSystemSlot(r.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{Name: "edge"}); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := connectDSN(t, r.dsn).Begin(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(r.ctx) }()
+	if _, err := tx.Exec(r.ctx, `with m as (
+			insert into membership_relationship (upstream_component_id, downstream_system_id, by)
+			select $1::uuid, id, 'seed' from system where name = 'room-101' returning id, downstream_system_id)
+		insert into slot_fill (system_id, slot_id, position, membership_relationship_id)
+		select m.downstream_system_id, sl.id, 1, m.id from m, system_slot sl where sl.name = 'edge'`, *o.PlatformComponentID); err != nil {
+		t.Fatal(err)
+	}
+	deleted := make(chan error, 1)
+	go func() { deleted <- r.gw.DeleteOutpost(r.ctx, "", "edge-x", r.all, r.all, allSecrets) }()
+	waitersReach(t, r.ctx, connectDSN(t, r.dsn), 1)
+	if err := tx.Commit(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-deleted:
+		if !errors.Is(err, storage.ErrReferenced) {
+			t.Errorf("deleting edge-x = %v, want ErrReferenced: its platform component fills a slot", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the delete never finished")
+	}
+}

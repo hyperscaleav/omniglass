@@ -354,6 +354,11 @@ func (p *PG) deleteOutpost(ctx context.Context, actorID, name string, use Secret
 		} else if err != nil {
 			return err
 		}
+		// Read again under the lock, as a component's delete does: a fill that
+		// committed while this waited for the row is seen now.
+		if err := refuseFilledSlot(ctx, tx, *componentID); err != nil {
+			return err
+		}
 	}
 	// The before image carries the name. Keying on the user id is right (a rename
 	// must not orphan the row), but without the image the row is unresolvable: the
@@ -433,13 +438,8 @@ func (p *PG) deleteOutpostUser(ctx context.Context, tx pgx.Tx, pid string, use S
 // end, nothing commits early, and the delete's own run refuses in one
 // transaction.
 func (p *PG) refuseOutpostDelete(ctx context.Context, tx pgx.Tx, pid, component string, use SecretUse) error {
-	var staffs bool
-	if err := tx.QueryRow(ctx, `select exists (select 1 from slot_fill f join membership_relationship m on m.id = f.membership_relationship_id
-		where m.upstream_component_id = $1::uuid)`, component).Scan(&staffs); err != nil {
-		return fmt.Errorf("storage: whether outpost's platform component %s can go: %w", component, err)
-	}
-	if staffs {
-		return ErrReferenced
+	if err := refuseFilledSlot(ctx, tx, component); err != nil {
+		return err
 	}
 	links, err := hasLiveServiceLinks(ctx, tx, component)
 	if err != nil || !links {
@@ -453,6 +453,20 @@ func (p *PG) refuseOutpostDelete(ctx context.Context, tx pgx.Tx, pid, component 
 		return fmt.Errorf("storage: roll back the outpost delete's checks: %w", err)
 	}
 	return refused
+}
+
+// refuseFilledSlot is ErrReferenced while the outpost's platform component
+// fills a slot.
+func refuseFilledSlot(ctx context.Context, tx pgx.Tx, component string) error {
+	var fills bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from slot_fill f join membership_relationship m on m.id = f.membership_relationship_id
+		where m.upstream_component_id = $1::uuid)`, component).Scan(&fills); err != nil {
+		return fmt.Errorf("storage: whether outpost's platform component %s can go: %w", component, err)
+	}
+	if fills {
+		return ErrReferenced
+	}
+	return nil
 }
 
 // SetEnrollmentToken installs the outpost's enrollment secret as a bearer
