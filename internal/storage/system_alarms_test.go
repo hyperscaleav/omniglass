@@ -324,14 +324,14 @@ func TestASystemAlarmIsSnoozedOnItsIdentity(t *testing.T) {
 func TestASystemAlarmsMessagesNameTheSystem(t *testing.T) {
 	t.Parallel()
 	f := newSysAlarmFixture(t)
-	if _, err := f.gw.UpdateSystem(f.ctx, "", "room-101", storage.SystemPatch{Label: new("Room 101")}, f.all, f.all); err != nil {
+	if _, err := f.gw.UpdateSystem(f.ctx, "", "room-101", storage.SystemPatch{Label: new("System 101")}, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.gw.CreateNotificationTarget(f.ctx, "", storage.NotificationTargetSpec{Name: "hook", Kind: storage.ChannelWebhook,
 		URL: "https://hooks.example.com/ops"}, f.all, storage.SecretUse{}, storage.PeopleUse{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.CreateActionRule(f.ctx, "", storage.ActionRuleSpec{Name: "page-rooms", On: []string{"raised", "cleared"},
+	if _, err := f.gw.CreateActionRule(f.ctx, "", storage.ActionRuleSpec{Name: "page-systems", On: []string{"raised", "cleared"},
 		When: `system != ""`, Targets: []string{"hook"}}, f.all); err != nil {
 		t.Fatal(err)
 	}
@@ -347,14 +347,14 @@ func TestASystemAlarmsMessagesNameTheSystem(t *testing.T) {
 		t.Fatalf("notifications = %d, want one raised and one cleared", len(ns))
 	}
 	for _, n := range ns {
-		subject, verb := "[High] Room 101: "+a.Message, "raised a"
+		subject, verb := "[High] System 101: "+a.Message, "raised a"
 		if n.Transition == "cleared" {
-			subject, verb = "[Cleared] Room 101: "+a.Message, "cleared its"
+			subject, verb = "[Cleared] System 101: "+a.Message, "cleared its"
 		}
 		if n.Subject != subject {
 			t.Errorf("%s subject = %q, want %q", n.Transition, n.Subject, subject)
 		}
-		if body := "Room 101 at Hq " + verb + " High alarm: " + a.Message + "\n"; !strings.HasPrefix(n.Text, body) {
+		if body := "System 101 at Hq " + verb + " High alarm: " + a.Message + "\n"; !strings.HasPrefix(n.Text, body) {
 			t.Errorf("%s text = %q, want it to start %q", n.Transition, n.Text, body)
 		}
 	}
