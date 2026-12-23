@@ -21,17 +21,18 @@ import (
 // second time. The endpoints' seen stamp is one statement of the batch's
 // own transaction, not a transaction of its own after it. #3091 adds one,
 // the properties' observed stamp, written for every series the tick
-// delivers.
+// delivers. #3889 adds one, the match values the tick's readings say, taken
+// in one sorted pass before anything lands (lockMatchValues).
 const (
 	// maxSteadyBatchStatements is a tick whose properties are unchanged.
-	maxSteadyBatchStatements = 16
+	maxSteadyBatchStatements = 17
 	// maxJudgedBatchStatements is a tick whose endpoint-reachable flips on
 	// every group: the seeded rules reading it are not evaluated in the landing
 	// (#3309), which writes their due marks, one statement for the lot. A
 	// moved verdict also notes the outpost collecting its endpoint for a page
 	// following that outpost (#3579): one more statement for the lot, and
 	// only on a tick whose verdicts moved, so a steady tick costs nothing.
-	maxJudgedBatchStatements = 18
+	maxJudgedBatchStatements = 19
 )
 
 func TestLandBatchTakesEachLockAndRuleReadOnce(t *testing.T) {
