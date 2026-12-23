@@ -62,6 +62,27 @@ three faults the lab starts with, or one you break yourself), which counts as br
 long as its impairment holds. The lab is one compose project, so `docker compose ls`, `docker compose -p omniglass-lab
 ps` and `docker compose -p omniglass-lab logs server` all see it, and Docker Desktop groups it.
 
+## Building behind a proxy that checks secure connections
+
+Some networks send traffic through a proxy that reads secure connections and signs them again with its
+own certificate. Your machine may trust that certificate while the build containers do not, so `make`
+stops at its first download with `certificate signed by unknown authority`.
+
+Name the certificate, as a PEM file, in `EXTRA_CA_CERT`:
+
+```bash
+EXTRA_CA_CERT=/path/to/proxy-ca.pem make
+```
+
+It works with every target that builds the image (`make lab`, `make demo`, `make story` and the rest).
+A file that holds many certificates works too, such as your system's bundle
+(`/etc/ssl/certs/ca-certificates.crt` on Debian and Ubuntu, when the proxy's certificate is installed there).
+
+The build trusts it only for the steps that download Go modules and web packages, next to the public
+certificates. It is passed as a build secret, so the image does not hold it, and without the variable
+nothing changes. It does not cover pulling the base images: that is your Docker setup's own trust.
+`scripts/check-image-extra-ca.sh` builds an image and reads its files to prove the certificate stayed out.
+
 ## What the learner's lab holds
 
 Open the printed console address and sign in as user `dev`, password `dev`: an owner, so every

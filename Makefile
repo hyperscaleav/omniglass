@@ -42,14 +42,20 @@ HOST_ARCH := $(shell uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')
 GO_VERSION := $(shell bash scripts/go-version.sh)
 # SKIP_BUILD=1 reuses a prebuilt image and bin/omniglass (a CI job that loaded the
 # shared build, #2597) instead of building: it only checks both are there.
+# EXTRA_CA_CERT names a PEM file with a certificate the image build also trusts
+# for its downloads, for a machine behind a proxy that checks secure connections
+# (#3962). Unset, the build command is the same as without it.
+EXTRA_CA_CERT ?=
+comma := ,
+IMAGE_CA = $(if $(EXTRA_CA_CERT),--secret id=extra_ca$(comma)src="$(EXTRA_CA_CERT)")
 all:
 ifeq ($(SKIP_BUILD),1)
 	@docker image inspect omniglass:dev >/dev/null 2>&1 || { echo "SKIP_BUILD=1 but image omniglass:dev is not loaded"; exit 1; }
 	@test -x bin/omniglass || { echo "SKIP_BUILD=1 but bin/omniglass is missing"; exit 1; }
 	@echo "SKIP_BUILD=1: reusing omniglass:dev and bin/omniglass"
 else
-	docker build $(if $(filter 1,$(SHARED_TAG)),-t omniglass:dev) -t omniglass:dev-$(BUILD_ID) --build-arg VERSION=$(BUILD_ID) --build-arg GO_VERSION=$(GO_VERSION) .
-	docker build --target hostbin --build-arg VERSION=$(BUILD_ID) --build-arg GO_VERSION=$(GO_VERSION) \
+	docker build $(IMAGE_CA) $(if $(filter 1,$(SHARED_TAG)),-t omniglass:dev) -t omniglass:dev-$(BUILD_ID) --build-arg VERSION=$(BUILD_ID) --build-arg GO_VERSION=$(GO_VERSION) .
+	docker build $(IMAGE_CA) --target hostbin --build-arg VERSION=$(BUILD_ID) --build-arg GO_VERSION=$(GO_VERSION) \
 		--build-arg HOSTOS=$(HOST_OS) --build-arg HOSTARCH=$(HOST_ARCH) --output type=local,dest=bin .
 	@echo "built omniglass:dev-$(BUILD_ID)$(if $(filter 1,$(SHARED_TAG)), (also tagged omniglass:dev)) and bin/omniglass (build $(BUILD_ID)); run a lab with ./bin/omniglass lab run"
 endif
@@ -154,7 +160,7 @@ IMAGE   ?= omniglass
 TAG     ?= dev
 VERSION ?= $(BUILD_ID)
 image:
-	docker build -t $(IMAGE):$(TAG) --build-arg VERSION=$(VERSION) --build-arg GO_VERSION=$(GO_VERSION) .
+	docker build $(IMAGE_CA) -t $(IMAGE):$(TAG) --build-arg VERSION=$(VERSION) --build-arg GO_VERSION=$(GO_VERSION) .
 
 # Regenerate the derived artifacts from the Huma API (the source of truth): the
 # OpenAPI 3.1 document (server-less, into api/openapi.{json,yaml}), the cobra

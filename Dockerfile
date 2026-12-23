@@ -27,6 +27,12 @@
 # default: the empty default is the point, so a build that forgets fails loudly.
 ARG GO_VERSION
 
+# A machine behind a proxy that checks secure connections passes that proxy's
+# certificate as the optional secret `extra_ca` (make: EXTRA_CA_CERT, #3962). The
+# steps that can download trust it for that one command, next to the usual public
+# ones. A secret is mounted for its step only, so no image ever holds it, and
+# with no secret each step does what it did without this.
+
 # ---- stage 1: build the console (Vite -> internal/webui/dist) --------------
 # Arch-independent JS bundle: build on the native host regardless of target.
 FROM --platform=$BUILDPLATFORM node:26-bookworm-slim AS web
@@ -36,8 +42,12 @@ WORKDIR /src/web
 # package.json's packageManager names (#2705), and pnpm-workspace.yaml's
 # allowBuilds is the only list of dependencies whose install scripts run.
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
-RUN npm install -g --silent "$(node -p "require('./package.json').packageManager")"
-RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile
+RUN --mount=type=secret,id=extra_ca \
+    [ ! -f /run/secrets/extra_ca ] || export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; \
+    npm install -g --silent "$(node -p "require('./package.json').packageManager")"
+RUN --mount=type=secret,id=extra_ca --mount=type=cache,target=/root/.local/share/pnpm/store \
+    [ ! -f /run/secrets/extra_ca ] || export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; \
+    pnpm install --frozen-lockfile
 # Then the sources. vite.config.ts writes the build to ../internal/webui/dist,
 # i.e. /src/internal/webui/dist, which the Go stage copies into its context.
 COPY web/ ./
@@ -50,7 +60,9 @@ FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-bookworm AS build
 WORKDIR /src
 # Module graph first for a cached download layer.
 COPY go.mod go.sum ./
-RUN --mount=type=cache,target=/go/pkg/mod go mod download
+RUN --mount=type=secret,id=extra_ca --mount=type=cache,target=/go/pkg/mod \
+    [ ! -f /run/secrets/extra_ca ] || export SSL_CERT_FILE=/run/secrets/extra_ca; \
+    go mod download
 # Full source, then overlay the freshly built SPA from the web stage so
 # `//go:embed all:dist` (under -tags web) has real content to embed.
 COPY . .
@@ -61,7 +73,8 @@ ARG VERSION=dev
 # TARGETOS/TARGETARCH are provided by buildx per target in the platform list.
 ARG TARGETOS
 ARG TARGETARCH
-RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+RUN --mount=type=secret,id=extra_ca --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    [ ! -f /run/secrets/extra_ca ] || export SSL_CERT_FILE=/run/secrets/extra_ca; \
     CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -tags web \
       -ldflags "-X main.version=${VERSION} -s -w" \
       -o /out/omniglass ./cmd/omniglass && \
@@ -75,7 +88,8 @@ FROM build AS hostbuild
 ARG VERSION=dev
 ARG HOSTOS=linux
 ARG HOSTARCH=amd64
-RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+RUN --mount=type=secret,id=extra_ca --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    [ ! -f /run/secrets/extra_ca ] || export SSL_CERT_FILE=/run/secrets/extra_ca; \
     ext=""; [ "${HOSTOS}" = windows ] && ext=".exe"; \
     CGO_ENABLED=0 GOOS=${HOSTOS} GOARCH=${HOSTARCH} go build -trimpath -tags web \
       -ldflags "-X main.version=${VERSION} -s -w" \
