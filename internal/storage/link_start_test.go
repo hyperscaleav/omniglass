@@ -97,6 +97,7 @@ func (r *startRig) approveOnly(when, choice string) {
 // match changed its answer on day 2, it starts then. The match running again in
 // between changes nothing, and the audit rows name the start.
 func TestAnApprovedLinkStartsWhenItWasProposed(t *testing.T) {
+	t.Parallel()
 	r := newStartRig(t)
 	r.day(0)
 	r.says("codec-1", "serial-number", "SN1")
@@ -127,8 +128,10 @@ func TestAnApprovedLinkStartsWhenItWasProposed(t *testing.T) {
 // Of several choices, the link starts when the one chosen first became one of
 // them.
 func TestAChosenLinkStartsWhenItsChoiceAppeared(t *testing.T) {
+	t.Parallel()
 	for choice, day := range map[string]int{"codec-1": 0, "codec-3": 2} {
 		t.Run(choice, func(t *testing.T) {
+			t.Parallel()
 			r := newStartRig(t)
 			r.day(0)
 			r.says("codec-1", "serial-number", "SN1")
@@ -147,6 +150,7 @@ func TestAChosenLinkStartsWhenItsChoiceAppeared(t *testing.T) {
 
 // A link never reaches back past an earlier link of its record, of either type.
 func TestAnApprovedLinkNeverOverlapsAnEarlierOne(t *testing.T) {
+	t.Parallel()
 	r := newStartRig(t)
 	r.system("room", "")
 	r.day(0)
@@ -173,6 +177,7 @@ func TestAnApprovedLinkNeverOverlapsAnEarlierOne(t *testing.T) {
 // with no overlap and no gap. A link a person made after the match had its
 // answer is where that move was first proposed.
 func TestAMoveStartsWhereTheOldLinkEnds(t *testing.T) {
+	t.Parallel()
 	r := newStartRig(t)
 	r.at("codec-4", "", "")
 	r.day(0)
@@ -201,6 +206,7 @@ func TestAMoveStartsWhereTheOldLinkEnds(t *testing.T) {
 // A re-point is the same between two records: the old record's link ends where
 // the new one's starts.
 func TestARePointStartsWhereTheOldRecordEnds(t *testing.T) {
+	t.Parallel()
 	r := newStartRig(t)
 	r.day(0)
 	r.says("codec-1", "serial-number", "SN1")
@@ -218,6 +224,7 @@ func TestARePointStartsWhereTheOldRecordEnds(t *testing.T) {
 // A link made by hand starts when it is made, unless it is the very one that
 // waits. A proposal a person rejected does not wait.
 func TestALinkByHandStartsWhenItIsMadeUnlessItWaited(t *testing.T) {
+	t.Parallel()
 	r := newStartRig(t)
 	r.day(0)
 	for i, c := range []string{"codec-1", "codec-2"} {
@@ -252,6 +259,7 @@ func TestALinkByHandStartsWhenItIsMadeUnlessItWaited(t *testing.T) {
 // Two records of one service on one component are not proposed, so the time
 // they shared it does not count once one of them goes.
 func TestALinkDoesNotStartWhileNothingWasProposed(t *testing.T) {
+	t.Parallel()
 	r := newStartRig(t)
 	r.day(0)
 	r.says("codec-1", "serial-number", "SN1")

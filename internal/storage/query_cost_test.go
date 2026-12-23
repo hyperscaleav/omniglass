@@ -1230,8 +1230,9 @@ func TestQueryCostOfSweepingManySystemFiringsWithFewRelationships(t *testing.T) 
 }
 
 // An admin approves a batch of ambiguous matches, and a new platform's batch of
-// first matches, in a fleet with as many links already live (#3761, #3889). Each item is decided in its own transaction, so its
-// statements run once per item; none may read every live link to decide one.
+// first matches, in a fleet with as many links already live (#3761, #3889). Each
+// item is decided in its own transaction, so its statements run once per item;
+// none may read every live link to decide one.
 func TestQueryCostOfApprovingABatch(t *testing.T) {
 	t.Parallel()
 	querycost.Check(t, approveCostPath("approve a batch of ambiguous matches among as many live links", storage.ApprovalAmbiguousMatch))
