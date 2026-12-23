@@ -4,7 +4,9 @@
 # Message, Transition, RaisedAt, ClearedAt, Rule, Link, ...): a one-line
 # subject and a body text. Official rows are authoritative on every boot and
 # read-only; an operator writes their own beside them. A template the sandbox
-# refuses fails the seed run naming the row.
+# refuses fails the seed run naming the row. Neither message writes when the
+# alarm was raised or cleared: each channel says that its own way (#3899), the
+# inbox in the reader's time zone and an email in UTC.
 notification_types:
   - name: alarm-raised
     label: Alarm raised
@@ -14,8 +16,8 @@ notification_types:
     subject: "[{{.SeverityLabel}}] {{.ComponentLabel}}: {{.Message}}"
     text: |-
       {{.ComponentLabel}}{{if .Location}} at {{.Location}}{{end}} raised a {{.SeverityLabel}} alarm: {{.Message}}
-      Raised at {{.RaisedAt}}{{if .Rule}} by the rule {{.Rule}}{{end}}.
-      {{if .Link}}{{.Link}}{{end}}
+      {{if .Rule}}Raised by the rule {{.Rule}}.
+      {{end}}{{if .Link}}{{.Link}}{{end}}
   - name: alarm-cleared
     label: Alarm cleared
     description: >-
@@ -24,5 +26,4 @@ notification_types:
     subject: "[Cleared] {{.ComponentLabel}}: {{.Message}}"
     text: |-
       {{.ComponentLabel}}{{if .Location}} at {{.Location}}{{end}} cleared its {{.SeverityLabel}} alarm: {{.Message}}
-      Raised at {{.RaisedAt}}, cleared at {{.ClearedAt}}.
       {{if .Link}}{{.Link}}{{end}}

@@ -56,6 +56,28 @@ type Envelope struct {
 	Facts      map[string]string `json:"facts" doc:"The alarm facts the templates read, every key present (an absent fact is the empty string): the same map a template renders over"`
 }
 
+// Times says when the alarm was raised, and cleared if it was, for a channel
+// that cannot know its reader's time zone: a readable time that names UTC
+// (#3899). facts are the alarm facts, whose times are RFC 3339; empty when
+// they hold no raise time.
+func Times(facts map[string]string) string {
+	say := func(key string) string {
+		t, err := time.Parse(time.RFC3339, facts[key])
+		if err != nil {
+			return ""
+		}
+		return t.UTC().Format("2006-01-02 15:04 UTC")
+	}
+	raised, cleared := say("RaisedAt"), say("ClearedAt")
+	switch {
+	case raised == "":
+		return ""
+	case cleared == "":
+		return "Raised at " + raised + "."
+	}
+	return "Raised at " + raised + ", cleared at " + cleared + "."
+}
+
 // Credential is what a target signs or authenticates with, unsealed from its
 // bound secret: an hmac key (the hmac-key secret type) or a bearer token (the
 // bearer-token type), at most one. Never printed.

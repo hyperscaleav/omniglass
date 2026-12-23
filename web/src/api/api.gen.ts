@@ -7309,6 +7309,8 @@ export type NotificationBody = {
   attempts: number;
   /** How it travels: a webhook post, a person's console inbox (delivered by its own commit), or email */
   channel: NotificationBodyChannel;
+  /** When the alarm was cleared, on a message about its clear; absent on one about its raise */
+  cleared_at?: string;
   /** The alarm's component, by name; empty for a system's alarm */
   component: string;
   /** The component's uuid; empty for a system's alarm */
@@ -7325,6 +7327,8 @@ export type NotificationBody = {
   next_attempt_at?: string;
   /** The notification type that rendered it, by name */
   notification_type: string;
+  /** When the alarm was raised, to the second */
+  raised_at?: string;
   /** When its recipient read it, for an inbox entry */
   read_at?: string;
   /** The person it is addressed to, by username: shown to that person and to holders of user:read:admin, withheld from everyone else (see recipient_withheld) */
@@ -25660,7 +25664,7 @@ export const getPreviewNotificationTypeUrl = (namespace: string,
 }
 
 /**
- * Renders the type's subject and text (or a draft of either, sent in the body) against one real alarm, exactly as a delivery of that alarm's transition would carry them, with the facts they read. Writes nothing. The alarm is named by its component and id; without an id, the component's most recently raised alarm. A draft the sandbox refuses is a 422, one that fails to render (its output past the cap) a 422 naming it. Gated by notification_type:read; the component is resolved in the caller's component read scope, so a component outside it is a non-disclosing 404.
+ * Renders the type's subject and text (or a draft of either, sent in the body) against one real alarm, exactly as a delivery of that alarm's transition would carry them, with the facts they read. An email of a shipped type also says when the alarm was raised and cleared, in UTC, below the text. Writes nothing. The alarm is named by its component and id; without an id, the component's most recently raised alarm. A draft the sandbox refuses is a 422, one that fails to render (its output past the cap) a 422 naming it. Gated by notification_type:read; the component is resolved in the caller's component read scope, so a component outside it is a non-disclosing 404.
  * @summary Preview a notification type against an alarm
  */
 export const previewNotificationType = async (namespace: string,

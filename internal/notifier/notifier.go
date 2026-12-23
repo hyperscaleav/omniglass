@@ -106,7 +106,7 @@ func (n *Notifier) Pass(ctx context.Context, max int) (int, error) {
 			return storage.SendResult{Reason: strings.TrimPrefix(perr.Error(), "egress: ")}
 		}
 		if s.Channel == storage.DeliveryEmail {
-			return SendEmail(ctx, mailer, s.ID, s.Subject, s.Text, s.Email)
+			return SendEmail(ctx, mailer, s.ID, s.Subject, emailText(s), s.Email)
 		}
 		req, err := notify.Build(s.Target.URL, notify.Envelope{
 			ID: s.ID, Type: s.Type, Transition: s.Transition, Subject: s.Subject, Text: s.Text,
@@ -140,6 +140,16 @@ func (n *Notifier) Pass(ctx context.Context, max int) (int, error) {
 		taken++
 	}
 	return taken, nil
+}
+
+// emailText is an email row's body: its text, and for a shipped type, whose
+// text leaves the time out, when the alarm was raised and cleared (#3899).
+func emailText(s storage.NotificationSend) string {
+	times := notify.Times(s.Facts)
+	if !s.Official || times == "" {
+		return s.Text
+	}
+	return s.Text + "\n\n" + times
 }
 
 // SendEmail builds one email row's message and hands it to the relay: the

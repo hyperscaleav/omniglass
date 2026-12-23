@@ -109,6 +109,15 @@ The shipped types read well in most chat tools:
 
 <SeededSet kind="notification_types" />
 
+Neither one writes when the alarm was raised or cleared, because each channel says that its own way:
+
+- the **inbox** shows it in the reader's own time zone;
+- an **email** adds a line below the message, such as `Raised at 2026-12-22 14:43 UTC.`;
+- a **webhook** carries the standard times in its `facts`, as `RaisedAt` and `ClearedAt`.
+
+A type you write yourself is sent exactly as you wrote it, on every channel. If you want the time in it,
+write `{{.RaisedAt}}`, which is always the standard UTC form (`2026-12-22T14:43:43Z`).
+
 To say something else, write your own on **Catalog, under Actions: Notifications** and name it on
 the rule. The page previews a type, or the draft you are editing, against a real component's most
 recent alarm through the same engine a delivery uses, beside every fact the rules could have
