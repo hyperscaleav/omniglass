@@ -70,13 +70,15 @@ Each builder's brief carries:
   `gh pr create`; set the issue In Review with `scripts/board.sh`;
 - **stop and report** instead of guessing when the fix needs a design choice the issue does
   not settle, or when it would delete or rewrite something it did not create;
-- the cloud workarounds below, until their issues land.
+- the cloud build notes below.
 
-Cloud workarounds today:
+Cloud build notes:
 
-- The image build fails behind a proxy that checks secure connections (#3962): add the
-  machine's trusted certificate to local copies of the base images, or record against CI's
-  build once #3960 lands.
+- To check or record a PR that already exists, download CI's build for its head with
+  `make fetch-build PR=<n>` instead of building (#3960).
+- To build its own change behind a proxy that checks secure connections, a builder names the
+  machine's trusted certificate file: `EXTRA_CA_CERT=<file> make story ID=<id>` (every target
+  that builds the image takes it, #3962).
 - `shot.mjs` needs `pnpm install` in `web/` and a browser (the drive-console skill's Get a
   browser section). Pass the sign-in steps, or the capture is the sign-in page.
 
