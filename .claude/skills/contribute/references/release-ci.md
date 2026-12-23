@@ -83,6 +83,7 @@ with `gen-drift.yml`); the script is the whole policy and is tested in `scripts/
 |---|---|
 | docs only (`docs/**`, `*.md`, evidence screenshots, issue templates, `.claude/**`) | the docs checks (`docs-build.yml`, `docs-shots.yml`, their own path filters) |
 | web (`web/**`) | web unit tests, `gen-drift`, the shared build, `e2e`, `smoke-lab` |
+| a file under `web/` that Go reads (a walkthrough script, the recorder and story scripts, `web/package.json`, and the console files the docs lint and the Go tests open) | the web jobs and the Go shards; the list is in `scripts/ci-changes.sh` and `TestCIChangesCoversWhatGoReadsUnderWeb` fails when Go source names a `web/` file the list misses (#3967) |
 | Go (`**/*.go`, `go.mod`, `db/**`, `internal/**`, `cmd/**`, `api/**`, `proto/**`) | the Go shards, `gen-drift`, the shared build, `e2e`, `smoke-lab`; `api/openapi.yaml` also runs the docs checks (`docs-build.yml` reads it) |
 | generated docs (`docs/src/generated/**`, the reference pages, the data model page) | `gen-drift` |
 | workflows, the Dockerfile, the Makefile, `scripts/**`, or any path no area claims | everything |
@@ -116,6 +117,43 @@ checks to exist and finish on the same head commit, and holds (no review, the ch
 if one is red or they have not finished in 40 minutes. `agent-fix` merges `main` only when the PR
 conflicts with it, or is behind it with a required check red (`scripts/agent-sync.sh needed`), because
 each merge is a new head commit that restarts every check.
+
+### Fetch CI's build, or build your own
+
+That artifact is kept for five days, so checking or recording a PR takes no build (#3960).
+
+**Fetch** when you did not change the code: checking a PR, recording its story, or recording a bug's
+"before" from `main`.
+
+```bash
+git fetch origin pull/<n>/head && git checkout FETCH_HEAD   # record from the commit you fetch
+make fetch-build PR=<n>        # the build of that PR's current head
+make story ID=<id> SKIP_BUILD=1  # or ./bin/omniglass lab run
+```
+
+`make fetch-build MAIN=1` takes the image `main` last published instead, with the binary inside it;
+check out the commit it names before you record. That image's version label is `latest`, not the
+commit, so a lab runs it only when told: `./bin/omniglass lab run --image omniglass:dev-<commit>`
+(the fetch prints the line). `make story` passes it on its own.
+
+**Build** (plain `make`, or `make story` without `SKIP_BUILD`) when you changed the code. A fetched
+build is not your change.
+
+What the fetch does and refuses:
+
+- It loads `omniglass:dev-<build id>` and writes `bin/omniglass`, and leaves the shared `omniglass:dev`
+  as it was.
+- It never builds. With no build for the current head (the run is still going or failed, the push did
+  not change the app, the PR is a draft, or the artifact expired) it says which and exits non-zero. An
+  older head's build is never taken.
+- A PR's build is that head merged into `main` as CI saw it, so its build id is the merge commit's, not
+  the head's.
+- It runs a binary CI built from the PR, on your machine. Treat a fork's PR as you would running its
+  code.
+- It needs `docker`, `unzip`, `flock` and `gh`. CI builds `linux/amd64` only, so `PR=` needs that machine and
+  `MAIN=1` needs Linux. The network must allow GitHub's file hosts (`*.blob.core.windows.net` for
+  artifacts, `pkg-containers.githubusercontent.com` for `main`'s image), which a locked-down cloud
+  session may not.
 
 ## Merging through the queue
 

@@ -6,8 +6,10 @@ description: Open a room's Configure, pick its new parent from the location tree
 steps:
   - goto: /explore
     caption: Explore is the outline of every location in the fleet, with what each one holds.
+  - click: { role: button, name: Expand Branch Office 01, exact: true }
+    caption: Open the branch office. It holds one building and the booking service its systems share.
   - click: { role: button, name: Expand Main in Branch Office 01, exact: true }
-    caption: Open the branch office's building. Mille Lacs is a room on its second floor.
+    caption: Open the building. Mille Lacs is a room on its second floor.
   - click: { role: treeitem, name: Mille Lacs }
     caption: The room holds one system, so opening the location opens that system.
   - wait: { role: dialog, name: Mille Lacs }

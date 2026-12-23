@@ -20,6 +20,18 @@ import (
 // An evaluator that read a relationship just before it ended can write the
 // service back for a moment: the next sweep drops it again.
 
+// liveLinkTo is the service u.o's live link to the end the column names,
+// read through the end first (#3972). The live links of that one end are read
+// by their own index inside a fence (offset 0) that no qual can enter, and the
+// test of the service is made on what comes out. Without the fence, Postgres
+// is free to join the member to every live link of every component, and on
+// tables it has no statistics for it did: millions of pages for one sweep.
+// The fence also makes the read depend on the end in hand, so it can only be
+// a probe per end.
+func liveLinkTo(column, end string) string {
+	return `exists (select 1 from (select r.upstream_component_id as up from ` + recordRows + ` r where r.` + column + ` = ` + end + ` and r.ended_at is null offset 0) l where l.up = u.o)`
+}
+
 // systemOwnerSQL is the sweep's owner test for a system's firing or alarm,
 // the row aliased x, of the manager u.o: it has a live relationship to the
 // system, or to a member the system's rules read (a component in it or in one
@@ -28,17 +40,15 @@ import (
 // service that manages the member, which has no row to the system: it stays
 // while it still manages the member, as the evaluator would name it again.
 // Each arm starts from the system's few members and reaches the relationship
-// by its downstream end, so a check never reads every row a service of many
-// records has.
-var systemOwnerSQL = `(exists (select 1 from ` + recordRows + ` r where r.ended_at is null and r.upstream_component_id = u.o and r.downstream_system_id = x.system_id)
-	or exists (select 1 from membership_relationship m join ` + recordRows + ` r on r.downstream_component_id = m.upstream_component_id
-		where m.downstream_system_id = x.system_id and m.upstream_component_id is not null and r.ended_at is null and r.upstream_component_id = u.o)
+// by its downstream end (liveLinkTo), so a check never reads every row a
+// service of many records has, whatever Postgres knows about the tables.
+var systemOwnerSQL = `(` + liveLinkTo("downstream_system_id", "x.system_id") + `
+	or exists (select 1 from membership_relationship m
+		where m.downstream_system_id = x.system_id and m.upstream_component_id is not null and ` + liveLinkTo("downstream_component_id", "m.upstream_component_id") + `)
 	or exists (select 1 from slot_fill ra join membership_relationship ram on ram.id = ra.membership_relationship_id
-		join ` + recordRows + ` r on r.downstream_component_id = ram.upstream_component_id
-		where ra.system_id = x.system_id and r.ended_at is null and r.upstream_component_id = u.o)
+		where ra.system_id = x.system_id and ` + liveLinkTo("downstream_component_id", "ram.upstream_component_id") + `)
 	or exists (select 1 from slot_fill ra join membership_relationship ram on ram.id = ra.membership_relationship_id
-		join ` + recordRows + ` r on r.downstream_system_id = ram.upstream_system_id
-		where ra.system_id = x.system_id and r.ended_at is null and r.upstream_component_id = u.o))`
+		where ra.system_id = x.system_id and ` + liveLinkTo("downstream_system_id", "ram.upstream_system_id") + `))`
 
 // dropManagersWithoutRelationship removes, from every open firing and open
 // alarm, each managing component with no live relationship to the component
@@ -53,7 +63,7 @@ var systemOwnerSQL = `(exists (select 1 from ` + recordRows + ` r where r.ended_
 // millisecond. So the statement runs with that off (noJIT).
 func (p *PG) dropManagersWithoutRelationship(ctx context.Context) error {
 	// comp is the owner test for a component's firing: a live row to it.
-	comp := `exists (select 1 from ` + recordRows + ` r where r.ended_at is null and r.upstream_component_id = u.o and r.downstream_component_id = x.component_id)`
+	comp := liveLinkTo("downstream_component_id", "x.component_id")
 	// alarm's owner is a component or a system, never both.
 	alarm := `(` + comp + ` or (x.system_id is not null and ` + systemOwnerSQL + `))`
 	// moved is the managers of the row aliased x that live keeps, in order.

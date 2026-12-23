@@ -301,11 +301,14 @@ export default function Outline(props: {
                             and the whole of it stays on hover. */}
                         {/* A room is its name and its address (#2757): the system a
                             location wears leads the row, the address (the location,
-                            with its path) follows beside it. */}
+                            with its path) follows beside it. The system's label never
+                            shrinks, up to half the cell, so a long address cannot
+                            squeeze it out; the address gets the rest, its path first
+                            and then its own name (#3975), so nothing passes the cell. */}
                         <Show when={soleName(n())}>
                           {(name) => (
                             <>
-                              <span data-system-label class="min-w-0 shrink-[2] truncate font-semibold">{name()}</span>
+                              <Tooltip as="span" data-system-label content={name()} class="min-w-0 max-w-[50%] shrink-0 truncate font-semibold">{name()}</Tooltip>
                               <span aria-hidden="true" class="flex-none text-faint">·</span>
                             </>
                           )}
@@ -319,7 +322,7 @@ export default function Outline(props: {
                             </span>
                             <span class="mx-1.5 shrink-0 text-faint @max-[28rem]:hidden">/</span>
                           </Show>
-                          <OutlineName kind={soleName(n()) ? "address" : "location"} label={n().chain[n().chain.length - 1].label} class="min-w-0 max-w-full shrink-0" />
+                          <OutlineName kind={soleName(n()) ? "address" : "location"} label={n().chain[n().chain.length - 1].label} class="min-w-0" />
                         </Tooltip>
                       </>
                     );
