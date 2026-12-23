@@ -64,7 +64,7 @@
    "key": "OMNIGLASS_DATA_DIR",
    "default": ".omniglass, or the user's data folder when no DSN is set",
    "scope": "server",
-   "doc": "local state: the server's (notably the fallback encryption key), and an outpost's spool folder, spool/\u003cname\u003e, unless OMNIGLASS_OUTPOST_SPOOL_DIR is set. When no DSN is set the server keeps its database here too, and the default is ~/.local/share/omniglass (macOS ~/Library/Application Support/omniglass, Windows %LocalAppData%\\omniglass)"
+   "doc": "local state: the server's (notably the fallback encryption key), and an outpost's spool folder, spool/\u003cname\u003e, unless OMNIGLASS_OUTPOST_SPOOL_DIR is set. When no DSN is set the server keeps its database here too, and its default is ~/.local/share/omniglass (macOS ~/Library/Application Support/omniglass, Windows %LocalAppData%\\omniglass). An outpost's default is always .omniglass"
   },
   {
    "key": "OMNIGLASS_SETTINGS_FILE",

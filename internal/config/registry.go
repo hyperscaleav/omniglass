@@ -86,7 +86,7 @@ var Registry = []Var{
 	{Key: "OMNIGLASS_NATS_URL", Default: "the bus's bound address", Scope: "server",
 		Doc: "bus URL the outpost-claim exchange advertises to outposts; unset, the URL of the address the bus bound (loopback for a wildcard host such as 0.0.0.0)"},
 	{Key: "OMNIGLASS_DATA_DIR", Default: ".omniglass, or the user's data folder when no DSN is set", Scope: "server",
-		Doc: "local state: the server's (notably the fallback encryption key), and an outpost's spool folder, spool/<name>, unless OMNIGLASS_OUTPOST_SPOOL_DIR is set. When no DSN is set the server keeps its database here too, and the default is ~/.local/share/omniglass (macOS ~/Library/Application Support/omniglass, Windows %LocalAppData%\\omniglass)"},
+		Doc: "local state: the server's (notably the fallback encryption key), and an outpost's spool folder, spool/<name>, unless OMNIGLASS_OUTPOST_SPOOL_DIR is set. When no DSN is set the server keeps its database here too, and its default is ~/.local/share/omniglass (macOS ~/Library/Application Support/omniglass, Windows %LocalAppData%\\omniglass). An outpost's default is always .omniglass"},
 	{Key: "OMNIGLASS_SETTINGS_FILE", Scope: "server",
 		Doc: "optional operator settings file (JSON or YAML), the layer between code defaults and the DB override"},
 	{Key: "OMNIGLASS_READY_FILE", Scope: "server",
