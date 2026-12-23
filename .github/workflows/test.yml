@@ -160,6 +160,12 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      # The standards runs in eval-bench.json are short copies; their full
+      # reports live on refs/bench/*, and a test rebuilds the copies from them
+      # (#3618). The checkout fetches no such ref, so fetch them here.
+      - name: Fetch the bench's full reports
+        run: git fetch --no-tags --depth=1 origin '+refs/bench/*:refs/bench/*'
+
       - name: Test (make test-go-evalbench, part ${{ matrix.part }} of 2)
         run: make test-go-evalbench TEST_PARALLEL="$(nproc)" GO_TEST_PARTS=2 GO_TEST_PART=${{ matrix.part }}
 
