@@ -1,0 +1,22 @@
+title: Reboot a panel at a branch
+description: The lab's meeting platform at headquarters restarts a touch panel at a branch, and the command settles.
+setup:
+  # The platform has to have reported the panel before it can pass a command on.
+  - pause: 60
+steps:
+  - goto: /components/branch-01-mr65-1-touch-control-1
+    caption: This touch panel is at a branch office.
+  - cli:
+      run: omniglass component simulation fire branch-01-mr65-1-touch-control-1 --surface ssh-console --command "show status" | grep -o 'uptime (s) *. [0-9]*'
+      shows: uptime
+    caption: The panel has been up for a while.
+  - cli:
+      run: omniglass component command issue branch-01-mr65-1-touch-control-1 --command-type reboot --wait | grep -E '"(status|reason|component)"'
+      shows: '"status": "settled"'
+      lines: 6
+    caption: Reboot it. The command goes through hq-meeting-1 and settles.
+    poster: true
+  - cli:
+      run: omniglass component simulation fire branch-01-mr65-1-touch-control-1 --surface ssh-console --command "show status" | grep -o 'uptime (s) *. [0-9]*'
+      shows: uptime
+    caption: The panel restarted, so its uptime started over.
