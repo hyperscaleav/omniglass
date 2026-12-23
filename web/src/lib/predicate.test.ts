@@ -223,4 +223,18 @@ describe("a many-valued field", () => {
     expect(tokenToChip("10:02", keys, "any")).toEqual({ key: "any", op: "contains", values: ["10:02"] });
     expect(tokenToChip("any:outpost", keys, "any")).toEqual({ key: "any", op: "contains", values: ["outpost"] });
   });
+
+  it("reads a key typed with capitals as that key", () => {
+    expect(tokenToChip("Any:bob", keys, "any")).toEqual({ key: "any", op: "contains", values: ["bob"] });
+  });
+});
+
+// The address is somebody else's text (#3894): a name every object inherits is
+// neither a key nor an operator.
+describe("chips from a crafted link", () => {
+  it("drops an inherited name as an operator and ignores it as a key", () => {
+    expect(parseChips(JSON.stringify([{ key: "name", op: "toString", values: ["x"] }]))).toEqual([]);
+    const keys: FilterKey<{ name: string }>[] = [{ key: "name", type: "string", get: (r) => r.name }];
+    expect(buildPredicate(keys, [{ key: "toString", op: "eq", values: ["x"] }])({ name: "a" })).toBe(true);
+  });
 });

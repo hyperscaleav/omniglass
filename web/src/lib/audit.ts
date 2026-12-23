@@ -133,9 +133,9 @@ export const resourceKind = (e: AuditEvent): string => e.current_resource || e.r
 
 // shownTexts is what the trail's columns print for a row, one text each, so a
 // plain word searches all of them and never a run of two. The time reads both
-// ways it is shown: the age in the cell and the date on hover.
+// ways it is shown: the age in the cell, and the date and instant on hover.
 export const shownTexts = (e: AuditEvent): string[] => [
-  rel(e.ts), fmtTime(e.ts),
+  rel(e.ts), fmtTime(e.ts), e.ts,
   accountableLabel(e), e.real_actor ? `as ${actorLabel(e)}` : "", e.agent ? `agent ${e.agent}` : "",
   e.channel ?? "", e.channel ? (e.client ?? "") : "",
   e.verb,

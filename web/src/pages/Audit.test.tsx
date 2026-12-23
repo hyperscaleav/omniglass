@@ -442,6 +442,32 @@ describe("Audit filter address and plain words (#3894)", () => {
     expect(bodyRows(container).join()).not.toContain("No events match the filter.");
   });
 
+  // These words are also part of a key's name (agent, resource, id, any): Enter
+  // must still search for the word, and Tab still completes the key.
+  it.each(["agent", "source", "id", "an"])("Enter searches for %s rather than picking a key", async (word) => {
+    const { findByText, getByTestId } = render(() => <Audit />);
+    await findByText("login");
+    enter(word);
+    await waitFor(() => expect(getByTestId("filter-row").textContent).toContain(`any~${word}`));
+    expect(box().value).toBe("");
+  });
+
+  it("still completes a key with Tab", async () => {
+    const { findByText } = render(() => <Audit />);
+    await findByText("login");
+    fireEvent.input(box(), { target: { value: "sour" } });
+    fireEvent.keyDown(box(), { key: "Tab" });
+    expect(box().value).toBe("resource:");
+  });
+
+  it("finds the exact instant the hover shows", async () => {
+    const { container, findByText } = render(() => <Audit />);
+    await findByText("login");
+    enter("2026-07-07T10:02:00Z");
+    await waitFor(() => expect(bodyRows(container)).toHaveLength(1));
+    expect(bodyRows(container)[0]).toContain("login");
+  });
+
   it("does not run two columns together into one match", async () => {
     const { findByText } = render(() => <Audit />);
     await findByText("login");

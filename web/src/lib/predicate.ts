@@ -67,7 +67,7 @@ export function parseChips(raw: string | undefined | null): Chip[] {
     const chip = c as Record<string, unknown>;
     return (
       typeof chip.key === "string" &&
-      typeof chip.op === "string" && chip.op in OP &&
+      typeof chip.op === "string" && Object.hasOwn(OP, chip.op) &&
       Array.isArray(chip.values) && chip.values.every((v) => typeof v === "string")
     );
   }).map((c) => ({ key: c.key, op: c.op, values: [...c.values] }));
@@ -156,10 +156,10 @@ function matchField(op: OpKey, v: unknown, target: string): boolean {
 // are OR (some), across chips they are AND (every). A chip whose key is unknown
 // is ignored (true), never excluding rows.
 export function buildPredicate<T>(keys: FilterKey<T>[], chips: Chip[]): (row: T) => boolean {
-  const byKey = Object.fromEntries(keys.map((k) => [k.key, k]));
+  const byKey = new Map(keys.map((k) => [k.key, k]));
   return (row: T) =>
     chips.every((c) => {
-      const spec = byKey[c.key];
+      const spec = byKey.get(c.key);
       if (!spec) return true;
       const v = spec.get(row);
       // A value-less presence chip carries no values; test the operator once.
@@ -201,8 +201,10 @@ export function tokenToChip<T>(raw: string, keys: FilterKey<T>[], fallbackKey: s
     key = raw.slice(0, colon).trim();
     rest = raw.slice(colon + 1);
   }
-  const named = keys.find((k) => k.key === key);
-  const spec = named ?? keys.find((k) => k.key === fallbackKey);
+  const fallback = keys.find((k) => k.key === fallbackKey);
+  // A list that searches plain words whole must not read "Who:alice" as one.
+  const named = keys.find((k) => k.key === key) ?? (fallback?.plain ? keys.find((k) => k.key === key.toLowerCase()) : undefined);
+  const spec = named ?? fallback;
   if (!spec) return null;
   if (!named && spec.plain) rest = raw.trim();
   let op = defaultOp(spec);
