@@ -409,13 +409,13 @@ function Results(props: { entries: OutlineEntry[]; outlineRoots: LocationNode[];
                   <Show when={e().name}>
                     {(name) => (
                       <>
-                        <span data-system-label class="min-w-0 shrink-[2] truncate font-semibold">{name()}</span>
+                        <span data-system-label class="min-w-0 max-w-[50%] shrink-0 truncate font-semibold">{name()}</span>
                         <span aria-hidden="true" class="mx-1.5 flex-none text-faint">·</span>
                       </>
                     )}
                   </Show>
                   <Show when={e().path.length > 0}><span class="mr-1.5 min-w-0 shrink-[999] truncate text-faint">{e().path.join(" / ")} /</span></Show>
-                  <OutlineName kind={e().name ? "address" : nameKind()} label={e().label} class="min-w-0 shrink-0 max-w-full" />
+                  <OutlineName kind={e().name ? "address" : nameKind()} label={e().label} class="min-w-0" />
                 </span>
               </span>
               <span class={`truncate pr-4 text-base-content/75 ${WIDE_ONLY}`}>{e().kind === "component" ? e().product : e().standard}</span>
