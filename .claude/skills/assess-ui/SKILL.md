@@ -56,6 +56,9 @@ per the PR template. Permission-variant states use the seeded users `operator`,
 last two never open one), or a per-user token from signing in as them
 (`./bin/omniglass auth login --server http://127.0.0.1:8080 --username viewer --password dev`).
 
+**Drive it with `/drive-console`:** its helper signs in, waits for a page to settle and chooses a segment, and its traps
+save a retry.
+
 **Capture the matrix.** One capture per state on the plan list, at the house viewport
 (1320x860 at 2x, what `shot.mjs` ships):
 
