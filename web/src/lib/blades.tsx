@@ -44,18 +44,31 @@ export type BladeController = {
 const key = (r: BladeRef) => `${r.kind}:${r.id}`;
 
 export function createBladeController(): BladeController {
-  const [stack, setStack] = createSignal<BladeRef[]>([], { ownedWrite: true });
+  // The stack as the last call left it. Solid 2 batches writes: a read of a
+  // signal right after its write still sees the old value until the next
+  // flush. Every call here reads and writes `current`, which is plain and
+  // always up to date, and mirrors it into `shown` for the view. So two calls
+  // in one step (a pop, then a push) see each other, and no caller needs a flush.
+  let current: BladeRef[] = [];
+  const [shown, setShown] = createSignal<BladeRef[]>([], { ownedWrite: true });
+  const set = (next: BladeRef[]) => {
+    current = next;
+    setShown(next);
+  };
+  const stack = () => shown();
   const guards = new Map<string, { confirmLeave: () => true | Promise<boolean> }>();
   // May these blades be dropped? Each one's guard is asked, top first; a clean
   // guard answers at once, a dirty one in the one confirm dialog (#2463). Only
   // if every one agrees, and the stack is still the one asked about, does the
-  // drop happen.
+  // drop happen. A later push, pop, close or filter makes it a different stack,
+  // so a question still open then is dropped: the newer call wins, and a panel
+  // is never dropped by an answer to a stack that is gone.
   const whenMayDrop = (dropped: BladeRef[], drop: () => void) => {
-    const asked = stack();
+    const asked = current;
     const gs = [...dropped].reverse().flatMap((r) => guards.get(key(r)) ?? []);
     const step = (i: number): void => {
       if (i >= gs.length) {
-        if (stack() === asked) drop();
+        if (current === asked) drop();
         return;
       }
       const a = gs[i].confirmLeave();
@@ -65,29 +78,29 @@ export function createBladeController(): BladeController {
     step(0);
   };
   const push = (ref: BladeRef) => {
-    const s = stack();
+    const s = current;
     const i = s.findIndex((r) => key(r) === key(ref));
-    if (i < 0) return setStack([...s, ref]);
-    whenMayDrop(s.slice(i + 1), () => setStack(s.slice(0, i + 1)));
+    if (i < 0) return set([...s, ref]);
+    whenMayDrop(s.slice(i + 1), () => set(s.slice(0, i + 1)));
   };
   const pop = () => {
-    const s = stack();
+    const s = current;
     if (!s.length) return;
-    whenMayDrop(s.slice(-1), () => setStack(s.slice(0, -1)));
+    whenMayDrop(s.slice(-1), () => set(s.slice(0, -1)));
   };
-  const close = () => whenMayDrop(stack(), () => setStack([]));
+  const close = () => whenMayDrop(current, () => set([]));
   const guard = (ref: BladeRef, g: { confirmLeave: () => true | Promise<boolean> }) => {
     guards.set(key(ref), g);
     return () => {
       if (guards.get(key(ref)) === g) guards.delete(key(ref));
     };
   };
-  const filter = (pred: (r: BladeRef) => boolean) =>
-    setStack((s) => {
-      const next = s.filter(pred);
-      return next.length === s.length ? s : next;
-    });
-  const isTop = (i: number) => i === stack().length - 1;
+  const filter = (pred: (r: BladeRef) => boolean) => {
+    const next = current.filter(pred);
+    if (next.length !== current.length) set(next);
+  };
+  // For the view, so it reads the signal and re-draws with the stack.
+  const isTop = (i: number) => i === shown().length - 1;
   return { stack, push, pop, close, filter, isTop, guard };
 }
 

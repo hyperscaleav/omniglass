@@ -51,6 +51,141 @@ describe("blade controller", () => {
       expect(c.isTop(0)).toBe(true);
       dispose();
     }));
+
+  // Solid 2 batches writes: a read right after a write sees the old value. The
+  // controller's calls must see each other, so a caller can pop and push in
+  // one step (#3957). None of these tests flushes between the calls.
+  describe("calls made one after another in one step (#3957)", () => {
+    const ids = (c: ReturnType<typeof createBladeController>) => c.stack().map((r) => `${r.kind}:${r.id}`);
+    const base = () => {
+      const c = createBladeController();
+      c.push({ kind: "component", id: "c" });
+      flush();
+      c.push({ kind: "form", id: "c" });
+      flush();
+      return c;
+    };
+
+    it("a push right after a pop swaps the top blade", () =>
+      createRoot((dispose) => {
+        const c = base();
+        c.pop();
+        c.push({ kind: "endpoint", id: "e" });
+        flush();
+        expect(ids(c)).toEqual(["component:c", "endpoint:e"]);
+        dispose();
+      }));
+
+    it("a push right after a close leaves only the pushed blade", () =>
+      createRoot((dispose) => {
+        const c = base();
+        c.close();
+        c.push({ kind: "endpoint", id: "e" });
+        flush();
+        expect(ids(c)).toEqual(["endpoint:e"]);
+        dispose();
+      }));
+
+    it("a push right after a filter builds on the filtered stack", () =>
+      createRoot((dispose) => {
+        const c = base();
+        c.filter((r) => r.kind !== "form");
+        c.push({ kind: "endpoint", id: "e" });
+        flush();
+        expect(ids(c)).toEqual(["component:c", "endpoint:e"]);
+        dispose();
+      }));
+
+    it("two pops in a row drop two blades", () =>
+      createRoot((dispose) => {
+        const c = base();
+        c.pop();
+        c.pop();
+        flush();
+        expect(ids(c)).toEqual([]);
+        dispose();
+      }));
+
+    it("a revisit right after a push folds back to the revisited blade", () =>
+      createRoot((dispose) => {
+        const c = base();
+        c.push({ kind: "endpoint", id: "e" });
+        c.push({ kind: "component", id: "c" });
+        flush();
+        expect(ids(c)).toEqual(["component:c"]);
+        dispose();
+      }));
+  });
+
+  describe("the leave guard (#2463)", () => {
+    const guarded = (answer: () => true | Promise<boolean>) => {
+      const c = createBladeController();
+      c.push({ kind: "component", id: "c" });
+      flush();
+      c.push({ kind: "form", id: "c" });
+      c.guard({ kind: "form", id: "c" }, { confirmLeave: answer });
+      flush();
+      return c;
+    };
+    const ids = (c: ReturnType<typeof createBladeController>) => c.stack().map((r) => r.kind);
+
+    it("a clean guard lets a pop and a push swap in one step", () =>
+      createRoot((dispose) => {
+        const c = guarded(() => true);
+        c.pop();
+        c.push({ kind: "endpoint", id: "e" });
+        flush();
+        expect(ids(c)).toEqual(["component", "endpoint"]);
+        dispose();
+      }));
+
+    it("a dirty panel stays while the question is open, and goes when it is answered yes", async () => {
+      let answer!: (ok: boolean) => void;
+      const c = guarded(() => new Promise<boolean>((r) => (answer = r)));
+      c.pop();
+      flush();
+      expect(ids(c)).toEqual(["component", "form"]);
+      answer(true);
+      await Promise.resolve();
+      flush();
+      expect(ids(c)).toEqual(["component"]);
+    });
+
+    it("a dirty panel stays when the answer is no", async () => {
+      let answer!: (ok: boolean) => void;
+      const c = guarded(() => new Promise<boolean>((r) => (answer = r)));
+      c.pop();
+      answer(false);
+      await Promise.resolve();
+      flush();
+      expect(ids(c)).toEqual(["component", "form"]);
+    });
+
+    it("a push while the question is open wins: the old answer drops nothing", async () => {
+      let answer!: (ok: boolean) => void;
+      const c = guarded(() => new Promise<boolean>((r) => (answer = r)));
+      c.pop();
+      c.push({ kind: "endpoint", id: "e" });
+      flush();
+      expect(ids(c)).toEqual(["component", "form", "endpoint"]);
+      answer(true); // yes to dropping a stack that is gone
+      await Promise.resolve();
+      flush();
+      expect(ids(c)).toEqual(["component", "form", "endpoint"]);
+    });
+
+    it("a push that folds back past a dirty panel asks first, in one step with a push", async () => {
+      let answer!: (ok: boolean) => void;
+      const c = guarded(() => new Promise<boolean>((r) => (answer = r)));
+      c.push({ kind: "component", id: "c" }); // revisit the root: would drop the form
+      flush();
+      expect(ids(c)).toEqual(["component", "form"]);
+      answer(true);
+      await Promise.resolve();
+      flush();
+      expect(ids(c)).toEqual(["component"]);
+    });
+  });
 });
 
 describe("edit slot", () => {
