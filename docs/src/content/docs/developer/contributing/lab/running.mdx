@@ -83,8 +83,8 @@ certificates. It is passed as a build secret, so the image does not hold it, and
 nothing changes. It does not cover pulling the base images: that is your Docker setup's own trust.
 `scripts/check-image-extra-ca.sh` builds an image and reads its files to prove the certificate stayed out.
 
-One limit today: it reaches the image build only, so `make marketing-shots`, which downloads packages in
-a second container, still fails behind such a proxy ([#3971](https://github.com/hyperscaleav/omniglass/issues/3971)).
+One limit today: it reaches the image build only. `make marketing-shots` and `make test-netadmin` (part of
+`make test`) download packages in containers of their own, and still fail behind such a proxy ([#3971](https://github.com/hyperscaleav/omniglass/issues/3971)).
 
 ## What the learner's lab holds
 
