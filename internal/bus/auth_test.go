@@ -148,6 +148,9 @@ func (f fakeStore) PruneCalcFoldHours(context.Context, time.Time, int) (int64, e
 func (f fakeStore) AssistantSettings(context.Context) (settings.AssistantSettings, error) {
 	return settings.AssistantSettings{}, nil
 }
+func (f fakeStore) PruneKeptRecords(context.Context, time.Time, int) (int64, error) {
+	return 0, nil
+}
 func (f fakeStore) PruneEndedInstances(context.Context, time.Time, int) (int64, error) {
 	return 0, nil
 }

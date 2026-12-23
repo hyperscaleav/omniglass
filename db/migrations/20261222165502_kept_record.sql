@@ -7,11 +7,12 @@
 -- age, and the match lets go of an aged record too, but the record's rows stay
 -- on the service. A relationship that names a record can go too: deleting the
 -- component it links to takes it. kept_record is one row per record a service
--- has kept a row under, never let go of while the service lasts, so a
--- record's rows never turn back into the service's own. A record is its key
--- and its value, as the instance its rows are kept under says, so two keys
--- that share a value are two records. It grows with the records a service has
--- ever reported, as its rows under them do.
+-- has kept a row under, so a record's rows never turn back into the service's
+-- own. A record is its key and its value, as the instance its rows are kept
+-- under says, so two keys that share a value are two records. The retention
+-- pass lets a row go once it marks nothing: the service holds no row under the
+-- record, no relationship, live or ended, names it, and the unmatched list
+-- does not hold it.
 CREATE TABLE IF NOT EXISTS public.kept_record (
     service_id uuid NOT NULL REFERENCES public.component(id) ON DELETE CASCADE,
     key_id uuid NOT NULL REFERENCES public.property_type(id) ON DELETE CASCADE,

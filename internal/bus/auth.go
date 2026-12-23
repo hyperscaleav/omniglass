@@ -176,6 +176,7 @@ type Store interface {
 	// PruneEndedInstances drops up to limit ended table instances and the
 	// series they held, once their samples are pruned (#2887).
 	PruneEndedInstances(ctx context.Context, before time.Time, limit int) (int64, error)
+	PruneKeptRecords(ctx context.Context, before time.Time, limit int) (int64, error)
 	// PruneLogs is one chunk of one log table's severity band (#417).
 	PruneLogs(ctx context.Context, table, band string, before time.Time, limit int) (int64, error)
 	// RetentionOverrides and PruneSamplesOfType are the types with retention

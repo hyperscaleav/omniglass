@@ -1642,6 +1642,9 @@ type Gateway interface {
 	// ADR-2877 point 7): up to limit rows ended before before, with their
 	// series, once no sample of those series is left.
 	PruneEndedInstances(ctx context.Context, before time.Time, limit int) (int64, error)
+	// PruneKeptRecords is retention for the marks of the records services kept
+	// rows under (#3820): up to limit of those that mark nothing any more.
+	PruneKeptRecords(ctx context.Context, before time.Time, limit int) (int64, error)
 	// AssistantSettings is the effective assistant namespace (#2113).
 	AssistantSettings(ctx context.Context) (settings.AssistantSettings, error)
 	// Group opt-out (#1354): a person opts out of a platform rule that

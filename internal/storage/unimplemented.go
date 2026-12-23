@@ -1674,6 +1674,9 @@ func (UnimplementedGateway) TakeAssistantCall(context.Context, string, string, s
 func (UnimplementedGateway) DeleteAssistantConversation(context.Context, string, string, string) error {
 	return ErrAssistantConversationNotFound
 }
+func (UnimplementedGateway) PruneKeptRecords(context.Context, time.Time, int) (int64, error) {
+	return 0, nil
+}
 func (UnimplementedGateway) PruneEndedInstances(context.Context, time.Time, int) (int64, error) {
 	return 0, nil
 }

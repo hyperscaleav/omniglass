@@ -82,7 +82,9 @@ refs: [3820, 3634, 3739, 3760, 3778, 3781, 3773, 3839, 3840, 1282, 2865]
      (a live or ended relationship's, or one it has kept a row under, noted in `kept_record` by its key and value, which outlasts
      the unmatched list and a purged relationship) or a part of one. The upgrade notes there every record a
      relationship named, so a moved record's rows stay out even once deleting the component its
-     relationship linked to takes the relationship. Those rows show in its reported lists and its unmatched records,
+     relationship linked to takes the relationship. The retention pass lets a note go only once the service
+     holds no row under the record, no relationship, live or ended, names it, and the unmatched list does not
+     hold it. Those rows show in its reported lists and its unmatched records,
      each held to the reader's scope of the component. A purged relationship takes its record's rows off
      both: they stay stored on the service, under the record, and no page reads them, since no relationship
      says what the record described.

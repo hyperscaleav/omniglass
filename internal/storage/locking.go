@@ -48,10 +48,13 @@ import (
 // Every insert that names a component holds that component's row FOR KEY
 // SHARE, wherever in the order the insert falls. Key shares pass each other
 // and pass an update, so they matter only against the one lock that keeps them
-// out: FOR UPDATE, which a delete takes. Three rules keep them apart.
+// out: FOR UPDATE, which a delete and one prune take. Three rules keep them apart.
 //
-//   - A delete that holds a component's row FOR UPDATE takes no lock of
-//     another component. That is why a service's delete is two steps, each its
+//   - A write that holds a component's row FOR UPDATE takes no lock of
+//     another component. Retention's prune of a service's kept records
+//     (PruneKeptRecords) is one: it takes that row and nothing else, to be sure
+//     no landing is half-way through writing under a record. A delete is the
+//     other, which is why a service's delete is two steps, each its
 //     own transaction. It first ends the live links of the service's records
 //     (endServiceLinks), as a person's end does: that locks the linked
 //     components' marks and series, and holds the service's row only FOR KEY
@@ -83,6 +86,7 @@ import (
 //	matching pass                   5 key share, 6, 9, 11
 //	approval                        4 shared, 5 key share, 6, 7, 8, 9, 11, 12, 13
 //	event evaluation                8 shared, 11, 12, 13
+//	kept record prune               5 for update
 //
 // # What still crosses
 //

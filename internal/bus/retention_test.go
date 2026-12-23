@@ -61,6 +61,12 @@ func (b *backlogStore) PruneEndedInstances(ctx context.Context, before time.Time
 	return b.PruneSamples(ctx, "table_instance", before, limit)
 }
 
+// PruneKeptRecords is the kept records' lane of the same store, keyed
+// "kept_record".
+func (b *backlogStore) PruneKeptRecords(ctx context.Context, before time.Time, limit int) (int64, error) {
+	return b.PruneSamples(ctx, "kept_record", before, limit)
+}
+
 // CompactMetricBlocks records itself as a call on the lane "block", beside the
 // trend compaction's, and answers with blocks.
 func (b *backlogStore) CompactMetricBlocks(_ context.Context, f storage.BlockFold) (storage.BlockCompaction, error) {
@@ -584,6 +590,31 @@ func TestARetentionPassPrunesEndedTableInstances(t *testing.T) {
 	for _, c := range store.calls {
 		if c.lane == "table_instance" && !c.before.Equal(now.AddDate(0, 0, -90)) {
 			t.Fatalf("ended instance cutoff %v, want the longer window, 90 days back", c.before)
+		}
+	}
+}
+
+// The marks of the records services kept rows under (#3820) go after every
+// lane that takes those rows, and only ones older than any lane keeps a row.
+func TestARetentionPassPrunesKeptRecordsAfterWhatTheyMark(t *testing.T) {
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	w := defaultWindows()
+	w.MetricDays, w.PropertyDays, w.TrendDays, w.ErrorLogDays = 30, 90, 60, 200
+	store := &backlogStore{windows: w, backlog: map[string]int64{"kept_record": 4}}
+	rep, err := retentionPass(context.Background(), store, now, 100, 10, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Deleted["kept_record"] != 4 {
+		t.Fatalf("deleted %v, want the four spent marks", rep.Deleted)
+	}
+	at := slices.IndexFunc(store.calls, func(c pruneCall) bool { return c.lane == "kept_record" })
+	if at < 0 || !store.calls[at].before.Equal(now.AddDate(0, 0, -200)) {
+		t.Fatalf("the kept records' cutoff is %v, want the longest window, 200 days back", store.calls)
+	}
+	for _, c := range store.calls[at:] {
+		if c.lane == "property" || strings.HasPrefix(c.lane, "log_line/") {
+			t.Errorf("%s was pruned after the kept records that mark its rows", c.lane)
 		}
 	}
 }

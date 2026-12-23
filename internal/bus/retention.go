@@ -75,6 +75,7 @@ type retentionStore interface {
 	AssistantSettings(ctx context.Context) (settings.AssistantSettings, error)
 	PruneAssistantConversations(ctx context.Context, before time.Time, limit int) (int64, error)
 	PruneEndedInstances(ctx context.Context, before time.Time, limit int) (int64, error)
+	PruneKeptRecords(ctx context.Context, before time.Time, limit int) (int64, error)
 }
 
 // retentionLane is one thing a pass prunes to one window: a sample lane, or a
@@ -135,6 +136,13 @@ func retentionLanes(store retentionStore, w settings.RetentionSettings, override
 			}})
 		}
 	}
+	// The marks of the records services kept rows under (#3820), once nothing
+	// is left under one: after every lane that takes those rows, and noted
+	// longer ago than any of them keeps one.
+	for _, band := range logline.RetentionBands() {
+		reach = max(reach, w.LogDays(band))
+	}
+	lanes = append(lanes, retentionLane{"kept_record", reach, store.PruneKeptRecords})
 	if conversationDays != 0 {
 		lanes = append(lanes, retentionLane{"assistant_conversation", conversationDays, store.PruneAssistantConversations})
 	}
