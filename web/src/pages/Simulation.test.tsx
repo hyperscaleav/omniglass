@@ -500,6 +500,21 @@ describe("the simulated component drawer", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
+  it("still asks about an unsaved impairment after a switch to another tab", async () => {
+    stubFetch();
+    const onClose = vi.fn();
+    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={onClose} />);
+    await openTab("Impairments");
+    const latency = await screen.findByLabelText("Latency (ms)");
+    fireEvent.focusIn(latency);
+    fireEvent.input(latency, { target: { value: "500" } });
+    await openTab("Info");
+    await waitFor(() => expect(latency.isConnected).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(await screen.findByRole("alertdialog", { name: "Discard what you typed?" })).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   // #3175: a component whose family declares faults offers them under Faults
   // inside, each a toggle with its summary, an input pick where it takes one,
   // and Save sends the faults planted with the rest of the impairment.

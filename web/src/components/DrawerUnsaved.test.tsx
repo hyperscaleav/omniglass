@@ -139,33 +139,28 @@ describe("a drawer holding typed input", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("does not ask once the body says it saved", async () => {
-    let saved = () => {};
-    const Body = () => {
-      saved = useDrawerDraft().saved;
-      return <input aria-label="Latency" />;
-    };
-    const { onClose } = mount(() => <Body />);
-    type(screen.getByLabelText("Latency"), "200");
-    saved();
-    await closesAtOnce(onClose);
+  // A code editor applies a paste or a picked completion itself, with no
+  // input event.
+  it("counts a code editor changed with no input event", async () => {
+    const { onClose } = mount(() => <div contenteditable="true" aria-label="Expression">type here</div>);
+    const editor = screen.getByLabelText("Expression");
+    fireEvent.focusIn(editor);
+    editor.textContent = "value > 30";
+    escape();
+    await waitFor(() => expect(asked()).toBeTruthy());
+    expect(onClose).not.toHaveBeenCalled();
   });
 
-  // Solid writes a field a tick after the save returns (a Repair clears it),
-  // so saved() must not hold on to what the field showed.
-  it("does not ask when the body rewrites a saved field", async () => {
-    let saved = () => {};
-    const [value, setValue] = createSignal("");
+  // A body whose draft outlives its fields (a tabbed panel) answers for itself.
+  it("asks for what the body says it still holds", async () => {
     const Body = () => {
-      saved = useDrawerDraft().saved;
-      return <input aria-label="Latency" value={value()} />;
+      useDrawerDraft().holds(() => true);
+      return <div>another tab</div>;
     };
     const { onClose } = mount(() => <Body />);
-    type(screen.getByLabelText("Latency"), "200");
-    saved();
-    setValue("0");
-    flush();
-    await closesAtOnce(onClose);
+    escape();
+    await waitFor(() => expect(asked()).toBeTruthy());
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("asks above a drawer opened from a blade", async () => {

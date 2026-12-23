@@ -148,8 +148,10 @@ function ComponentBody(props: { id: string; onRemoved: () => void }): JSX.Elemen
   const parsed = createMemo(() => parseImpairment(draft()));
   const stored = (): Impairment => imp.data ?? HEALTHY;
   const dirty = () => !!parsed().value && !sameImpairment(parsed().value!, stored());
+  // The draft outlives the Impairments tab, so it answers for a close itself,
+  // a value Save would refuse included.
+  useDrawerDraft().holds(() => (parsed().value ? dirty() : true));
 
-  const typing = useDrawerDraft();
   async function writeImpairment(body: Impairment) {
     setBusy(true);
     setErr(null);
@@ -157,7 +159,6 @@ function ComponentBody(props: { id: string; onRemoved: () => void }): JSX.Elemen
       const saved = await setImpairment(props.id, body);
       setRead(impairmentQuery, [props.id], saved);
       setDraft(draftOf(saved));
-      typing.saved();
       await revalidated([componentSimQuery.keyFor(props.id), simulationQuery.keyFor()]);
     } catch (e) {
       setErr(describeError(e));
@@ -538,6 +539,7 @@ function ImpairmentSection(props: {
       <input
         inputmode="decimal"
         autocomplete="off"
+        data-draft="kept"
         placeholder="0"
         class={["input input-bordered w-full font-data tnum", { "input-error": !!props.errors[k] }]}
         value={props.draft[k]}
