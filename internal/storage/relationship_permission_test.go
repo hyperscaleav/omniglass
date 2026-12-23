@@ -2,16 +2,17 @@ package storage_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// Who makes and who ends a relationship (#3889): the service's side makes it,
-// with read of what it links to, and either side ends it. manages and
-// schedules are the same.
-func TestTheServicesSideMakesARelationshipAndEitherSideEndsIt(t *testing.T) {
+// Who makes and who ends a relationship (#3889): making one takes edit and
+// command rights on both ends, or update on both when it leads to a system, and
+// update on either end ends it. manages and schedules are the same.
+func TestMakingARelationshipTakesBothSidesAndEitherSideEndsIt(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
 		spec storage.RelationshipSpec
@@ -25,53 +26,73 @@ func TestTheServicesSideMakesARelationshipAndEitherSideEndsIt(t *testing.T) {
 			t.Parallel()
 			f := managedFixture(t, "codec-a")
 			system := c.spec.DownstreamKind == "system"
-			service, down := scope.Set{SelfIDs: []string{f.managedBy}}, scope.Set{SelfIDs: []string{f.rooms[c.down]}}
+			service, down := f.managedBy, f.rooms[c.down]
 			// by is a caller with read and update of the service and of the
-			// downstream as asked.
-			by := func(readUp, readDown, updateUp, updateDown bool) storage.RelationshipScopes {
+			// downstream as asked, and command rights on the components among them.
+			by := func(readUp, readDown, updateUp, updateDown bool, command ...string) storage.RelationshipScopes {
 				var sc storage.RelationshipScopes
-				add := func(set *scope.Set, from scope.Set) { set.SelfIDs = append(set.SelfIDs, from.SelfIDs...) }
-				if readUp {
-					add(&sc.ComponentRead, service)
-				}
-				if updateUp {
-					add(&sc.ComponentUpdate, service)
+				add := func(when bool, set *scope.Set, id string) {
+					if when {
+						set.SelfIDs = append(set.SelfIDs, id)
+					}
 				}
 				read, update := &sc.ComponentRead, &sc.ComponentUpdate
 				if system {
 					read, update = &sc.SystemRead, &sc.SystemUpdate
 				}
-				if readDown {
-					add(read, down)
-				}
-				if updateDown {
-					add(update, down)
-				}
+				add(readUp, &sc.ComponentRead, service)
+				add(updateUp, &sc.ComponentUpdate, service)
+				add(readDown, read, down)
+				add(updateDown, update, down)
+				sc.ComponentCommand.SelfIDs = command
 				return sc
 			}
 			create := func(sc storage.RelationshipScopes) (*storage.Relationship, error) {
 				return f.gw.CreateRelationship(f.ctx, f.actor, c.spec, sc)
 			}
-			refusedBy := func(when string, sc storage.RelationshipScopes, end string, notFound bool) {
+			// lacks is a refusal that says exactly what is missing, each as its end
+			// and permission.
+			lacks := func(when string, sc storage.RelationshipScopes, want ...string) {
+				t.Helper()
+				_, err := create(sc)
+				var e *storage.LinkRightsError
+				var got []string
+				if errors.As(err, &e) {
+					for _, m := range e.Missing {
+						got = append(got, m.End+" "+m.Permission)
+					}
+				}
+				if !slices.Equal(got, want) {
+					t.Errorf("%s: %v, want %v missing", when, err, want)
+				}
+			}
+			gone := func(when string, sc storage.RelationshipScopes, end string) {
 				t.Helper()
 				_, err := create(sc)
 				var e *storage.RelationshipEndError
-				if !errors.As(err, &e) || e.End != end {
-					t.Errorf("%s: %v, want the %s end's refusal", when, err, end)
-					return
-				}
-				if gone := errors.Is(e.Err, storage.ErrComponentNotFound) || errors.Is(e.Err, storage.ErrSystemNotFound); gone != notFound {
-					t.Errorf("%s: %v, not found = %v, want %v", when, err, gone, notFound)
+				if !errors.As(err, &e) || e.End != end || !(errors.Is(e.Err, storage.ErrComponentNotFound) || errors.Is(e.Err, storage.ErrSystemNotFound)) {
+					t.Errorf("%s: %v, want the %s end not found", when, err, end)
 				}
 			}
-			refusedBy("update of the downstream, read of both", by(true, true, false, true), "upstream", false)
-			refusedBy("update of the downstream alone", by(false, true, false, true), "upstream", true)
-			refusedBy("update of the service, no read of the downstream", by(true, false, true, false), "downstream", true)
-			refusedBy("read of both", by(true, true, false, false), "upstream", false)
+			gone("everything on the downstream alone", by(false, true, false, true, down), "upstream")
+			gone("everything on the service, no read of the downstream", by(true, false, true, false, service), "downstream")
+			full := by(true, true, true, true, service, down)
+			if system {
+				full = by(true, true, true, true)
+				lacks("update of the downstream, read of both", by(true, true, false, true), "upstream component:update")
+				lacks("update of the service, read of both", by(true, true, true, false, service), "downstream system:update")
+				lacks("read of both", by(true, true, false, false), "upstream component:update", "downstream system:update")
+			} else {
+				lacks("no update of the service", by(true, true, false, true, service, down), "upstream component:update")
+				lacks("no command of the service", by(true, true, true, true, down), "upstream command:issue")
+				lacks("no update of the downstream", by(true, true, true, false, service, down), "downstream component:update")
+				lacks("no command of the downstream", by(true, true, true, true, service), "downstream command:issue")
+				lacks("everything on the service, read of the downstream", by(true, true, true, false, service), "downstream component:update", "downstream command:issue")
+			}
 
-			rel, err := create(by(true, true, true, false))
+			rel, err := create(full)
 			if err != nil {
-				t.Fatalf("update of the service and read of the downstream: %v", err)
+				t.Fatalf("every right on both ends: %v", err)
 			}
 			end := func(sc storage.RelationshipScopes) error { return f.gw.EndRelationship(f.ctx, f.actor, rel.ID, sc) }
 			if err := end(by(true, true, false, false)); !errors.Is(err, storage.ErrRelationshipForbidden) {
@@ -84,7 +105,7 @@ func TestTheServicesSideMakesARelationshipAndEitherSideEndsIt(t *testing.T) {
 			if err := end(by(false, true, false, true)); err != nil {
 				t.Errorf("ending with update of the downstream alone: %v", err)
 			}
-			if rel, err = create(by(true, true, true, false)); err != nil {
+			if rel, err = create(full); err != nil {
 				t.Fatal(err)
 			}
 			if err := end(by(true, false, true, false)); err != nil {

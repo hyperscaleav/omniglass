@@ -36,14 +36,27 @@ something else.
 
 ## Who can approve
 
-Whoever runs a service [decides its links](/concepts/access/identity-access/#who-decides-a-link). So the
-page shows to anyone who can update components (`component:update`), and an item about a record lists
-only if you may update the service that reports it. Approving it needs nothing more than to see what it
-links to. Someone who can update only the component does not see the item and cannot approve it.
+A link lets a service write about a component, and lets people send the component commands through the
+service. So approving one takes rights on
+[both sides](/concepts/access/identity-access/#who-decides-a-link):
+
+- **For a component:** `component:update` and `command:issue`, on the service and on the component.
+- **For a system:** `component:update` on the service and `system:update` on the system. A system takes no
+  commands itself.
+
+This is the same for every kind of item. Owner, Admin and Operator hold all of it in their own scope. Deploy
+does not, since it cannot send commands.
+
+**If you hold only one side, you still see the item.** You see every item of a service you may update. You
+also see an item that proposes a component or system you may update, when you can read the service. The row
+says what you are missing and on what, such as "Missing command:issue on UCC Platform", and it cannot be picked.
+Give that line to whoever hands out access, or ask someone who holds both
+sides to approve it. The console picks only rows you may approve; through the API, rejecting one takes only
+`component:update` on the service.
 
 A row names only the choices and the locations you may read: one you may not read is left out, and the row
 says how many it left out ("and 2 you cannot see"). When you can see none of them, the row cannot be
-picked. The API says the same in `can_approve`.
+picked. The API says the same in `can_approve`, and what you lack in `missing`.
 
 ## Find and decide
 
@@ -81,7 +94,8 @@ match that waits shows there in the same way.
 
 - `GET /approvals` lists the items (`omniglass approval list`), with `kind`, `upstream` (the
   service) and `location` to filter. `matched_on` has the `field`, the `value` and the `components` that
-  carry it, and `proposed_at` is since when the match has found it.
+  carry it, `proposed_at` is since when the match has found it, `permissions` is what approving takes on
+  each end, and `missing` is what you lack of that.
 - `POST /approvals:approve` approves up to 500 at once (`omniglass approval approve`). An ambiguous
   match names its `choice` by the uuid the list gives it, never by its name, since two choices can
   share a name (say a `codec` in each of two rooms). A name, or a uuid that is not one of the choices

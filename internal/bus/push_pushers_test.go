@@ -180,7 +180,7 @@ func TestAMeasuredCorporateLabReadsItsPushLane(t *testing.T) {
 					if _, err := seedGW.CreateRelationship(f.ctx, "", storage.RelationshipSpec{
 						Type: relationship.TypeManages, UpstreamKind: relationship.KindComponent, Upstream: ps.Name,
 						DownstreamKind: relationship.KindSystem, Downstream: sys.Name, Key: "ucc-room-id", Value: sys.Name, By: relationship.ByHand,
-					}, storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}); err != nil && !errors.Is(err, storage.ErrRelationshipRecordTaken) {
+					}, storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all, ComponentCommand: all}); err != nil && !errors.Is(err, storage.ErrRelationshipRecordTaken) {
 						t.Fatalf("link the platform's room %s: %v", sys.Name, err)
 					}
 				}

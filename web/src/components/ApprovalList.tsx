@@ -29,6 +29,7 @@ import {
   choiceOf,
   kindWord,
   mayApprove,
+  missingLines,
   reject,
   resultWords,
   type Approval,
@@ -40,8 +41,8 @@ import {
 // service's own page draws what waits on its records: one list, with the same
 // rules. An item with several choices is approved once one is chosen in its row.
 //
-// The server holds each item to its permission: the list only greys out what the
-// reader may not approve and says why, and after a batch it says what went
+// The server holds each item to what a link takes on both ends (#3889): the list
+// only greys out what the reader may not approve and names what is missing, and after a batch it says what went
 // through and what was refused. It draws nothing when nothing waits, but for
 // what became of the last batch.
 
@@ -101,8 +102,8 @@ export default function ApprovalList(props: {
   const live = createMemo(() => new Set(props.rows.map((a) => a.id)));
   const selected = createMemo(() => props.rows.filter((a) => picked().has(a.id) && live().has(a.id)));
   const approvable = createMemo(() => selected().filter((a) => mayApprove(a, chosen()[a.id])));
-  // Only what the reader may approve can be picked: a row they cannot says
-  // how many of its choices they cannot see.
+  // Only what the reader may approve can be picked: a row they cannot says what
+  // they are missing, and how many of its choices they cannot see.
   const pickable = () => props.rows.filter((a) => a.can_approve);
   const allPicked = () => pickable().length > 0 && pickable().every((a) => picked().has(a.id));
   const toggle = (id: string) =>
@@ -154,7 +155,7 @@ export default function ApprovalList(props: {
   const leftOut = () => selected().length - approvable().length;
   const approveTip = () =>
     leftOut() > 0
-      ? `${leftOut()} picked with no choice made`
+      ? `${leftOut()} picked with no choice you may approve`
       : "Approve the picked items";
 
   const columns = createMemo((): FlatColumn<Approval>[] => [
@@ -329,7 +330,7 @@ const movesFrom = (a: Approval) => (a.kind === "re_point" ? undefined : a.curren
 
 // LinksTo is what approving an item links its subject to: a choice to make
 // for an ambiguous match, the one thing for the rest, with what it is linked
-// to now.
+// to now and what the reader is missing to approve it.
 function LinksTo(props: { item: Approval; wheres: ReadonlyMap<string, string>; chosen: string; onChoose: (id: string) => void }): JSX.Element {
   const a = () => props.item;
   const choices = () => a().choices ?? [];
@@ -340,7 +341,7 @@ function LinksTo(props: { item: Approval; wheres: ReadonlyMap<string, string>; c
   return (
     <div class="flex min-w-0 flex-col gap-1 text-xs" data-testid="approval-links">
       <Show
-        when={a().kind === "ambiguous_match"}
+        when={a().kind === "ambiguous_match" && a().can_approve}
         fallback={
           <For each={choices()}>
             {(c) => (
@@ -389,6 +390,14 @@ function LinksTo(props: { item: Approval; wheres: ReadonlyMap<string, string>; c
       <Show when={a().kind !== "re_point" && a().current_hidden}>
         <span class="text-faint">now on something you cannot see</span>
       </Show>
+      <For each={missingLines(a(), props.chosen || undefined)}>
+        {(m) => (
+          <span class="text-warning" data-testid="approval-missing">
+            Missing <span class="font-data">{m.permissions}</span> on{" "}
+            <For each={m.on}>{(t, i) => <>{i() > 0 ? ", " : ""}<ThingLink {...t} /></>}</For>
+          </span>
+        )}
+      </For>
     </div>
   );
 }

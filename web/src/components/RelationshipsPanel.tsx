@@ -51,6 +51,7 @@ import {
 import {
   downstreamChoices,
   endRelationship,
+  mayLink,
   mayUpdateEnd,
   recordRowKey,
   relate as relateRecord,
@@ -86,8 +87,8 @@ import {
 //
 // A relationship whose other end the caller cannot read is not here at all,
 // and nothing says it was left out: no count, no line (the server never sends
-// it). The managing component's side makes one, and someone who may update
-// either end ends it (#3889), so its controls show by that. The server has the
+// it). Making one takes rights on both ends, and someone who may update either
+// end ends it (#3889), so its controls show by that. The server has the
 // last word, and its refusal is shown in plain words.
 //
 // A quiet component renders nothing.
@@ -253,8 +254,15 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
     return !!hit && mayUpdateEnd(me.data, row.other.kind as DownstreamKind, hit.actions);
   };
 
+  // Whether the caller may link a record to a candidate, by its own row's
+  // actions; one whose row is not found cannot be chosen.
+  const mayChoose = (c: { kind: string; id: string }) => {
+    const hit = (c.kind === "system" ? systemById() : componentById()).get(c.id);
+    return !!hit && mayLink(me.data, c.kind as DownstreamKind, hit.actions);
+  };
+
   const choices = createMemo(() => {
-    const { systems: s, components: c } = downstreamChoices(systems.data ?? [], components.data ?? [], props.id);
+    const { systems: s, components: c } = downstreamChoices(systems.data ?? [], components.data ?? [], props.id, me.data);
     return {
       systems: distinctTexts(s.map((x) => ({ id: x.id, name: x.name, text: systemWithAddress(x, placeOf(x)) }))),
       components: distinctTexts(c.map((x) => ({ id: x.id, name: x.name, text: componentWithAddress(x, systemById(), locationById()) })))
@@ -530,6 +538,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                                   icon={Check}
                                   label={`${matchVerb(u().relationship_type)} ${u().value} as ${entityLabel(c)}`}
                                   loading={busy()}
+                                  disabled={!mayChoose(c)}
                                   onClick={() => void relate(u(), `${c.kind}:${c.id}`)}
                                 >
                                   This one

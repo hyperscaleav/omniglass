@@ -20,10 +20,17 @@ const components: Component[] = [
 ];
 
 describe("downstreamChoices", () => {
-  it("offers everything the caller can see, never the service itself, sorted by label", () => {
-    const c = downstreamChoices(systems, components, uuidFor("service"));
-    expect(c.systems.map((s) => s.name)).toEqual(["annex", "briefing", "lobby"]);
-    expect(c.components.map((s) => s.name).sort()).toEqual(["bar-1", "panel-1"]);
+  it("offers only what the caller may link to, never the service itself, sorted by label", () => {
+    const c = downstreamChoices(systems, components, uuidFor("service"), admin);
+    expect(c.systems.map((s) => s.name)).toEqual(["annex", "briefing"]);
+    expect(c.components.map((s) => s.name)).toEqual(["panel-1"]);
+  });
+
+  it("offers no component to someone who cannot issue commands, and no system without update on it", () => {
+    const deploy = { ...admin, permissions: ["component:update", "system:update"] };
+    expect(downstreamChoices(systems, components, uuidFor("service"), deploy).components).toEqual([]);
+    expect(downstreamChoices(systems, components, uuidFor("service"), deploy).systems.map((s) => s.name)).toEqual(["annex", "briefing"]);
+    expect(downstreamChoices(systems, components, uuidFor("service"), componentOnly).systems).toEqual([]);
   });
 });
 

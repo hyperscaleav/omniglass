@@ -16,7 +16,7 @@ import (
 // The matching pass (#3760): it finds, for each record a service reports, the
 // component or system its driver's match lines say it is, and keeps what it
 // found with the record. It never makes, moves or ends a link: a match
-// proposes, and a person who runs the service approves (#3889,
+// proposes, and a person with rights on both ends approves (#3889,
 // approval_records.go). It runs after the landing and never inside it, over
 // what changed since it last ran (match_due), in sets and by value: a record is
 // never compared with every component.

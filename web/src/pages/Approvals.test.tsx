@@ -25,7 +25,7 @@ function item(over: Partial<Approval>): Approval {
       { kind: "component", id: uuidFor("codec-1"), name: "codec-1", label: "Codec 1" },
       { kind: "component", id: uuidFor("codec-2"), name: "codec-2", label: "Codec 2" },
     ],
-    found: 2, permission: "component:update", can_approve: true, locations: [], proposed_at: ago(60_000),
+    found: 2, permissions: [], missing: [], can_approve: true, locations: [], proposed_at: ago(60_000),
     ...over,
   } as Approval;
 }
@@ -198,6 +198,34 @@ describe("Approvals", () => {
     await waitFor(() => expect(screen.getByTestId("approvals-said").textContent).toContain("1 approved"));
     await waitFor(() => expect(screen.queryByTestId("approval-ambiguous_match-D-415A")).toBeNull());
     expect(server.callsTo("POST", "/approvals:approve")).toHaveLength(1);
+  });
+
+  it("names what is missing on the one choice the reader may not approve, once it is picked (#3889)", async () => {
+    const codec2 = ambiguous.choices![1]!;
+    await mount({ list: () => [item({ missing: [{ end: "downstream", permission: "component:update", on: codec2 }, { end: "downstream", permission: "command:issue", on: codec2 }] })] });
+    const row = await screen.findByTestId("approval-ambiguous_match-D-415A");
+    const pick = within(within(row).getByTestId("approval-choice")).getByRole("combobox");
+    expect(within(row).queryByTestId("approval-missing")).toBeNull();
+    await pickInPicker(pick, "Codec 2");
+    await waitFor(() => expect(within(row).getByTestId("approval-missing").textContent).toBe("Missing component:update, command:issue on Codec 2"));
+    const approve = () => screen.getByRole("button", { name: /^Approve/ });
+    expect(approve().getAttribute("aria-disabled")).toBe("true");
+    await pickInPicker(pick, "Codec 1");
+    await waitFor(() => expect(within(row).queryByTestId("approval-missing")).toBeNull());
+    await waitFor(() => expect(approve().getAttribute("aria-disabled")).toBeNull());
+  });
+
+  it("lists the choices with nothing to pick when the reader can approve none of them", async () => {
+    await mount({ list: () => [item({ can_approve: false, missing: [
+      { end: "upstream", permission: "component:update", on: cloud }, { end: "upstream", permission: "command:issue", on: cloud },
+      ...ambiguous.choices!.map((on) => ({ end: "downstream" as const, permission: "command:issue" as const, on })),
+    ] })] });
+    const row = await screen.findByTestId("approval-ambiguous_match-D-415A");
+    expect(within(row).queryByTestId("approval-choice")).toBeNull();
+    expect((within(row).getByRole("checkbox") as HTMLInputElement).disabled).toBe(true);
+    expect(within(row).getAllByTestId("approval-missing").map((x) => x.textContent)).toEqual([
+      "Missing component:update, command:issue on UCC platform", "Missing command:issue on Codec 1, Codec 2",
+    ]);
   });
 
   it("picks every item the reader may approve, and rejects them", async () => {

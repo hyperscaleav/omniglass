@@ -16,10 +16,10 @@ import { query } from "@solidjs/router";
 // for it). A RELATIONSHIP says which system or component a record is about,
 // and the record's values land there: manages (commands can go back through
 // the service too) or schedules (a booking service's system). A record with no
-// relationship is UNMATCHED: its values land nowhere until one is made. The
-// service's side makes one (update on the service, read of what it links to),
-// and update on either end ends it (#3889). Only someone who can make one sees
-// a service's unmatched records.
+// relationship is UNMATCHED: its values land nowhere until one is made. Making
+// one takes edit and command rights on both components, or update on both ends
+// when it leads to a system, and update on either end ends it (#3889). Only
+// someone who may update the service sees its unmatched records.
 
 export type { Relationship };
 export type UnmatchedRecord = UnmatchedRecordBody;
@@ -63,14 +63,20 @@ export const recordRowKey = (key: string, value: string) => `${key}\u0000${value
 export const mayUpdateEnd = (me: Me | null | undefined, kind: DownstreamKind, actions?: string[]) =>
   can(me, kind, "update") && (Array.isArray(actions) ? actions.includes("update") : true);
 
+// mayLink is whether the caller may link a record to one system or component: it
+// may update it, and issue commands when it is a component (#3889). The server has
+// the last word, since a row does not say where the command permission reaches.
+export const mayLink = (me: Me | null | undefined, kind: DownstreamKind, actions?: string[]) =>
+  mayUpdateEnd(me, kind, actions) && (kind === "system" || can(me, "command", "issue"));
+
 // downstreamChoices is what the picker offers: the systems and components the
-// caller can see, never the service itself (its own values already land on it),
-// each kind sorted by what it reads as.
-export function downstreamChoices(systems: System[], components: Component[], serviceId: string) {
+// caller may link to, never the service itself (its own values already land on
+// it), each kind sorted by what it reads as.
+export function downstreamChoices(systems: System[], components: Component[], serviceId: string, me: Me | null | undefined) {
   const byLabel = (a: { name: string; label?: string }, b: { name: string; label?: string }) => entityLabel(a).localeCompare(entityLabel(b));
   return {
-    systems: [...systems].sort(byLabel),
-    components: components.filter((c) => c.id !== serviceId).sort(byLabel),
+    systems: systems.filter((s) => mayLink(me, "system", s.actions)).sort(byLabel),
+    components: components.filter((c) => c.id !== serviceId && mayLink(me, "component", c.actions)).sort(byLabel),
   };
 }
 

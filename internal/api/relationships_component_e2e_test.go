@@ -6,20 +6,21 @@ import (
 	"testing"
 )
 
-// The service's side makes a manages relationship, whichever kind the
-// downstream is, and either side ends it (#3889). The fixture is a service (ucc-cloud), two
+// Someone with rights on both ends makes a manages relationship, whichever kind
+// the downstream is, and either side ends it (#3889; link_rights_e2e_test.go has
+// each right in turn). The fixture is a service (ucc-cloud), two
 // rooms and a panel; each refusal is checked to make nothing and to name
 // nothing the caller cannot read.
 
-// Update on the service makes a relationship to what the caller can read. A
-// downstream outside its read is a 404 that reads the same as one that does
-// not exist.
+// Rights on the service make a relationship to nothing outside the caller's read:
+// that is a 404 that reads the same as one that does not exist. With rights on
+// the downstream too, it is made.
 func TestManagingNeedsReadOfTheDownstream(t *testing.T) {
 	t.Parallel()
 	f := newRelationshipE2E(t)
-	service := grant{role: "component-editor", scopeKind: "component", scopeID: f.ids["ucc-cloud"]}
+	service := grant{role: "operator", scopeKind: "component", scopeID: f.ids["ucc-cloud"]}
 	serviceOnly := f.user("service-only", service)
-	serviceReader := f.user("service-reads-all", service, grant{role: "viewer", scopeKind: "all"})
+	both := f.user("both-sides", service, grant{role: "operator", scopeKind: "component", scopeID: f.ids["panel-1"]}, grant{role: "room-editor", scopeKind: "system", scopeID: f.ids["room-a"]})
 	for _, c := range []struct {
 		name string
 		body func(service, value, downstream string) map[string]any
@@ -34,14 +35,14 @@ func TestManagingNeedsReadOfTheDownstream(t *testing.T) {
 			t.Fatalf("after every refusal the service has %+v, want none", l)
 		}
 		var made relationshipWire
-		mustJSON(t, f.c.do(serviceReader, http.MethodPost, "/relationships", c.body("ucc-cloud", "X-1", c.real), http.StatusCreated), &made)
-		f.c.do(serviceReader, http.MethodDelete, "/relationships/"+made.ID, nil, http.StatusNoContent)
+		mustJSON(t, f.c.do(both, http.MethodPost, "/relationships", c.body("ucc-cloud", "X-1", c.real), http.StatusCreated), &made)
+		f.c.do(both, http.MethodDelete, "/relationships/"+made.ID, nil, http.StatusNoContent)
 	}
 }
 
-// Update on the managed component alone makes none, and it can end one: a 404
+// Rights on the managed component alone make none, and update there ends one: a 404
 // or a 403 on making it, by what the caller can read, and an end either way.
-func TestManagingNeedsUpdateOnTheService(t *testing.T) {
+func TestManagingNeedsRightsOnTheService(t *testing.T) {
 	t.Parallel()
 	f := newRelationshipE2E(t)
 	panel := grant{role: "component-editor", scopeKind: "component", scopeID: f.ids["panel-1"]}

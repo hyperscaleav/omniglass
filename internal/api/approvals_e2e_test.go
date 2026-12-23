@@ -31,10 +31,26 @@ type approvalsList struct {
 				Name string `json:"name"`
 			} `json:"components"`
 		} `json:"matched_on"`
-		ProposedAt string `json:"proposed_at"`
-		Permission string `json:"permission"`
-		CanApprove bool   `json:"can_approve"`
+		ProposedAt  string        `json:"proposed_at"`
+		CanApprove  bool          `json:"can_approve"`
+		Permissions []rightWire   `json:"permissions"`
+		Missing     []missingWire `json:"missing"`
 	} `json:"approvals"`
+}
+
+// rightWire is a permission a link takes on one end, and missingWire one the
+// reader lacks, on a thing it can read.
+type rightWire struct {
+	End        string `json:"end"`
+	Permission string `json:"permission"`
+}
+
+type missingWire struct {
+	rightWire
+	On struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	} `json:"on"`
 }
 
 type approvalResults struct {
@@ -48,8 +64,8 @@ type approvalResults struct {
 }
 
 // The approvals inbox over the API (#3761): the list names each item's kind,
-// subject and permission, a caller who may update the service sees it and
-// approves it, one who may only read the service does neither, and several
+// subject and permissions, a caller with edit and command rights on both ends
+// approves it, one with them on the service alone sees what is missing, one who may only read the service does neither, and several
 // items are decided at once, each audited.
 func TestTheApprovalsInboxOverTheAPI(t *testing.T) {
 	t.Parallel()
@@ -96,7 +112,7 @@ func TestTheApprovalsInboxOverTheAPI(t *testing.T) {
 		t.Fatalf("%d items, want two: %+v", len(list.Approvals), list)
 	}
 	for _, a := range list.Approvals {
-		if a.Kind != "ambiguous_match" || a.Permission != "component:update" || !a.CanApprove || len(a.Choices) != 2 {
+		if a.Kind != "ambiguous_match" || len(a.Permissions) != 4 || !a.CanApprove || len(a.Choices) != 2 {
 			t.Errorf("the owner reads %+v", a)
 		}
 	}
@@ -111,13 +127,25 @@ func TestTheApprovalsInboxOverTheAPI(t *testing.T) {
 	// One who reads everything and may update nothing is not let in.
 	viewer := f.user("approvals-viewer", grant{role: "viewer", scopeKind: "all"})
 	f.c.do(viewer, http.MethodGet, "/approvals", nil, http.StatusForbidden)
-	// One who may update the service, and only read what it links to, sees its
-	// items and approves one (#3889).
-	svcAdmin := f.user("service-admin", grant{role: "component-editor", scopeKind: "component", scopeID: cloud, scopeOp: "self"}, grant{role: "viewer", scopeKind: "all"})
+	// One who holds edit and command on the service, and only read of what it
+	// links to, sees its items and what is missing on each choice (#3889).
+	svcAdmin := f.user("service-admin", grant{role: "operator", scopeKind: "component", scopeID: cloud, scopeOp: "self"}, grant{role: "viewer", scopeKind: "all"})
 	var theirs approvalsList
 	must(json.Unmarshal(f.c.do(svcAdmin, http.MethodGet, "/approvals", nil, http.StatusOK), &theirs))
-	if len(theirs.Approvals) != 2 || !theirs.Approvals[0].CanApprove || len(theirs.Approvals[0].Choices) != 2 {
-		t.Fatalf("the service's admin reads %+v, want two items it may approve", theirs)
+	if len(theirs.Approvals) != 2 || theirs.Approvals[0].CanApprove || len(theirs.Approvals[0].Choices) != 2 || len(theirs.Approvals[0].Missing) != 4 {
+		t.Fatalf("the service's admin reads %+v, want two items it may not approve, missing two rights on each choice", theirs)
+	}
+	// One who holds them on the choices of d1 too approves that one.
+	both := []grant{{role: "operator", scopeKind: "component", scopeID: cloud, scopeOp: "self"}, {role: "viewer", scopeKind: "all"}}
+	for _, c := range []string{"codec-1", "codec-2"} {
+		both = append(both, grant{role: "operator", scopeKind: "component", scopeID: entityID(t, f.c, f.owner, "/components", c)})
+	}
+	svcAdmin = f.user("both-sides", both...)
+	must(json.Unmarshal(f.c.do(svcAdmin, http.MethodGet, "/approvals", nil, http.StatusOK), &theirs))
+	for _, a := range theirs.Approvals {
+		if a.CanApprove != (a.Subject.Name == "d1") {
+			t.Errorf("%s reads %+v, want d1 alone approvable", a.Subject.Name, a)
+		}
 	}
 	var res approvalResults
 

@@ -84,10 +84,11 @@ func (f *firstMatchE2E) types(t *testing.T, tok, serial string) {
 	f.c.do(tok, http.MethodPut, "/components/panel-9/properties/serial-number", map[string]any{"value": serial}, http.StatusOK)
 }
 
-// Someone who can edit only the component cannot make, approve or cause a link: nothing links, lands or reboots until someone who
-// may update the service approves it, which takes read of the component and
-// nothing more there (#3889).
-func TestAnEditedComponentLinksNothingUntilTheServicesSideApproves(t *testing.T) {
+// Someone who can edit and command only the component cannot make, approve or
+// cause a link, and neither can someone who can only edit both: nothing links,
+// lands or reboots until someone who may edit and command both approves it
+// (#3889).
+func TestAnEditedComponentLinksNothingUntilSomeoneWithBothSidesApproves(t *testing.T) {
 	t.Parallel()
 	f := newFirstMatchE2E(t)
 	on := func(role, component string) grant {
@@ -95,7 +96,8 @@ func TestAnEditedComponentLinksNothingUntilTheServicesSideApproves(t *testing.T)
 	}
 	reader := grant{role: "viewer", scopeKind: "all"}
 	editor := f.user("panel-editor", on("operator", "panel-9"), on("component-editor", "panel-9"), reader)
-	service := f.user("service-editor", on("component-editor", "cloud"), grant{role: "viewer", scopeKind: "component", scopeID: f.ids["panel-9"]})
+	edits := f.user("edits-both", on("component-editor", "cloud"), on("component-editor", "panel-9"))
+	both := f.user("both-sides", on("operator", "cloud"), on("operator", "panel-9"))
 	link := map[string]any{"type": "manages", "upstream": "cloud", "downstream_kind": "component", "downstream": "panel-9", "key": "ucc-device-id", "value": "d1"}
 	reboot := map[string]any{"command_type": "reboot"}
 
@@ -123,29 +125,34 @@ func TestAnEditedComponentLinksNothingUntilTheServicesSideApproves(t *testing.T)
 	if st, raw := f.c.send(editor, http.MethodPost, "/relationships", link); st != http.StatusForbidden {
 		t.Errorf("the component's editor making the link: %d %s, want 403", st, raw)
 	}
-	if l := f.approvals(t, editor); len(l.Approvals) != 0 {
-		t.Errorf("the component's editor reads %+v waiting, want nothing", l.Approvals)
+	for name, tok := range map[string]string{"the component's editor": editor, "an editor of both": edits} {
+		l := f.approvals(t, tok)
+		if len(l.Approvals) != 1 || l.Approvals[0].CanApprove || len(l.Approvals[0].Missing) != 2 {
+			t.Errorf("%s reads %+v waiting, want the proposal and the two rights they lack", name, l.Approvals)
+		}
 	}
-	waits := f.approvals(t, service)
+	waits := f.approvals(t, both)
 	if len(waits.Approvals) != 1 {
-		t.Fatalf("the service's editor reads %+v, want the first match", waits)
+		t.Fatalf("someone with both sides reads %+v, want the first match", waits)
 	}
 	a := waits.Approvals[0]
-	if a.Kind != "first_match" || !a.CanApprove || a.Permission != "component:update" || len(a.Choices) != 1 || a.Choices[0].Name != "panel-9" || a.MatchedOn.Field != "Serial number" || a.MatchedOn.Value != "SN4" || a.ProposedAt == "" {
+	if a.Kind != "first_match" || !a.CanApprove || len(a.Permissions) != 4 || len(a.Choices) != 1 || a.Choices[0].Name != "panel-9" || a.MatchedOn.Field != "Serial number" || a.MatchedOn.Value != "SN4" || a.ProposedAt == "" {
 		t.Errorf("the first match reads %+v", a)
 	}
 	approve := map[string]any{"items": []map[string]any{{"id": a.ID}}}
 	var res approvalResults
-	mustJSON(t, f.c.do(editor, http.MethodPost, "/approvals:approve", approve, http.StatusOK), &res)
-	if res.Results[0].Outcome != "refused" || res.Results[0].Status != http.StatusForbidden {
-		t.Errorf("the component's editor approving = %+v, want refused with a 403", res.Results)
+	for name, tok := range map[string]string{"the component's editor": editor, "an editor of both": edits} {
+		mustJSON(t, f.c.do(tok, http.MethodPost, "/approvals:approve", approve, http.StatusOK), &res)
+		if res.Results[0].Outcome != "refused" || res.Results[0].Status != http.StatusForbidden {
+			t.Errorf("%s approving = %+v, want refused with a 403", name, res.Results)
+		}
+		nothing(name + " tried")
 	}
-	nothing("the component's editor tried")
 
-	// The service's editor, who may only read the component, approves it.
-	mustJSON(t, f.c.do(service, http.MethodPost, "/approvals:approve", approve, http.StatusOK), &res)
+	// Someone who may edit and command both approves it.
+	mustJSON(t, f.c.do(both, http.MethodPost, "/approvals:approve", approve, http.StatusOK), &res)
 	if res.Results[0].Outcome != "approved" {
-		t.Fatalf("the service's editor approving = %+v", res.Results)
+		t.Fatalf("someone with both sides approving = %+v", res.Results)
 	}
 	if got := f.landsOn(t); got != f.ids["panel-9"] {
 		t.Errorf("once approved, d1's values land on %q, want panel-9", got)
@@ -161,7 +168,7 @@ func TestAnEditedComponentLinksNothingUntilTheServicesSideApproves(t *testing.T)
 	f.c.do(editor, http.MethodDelete, "/relationships/"+rel.ID, nil, http.StatusNoContent)
 	f.match(t)
 	nothing("the component's editor ended it")
-	if l := f.approvals(t, service); len(l.Approvals) != 0 {
+	if l := f.approvals(t, both); len(l.Approvals) != 0 {
 		t.Errorf("an ended link waits again: %+v", l.Approvals)
 	}
 }
@@ -204,10 +211,10 @@ func TestANewPlatformsProposalsAreApprovedAtOnce(t *testing.T) {
 	f.types(t, f.owner, "SN4")
 	f.match(t)
 
-	service := f.user("service-editor", grant{role: "component-editor", scopeKind: "component", scopeID: f.ids["cloud-2"]}, grant{role: "viewer", scopeKind: "all"})
+	installer := f.user("installer", grant{role: "operator", scopeKind: "all"})
 	list := func() approvalsList {
 		var l approvalsList
-		mustJSON(t, f.c.do(service, http.MethodGet, "/approvals?upstream=cloud-2", nil, http.StatusOK), &l)
+		mustJSON(t, f.c.do(installer, http.MethodGet, "/approvals?upstream=cloud-2", nil, http.StatusOK), &l)
 		return l
 	}
 	waits := list().Approvals
@@ -222,7 +229,7 @@ func TestANewPlatformsProposalsAreApprovedAtOnce(t *testing.T) {
 			items[i] = map[string]any{"id": a.ID}
 		}
 		var res approvalResults
-		mustJSON(t, f.c.do(service, http.MethodPost, "/approvals:approve", map[string]any{"items": items}, http.StatusOK), &res)
+		mustJSON(t, f.c.do(installer, http.MethodPost, "/approvals:approve", map[string]any{"items": items}, http.StatusOK), &res)
 		for _, r := range res.Results {
 			if r.Outcome != "approved" {
 				t.Fatalf("approving %s: %+v", r.ID, r)

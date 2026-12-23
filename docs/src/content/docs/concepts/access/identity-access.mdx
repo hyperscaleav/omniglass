@@ -497,17 +497,29 @@ so for them this asks nothing more.
 ### Who decides a link
 
 A service's records land on the components and systems they are linked to, and commands follow the same
-link. So who may make a link matters, and **the service's side decides**
+link. So whoever makes a link must hold rights on **both sides** of it
 ([ADR-3889](/developer/architecture/decisions/adr-3889/)):
 
-- **Making one by hand, or approving one, takes `component:update` on the service** and read of what it
-  links to. Update of what it links to alone makes nothing: 403, or 404 when you cannot see the service.
+- **A link to a component takes edit and command rights on both ends**: `component:update` and
+  `command:issue` on the service, and the same two on the component. This is so whether you make it by hand or
+  approve a proposal.
+- **A link to a system takes update on both ends**: `component:update` on the service and `system:update` on
+  the system. A system takes no commands itself.
+- **Missing one is a 403 that names it**, and says what you are missing it on. An end you cannot see is a 404.
 - **Ending one takes update on either end**, the service or what it links to. If you see wrong data on your
   own component, you can stop it.
 - **A driver's match only proposes.** What it finds waits on the service's own page and in
-  [Approvals](/admin-guide/approvals/), and nothing links, lands or is sent until someone who may update the
-  service approves it. So editing a component, its serial number included, never links anything: it can only
+  [Approvals](/admin-guide/approvals/), and nothing links, lands or is sent until someone with both sides
+  approves it. So editing a component, its serial number included, never links anything: it can only
   add a proposal.
+
+Why the command right too? Say you may edit a platform but not command it. If editing were enough, you could
+link the platform's record of the boardroom display to a spare component of your own. Then you could reboot
+your spare, and the platform would reboot the boardroom display. Asking for `command:issue` on the platform closes
+that door: a link never lets anyone command something they could not command before.
+
+Of the built-in roles, Owner, Admin and Operator hold all of these in their scope. Deploy can edit both ends but
+cannot send commands, so it can link a system and not a component.
 
 ### A command sent through a managing component
 

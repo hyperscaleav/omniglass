@@ -241,7 +241,7 @@ func TestTheFleetListRefusesMembershipsWithNoEndNamed(t *testing.T) {
 
 // Reads leave out what the caller cannot read, with no count of it (#3633): a
 // viewer of room-a who cannot read the service sees no relationship there, and
-// making one is the service's side's: an editor of the room and of another
+// making one takes rights on the service too: an editor of the room and of another
 // component is a non-disclosing 404 on a service it cannot read, and a 403 on
 // one it can.
 func TestRelationshipsLeaveOutAnEndTheCallerCannotRead(t *testing.T) {

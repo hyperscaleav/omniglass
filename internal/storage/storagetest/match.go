@@ -9,14 +9,14 @@ import (
 )
 
 // MatchAndApprove lets the driver's match propose and approves every first
-// match, as someone who runs the services does, until none waits (#3889): a
+// match, as someone with every right does, until none waits (#3889): a
 // component that is linked can let its system match next. It is how a test gets
 // a linked record, since a match never links one. It returns what the passes
 // did in all.
 func MatchAndApprove(ctx context.Context, gw storage.Gateway) (storage.MatchResult, error) {
 	every := scope.Set{All: true}
 	sc := storage.ApprovalScopes{LocationRead: every, RelationshipScopes: storage.RelationshipScopes{
-		ComponentRead: every, ComponentUpdate: every, SystemRead: every, SystemUpdate: every}}
+		ComponentRead: every, ComponentUpdate: every, SystemRead: every, SystemUpdate: every, ComponentCommand: every}}
 	var did storage.MatchResult
 	for range 10 {
 		res, err := gw.MatchRecords(ctx)

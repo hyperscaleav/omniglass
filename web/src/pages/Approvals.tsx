@@ -22,7 +22,7 @@ import { approvalsQuery } from "../lib/approvals";
 // as the alarm queue's are.
 
 const HINTS = {
-  page: "Links a driver's match proposes for a service's records. Nothing links until someone approves it. A rejected one stays gone until the match finds something else.",
+  page: "Links a driver's match proposes for a service's records. Nothing links until someone approves it, which takes edit and command rights on both the service and the component, or edit rights on both the service and the system. A rejected one stays gone until the match finds something else.",
   empty: "Links a driver's match proposes for a service's records wait here.",
 };
 

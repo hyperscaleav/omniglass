@@ -14,7 +14,7 @@ const waits = (n: number): Approval[] =>
     id: `first_match~${i}`, kind: "first_match", subject: { kind: "record", name: `D-${i}`, key: "ucc-device-id" },
     upstream: { kind: "component", id: uuidFor("cloud"), name: "cloud", label: "Cloud" }, matched_on: { field: "Serial number", value: `SN${i}`, components: [] },
     current_hidden: false, choices: [{ kind: "component", id: uuidFor(`bar-${i}`), name: `bar-${i}` }], found: 1, more: false,
-    permission: "component:update", can_approve: true, locations: [], proposed_at: new Date().toISOString(),
+    permissions: [], missing: [], can_approve: true, locations: [], proposed_at: new Date().toISOString(),
   }) as Approval);
 
 // The lists the choices' places are read from.
@@ -67,6 +67,32 @@ describe("ApprovalList on a service's page", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Pick every item" }));
     fireEvent.click(await screen.findByRole("button", { name: /^Approve 501/ }));
     await waitFor(() => expect(screen.getByTestId("approvals-said").textContent).toContain("500 approved of 501, then it stopped: try later"));
+  });
+
+  it("names what is missing on a row the reader cannot approve, and leaves it unpicked", async () => {
+    serve(places);
+    const [mine, ...rest] = waits(2);
+    const bar = mine!.choices![0]!;
+    const cloud = mine!.upstream!;
+    render(() => (
+      <ApprovalList
+        rows={[
+          { ...mine!, can_approve: false, missing: [
+            { end: "upstream", permission: "command:issue", on: cloud },
+            { end: "downstream", permission: "component:update", on: bar },
+            { end: "downstream", permission: "command:issue", on: bar },
+          ] },
+          ...rest,
+        ]}
+        ofOne
+      />
+    ));
+    const row = await screen.findByTestId("approval-first_match-D-0");
+    expect(within(row).getAllByTestId("approval-missing").map((x) => x.textContent)).toEqual(["Missing command:issue on Cloud", "Missing component:update, command:issue on bar-0"]);
+    expect((within(row).getByRole("checkbox") as HTMLInputElement).disabled).toBe(true);
+    expect(within(screen.getByTestId("approval-first_match-D-1")).queryByTestId("approval-missing")).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Pick every item" }));
+    expect(await screen.findByRole("button", { name: /^Approve 1/ })).toBeTruthy();
   });
 
   it("draws nothing when nothing waits", () => {

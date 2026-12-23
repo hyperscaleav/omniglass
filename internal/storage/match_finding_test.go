@@ -83,7 +83,7 @@ func TestAnUnmatchedRecordSaysWhatTheMatchFound(t *testing.T) {
 	r.hears("north-cloud", "ucc-device-id", "far", "serial-number=SN2")
 	r.matchAndApprove()
 	r.must(r.gw.EndRelationship(r.ctx, "", r.relationship("manages_relationship", "cloud", "unlinked"), storage.RelationshipScopes{
-		ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}))
+		ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all, ComponentCommand: all}))
 	r.hears("cloud", "ucc-device-id", "unlinked", "serial-number=SN4")
 	r.matchAndApprove()
 
@@ -167,7 +167,7 @@ func (r *matchRig) relationshipOf(component, value string, sc storage.Relationsh
 // longer holds. Nothing moves or ends it.
 func TestALinkSaysWhenItsMatchNoLongerHolds(t *testing.T) {
 	t.Parallel()
-	full := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
+	full := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all, ComponentCommand: all}
 	r := newMatchRig(t)
 	r.at("cloud", "platform", "")
 	r.at("codec-1", "", "")
@@ -300,7 +300,7 @@ func TestARejectionAnswersItsOwnKind(t *testing.T) {
 		_, err := r.gw.RejectApprovals(r.ctx, "", []string{a.ID}, allApprovalScopes())
 		r.must(err)
 	}
-	full := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
+	full := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all, ComponentCommand: all}
 	reject(storage.ApprovalFirstMatch)
 	r.wantMatch("the first match rejected", "cloud", "d1", "matched: Serial number SN1; rejected")
 	_, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: "cloud", DownstreamKind: "component",

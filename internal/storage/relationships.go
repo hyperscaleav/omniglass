@@ -157,10 +157,13 @@ type RelationshipSpec struct {
 }
 
 // RelationshipScopes are the caller's sets for a relationship read or write:
-// each end resolves in its own kind's read, then its update.
+// each end resolves in its own kind's read, then its update. ComponentCommand is
+// where the caller holds command:issue, which a link to a component takes on both
+// ends (link_rights.go).
 type RelationshipScopes struct {
 	ComponentRead, ComponentUpdate scope.Set
 	SystemRead, SystemUpdate       scope.Set
+	ComponentCommand               scope.Set
 }
 
 func (sc RelationshipScopes) read(kind string) scope.Set {
@@ -407,12 +410,11 @@ func (p *PG) ReconcileRelationshipTypes(ctx context.Context, types []relationshi
 }
 
 // CreateRelationship makes one relationship, in one transaction with its
-// audit row when a person or a token makes it. The upstream's side decides it
-// (#3889): the upstream resolves in component read, then the type's
-// upstream_permission (update for both types built), and the downstream in its
-// kind's read alone. Each refusal from an end is wrapped in
-// RelationshipEndError. What else a type asks of its instance,
-// and what it refuses, is insertRecordRelationship's.
+// audit row when a person or a token makes it. Each end resolves in its kind's
+// read, a refusal wrapped in RelationshipEndError, and the caller is then held to
+// every right a link takes on both ends (holdToLink, #3889), the same for every
+// type. What else a type asks of its instance, and what it refuses, is
+// insertRecordRelationship's.
 func (p *PG) CreateRelationship(ctx context.Context, actorID string, spec RelationshipSpec, sc RelationshipScopes) (*Relationship, error) {
 	t, ok := relationship.ByName(spec.Type)
 	if !ok {
@@ -446,12 +448,11 @@ func (p *PG) CreateRelationship(ctx context.Context, actorID string, spec Relati
 	if err != nil {
 		return nil, err
 	}
-	upAction := sc.update(spec.UpstreamKind)
-	if t.UpstreamPermission == relationship.PermissionRead {
-		upAction = sc.read(spec.UpstreamKind)
-	}
-	upID, err := resolveRelationshipEnd(ctx, tx, "upstream", spec.UpstreamKind, spec.Upstream, sc.read(spec.UpstreamKind), upAction)
+	upID, err := resolveRelationshipEnd(ctx, tx, "upstream", spec.UpstreamKind, spec.Upstream, sc.read(spec.UpstreamKind), sc.read(spec.UpstreamKind))
 	if err != nil {
+		return nil, err
+	}
+	if err := holdToLink(ctx, tx, linkEnds{upID, spec.DownstreamKind, downID}, sc); err != nil {
 		return nil, err
 	}
 	id, err := insertRecordRelationship(ctx, tx, t, upID, downID, spec)

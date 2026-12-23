@@ -22,9 +22,9 @@
 #   per_upstream_instance how many live downstreams one upstream instance may have (none: no limit)
 #   per_downstream        how many live upstreams one downstream may have (none: no limit)
 #   extra_columns         the type's own columns beyond every table's
-#   upstream_permission   what the writer needs on the upstream, beside read of the downstream: read or update.
-#                         A type that routes values needs update: the upstream's side decides who its records land on
-#                         (#3889). Either end's update ends one.
+#   upstream_permission   what making or purging one needs on the upstream: read or update. A type that
+#                         routes values needs update. Making a manages or a schedules one takes rights on both
+#                         ends, the same for each (#3889). Either end's update ends one.
 #   on_delete             per end, what deleting that end does: removed, refused_while_filling or refused
 #   quorum_allowed        whether a relationship may join a quorum group
 #   fills_slots           whether a system slot can be filled through it

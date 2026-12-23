@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,10 +26,11 @@ import (
 // (approval_rejection), for the targets rejected, so the item comes back only
 // when the match finds something else.
 //
-// Seeing a record's item takes update on its service (component:update): the
-// service's side decides its links (#3889), and the same permission opens its
-// unmatched records (ADR-3624 decision 9). Approving one also takes read of
-// what it links to.
+// Approving one makes a link, so it takes edit and command rights on both ends
+// (#3889, link_rights.go). Someone who may edit one side sees the item and what
+// they are missing: update on the service shows all of its items, and update on a
+// component or system shows those that propose it, on a service the caller may
+// read.
 
 type recordApprovals struct{}
 
@@ -158,8 +160,23 @@ func recordWaitsArms() string {
 // being read first. Each lookup of a live link is an index probe by the
 // record or by the thing it leads to, never a read of every live link in the
 // fleet once per item decided.
-var waitingRecordsSQL = `
-	with waiting as not materialized (
+//
+// ends, when given, are the caller's update filters for components and systems,
+// which narrow it further to the items that propose one of theirs.
+func waitingRecordsSQL(ends ...readFilter) string {
+	with, theirs := "with ", ""
+	if len(ends) > 0 {
+		if ctes := joinReadFilters(ends...); ctes != "" {
+			with = ctes + ", "
+		}
+		var may []string
+		for _, f := range ends {
+			may = append(may, f.Pred("e.id"))
+		}
+		theirs = `
+	  and exists (select 1 from unnest(w.targets) e(id) where ` + strings.Join(may, " or ") + `)`
+	}
+	return with + `waiting as not materialized (
 		` + recordWaitsArms() + `
 	), placed as materialized (
 		select t.id from (
@@ -178,9 +195,10 @@ var waitingRecordsSQL = `
 	  and ($5::text is null or w.kind = $5)
 	  and ($6::uuid[] is null or exists (
 		select 1 from placed p where p.id = any(w.targets) or p.id = coalesce(r.downstream_component_id, r.downstream_system_id)))
-	  and not ` + rejectedSQL("w.kind", "w.service_id", "w.key_id", "w.value", "w.targets") + `
+	  and not ` + rejectedSQL("w.kind", "w.service_id", "w.key_id", "w.value", "w.targets") + theirs + `
 	order by w.decided_at desc nulls last, w.service_id, w.key_id, w.value
 	limit ` + strconv.Itoa(approvalsMost)
+}
 
 // waitingRecord is one row of waitingRecordsSQL.
 type waitingRecord struct {
@@ -208,13 +226,90 @@ func scanWaitingRecords(rows pgx.Rows) ([]waitingRecord, error) {
 }
 
 func (recordApprovals) List(ctx context.Context, tx pgx.Tx, f ApprovalFilter, sc ApprovalScopes) ([]Approval, error) {
-	// The services with anything waiting that the caller's update scope may
-	// reach, read by the partial index and bound into the statement, then each
-	// held to the whole of its grant (an exclusion the filter leaves to the
-	// check).
-	rf := newReadFilter(componentTable, sc.ComponentUpdate, 2)
+	// Every item of a service the caller may update.
+	edited, err := servicesWaiting(ctx, tx, f.upstreamID, sc.ComponentUpdate)
+	if err != nil {
+		return nil, err
+	}
+	ws, err := readWaitingRecords(ctx, tx, edited, f)
+	if err != nil {
+		return nil, err
+	}
+	// And of the services it may only read, those that propose a component or
+	// system it may update.
+	if !sc.ComponentUpdate.All {
+		others, err := servicesWaiting(ctx, tx, f.upstreamID, sc.ComponentRead)
+		if err != nil {
+			return nil, err
+		}
+		others = slices.DeleteFunc(others, func(id string) bool { return slices.Contains(edited, id) })
+		cf := newNamedReadFilter(componentTable, sc.ComponentUpdate, 7, "own_comp")
+		sf := newNamedReadFilter(systemTable, sc.SystemUpdate, 7+len(cf.Args), "own_sys")
+		more, err := readWaitingRecords(ctx, tx, others, f, cf, sf)
+		if err != nil {
+			return nil, err
+		}
+		may, err := mayUpdateTarget(ctx, tx, more, sc.RelationshipScopes)
+		if err != nil {
+			return nil, err
+		}
+		for i, w := range more {
+			if may[i] {
+				ws = append(ws, w)
+			}
+		}
+	}
+	return describeWaitingRecords(ctx, tx, ws, sc)
+}
+
+// mayUpdateTarget is whether the caller may update one of the things each record
+// proposes, in the order given.
+func mayUpdateTarget(ctx context.Context, q querier, ws []waitingRecord, sc RelationshipScopes) ([]bool, error) {
+	ids := map[string][]string{}
+	for _, w := range ws {
+		ids[w.targetKind] = append(ids[w.targetKind], w.targets...)
+	}
+	may := map[string]bool{}
+	for kind, of := range ids {
+		slices.Sort(of)
+		held, err := inScopeTreeMany(ctx, q, relationshipEndTable(kind), slices.Compact(of), sc.update(kind))
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(may, held)
+	}
+	out := make([]bool, len(ws))
+	for i, w := range ws {
+		out[i] = slices.ContainsFunc(w.targets, func(id string) bool { return may[id] })
+	}
+	return out, nil
+}
+
+// readWaitingRecords reads what waits on the services, as the filter narrows it
+// and, with ends, only what proposes a thing one of them admits.
+func readWaitingRecords(ctx context.Context, tx pgx.Tx, services []string, f ApprovalFilter, ends ...readFilter) ([]waitingRecord, error) {
+	if len(services) == 0 {
+		return nil, nil
+	}
+	args := []any{services, nil, nil, nil, nullIfEmpty(f.Kind), f.within}
+	for _, e := range ends {
+		args = append(args, e.Args...)
+	}
+	rows, err := tx.Query(ctx, waitingRecordsSQL(ends...), args...)
+	if err != nil {
+		return nil, fmt.Errorf("storage: read the records waiting for approval: %w", err)
+	}
+	return scanWaitingRecords(rows)
+}
+
+// servicesWaiting is the services with anything waiting that set admits (one,
+// when upstreamID names it), read by the partial index and bound into the
+// statement, then each held to the whole of its grant (an exclusion the filter
+// leaves to the check).
+func servicesWaiting(ctx context.Context, tx pgx.Tx, upstreamID string, set scope.Set) ([]string, error) {
+	rf := newReadFilter(componentTable, set, 2)
 	rows, err := tx.Query(ctx, rf.With+` select distinct s.service_id::text from service_record s
-		where (s.outcome in ('several', 'shared') or s.moved or s.first_match) and ($1::uuid is null or s.service_id = $1) and `+rf.Pred("s.service_id"), append([]any{nullIfEmpty(f.upstreamID)}, rf.Args...)...)
+		where (s.outcome in ('several', 'shared') or s.moved or s.first_match) and ($1::uuid is null or s.service_id = $1) and `+rf.Pred("s.service_id"), append([]any{nullIfEmpty(upstreamID)}, rf.Args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read the services with records waiting: %w", err)
 	}
@@ -222,23 +317,11 @@ func (recordApprovals) List(ctx context.Context, tx pgx.Tx, f ApprovalFilter, sc
 	if err != nil {
 		return nil, fmt.Errorf("storage: read the services with records waiting: %w", err)
 	}
-	may, err := inScopeTreeMany(ctx, tx, componentTable, services, sc.ComponentUpdate)
+	may, err := inScopeTreeMany(ctx, tx, componentTable, services, set)
 	if err != nil {
 		return nil, err
 	}
-	services = slices.DeleteFunc(services, func(id string) bool { return !may[id] })
-	if len(services) == 0 {
-		return nil, nil
-	}
-	rows, err = tx.Query(ctx, waitingRecordsSQL, services, nil, nil, nil, nullIfEmpty(f.Kind), f.within)
-	if err != nil {
-		return nil, fmt.Errorf("storage: read the records waiting for approval: %w", err)
-	}
-	ws, err := scanWaitingRecords(rows)
-	if err != nil {
-		return nil, err
-	}
-	return describeWaitingRecords(ctx, tx, ws, sc)
+	return slices.DeleteFunc(services, func(id string) bool { return !may[id] }), nil
 }
 
 // approvalThing is a component or system an item names, as the caller may
@@ -249,38 +332,44 @@ type approvalThing struct {
 }
 
 // describeWaitingRecords makes each waiting record an item: what it matched
-// on, what the service says the thing is, and the choices and the current link
-// named within the caller's read. The caller may update each one's service, so
-// it may approve one with a choice it can read.
+// on, what the service says the thing is, the choices and the current link named
+// within the caller's read, and what the caller lacks to approve it.
 func describeWaitingRecords(ctx context.Context, q querier, ws []waitingRecord, sc ApprovalScopes) ([]Approval, error) {
 	if len(ws) == 0 {
 		return nil, nil
 	}
 	asks := make([]recordAsk, len(ws))
-	var ids, services []string
+	var ids []string
+	var links []linkEnds
 	for i, w := range ws {
 		asks[i] = recordAsk{w.service, w.keyID, w.value}
-		ids = append(ids, w.targets...)
+		ids = append(append(ids, w.service), w.targets...)
 		if w.current != "" {
 			ids = append(ids, w.current)
 		}
-		services = append(services, w.service)
+		for _, id := range w.targets {
+			links = append(links, linkEnds{w.service, w.targetKind, id})
+		}
 	}
 	found, err := readFindings(ctx, q, asks, sc.ComponentRead, sc.SystemRead)
 	if err != nil {
 		return nil, err
 	}
-	things, err := approvalThings(ctx, q, ids, sc)
-	if err != nil {
-		return nil, err
-	}
-	svcs, err := approvalThings(ctx, q, services, sc)
+	things, err := approvalThings(ctx, q, ids, sc.RelationshipScopes)
 	if err != nil {
 		return nil, err
 	}
 	places, err := placeNames(ctx, q, things, sc.LocationRead)
 	if err != nil {
 		return nil, err
+	}
+	missing, err := missingLinkRights(ctx, q, links, sc.RelationshipScopes)
+	if err != nil {
+		return nil, err
+	}
+	lacks := make(map[linkEnds][]LinkRight, len(links))
+	for i, l := range links {
+		lacks[l] = missing[i]
 	}
 	out := make([]Approval, 0, len(ws))
 	for i, w := range ws {
@@ -289,13 +378,13 @@ func describeWaitingRecords(ctx context.Context, q querier, ws []waitingRecord, 
 			continue
 		}
 		a := Approval{ID: w.id(), Kind: w.kind, ProposedAt: w.decided, MatchedOn: MatchedOn{LookedUp: f.MatchedOn}, Found: len(w.targets),
-			Subject:    ApprovalSubject{Kind: "record", Name: w.value, Key: w.key, Label: makeAndModel(f.says)},
-			Permission: "component:update", CurrentBy: w.by, Choices: []MatchedThing{}}
+			Subject:     ApprovalSubject{Kind: "record", Name: w.value, Key: w.key, Label: makeAndModel(f.says)},
+			Permissions: linkRights(w.targetKind), CurrentBy: w.by, Choices: []MatchedThing{}}
 		if w.kind == ApprovalAmbiguousMatch {
 			a.Found = max(f.Found, len(w.targets))
 			a.More = a.Found > len(w.targets)
 		}
-		if s, ok := svcs[w.service]; ok {
+		if s, ok := things[w.service]; ok {
 			up := s.MatchedThing
 			a.Upstream = &up
 		}
@@ -313,7 +402,16 @@ func describeWaitingRecords(ctx context.Context, q querier, ws []waitingRecord, 
 			}
 		}
 		slices.SortStableFunc(a.Choices, func(x, y MatchedThing) int { return strings.Compare(x.Name, y.Name) })
-		a.CanApprove = len(a.Choices) > 0
+		for _, id := range w.targets {
+			l := linkEnds{w.service, w.targetKind, id}
+			_, readable := things[id]
+			a.CanApprove = a.CanApprove || (readable && len(lacks[l]) == 0)
+			for _, m := range nameMissing(l, lacks[l], things) {
+				if !slices.Contains(a.Missing, m) {
+					a.Missing = append(a.Missing, m)
+				}
+			}
+		}
 		if w.current != "" {
 			if t, ok := things[w.current]; ok {
 				cur := t.MatchedThing
@@ -424,7 +522,7 @@ func rePointRecords(ctx context.Context, q querier, it parsedRecordItem) ([]reco
 
 // approvalThings reads the components and systems among ids that the caller
 // may read, each with where it is. One outside its read is absent.
-func approvalThings(ctx context.Context, q querier, ids []string, sc ApprovalScopes) (map[string]approvalThing, error) {
+func approvalThings(ctx context.Context, q querier, ids []string, sc RelationshipScopes) (map[string]approvalThing, error) {
 	slices.Sort(ids)
 	ids = slices.Compact(ids)
 	out := map[string]approvalThing{}
@@ -528,8 +626,9 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 	if !ok {
 		return ApprovalDone{}, ErrApprovalNotFound
 	}
-	// The service: outside read is not found, inside read and outside update
-	// is the service's own refusal.
+	// The service: outside read is not found. Rejecting takes update on it.
+	// Approving takes every right a link does, checked once the item says what
+	// it links to.
 	readable, err := inScopeTree(ctx, tx, componentTable, it.service, sc.ComponentRead)
 	if err != nil {
 		return ApprovalDone{}, err
@@ -537,10 +636,13 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 	if !readable {
 		return ApprovalDone{}, ErrApprovalNotFound
 	}
-	if ok, err := inScopeTree(ctx, tx, componentTable, it.service, sc.ComponentUpdate); err != nil {
+	edits, err := inScopeTree(ctx, tx, componentTable, it.service, sc.ComponentUpdate)
+	if err != nil {
 		return ApprovalDone{}, err
-	} else if !ok {
-		return ApprovalDone{}, &RelationshipEndError{End: "upstream", Kind: relationship.KindComponent, Err: ErrComponentForbidden}
+	}
+	forbidden := &RelationshipEndError{End: endUpstream, Kind: relationship.KindComponent, Err: ErrComponentForbidden}
+	if !edits && !approve {
+		return ApprovalDone{}, forbidden
 	}
 	// The record is held first, and what it waits for now is read after. A
 	// re-point writes the record it takes the link from too, so it holds both.
@@ -553,7 +655,7 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 	if err := holdRecords(ctx, tx, it.service, recs...); err != nil {
 		return ApprovalDone{}, err
 	}
-	rows, err := tx.Query(ctx, waitingRecordsSQL, []string{it.service}, it.service, it.keyID, it.value, it.kind, nil)
+	rows, err := tx.Query(ctx, waitingRecordsSQL(), []string{it.service}, it.service, it.keyID, it.value, it.kind, nil)
 	if err != nil {
 		return ApprovalDone{}, fmt.Errorf("storage: read what the record waits for: %w", err)
 	}
@@ -562,6 +664,17 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 		return ApprovalDone{}, err
 	}
 	i := slices.IndexFunc(ws, func(w waitingRecord) bool { return w.kind == it.kind && w.moveDigest() == it.digest })
+	// Someone the list does not show the item to is refused the same whether it
+	// waits or not, so approving is no way to ask.
+	if !edits {
+		sees, err := mayUpdateTarget(ctx, tx, ws, sc.RelationshipScopes)
+		if err != nil {
+			return ApprovalDone{}, err
+		}
+		if i < 0 || !sees[i] {
+			return ApprovalDone{}, forbidden
+		}
+	}
 	if i < 0 {
 		return ApprovalDone{}, ErrApprovalChanged
 	}
@@ -594,6 +707,9 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 			return ApprovalDone{}, ErrApprovalChoice
 		}
 		target = choice
+	}
+	if err := holdToLink(ctx, tx, linkEnds{it.service, w.targetKind, target}, sc.RelationshipScopes); err != nil {
+		return ApprovalDone{}, err
 	}
 	start, err := linkStart(ctx, tx, relationship.TypeManages, it.service, it.keyID, w.value, target)
 	if err != nil {

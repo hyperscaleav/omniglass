@@ -1,8 +1,8 @@
 ---
-title: "A match proposes, a service decides its links, and a component governs its commands"
+title: "A match proposes, both sides decide a link, and a component governs its commands"
 date: 2026-12-22
 status: Accepted
-summary: "Two rules. `command:issue` on a component is the whole check for a command that goes through the platform that manages it, and the caller gains nothing else there. Because reads and commands follow a link, a person who runs the platform decides each one: a driver's match only proposes, and making or approving a link takes `component:update` on the service and read of what it links to. Update on either end ends one. A new platform's proposals are listed on its own page, to approve in one go."
+summary: "Two rules. `command:issue` on a component is the whole check for a command that goes through the platform that manages it, and the caller gains nothing else there. Because reads and commands follow a link, a person with rights on both sides decides each one: a driver's match only proposes, and making or approving a link takes `component:update` and `command:issue` on both the service and the component. A link to a system takes update on both ends. Update on either end ends one. A new platform's proposals are listed on its own page, to approve in one go."
 refs: [3889, 3764, 3633, 3753, 3760, 3761, 1282]
 ---
 
@@ -20,10 +20,18 @@ refs: [3889, 3764, 3633, 3753, 3760, 3761, 1282]
      line with [ADR-3869](/developer/architecture/decisions/adr-3869/). The audit row names the person, the display
      and the platform. The same rule holds for an action on a switch port or an outlet, when #3753 builds
      those.
-  3. **The service decides its links.** Reads and commands follow a link, so whoever runs the service
-     decides who its records are about. Making a manages or a schedules relationship by hand, or approving
-     one, takes `component:update` on the service and read of what it links to. Update of what it links to
-     is no longer asked. A caller cannot approve what it cannot see: it is counted for them, not named.
+  3. **Both sides decide a link, with edit and command rights.** A link lets a platform write about a
+     component, and lets people send commands to the component through the platform. So making one by hand, or
+     approving a first match, an ambiguous match, a move or a re-point, takes `component:update` and
+     `command:issue` on the service and on the component. A system takes no commands itself, so a link to one
+     takes `component:update` on the service and `system:update` on the system. It is one check, the same for a
+     manages and a schedules relationship. Missing one is a 403 that says which right, and on what.
+     This is what keeps point 2 true: nobody can link a platform's record to a component of their own and
+     then command the real device through it.
+     Someone who may edit one side only sees the proposal, with what they are missing, and cannot approve it.
+     They have to be able to read the service. A caller cannot approve what it cannot see: it is counted for
+     them, not named. Owner, Admin and Operator hold all of it in their scope. Deploy does not, since it has no
+     `command:issue`.
   4. **Either side ends a link.** Update on the service or on what it links to is enough, whether or not
      the caller can read the other end. Someone who sees wrong data on their own component can stop it. A
      manages link a person ended is remembered, so the match never proposes it again. Removing an ended
@@ -46,16 +54,18 @@ refs: [3889, 3764, 3633, 3753, 3760, 3761, 1282]
 - **Context:** the architect, 2026-12-22: "When we delegate commands and telemetry to a component, access
   to those commands and telemetry is governed by the component." The point is to hand an integrator the
   service work for one system without giving them the platform, its other displays, or its secrets. That
-  makes the link itself matter more, so the same talk settled that whoever may edit the service decides
-  every link.
+  makes the link itself matter more, so a person decides every link. On 2026-12-23 the architect settled who:
+  someone with edit and command rights on both ends, since most of the time the same admins own both.
 - **Tried and dropped:** a rule that tracked who typed or reported each compared value, and linked by
   itself only when that person or component could have made the link by hand. It guarded every way a value can
   come in, instead of the one place a link is made. Each new way in needed its own check, and a miss in
   any of them was a hole. Linking by itself was dropped too, with a setting on each service to turn it off:
   a link carries reads and commands, so a person decides it.
 - **Cost accepted:** a new platform links nothing until someone approves its list, and a component added
-  later waits for one more approval.
+  later waits for one more approval. Someone who may edit both ends but not command them, as Deploy does, asks
+  an Operator or an Admin to approve.
 - **Not chosen:** asking for the permission on both ends of a command (one system could not be handed over
   without the platform); a separate permission to send through a platform (a second grant to keep for each
-  hand-over); asking for update on both ends of a link (someone who runs the platform could not link a
-  display they can only see).
+  hand-over); letting whoever may edit the service decide its links with read of the component (built first:
+  someone who may edit a platform but not command it could link its record of a boardroom display to a spare
+  component of their own, then reboot the display through it); a different rule for each kind of link.

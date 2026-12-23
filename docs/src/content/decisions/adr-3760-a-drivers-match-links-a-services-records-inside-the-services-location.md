@@ -2,7 +2,7 @@
 title: "A driver's match links a service's records, inside the service's location"
 date: 2026-12-17
 status: "Accepted"
-summary: "The driver says how a record is told from another, by comparing values and never names. Exactly one component or system that fits is proposed, and a person approves it ([ADR-3889](/developer/architecture/decisions/adr-3889/) ended linking by itself); two or more never link, and neither are two records that fit one thing. It looks only at the service's location and below, which the query enforces, and every change that widens that takes update on all it adds. A person's link is never touched, and a link a person ended is never made again."
+summary: "The driver says how a record is told from another, by comparing values and never names. Exactly one component or system that fits is proposed, and a person with rights on both ends approves it ([ADR-3889](/developer/architecture/decisions/adr-3889/) ended linking by itself); two or more never link, and neither are two records that fit one thing. It looks only at the service's location and below, which the query enforces, and every change that widens that takes update on all it adds. A person's link is never touched, and a link a person ended is never made again."
 refs: [3760, 3624, 3639, 3761, 3087, 1395, 1282, 3294, 3062]
 ---
 
@@ -15,7 +15,7 @@ refs: [3760, 3624, 3639, 3761, 3087, 1395, 1282, 3294, 3062]
 - **Decision:** (#3760)
   1. **The driver declares it.** Match lines sit under `provides`, beside the record key. There is no switch to
      turn on. (**Amended (#3889):** a match no longer links by itself. It proposes each link as data
-     arrives, and a person who may update the service approves it,
+     arrives, and a person with edit and command rights on both ends approves it,
      [ADR-3889](/developer/architecture/decisions/adr-3889/). Read "links" below as "proposes to link".) The
      lines are tried in order, and the first line that finds anything settles it.
   2. **Values, never names.** Each line holds one plain equals between a value of the record and one of the
@@ -36,7 +36,7 @@ refs: [3760, 3624, 3639, 3761, 3087, 1395, 1282, 3294, 3062]
      matters when one install holds several customers or colleges. Only a service at the top of the fleet with no location matches everywhere.
      One inside a component with no location anywhere above matches nothing. The fence is in the query that finds
      and again in the one that writes. (**Amended (#3889):** the match writes no link, so the fence bounds
-     what it proposes. A person may link anything they can see.)
+     what it proposes. A person may link anything they hold the rights for.)
   5. **Widening the fence takes update on what is added.** Making, moving or re-typing a service so that it can
      match more takes `component:update` and `system:update` over all it newly reaches. So does every other change
      that widens it: moving a location or a system under a service's location, and adding or changing a driver's
@@ -60,8 +60,8 @@ refs: [3760, 3624, 3639, 3761, 3087, 1395, 1282, 3294, 3062]
      split in half until the failing record is found, and that record is set aside and tried again later, so
      one bad record never holds up the rest.
   10. **An unmatched record keeps its latest values to read.** The latest value of each metric and property it
-     sent, with no history, events or logs, beside its compared values, for people who can approve its match
-     (`component:update` on the managing component, as the unmatched list asks).
+     sent, with no history, events or logs, beside its compared values, for people who may update the managing
+     component, as the unmatched list asks (**amended (#3889):** approving the match takes more than that).
      They go when it links or leaves the unmatched list.
 - **Rejected:**
   - Matching by name, even as a last line. Names are shared and changed, and the link would look as sure as one

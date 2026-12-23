@@ -40,8 +40,8 @@ func TestAFirstMatchWaitsForApproval(t *testing.T) {
 	if !on(a, "Serial number", "SN4") {
 		t.Errorf("it matched on %+v, want the serial number SN4", a.MatchedOn)
 	}
-	if a.Permission != "component:update" || !a.CanApprove {
-		t.Errorf("it needs %q (may approve: %v)", a.Permission, a.CanApprove)
+	if len(a.Permissions) != 4 || !a.CanApprove {
+		t.Errorf("it needs %+v (may approve: %v)", a.Permissions, a.CanApprove)
 	}
 	for kind, want := range map[string]int{storage.ApprovalFirstMatch: 1, storage.ApprovalLinkMove: 0} {
 		if n := len(r.approvals(storage.ApprovalFilter{Kind: kind}, allApprovalScopes())); n != want {
@@ -283,9 +283,9 @@ func TestALinkAnOlderMatchMadeStands(t *testing.T) {
 	r.none("a person ended it")
 }
 
-// Someone who may update the service and read what a record matches approves
+// Someone who may edit and command the service and what a record matches approves
 // it. What they cannot read is counted, not named, and not theirs to approve.
-func TestApprovingTakesTheServiceAndReadOfItsTarget(t *testing.T) {
+func TestApprovingTakesBothSidesAndReadOfItsTarget(t *testing.T) {
 	t.Parallel()
 	r := newMatchRig(t)
 	r.at("cloud", "platform", "")
@@ -296,9 +296,10 @@ func TestApprovingTakesTheServiceAndReadOfItsTarget(t *testing.T) {
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
 	r.hears("cloud", "ucc-device-id", "d2", "serial-number=SN2")
 	r.match()
-	cloud := scope.Set{SelfIDs: []string{r.ids["cloud"]}}
+	both := scope.Set{SelfIDs: []string{r.ids["cloud"], r.ids["codec-1"]}}
+	every := scope.Set{SelfIDs: []string{r.ids["cloud"], r.ids["codec-1"], r.ids["codec-2"]}}
 	sc := storage.ApprovalScopes{LocationRead: all, RelationshipScopes: storage.RelationshipScopes{
-		ComponentRead: scope.Set{SelfIDs: []string{r.ids["cloud"], r.ids["codec-1"]}}, ComponentUpdate: cloud}}
+		ComponentRead: both, ComponentUpdate: every, ComponentCommand: every}}
 	items := map[string]storage.Approval{}
 	for _, a := range r.approvals(storage.ApprovalFilter{}, sc) {
 		items[a.Subject.Name] = a
@@ -320,24 +321,129 @@ func TestApprovingTakesTheServiceAndReadOfItsTarget(t *testing.T) {
 	}
 	r.wantLink("approved", "cloud", "d1", "codec-1 by proposal")
 	r.wantLink("refused", "cloud", "d2", "")
-	// Someone who may update the components and not the service sees no item
-	// and may decide none.
+	// Someone who may edit and command a component, and only read the service,
+	// sees what is proposed for it and what is missing, and may decide nothing.
+	codecs := scope.Set{SelfIDs: []string{r.ids["codec-1"], r.ids["codec-2"]}}
 	editor := storage.ApprovalScopes{LocationRead: all, RelationshipScopes: storage.RelationshipScopes{ComponentRead: all,
-		ComponentUpdate: scope.Set{SelfIDs: []string{r.ids["codec-1"], r.ids["codec-2"]}}}}
-	if got := r.approvals(storage.ApprovalFilter{}, editor); len(got) != 0 {
-		t.Errorf("the components' editor sees %+v, want nothing", got)
+		ComponentUpdate: codecs, ComponentCommand: codecs}}
+	got := r.approvals(storage.ApprovalFilter{}, editor)
+	if len(got) != 1 || got[0].Subject.Name != "d2" || got[0].CanApprove {
+		t.Fatalf("the components' editor sees %+v, want d2 alone and not approvable", got)
+	}
+	lacksOnly := func(missing []storage.MissingRight) bool {
+		return len(missing) == 2 && missing[0].On.Name == "cloud" && missing[0].Permission == "component:update" &&
+			missing[1].On.Name == "cloud" && missing[1].Permission == "command:issue"
+	}
+	if !lacksOnly(got[0].Missing) {
+		t.Errorf("it says %+v is missing, want edit and command rights on the service", got[0].Missing)
 	}
 	res, err = r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{{ID: items["d2"].ID}}, editor)
 	r.must(err)
-	if !errors.As(res[0].Err, &end) || end.End != "upstream" {
-		t.Errorf("approving with update on the component alone: %v, want the service's refusal", res[0].Err)
+	var rights *storage.LinkRightsError
+	if !errors.As(res[0].Err, &rights) || !lacksOnly(rights.Missing) {
+		t.Errorf("approving with rights on the component alone: %v, want what is missing on the service", res[0].Err)
+	}
+	if res, err = r.gw.RejectApprovals(r.ctx, "", []string{items["d2"].ID}, editor); err != nil || !errors.As(res[0].Err, &end) || end.End != "upstream" {
+		t.Errorf("rejecting with rights on the component alone: %v %v, want the service's refusal", res, err)
 	}
 	r.wantLink("the components' editor", "cloud", "d2", "")
+	// One who may only read both is told the same whether the item waits or not.
+	reader := storage.ApprovalScopes{LocationRead: all, RelationshipScopes: storage.RelationshipScopes{ComponentRead: all}}
+	if got := r.approvals(storage.ApprovalFilter{}, reader); len(got) != 0 {
+		t.Errorf("a reader of both sees %+v, want nothing", got)
+	}
+	res, err = r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{{ID: items["d2"].ID}, {ID: items["d1"].ID}}, reader)
+	r.must(err)
+	if !errors.As(res[0].Err, &end) || !errors.As(res[1].Err, &end) || res[0].Err.Error() != res[1].Err.Error() {
+		t.Errorf("a reader approving one that waits: %v, and one that is gone: %v; want the same refusal", res[0].Err, res[1].Err)
+	}
+}
+
+// Every kind of proposal takes the same four rights (#3889): a first match, an
+// ambiguous match, a move and a re-point are each refused to someone who lacks
+// one of them, and go through with all four. A move also ends a link, which
+// update on the service is enough for: the component it leaves needs nothing.
+func TestEveryKindOfProposalTakesTheSameRights(t *testing.T) {
+	t.Parallel()
+	for kind, set := range map[string]func(r *matchRig) string{
+		storage.ApprovalFirstMatch: func(r *matchRig) string {
+			r.says("codec-2", "serial-number", "SN2")
+			r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN2")
+			return ""
+		},
+		storage.ApprovalAmbiguousMatch: func(r *matchRig) string {
+			r.says("codec-1", "serial-number", "SN2")
+			r.says("codec-2", "serial-number", "SN2")
+			r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN2")
+			return r.ids["codec-2"]
+		},
+		storage.ApprovalLinkMove: func(r *matchRig) string {
+			r.says("codec-1", "serial-number", "SN1")
+			r.says("codec-2", "serial-number", "SN2")
+			r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
+			r.matchAndApprove()
+			r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN2")
+			return ""
+		},
+		storage.ApprovalRePoint: func(r *matchRig) string {
+			r.says("codec-2", "serial-number", "SN2")
+			r.hears("cloud", "ucc-device-id", "d0", "serial-number=SN2")
+			r.matchAndApprove()
+			r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN2")
+			return ""
+		},
+	} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			r := newMatchRig(t)
+			r.at("cloud", "platform", "")
+			r.at("codec-1", "", "")
+			r.at("codec-2", "", "")
+			choice := set(r)
+			r.match()
+			a := r.only(kind)
+			if a.Kind != kind {
+				t.Fatalf("the item is a %s", a.Kind)
+			}
+			on := func(names ...string) (s scope.Set) {
+				for _, n := range names {
+					s.SelfIDs = append(s.SelfIDs, r.ids[n])
+				}
+				return s
+			}
+			approve := func(update, command scope.Set) error {
+				res, err := r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{{ID: a.ID, Choice: choice}}, storage.ApprovalScopes{LocationRead: all,
+					RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: update, ComponentCommand: command}})
+				r.must(err)
+				return res[0].Err
+			}
+			both := on("cloud", "codec-2")
+			for _, c := range []struct {
+				end, permission, on string
+				update, command     scope.Set
+			}{
+				{"upstream", "component:update", "cloud", on("codec-2"), both},
+				{"upstream", "command:issue", "cloud", both, on("codec-2")},
+				{"downstream", "component:update", "codec-2", on("cloud"), both},
+				{"downstream", "command:issue", "codec-2", both, on("cloud")},
+			} {
+				var rights *storage.LinkRightsError
+				if err := approve(c.update, c.command); !errors.As(err, &rights) || len(rights.Missing) != 1 || rights.Missing[0].End != c.end ||
+					rights.Missing[0].Permission != c.permission || rights.Missing[0].On.Name != c.on {
+					t.Errorf("without %s on %s: %v, want a refusal that says so", c.permission, c.on, err)
+				}
+			}
+			if err := approve(both, both); err != nil {
+				t.Fatalf("with all four: %v", err)
+			}
+			r.wantLink("approved", "cloud", "d1", "codec-2 by proposal")
+		})
+	}
 }
 
 // The list narrows to one service's items (#3889), for the service's own page.
-// A service the caller cannot read is not found, and one it can read and not
-// update lists nothing.
+// A service the caller cannot read is not found, and one it can read lists
+// nothing when they may update neither it nor what it proposes.
 func TestApprovalsNarrowToOneService(t *testing.T) {
 	t.Parallel()
 	r := newMatchRig(t)
@@ -356,7 +462,7 @@ func TestApprovalsNarrowToOneService(t *testing.T) {
 		}
 	}
 	sc := storage.ApprovalScopes{LocationRead: all, RelationshipScopes: storage.RelationshipScopes{
-		ComponentRead: scope.Set{SelfIDs: []string{r.ids["cloud-1"]}}, ComponentUpdate: scope.Set{SelfIDs: []string{r.ids["codec-1"]}}}}
+		ComponentRead: scope.Set{SelfIDs: []string{r.ids["cloud-1"]}}, ComponentUpdate: scope.Set{SelfIDs: []string{r.ids["codec-2"]}}}}
 	if got := r.approvals(storage.ApprovalFilter{Upstream: "cloud-1"}, sc); len(got) != 0 {
 		t.Errorf("a reader of the service lists %+v, want nothing", got)
 	}

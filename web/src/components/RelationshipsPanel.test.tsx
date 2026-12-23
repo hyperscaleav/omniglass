@@ -684,21 +684,25 @@ describe("RelationshipsPanel", () => {
         expect(made!.body).toEqual({ type: "manages", upstream: PLATFORM, key: "ucc-device-id", value: "dev-9", downstream_kind: "component", downstream: uuidFor("panel-1") });
       });
 
-      it("offers every candidate the reader can see, though it may update none of them (#3889)", async () => {
-        const two = { ...codec9, match: { ...codec9.match, found: 2, candidates: [
+      it("offers a candidate only when the reader may update that candidate's row (#3835, #3889)", async () => {
+        const three = { ...codec9, match: { ...codec9.match, found: 3, candidates: [
           { kind: "component", id: CODEC, name: "codec-1", label: "Codec 1" },
           { kind: "component", id: uuidFor("panel-1"), name: "panel-1", label: "Panel 1" },
+          { kind: "component", id: uuidFor("elsewhere"), name: "elsewhere", label: "Elsewhere" },
         ] } };
-        const q = await mount({ rels: bound, unmatched: inbox(two), components: readOnly });
+        const comps = components.map((c) => (c.id === uuidFor("panel-1") ? { ...c, actions: ["read"] } : c));
+        const q = await mount({ rels: bound, unmatched: inbox(three), components: comps });
         const panel = await openUnmatched(q, "dev-9", "ucc-device-id");
         const found = within(panel).getByTestId("unmatched-candidates");
-        for (const name of ["Manage dev-9 as Codec 1", "Manage dev-9 as Panel 1"]) {
-          expect((within(found).getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(false);
-        }
-        // The picker offers them too.
+        expect((within(found).getByRole("button", { name: "Manage dev-9 as Codec 1" }) as HTMLButtonElement).disabled).toBe(false);
+        // Read only on its own row, and a row the page does not know: neither may be chosen.
+        expect((within(found).getByRole("button", { name: "Manage dev-9 as Panel 1" }) as HTMLButtonElement).disabled).toBe(true);
+        expect((within(found).getByRole("button", { name: "Manage dev-9 as Elsewhere" }) as HTMLButtonElement).disabled).toBe(true);
+        // The picker leaves them out too.
         fireEvent.click(within(panel).getByRole("button", { name: "Manage dev-9" }));
         const picker = within(panel).getByLabelText("What dev-9 is about") as HTMLSelectElement;
-        expect(Array.from(picker.options).map((o) => o.value)).toContain(`component:${uuidFor("panel-1")}`);
+        expect(Array.from(picker.options).map((o) => o.value)).not.toContain(`component:${uuidFor("panel-1")}`);
+        expect(Array.from(picker.options).map((o) => o.value)).toContain(`component:${CODEC}`);
       });
 
       it.each([
@@ -832,7 +836,7 @@ describe("RelationshipsPanel", () => {
       const panel = await openUnmatched(q);
       fireEvent.click(within(panel).getByRole("button", { name: "Manage zr-annex-1" }));
       const picker = within(panel).getByLabelText("What zr-annex-1 is about") as HTMLSelectElement;
-      // What the caller can see, never the managing component itself.
+      // What the caller may link to, never the managing component itself.
       const values = Array.from(picker.options).map((o) => o.value);
       expect(values).toContain(`system:${uuidFor("annex")}`);
       expect(values).toContain(`component:${uuidFor("panel-1")}`);

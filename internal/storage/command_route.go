@@ -58,7 +58,9 @@ func (r *commandRoute) columns() [6]any {
 // waits in the queue, and times out with the reason). componentID is resolved,
 // and the caller's command:issue on it already checked, as for IssueCommand.
 // That is the whole check: a command the component hands to its manager is the
-// component's, so the caller needs nothing on the manager (#3889).
+// component's, so the caller needs nothing on the manager (#3889). Whoever made
+// the link held command:issue on both (holdToLink), so a link gives nobody a way
+// to command what they could not.
 func (p *PG) IssueComponentCommand(ctx context.Context, actorID, componentID, commandType, instance string, value, params json.RawMessage) (*Command, error) {
 	ct, err := p.GetCommandType(ctx, commandType)
 	if err != nil {

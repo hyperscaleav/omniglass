@@ -4,7 +4,7 @@ import type { ApprovalBody, ApprovalResultBody } from "../api/api.gen";
 
 // The approvals inbox (#3761): every change that waits for an approver, from
 // every source, in one list. Each item has a kind, a subject (what it is
-// about), and whether the reader can approve it.
+// about), and what the reader is missing to approve it.
 // The first kinds come from the driver's match. The server holds every item to
 // its permission; this only keeps the page from offering what it would refuse.
 
@@ -70,9 +70,35 @@ export function choiceOf(a: Approval, picked: string | undefined): string | unde
   return undefined;
 }
 
-// mayApprove is whether the reader may approve an item now: it can see what
-// the item links to, and an item with several choices has one picked.
-export const mayApprove = (a: Approval, picked: string | undefined) => a.can_approve && choiceOf(a, picked) !== undefined;
+// mayApprove is whether the reader may approve an item now: an item with several
+// choices has one picked, and nothing is missing on the service or on that one.
+export const mayApprove = (a: Approval, picked: string | undefined) => {
+  const choice = choiceOf(a, picked);
+  return a.can_approve && choice !== undefined && !(a.missing ?? []).some((m) => m.end === "upstream" || m.on.id === choice);
+};
+
+export type MissingLine = { permissions: string; on: NonNullable<Approval["missing"]>[number]["on"][] };
+
+// missingLines is what the reader lacks to approve an item (#3889), a line for
+// each set of permissions with the things they are missing on, the service first.
+// Of an item with several choices it says the rest of only the one picked, and of
+// all of them when none can be approved.
+export function missingLines(a: Approval, picked: string | undefined): MissingLine[] {
+  const byThing = new Map<string, MissingLine>();
+  for (const m of a.missing ?? []) {
+    if (m.end === "downstream" && (picked ? m.on.id !== picked : a.can_approve)) continue;
+    const line = byThing.get(m.on.id);
+    if (line) line.permissions += `, ${m.permission}`;
+    else byThing.set(m.on.id, { permissions: m.permission, on: [m.on] });
+  }
+  const out: MissingLine[] = [];
+  for (const line of byThing.values()) {
+    const same = out.find((x) => x.permissions === line.permissions);
+    if (same) same.on.push(...line.on);
+    else out.push(line);
+  }
+  return out;
+}
 
 // resultWords sums up what became of a batch: how many went through, and
 // each refusal's reason once with how many it held back.

@@ -104,8 +104,8 @@ func TestAnAmbiguousRecordWaitsNamingEveryCandidate(t *testing.T) {
 	if got := choiceNames(a); !slices.Equal(got, []string{"codec-1", "codec-2", "codec-3", "codec-4"}) || a.Found != 4 {
 		t.Errorf("the item names %v of %d, want all four", got, a.Found)
 	}
-	if a.Permission != "component:update" || !a.CanApprove || !on(a, "Serial number", "SN1") {
-		t.Errorf("the item needs %q (may approve: %v), matched on %+v", a.Permission, a.CanApprove, a.MatchedOn)
+	if len(a.Permissions) != 4 || !a.CanApprove || !on(a, "Serial number", "SN1") {
+		t.Errorf("the item needs %+v (may approve: %v), matched on %+v", a.Permissions, a.CanApprove, a.MatchedOn)
 	}
 	// The pairing panel names every one too.
 	us, err := r.gw.ListUnmatchedRecords(r.ctx, "cloud", all, all)
@@ -307,32 +307,41 @@ func TestTheInboxFiltersAndHoldsEachItemToItsPermission(t *testing.T) {
 	if _, err := r.gw.ListApprovals(r.ctx, storage.ApprovalFilter{Kind: "nonsense"}, sc); !errors.Is(err, storage.ErrApprovalKind) {
 		t.Errorf("an unknown kind: %v", err)
 	}
-	// A caller who may update in the east alone sees the east's item.
+	// A caller who may edit and command in the east alone sees the east's item,
+	// and may approve it.
+	inEast := scope.Set{LocationIDs: []string{r.ids["east"]}}
 	east := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, SystemRead: all,
-		ComponentUpdate: scope.Set{LocationIDs: []string{r.ids["east"]}}, SystemUpdate: scope.Set{LocationIDs: []string{r.ids["east"]}}}, LocationRead: all}
-	if got := r.approvals(storage.ApprovalFilter{}, east); len(got) != 1 || got[0].Subject.Name != "de" {
-		t.Errorf("the east's admin sees %+v, want de alone", got)
+		ComponentUpdate: inEast, ComponentCommand: inEast, SystemUpdate: inEast}, LocationRead: all}
+	if got := r.approvals(storage.ApprovalFilter{}, east); len(got) != 1 || got[0].Subject.Name != "de" || !got[0].CanApprove {
+		t.Errorf("the east's admin sees %+v, want de alone, approvable", got)
 	}
-	// One who may update the service and only read what it would link to sees
-	// the item and approves it.
+	// One who holds both rights on the service and on one of its two choices sees
+	// the item, and may approve it with that choice and not the other.
+	some := scope.Set{SelfIDs: []string{r.ids["cloud-e"], r.ids["e1"]}}
 	svc := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, SystemRead: all,
-		ComponentUpdate: scope.Set{SelfIDs: []string{r.ids["cloud-e"]}}}, LocationRead: all}
+		ComponentUpdate: some, ComponentCommand: some}, LocationRead: all}
 	got := r.approvals(storage.ApprovalFilter{}, svc)
-	if len(got) != 1 || !got[0].CanApprove || len(got[0].Choices) != 2 {
-		t.Fatalf("the service's admin sees %+v, want one item it may approve", got)
+	if len(got) != 1 || !got[0].CanApprove || len(got[0].Choices) != 2 || len(got[0].Missing) != 2 || got[0].Missing[0].On.Name != "e2" || got[0].Missing[1].On.Name != "e2" {
+		t.Fatalf("the service's admin sees %+v, want one item it may approve, with two rights missing on e2", got)
 	}
-	// One who may update the choice and not the service sees nothing, and its
-	// approval is refused.
-	display := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, SystemRead: all,
-		ComponentUpdate: scope.Set{SelfIDs: []string{r.ids["e1"]}}}, LocationRead: all}
-	if n := len(r.approvals(storage.ApprovalFilter{}, display)); n != 0 {
-		t.Errorf("the choice's editor sees %d items, want none", n)
-	}
-	res, err := r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{{ID: got[0].ID, Choice: r.ids["e1"]}}, display)
+	var rights *storage.LinkRightsError
+	res, err := r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{{ID: got[0].ID, Choice: r.ids["e2"]}}, svc)
 	r.must(err)
-	var end *storage.RelationshipEndError
-	if !errors.As(res[0].Err, &end) || end.End != "upstream" {
-		t.Errorf("approving with update on the choice alone: %v", res[0].Err)
+	if !errors.As(res[0].Err, &rights) {
+		t.Errorf("approving with the choice it lacks rights on: %v", res[0].Err)
+	}
+	// One who holds them on a choice and not the service sees the item, and its
+	// approval is refused.
+	e1 := scope.Set{SelfIDs: []string{r.ids["e1"]}}
+	display := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, SystemRead: all,
+		ComponentUpdate: e1, ComponentCommand: e1}, LocationRead: all}
+	if theirs := r.approvals(storage.ApprovalFilter{}, display); len(theirs) != 1 || theirs[0].ID != got[0].ID || theirs[0].CanApprove {
+		t.Errorf("the choice's editor sees %+v, want the item and no say in it", theirs)
+	}
+	res, err = r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{{ID: got[0].ID, Choice: r.ids["e1"]}}, display)
+	r.must(err)
+	if !errors.As(res[0].Err, &rights) || rights.Missing[0].End != "upstream" {
+		t.Errorf("approving with rights on the choice alone: %v", res[0].Err)
 	}
 	r.wantLink("refused", "cloud-e", "de", "")
 	// Several at once: each item on its own, so the west's is refused to the
@@ -355,7 +364,7 @@ func (fakeSource) Kinds() []string { return []string{"proposed_connection"} }
 
 func (fakeSource) List(context.Context, pgx.Tx, storage.ApprovalFilter, storage.ApprovalScopes) ([]storage.Approval, error) {
 	return []storage.Approval{{ID: "proposed_connection~1", Kind: "proposed_connection", Subject: storage.ApprovalSubject{Kind: "port", Name: "gi1/0/3"},
-		Permission: "component:update", CanApprove: true}}, nil
+		Permissions: []storage.LinkRight{{End: "upstream", Permission: "component:update"}}, CanApprove: true}}, nil
 }
 
 func (f fakeSource) Decide(_ context.Context, _ pgx.Tx, _ string, d storage.ApprovalDecision, _ bool, _ storage.ApprovalScopes) (storage.ApprovalDone, error) {
@@ -634,7 +643,7 @@ func TestAChoiceNamesOnlyACandidateTheCallerMayRead(t *testing.T) {
 	r.matchAndApprove()
 	some := scope.Set{SelfIDs: []string{r.ids["cloud"], r.ids["codec-1"], r.ids["codec-2"]}}
 	sc := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: some, SystemRead: some,
-		ComponentUpdate: all, SystemUpdate: all}, LocationRead: all}
+		ComponentUpdate: all, SystemUpdate: all, ComponentCommand: all}, LocationRead: all}
 	got := r.approvals(storage.ApprovalFilter{}, sc)
 	if len(got) != 1 || len(got[0].Choices) != 2 {
 		t.Fatalf("the reader of two sees %+v, want one item naming two", got)
@@ -862,7 +871,7 @@ func TestAnItemIDNamesNothingTheCallerMayNotRead(t *testing.T) {
 	link := r.relationship("manages_relationship", "cloud", "d1")
 	cloud := scope.Set{SelfIDs: []string{r.ids["cloud"]}}
 	sc := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: cloud, SystemRead: cloud,
-		ComponentUpdate: all, SystemUpdate: all}, LocationRead: all}
+		ComponentUpdate: all, SystemUpdate: all, ComponentCommand: all}, LocationRead: all}
 	got := r.approvals(storage.ApprovalFilter{}, sc)
 	if len(got) != 1 || len(got[0].Choices) != 0 || !got[0].CurrentHidden || got[0].CanApprove {
 		t.Fatalf("the reader of the service alone sees %+v, want one move naming neither end", got)

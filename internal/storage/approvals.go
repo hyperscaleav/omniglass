@@ -94,10 +94,11 @@ type Approval struct {
 	// More is whether the match found more than it names: Found then counts
 	// one past the choices it keeps, those the caller may not read too.
 	More bool
-	// Permission is what approving it needs on the subject's upstream, beside
-	// read of what it links to.
-	Permission string
-	// CanApprove is whether the caller holds it and can read a choice.
+	// Permissions is what approving it takes on each end, and Missing those of
+	// them the caller lacks: on the upstream, and on each choice it may read.
+	Permissions []LinkRight
+	Missing     []MissingRight
+	// CanApprove is whether the caller holds them all for a choice it may read.
 	CanApprove bool
 	// Locations is where its choices and its current link are, among those
 	// the caller may read: what the location filter looks at.

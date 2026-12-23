@@ -234,8 +234,8 @@ func (t Type) Validate() error {
 	if t.UpstreamPermission != PermissionRead && t.UpstreamPermission != PermissionUpdate {
 		return fmt.Errorf("relationship: type %q upstream_permission %q; want read or update", t.Name, t.UpstreamPermission)
 	}
-	// Read of the downstream is all its end asks (#3889), so read of the
-	// upstream too would let a reader decide where a service's values land.
+	// A link lets the upstream write about the downstream, so a reader of the
+	// upstream may not decide where its values land (#3889).
 	if t.Has(BehaviorRoutesValues) && t.UpstreamPermission != PermissionUpdate {
 		return fmt.Errorf("relationship: type %q routes values, so making one needs update on the upstream", t.Name)
 	}

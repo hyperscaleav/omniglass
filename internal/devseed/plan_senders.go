@@ -146,7 +146,7 @@ func mintSecretValue() (string, error) {
 // relationships that place its records, and returns how many it seeded.
 func seedPlanSenders(ctx context.Context, gw storage.Gateway, actorID string, senders []plannedSender, compIDs []string, sysIDs map[string]string) (int, error) {
 	all := scope.Set{All: true}
-	sc := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
+	sc := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all, ComponentCommand: all}
 	for _, s := range senders {
 		st, err := gw.GetSecretType(ctx, s.SecretType)
 		if err != nil {
@@ -204,7 +204,7 @@ type serviceRow struct {
 // are the ordinary polled ones. It returns how many services it seeded.
 func seedPlanServices(ctx context.Context, gw storage.Gateway, actorID string, rows planRows, compIDs []string, sysIDs map[string]string) (int, error) {
 	all := scope.Set{All: true}
-	sc := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
+	sc := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all, ComponentCommand: all}
 	for _, sr := range rows.Services {
 		c := rows.Components[sr.Comp]
 		sp, err := productDriverSpec(c.Product)
@@ -263,7 +263,7 @@ func productDriverSpec(product string) (*driver.Spec, error) {
 // seed made keeps the links it has, so one a person ended stays ended.
 func seedPlatformLinks(ctx context.Context, gw storage.Gateway, actorID string, rows planRows, compIDs []string, created []bool, sysIDs map[string]string) error {
 	all := scope.Set{All: true}
-	sc := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
+	sc := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all, ComponentCommand: all}
 	waiting := ""
 	if m, ok := mistypedSerial(rows, silentProducts()); ok {
 		waiting = rows.Components[m.Of].System

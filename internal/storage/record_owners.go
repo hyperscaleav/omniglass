@@ -13,7 +13,7 @@ import (
 // the component that reported it: its manages rows, and a booking service's
 // schedules rows. It runs in the ingest's
 // system mode, as the rest of ingest does: who may place a record was checked
-// when the relationship was made (update on the service, #3889), and the landing reads
+// when the relationship was made (link_rights.go, #3889), and the landing reads
 // the relationship again in its own transaction (fanGroups).
 
 // IdentityKey is one record a sample names: its key and value.

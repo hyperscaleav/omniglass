@@ -79,7 +79,7 @@ type relationshipTypeBody struct {
 	PerUpstreamInstance *int                       `json:"per_upstream_instance,omitempty" doc:"How many live downstreams one upstream instance may have; absent when there is no limit"`
 	PerDownstream       *int                       `json:"per_downstream,omitempty" doc:"How many live upstreams one downstream may have; absent when there is no limit"`
 	ExtraColumns        []string                   `json:"extra_columns" doc:"The type's own fields beyond every relationship's, such as key and value"`
-	UpstreamPermission  string                     `json:"upstream_permission" enum:"read,update" doc:"What making one needs on the upstream, beside read of the downstream"`
+	UpstreamPermission  string                     `json:"upstream_permission" enum:"read,update" doc:"Whether making or purging one needs update or only read on the upstream. Making a manages or a schedules relationship needs rights on both ends: POST /relationships says which"`
 	OnDelete            relationshipOnDeleteBody   `json:"on_delete" doc:"What deleting each end does to the relationship"`
 	QuorumAllowed       bool                       `json:"quorum_allowed" doc:"Whether a relationship of this type may join a quorum group"`
 	FillsSlots          bool                       `json:"fills_slots" doc:"Whether a system slot can be filled through a relationship of this type"`
@@ -187,10 +187,11 @@ type listRelationshipTypesOutput struct {
 // the fleet list and a system's or a component's list, made with POST, ended with DELETE (the
 // row and its history stay) and, once ended, purged; and the type catalog.
 // Reads filter each end by its own kind's read scope and leave out, without
-// a count, what they hide. The upstream's side decides a relationship (#3889):
-// making one is gated by component:update, and the gateway then holds the
-// upstream to it and the downstream to its kind's read. Ending one is gated by
-// component:update or system:update, on either end. A purge takes both ends.
+// a count, what they hide. Making one takes rights on both ends (#3889): it is
+// gated by component:update, and the gateway then holds the caller to edit and
+// command rights on both components, or to update on both ends when the
+// downstream is a system. Ending one is gated by component:update or
+// system:update, on either end. A purge takes update on both ends.
 // An end outside read is a non-disclosing 404.
 func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 	huma.Register(api, a.gated(huma.Operation{
@@ -277,7 +278,7 @@ func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		Path:          "/relationships",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Make a relationship",
-		Description:   "Makes one relationship on one record the upstream reports, named by its key (a registered property type) and value, so the upstream's values for that record land on the downstream. manages: a component (such as a UCC platform) manages a system or another component; a managed component's commands and declared values can also be sent through it, as its driver allows. schedules: a booking service schedules a system, the value its calendar resource ID. A component does not manage itself (422): its own values already land on it. A record has one subject: one that already has a live relationship of either type on this upstream is a 409. A manages relationship that would close a loop of managing components is a 409. The upstream's side decides what its records are about: gated by component:update, it needs that on the upstream, and read of the downstream (system:read for a system, component:read for a component). An end outside the caller's read is a non-disclosing 404, and an upstream it can read but not update a 403. A new relationship takes its record off the upstream's unmatched records.",
+		Description:   "Makes one relationship on one record the upstream reports, named by its key (a registered property type) and value, so the upstream's values for that record land on the downstream. manages: a component (such as a UCC platform) manages a system or another component; a managed component's commands and declared values can also be sent through it, as its driver allows. schedules: a booking service schedules a system, the value its calendar resource ID. A component does not manage itself (422): its own values already land on it. A record has one subject: one that already has a live relationship of either type on this upstream is a 409. A manages relationship that would close a loop of managing components is a 409. A relationship lets the upstream write about the downstream, and lets commands go through the upstream, so making one takes rights on both ends: component:update and command:issue on both components, or, when the downstream is a system, component:update on the upstream and system:update on the system. An end outside the caller's read is a non-disclosing 404. A right the caller lacks on an end it can read is a 403 that names each one and what it is missing on. Gated by component:update. A new relationship takes its record off the upstream's unmatched records.",
 	}, "component", "update"), func(ctx context.Context, in *createRelationshipInput) (*relationshipOutput, error) {
 		r, err := gw.CreateRelationship(ctx, actorID(ctx), storage.RelationshipSpec{
 			Type: in.Body.Type, UpstreamKind: in.Body.UpstreamKind, Upstream: in.Body.Upstream, UpstreamInstance: in.Body.UpstreamInstance,
@@ -333,15 +334,36 @@ func relationshipScopes(ctx context.Context, a *authenticator) storage.Relations
 	return storage.RelationshipScopes{
 		ComponentRead: a.scopeFor(ctx, "component", "read"), ComponentUpdate: a.scopeFor(ctx, "component", "update"),
 		SystemRead: a.scopeFor(ctx, "system", "read"), SystemUpdate: a.scopeFor(ctx, "system", "update"),
+		ComponentCommand: a.scopeFor(ctx, "command", "issue"),
 	}
 }
 
 // ErrRelationshipEndOutOfScope is the 403 for an end the caller reads but
-// holds no update over. Reached only for an end the caller can read, so
+// holds no update over, on a purge or a rejection. A link refused for the rights
+// it needs says them all (linkRefusal). Reached only for an end the caller can read, so
 // naming it discloses nothing.
 const ErrRelationshipEndOutOfScope = "the %s %s is outside the %s:update scope your grants resolve to. Ask for a %s:update grant covering it."
 
+// linkRefusal is the 403 for a link whose maker lacks some of its rights: each
+// one, and the component or system it is missing on, among those the caller can
+// read.
+func linkRefusal(e *storage.LinkRightsError) error {
+	var lacks []string
+	for _, m := range e.Missing {
+		lacks = append(lacks, fmt.Sprintf("%s on the %s %s %s", m.Permission, m.End, m.On.Kind, m.On.Name))
+	}
+	list := strings.Join(lacks, ", ")
+	if n := len(lacks); n > 1 {
+		list = strings.Join(lacks[:n-1], ", ") + " and " + lacks[n-1]
+	}
+	return huma.Error403Forbidden("a link needs rights on both ends. You are missing " + list + ". Ask for a grant that covers it.")
+}
+
 func mapRelationshipErr(err error) error {
+	var rights *storage.LinkRightsError
+	if errors.As(err, &rights) {
+		return linkRefusal(rights)
+	}
 	var inUse *storage.RelationshipInUseError
 	if errors.As(err, &inUse) {
 		return huma.Error409Conflict("a command sent through this relationship is not settled yet: " + strings.Join(inUse.Commands, ", ") + "; purge it once each has settled, failed or timed out")

@@ -88,7 +88,7 @@ says the same serial number of itself. So nobody should have to look up which is
 
 The service's driver says how to tell. Its **match lines** each compare something the service says with
 something a component or a system says. When exactly one thing fits, Omniglass **proposes** the link, and a
-person who runs the service approves it. A match never links by itself: a link brings values in and sends
+person with rights on both ends approves it. A match never links by itself: a link brings values in and sends
 commands out, so [a person decides it](/concepts/access/identity-access/#who-decides-a-link).
 
 An approved match makes the manages relationship, marked `by: proposal`, and values land from the next
@@ -209,7 +209,7 @@ record that is not linked, a thousand old records at a time. A poll that says th
 none of them again.
 
 Until a record is linked, Omniglass also keeps the latest value of each metric and property it sent, so a
-person who can match it can tell what the thing is doing. Only the latest is kept: no history, and no
+person who may update the service can tell what the thing is doing. Only the latest is kept: no history, and no
 events or logs. `GET /components/{name}/unmatched` returns them as `values`, to someone with `component:update` on the service, as it does the rest of the list. Once the record links, they go,
 and its values land on the component from then on.
 
@@ -334,8 +334,8 @@ the type to make with `POST /relationships`. A service keeps at most 1,024 of th
 heard least recently first, and one not heard for seven days goes.
 
 `GET /components/{name}/unmatched` lists them (`omniglass component unmatched list`). Only someone who
-can match a record sees the list, so it needs `component:update` on the service, as making a
-relationship does. A service outside your read is answered as if it does not exist (404), and
+may update the service sees the list, so it needs `component:update` on the service. Making a
+relationship takes [more than that](#making-and-ending-a-relationship). A service outside your read is answered as if it does not exist (404), and
 one you can read but not update is refused (403).
 
 ## When a service goes quiet
@@ -423,10 +423,12 @@ through the relationship still goes while the record is missing.
 `POST /relationships` makes a **manages** or a **schedules** relationship. A membership is not made
 here: see [Membership](#membership-a-component-or-system-is-a-member-of-a-system) for how one is made.
 
-**The service's side decides.** Making a manages or a schedules relationship takes `component:update` on
-the service, and read of the system or component it links to. An end you cannot read is answered as if it
-does not exist (404), and a service you can read but not update is refused (403). The relationship is on a
-record, so making one needs its `key` and `value` (422 without them).
+**Making one takes rights on both ends.** For a manages relationship to a component, that is
+`component:update` and `command:issue` on the service and on the component. For a manages or a schedules
+relationship to a system, it is `component:update` on the service and `system:update` on the system. An end
+you cannot read is answered as if it does not exist (404). A right you lack on an end you can read is refused
+(403), and the refusal names each one. The relationship is on a record, so making one needs its `key` and `value`
+(422 without them).
 
 **Either side can end one.** Update on the service or on the thing it links to is enough, even if you
 cannot see the other end. So someone who sees wrong data on their own component can stop it. If you can
@@ -528,8 +530,8 @@ that fails for any other reason shows an error with **Retry**, never "Nothing re
 The **Unmatched** tab lists everything the managing component reports on that is not matched yet, with the
 record, the kind of ID, how many times it was heard, when it was last heard and which values it sent. The
 record shows here because it is all Omniglass knows about the thing. Kept for seven days after last
-heard. Unmatched shows only to someone who may update the managing component (`component:update`), since
-matching a record is the only thing to do with it, in the console, the API and the CLI. An unmatched row
+heard. Unmatched shows only to someone who may update the managing component (`component:update`), in the
+console, the API and the CLI. An unmatched row
 opens its own side panel, with its record, how many times it was heard, when it was first and last heard,
 and **Manage** (or **Schedule**). Under them is **Values it carried**: each value the service sent, with
 its latest value and when it was last observed (to within a minute), in the same table as **Values**
@@ -562,11 +564,11 @@ value. When the match now says something else of a link that stands, such as ano
 value and what it matches now show under the name. Nothing moves or ends the link: a person decides, in
 [Approvals](/admin-guide/approvals/).
 
-You can make and end relationships from the side panel, with the permissions the API asks for (update on
-the service to make one, and update on either end to end one):
+You can make and end relationships from the side panel, with the permissions the API asks for
+([rights on both ends](#making-and-ending-a-relationship) to make one, and update on either end to end one):
 
-- **Manage** in an unmatched record's panel opens a picker. Choose the system or component it is and
-  confirm. The picker makes the type the record names: a booking service's record says
+- **Manage** in an unmatched record's panel opens a picker. It offers the systems you may update, and the
+  components you may update and command. Choose the one it is and confirm. The picker makes the type the record names: a booking service's record says
   **Schedule** and offers systems only, since a schedules relationship points at a system. The row moves
   into its Systems or Components table.
 - **End** in a row's panel ends one relationship after a confirm. Values already landed stay, and the

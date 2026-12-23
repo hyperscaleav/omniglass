@@ -800,7 +800,7 @@ func TestThePlatformsRecordsMatchWhatTheSeedLinked(t *testing.T) {
 	}
 
 	all := scope.Set{All: true}
-	sc := storage.ApprovalScopes{LocationRead: all, RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}}
+	sc := storage.ApprovalScopes{LocationRead: all, RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all, ComponentCommand: all}}
 	approve := func() (kinds map[string]int) {
 		t.Helper()
 		kinds = map[string]int{}

@@ -1466,7 +1466,7 @@ func approveCostPath(name, kind string) querycost.Path {
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw := waitingFleet(t, db, items, kind != storage.ApprovalFirstMatch)
-			sc := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}, LocationRead: all}
+			sc := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all, ComponentCommand: all}, LocationRead: all}
 			items_, err := gw.ListApprovals(ctx, storage.ApprovalFilter{Kind: kind}, sc)
 			if err != nil {
 				t.Fatal(err)
@@ -1547,15 +1547,35 @@ func waitingFleet(t testing.TB, db *querycost.DB, items int, linked bool) *stora
 
 // An admin opens Approvals with a batch of ambiguous matches and as many first
 // matches waiting (#3761, #3889). The list is read in a fixed number of statements whatever the
-// count: each one reads the whole list at once, bounded at the newest 1,000.
+// count: each one reads the whole list at once, bounded at the newest 1,000. What
+// the reader is missing on each end is worked out for the whole list too, so it
+// is the same for someone whose grants name each component one by one.
 func TestQueryCostOfListingApprovals(t *testing.T) {
 	t.Parallel()
-	sc := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}, LocationRead: all}
-	querycost.Check(t, querycost.Path{
-		Name: "list the approvals waiting",
+	every := func(testing.TB, *querycost.DB) scope.Set { return all }
+	named := func(where string) func(testing.TB, *querycost.DB) scope.Set {
+		return func(t testing.TB, db *querycost.DB) (s scope.Set) {
+			if err := db.Conn.QueryRow(context.Background(), `select array_agg(id::text) from component where `+where).Scan(&s.SelfIDs); err != nil {
+				t.Fatal(err)
+			}
+			return s
+		}
+	}
+	querycost.Check(t, listApprovalsCostPath("list the approvals waiting", every))
+	querycost.Check(t, listApprovalsCostPath("list the approvals waiting for someone with a grant on each component", named(`true`)))
+	querycost.Check(t, listApprovalsCostPath("list the approvals waiting for someone with rights on every component but the service", named(`name <> 'ucc'`)))
+}
+
+// listApprovalsCostPath lists what waits in a waiting fleet, for someone who reads
+// everything and holds edit and command rights on the components rights says.
+func listApprovalsCostPath(name string, rights func(testing.TB, *querycost.DB) scope.Set) querycost.Path {
+	return querycost.Path{
+		Name: name,
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			// Half of what waits is ambiguous, and half is a first match.
 			gw := waitingFleet(t, db, items, false)
+			mine := rights(t, db)
+			sc := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: mine, SystemRead: all, ComponentCommand: mine}, LocationRead: all}
 			return func() error {
 				got, err := gw.ListApprovals(context.Background(), storage.ApprovalFilter{}, sc)
 				if err == nil && len(got) != min(2*items, 1000) {
@@ -1573,7 +1593,7 @@ func TestQueryCostOfListingApprovals(t *testing.T) {
 				t.Errorf("%d ambiguous matches and %d first matches wait, want %d of each", several, first, items)
 			}
 		},
-	})
+	}
 }
 
 // Someone opens the Unmatched tab of a service that lists every record twice, so
@@ -1637,7 +1657,7 @@ func TestQueryCostOfListingUnmatchedRecords(t *testing.T) {
 // list, not one for each system.
 func TestQueryCostOfListingSystemsWaiting(t *testing.T) {
 	t.Parallel()
-	sc := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}, LocationRead: all}
+	sc := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all, ComponentCommand: all}, LocationRead: all}
 	querycost.Check(t, querycost.Path{
 		Name: "list the systems waiting for approval",
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
@@ -1683,7 +1703,7 @@ func TestQueryCostOfListingSystemsWaiting(t *testing.T) {
 // index, so what it reads does not grow with the linked records.
 func TestQueryCostOfListingApprovalsAmongLinkedRecords(t *testing.T) {
 	t.Parallel()
-	sc := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}, LocationRead: all}
+	sc := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all, ComponentCommand: all}, LocationRead: all}
 	r := querycost.Check(t, querycost.Path{
 		Name:         "list the approvals when only linked records exist",
 		LogEveryPlan: true,
