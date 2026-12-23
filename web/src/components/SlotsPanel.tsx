@@ -38,6 +38,7 @@ import {
 } from "../lib/health";
 import { confirmAction } from "../lib/confirm";
 import Tooltip from "./ui/Tooltip";
+import Picker, { type PickerOption } from "./ui/Picker";
 
 // A badge is one line tall by default. One that holds a name grows with it, so a
 // long name on a narrow screen wraps inside its box (#3700).
@@ -170,6 +171,18 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
   // when it is free to pick. staffedHere already excludes this slot's own
   // occupants from candidates(), so any hit here is necessarily a DIFFERENT slot.
   const heldElsewhere = (c: Comp): string | null => staffedHere().get(c.name) ?? null;
+  // A fleet holds many components with one label (#3905), so each option says its
+  // name and where it is on a second line, and typing searches both.
+  const componentOptions = (slot: EffectiveSlot): PickerOption[] =>
+    candidates(slot).map((c) => {
+      const holder = heldElsewhere(c);
+      const detail = [c.name, c.location_label || c.location || "no location"];
+      if (holder) detail.push(`already fills ${holder} here`);
+      // The value is the uuid, not the name (#627 review): assignSlot resolves
+      // the component within the caller's component:read scope (ADR-0510), which
+      // takes a uuid unambiguously (ADR-0062) but 404s a shared name.
+      return { value: c.id, label: label(c), detail: detail.join(" · "), disabled: !!holder };
+    });
 
   const childrenFor = (slot: EffectiveSlot) => offeredChildren(props.system, slot, slots(), systems.data ?? [], healthQ.data);
   const childId = (slot: string, name: string) => childInSlot(props.system, slot, name, systems.data ?? [], healthQ.data);
@@ -433,32 +446,15 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
 
       <Show when={props.canUpdate && !holdsSystems(r())}>
         <div class="flex items-center gap-1.5">
-          <select
-            class="select select-bordered select-sm min-w-0 flex-1"
-            aria-label={`Component to fill ${r().name}`}
-            value={picked[r().name] ?? ""}
-            onChange={(e) => { const v = e.currentTarget.value; setPicked((p) => { p[r().name] = v; }); }}
-          >
-            <option value="">Assign a component…</option>
-            <For each={candidates(r())} keyed={(c) => c.id}>
-              {(c) => {
-                const holder = () => heldElsewhere(c());
-                return (
-                  // The uuid, not the name (#627 review, the pre-existing
-                  // surface): assignSlot resolves the component within the
-                  // caller's component:read scope (ADR-0510,
-                  // internal/storage/slots.go), which dual-accepts a uuid
-                  // unambiguously (ADR-0062) but 404s a name two readable
-                  // components share. A bare name here would contradict the
-                  // duplicate-named-component promise Task 15 already made
-                  // on every other write in this console.
-                  <option value={c().id} disabled={!!holder()}>
-                    {label(c())}{holder() ? ` (already fills ${holder()} here)` : ""}
-                  </option>
-                );
-              }}
-            </For>
-          </select>
+          <div class="min-w-0 flex-1">
+            <Picker
+              aria-label={`Component to fill ${r().name}`}
+              placeholder="Assign a component…"
+              options={componentOptions(r())}
+              value={picked[r().name] || null}
+              onChange={(v) => setPicked((p) => { p[r().name] = v ?? ""; })}
+            />
+          </div>
           <Button
             square
             size="sm"

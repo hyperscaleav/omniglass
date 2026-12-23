@@ -10,6 +10,7 @@ import { type FleetHealth } from "../lib/health";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { tipOf } from "../test-tip";
 import { reply, serve, type Server, type Table } from "../testing/server";
+import { pickInPicker, typeInPicker } from "./ui/Picker.testkit";
 
 // The panel resolves a system's slots: what its standard declares plus what the
 // system declares of its own, each with the typed-slot guard (#626) it enforces
@@ -112,11 +113,11 @@ const health: FleetHealth = {
 // A read that never answers: the health read "has not loaded yet".
 const never = () => new Promise<never>(() => {});
 
-async function mount(opts: { rows?: EffectiveSlot[]; canUpdate?: boolean; health?: FleetHealth | null; routes?: Table } = {}) {
+async function mount(opts: { rows?: EffectiveSlot[]; canUpdate?: boolean; health?: FleetHealth | null; routes?: Table; parts?: Comp[] } = {}) {
   const server = serve({
     "/auth/me": owner,
     "/systems/{name}/slots": { system: "boardroom", slots: opts.rows ?? slots },
-    "/components": { components },
+    "/components": { components: opts.parts ?? components },
     "/systems": { systems: [system] },
     // The declare and edit forms offer these catalogs for the typed-slot guard.
     "/component-types": { component_types: [] },
@@ -388,20 +389,52 @@ describe("SlotsPanel", () => {
     const { getByText, getByLabelText, server } = await mount();
     // The component already filling table-mic itself is not offered again;
     // disp-1 (main-display's occupant) still appears, just disabled (see the
-    // dedicated test below), so it stays out of this equality's true values.
-    const picker = getByLabelText("Component to fill table-mic") as HTMLSelectElement;
-    // Options carry the component's uuid, not its name (#627 review, the
-    // pre-existing surface: staffing a slot resolves the component
-    // fleet-wide via scopedByName, ADR-0062, so a duplicate-named component
-    // 404s on a bare name regardless of scope; the picker must submit the
-    // unambiguous uuid to keep the promise Task 15 already made elsewhere).
-    expect(Array.from(picker.options).map((o) => o.value)).toEqual(["", uuidFor("c-3"), uuidFor("c-2")]);
+    // dedicated test below).
+    const picker = getByLabelText("Component to fill table-mic");
+    expect(await typeInPicker(picker, "")).toEqual([
+      expect.stringContaining("Display 1"),
+      expect.stringContaining("Touch Panel 1"),
+    ]);
 
-    fireEvent.change(picker, { target: { value: uuidFor("c-2") } });
+    // The write carries the component's uuid, not its name (#627 review:
+    // staffing a slot resolves the component fleet-wide via scopedByName,
+    // ADR-0062, so a duplicate-named component 404s on a bare name).
+    await pickInPicker(picker, "Touch Panel 1");
     fireEvent.click(getByLabelText("Assign to table-mic"));
 
     await waitFor(() => expect(server.callsTo("PUT", `/systems/boardroom/slots/table-mic/assignments/${uuidFor("c-2")}`)).toHaveLength(1));
     expect(getByText("Table microphone")).toBeTruthy(); // the panel stays put
+  });
+
+  // A fleet has many components with the same label (#3905): the list says each
+  // one's name and location on a second line, and typing narrows it by either.
+  const lookalikes: Comp[] = [
+    { id: uuidFor("b-1"), name: "bar-101", label: "Conferencing Bar", location: "room-101", location_label: "Room 101", system_count: 0 },
+    { id: uuidFor("b-2"), name: "bar-202", label: "Conferencing Bar", location: "room-202", location_label: "Room 202", system_count: 0 },
+    { id: uuidFor("b-3"), name: "bar-spare", label: "Conferencing Bar", system_count: 0 },
+  ];
+
+  it("tells components with the same label apart by their name and location (#3905)", async () => {
+    const { getByLabelText } = await mount({ parts: lookalikes });
+    const offered = await typeInPicker(getByLabelText("Component to fill table-mic"), "");
+    expect(offered).toEqual([
+      "Conferencing Barbar-101 · Room 101",
+      "Conferencing Barbar-202 · Room 202",
+      "Conferencing Barbar-spare · no location",
+    ]);
+  });
+
+  it("narrows the list as you type a location or a name, and assigns the one picked (#3905)", async () => {
+    const { getByLabelText, server } = await mount({ parts: lookalikes });
+    const picker = getByLabelText("Component to fill table-mic");
+    expect(await typeInPicker(picker, "bar-spare")).toEqual(["Conferencing Barbar-spare · no location"]);
+    expect(await typeInPicker(picker, "room 202")).toEqual(["Conferencing Barbar-202 · Room 202"]);
+
+    fireEvent.click(within(document.body).getByRole("option"));
+    fireEvent.click(getByLabelText("Assign to table-mic"));
+    await waitFor(() => expect(server.callsTo("PUT", `/systems/boardroom/slots/table-mic/assignments/${uuidFor("b-2")}`)).toHaveLength(1));
+    // The field empties for the next pick.
+    await waitFor(() => expect((picker as HTMLInputElement).value).toBe(""));
   });
 
   // short/spare, this panel's primary readout since task 9, come from
@@ -415,7 +448,7 @@ describe("SlotsPanel", () => {
     expect(readsOf(server, "slots")).toBe(1);
     expect(readsOf(server, "health")).toBe(1);
 
-    fireEvent.change(getByLabelText("Component to fill table-mic"), { target: { value: uuidFor("c-2") } });
+    await pickInPicker(getByLabelText("Component to fill table-mic"), "Touch Panel 1");
     fireEvent.click(getByLabelText("Assign to table-mic"));
 
     await waitFor(() => {
@@ -434,7 +467,7 @@ describe("SlotsPanel", () => {
     expect(readsOf(server, "slots")).toBe(1);
     expect(readsOf(server, "health")).toBe(1);
 
-    fireEvent.change(getByLabelText("Component to fill table-mic"), { target: { value: uuidFor("c-2") } });
+    await pickInPicker(getByLabelText("Component to fill table-mic"), "Touch Panel 1");
     fireEvent.click(getByLabelText("Assign to table-mic"));
 
     await waitFor(() => {
@@ -451,14 +484,12 @@ describe("SlotsPanel", () => {
   // reason, is what the panel already does for the typed-slot guard.
   it("disables a component already staffing a different slot here, naming which one", async () => {
     const { getByLabelText } = await mount();
-    const picker = getByLabelText("Component to fill table-mic") as HTMLSelectElement;
-    const disp1 = Array.from(picker.options).find((o) => o.value === uuidFor("c-3"))!;
-    expect(disp1.disabled).toBe(true);
-    expect(disp1.textContent).toContain("already fills");
-    expect(disp1.textContent).toContain("Main display");
+    await typeInPicker(getByLabelText("Component to fill table-mic"), "");
+    const option = (label: string) => within(document.body).getAllByRole("option").find((o) => o.textContent?.startsWith(label))!;
+    expect(option("Display 1").getAttribute("aria-disabled")).toBe("true");
+    expect(option("Display 1").textContent).toContain("already fills Main display here");
     // panel-1 fills nothing anywhere in this system, so it stays selectable.
-    const panel1 = Array.from(picker.options).find((o) => o.value === uuidFor("c-2"))!;
-    expect(panel1.disabled).toBe(false);
+    expect(option("Touch Panel 1").getAttribute("aria-disabled")).not.toBe("true");
   });
 
   // The refusal is the lesson: a component may fill a slot only if its product's
@@ -472,7 +503,7 @@ describe("SlotsPanel", () => {
           reply({ title: "Unprocessable Entity", status: 422, detail: 'component "panel-1" is a touch-panel; slot "table-mic" wants a video-bar' }, 422),
       },
     });
-    fireEvent.change(getByLabelText("Component to fill table-mic"), { target: { value: uuidFor("c-2") } });
+    await pickInPicker(getByLabelText("Component to fill table-mic"), "Touch Panel 1");
     fireEvent.click(getByLabelText("Assign to table-mic"));
 
     // The refusal belongs to the slot that refused, and reads as the server sent it.
