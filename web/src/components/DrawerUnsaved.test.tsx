@@ -80,6 +80,15 @@ describe("a drawer holding typed input", () => {
     expect((screen.getByLabelText("Label") as HTMLInputElement).value).toBe("Room is warm");
   });
 
+  // An x means close or cancel, and reads wrong beside the red Discard (#3886).
+  it("draws Keep editing with no icon, the x left to the dialog's corner", async () => {
+    mount();
+    type(screen.getByLabelText("Label"), "Room is warm");
+    escape();
+    await waitFor(() => expect(asked()).toBeTruthy());
+    expect(screen.getByRole("button", { name: "Keep editing" }).querySelector("svg")).toBeNull();
+  });
+
   it("Discard closes it", async () => {
     const { onClose } = mount();
     type(screen.getByLabelText("Label"), "Room is warm");
