@@ -845,14 +845,14 @@ func TestThePlatformsRecordsMatchWhatTheSeedLinked(t *testing.T) {
 	}
 	why := map[string]string{}
 	for _, u := range unmatched {
-		why[u.Value] = u.Match.Reason
+		why[u.Value] = u.Match.Outcome + " " + u.Match.MatchedOn.Value
 	}
-	if len(why) != 2 || why["zd-spare-bar"] != "No component has serial number SN-0000SPARE1" {
+	if len(why) != 2 || why["zd-spare-bar"] != "none SN-0000SPARE1" {
 		t.Errorf("unmatched records say %v, want two of them, one the device nobody added", why)
 	}
-	for v, reason := range why {
-		if v != "zd-spare-bar" && !strings.HasPrefix(reason, "More than one component has serial number ") {
-			t.Errorf("%s says %q, want that more than one component has its serial number", v, reason)
+	for v, found := range why {
+		if v != "zd-spare-bar" && !strings.HasPrefix(found, "several SN-") {
+			t.Errorf("%s says %q, want that more than one component has its serial number", v, found)
 		}
 	}
 

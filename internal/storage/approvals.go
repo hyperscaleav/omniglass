@@ -110,8 +110,8 @@ type Approval struct {
 // system found through a component in it names the components that carry the
 // value, those the caller may read.
 type MatchedOn struct {
-	Field, Value string
-	Components   []MatchedThing
+	LookedUp
+	Components []MatchedThing
 }
 
 // ApprovalSubject is what an item is about: its kind (record), its name (the

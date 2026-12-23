@@ -4,6 +4,7 @@ import type { JSX } from "@solidjs/web";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
 import InfoTip from "./InfoTip";
+import MatchedOn from "./MatchedOn";
 import Time from "./Time";
 import FlatTable, { type FlatColumn } from "./FlatTable";
 import Tooltip from "./ui/Tooltip";
@@ -220,16 +221,13 @@ export default function ApprovalList(props: {
       headClass: "min-w-52",
       cellClass: "text-xs",
       cell: (a) => (
-        <div class="flex min-w-0 flex-col" data-testid="approval-matched-on">
-          <span>
-            {a.matched_on.field} <span class="font-data">{a.matched_on.value}</span>
-          </span>
+        <MatchedOn on={a.matched_on}>
           <Show when={(a.matched_on.components ?? []).length > 0}>
             <span class="text-muted">
               on <For each={a.matched_on.components ?? []}>{(c, i) => <>{i() > 0 ? ", " : ""}<ThingLink {...c} /></>}</For>
             </span>
           </Show>
-        </div>
+        </MatchedOn>
       ),
     },
     {

@@ -275,7 +275,7 @@ func TestIntegrationCorporateMeetingPlatformFansOut(t *testing.T) {
 	var unmatched struct {
 		Records []struct {
 			Value string
-			Match struct{ Reason string }
+			Match struct{ Outcome string }
 		} `json:"records"`
 	}
 	deadline = time.Now().Add(6 * time.Minute)
@@ -284,13 +284,13 @@ func TestIntegrationCorporateMeetingPlatformFansOut(t *testing.T) {
 		if err := get("/components/"+url.PathEscape(managedBy)+"/unmatched", &unmatched); err == nil {
 			for _, u := range unmatched.Records {
 				switch {
-				case u.Value == "zd-spare-bar" && strings.HasPrefix(u.Match.Reason, "No component has serial number"):
+				case u.Value == "zd-spare-bar" && u.Match.Outcome == "none":
 					spare = true
-				case strings.HasPrefix(u.Match.Reason, "More than one component has serial number"):
+				case u.Match.Outcome == "several":
 					twice++
-				case strings.HasPrefix(u.Match.Reason, "One component has serial number"):
+				case u.Match.Outcome == "matched":
 					waits++
-				case strings.Contains(u.Value, "training-room") && strings.HasPrefix(u.Match.Reason, "No system has a component with"):
+				case strings.Contains(u.Value, "training-room") && u.Match.Outcome == "none":
 				default:
 					others++
 				}

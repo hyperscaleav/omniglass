@@ -1,6 +1,7 @@
 package storage_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -26,23 +27,34 @@ func (r *matchRig) unmatched(service, value string, components, systems scope.Se
 	return storage.UnmatchedRecord{}
 }
 
-func (r *matchRig) wantReason(when, service, value, want string) {
+// factsOf is a finding as a line to compare: its outcome, what was looked up,
+// which other records have it, and whether it waits or was rejected.
+func factsOf(m *storage.MatchFinding) string {
+	if m == nil {
+		return ""
+	}
+	out := strings.TrimSpace(m.Outcome + ": " + strings.TrimSpace(m.MatchedOn.Field+" "+m.MatchedOn.Value))
+	if m.AlsoOnCount > 0 {
+		out += fmt.Sprintf("; also on %s of %d", strings.Join(m.AlsoOn, ", "), m.AlsoOnCount)
+	}
+	if m.Waiting {
+		out += "; waiting"
+	}
+	if m.Rejected {
+		out += "; rejected"
+	}
+	return out
+}
+
+func (r *matchRig) wantMatch(when, service, value, want string) {
 	r.t.Helper()
-	u := r.unmatched(service, value, all, all)
-	got := ""
-	if u.Match != nil {
-		got = u.Match.Reason
-	}
-	if got != want {
-		r.t.Errorf("%s: the reason is\n %q, want\n %q", when, got, want)
-	}
-	if strings.Contains(strings.ToLower(got), "record") {
-		r.t.Errorf("%s: the reason says record: %q", when, got)
+	if got := factsOf(r.unmatched(service, value, all, all).Match); got != want {
+		r.t.Errorf("%s: the match is\n %q, want\n %q", when, got, want)
 	}
 }
 
-// Each record still unmatched says why, in words a person can act on.
-func TestAnUnmatchedRecordSaysWhy(t *testing.T) {
+// Each record still unmatched says what was looked up and what came of it.
+func TestAnUnmatchedRecordSaysWhatTheMatchFound(t *testing.T) {
 	t.Parallel()
 	r := newMatchRig(t)
 	r.location("north", "")
@@ -59,7 +71,7 @@ func TestAnUnmatchedRecordSaysWhy(t *testing.T) {
 	r.says("once", "serial-number", "SN4")
 
 	r.hears("cloud", "ucc-device-id", "early", "serial-number=SN1")
-	r.wantReason("before the first pass", "cloud", "early", "")
+	r.wantMatch("before the first pass", "cloud", "early", "")
 	r.hears("cloud", "ucc-device-id", "several", "serial-number=SN2")
 	r.hears("cloud", "ucc-device-id", "disagrees", "serial-number=SN3")
 	r.hears("cloud", "ucc-device-id", "unlinked", "serial-number=SN4")
@@ -72,13 +84,13 @@ func TestAnUnmatchedRecordSaysWhy(t *testing.T) {
 	r.hears("cloud", "ucc-device-id", "unlinked", "serial-number=SN4")
 	r.matchAndApprove()
 
-	r.wantReason("none", "cloud", "early", "No component has serial number SN1")
-	r.wantReason("two", "cloud", "several", "More than one component has serial number SN2")
-	r.wantReason("a component with two", "cloud", "disagrees", "The component with serial number SN3 also has another serial number")
-	r.wantReason("ended by a person", "cloud", "unlinked", "A person ended its link to the component with serial number SN4")
-	r.wantReason("nothing to compare", "cloud", "bare", "The service did not say its serial number or MAC address")
-	r.wantReason("a room nothing is in", "cloud", "room-9", "No system has a component with UCC room id room-9")
-	r.wantReason("a service at a location", "north-cloud", "far", "No component in this service's location has serial number SN2")
+	r.wantMatch("none", "cloud", "early", "none: Serial number SN1")
+	r.wantMatch("two", "cloud", "several", "several: Serial number SN2; waiting")
+	r.wantMatch("a component with two", "cloud", "disagrees", "disagrees: Serial number SN3")
+	r.wantMatch("ended by a person", "cloud", "unlinked", "unlinked: Serial number SN4")
+	r.wantMatch("nothing to compare", "cloud", "bare", "no_field: Serial number or MAC address")
+	r.wantMatch("a room nothing is in", "cloud", "room-9", "none: UCC room id room-9")
+	r.wantMatch("a service at a location", "north-cloud", "far", "none: Serial number SN2")
 
 	u := r.unmatched("cloud", "several", all, all)
 	if u.Match.Outcome != storage.MatchSeveral || u.Match.Found != 2 || !strings.Contains(u.Match.Line, "serial-number") {
@@ -120,9 +132,6 @@ func TestACandidateOutsideTheCallersReadIsCountedNotNamed(t *testing.T) {
 	m := r.unmatched("cloud", "d1", scope.Set{IDs: []string{r.ids["cloud"], r.ids["seen"]}}, scope.Set{}).Match
 	if m.Found != 2 || len(m.Candidates) != 1 || m.Candidates[0].Name != "seen" {
 		t.Errorf("a caller who may view one of two reads %+v", *m)
-	}
-	if strings.Contains(m.Reason, "unseen") || strings.Contains(m.Reason, r.ids["unseen"]) {
-		t.Errorf("the reason names it: %q", m.Reason)
 	}
 }
 
@@ -171,7 +180,7 @@ func TestALinkSaysWhenItsMatchNoLongerHolds(t *testing.T) {
 	r.olderMatch("cloud", "d1")
 
 	m := r.relationshipOf("cloud", "d1", full).Match
-	if m == nil || m.DiffersFromLink || m.Reason != "" || m.Field != "Serial number" || !strings.Contains(m.Line, "serial-number") {
+	if m == nil || m.DiffersFromLink || m.Waiting || m.MatchedOn != (storage.LookedUp{Field: "Serial number", Value: "SN1"}) || !strings.Contains(m.Line, "serial-number") {
 		t.Fatalf("a link that matches reads %+v", m)
 	}
 	if m := r.relationshipOf("cloud", "d2", full).Match; m != nil {
@@ -183,19 +192,19 @@ func TestALinkSaysWhenItsMatchNoLongerHolds(t *testing.T) {
 	r.matchAndApprove()
 	r.wantLink("after it changed", "cloud", "d1", "codec-1 by match")
 	m = r.relationshipOf("codec-1", "d1", full).Match
-	if m == nil || !m.DiffersFromLink || m.Reason != "No component has serial number SN1" {
+	if m == nil || !m.DiffersFromLink || factsOf(m) != "none: Serial number SN1" {
 		t.Errorf("a link whose match is gone reads %+v", m)
 	}
 	r.says("codec-2", "serial-number", "SN1")
 	r.says("codec-2", "mac-address", "02:00:00:00:00:02")
 	r.matchAndApprove()
 	m = r.relationshipOf("codec-1", "d1", full).Match
-	if m == nil || !m.DiffersFromLink || m.Reason != "The driver matches it to another component, by serial number SN1" || len(m.Candidates) != 1 || m.Candidates[0].Name != "codec-2" {
+	if m == nil || !m.DiffersFromLink || factsOf(m) != "matched: Serial number SN1; waiting" || len(m.Candidates) != 1 || m.Candidates[0].Name != "codec-2" {
 		t.Errorf("a link whose match moved reads %+v", m)
 	}
 	// Someone who may not view the other component is told there is one.
 	only := storage.RelationshipScopes{ComponentRead: scope.Set{IDs: []string{r.ids["cloud"], r.ids["codec-1"]}}}
-	if m = r.relationshipOf("codec-1", "d1", only).Match; m == nil || len(m.Candidates) != 0 || strings.Contains(m.Reason, "codec-2") {
+	if m = r.relationshipOf("codec-1", "d1", only).Match; m == nil || len(m.Candidates) != 0 {
 		t.Errorf("it names what the caller may not view: %+v", m)
 	}
 
@@ -205,4 +214,20 @@ func TestALinkSaysWhenItsMatchNoLongerHolds(t *testing.T) {
 	if m := r.relationshipOf("cloud", "d2", full).Match; m == nil || !m.DiffersFromLink || len(m.Candidates) != 1 {
 		t.Errorf("a link made by hand reads %+v", m)
 	}
+}
+
+// Of many records that say one value, each names the first few of the others and
+// counts them all, whether a link or the match put them on the thing.
+func TestARecordNamesTheOthersThatHaveItsValue(t *testing.T) {
+	t.Parallel()
+	r := newMatchRig(t)
+	r.at("cloud", "platform", "")
+	r.at("codec-1", "", "")
+	r.says("codec-1", "serial-number", "SN1")
+	for i := range 8 {
+		r.hears("cloud", "ucc-device-id", fmt.Sprintf("d%d", i), "serial-number=SN1")
+	}
+	r.match()
+	r.wantMatch("one of eight", "cloud", "d3", "shared: Serial number SN1; also on d0, d1, d2, d4, d5 of 7")
+	r.wantMatch("the last of eight", "cloud", "d7", "shared: Serial number SN1; also on d0, d1, d2, d3, d4 of 7")
 }

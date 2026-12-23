@@ -28,7 +28,7 @@ func TestAFirstMatchWaitsForApproval(t *testing.T) {
 	r.match()
 	r.wantLink("before anyone approved", "cloud", "d1", "")
 	r.wantFound("before anyone approved", "cloud", "d1", storage.MatchMatched, 1)
-	r.wantReason("before anyone approved", "cloud", "d1", "One component has serial number SN4")
+	r.wantMatch("before anyone approved", "cloud", "d1", "matched: Serial number SN4; waiting")
 
 	a := r.only("before anyone approved")
 	if a.Kind != storage.ApprovalFirstMatch || a.Subject.Name != "d1" || a.Current != nil || a.CurrentHidden || a.Found != 1 {
@@ -110,7 +110,7 @@ func TestARejectedFirstMatchWaitsAgainOnlyForSomethingElse(t *testing.T) {
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1", "mac-address=02:00:00:00:00:01")
 	r.match()
 	r.none("the match found the same thing")
-	r.wantReason("rejected", "cloud", "d1", "A person rejected the component with serial number SN1")
+	r.wantMatch("rejected", "cloud", "d1", "matched: Serial number SN1; rejected")
 	r.says("codec-1", "serial-number", "SN9")
 	r.says("codec-2", "serial-number", "SN1")
 	r.match()
@@ -265,7 +265,7 @@ func TestALinkAnOlderMatchMadeStands(t *testing.T) {
 	r.match()
 	r.none("it agrees")
 	r.wantLink("it agrees", "cloud", "d1", "codec-1 by match")
-	if m := r.relationshipOf("codec-1", "d1", allRelScopes()).Match; m == nil || m.Field != "Serial number" || m.DiffersFromLink {
+	if m := r.relationshipOf("codec-1", "d1", allRelScopes()).Match; m == nil || m.MatchedOn.Field != "Serial number" || m.DiffersFromLink {
 		t.Errorf("the link says %+v, want the line that made it", m)
 	}
 	r.says("codec-1", "serial-number", "SN9")

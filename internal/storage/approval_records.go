@@ -258,7 +258,7 @@ func describeWaitingRecords(ctx context.Context, q querier, ws []waitingRecord, 
 		if f == nil {
 			continue
 		}
-		a := Approval{ID: w.id(), Kind: w.kind, ProposedAt: w.decided, MatchedOn: MatchedOn{Field: f.Field, Value: f.said}, Found: len(w.targets),
+		a := Approval{ID: w.id(), Kind: w.kind, ProposedAt: w.decided, MatchedOn: MatchedOn{LookedUp: f.MatchedOn}, Found: len(w.targets),
 			Subject:    ApprovalSubject{Kind: "record", Name: w.value, Key: w.key, Label: makeAndModel(f.says)},
 			Permission: "component:update", CurrentBy: w.by, Choices: []MatchedThing{}}
 		if w.kind == ApprovalAmbiguousMatch {
@@ -322,7 +322,7 @@ func fillMatchedOn(ctx context.Context, q querier, items []Approval, ws []waitin
 		if err != nil || !l.Members {
 			continue
 		}
-		ns, systems, fields, says = append(ns, int32(n)), append(systems, w.target), append(fields, l.Lookup.Candidate), append(says, found[i].said)
+		ns, systems, fields, says = append(ns, int32(n)), append(systems, w.target), append(fields, l.Lookup.Candidate), append(says, found[i].MatchedOn.Value)
 	}
 	if len(ns) == 0 {
 		return nil

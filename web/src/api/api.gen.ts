@@ -6992,6 +6992,13 @@ export const RelationshipBodyDownstreamKind = {
   system: 'system',
 } as const;
 
+export type LookedUpBody = {
+  /** The field, as an operator reads it, such as Serial number */
+  field: string;
+  /** Its value, such as SN4 */
+  value: string;
+};
+
 /**
  * What the driver's match found: matched is one (a record with no link then waits in GET /approvals as a first_match), none is nothing, several is more than one, which never links, shared is one that another record of the same service also matches or is linked to, so neither is proposed, disagrees is one that says two different values of itself, no_field is that the service said nothing the driver compares, unlinked is one that a person ended the link to, no_location is that the service has no location to match in, loop is one component that already manages the service, which it does not manage back
  */
@@ -7012,22 +7019,31 @@ export const RecordMatchBodyOutcome = {
 
 export type RecordMatchBody = {
   /**
+     * For shared, the other records of the same service on the same component or system, the first five by name
+     * @nullable
+     */
+  also_on: string[] | null;
+  /** How many other records those are in all */
+  also_on_count: number;
+  /**
      * Those of them the caller can read
      * @nullable
      */
   candidates: MatchedThingBody[] | null;
   /** For a relationship, whether the match now says something else of it: another component or system, none, or more than one. Nothing moves or ends it: a person decides */
   differs_from_link: boolean;
-  /** The property that line looks things up by, as an operator reads it, such as Serial number */
-  field?: string;
   /** How many components or systems the line found, those the caller cannot read too. Counting stops past 20, so 21 means more than 20 */
   found: number;
   /** The driver's match line that decided, or the first one tried; on a relationship a match made by itself, as an older version did, the line that made it */
   line?: string;
+  /** What that line looked up. For no_field, every field the driver compares, with no value; empty for no_location */
+  matched_on: LookedUpBody;
   /** What the driver's match found: matched is one (a record with no link then waits in GET /approvals as a first_match), none is nothing, several is more than one, which never links, shared is one that another record of the same service also matches or is linked to, so neither is proposed, disagrees is one that says two different values of itself, no_field is that the service said nothing the driver compares, unlinked is one that a person ended the link to, no_location is that the service has no location to match in, loop is one component that already manages the service, which it does not manage back */
   outcome: RecordMatchBodyOutcome;
-  /** What it found, in a sentence; absent when the relationship and the match agree */
-  reason?: string;
+  /** Whether a person rejected it there. It waits again when the match finds something else */
+  rejected: boolean;
+  /** Whether it waits in GET /approvals */
+  waiting: boolean;
 };
 
 /**
@@ -7090,7 +7106,7 @@ export type RelationshipBody = {
   key?: string;
   /** For a manages relationship, when the managing component last reported the record; absent until it has */
   last_reported_at?: string;
-  /** What the managing component's driver matches the record to: on a relationship a match made by itself, as an older version did, the line that made it; on any, a reason when the match no longer agrees. Absent when the driver's match says nothing of it. The lists answer it */
+  /** What the managing component's driver matches the record to: on a relationship a match made by itself, as an older version did, the line that made it; on any, what the match finds now when it no longer agrees. Absent when the driver's match says nothing of it. The lists answer it */
   match?: RecordMatchBody;
   /** For a manages relationship, since when the record has been missing; absent while it is not */
   missing_since?: string;

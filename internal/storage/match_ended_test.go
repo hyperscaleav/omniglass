@@ -68,7 +68,7 @@ func TestTwoRecordsOnOneComponentNeitherLink(t *testing.T) {
 	r.wantLink("the first", "cloud", "d1", "")
 	r.wantLink("the second", "cloud", "d2", "")
 	r.wantFound("the first", "cloud", "d1", storage.MatchShared, 1)
-	r.wantReason("two records on one component", "cloud", "d2", "Something else this service reports has serial number SN1 too")
+	r.wantMatch("two records on one component", "cloud", "d2", "shared: Serial number SN1; also on d1 of 1")
 	if n := r.count(`select count(*) from manages_relationship`); n != 0 {
 		t.Errorf("%d manages relationships", n)
 	}

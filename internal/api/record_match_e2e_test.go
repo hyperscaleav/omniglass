@@ -50,12 +50,15 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 	must(err)
 
 	type matchView struct {
-		Outcome         string                  `json:"outcome"`
-		Line            string                  `json:"line"`
-		Found           int                     `json:"found"`
-		Candidates      []struct{ Name string } `json:"candidates"`
-		DiffersFromLink bool                    `json:"differs_from_link"`
-		Reason          string                  `json:"reason"`
+		Outcome         string                        `json:"outcome"`
+		Line            string                        `json:"line"`
+		Found           int                           `json:"found"`
+		Candidates      []struct{ Name string }       `json:"candidates"`
+		DiffersFromLink bool                          `json:"differs_from_link"`
+		MatchedOn       struct{ Field, Value string } `json:"matched_on"`
+		AlsoOn          []string                      `json:"also_on"`
+		AlsoOnCount     int                           `json:"also_on_count"`
+		Waiting         bool                          `json:"waiting"`
 	}
 	var r struct {
 		Records []struct {
@@ -71,7 +74,7 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 	if len(r.Records) != 1 || r.Records[0].Match == nil {
 		t.Fatalf("unmatched reads %+v", r)
 	}
-	if m := r.Records[0].Match; m.Outcome != "several" || m.Reason != "More than one component has serial number SN1" || len(m.Candidates) != 2 || m.Line != line {
+	if m := r.Records[0].Match; m.Outcome != "several" || m.MatchedOn.Field != "Serial number" || m.MatchedOn.Value != "SN1" || !m.Waiting || len(m.Candidates) != 2 || m.Line != line {
 		t.Errorf("the owner reads %+v", *m)
 	}
 	if s := r.Records[0].Says; len(s) != 2 || s[0].Value != "Acme" || s[1].Label != "Serial number" {
@@ -114,7 +117,7 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 	_, err = f.gw.MatchRecords(f.ctx)
 	must(err)
 	mustJSON(t, f.c.do(f.owner, http.MethodGet, "/components/cloud/unmatched", nil, http.StatusOK), &r)
-	if m := r.Records[0].Match; m == nil || m.Outcome != "matched" || m.Reason != "One component has serial number SN1" || m.Line != line {
+	if m := r.Records[0].Match; m == nil || m.Outcome != "matched" || m.MatchedOn.Value != "SN1" || !m.Waiting || m.Line != line {
 		t.Errorf("a first match reads %+v", m)
 	}
 	_, err = storagetest.MatchAndApprove(f.ctx, f.gw)
@@ -150,7 +153,7 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 	must(err)
 	mustJSON(t, f.c.do(f.owner, http.MethodGet, "/components/cloud/unmatched", nil, http.StatusOK), &r)
 	if len(r.Records) != 1 || r.Records[0].Match == nil || r.Records[0].Match.Outcome != "shared" ||
-		r.Records[0].Match.Reason != "Something else this service reports has serial number SN1 too" {
+		r.Records[0].Match.MatchedOn.Value != "SN1" || !slices.Equal(r.Records[0].Match.AlsoOn, []string{"d1"}) || r.Records[0].Match.AlsoOnCount != 1 {
 		t.Fatalf("the second record reads %+v", r.Records)
 	}
 	if outcomes := specOutcomes(t); !slices.Contains(outcomes, "shared") {

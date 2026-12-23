@@ -14268,6 +14268,24 @@
         ],
         "type": "object"
       },
+      "LookedUpBody": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "description": "The field, as an operator reads it, such as Serial number",
+            "type": "string"
+          },
+          "value": {
+            "description": "Its value, such as SN4",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "value"
+        ],
+        "type": "object"
+      },
       "MachineBody": {
         "additionalProperties": false,
         "properties": {
@@ -19173,6 +19191,21 @@
       "RecordMatchBody": {
         "additionalProperties": false,
         "properties": {
+          "also_on": {
+            "description": "For shared, the other records of the same service on the same component or system, the first five by name",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "also_on_count": {
+            "description": "How many other records those are in all",
+            "format": "int64",
+            "type": "integer"
+          },
           "candidates": {
             "description": "Those of them the caller can read",
             "items": {
@@ -19187,10 +19220,6 @@
             "description": "For a relationship, whether the match now says something else of it: another component or system, none, or more than one. Nothing moves or ends it: a person decides",
             "type": "boolean"
           },
-          "field": {
-            "description": "The property that line looks things up by, as an operator reads it, such as Serial number",
-            "type": "string"
-          },
           "found": {
             "description": "How many components or systems the line found, those the caller cannot read too. Counting stops past 20, so 21 means more than 20",
             "format": "int64",
@@ -19199,6 +19228,10 @@
           "line": {
             "description": "The driver's match line that decided, or the first one tried; on a relationship a match made by itself, as an older version did, the line that made it",
             "type": "string"
+          },
+          "matched_on": {
+            "$ref": "#/components/schemas/LookedUpBody",
+            "description": "What that line looked up. For no_field, every field the driver compares, with no value; empty for no_location"
           },
           "outcome": {
             "description": "What the driver's match found: matched is one (a record with no link then waits in GET /approvals as a first_match), none is nothing, several is more than one, which never links, shared is one that another record of the same service also matches or is linked to, so neither is proposed, disagrees is one that says two different values of itself, no_field is that the service said nothing the driver compares, unlinked is one that a person ended the link to, no_location is that the service has no location to match in, loop is one component that already manages the service, which it does not manage back",
@@ -19215,16 +19248,25 @@
             ],
             "type": "string"
           },
-          "reason": {
-            "description": "What it found, in a sentence; absent when the relationship and the match agree",
-            "type": "string"
+          "rejected": {
+            "description": "Whether a person rejected it there. It waits again when the match finds something else",
+            "type": "boolean"
+          },
+          "waiting": {
+            "description": "Whether it waits in GET /approvals",
+            "type": "boolean"
           }
         },
         "required": [
           "outcome",
+          "matched_on",
           "found",
           "candidates",
-          "differs_from_link"
+          "differs_from_link",
+          "also_on",
+          "also_on_count",
+          "waiting",
+          "rejected"
         ],
         "type": "object"
       },
@@ -19442,7 +19484,7 @@
           },
           "match": {
             "$ref": "#/components/schemas/RecordMatchBody",
-            "description": "What the managing component's driver matches the record to: on a relationship a match made by itself, as an older version did, the line that made it; on any, a reason when the match no longer agrees. Absent when the driver's match says nothing of it. The lists answer it"
+            "description": "What the managing component's driver matches the record to: on a relationship a match made by itself, as an older version did, the line that made it; on any, what the match finds now when it no longer agrees. Absent when the driver's match says nothing of it. The lists answer it"
           },
           "missing_since": {
             "description": "For a manages relationship, since when the record has been missing; absent while it is not",

@@ -217,6 +217,7 @@ func TestARecordThatChangesIDRaisesARePoint(t *testing.T) {
 	r.matchAndApprove()
 	r.wantLink("a new ID", "cloud", "d2", "")
 	r.wantLink("a new ID", "cloud", "d1", "codec-1 by proposal")
+	r.wantMatch("a new ID", "cloud", "d2", "shared: Serial number SN1; also on d1 of 1; waiting")
 	a := r.only("a new ID")
 	if a.Kind != storage.ApprovalRePoint || a.Subject.Name != "d2" || a.Current == nil || a.Current.Name != "codec-1" || a.Replaces != "d1" || !on(a, "Serial number", "SN1") {
 		t.Fatalf("the item is %+v, want a re-point of d1's link to d2", a)

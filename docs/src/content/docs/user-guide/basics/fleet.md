@@ -556,8 +556,8 @@ commands going through it.
 The **Unmatched** tab lists what the service reports on that is not matched to a system or component
 yet: the record, how many times it was heard, when it was last heard and which values it sent. When the
 service's driver [matches its records](/concepts/fleet/relationships/#when-a-driver-matches-its-records),
-the row also says what the thing is (its make, model and serial number) and what the match found, such as
-**More than one component has serial number SN-4BE6B5B0E6**. Those values land nowhere until it is
+the row also says what the thing is (its make, model and serial number) and what it was matched on, such as
+**Serial number SN-4BE6B5B0E6**, with what came of it: no match, or each component that has it. Those values land nowhere until it is
 matched (the raw log line of a webhook post is still kept on the service). A row leaves the list seven
 days after it was last heard. Unmatched shows only when you may update the service, since matching a row
 is the only thing to do with it, and so do the values it keeps. A service that reports on hundreds of

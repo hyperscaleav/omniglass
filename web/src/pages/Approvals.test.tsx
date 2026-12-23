@@ -103,7 +103,7 @@ describe("Approvals", () => {
     expect(within(row).getByText("Link move")).toBeTruthy();
     expect(within(row).getByText("D-500")).toBeTruthy();
     expect(within(row).getByText("UCC platform")).toBeTruthy();
-    expect(within(row).getByTestId("approval-matched-on").textContent).toBe("Serial number SN5");
+    expect(within(row).getByTestId("matched-on").textContent).toBe("Serial number SN5");
     // The proposed thing first, then where the link is now.
     const links = within(row).getByTestId("approval-links");
     await waitFor(() => expect(links.textContent!.replace(/\s+/g, " ")).toBe("codec-4now on codec-3, HQ / Wilkins"));
@@ -231,7 +231,7 @@ describe("Approvals", () => {
     });
     const row = await screen.findByTestId("approval-first_match-D-600");
     expect(within(row).getByText("First match")).toBeTruthy();
-    expect(within(row).getByTestId("approval-matched-on").textContent).toBe("Serial number SN6");
+    expect(within(row).getByTestId("matched-on").textContent).toBe("Serial number SN6");
     // The one thing it links to, with where it is: many share a name.
     await waitFor(() => expect(within(row).getByTestId("approval-links").textContent!.trim()).toBe("Codec 6HQ / Wilkins"));
     fireEvent.click(screen.getByRole("radio", { name: "First matches" }));
@@ -258,7 +258,7 @@ describe("Approvals", () => {
       matched_on: { field: "UCC room id", value: "room-9", components: [carrier("touch-1", "Touch Control"), carrier("panel-1", "Scheduling Panel")] },
       choices: [{ kind: "system", id: uuidFor("boardroom"), name: "boardroom", label: "Boardroom" }],
     } as Partial<Approval>)] });
-    const cell = await screen.findByTestId("approval-matched-on");
+    const cell = await screen.findByTestId("matched-on");
     expect([...cell.children].map((l) => l.textContent)).toEqual(["UCC room id room-9", "on Touch Control, Scheduling Panel"]);
   });
 

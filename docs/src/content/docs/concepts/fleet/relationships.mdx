@@ -124,7 +124,7 @@ The lab's UCC platform has two lines for a codec or a panel, and one for a syste
   None fits: it waits in Unmatched. It is tried again when something changes: what
   the service says, what a component says, who is in a system, or where the service is.
 - **Two of the service's records cannot share one thing.** If two records say the serial number of one
-  codec, neither is proposed, and both wait in Unmatched saying why. Linking both would make the codec's
+  codec, neither is proposed, and each waits in Unmatched naming the other. Linking both would make the codec's
   values flip between the two on every report. When one of them goes, the other is tried again.
   If one of the two is linked and the other is not, as when a service gives a device a new ID, a
   **re-point** waits in Approvals: approving it moves the link to the new record.
@@ -538,17 +538,28 @@ is kept, with no history. A name the service sent that is not a value, such as a
 beneath. The values go when the thing is linked, since they then land on it, and when it leaves the list.
 
 When its driver has match lines, each unmatched row also says **what it is** (its make and model, serial
-number and so on, as the service says them) and what the **match** found, such as "No component has
-serial number SN1", "More than one component has serial number SN2" or "One component has serial number
-SN4", with a link to each one you can see. That last one is a first match, so it waits for approval. When it found more than one, or a first match waits, the record's panel lists what it found under
-**Found by the match**, with a **This one** button that links the record to it. When two of the service's things say one serial number, each says "Something else this service
-reports has serial number SN2 too". Neither is proposed, and both stay in the tab until a person
-matches them. A service can report on hundreds of things, so each table starts with 25 rows and has its
-own **Show more** button.
+number and so on, as the service says them) and what it was **matched on**: the field and value the match
+looked up, such as "Serial number SN1", with what came of it under that.
+
+| Under the value | What it means |
+|---|---|
+| no match | No component or system has it |
+| Codec 1, Codec 2 | Each of these has it, so a person picks one |
+| also on dev-8 | Another of the service's records is on the same thing, so neither is proposed. Both stay here until a person matches one, or one of them goes |
+| two values on Codec 1 | The component has this value and another one, so it is not proposed |
+| Codec 1 manages this service | Linking them would close a loop |
+| link ended by a person | The match does not propose that link again |
+| rejected | A person rejected it in Approvals |
+| not reported | The service did not say any of the fields the driver compares |
+
+A row that waits for someone links to [Approvals](/admin-guide/approvals/). Its panel also lists what the match
+found under **Found by the match**, with a **This one** button that links the record to it. The API has the same
+facts in each record's `match`. A service can report on hundreds of things, so each table starts with 25 rows
+and has its own **Show more** button.
 
 Point at the name of a thing an older version's match linked and the tip says so, and on which
-value. When the match now says something else of a link that stands, such as another component, a note
-under the name says so and links what it found. Nothing moves or ends the link: a person decides, in
+value. When the match now says something else of a link that stands, such as another component, the
+value and what it matches now show under the name. Nothing moves or ends the link: a person decides, in
 [Approvals](/admin-guide/approvals/).
 
 You can make and end relationships from the side panel, with the permissions the API asks for (update on

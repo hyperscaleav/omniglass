@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
@@ -14,9 +15,9 @@ import (
 
 // What the matching pass found, as a person reads it (#3760). The pass keeps
 // its answer with each record (service_record), so reading it evaluates
-// nothing. The words are made here, so the API, the CLI and the console say
-// the same thing. A component or system the caller may not view is counted
-// and never named.
+// nothing. It is facts and no sentence: what was looked up, what came of it, and
+// the other things involved, so the API, the CLI and the console say the same. A
+// component or system the caller may not view is counted and never named.
 
 // MatchFinding is what the driver's match found for a record.
 type MatchFinding struct {
@@ -24,9 +25,10 @@ type MatchFinding struct {
 	Outcome string
 	// Line is the match line that decided, or the first one tried.
 	Line string
-	// Field is the property that line looks things up by, as an operator
-	// reads it: "Serial number".
-	Field string
+	// MatchedOn is what that line looks things up by. When the service said none
+	// of what its driver compares (MatchNoField), it is every field the driver
+	// would take and no value.
+	MatchedOn LookedUp
 	// Found counts what the line found, and Candidates names those of them
 	// the caller may view.
 	Found      int
@@ -34,9 +36,20 @@ type MatchFinding struct {
 	// DiffersFromLink is a live link the match now says something else of:
 	// another component or system, or none, or more than one.
 	DiffersFromLink bool
-	// Reason says it in a sentence, empty when there is nothing to say.
-	Reason string
+	// AlsoOn names the first few other records of the same service that are on
+	// the one thing a shared record fits, and AlsoOnCount counts them all.
+	AlsoOn      []string
+	AlsoOnCount int
+	// Waiting is a proposal that waits in Approvals, and Rejected one a person
+	// rejected there.
+	Waiting, Rejected bool
 }
+
+// LookedUp is a field, as an operator reads it ("Serial number"), and its value.
+type LookedUp struct{ Field, Value string }
+
+// alsoOnKept is how many other records a finding names.
+const alsoOnKept = 5
 
 // MatchedThing is one component or system a match found.
 type MatchedThing struct{ Kind, ID, Name, Label string }
@@ -50,19 +63,12 @@ type RecordField struct{ Key, Label, Value string }
 // its own record.
 type recordAsk struct{ service, key, value string }
 
-// recordFinding is what is kept for a record, before it is worded.
+// recordFinding is what is kept for a record: the finding, what the service
+// says of it, and every target found, those the caller may not view too.
 type recordFinding struct {
 	MatchFinding
-	says []RecordField
-	// said is the value of the field the line looked up.
-	said string
-	kind string
-	// atLocation is a service that matches only at its location and below.
-	atLocation bool
-	// first is a first match that waits in Approvals (#3889), and rejected one
-	// a person said no to there.
-	first, rejected bool
-	targets         []string
+	says    []RecordField
+	targets []string
 }
 
 // readFindings reads what is kept for each record, in the order asked, nil for
@@ -80,6 +86,9 @@ func readFindings(ctx context.Context, q querier, asks []recordAsk, components, 
 	cf := newNamedReadFilter(componentTable, components, 4, "vis_comp")
 	sf := newNamedReadFilter(systemTable, systems, 4+len(cf.Args), "vis_sys")
 	args := append(append([]any{services, keys, values}, cf.Args...), sf.Args...)
+	// What a record is on is shared by the whole service, so each such thing's
+	// records are read once, not once for each record on it. They are what the
+	// pass calls shared (markShared), read by the same two indexes.
 	with := joinReadFilters(cf, sf)
 	if with == "" {
 		with = "with "
@@ -93,15 +102,32 @@ func readFindings(ctx context.Context, q querier, asks []recordAsk, components, 
 			left join property_type_in_effect() e on e.name = u.key
 			where coalesce(p.id, e.id) is not null
 		), svc as materialized (
-			select s.service as id, component_chain_place(s.service) is not null as at_location,
+			select s.service as id,
 				exists (select 1 from component c join product p on p.id = c.product_id join driver d on d.id = p.driver_id
 					where c.id = s.service and d.spec @? '$.provides[*].match[*]') as matches
 			from (select distinct service from ask) s
+		), one as materialized (
+			select distinct s.service_id, s.candidate_ids[1] as target from ask
+			join service_record s on s.service_id = ask.service and s.key_id = ask.key_id and s.value = ask.value and s.outcome = 'shared'
+		), alike as materialized (
+			select one.service_id, one.target, (array_agg(v.value order by v.value))[1:`+strconv.Itoa(alsoOnKept+1)+`] as names, count(*)::int as n
+			from one cross join lateral (
+				select o.key_id, o.value from service_record o
+				where o.service_id = one.service_id and o.candidate_ids[1] = one.target and o.outcome in ('matched', 'shared')
+				union
+				select r.key_id, r.value from manages_relationship r
+				where r.downstream_component_id = one.target and r.upstream_component_id = one.service_id and r.ended_at is null
+				union
+				select r.key_id, r.value from manages_relationship r
+				where r.downstream_system_id = one.target and r.upstream_component_id = one.service_id and r.ended_at is null) v
+			group by 1, 2
 		)
 		select ask.n, case when svc.matches then coalesce(s.outcome, '') else '' end, coalesce(s.line, ''), coalesce(ft.label, ''), coalesce(s.said_value, ''),
-			coalesce(s.target_kind, ''), s.found, svc.at_location, s.first_match,
-			s.first_match and exists (select 1 from approval_rejection j where j.kind = '`+ApprovalFirstMatch+`' and j.service_id = s.service_id
-				and j.key_id = s.key_id and j.value = s.value and j.target_ids = s.candidate_ids[1:1]),
+			s.found, coalesce((array_remove(alike.names, s.value))[1:`+strconv.Itoa(alsoOnKept)+`], '{}'), coalesce(alike.n - 1, 0),
+			-- A proposal stands: the same test as waitingRecordsSQL, by what the pass keeps.
+			s.first_match or s.moved or (s.outcome in ('several', 'shared') and s.proposed_since <> '{}'),
+			exists (select 1 from approval_rejection j where j.service_id = s.service_id and j.key_id = s.key_id and j.value = s.value
+				and j.target_ids = case s.outcome when 'several' then s.candidate_ids else s.candidate_ids[1:1] end),
 			s.candidate_ids::text[],
 			array(select array[f.name, f.label, sf.said_value] from service_record_field sf join property_type f on f.id = sf.field_key_id
 				where sf.service_id = s.service_id and sf.key_id = s.key_id and sf.value = s.value and sf.field_key_id <> s.key_id and sf.compared
@@ -112,6 +138,7 @@ func readFindings(ctx context.Context, q querier, asks []recordAsk, components, 
 				select 'system', y.id::text, y.name, coalesce(y.label, '') from system y where y.id = any(s.candidate_ids) and `+sf.Pred("y.id")+`) x order by x.name, x.id)
 		from ask join svc on svc.id = ask.service
 		join service_record s on s.service_id = ask.service and s.key_id = ask.key_id and s.value = ask.value
+		left join alike on s.outcome = 'shared' and alike.service_id = s.service_id and alike.target = s.candidate_ids[1]
 		left join property_type ft on ft.id = s.field_key_id`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read what records matched: %w", err)
@@ -121,9 +148,11 @@ func readFindings(ctx context.Context, q querier, asks []recordAsk, components, 
 		var n int
 		f := &recordFinding{}
 		var says, things [][]string
-		if err := rows.Scan(&n, &f.Outcome, &f.Line, &f.Field, &f.said, &f.kind, &f.Found, &f.atLocation, &f.first, &f.rejected, &f.targets, &says, &things); err != nil {
+		var proposed, rejected bool
+		if err := rows.Scan(&n, &f.Outcome, &f.Line, &f.MatchedOn.Field, &f.MatchedOn.Value, &f.Found, &f.AlsoOn, &f.AlsoOnCount, &proposed, &rejected, &f.targets, &says, &things); err != nil {
 			return nil, fmt.Errorf("storage: read what records matched: %w", err)
 		}
+		f.Waiting, f.Rejected = proposed && !rejected, proposed && rejected
 		for _, s := range says {
 			f.says = append(f.says, RecordField{Key: s[0], Label: s[1], Value: s[2]})
 		}
@@ -136,7 +165,7 @@ func readFindings(ctx context.Context, q querier, asks []recordAsk, components, 
 }
 
 // fillUnmatchedFindings says, on each unmatched record of one service, what
-// the service says it is and why nothing matched it.
+// the service says it is and what the match found for it.
 func fillUnmatchedFindings(ctx context.Context, q querier, serviceID string, us []UnmatchedRecord, components, systems scope.Set) error {
 	asks := make([]recordAsk, len(us))
 	for i, u := range us {
@@ -159,9 +188,8 @@ func fillUnmatchedFindings(ctx context.Context, q querier, serviceID string, us 
 		switch {
 		case !matches:
 		case f == nil, f.Outcome == MatchNoField:
-			us[i].Match = &MatchFinding{Outcome: MatchNoField, Reason: "The service did not say its " + orList(labels)}
+			us[i].Match = &MatchFinding{Outcome: MatchNoField, MatchedOn: LookedUp{Field: orList(labels)}}
 		case f.Outcome != "":
-			f.Reason = f.reason()
 			us[i].Match = &f.MatchFinding
 		}
 	}
@@ -208,21 +236,18 @@ func fillRelationshipFindings(ctx context.Context, q querier, rels []*Relationsh
 		byMatch, f := r.By == relationship.ByMatch, found[i]
 		if f != nil && f.disagreesWith(r.DownstreamID, byMatch) {
 			f.DiffersFromLink = true
-			if f.Reason = f.reason(); f.Outcome == MatchMatched {
-				f.Reason = "The driver matches it to another " + f.kind + ", by " + f.lookedUp()
-			}
 			r.Match = &f.MatchFinding
 		} else if byMatch {
 			r.Match = &MatchFinding{Outcome: MatchMatched}
 			if f != nil {
-				r.Match.Line, r.Match.Field = f.Line, f.Field
+				r.Match.Line, r.Match.MatchedOn = f.Line, f.MatchedOn
 			}
 		}
 		// The line that made the link is the one to show on it.
-		if line := lines[r.ID]; line != "" {
+		if line := lines[r.ID]; line != "" && line != r.Match.Line {
 			r.Match.Line = line
 			if l, err := match.Compile(line, r.DownstreamKind); err == nil {
-				r.Match.Field = labels[l.Lookup.Record]
+				r.Match.MatchedOn = LookedUp{Field: labels[l.Lookup.Record]}
 			}
 		}
 	}
@@ -243,61 +268,6 @@ func (f *recordFinding) disagreesWith(target string, byMatch bool) bool {
 	default:
 		return byMatch
 	}
-}
-
-// lookedUp is the field the line looked up and its value: "serial number X".
-func (f *recordFinding) lookedUp() string { return inSentence(f.Field) + " " + f.said }
-
-// reason is the finding in a sentence, and only what was found: a list shows
-// many, so what follows from it is said once, beside the list. It says it or
-// this, and never record: the word means nothing to the person reading it.
-func (f *recordFinding) reason() string {
-	l, err := match.Compile(f.Line, f.kind)
-	if err != nil {
-		l = &match.Line{Whole: true}
-	}
-	has := "has"
-	if l.Members {
-		has = "has a component with"
-	}
-	if !l.Whole {
-		// The line asks more than the one field, so having it is not enough.
-		has = "matches by"
-	}
-	where := ""
-	if f.atLocation {
-		where = " in this service's location"
-	}
-	switch f.Outcome {
-	case MatchMatched:
-		if !f.first {
-			return ""
-		}
-		if f.rejected {
-			return "A person rejected the " + f.kind + " with " + f.lookedUp()
-		}
-		return "One " + f.kind + where + " " + has + " " + f.lookedUp()
-	case MatchNone:
-		return "No " + f.kind + where + " " + has + " " + f.lookedUp()
-	case MatchSeveral:
-		// The pass stops counting past 20.
-		return "More than one " + f.kind + where + " " + has + " " + f.lookedUp()
-	case MatchShared:
-		return "Something else this service reports has " + f.lookedUp() + " too"
-	case MatchDisagrees:
-		thing := "The " + f.kind + " with " + f.lookedUp()
-		if l.Members {
-			thing = "The component with " + f.lookedUp()
-		}
-		return thing + " also has another " + inSentence(f.Field)
-	case MatchUnlinked:
-		return "A person ended its link to the " + f.kind + " with " + f.lookedUp()
-	case MatchNoLocation:
-		return "This service has no location"
-	case MatchLoop:
-		return "The component with " + f.lookedUp() + " already manages this service"
-	}
-	return ""
 }
 
 // comparedLabels is the labels of the fields a service's driver looks records
@@ -329,7 +299,11 @@ func comparedLabels(ctx context.Context, q querier, serviceID string) (map[strin
 		}
 		out[key] = []string{}
 		for _, l := range lines {
-			out[key] = append(out[key], inSentence(labels[l.Lookup.Record]))
+			label := labels[l.Lookup.Record]
+			if len(out[key]) > 0 {
+				label = inSentence(label)
+			}
+			out[key] = append(out[key], label)
 		}
 	}
 	return out, nil
