@@ -57,7 +57,8 @@ as a system event rule's does on the Event rules page.
 - **Derives on**: each component, or each system from its **slot-bound members** (the components
   assigned to its slots). It picks the catalog the rule is created in, so it is fixed once created.
 - **Reads**: one or more inputs, each a **key** (the property or metric it reads) and the **alias** the
-  expression uses for it. Picking a key fills its alias from the key's name in snake_case
+  expression uses for it. Type in the key box to find a property or metric by its label, name or unit, the
+  same box an event rule's **Reads** uses. Picking a key fills its alias from the key's name in snake_case
   (`tcp-connect-time` reads as `tcp_connect_time`); shorten it if you like (`tcp`, `call`). An alias is
   a letter or underscore, then letters, digits or underscores, at most 64 characters, not a word the
   expression language or the rule keeps for itself (a keyword, a function's name, `members`, `value`,
@@ -84,7 +85,7 @@ as a system event rule's does on the Event rules page.
   mistake is said plainly with a fix a click away: `sum(members, .has.t) > 0` is refused on the `sum`
   ("sum adds numbers") with **Use count** beside it. An input the expression never names is a
   **warning** in amber: the rule still saves, and its blade carries the warning as a note.
-- **Writes**: the property or metric it writes, whose type the reduce must yield. Not one a collection
+- **Writes**: the property or metric it writes, found by typing the same way, whose type the reduce must yield. Not one a collection
   writes, and not one another enabled rule writes. To write a key that does not exist yet, **New metric**
   (a name, a label and a unit; its values are numbers) or **New property** (a name, a label and a data
   type) registers it from the drawer and selects it; a name the catalog refuses is said at its field.
