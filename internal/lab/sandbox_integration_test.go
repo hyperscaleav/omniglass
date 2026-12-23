@@ -83,7 +83,11 @@ func startSandbox(t *testing.T, eng Engine, binary, name, image string, args ...
 	t.Helper()
 	s := &sandboxRun{project: fmt.Sprintf("omniglass-sbx-it-%s-%d", name, os.Getpid()), out: &lockedBuffer{}, exited: make(chan struct{})}
 	file := t.TempDir() + "/lab.env"
-	s.cmd = exec.Command(binary, append([]string{"lab", "sandbox", "--project", s.project, "--image", image, "--ready-file", file}, args...)...)
+	flags := []string{"lab", "sandbox", "--project", s.project, "--image", image, "--ready-file", file}
+	if binary == "timeout" {
+		flags, args = append(args, flags...), nil
+	}
+	s.cmd = exec.Command(binary, append(flags, args...)...)
 	s.cmd.Env = append(os.Environ(), canaryEnv...)
 	s.cmd.Stdout, s.cmd.Stderr = s.out, s.out
 	if err := s.cmd.Start(); err != nil {
@@ -577,6 +581,15 @@ func TestIntegrationSandboxLeavesNothing(t *testing.T) {
 		s := startSandbox(t, eng, binary, "early", image.Ref)
 		sandboxUp(s)
 		_ = s.cmd.Process.Signal(os.Interrupt)
+		s.ends(t, time.Minute)
+		nothingLeft(t, eng, s)
+	})
+
+	// What a script or an agent stops it with: timeout signals the command, then
+	// its whole group, so the command is told twice.
+	t.Run("timeout stops it", func(t *testing.T) {
+		s := startSandbox(t, eng, "timeout", "timeout", image.Ref, "20", binary)
+		sandboxUp(s)
 		s.ends(t, time.Minute)
 		nothingLeft(t, eng, s)
 	})

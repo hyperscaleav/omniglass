@@ -85,7 +85,7 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 			"database.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			ctx, stop := labSignals(cmd.Context(), script.whilePID)
+			ctx, stop := labSignals(cmd.Context(), script.whilePID, false)
 			defer stop()
 			return runLab(ctx, cmd.OutOrStdout(), version, labFlags{
 				imageDigest: imageDigest, port: port, listen: listen, fresh: fresh, keep: keep, scenario: scenario, image: image, project: project,
@@ -151,9 +151,13 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 	return cmd
 }
 
+// stopGrace is how long after a sandbox is told to stop another signal is
+// taken for the same one.
+const stopGrace = 5 * time.Second
+
 // labSignals is a context that ends when the lab is to stop: on Ctrl-C or
 // SIGTERM, or on SIGTERM alone when a script holds it.
-func labSignals(parent context.Context, whilePID int) (context.Context, context.CancelFunc) {
+func labSignals(parent context.Context, whilePID int, sandbox bool) (context.Context, context.CancelFunc) {
 	sigs := []os.Signal{os.Interrupt, syscall.SIGTERM}
 	if whilePID != 0 {
 		// A lab held for a script is the script's to stop, with
@@ -165,10 +169,18 @@ func labSignals(parent context.Context, whilePID int) (context.Context, context.
 		signal.Ignore(os.Interrupt, syscall.SIGHUP, syscall.SIGPIPE)
 		sigs = sigs[1:]
 	}
+	var grace time.Duration
+	if sandbox {
+		// It promises to leave nothing. timeout signals a command and then its
+		// whole group, so one stop can arrive as two signals; and a reader of its
+		// output that the same signal ended must not end it either.
+		grace = stopGrace
+		signal.Ignore(syscall.SIGPIPE)
+	}
 	ctx, stop := signal.NotifyContext(parent, sigs...)
 	// A second Ctrl-C during teardown kills the process: the next run
 	// reaps what is left.
-	go func() { <-ctx.Done(); stop() }()
+	go func() { <-ctx.Done(); time.Sleep(grace); stop() }()
 	return ctx, stop
 }
 
@@ -309,6 +321,8 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 		return err
 	}
 	if f.sandbox {
+		// Another image than this binary's is what it is for.
+		choice.Warning = ""
 		fmt.Fprintf(out, "Starting a sandbox: the %s world at %d systems, %d sites on one outpost, %d simulated components.\n",
 			m.Name, plan.Totals.Systems, len(plan.Sites), plan.Simulated())
 	} else if learner {

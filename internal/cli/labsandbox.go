@@ -42,7 +42,7 @@ func newLabSandboxCmd(version, imageDigest string) *cobra.Command {
 			if _, err := labscenario.Shipped(f.scenario); err != nil {
 				return fmt.Errorf("a sandbox runs a simulated world: --scenario is one of %s, not %q", strings.Join(labscenario.Names(), ", "), f.scenario)
 			}
-			ctx, stop := labSignals(cmd.Context(), f.script.whilePID)
+			ctx, stop := labSignals(cmd.Context(), f.script.whilePID, true)
 			defer stop()
 			return runLab(ctx, cmd.OutOrStdout(), version, f)
 		},

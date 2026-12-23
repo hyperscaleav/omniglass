@@ -3,10 +3,13 @@ package cli
 import (
 	"context"
 	"io"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/lab"
 )
@@ -104,5 +107,35 @@ func TestSandboxCommand(t *testing.T) {
 	cmd.SetErr(io.Discard)
 	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "simulated world") {
 		t.Errorf("--scenario empty: %v", err)
+	}
+}
+
+// A second signal right after the first is the same stop told twice (timeout
+// does it), and must not cut the sandbox's removal short. Without the grace the
+// second ends this test's own process.
+func TestASandboxToldTwiceToStopStillCleansUp(t *testing.T) {
+	ctx, stop := labSignals(context.Background(), 0, true)
+	defer stop()
+	for range 2 {
+		if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+			t.Fatal(err)
+		}
+		<-ctx.Done()
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// The sandbox is for an image other than this binary's, so it does not warn of
+// one.
+func TestASandboxDoesNotWarnOfAnotherImage(t *testing.T) {
+	var got lab.Config
+	f := labFlags{scenario: "corporate", systems: 5, project: "p-1", listen: lab.DefaultListen, sandbox: true, image: "omniglass:pr-1",
+		start: func(_ context.Context, _ io.Writer, cfg lab.Config) error { got = cfg; return nil }}
+	f.script.ephemeral = true
+	if err := runLab(context.Background(), io.Discard, "test", f); err != nil {
+		t.Fatal(err)
+	}
+	if got.Image.Ref != "omniglass:pr-1" || got.Image.Warning != "" {
+		t.Errorf("image %+v", got.Image)
 	}
 }
