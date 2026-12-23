@@ -1,0 +1,23 @@
+title: List open buttons are named for their row
+steps:
+  - goto: /variables
+    caption: Each variable row has an open button.
+  - click: { role: button, name: Open poll-interval }
+    caption: A screen reader now says its name, not an id.
+  - wait: { text: poll-interval }
+    caption: The button named poll-interval opens it.
+  - goto: /roles
+    caption: Roles work the same way.
+  - click: { role: button, name: Open Operator }
+    caption: Press the button named Open Operator.
+  - wait: { selector: '[data-blade]', timeout: 10000 }
+    caption: The Operator role opens.
+  - goto: /users
+    caption: And so do people.
+  - click: { role: button, name: Open Fleet Viewer }
+    caption: Press the button named Open Fleet Viewer.
+  - hover: 'code:has-text("sso: sign-in refused")'
+    caption: The log line now reads as code, with no backticks.
+  - wait: { selector: 'code:has-text("sso: sign-in refused")' }
+    caption: The log line now reads as code, with no backticks.
+    poster: true
