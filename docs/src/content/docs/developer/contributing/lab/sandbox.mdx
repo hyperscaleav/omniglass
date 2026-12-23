@@ -17,7 +17,7 @@ you can open its console, break its simulated components and run its command lin
 | Containers | the database, the server, one outpost per site | one for all of it, and a small relay |
 | Network | a normal Docker network, with internet access | none out; the console's port is passed in |
 | Settings and secrets in your shell | passed to the server | never passed |
-| Data | kept until `--fresh` | gone when it stops |
+| Data | the learner's lab: kept until `--fresh`; a lab sized with `--systems`: gone when it stops, unless `--keep` | gone when it stops |
 | Outposts | one per site | one for every site |
 
 Both seed the same fleet from the same `--scenario`, `--systems` and `--scene`, and start the server, the outpost and the
