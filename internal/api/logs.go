@@ -111,7 +111,7 @@ func lineUpstream(l storage.LogLine) (managed, scheduled *upstreamComponentBody)
 	if l.Upstream == "" {
 		return nil, nil
 	}
-	return upstreamFields(&upstreamComponentBody{Name: l.Upstream, ID: l.UpstreamID}, l.UpstreamThrough)
+	return upstreamFields(&upstreamComponentBody{NameRef: NameRef{Name: l.Upstream}, ID: l.UpstreamID}, l.UpstreamThrough)
 }
 
 // logUpstreamRefs is every upstream component a page of lines names, for

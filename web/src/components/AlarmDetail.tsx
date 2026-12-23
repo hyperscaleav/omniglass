@@ -132,7 +132,7 @@ export default function AlarmDetail(props: {
         </Show>
         <Show when={a().snoozed_until}><KVStacked label="Snoozed" value={<SnoozedBadge alarm={a()} />} /></Show>
         {/* What caused it. A cause the reader may not open has no id: its
-            component's label (its name when it has none), as plain text (ADR-3633). */}
+            component's label (its name when it has none), as plain text (ADR-3869). */}
         <Show when={a().caused}>
           <KVStacked label="Caused by" value={
             <span data-testid="alarm-root" class="text-xs">

@@ -29,6 +29,7 @@ import { fmtClock, fmtTime, rel } from "../lib/format";
 import Tooltip from "./ui/Tooltip";
 import { withBase } from "../lib/base";
 import { endHref } from "../lib/relationships";
+import { entityLabel } from "../lib/entities";
 
 // CommandItem (#2929): a command as an item of an event list. Collapsed it is
 // one quiet line, never wrapped: when, what was asked, and its outcome with the
@@ -119,13 +120,14 @@ function Group(props: { label: string; children: JSX.Element }): JSX.Element {
 }
 
 // SentVia names the component that passed a command on (#3633), as a link to its
-// page; one the reader cannot see is said and not named, and a deleted one has
-// no page to open.
+// page. One the reader may not open is its name as plain text (#3869), and a
+// deleted one has no name left.
 function SentVia(props: { via: NonNullable<Command["via"]> }): JSX.Element {
+  const name = () => entityLabel({ name: props.via.component ?? "", label: props.via.component_label });
   return (
-    <Show when={!props.via.hidden} fallback="a component you cannot see">
-      <Show when={props.via.component && props.via.component_id} fallback="a deleted component">
-        <a href={withBase(endHref("component", props.via.component_id!))} class="link link-primary font-data">{props.via.component}</a>
+    <Show when={name()} fallback="a deleted component">
+      <Show when={props.via.component_id} fallback={name()}>
+        {(id) => <a href={withBase(endHref("component", id()))} class="link link-primary">{name()}</a>}
       </Show>
     </Show>
   );

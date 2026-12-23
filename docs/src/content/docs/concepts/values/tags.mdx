@@ -71,7 +71,7 @@ configuration. Which row a value cascades from is that row's, though: a band who
 cannot read carries its value without the owner's name or id.
 `?system=` narrows the answer and never widens it, and it resolves within the
 caller's `system:read`: a system the caller cannot read resolves the empty band a system that does
-not exist does, so naming one never tells it the component is bound there.
+not exist does.
 
 :::caution[Open question]
 Whether a key may carry a typed value (int, bool, date) and normalize values on input, so `Prod` and

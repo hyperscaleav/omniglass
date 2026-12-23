@@ -39,11 +39,12 @@
 // to see its result; typing is keyed at a readable speed.
 //
 // Env: OG_E2E_BASE, OG_E2E_USER, OG_E2E_PASSWORD, and OG_TOKEN for a script's
-// setup (set by lab_pw).
+// setup (set by lab_pw). With LAB_SANDBOX, the console is a sandbox's
+// (sandbox.mjs): record it with web/e2e/sandbox-record.sh.
 import { chromium } from '@playwright/test';
-import { spawnSync } from 'node:child_process';
 import { copyFile, mkdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { CLI_TIMEOUT, browserOptions, consoleFetch, runCli } from './sandbox.mjs';
 import { PREVIEW } from './walkthroughcore.mjs';
 import { signInState } from './drive.mjs';
 import {
@@ -80,30 +81,14 @@ const PACE = {
   load: 600, // after a navigation, for the page to settle
 };
 const ACT_TIMEOUT = 10_000;
-// A cli step (#3360): how long its command may run, and how fast it is typed
+// A cli step (#3360): how fast its command is typed
 // (per character, capped so a long command does not eat the budget).
-const CLI_TIMEOUT = 30_000;
 const CLI_TYPE_MS = 35;
 const CLI_TYPE_MAX_MS = 2_500;
 // The scrim that dims the console while a cli step's panel is up (#3389): how
 // dark it is (0 to 1) and how long it takes to fade in or out.
 const DIM_ALPHA = 0.9;
 const DIM_MS = 250;
-
-// Runs a cli step's command against the lab: the server and the owner token
-// in the env the CLI reads, the repo's freshly built bin/ first on PATH, and
-// stderr folded into what it shows. Returns its exit code and its output.
-/** @param {string} base @param {string} cmd @returns {{ code: number, text: string }} */
-function runCli(base, cmd) {
-  const bin = join(dirname(new URL(import.meta.url).pathname), '..', '..', 'bin');
-  const r = spawnSync('sh', ['-c', `${cmd} 2>&1`], {
-    encoding: 'utf8',
-    timeout: CLI_TIMEOUT,
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}`, OMNIGLASS_SERVER: base, OMNIGLASS_TOKEN: process.env.OG_TOKEN ?? '', NO_COLOR: '1' },
-  });
-  if (r.error) return { code: 1, text: String(r.error.message) };
-  return { code: r.status ?? 1, text: String(r.stdout ?? '') };
-}
 
 async function budget(mp4, seconds, openingYmax) {
   const id = basename(mp4, '.mp4');
@@ -180,13 +165,13 @@ async function record(file, out) {
   }
 
   try {
-    await runSetup(w.setup, { base, token: process.env.OG_TOKEN, fetch });
+    await runSetup(w.setup, { base, token: process.env.OG_TOKEN, fetch: consoleFetch(process.env) });
   } catch (e) {
     console.error(`walkthrough ${id}: ${e.message}`);
     return 1;
   }
 
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(browserOptions(base, process.env));
   try {
     // Sign in off camera, then record in a fresh context holding the session.
     const storageState = await signInState(browser, { base, user, password }, { viewport: VIEWPORT, colorScheme: 'dark' });

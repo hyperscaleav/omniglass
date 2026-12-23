@@ -210,3 +210,48 @@ func TestTheWorldCarriesEachRoomsNameAndAddress(t *testing.T) {
 		}
 	}
 }
+
+// One outpost that serves every site (#3945) holds one world: every site's own
+// rooms, components and services, each as that site's own world has it.
+func TestOneWorldHoldsEverySiteAsItsOwnWorldDoes(t *testing.T) {
+	m, cat := corporate(t)
+	plan, err := Resolve(m, cat, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Sites) < 2 {
+		t.Fatalf("the plan has %d sites, want several to merge", len(plan.Sites))
+	}
+	worlds, err := SiteWorlds(m, cat, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	one, err := OneWorld(m, cat, plan, "edge-hq")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if one.Outpost != "edge-hq" || len(one.Sites) != len(plan.Sites) {
+		t.Fatalf("one world is for %s with %d sites, want edge-hq with %d", one.Outpost, len(one.Sites), len(plan.Sites))
+	}
+	services := 0
+	for i, sp := range plan.Sites {
+		w := worlds[SiteOutpost(sp.Name)]
+		if !reflect.DeepEqual(one.Sites[i], w.Sites[0]) {
+			t.Errorf("site %s in the one world differs from its own world", sp.Name)
+		}
+		for _, svc := range w.Services {
+			services++
+			if !reflect.DeepEqual(one.Covered(svc.Name), w.Covered(svc.Name)) || len(one.Covered(svc.Name)) == 0 {
+				t.Errorf("service %s covers %v, want its own world's %v", svc.Name, one.Covered(svc.Name), w.Covered(svc.Name))
+			}
+		}
+	}
+	if len(one.Services) != services {
+		t.Errorf("one world has %d services, want all %d", len(one.Services), services)
+	}
+	if b, err := one.Marshal(); err != nil {
+		t.Fatal(err)
+	} else if _, err := world.Parse(b); err != nil {
+		t.Errorf("the simulator refuses the one world: %v", err)
+	}
+}

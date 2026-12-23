@@ -42,7 +42,7 @@ type notificationBody struct {
 	LastError     string         `json:"last_error,omitempty" doc:"Why the last attempt failed, or why a suppressed one was held back; never the URL or a credential"`
 	SentAt        *time.Time     `json:"sent_at,omitempty"`
 	CreatedAt     time.Time      `json:"created_at" doc:"When it was queued: the transition's own moment"`
-	RootAlarm     *alarmRootBody `json:"root_alarm,omitempty" doc:"On a row suppressed because its alarm is caused by an upstream's outage: the root alarm that notifies for it. When the caller's component:read does not admit the root's component, it is named by component and component_label alone (ADR-3633)"`
+	RootAlarm     *alarmRootBody `json:"root_alarm,omitempty" doc:"On a row suppressed because its alarm is caused by an upstream's outage: the root alarm that notifies for it. When the caller's component:read does not admit the root's component, it is named by component and component_label alone (ADR-3869)"`
 }
 
 func toNotificationBody(n *storage.Notification) notificationBody {
@@ -59,13 +59,13 @@ func notificationRootOf(n *storage.Notification) *alarmRootBody {
 	if n.RootAlarmID == "" || (n.RootComponentID == "" && n.SystemID == "") {
 		return nil
 	}
-	return &alarmRootBody{ID: n.RootAlarmID, Component: n.RootComponentName, ComponentLabel: n.RootComponentLabel, ComponentID: n.RootComponentID, Message: n.RootMessage}
+	return &alarmRootBody{ID: n.RootAlarmID, Component: n.RootComponentName, ComponentLabel: n.RootComponentLabel, ComponentID: n.RootComponentID}
 }
 
 // notificationOut is one notification's body, its root scrubbed.
 func (a *authenticator) notificationOut(ctx context.Context, gw storage.Gateway, n *storage.Notification) (*notificationOutput, error) {
 	b := toNotificationBody(n)
-	if err := a.scrubRootRefs(ctx, gw, []**alarmRootBody{&b.RootAlarm}); err != nil {
+	if err := a.scrubAndDescribeRoots(ctx, gw, []**alarmRootBody{&b.RootAlarm}); err != nil {
 		return nil, err
 	}
 	return &notificationOutput{Body: b}, nil
@@ -77,7 +77,7 @@ func (a *authenticator) scrubNotificationRoots(ctx context.Context, gw storage.G
 	for i := range bodies {
 		roots[i] = &bodies[i].RootAlarm
 	}
-	return a.scrubRootRefs(ctx, gw, roots)
+	return a.scrubAndDescribeRoots(ctx, gw, roots)
 }
 
 type listNotificationsInput struct {

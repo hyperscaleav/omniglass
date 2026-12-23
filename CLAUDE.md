@@ -225,6 +225,9 @@ Procedural workflows live under [.claude/skills/](.claude/skills/). Invoke with
   already have, a capability that carrier gains (proven by a driver), or a new transport plus a
   generic driver; serial is gateway-only and push-to-us is ingress. Then dedupe and file it under
   the drivers epic with its sim and a failure that reads as its real cause.
+- **`/sweep-bugs`** - working through the open bugs in a batch: triage every one against `main` and the open
+  PRs first, close or bucket each with approval, put the blocked ones' decisions on one page, then fix the
+  buildable ones in parallel cloud sessions, one verified PR each.
 - **`/add-sim-component`** - simulating a product, test-first: place it (one package per wire API), seed its
   product and driver, write the Go family under `sim/component` (`spectest.Conform`, its own tests, the
   driver contract test), then `make gen`, a lab room and a live pass.

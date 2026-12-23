@@ -192,10 +192,10 @@ const view: FleetView = {
 } as unknown as FleetView;
 
 describe("membershipRows", () => {
-  it("marks the primary and resolves a unique system name to its uuid for the drill", () => {
+  it("marks the primary and drills to the system by its uuid", () => {
     const rows = membershipRows(
       [
-        { component: "bar-1", system: "boardroom", primary: true, system_count: 2 },
+        { component: "bar-1", system: "boardroom", system_id: uuidFor("cl-s-a"), primary: true, system_count: 2 },
         { component: "bar-1", system: "overflow", primary: false, system_count: 2 },
       ] as never,
       view,
@@ -230,10 +230,12 @@ describe("membershipRows", () => {
     expect(rows[1]).toMatchObject({ label: "Huddle Room", where: undefined });
   });
 
-  it("without a uuid on the wire, an ambiguous name stays undrillable rather than guessed", () => {
-    const rows = membershipRows([{ component: "x", system: "twin", primary: true, system_count: 1 }] as never, view);
-    expect(rows[0].systemId).toBeNull();
-    expect(rows[0].label).toBe("twin");
+  it("a system with no uuid is one the reader cannot open: its label alone, never matched by name (#3869)", () => {
+    const rows = membershipRows([
+      { component: "x", system: "boardroom", system_label: "Annex Boardroom", primary: true, system_count: 2 },
+      { component: "x", system: "twin", primary: false, system_count: 2 },
+    ] as never, view);
+    expect(rows.map((r) => [r.label, r.systemId, r.where])).toEqual([["Annex Boardroom", null, undefined], ["twin", null, undefined]]);
   });
 });
 

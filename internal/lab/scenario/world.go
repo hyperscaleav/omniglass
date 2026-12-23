@@ -112,6 +112,34 @@ func SiteWorlds(m *Manifest, cat Catalog, plan *Plan) (map[string]*world.World, 
 	return out, nil
 }
 
+// OneWorld is the whole plan as the world of one outpost that serves every site
+// (#3945): each site's own rooms and components, and every site's services. A
+// site's world holds the other sites only as the rooms its services cover, so
+// each site is taken from its own world, where all its components are.
+func OneWorld(m *Manifest, cat Catalog, plan *Plan, outpost string) (*world.World, error) {
+	worlds, err := SiteWorlds(m, cat, plan)
+	if err != nil {
+		return nil, err
+	}
+	var one *world.World
+	for _, sp := range plan.Sites {
+		w := worlds[SiteOutpost(sp.Name)]
+		if one == nil {
+			one = &world.World{Version: w.Version, Scenario: w.Scenario, Outpost: outpost,
+				CalendarSeed: w.CalendarSeed, Meetings: w.Meetings, Problems: w.Problems}
+		}
+		one.Sites = append(one.Sites, w.Sites[0])
+		one.Services = append(one.Services, w.Services...)
+	}
+	if one == nil {
+		return nil, fmt.Errorf("scenario %s: the plan has no site to simulate", plan.Scenario)
+	}
+	if err := one.Validate(); err != nil {
+		return nil, err
+	}
+	return one, nil
+}
+
 func siteWorld(m *Manifest, cat Catalog, plan *Plan, sp SitePlan) (*world.World, error) {
 	site := sp.Name
 	w := &world.World{

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -96,8 +97,9 @@ type commandVia struct {
 	RelationshipType string `json:"relationship_type" enum:"manages" doc:"The relationship type it goes through"`
 	RelationshipID   string `json:"relationship_id,omitempty" doc:"The relationship's uuid"`
 	Component        string `json:"component,omitempty" doc:"The component that sends it, by name; absent once that component is deleted"`
-	ComponentID      string `json:"component_id,omitempty" doc:"The sending component's uuid"`
-	Hidden           bool   `json:"hidden,omitempty" doc:"True when the sending component is outside your component:read: its name, the endpoint, outpost and driver that carry the command, and its answer are left out"`
+	ComponentLabel   string `json:"component_label,omitempty" doc:"That component's current label; absent when it has none"`
+	ComponentID      string `json:"component_id,omitempty" doc:"The sending component's uuid; absent where the caller may not read it (component:read)"`
+	Hidden           bool   `json:"hidden,omitempty" doc:"True when the sending component is outside your component:read: component and component_label name it, and its id, the relationship's id, the endpoint, outpost and driver that carry the command, and its answer are left out"`
 }
 
 // toCommandBody renders a record.
@@ -111,8 +113,12 @@ func toCommandBody(r *storage.CommandRecord) commandBody {
 		Endpoint: r.Endpoint, EndpointID: r.EndpointID, Outpost: r.Outpost, Driver: r.Driver,
 		Issuer: r.Issuer, IssuerID: r.IssuerID, CausedEventID: r.CausedEventID, SettledEventID: r.SettledEventID,
 	}
-	if r.RelationshipType != "" {
-		b.Via = &commandVia{RelationshipType: r.RelationshipType, RelationshipID: r.RelationshipID, Component: r.Via, ComponentID: r.ViaID, Hidden: r.ViaHidden}
+	switch {
+	case r.RelationshipType == "":
+	case r.ViaHidden:
+		b.Via = NameRef{Name: r.Via, Label: r.ViaLabel}.via(r.RelationshipType)
+	default:
+		b.Via = &commandVia{RelationshipType: r.RelationshipType, RelationshipID: r.RelationshipID, Component: r.Via, ComponentLabel: r.ViaLabel, ComponentID: r.ViaID}
 	}
 	if r.ObservedAt != nil && len(r.ObservedValue) > 0 {
 		b.Observed = &commandObservation{Value: r.ObservedValue, At: *r.ObservedAt}
@@ -246,17 +252,14 @@ func registerCommandRoutes(api huma.API, a *authenticator, gw storage.Gateway, w
 		if err != nil {
 			return nil, mapCommandErr(err)
 		}
-		rec, err := gw.GetComponentCommand(ctx, compID, cmd.ID)
+		rec, err := gw.GetComponentCommand(ctx, compID, cmd.ID, a.scopeFor(ctx, "component", "read"))
 		if err != nil {
 			return nil, mapCommandErr(err)
 		}
 		if in.Wait {
-			if rec, verdict, err = waitForOutcome(ctx, gw, compID, rec, verdict, time.Duration(in.WaitTimeout)*time.Second); err != nil {
+			if rec, verdict, err = waitForOutcome(ctx, gw, compID, a.scopeFor(ctx, "component", "read"), rec, verdict, time.Duration(in.WaitTimeout)*time.Second); err != nil {
 				return nil, mapCommandErr(err)
 			}
-		}
-		if err := hideUnreadableVia(ctx, a, gw, rec); err != nil {
-			return nil, err
 		}
 		out := &commandOutput{Body: toCommandBody(rec)}
 		out.Body.Settlement = string(verdict)
@@ -275,12 +278,9 @@ func registerCommandRoutes(api huma.API, a *authenticator, gw storage.Gateway, w
 		if err != nil {
 			return nil, err
 		}
-		rec, err := gw.GetComponentCommand(ctx, compID, in.ID)
+		rec, err := gw.GetComponentCommand(ctx, compID, in.ID, a.scopeFor(ctx, "component", "read"))
 		if err != nil {
 			return nil, mapCommandErr(err)
-		}
-		if err := hideUnreadableVia(ctx, a, gw, rec); err != nil {
-			return nil, err
 		}
 		return &commandOutput{Body: toCommandBody(rec)}, nil
 	})
@@ -305,16 +305,9 @@ func registerCommandRoutes(api huma.API, a *authenticator, gw storage.Gateway, w
 		if err != nil {
 			return nil, err
 		}
-		recs, err := gw.ListComponentCommands(ctx, compID, f)
+		recs, err := gw.ListComponentCommands(ctx, compID, f, a.scopeFor(ctx, "component", "read"))
 		if err != nil {
 			return nil, mapCommandErr(err)
-		}
-		each := make([]*storage.CommandRecord, len(recs))
-		for i := range recs {
-			each[i] = &recs[i]
-		}
-		if err := hideUnreadableVia(ctx, a, gw, each...); err != nil {
-			return nil, err
 		}
 		comp, err := gw.GetComponent(ctx, compID, a.scopeFor(ctx, "component", "read"))
 		if err != nil {
@@ -343,33 +336,6 @@ func resolveCommandReader(ctx context.Context, a *authenticator, gw storage.Gate
 	return id, nil
 }
 
-// hideUnreadableVia leaves the sending component out of every command sent
-// through one the caller may not read, deciding a whole page in one read.
-func hideUnreadableVia(ctx context.Context, a *authenticator, gw storage.Gateway, recs ...*storage.CommandRecord) error {
-	read := a.scopeFor(ctx, "component", "read")
-	if read.All {
-		return nil
-	}
-	var ids []string
-	for _, r := range recs {
-		if r.ViaID != "" {
-			ids = append(ids, r.ViaID)
-		}
-	}
-	readable, err := gw.InScopeIDs(ctx, "component", ids, read)
-	if err != nil {
-		return mapComponentErr(err)
-	}
-	for _, r := range recs {
-		// A sending component deleted since is hidden too: nothing says now
-		// that the caller could read it.
-		if r.RelationshipType != "" && !readable[r.ViaID] {
-			r.HideVia()
-		}
-	}
-	return nil
-}
-
 // parseCommandTime reads an optional RFC3339 bound, refusing a malformed one
 // with a 422 that names the parameter.
 func parseCommandTime(name, v string) (*time.Time, error) {
@@ -388,7 +354,7 @@ func parseCommandTime(name, v string) (*time.Time, error) {
 // deadline has passed it judges it then and there (the settle-check a read
 // runs), so a wait answers timed out at the window rather than at the next
 // sweep. A caller that goes away ends the wait.
-func waitForOutcome(ctx context.Context, gw storage.Gateway, compID string, rec *storage.CommandRecord, verdict storage.Settlement, timeout time.Duration) (*storage.CommandRecord, storage.Settlement, error) {
+func waitForOutcome(ctx context.Context, gw storage.Gateway, compID string, read scope.Set, rec *storage.CommandRecord, verdict storage.Settlement, timeout time.Duration) (*storage.CommandRecord, storage.Settlement, error) {
 	deadline := time.Now().Add(timeout)
 	poll := commandWaitFirstPoll
 	for rec.Status == "issued" {
@@ -411,7 +377,7 @@ func waitForOutcome(ctx context.Context, gw storage.Gateway, compID string, rec 
 			}
 			verdict = v
 		}
-		next, err := gw.GetComponentCommand(ctx, compID, rec.ID)
+		next, err := gw.GetComponentCommand(ctx, compID, rec.ID, read)
 		if err != nil {
 			return nil, "", err
 		}

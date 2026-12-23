@@ -36,9 +36,13 @@ export type System = {
   // the tree builder keys and resolves on (#627: name uniqueness is scoped
   // to placement, so two systems can now legally share a name and only the
   // uuid tells them apart).
+  // An id is absent where the reader may not open that row; its name and label
+  // are always there (#3869).
   location_id?: string;
+  location_label?: string;
   parent?: string;
   parent_id?: string;
+  parent_label?: string;
   // How many components are bound into this system, from membership rather than
   // any pointer on the component: membership is what says a component is in a
   // system, and reading it elsewhere is how a fully staffed system reported zero.

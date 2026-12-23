@@ -39,7 +39,7 @@ func toValueOriginBody(o valueorigin.Origin) *valueOriginBody {
 	b := &valueOriginBody{Kind: string(o.Kind), Label: o.Label(), Summary: o.Summary(), Driver: o.Driver, Polls: o.Polls, Listeners: o.Listeners,
 		Endpoint: o.Endpoint, Sender: o.Sender, Rule: o.Rule, RuleID: o.RuleID, Restricted: o.Restricted}
 	if o.Upstream != "" {
-		ref := &upstreamComponentBody{Name: o.UpstreamName, Label: o.UpstreamLabel, ID: o.UpstreamID}
+		ref := &upstreamComponentBody{NameRef: NameRef{Name: o.UpstreamName, Label: o.UpstreamLabel}, ID: o.UpstreamID}
 		if ref.Name == "" {
 			ref.Name = o.Upstream
 		}

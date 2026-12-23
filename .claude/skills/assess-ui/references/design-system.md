@@ -74,6 +74,13 @@ CLI is generated the same way. `make gen` regenerates all of it; a non-empty dif
   whether the row is absent or out of scope. A blade drilled over the root keeps its own stack and
   is not in the URL, and the param composes with the page's filter, sort and `?edit=1`. Every
   link into a drawer from another surface is `drawerHref(kind, address)`, never a hand-built string.
+- **A name you cannot open is plain text** ([ADR-3869](../../../../docs/src/content/decisions/adr-3869-a-reader-sees-the-name-of-everything-a-thing-points-at.md)).
+  Whoever may read a component or a system sees the name of everything it points at (its systems, its
+  location) and of everything that touched it (an alarm's cause, a value's source, what sent a command).
+  When the read carries an id, the name is a link. When it carries none, draw the label (the name when it
+  has no label) as plain text in the same place: no link, no button, no health badge, no tags. Never say
+  "hidden from you" for it, never count it, and never look it up by its bare name, which another row may
+  share. "Hidden from you" is only for a whole read that was refused.
 - **The top bar is the page header: two lines.** A page's title and one-line hint are read from the
   nav metadata (`<Page route="/roles">`) and rendered by the top bar in two lines, the same shape on
   every page. Line 1 is the `h1` row, with the search, omnibot and notification controls at its right:

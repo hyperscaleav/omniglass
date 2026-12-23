@@ -49,7 +49,21 @@ type fakeEngine struct {
 	// succeeds (a registry's rate limit, #2020).
 	pullErrs []error
 	pulls    map[string]int
+	// stdin is what an attached container was written, and took the image and
+	// path a file was read from.
+	stdin fakeStdin
+	took  string
 }
+
+const fakeBinary = "the binary being tried"
+
+// fakeStdin is an attached container's stdin.
+type fakeStdin struct {
+	bytes.Buffer
+	closed bool
+}
+
+func (s *fakeStdin) Close() error { s.closed = true; return nil }
 
 // retagTo is the image a reference is re-pointed to.
 type retagTo struct {
@@ -117,12 +131,12 @@ func (f *fakeEngine) PullImage(_ context.Context, ref string) error {
 	f.images[ref] = map[string]string{}
 	return nil
 }
-func (f *fakeEngine) CreateNetwork(_ context.Context, name string, labels map[string]string) error {
+func (f *fakeEngine) CreateNetwork(_ context.Context, n Network) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.networks[name] = Resource{ID: name, Name: name, Labels: labels}
-	f.created = append(f.created, "network "+name)
-	return nil
+	f.networks[n.Name] = Resource{ID: n.Name, Name: n.Name, Labels: n.Labels}
+	f.created = append(f.created, "network "+n.Name)
+	return n.Name, nil
 }
 func (f *fakeEngine) RemoveNetwork(_ context.Context, name string) error {
 	f.mu.Lock()
@@ -174,7 +188,7 @@ func (f *fakeEngine) RunContainer(_ context.Context, svc Service, _ string) (str
 		st.Health = "healthy"
 	case "seed":
 		st = ContainerState{Status: "exited", ExitCode: f.seedExit}
-	case "server":
+	case "server", "relay":
 		st.Published[consolePort] = f.published
 	}
 	f.states[id] = st
@@ -184,6 +198,14 @@ func (f *fakeEngine) RunContainer(_ context.Context, svc Service, _ string) (str
 	}
 	f.cmds[svc.Name] = svc.Cmd
 	return id, nil
+}
+func (f *fakeEngine) RunAttached(ctx context.Context, svc Service, net string) (string, io.WriteCloser, error) {
+	id, err := f.RunContainer(ctx, svc, net)
+	return id, &f.stdin, err
+}
+func (f *fakeEngine) ImageFile(_ context.Context, image, path string, _ map[string]string) (int64, io.ReadCloser, error) {
+	f.took = image + " " + path
+	return int64(len(fakeBinary)), io.NopCloser(strings.NewReader(fakeBinary)), nil
 }
 func (f *fakeEngine) Inspect(_ context.Context, id string) (ContainerState, error) {
 	f.mu.Lock()

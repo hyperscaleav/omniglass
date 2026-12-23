@@ -314,7 +314,7 @@ func TestCommandIssueWaitIsLimited(t *testing.T) {
 
 	count := func() int {
 		t.Helper()
-		recs, err := r.gw.ListComponentCommands(r.ctx, r.componentID(t, "other-1"), storage.CommandFilter{})
+		recs, err := r.gw.ListComponentCommands(r.ctx, r.componentID(t, "other-1"), storage.CommandFilter{}, scope.Set{All: true})
 		if err != nil {
 			t.Fatal(err)
 		}

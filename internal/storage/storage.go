@@ -304,6 +304,10 @@ type Gateway interface {
 	// operator reads (#3739). An id with no label, or that is neither, is left
 	// out. No scope check: the caller decides what it may show.
 	EntityLabels(ctx context.Context, ids []string) (map[string]string, error)
+	// RootAlarms answers what each alarm among ids says of itself (its message
+	// and times), for a read that names the alarm that caused another. No scope
+	// check: the caller passes only the roots its reader may open (#3869).
+	RootAlarms(ctx context.Context, ids []string) (map[string]RootAlarm, error)
 
 	// The location CRUD surface. Every method takes the caller's resolved scope
 	// (a required input, so no path queries unscoped), expands it to a row filter,
@@ -755,9 +759,11 @@ type Gateway interface {
 	// transition, the in-flight phase, the evidence and the reason, and the
 	// issuer. Both take the component's RESOLVED id, on ListAlarms's
 	// contract: the route resolves it through the caller's read sets, and a
-	// command id under another component is ErrCommandNotFound.
-	GetComponentCommand(ctx context.Context, componentID string, id int64) (*CommandRecord, error)
-	ListComponentCommands(ctx context.Context, componentID string, f CommandFilter) ([]CommandRecord, error)
+	// command id under another component is ErrCommandNotFound. read is the
+	// caller's component:read set: a command sent through a component outside it
+	// names that component and says nothing else of it (#3869).
+	GetComponentCommand(ctx context.Context, componentID string, id int64, read scope.Set) (*CommandRecord, error)
+	ListComponentCommands(ctx context.Context, componentID string, f CommandFilter, read scope.Set) ([]CommandRecord, error)
 
 	// The observed-metric sink, for the writer a batch speaks for (OutpostWriter
 	// or PushWriter), held to each key's writer class (ADR-0161).
