@@ -50,6 +50,15 @@ record)
   if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
     echo "story: warning: the tree has uncommitted changes; the clip will name $(git rev-parse --short HEAD), so commit first and record again" >&2
   fi
+  # A fetched build (make fetch-build, #3960) is one commit's: record it only
+  # from that commit's checkout, so the clip names what the video shows.
+  if [ -f bin/omniglass.fetched ] && [ -x bin/omniglass ]; then
+    read -r build commit <bin/omniglass.fetched
+    if [ "$(bin/omniglass --version | awk '{print $NF}')" = "$build" ] && [ "$(git rev-parse HEAD)" != "$commit" ]; then
+      echo "story: bin/omniglass is the fetched build of ${commit:0:7}, this checkout is at $(git rev-parse --short HEAD); check out ${commit:0:7}, or fetch again" >&2
+      exit 1
+    fi
+  fi
   git rev-parse HEAD >"$DIR/.recorded-$id"
   WALK_DIR=$DIR WALK_KIND=story bash web/e2e/walkthroughs.sh record "$id"
   ;;

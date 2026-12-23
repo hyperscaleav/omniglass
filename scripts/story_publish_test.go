@@ -145,3 +145,35 @@ func TestStoryCommitRefusesARecordingThatNeverPassedItsBudget(t *testing.T) {
 		t.Fatalf("something was pushed: %s", refs)
 	}
 }
+
+// A fetched build (#3960) records only from the checkout it was built from, so
+// the clip never names a commit the video does not show.
+func TestStoryRecordRefusesAFetchedBuildOfAnotherHead(t *testing.T) {
+	e := newStoryEnv(t)
+	writeFile(t, e.ws, "web/e2e/stories/issue-9.yaml", "title: T\nsteps: []\n")
+	writeFile(t, e.ws, "web/e2e/walkthroughs.sh", "echo recorded\n")
+	writeFile(t, e.ws, "bin/omniglass", "#!/bin/sh\necho omniglass version abc1234\n")
+	if err := os.Chmod(filepath.Join(e.ws, "bin/omniglass"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	record := func() (string, error) {
+		cmd := exec.Command("bash", "web/e2e/story.sh", "record", "issue-9")
+		cmd.Dir = e.ws
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	writeFile(t, e.ws, "bin/omniglass.fetched", "abc1234 "+strings.Repeat("0", 40)+"\n")
+	if out, err := record(); err == nil || !strings.Contains(out, "fetched build") {
+		t.Fatalf("%v: %s", err, out)
+	}
+	head := gitIn(t, e.ws, "rev-parse", "HEAD")
+	writeFile(t, e.ws, "bin/omniglass.fetched", "abc1234 "+head+"\n")
+	if out, err := record(); err != nil || !strings.Contains(out, "recorded") {
+		t.Fatalf("%v: %s", err, out)
+	}
+	// A marker left over from another binary is ignored.
+	writeFile(t, e.ws, "bin/omniglass.fetched", "other00 "+strings.Repeat("0", 40)+"\n")
+	if out, err := record(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+}

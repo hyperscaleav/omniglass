@@ -351,7 +351,7 @@ jobs:
           path: ${{ runner.temp }}/omniglass-build
           # Already compressed; the artifact is for this run's jobs only.
           compression-level: 0
-          retention-days: 1
+          retention-days: 5 # a next-day check still finds it: make fetch-build (#3960)
 
   # The browser e2e tier (#761): the console driven as an operator would, against
   # the real binary, on a throwaway lab (web/e2e/run.sh on web/e2e/lib/lab.sh,
