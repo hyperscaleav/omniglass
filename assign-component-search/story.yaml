@@ -1,0 +1,25 @@
+title: Find the right component for a slot
+description: The Assign a component list can be searched, and says each component's name and location.
+setup:
+  - post: /systems
+    body: { name: huddle-search, label: Huddle search, location: hq-tower-2, standard_id: huddle-room }
+steps:
+  - goto: /systems/huddle-search?tab=configure
+    caption: A new system. Its conferencing bar slot is empty.
+  - click: 'button:has-text("Edit") >> nth=0'
+    caption: Edit it to fill the slots.
+  - type: { target: 'input[aria-label="Component to fill conf-bar"]', text: 'Conferencing Bar' }
+    caption: Search the list. Bars with one label now show their name and location.
+    hold: 2500
+  - press: Escape
+    caption: Close the list, then search another way.
+  - type: { target: 'input[aria-label="Component to fill conf-bar"]', text: 'hq-huddle-room-2' }
+    caption: A name or a place narrows it too.
+    hold: 1500
+  - click: '[role=option] >> nth=0'
+    caption: Pick the one you mean.
+  - click: { role: button, name: Assign to conf-bar }
+    caption: Assign it.
+  - wait: { selector: '[aria-label^="Unassign "][aria-label$=" from conf-bar"]', timeout: 15000 }
+    caption: The slot is filled with the component you chose.
+    poster: true
