@@ -52,7 +52,15 @@ refs: [3889, 3764, 3633, 3753, 3760, 3761, 1282]
      approves all of it in one go. It is the Approvals list, narrowed to one service. The match already runs
      as records arrive, so there is nothing to start, and what turns up later lands in the same list.
   8. **A link stands once made.** No later edit of a value, and nobody's leaving, changes it. An edited
-     value can only add a proposal. A link made before this decision stands too, whoever or whatever made it.
+     value can only add a proposal.
+  9. **A link from before this rule stands too, and is not checked again.** Such a link came from one of two
+     places. In v0.2.0 a person tied a service's record to its owner with an identity binding, which took
+     `component:update` on the service and update on the owner (`component:update`, or `system:update` for a
+     system), and no command right. The upgrade turns each one into a link. Later, while this was in development,
+     a match made links by itself. Both keep working. From this version a manages link also carries commands,
+     for anyone with `command:issue` on the component. Checking each one again would stop a platform's data on
+     the day of the upgrade, so an admin looks them over instead: they are listed on the platform's own page,
+     and any that is wrong can be ended there.
 - **Context:** the architect, 2026-12-22: "When we delegate commands and telemetry to a component, access
   to those commands and telemetry is governed by the component." The point is to hand an integrator the
   service work for one system without giving them the platform, its other displays, or its secrets. That
@@ -65,11 +73,8 @@ refs: [3889, 3764, 3633, 3753, 3760, 3761, 1282]
   a link carries reads and commands, so a person decides it.
 - **Cost accepted:** a new platform links nothing until someone approves its list, and a component added
   later waits for one more approval. Someone who holds only some of the rights asks
-  an Admin to approve. A link from before this decision was not held to point 3: a match could make one, and
-  a person could with edit rights alone. Commands now go through it with `command:issue` on the component, so
-  one that ties a platform's record to the wrong component lets a person command the wrong device. No
-  release sent commands through a link, so this is only an install that upgrades with a wrong link in it.
-  Its admin checks the old links and ends the wrong ones.
+  an Admin to approve. An older link that ties a platform's record to the wrong component lets whoever may
+  command that component command the wrong device, until an admin ends it.
 - **Not chosen:** asking for the permission on both ends of a command (one system could not be handed over
   without the platform); a separate permission to send through a platform (a second grant to keep for each
   hand-over); letting whoever may edit the service decide its links with read of the component (built first:

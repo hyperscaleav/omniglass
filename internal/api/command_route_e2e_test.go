@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/secret"
@@ -261,4 +263,40 @@ func TestACommandThroughAPlatformNeedsOnlyTheDisplay(t *testing.T) {
 		t.Errorf("a reboot while the platform is out = %d %s, want a 409 naming it", st, got)
 	}
 	tells("the refusal", got)
+}
+
+// A link from before making one took command rights stands, and carries commands
+// for whoever may command the component (ADR-3889, point 9). That is on purpose:
+// a match once made links by itself, and a v0.2.0 identity binding, made with
+// edit rights alone, became one when it was upgraded.
+func TestALinkFromBeforeTheRuleStillCarriesCommands(t *testing.T) {
+	t.Parallel()
+	r := newRoutedHTTP(t)
+	f := r.relationshipE2E
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(f.ctx)
+	panelOnly := f.user("panel-1-commander", grant{role: "operator", scopeKind: "component", scopeID: f.ids["panel-1"]})
+	for _, by := range []string{"match", "hand"} {
+		if _, err := conn.Exec(f.ctx, `update manages_relationship set by = $2, created_at = '2026-11-01T00:00:00Z' where id = $1`, r.rel.ID, by); err != nil {
+			t.Fatal(err)
+		}
+		var sent routedWire
+		mustJSON(t, f.c.do(panelOnly, http.MethodPost, "/components/panel-1/commands:issue", map[string]any{"command_type": "reboot"}, http.StatusOK), &sent)
+		if sent.Via == nil || sent.Via.Component != "ucc-cloud" {
+			t.Errorf("the reboot through an older link made by %s went through %+v, want ucc-cloud", by, sent.Via)
+		}
+		pulled, err := r.pg.PendingOutpostCommands(f.ctx, "edge-cloud")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(pulled) != 1 || pulled[0].ID != sent.ID || pulled[0].Line != "REBOOT D-1" {
+			t.Errorf("through an older link made by %s the platform's outpost pulled %+v, want the reboot for D-1", by, pulled)
+		}
+		if err := r.pg.RecordCommandExecution(f.ctx, "edge-cloud", sent.ID, "", "stopped by the test"); err != nil {
+			t.Fatal(err)
+		}
+	}
 }

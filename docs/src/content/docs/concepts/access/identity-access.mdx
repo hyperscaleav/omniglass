@@ -516,7 +516,12 @@ link. So whoever makes a link must hold rights on **both sides** of it
 Why the command right too? Say you may edit a platform but not command it. If editing were enough, you could
 link the platform's record of the boardroom display to a spare component of your own. Then you could reboot
 your spare, and the platform would reboot the boardroom display. Asking for `command:issue` on the platform closes
-that door: a link never lets anyone command something they could not command before.
+that door: a new link never lets anyone command something they could not command before.
+
+**Links from before this rule stand.** A link made by an older version took edit rights and no command
+right, and it keeps working. Commands go through it too, for anyone who may command the component. After you
+upgrade, look over the links on each platform's own page and end any you do not want
+([after an upgrade](/deployment/production/#upgrades-and-rollback)).
 
 Of the built-in roles, Owner and Admin hold all of these in their scope. Operator can link a component and not a
 system, since it cannot update systems. Deploy can link a system and not a component, since it cannot send

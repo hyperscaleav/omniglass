@@ -61,7 +61,7 @@ func (r *commandRoute) columns() [6]any {
 // component's, so the caller needs nothing on the manager (#3889). Making a
 // link takes command:issue on both ends (holdToLink), so a new one gives nobody a
 // way to command what they could not. One from before that rule was not held to
-// it, and stands (ADR-3889, points 3 and 8).
+// it, and stands on purpose (ADR-3889, points 3 and 9).
 func (p *PG) IssueComponentCommand(ctx context.Context, actorID, componentID, commandType, instance string, value, params json.RawMessage) (*Command, error) {
 	ct, err := p.GetCommandType(ctx, commandType)
 	if err != nil {
