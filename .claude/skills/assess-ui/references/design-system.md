@@ -213,8 +213,6 @@ a location holding none or several renders its own subject card,
   A form that cannot be submitted says why (#2440): the primary action stays enabled, and the
   binding's `problems` make an attempt name each missing field in a sentence beside the actions
   (`FormProblems`), mark the field and focus the first, all in TypeScript, never native `required`.
-  A field is marked through `FieldRow`'s `error` prop, a plain sentence saying what to type, and a
-  value the server would refuse is found the same way, before anything is sent (#3903).
   `disabled` is for in-flight and permission states only. `rail-ownership.test.ts` also fails a
   form that draws its own submit button, outside a short allowlist of non-entity forms.
 - **An entity's actions live at the top right of its tab rail (#2439).** On a detail body (component,
