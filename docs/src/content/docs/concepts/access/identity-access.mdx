@@ -491,8 +491,8 @@ it can propose. A write that gives it more to match takes
 `component:update` and `system:update` over everything it newly reaches, on top of the write's own permission.
 That is making it, moving it, or giving a component its product. It is also moving a location or a system under
 its location, and adding or changing a driver's match lines or giving a product such a driver. Without it the
-write is refused (403), and the reason names what is missing. Admin and Owner hold update over the whole fleet,
-so for them this asks nothing more.
+write is refused (403), and the reason names what is missing. It asks nothing more of
+someone who holds both permissions over the whole fleet.
 
 ### Who decides a link
 
@@ -523,9 +523,7 @@ right, and it keeps working. Commands go through it too, for anyone who may comm
 upgrade, look over the links on each platform's own page and end any you do not want
 ([after an upgrade](/deployment/production/#upgrades-and-rollback)).
 
-Of the built-in roles, Owner and Admin hold all of these in their scope. Operator can link a component and not a
-system, since it cannot update systems. Deploy can link a system and not a component, since it cannot send
-commands.
+The [roles page](/admin-guide/access/roles/#roles) shows which roles hold each of these permissions.
 
 ### A command sent through a managing component
 

@@ -534,8 +534,8 @@ one credential. We call it a **service**. Its data lands on the systems and comp
   virtual component only for a real member of it.
 - **Unmatched records are kept**, never dropped and never put on the service by mistake. A record with
   no relationship waits in the service's **unmatched records**
-  (`GET /components/{name}/unmatched`, `component:update` on the service, since only someone who can
-  match a record needs the list): one row per key and value, with a count, when it was first and last
+  (`GET /components/{name}/unmatched`, shown to someone who may update the service, with `component:update`
+  on it; making a link takes [more than that](/concepts/access/identity-access/#who-decides-a-link)): one row per key and value, with a count, when it was first and last
   heard, and the relationship type that would match it. A service keeps at most 1024, and lets go of one it has not heard
   for seven days. Make the relationship and the next value naming the record lands, with no restart.
 

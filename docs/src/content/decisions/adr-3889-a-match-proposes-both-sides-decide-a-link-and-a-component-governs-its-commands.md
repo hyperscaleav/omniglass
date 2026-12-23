@@ -31,9 +31,7 @@ refs: [3889, 3764, 3633, 3753, 3760, 3761, 1282]
      then command the real device through it.
      Someone who may edit one side only sees the proposal, with what they are missing, and cannot decide it.
      They have to be able to read the service. A caller cannot approve what it cannot see: it is counted for
-     them, not named. Owner and Admin hold all of it in their scope. Operator can link a component and not a
-     system, since it has no `system:update`. Deploy can link a system and not a component, since it has no
-     `command:issue`.
+     them, not named. The [roles page](/admin-guide/access/roles/#roles) shows which roles hold each right.
   4. **Either side ends a link.** Update on the service or on what it links to is enough, whether or not
      the caller can read the other end. Someone who sees wrong data on their own component can stop it. A
      manages link a person ended is remembered, so the match never proposes it again. Removing an ended
@@ -73,7 +71,7 @@ refs: [3889, 3764, 3633, 3753, 3760, 3761, 1282]
   a link carries reads and commands, so a person decides it.
 - **Cost accepted:** a new platform links nothing until someone approves its list, and a component added
   later waits for one more approval. Someone who holds only some of the rights asks
-  an Admin to approve. An older link that ties a platform's record to the wrong component lets whoever may
+  someone who holds them all to approve. An older link that ties a platform's record to the wrong component lets whoever may
   command that component command the wrong device, until an admin ends it.
 - **Not chosen:** asking for the permission on both ends of a command (one system could not be handed over
   without the platform); a separate permission to send through a platform (a second grant to keep for each
