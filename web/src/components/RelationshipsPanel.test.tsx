@@ -648,7 +648,7 @@ describe("RelationshipsPanel", () => {
         expect(flat(u)).toContain("Serial number SN1");
         expect(flat(u)).toContain("More than one component has serial number SN1");
         expect(within(u).getByRole("link", { name: "Codec 1" }).getAttribute("href")).toBe(`/components/${CODEC}`);
-        // The server stops counting at two, so the rest are never counted.
+        // The server counts more than it names, so the rest are never named.
         expect(flat(u)).toContain("Codec 1 and more");
       });
 
@@ -659,6 +659,61 @@ describe("RelationshipsPanel", () => {
         const u = q.getByTestId("unmatched-ucc-device-id-dev-9");
         expect(flat(u)).toContain(reason);
         expect(within(u).getByText("SN-4BE6B5B0E6").className).toContain("whitespace-nowrap");
+      });
+
+      it("names every candidate in the record's panel, and links the one picked (#3761)", async () => {
+        const two = { ...codec9, match: { ...codec9.match, found: 3, candidates: [
+          { kind: "component", id: CODEC, name: "codec-1", label: "Codec 1" },
+          { kind: "component", id: uuidFor("panel-1"), name: "panel-1", label: "Panel 1" },
+        ] } };
+        let made: Req | undefined;
+        const q = await mount({ rels: bound, unmatched: inbox(two), routes: { [MAKE]: (req: Req) => {
+          made = req;
+          return rel("dev-9", { downstream: "panel-1", downstream_id: uuidFor("panel-1"), downstream_label: "Panel 1" });
+        } } });
+        const panel = await openUnmatched(q, "dev-9", "ucc-device-id");
+        const found = within(panel).getByTestId("unmatched-candidates");
+        expect(within(found).getByRole("link", { name: "Codec 1" }).getAttribute("href")).toBe(`/components/${CODEC}`);
+        expect(within(found).getByRole("link", { name: "Panel 1" })).toBeTruthy();
+        // Found counts one more than the reader was shown.
+        expect(flat(found)).toContain("and more not listed here");
+        fireEvent.click(within(found).getByRole("button", { name: "Manage dev-9 as Panel 1" }));
+        await waitFor(() => expect(made).toBeTruthy());
+        expect(made!.body).toEqual({ type: "manages", upstream: PLATFORM, key: "ucc-device-id", value: "dev-9", downstream_kind: "component", downstream: uuidFor("panel-1") });
+      });
+
+      it("offers a candidate only when the reader may update that candidate's row (#3835)", async () => {
+        const three = { ...codec9, match: { ...codec9.match, found: 3, candidates: [
+          { kind: "component", id: CODEC, name: "codec-1", label: "Codec 1" },
+          { kind: "component", id: uuidFor("panel-1"), name: "panel-1", label: "Panel 1" },
+          { kind: "component", id: uuidFor("elsewhere"), name: "elsewhere", label: "Elsewhere" },
+        ] } };
+        const comps = components.map((c) => (c.id === uuidFor("panel-1") ? { ...c, actions: ["read"] } : c));
+        const q = await mount({ rels: bound, unmatched: inbox(three), components: comps });
+        const panel = await openUnmatched(q, "dev-9", "ucc-device-id");
+        const found = within(panel).getByTestId("unmatched-candidates");
+        expect((within(found).getByRole("button", { name: "Manage dev-9 as Codec 1" }) as HTMLButtonElement).disabled).toBe(false);
+        // Read only on its own row, and a row the page does not know: neither may be chosen.
+        expect((within(found).getByRole("button", { name: "Manage dev-9 as Panel 1" }) as HTMLButtonElement).disabled).toBe(true);
+        expect((within(found).getByRole("button", { name: "Manage dev-9 as Elsewhere" }) as HTMLButtonElement).disabled).toBe(true);
+      });
+
+      it("does not say the reader cannot see what the match only stopped counting", async () => {
+        // The match counts past what it keeps: found is one more than the
+        // twenty it names, every one of which the reader may see.
+        const many = Array.from({ length: 20 }, (_, i) => ({ kind: "component", id: uuidFor(`codec-${i}`), name: `codec-${i}`, label: `Codec ${i}` }));
+        const crowded = { ...codec9, match: { ...codec9.match, found: 21, candidates: many } };
+        const q = await mount({ rels: bound, unmatched: inbox(crowded) });
+        const panel = await openUnmatched(q, "dev-9", "ucc-device-id");
+        const found = within(panel).getByTestId("unmatched-candidates");
+        expect(flat(found)).not.toContain("cannot see");
+        expect(flat(found)).toContain("and more not listed here");
+      });
+
+      it("shows no candidates for a record the match found nothing for", async () => {
+        const q = await mount({ rels: bound, unmatched: inbox(annex) });
+        const panel = await openUnmatched(q);
+        expect(within(panel).queryByTestId("unmatched-candidates")).toBeNull();
       });
 
       it("finds an unmatched thing by its serial number", async () => {
@@ -1286,6 +1341,16 @@ describe("RelationshipsPanel", () => {
 
     it("renders nothing on a quiet component, and reads no list for it", async () => {
       const q = await mount({ rels: { relationships: [] }, unmatched: inbox() });
+      expect(q.queryByTestId("relationships")).toBeNull();
+      expect(q.container.textContent).toBe("");
+      expect(q.server.calls.filter((c) => ["/systems", "/components", "/locations"].includes(c.path))).toEqual([]);
+    });
+
+    // Every component is a member of some system, and a system has its
+    // members: those rows are no card's, so they draw nothing and read no list.
+    it("renders nothing and reads no list when its only rows are memberships", async () => {
+      const member = rel("", { type: "membership", upstream: "codec-1", upstream_id: CODEC, upstream_label: "Codec 1", upstream_verb: "member of", downstream_verb: "has member", downstream_kind: "system", downstream: "boardroom-a", downstream_id: uuidFor("boardroom-a"), key: undefined, value: undefined, upstream_instance: undefined, comes_through: [] });
+      const q = await mount({ id: CODEC, rels: { relationships: [member] } });
       expect(q.queryByTestId("relationships")).toBeNull();
       expect(q.container.textContent).toBe("");
       expect(q.server.calls.filter((c) => ["/systems", "/components", "/locations"].includes(c.path))).toEqual([]);

@@ -295,7 +295,7 @@ func TestRemoveMemberRefusedWhileStaffingASlot(t *testing.T) {
 // A membership is a binding between two things and is meaningless once either is
 // gone, so it cascades from both ends. It deliberately does NOT make a component
 // undeletable: the guard that matters, refusing to delete a component that fills a
-// job, belongs to system_slot_assignment, and duplicating it here would add a step to
+// job, belongs to slot_fill, and duplicating it here would add a step to
 // every component removal while protecting nothing new.
 func TestMembershipCascadesFromBothEnds(t *testing.T) {
 	t.Parallel()
@@ -325,8 +325,7 @@ func TestMembershipCascadesFromBothEnds(t *testing.T) {
 		t.Fatalf("delete a component that only holds a membership: %v", err)
 	}
 
-	// Staffing a slot is what makes it undeletable, and that is system_slot_assignment's
-	// guard, unchanged by this slice.
+	// A component staffing a slot is deleted with its fill (#3755).
 	if _, err := f.gw.SetSystemSlot(ctx, "", "system", "room-b", storage.SystemSlotSpec{
 		Name: "mic", Label: "Mic", Quorum: new(1),
 	}); err != nil {
@@ -335,8 +334,8 @@ func TestMembershipCascadesFromBothEnds(t *testing.T) {
 	if err := f.gw.AssignSlot(ctx, "", "room-b", "mic", "dsp", f.all, f.all, f.all, f.all); err != nil {
 		t.Fatalf("assign: %v", err)
 	}
-	if err := f.gw.DeleteComponent(ctx, "", "dsp", f.all, f.all); !errors.Is(err, storage.ErrReferenced) {
-		t.Fatalf("delete a component staffing a slot = %v, want ErrReferenced", err)
+	if err := f.gw.DeleteComponent(ctx, "", "dsp", f.all, f.all); err != nil {
+		t.Fatalf("delete a component staffing a slot = %v, want deleted with its fill (#3755)", err)
 	}
 }
 

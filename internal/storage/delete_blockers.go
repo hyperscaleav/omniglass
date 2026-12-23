@@ -49,16 +49,14 @@ type blockerArc struct {
 
 // deleteBlockerArcs are the relations each tree tier's delete refuses on: the
 // structural children scopedDelete counts, the endpoints refuseOwnedEndpoints
-// counts, and the restrict foreign keys the delete itself trips (a slot a
-// component staffs, a system or a component placed in a location). A new
+// counts, and the restrict foreign keys the delete itself trips (a system or a
+// component placed in a location). A new
 // restrict FK onto one of these tables belongs here too, or its refusal falls
 // back to the unnamed message.
 var deleteBlockerArcs = map[string][]blockerArc{
 	"component": {
 		{"component", componentTable, `select id, name, coalesce(nullif(label, ''), name), id from component where parent_id = $1 order by name`},
 		{"endpoint", componentTable, `select id, name, coalesce(nullif(label, ''), name), component from endpoint where component = $1 order by name`},
-		{"system", systemTable, `select distinct s.id, s.name, coalesce(nullif(s.label, ''), s.name), s.id
-			from system_slot_assignment a join system s on s.id = a.system_id where a.component_id = $1 order by s.name`},
 	},
 	"system": {
 		{"system", systemTable, `select id, name, coalesce(nullif(label, ''), name), id from system where parent_id = $1 order by name`},

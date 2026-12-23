@@ -389,7 +389,7 @@ func (p *PG) listViewEntities(ctx context.Context, q querier, b ViewBinding) ([]
 		if systemID == "" {
 			return nil, nil
 		}
-		add(`v.id in (select sm.component_id from system_member sm where sm.system_id = $%[1]d::uuid)`, systemID)
+		add(`v.id in (select sm.upstream_component_id from membership_relationship sm where sm.downstream_system_id = $%[1]d::uuid and sm.upstream_component_id is not null)`, systemID)
 	}
 	if b.Filter.Product != "" {
 		add(`v.product_id in (select pd.id from product_in_effect() pd where pd.name = $%[1]d or pd.id::text = $%[1]d)`, b.Filter.Product)

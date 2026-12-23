@@ -1,0 +1,86 @@
+---
+title: Approvals
+description: "The inbox of changes that wait for a person: records the driver's match cannot settle on its own, approved or rejected several at a time."
+sidebar:
+  order: 150
+---
+
+Some changes should not happen by themselves. When a driver's match finds more than one thing a record
+could be, or finds something new for a record that is already linked, Omniglass does not guess. It puts
+the change in **Admin > Approvals** and waits for a person to say yes or no.
+
+## What waits
+
+Each row is one item. It says what kind of change it is, which record it is about, why it waits, and
+what approving it would link the record to. Today every item comes from the
+[driver's match](/concepts/fleet/relationships/#when-a-driver-links-things-by-itself):
+
+- **Ambiguous match.** A record fits two or more things, such as two codecs with the same serial
+  number. Nothing is linked, since a guess could put one codec's values on another. You pick the one it
+  is, then approve.
+- **Link move.** A record is linked, but the match now finds something else for it. The link stays
+  where it is until you approve. Approving ends the old link (it stays in the history) and makes the new
+  one. This is also how a link a person made shows a disagreement: the match never changes it, it only
+  asks.
+- **Re-point.** A record has no link, but it says the same thing as another record of the same service
+  that is linked. This happens when a service gives a device a new ID. Approving moves the link from
+  the old record to the new one.
+
+An item goes away by itself when its record gets linked some other way, or when the match finds
+something else.
+
+## Who can approve
+
+The page shows to anyone who can update components (`component:update`). An item about a record lists
+only if you may update the service that reports it. Approving it also needs update on what it links
+to: `component:update` for a component, `system:update` for a system, and the same on the link it
+ends. If you lack one, the row cannot be picked and says what you need, such as "You need
+system:update on Room 9". The API gives each item's `permission` and `can_approve`. A row names only
+the choices and the locations you may read: one you may not read is left out, as a component's own
+page leaves it out, and the row says how many it left out ("and 2 you cannot see").
+
+## Find and decide
+
+- **Filter by kind** with the buttons at the top, or **by location** with the location picker. A location
+  keeps the items whose choices or current link sit there or below it. Both are in the address, so a
+  filtered view can be shared as a link.
+- **Pick several rows** with their checkboxes (or every one you may approve, from the header), then **Approve** or
+  **Reject**. Each item is decided on its own, so one that is refused does not stop the rest. A note
+  above the list says how many went through and why any did not.
+- **An ambiguous match needs a choice.** Pick the one it is in its row before you approve it. Each
+  choice shows where it is under its name, so two with the same name are told apart, and you can type
+  a place to find one.
+
+Approving makes the relationship the item proposes, marked `by: proposal`. From then on it is pinned
+like a link made by hand: the match never moves or ends it. Rejecting hides the item until the match
+finds something different for that record, so the same question is not asked twice. A rejection
+answers only what the match found when you rejected it: if the match later changes its mind and then
+comes back to the same answer, the item waits again.
+
+Every approve and every reject writes a row in the [audit trail](/admin-guide/access/audit/), in the
+same step as the change: who decided, what kind of item it was, and the relationship it made.
+
+A record with more than one match is also named in its service's **Unmatched** tab, with each thing
+the match found and a **This one** button, so you can settle it from the service's page too.
+
+## The API and the CLI
+
+- `GET /approvals` lists the items (`omniglass approval list`), with `kind` and `location` to filter.
+- `POST /approvals:approve` approves up to 500 at once (`omniglass approval approve`). An ambiguous
+  match names its `choice` by the uuid the list gives it, never by its name, since two choices can
+  share a name (say a `codec` in each of two rooms). A name, or a uuid that is not one of the choices
+  you can see, is refused. The console lists each choice by its name, with where it is on a line under it, and sends the uuid.
+- `POST /approvals:reject` rejects up to 500 at once (`omniglass approval reject`).
+
+Each answer says, for each item, whether it was approved, rejected or refused, and why. An item that
+changed since you read it is refused, so read the list again to see what waits now.
+
+## Limits today
+
+- **Only the driver's match puts items here.** Proposed connections come with
+  [#3752](https://github.com/hyperscaleav/omniglass/issues/3752). The proposals a switch makes from what
+  it discovers stay under **Proposed** on a component's Dependencies card for now.
+- **The list shows the newest 1,000 items.** Decide some and the rest come up. The kind filter and
+  the location filter both look through every item before the list keeps the newest 1,000.
+- **The match stops counting at 21.** A record that fits more than 20 things names the first 20 it found
+  and says there are more (`more` in the API).

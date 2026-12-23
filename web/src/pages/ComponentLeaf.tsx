@@ -65,12 +65,8 @@ export default function ComponentLeaf() {
     if (component()?.location_withheld) return null;
     return component()?.location_id ?? (sid ? (view.data?.systems ?? []).find((s) => s.id === sid)?.location ?? null : null);
   };
-  // Line 2 is the Explore back link then the location path; the primary system rides line 1 beside the label.
+  // Line 2 is the Explore back link then the location path; the systems ride the strip under the header (#3803).
   const crumbs = createMemo(() => (view.data ? [{ key: "explore", label: "Explore", href: `/explore?node=${encodeURIComponent(component()?.id ?? id())}` }, ...locationPath(view.data, locationId()).map((c) => ({ key: c.id, label: c.label, href: `/locations/${c.id}` }))] : []));
-  const primarySystem = createMemo(() => {
-    const s = (view.data?.systems ?? []).find((x) => x.id === primary()?.systemId);
-    return s ? { key: s.id, label: entityLabel(s), href: `/systems/${s.id}` } : undefined;
-  });
 
   const ambiguous = () => !!(view.data && components.data) && !component() && (components.data ?? []).filter((x) => x.name === id()).length > 1;
   // The components an ambiguous name could mean, each with the location it sits
@@ -85,7 +81,7 @@ export default function ComponentLeaf() {
 
   return (
     <BladesContext value={blades}>
-    <Page title={component() ? entityLabel(component()!) : "Component"} name={component()?.name} trail={crumbs()} kind={{ key: "components", label: "Components", href: "/components" }} system={primarySystem()}>
+    <Page title={component() ? entityLabel(component()!) : "Component"} name={component()?.name} trail={crumbs()} kind={{ key: "components", label: "Components", href: "/components" }}>
       <DetailGate
         noun="component"
         missing={missing()}

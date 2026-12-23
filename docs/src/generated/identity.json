@@ -43,6 +43,12 @@
       "labelled": false
     },
     {
+      "table": "approval_rejection",
+      "shape": "id only",
+      "reason": "an approvals inbox item a person rejected (#3761), keyed by its kind and record; read by the inbox, never addressed by name",
+      "labelled": false
+    },
+    {
       "table": "assistant_conversation",
       "shape": "key-bearing",
       "labelled": false,
@@ -368,6 +374,12 @@
       "labelled": false
     },
     {
+      "table": "membership_relationship",
+      "shape": "id only",
+      "reason": "a component or child system that is a member of a system (#3636); a relationship has no name, so it is addressed by its uuid",
+      "labelled": false
+    },
+    {
       "table": "metric",
       "shape": "id only",
       "labelled": false
@@ -667,6 +679,12 @@
       "labelled": true
     },
     {
+      "table": "slot_fill",
+      "shape": "id only",
+      "reason": "a member filling one of a system's slots at a position (#3636), keyed by its own id; read and addressed through the slot",
+      "labelled": false
+    },
+    {
       "table": "standard",
       "shape": "key-bearing",
       "labelled": true
@@ -781,19 +799,9 @@
       "labelled": false
     },
     {
-      "table": "system_member",
-      "shape": "id only",
-      "labelled": false
-    },
-    {
       "table": "system_slot",
       "shape": "key-bearing",
       "labelled": true
-    },
-    {
-      "table": "system_slot_assignment",
-      "shape": "id only",
-      "labelled": false
     },
     {
       "table": "system_slot_override",

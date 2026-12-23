@@ -82,8 +82,8 @@ func TestSeedCreatesThePlatformSystemOnce(t *testing.T) {
 	}
 	var system string
 	if err := conn.QueryRow(ctx, `
-		select s.name from system_member m join system s on s.id = m.system_id
-		where m.component_id = $1 and m.is_primary`, *adopted.PlatformComponentID).Scan(&system); err != nil {
+		select s.name from membership_relationship m join system s on s.id = m.downstream_system_id
+		where m.upstream_component_id = $1 and m.is_primary`, *adopted.PlatformComponentID).Scan(&system); err != nil {
 		t.Fatalf("read the component's system: %v", err)
 	}
 	if system != "platform" {

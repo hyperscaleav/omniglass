@@ -519,8 +519,8 @@ func componentPlacements(ctx context.Context, q querier, ids []string) (map[stri
 		select c.id, `+locationReadLadder+`, coalesce(st.label, '')
 		from component c
 		left join location l on l.id = c.location_id
-		left join system_member m on m.component_id = c.id and m.is_primary
-		left join system s on s.id = m.system_id
+		left join membership_relationship m on m.upstream_component_id = c.id and m.is_primary
+		left join system s on s.id = m.downstream_system_id
 		left join system_type st on st.id = s.system_type_id
 		where c.id = any($1::uuid[])`, seeds)
 	if err != nil {

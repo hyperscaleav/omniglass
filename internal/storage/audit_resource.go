@@ -20,6 +20,9 @@ var retiredAuditResources = map[string]string{
 	"event_rule":         "component_event_rule",
 	"event_rule_binding": "component_event_rule_binding",
 	"standard_rule":      "system_event_rule",
+	// A membership is a relationship and a slot assignment a fill (#3636).
+	"system_member":          "relationship",
+	"system_slot_assignment": "slot_fill",
 }
 
 // retiredCalcRuleResource is the one calc rule name both tiers wrote before

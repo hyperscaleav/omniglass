@@ -58,8 +58,8 @@ func TestAFleetWideHealthWriteFitsAStockPostgres(t *testing.T) {
 	exec(`insert into location (name, location_type) select 'room-' || n, (select id from location_type where name = 'room') from generate_series(1, 2000) n`)
 	exec(`insert into system (name, location_id, standard_id) select 'sys-' || substr(l.name, 6), l.id, (select id from standard where name = 'classroom-std') from location l where l.name like 'room-%'`)
 	exec(`insert into component (name, product_id) select 'part-' || n, (select id from product where name = 'generic-device') from generate_series(1, 16000) n`)
-	exec(`insert into system_member (system_id, component_id, is_primary)
-		select s.id, c.id, true from component c join system s on s.name = 'sys-' || (1 + substr(c.name, 6)::int % 2000) where c.name like 'part-%'`)
+	exec(`insert into membership_relationship (downstream_system_id, upstream_component_id, is_primary, by)
+		select s.id, c.id, true, 'hand' from component c join system s on s.name = 'sys-' || (1 + substr(c.name, 6)::int % 2000) where c.name like 'part-%'`)
 	exec(`analyze`)
 	exec(`insert into alarm (owner_kind, component_id, severity, message, dedup_key) select 'component', id, 'note', 'noted', 'note' from component where name like 'part-%'`)
 
@@ -102,7 +102,7 @@ func TestAFleetWideHealthWriteFitsAStockPostgres(t *testing.T) {
 	// before it holds anything another write waits for.
 	t.Run("a component every system shares", func(t *testing.T) {
 		exec(`insert into component (name, product_id) select 'hub', id from product where name = 'generic-device'`)
-		exec(`insert into system_member (system_id, component_id, is_primary) select id, (select id from component where name = 'hub'), false from system where name like 'sys-%'`)
+		exec(`insert into membership_relationship (downstream_system_id, upstream_component_id, is_primary, by) select id, (select id from component where name = 'hub'), false, 'hand' from system where name like 'sys-%'`)
 		hub, part := one(`select id::text from component where name = 'hub'`), one(`select id::text from component where name = 'part-1'`)
 		other, err := pgx.Connect(ctx, dsn)
 		if err != nil {

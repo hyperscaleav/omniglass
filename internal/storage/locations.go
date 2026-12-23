@@ -1734,6 +1734,38 @@ func writeAuditRes(ctx context.Context, tx pgx.Tx, actorID, verb, resource, reso
 	return nil
 }
 
+// writeAuditDeletes records the delete of many rows of one resource in the
+// audit_log, in the caller's transaction and one statement: the batch form of
+// writeAuditRes for a delete, with olds[i] the image of ids[i] before it.
+func writeAuditDeletes(ctx context.Context, tx pgx.Tx, actorID, resource string, ids []string, olds []any) error {
+	if len(ids) != len(olds) {
+		return fmt.Errorf("storage: audit %d deletes with %d images", len(ids), len(olds))
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	images := make([]string, len(olds))
+	for i, old := range olds {
+		b, err := auditJSON(old)
+		if err != nil {
+			return err
+		}
+		if b == nil {
+			return fmt.Errorf("storage: audit the delete of %s %s with no image", resource, ids[i])
+		}
+		images[i] = string(b.([]byte))
+	}
+	channel, client := auditChannelFrom(ctx)
+	if _, err := tx.Exec(ctx, `
+		insert into audit_log (actor_user_id, real_actor_user_id, actor_username, real_actor_username, verb, resource, resource_id, old, new, channel, client, agent)
+		select $1, $2, `+userIdentSQL("$1")+`, `+userIdentSQL("$2")+`, 'delete', $3, d.id, d.old, null, $6, $7, $8
+		from unnest($4::text[], $5::jsonb[]) with ordinality as d(id, old, n) order by d.n`,
+		nullize(actorID), nullize(realActorFrom(ctx)), resource, ids, images, channel, client, agentFrom(ctx)); err != nil {
+		return fmt.Errorf("storage: write audit: %w", err)
+	}
+	return nil
+}
+
 // auditJSON marshals a row image for audit_log, a jsonb column held as
 // JSON bytes inline rather than base64 (inlineJSONBytes).
 func auditJSON(v any) (any, error) {

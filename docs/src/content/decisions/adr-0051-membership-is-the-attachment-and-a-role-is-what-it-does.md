@@ -28,6 +28,11 @@ summary: "Membership is the attachment, and a role is what it does"
   either side is gone. `role_assignment` keeps its `on delete restrict` because deleting a component that
   fills a job would silently break a system's health; duplicating that restrict on membership would add a
   step to every component removal while protecting nothing new.
+  **Amended (#3755):** the restrict is gone. Deleting a component or a system that fills a slot now ends its
+  fills in the same transaction, each audited, and marks the system that held the slot due. Any system can
+  fill a slot on any other, so the admin of the filler may have no write on the system that holds the slot,
+  and a delete must not wait on a step that admin cannot take
+  ([ADR-3624](/developer/architecture/decisions/adr-3624/)).
 - **Backfill reads both of the old places.** The role table alone drops every component that belonged to a
   system without filling a declared role; the pointer alone drops the shared device's other systems. The old
   pointer seeds `is_primary`, since answering which system chain feeds a component's config is exactly what

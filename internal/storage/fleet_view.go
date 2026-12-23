@@ -261,11 +261,11 @@ func (p *PG) fleetDots(ctx context.Context, systemIDs []string, read scope.Set) 
 	if read.Empty() {
 		return out, nil
 	}
-	cols := `m.system_id, c.id, c.name, ` + latestComponentHealth("c") + `,
+	cols := `m.downstream_system_id, c.id, c.name, ` + latestComponentHealth("c") + `,
 		m.is_primary,
-		(select count(*) from system_member peer where peer.component_id = m.component_id) > 1`
-	from := ` from system_member m join component c on c.id = m.component_id
-		where m.system_id = any($1::uuid[]) and c.adding_since is null`
+		(select count(*) from membership_relationship peer where peer.upstream_component_id = m.upstream_component_id) > 1`
+	from := ` from membership_relationship m join component c on c.id = m.upstream_component_id
+		where m.downstream_system_id = any($1::uuid[])`
 	order := ` order by c.name`
 
 	var (

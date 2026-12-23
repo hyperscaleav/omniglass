@@ -23,9 +23,8 @@ export default function Page(props: {
   subtitle?: string;
   // A detail page's path (each crumb a link), read by the top bar before the h1.
   trail?: Crumb[];
-  // The kind's list (a link before the h1) and the entity's primary system (a muted link after it).
+  // The kind's list (a link before the h1).
   kind?: Crumb;
-  system?: Crumb;
   actions?: JSX.Element;
   children: JSX.Element;
 }) {
@@ -39,7 +38,7 @@ export default function Page(props: {
   onCleanup(() => releasePageName(self));
   // The top bar is the page header (#2575): the title and hint go there.
   createRenderEffect(
-    () => ({ title: title(), hint: subtitle(), trail: props.trail, kind: props.kind, system: props.system }),
+    () => ({ title: title(), hint: subtitle(), trail: props.trail, kind: props.kind }),
     (header) => { setPageHeader(header, self); },
   );
   onCleanup(() => releasePageHeader(self));

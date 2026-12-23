@@ -429,7 +429,7 @@ func TestAssignRefusesAtCapacity(t *testing.T) {
 // more assign. The lowering itself must succeed (two rows fit a cap of
 // two: SetSystemSlot's pre-check and AssignSlot's now both count
 // assignment rows for the slot, the same count, since a component fills a
-// system_slot_assignment row at most once per slot and every row carries a
+// slot_fill row at most once per slot and every row carries a
 // unique, NOT NULL position, so rows, occupants, and occupied positions are
 // the same number here). The next assign must not silently land in the
 // vacated gap and push the slot to three occupants against a declared

@@ -278,7 +278,11 @@ two:
 Each standard on its own: a fleet made of one standard, stepped up until it fell behind, at its
 products' own rates ("as measured") or with the fault or change dial turned. Each step that held
 shows its systems and how busy the evaluation tick was. These runs measure the cost of each
-standard; the unit costs above do not read them yet:
+standard; the unit costs above do not read them yet. The page's file keeps a short copy of each run:
+its steps, its busy shares and each pipeline phase's counts. The full reports are kept on the git ref
+`refs/bench/campaign-3618` ([browse them](https://github.com/hyperscaleav/omniglass/tree/5dd822390c8b14c58fce9d64ba9a5b644396f768/bench/campaign-3618)).
+Each short copy names its full report and the SHA-256 of its bytes, so you can fetch it with
+`git fetch origin refs/bench/campaign-3618` and check it is the same one:
 
 <EvalBench part="standards" />
 

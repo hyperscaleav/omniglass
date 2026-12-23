@@ -419,7 +419,8 @@ func TestDuplicateNamesDoNotBreakGatewayReads(t *testing.T) {
 	}
 	var assignedComponent string
 	if err := conn.QueryRow(ctx,
-		`select component_id from system_slot_assignment where system_id = $1`, sys.ID,
+		`select m.upstream_component_id from slot_fill f
+			join membership_relationship m on m.id = f.membership_relationship_id where f.system_id = $1`, sys.ID,
 	).Scan(&assignedComponent); err != nil {
 		t.Fatalf("read assignment: %v", err)
 	}

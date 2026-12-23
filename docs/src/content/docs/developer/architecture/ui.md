@@ -51,7 +51,7 @@ Two layers, deliberately separate:
    `/variables`: a URL addresses the thing, never where the menu files it, so a link survives any
    rearrangement of the sidebar.
 2. **The sidebar groups those routes for browsing** (`web/src/lib/nav.ts`): Home, Explore, Alarms,
-   Values (variables, secrets, files), Catalog, and Admin (users, roles, user groups, audit, outposts,
+   Values (variables, secrets, files), Catalog, and Admin (users, roles, user groups, audit, approvals, outposts,
    platform health, settings), plus Simulation while a simulator is connected. A group is presentation,
    not a destination. An entry is shown only to a caller whose permissions open it, from the same
    check the route itself makes.

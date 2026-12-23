@@ -222,8 +222,8 @@ var IdentityShapes = map[string]TableIdentity{
 	"property":        {Shape: ShapeIDOnly},
 	"retired_sample":  {Shape: ShapeIDOnly, Reason: "a retired sample or event row kept for audit (ADR-1100), keyed by its lane and the row's own id; nothing addresses it by name"},
 	"setting_binding": {Shape: ShapeIDOnly}, "standard_metric": {Shape: ShapeIDOnly},
-	"standard_property": {Shape: ShapeIDOnly}, "system_member": {Shape: ShapeIDOnly},
-	"system_slot_assignment": {Shape: ShapeIDOnly},
+	"standard_property": {Shape: ShapeIDOnly},
+	"slot_fill":         {Shape: ShapeIDOnly, Reason: "a member filling one of a system's slots at a position (#3636), keyed by its own id; read and addressed through the slot"},
 	// The one row omniglass lab writes into its own database (#1195); nobody
 	// names or addresses it.
 	"lab_mark": {Shape: ShapeIDOnly},
@@ -263,6 +263,7 @@ var IdentityShapes = map[string]TableIdentity{
 	"unclaimed_source":                  {Shape: ShapeIDOnly, Reason: "a sender no endpoint claims, one row per listener host, transport and source address; read as a list, never addressed by name"},
 	"manages_relationship":              {Shape: ShapeIDOnly, Reason: "a component managing a system or another component on one record (#3632, #3633); a relationship has no name, so it is addressed by its uuid"},
 	"schedules_relationship":            {Shape: ShapeIDOnly, Reason: "a booking service scheduling a system on one record (#3633); a relationship has no name, so it is addressed by its uuid"},
+	"membership_relationship":           {Shape: ShapeIDOnly, Reason: "a component or child system that is a member of a system (#3636); a relationship has no name, so it is addressed by its uuid"},
 	"command_hold":                      {Shape: ShapeIDOnly, Reason: "a component a command sent through another holds while it takes it down (#3633), keyed by command and component; read through its command, never named"},
 	"manages_relationship_live":         {Shape: ShapeIDOnly, Reason: "when a managing component last reported a manages relationship's record, keyed by the relationship's uuid; nothing addresses it by name"},
 	"relationship_history":              {Shape: ShapeIDOnly, Reason: "one write to a relationship, both ends' names copied at the write (#3632); read through its relationship, never addressed on its own"},
@@ -277,6 +278,7 @@ var IdentityShapes = map[string]TableIdentity{
 	"match_ended":                       {Shape: ShapeIDOnly, Reason: "a link a person ended that a match must never make again (#3760), one row per service, record and target; read by the pass, never named"},
 	"service_record":                    {Shape: ShapeIDOnly, Reason: "a record a service reported and what its driver's match found for it (#3760), one row per service, key and value; read through the service, never addressed by name"},
 	"service_record_field":              {Shape: ShapeIDOnly, Reason: "one field a service's record said (#3760), keyed by the record and the field; looked up by value, never addressed by name"},
+	"approval_rejection":                {Shape: ShapeIDOnly, Reason: "an approvals inbox item a person rejected (#3761), keyed by its kind and record; read by the inbox, never addressed by name"},
 	"manages_match":                     {Shape: ShapeIDOnly, Reason: "what a link made by a match stands on (#3760), keyed by the link; read through it, never addressed by name"},
 	"system_slot_product":               {Shape: ShapeIDOnly}, "system_slot_type": {Shape: ShapeIDOnly},
 	"system_slot_standard":               {Shape: ShapeIDOnly, Reason: "a standard a slot that holds systems accepts (#3657), keyed by the slot and the standard; written and read through the slot"},
