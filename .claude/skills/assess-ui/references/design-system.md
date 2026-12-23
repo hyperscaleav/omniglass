@@ -63,6 +63,8 @@ them. Most defects of this kind come from trying to be helpful.
   its own line under the first.
 - **Nothing repeats down a column.** If every row would say it, say it once above the list, or in the
   hint, or not at all.
+- **An empty list page is the one place that says so.** It is the whole page, so it says in one line
+  what goes there and offers the create action. A card or a section with nothing in it is not drawn.
 - **An explanation goes in the `(i)` hint**, one or two short sentences, or in the docs.
 - **Full sentences are for** an error and how to fix it, a confirmation before something that can't be
   undone, and text a person or a device wrote (a message, a description).
@@ -149,7 +151,7 @@ an operator page.
   the time (`Last observed`) shows it.
 - **A filter bar's placeholder is lower case** ("filter by name, type…"), pinned by
   `filter-placeholder-guard.test.ts`.
-- **An empty list that has a create action teaches.** `FlatList`'s `empty` takes a function that
+- **An empty list that has a create action says what goes there.** `FlatList`'s `empty` takes a function that
   receives the create action when the viewer may create, so an empty directory says what the thing
   is for and offers it (user groups, as the Inbox and Subscriptions do) instead of a bare line.
 - **A list's sort and open work from the keyboard.** `FlatList`'s sort and open are keyboard operable from the primitive: a sortable header renders its label in a `<button>` and the `<th>` carries `aria-sort`, and an openable row ends in a button named `Open <name>` (`rowLabel`, else the entity noun and the row address), which also gives a scrolling table its focus stop.

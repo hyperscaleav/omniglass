@@ -22,13 +22,14 @@ trackTimeouts();
 // first time a test asks; drop it, any open request, and any scripted
 // answers between tests, so one test's dialog never answers the next one's.
 afterEach(() => {
-  failOnWordyTables();
   if (typeof window !== "undefined") window.history.pushState({}, "", "/");
   resetAnswers();
   resetConfirm();
   // Registered first, so it runs after the render helper's own cleanup (hooks
   // run in reverse): the timers an unmount sets are swept too (#2637).
   sweepTimeouts();
+  // Last, because it throws: the next test starts clean either way.
+  failOnWordyTables();
 });
 
 // jsdom has no scrollIntoView; Kobalte 2's menus call it on open.
