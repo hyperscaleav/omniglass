@@ -1,0 +1,28 @@
+title: A clear focus ring, and template types that fit
+description: Tab through the sidebar, then open a template and read its long type names in full.
+steps:
+  - goto: /event-rules
+    caption: Start on Event rules, using only the keyboard.
+  - press: Tab
+    caption: Press Tab to move through the page.
+  - press: Tab
+    caption: The sidebar button has a ring, as before.
+  - press: Tab
+    caption: A focused sidebar link now has a clear ring too.
+  - press: Tab
+    caption: The ring follows from link to link.
+  - press: Tab
+    caption: Here it is on Alarms.
+  - wait: { selector: 'ul.menu a:focus-visible:has-text("Alarms")' }
+    caption: You can always see where you are.
+    hold: 1000
+  - goto: /templates?open=auditorium
+    caption: Now open the Auditorium template.
+  - hover: 'tr[data-slot="video-switcher"] .badge'
+    caption: A long type name wraps inside the drawer. Rest on it to read it.
+  - wait: { role: tooltip, name: presentation-switcher }
+    caption: The tip shows the name on one line.
+  - wait: { selector: 'tr[data-slot="video-switcher"] td >> nth=0' }
+    caption: The name wraps in its chip, so nothing is cut off.
+    poster: true
+    hold: 1500
