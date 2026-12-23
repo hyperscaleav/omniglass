@@ -5,16 +5,18 @@ description: Drill Explore down to a location, open the system it holds, and ren
 steps:
   - goto: /explore
     caption: Explore is the outline of every location in the fleet, with what each one holds.
+  - click: { role: button, name: Expand Branch Office 01, exact: true }
+    caption: Open a site. It holds its one building, and the booking service the site's systems share.
   - click: { role: button, name: Expand Main in Branch Office 01, exact: true }
-    caption: Open a site, folded into its one building. Each location inside reads its type, and the standard its system is built to.
+    caption: Open the building. Each location inside reads its type, and the standard its system is built to.
   - click: { role: treeitem, name: Mille Lacs }
     caption: The room holds one system, Mille Lacs, so opening the location opens that system.
   - wait: { role: dialog, name: Mille Lacs }
     caption: The system's panel is named by what the site calls the room.
   - click: { role: button, name: Expand, exact: true }
     caption: Expand the panel to the system's full view.
-  - wait: { selector: '[data-testid="page-header"] h1:text-is("Mille Lacs")' }
-    caption: A location holding one system has no page of its own. The system's view is titled by the room, the floor it sits on in its path.
+  - wait: { selector: '[data-testid="page-header"] h1:has-text("Mille Lacs")' }
+    caption: A location holding one system has no page of its own. The system's view is titled by the room, with the system's own name beside it, and the floor it sits on is in its path.
   - click: { role: tab, name: Configure }
     caption: Configure holds the location's form first, then the system's.
   - click: '[data-testid="configure-face-location"] >> role=button[name="Edit"]'

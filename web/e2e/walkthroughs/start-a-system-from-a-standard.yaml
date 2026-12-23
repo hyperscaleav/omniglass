@@ -18,12 +18,16 @@ steps:
   - wait: { selector: '[data-testid="standard-create-slots"]' }
     caption: Its slots, each offering the products it takes. The main display is pinned to one product, so it comes chosen.
   - select: { target: 'select[aria-label="Product for Video Bar"]', value: kestrel-vroom }
-    caption: The video bar slot takes any video bar; choose one. The touch panel and scheduling panel stay empty, to fill later.
+    caption: The video bar slot takes any video bar; choose one. The touch control and scheduling panel stay empty, to fill later.
   - type: { target: '[data-testid="create-from-standard"] >> role=textbox[name="Name"]', text: mr-55b }
     caption: Name the system.
   - click: { role: button, name: Create system }
     caption: Create it. The system, its components and their assignments land together, or not at all.
-  - wait: { selector: '[data-testid=slots-short]' }
-    caption: The new system reads two of its four slots filled, and the others waiting for a component.
+  - wait: { selector: '[role=group][aria-label="Scheduling Panel"]:has-text("0 of 1") [data-testid=empty-slot]' }
+    caption: The new system lists its two components. The scheduling panel slot is empty, waiting for a component.
+  - wait: { selector: '[role=group][aria-label="Touch Control"]:has-text("0 of 1") [data-testid=empty-slot]' }
+    caption: So is the touch control slot. Two of the four slots are filled.
+  - wait: { text: A slot has fewer components than it needs, timeout: 20000 }
+    caption: The system's own alarm says so, a warning that a slot has fewer components than it needs.
     hold: 1500
     poster: true
