@@ -42,10 +42,7 @@ while IFS= read -r f; do
       web/e2e/marketing/shots.yaml | \
       web/e2e/marketing/compose/* | \
       web/e2e/*.sh | \
-      web/e2e/story.mjs | \
-      web/e2e/walkthrough-pr.mjs | \
-      web/e2e/walkthroughcore.mjs | \
-      web/e2e/walkthroughpr.mjs | \
+      web/e2e/*.mjs | \
       web/package.json | \
       web/pnpm-lock.yaml)
       web=true go=true ;;

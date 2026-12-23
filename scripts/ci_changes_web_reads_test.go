@@ -83,7 +83,13 @@ func webReads(t *testing.T) map[string]string {
 			return
 		}
 		if st.IsDir() {
-			p += "/x"
+			// A folder a test runs scripts in: its node scripts stand for it.
+			if m, _ := filepath.Glob(filepath.Join(root, p, "*.mjs")); len(m) > 0 {
+				sort.Strings(m)
+				p = strings.TrimPrefix(filepath.ToSlash(m[0]), root+"/")
+			} else {
+				p += "/x"
+			}
 		}
 		if _, ok := reads[p]; !ok {
 			reads[p] = from
