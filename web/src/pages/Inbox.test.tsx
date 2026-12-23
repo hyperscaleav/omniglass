@@ -78,6 +78,13 @@ describe("Inbox", () => {
     expect(screen.getByTestId("inbox-unread-count").textContent).toBe("1");
   });
 
+  it("names a system alarm's system and links to it", async () => {
+    const sys = entry({ id: "n-3", component: "", component_id: "", system: "hq-boardroom", system_id: "s-board" });
+    await mount({ all: { notifications: [sys], unread: 1 } });
+    const meta = within((await screen.findAllByTestId("inbox-entry"))[0]).getByTestId("inbox-entry-meta");
+    expect(within(meta).getByText("hq-boardroom").closest("a")!.getAttribute("href")).toBe("/systems/s-board");
+  });
+
   it("marks one entry read and refreshes the list", async () => {
     let marked = "";
     let done = false;
