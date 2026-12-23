@@ -144,7 +144,7 @@ type benchMax struct {
 func latestSaturation(eb evalBench) map[string][]benchMax {
 	by := map[string]map[int]benchMax{}
 	for _, s := range eb.Sections {
-		if !s.Measurement {
+		if !shipped(s.ID, s.Measurement) {
 			continue
 		}
 		for _, r := range s.Runs {
@@ -236,7 +236,7 @@ func latestSteps(eb evalBench) ([]benchStep, string) {
 	by := map[int]benchStep{}
 	run, best := "", ""
 	for _, s := range eb.Sections {
-		if !s.Measurement {
+		if !shipped(s.ID, s.Measurement) {
 			continue
 		}
 		for _, r := range s.Runs {

@@ -76,6 +76,10 @@ type loop struct {
 	// winFrom and winTo are the measured window: the stream's wall time. The
 	// passes that ran on after winTo are the drain's (busyOf).
 	winFrom, winTo time.Time
+	// winDB is the database's time when the measured window began, so the
+	// alarms it counts are the window's (readAlarmChanges); zero counts every
+	// alarm of the run.
+	winDB time.Time
 	// hostFrom and hostTo are the host as read at the window's start and end
 	// (HostIsolation).
 	hostFrom, hostTo hostSample
@@ -731,7 +735,7 @@ func (l *loop) landOne(ctx context.Context, r int, obs *pgx.Conn, sec int, now t
 		l.mu.Unlock()
 	}
 	for u, s := range changed {
-		for _, e := range expectationsOf(l.fleet, l.fleet.Units[u], s.Level, end) {
+		for _, e := range expectationsOf(l.fleet, l.fleet.Units[u], s.Level, s.Churn, end) {
 			e.burst, e.unit, e.level, e.sec = burst, u, s.Level, sec
 			l.out.expect(e)
 		}
@@ -958,6 +962,9 @@ func (l *loop) finish(ctx context.Context, wall time.Duration, stat bool) error 
 		c.Backlogs = stepBacklogs(l.probes, from, to)
 	}
 	c.Own = ownFigures(statsOf(l.reps), l.primed, c.Batches)
+	if c.AlarmChanges, err = readAlarmChanges(ctx, l.obs, l.winDB); err != nil {
+		return err
+	}
 	if c.Digest, err = readDigest(ctx, l.obs); err != nil {
 		return err
 	}

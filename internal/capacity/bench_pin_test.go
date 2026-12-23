@@ -122,7 +122,10 @@ func latestCapacitySteps(t *testing.T) ([]benchStep, int) {
 	var steps []benchStep
 	best, replicas := "", 0
 	for _, s := range rep.Sections {
-		if !s.Measurement {
+		// The standards campaign (#3618) is not what the unit costs were
+		// read from (capacitygen skips it until #3619), so the pin holds the
+		// model to the capacity runs it was built on.
+		if !s.Measurement || s.ID == "standards" {
 			continue
 		}
 		for _, r := range s.Runs {

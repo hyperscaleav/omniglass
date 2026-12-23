@@ -36,6 +36,13 @@ func capacityRun(rtt float64) Report {
 	return r
 }
 
+// standardRun is a capacity run of a fleet of one standard.
+func standardRun(standard string, rtt float64) Report {
+	r := capacityRun(rtt)
+	r.Settings.Standard = standard
+	return r
+}
+
 // checkOf is the merged digest check of candidate name in section id.
 func checkOf(t *testing.T, m Merged, id, name string) Candidate {
 	t.Helper()
@@ -66,7 +73,7 @@ func TestMergeRecomputesTheDigestCheck(t *testing.T) {
 	run.Candidates[2].Digest.SHA256 = "different"
 	run.Candidates[2].DigestCheck = DigestCheck{Result: DigestMatch}
 	run.Candidates[3].DigestCheck = DigestCheck{Result: DigestVoid, Reason: "stored"}
-	in := []SectionInput{{SectionSingle, []Report{run}}}
+	in := []SectionInput{{ID: SectionSingle, Reports: []Report{run}}}
 	m, err := Merge(in, "", "")
 	if err != nil {
 		t.Fatal(err)
@@ -93,7 +100,7 @@ func TestMergeVoidsOnlyAWallRunLaggingPastTheMargin(t *testing.T) {
 	wall.Candidates[2].BehindMaxS = 16.8
 	sim := mergeRun("per-mark-serial", false, 2.1, "set-batch")
 	sim.Candidates[0].BehindMaxS = 563
-	m, err := Merge([]SectionInput{{SectionSingle, []Report{wall}}, {SectionCorrectness, []Report{sim}}}, "", "")
+	m, err := Merge([]SectionInput{{ID: SectionSingle, Reports: []Report{wall}}, {ID: SectionCorrectness, Reports: []Report{sim}}}, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,9 +123,9 @@ func TestMergeBorrowsAWallBaselineForASectionWithout(t *testing.T) {
 	later := mergeRun("eval-key-map", true, 2.4, "wake-carried")
 	later.Candidates[1].Digest.SHA256 = "different"
 	in := []SectionInput{
-		{SectionSingle, []Report{mergeRun("per-mark-serial", true, 2.3, "set-batch"), later}},
-		{SectionDrops, []Report{mergeRun("wake-carried", true, 2.3)}},
-		{SectionCorrectness, []Report{mergeRun("per-mark-serial", false, 2.1)}},
+		{ID: SectionSingle, Reports: []Report{mergeRun("per-mark-serial", true, 2.3, "set-batch"), later}},
+		{ID: SectionDrops, Reports: []Report{mergeRun("wake-carried", true, 2.3)}},
+		{ID: SectionCorrectness, Reports: []Report{mergeRun("per-mark-serial", false, 2.1)}},
 	}
 	m, err := Merge(in, "", "")
 	if err != nil {
@@ -136,7 +143,7 @@ func TestMergeBorrowsAWallBaselineForASectionWithout(t *testing.T) {
 	if got := m.Sections[1].DigestBaseline; !strings.Contains(got, "per-mark-serial of the One replica section") {
 		t.Errorf("wake-drops baseline %q, want the One replica section named", got)
 	}
-	_, err = Merge([]SectionInput{{SectionDrops, []Report{mergeRun("wake-carried", true, 2.3)}}, {SectionCorrectness, []Report{mergeRun("per-mark-serial", false, 2.1)}}}, "", "")
+	_, err = Merge([]SectionInput{{ID: SectionDrops, Reports: []Report{mergeRun("wake-carried", true, 2.3)}}, {ID: SectionCorrectness, Reports: []Report{mergeRun("per-mark-serial", false, 2.1)}}}, "", "")
 	if err == nil || !strings.Contains(err.Error(), "ran no per-mark-serial") {
 		t.Fatalf("a section with only a simulated-clock per-mark-serial to borrow: %v, want refused", err)
 	}
@@ -148,10 +155,10 @@ func TestMergeRefusesToCompareDigestVersions(t *testing.T) {
 	t.Parallel()
 	old := func(r Report) Report { r.DigestVersion = 0; return r }
 	cases := map[string][]SectionInput{
-		"mixed in a section": {{SectionSingle, []Report{mergeRun("per-mark-serial", true, 2.3), old(mergeRun("set-batch", true, 2.3))}}},
+		"mixed in a section": {{ID: SectionSingle, Reports: []Report{mergeRun("per-mark-serial", true, 2.3), old(mergeRun("set-batch", true, 2.3))}}},
 		"borrowed of another version": {
-			{SectionSingle, []Report{old(mergeRun("per-mark-serial", true, 2.3))}},
-			{SectionDrops, []Report{mergeRun("wake-carried", true, 2.3)}},
+			{ID: SectionSingle, Reports: []Report{old(mergeRun("per-mark-serial", true, 2.3))}},
+			{ID: SectionDrops, Reports: []Report{mergeRun("wake-carried", true, 2.3)}},
 		},
 	}
 	for name, in := range cases {
@@ -159,7 +166,7 @@ func TestMergeRefusesToCompareDigestVersions(t *testing.T) {
 			t.Errorf("%s: %v, want refused for the digest version", name, err)
 		}
 	}
-	if _, err := Merge([]SectionInput{{SectionSingle, []Report{old(mergeRun("per-mark-serial", true, 2.3, "set-batch"))}}}, "", ""); err != nil {
+	if _, err := Merge([]SectionInput{{ID: SectionSingle, Reports: []Report{old(mergeRun("per-mark-serial", true, 2.3, "set-batch"))}}}, "", ""); err != nil {
 		t.Errorf("one section all of an older version: %v, want merged", err)
 	}
 }
@@ -169,12 +176,13 @@ func TestMergeRefusesToCompareDigestVersions(t *testing.T) {
 func TestMergeIsDeterministic(t *testing.T) {
 	t.Parallel()
 	in := []SectionInput{
-		{SectionSingle, []Report{mergeRun("per-mark-serial", true, 2.35), mergeRun("eval-key-map", true, 2.46)}},
-		{SectionDrops, []Report{mergeRun("wake-carried", true, 2.32)}},
-		{SectionReplicas, []Report{mergeRun("set-batch-skip", true, 2.43)}},
-		{SectionCapacity, []Report{capacityRun(2.3)}},
-		{SectionNoActions, []Report{mergeRun("per-mark-serial", true, 2.3, "production")}},
-		{SectionCorrectness, []Report{mergeRun("per-mark-serial", false, 2.1)}},
+		{ID: SectionSingle, Reports: []Report{mergeRun("per-mark-serial", true, 2.35), mergeRun("eval-key-map", true, 2.46)}},
+		{ID: SectionDrops, Reports: []Report{mergeRun("wake-carried", true, 2.32)}},
+		{ID: SectionReplicas, Reports: []Report{mergeRun("set-batch-skip", true, 2.43)}},
+		{ID: SectionCapacity, Reports: []Report{capacityRun(2.3)}},
+		{ID: SectionNoActions, Reports: []Report{mergeRun("per-mark-serial", true, 2.3, "production")}},
+		{ID: SectionCorrectness, Reports: []Report{mergeRun("per-mark-serial", false, 2.1)}},
+		standardsInput(standardRun("classroom/small", 2.5)),
 	}
 	dir := t.TempDir()
 	var files [2][]byte
@@ -216,13 +224,13 @@ func TestMergeRefusesAMixedHostClass(t *testing.T) {
 	t.Parallel()
 	other := mergeRun("set-batch", true, 0.4)
 	other.Host.Cores = 12
-	if _, err := Merge([]SectionInput{{SectionSingle, []Report{mergeRun("per-mark-serial", true, 2.35), other}}}, "", ""); err == nil || !strings.Contains(err.Error(), "one host class") {
+	if _, err := Merge([]SectionInput{{ID: SectionSingle, Reports: []Report{mergeRun("per-mark-serial", true, 2.35), other}}}, "", ""); err == nil || !strings.Contains(err.Error(), "one host class") {
 		t.Fatalf("a 12-core run beside an 8-core one: %v, want refused", err)
 	}
-	if _, err := Merge([]SectionInput{{"fastest", []Report{mergeRun("per-mark-serial", true, 2.35)}}}, "", ""); err == nil {
+	if _, err := Merge([]SectionInput{{ID: "fastest", Reports: []Report{mergeRun("per-mark-serial", true, 2.35)}}}, "", ""); err == nil {
 		t.Fatal("an unknown section was merged")
 	}
-	if _, err := Merge([]SectionInput{{SectionSingle, nil}}, "", ""); err == nil {
+	if _, err := Merge([]SectionInput{{ID: SectionSingle, Reports: nil}}, "", ""); err == nil {
 		t.Fatal("a section with no run was merged")
 	}
 }
@@ -233,14 +241,14 @@ func TestMergeHoldsARunWithoutActionsToItsOwnBaseline(t *testing.T) {
 	t.Parallel()
 	with := mergeRun("per-mark-serial", true, 2, "production")
 	bare := mergeRun("production", true, 2)
-	_, err := Merge([]SectionInput{{SectionSingle, []Report{with}}, {SectionNoActions, []Report{bare}}}, "", "")
+	_, err := Merge([]SectionInput{{ID: SectionSingle, Reports: []Report{with}}, {ID: SectionNoActions, Reports: []Report{bare}}}, "", "")
 	if err == nil || !strings.Contains(err.Error(), SectionNoActions) {
 		t.Fatalf("a no_actions section with no per-mark-serial merged (%v), want it refused", err)
 	}
 	bare = mergeRun("per-mark-serial", true, 2, "production")
 	bare.Candidates[1].Digest.SHA256 = "no-deliveries"
 	bare.Candidates[0].Digest.SHA256 = "no-deliveries"
-	m, err := Merge([]SectionInput{{SectionSingle, []Report{with}}, {SectionNoActions, []Report{bare}}}, "", "")
+	m, err := Merge([]SectionInput{{ID: SectionSingle, Reports: []Report{with}}, {ID: SectionNoActions, Reports: []Report{bare}}}, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,11 +259,30 @@ func TestMergeHoldsARunWithoutActionsToItsOwnBaseline(t *testing.T) {
 
 func TestMergeNamesTheCandidatesInCode(t *testing.T) {
 	t.Parallel()
-	m, err := Merge([]SectionInput{{SectionSingle, []Report{mergeRun("per-mark-serial", true, 2.3)}}}, "VM", "a second VM")
+	m, err := Merge([]SectionInput{{ID: SectionSingle, Reports: []Report{mergeRun("per-mark-serial", true, 2.3)}}}, "VM", "a second VM")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got, want := strings.Join(m.CandidatesInCode, ","), strings.Join(storage.EvaluatorNames(), ","); got != want || want == "" {
 		t.Fatalf("candidates_in_code %q, want storage.EvaluatorNames %q", got, want)
+	}
+}
+
+// The standards section holds the campaign's runs, one standard each (#3618):
+// capacity steps with no candidate digest, so nothing is held to a baseline,
+// and a run that names no standard is refused, since a curve is read by its
+// standard.
+func TestMergeTakesTheStandardsCampaign(t *testing.T) {
+	t.Parallel()
+	small := standardRun("classroom/small", 2)
+	if _, err := Merge([]SectionInput{standardsInput(small)}, "VM", ""); err != nil {
+		t.Fatalf("a standards run of classroom/small: %v", err)
+	}
+	mixed := capacityRun(2)
+	if _, err := Merge([]SectionInput{standardsInput(small, mixed)}, "VM", ""); err == nil || !strings.Contains(err.Error(), "standard") {
+		t.Fatalf("a run of the scenario's mix in the standards section: %v, want refused", err)
+	}
+	if got := SectionOrder(); got[len(got)-1] != SectionStandards {
+		t.Fatalf("section order %v, want standards last so the shipped sections keep their place", got)
 	}
 }
