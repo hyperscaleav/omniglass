@@ -77,9 +77,8 @@ Cloud workarounds today:
 - The image build fails behind a proxy that checks secure connections (#3962): add the
   machine's trusted certificate to local copies of the base images, or record against CI's
   build once #3960 lands.
-- `shot.mjs` refuses a preinstalled Chromium of another version (#3963): run
-  `pnpm exec playwright install chromium`, or point it at the installed browser by path. Run
-  `pnpm install` in `web/` first, and pass the sign-in steps, or the capture is the sign-in page.
+- `shot.mjs` needs `pnpm install` in `web/` and a browser (the drive-console skill's Get a
+  browser section). Pass the sign-in steps, or the capture is the sign-in page.
 
 ## 4. Verify before calling a PR ready
 

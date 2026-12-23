@@ -8,5 +8,6 @@ export function signInState(browser: Browser, who: Who, contextOptions?: Browser
 export function watchPage(page: Page, emit: (event: PageEvent) => void, opts?: { miss?: boolean }): void;
 export function captureErrors(page: Page): PageEvent[];
 export function chooseSegment(scope: Locator, label: string, opts?: { timeout?: number }): Promise<void>;
+export function launchBrowser(options?: import("@playwright/test").LaunchOptions): Promise<Browser>;
 export function shortTimeouts(page: Page, ms?: number): void;
 export function clickChecked(locator: Locator, opts?: { timeout?: number }): Promise<void>;
