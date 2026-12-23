@@ -20,6 +20,21 @@ Rerunning agent-review's failed jobs reviews with the context it had before: the
 the body as they were. After you change the issue or the body, push a new head (merge `main`
 in, never an empty commit) to get a review that reads the new text.
 
+## A review held for a red lint stays red on rerun
+
+When agent-review's plan runs while lint is red (most often a body still waiting for its
+story), it fails with "no review while lint failed". Rerunning that run fails the same way,
+even after a newer lint run passes: the gate still sees the old failed lint run on that head.
+A real edit to the body starts a fresh lint run, and its completion starts a fresh review. Do
+not spend the job's one rerun on it.
+
+## A grouped PR reads as scope creep
+
+The reviewer checks each change against the issues the PR closes, and a sweep issue's
+out-of-scope line usually says the other findings have their own issues. On a PR that closes
+several sweep issues, it flags the other issues' fixes as unrelated, then withdraws once told
+the grouping was approved. Say so near the top of the body so the finding never comes up.
+
 ## Write the ruling into the issue
 
 When the architect picks an option that differs from the issue's acceptance criteria, edit the
