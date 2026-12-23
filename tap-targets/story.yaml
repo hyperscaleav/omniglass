@@ -1,0 +1,19 @@
+title: Small icon buttons are easier to tap on a phone
+description: The buttons that got a bigger tap area still look and work the same. Recorded at desktop size; the phone screenshots in the PR show the tap areas.
+steps:
+  - goto: /explore
+    caption: The arrows by each place and the info button up top are small.
+  - hover: { role: button, name: More about the lab instance }
+    caption: The info button looks the same and still opens its tip.
+  - wait: { text: Disposable data and a well-known login }
+    caption: The tip is open.
+  - click: { role: button, name: Expand Headquarters }
+    caption: The arrow beside Headquarters still opens it.
+  - wait: { role: button, name: Collapse Headquarters }
+    caption: Headquarters is open.
+  - goto: /event-types
+    caption: Each row has a small arrow that opens it.
+  - click: { role: button, name: Open event type builtin/call-ended }
+    caption: Open the Call Ended event type.
+  - wait: { role: dialog }
+    caption: The event type is open.
