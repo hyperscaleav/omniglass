@@ -43,7 +43,9 @@ func TestCIChangesSelectsJobsByArea(t *testing.T) {
 	}{
 		{"docs only", false, []string{"docs/src/content/docs/user-guide/daily-work/notifications.md", "docs/screenshots/baseline/x.png"}, "docs"},
 		{"a readme and the screenshots", false, []string{"README.md", ".github/screenshots/1/a.png"}, "docs"},
-		{"web only", false, []string{"web/src/pages/Users.tsx"}, "web gen image"},
+		{"web only", false, []string{"web/src/pages/Audit.tsx"}, "web gen image"},
+		{"a walkthrough script runs the docs lint too", false, []string{"web/e2e/walkthroughs/find-and-fix-a-location.yaml"}, "go web gen image"},
+		{"a console page the docs lint reads runs the Go jobs", false, []string{"web/src/pages/Users.tsx"}, "go web gen image"},
 		{"go only", false, []string{"internal/storage/x.go"}, "go gen image"},
 		{"embedded yaml under internal is go", false, []string{"internal/lab/omnibot/default.yaml"}, "go gen image"},
 		{"a migration is go", false, []string{"db/migrations/20261124_x.sql"}, "go gen image"},

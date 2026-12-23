@@ -29,9 +29,9 @@ steps:
   - goto: /systems/hq-huddle-room-1?tab=timeline&range=1h
     caption: Huddle 1's system, its Timeline over the last hour. Its display dropped off the network for a few minutes, then came back.
   - wait: { selector: '[data-testid=timeline-alarm-span]', timeout: 60000 }
-    caption: Health on top went to outage with the display, on its own row; under it, the reachability alarm's span.
-  - hover: '[data-testid=timeline-alarm-span]'
-    caption: Rest the pointer on the alarm's span.
+    caption: Health on top went to outage with the display. Under it are two alarms, the display's reachability alarm and the system's own, raised because it needs that display.
+  - hover: '[data-testid=timeline-alarm-span][aria-label*="rule reachability-lost"]'
+    caption: Rest the pointer on the reachability alarm's span.
   - wait: { text: raised for }
     caption: When it was raised, when it cleared, and how long it was high, read off the span.
     hold: 2500

@@ -1,35 +1,37 @@
 # Find a location and fix it (#927): drill Explore to a location, open the system it
 # holds, give the place the label the site uses, and see the label follow.
 title: Find a location and fix its label
-description: Drill Explore down to a location, open the system it holds, and rename the location from Configure. The new label follows everywhere the location is read.
+description: Drill Explore down to a location and rename it from Configure.
 steps:
   - goto: /explore
-    caption: Explore is the outline of every location in the fleet, with what each one holds.
+    caption: Explore outlines every location.
+  - click: { role: button, name: Expand Branch Office 01, exact: true }
+    caption: Open the site.
   - click: { role: button, name: Expand Main in Branch Office 01, exact: true }
-    caption: Open a site, folded into its one building. Each location inside reads its type, and the standard its system is built to.
+    caption: Open its building.
   - click: { role: treeitem, name: Mille Lacs }
-    caption: The room holds one system, Mille Lacs, so opening the location opens that system.
+    caption: Open the room. It holds one system.
   - wait: { role: dialog, name: Mille Lacs }
-    caption: The system's panel is named by what the site calls the room.
+    caption: The panel is named by the room.
   - click: { role: button, name: Expand, exact: true }
-    caption: Expand the panel to the system's full view.
-  - wait: { selector: '[data-testid="page-header"] h1:text-is("Mille Lacs")' }
-    caption: A location holding one system has no page of its own. The system's view is titled by the room, the floor it sits on in its path.
+    caption: Expand it to the full view.
+  - wait: { selector: '[data-testid="page-header"] h1:has-text("Mille Lacs")' }
+    caption: Titled by the room and its system.
   - click: { role: tab, name: Configure }
-    caption: Configure holds the location's form first, then the system's.
+    caption: Configure has the location's form.
   - click: '[data-testid="configure-face-location"] >> role=button[name="Edit"]'
-    caption: Edit the location, apart from its system. Its label is the name the site gave the room, labelled by a person, so no label rule rewrites it.
+    caption: Edit the location by itself.
   - wait: { selector: '[data-testid="configure-face-location"] >> text=Labelled by you.' }
-    caption: The label field says so beneath it, before anything is typed.
+    caption: The field says Labelled by you.
   - type: { target: '[data-testid="configure-face-location"] >> role=textbox[name="Label"]', text: ' East Wing' }
-    caption: Say what the site calls it, so operators find it by that word.
+    caption: Use the word the site uses.
   - click: '[data-testid="configure-face-location"] >> role=button[name="Save"s]'
     caption: Save the location.
   - click: { role: tab, name: Overview }
-    caption: Saved. Back on the system's overview, its address already reads the new label.
+    caption: The overview shows the new label.
   - click: '[data-testid="breadcrumb"] >> role=link[name="Explore" s]'
-    caption: Back to Explore, opened down to the location you were on.
+    caption: Back to Explore, at the location.
   - wait: { role: treeitem, name: Mille Lacs East Wing }
-    caption: The outline reads the new label too. One location, one label, wherever it is read.
+    caption: The outline reads the new label too.
     hold: 1500
     poster: true

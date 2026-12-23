@@ -12,7 +12,7 @@ description: Add a display to a system from the Simulation page, with a simulate
 steps:
   - goto: /simulation
     caption: The lab's simulated devices. Adding one to monitor starts here, or from Explore's New menu, or a system's Components.
-  - click: { role: button, name: Add and monitor a device }
+  - click: { role: button, name: Add and monitor a component }
     caption: One flow, from the product to an endpoint that has answered. Nothing is created until the test.
   - type: { target: '[data-step=product] >> role=combobox', text: Boreal Edge 55 }
     caption: Choose what it is. Products are found by name, type or vendor.
