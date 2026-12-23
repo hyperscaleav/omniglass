@@ -1,0 +1,54 @@
+# You always see the name of what a component points to (#3869). The reader
+# below is a viewer on two touch panels and on one system, and on nothing else.
+title: You always see what a component is part of
+description: A person who may read a touch panel, but not its system, its location or the platform that manages it, sees each one's name as plain text.
+setup:
+  - until: { get: /components/hq-mr75-1-touch-control-1/relationships, contains: last_reported_at, timeout: 180000 }
+  - post: "/components/hq-mr75-1-touch-control-1/commands:issue"
+    body: { command_type: reboot }
+  - put: /systems/hq-mr65-1/members/hq-mr75-2-touch-control-1
+    body: {}
+  - put: /systems/hq-mr75-1/members/hq-mr75-2-touch-control-1
+    body: {}
+  - post: /users
+    body: { username: panel-reader, label: Panel Reader, password: lab-3869-Quartz-Reader }
+  - post: /users/panel-reader/grants
+    body: { role: viewer, scope_kind: component, scope_id: hq-mr75-1-touch-control-1 }
+  - post: /users/panel-reader/grants
+    body: { role: viewer, scope_kind: component, scope_id: hq-mr75-2-touch-control-1 }
+  - post: /users/panel-reader/grants
+    body: { role: viewer, scope_kind: system, scope_id: hq-mr65-1 }
+  - until: { get: /components/hq-mr75-1-touch-control-1/commands, contains: '"status":"settled"', timeout: 60000 }
+steps:
+  - goto: /components/hq-mr75-1-touch-control-1
+    caption: The owner opens a touch panel. Its system and its location have links, a health and tags.
+    hold: 1500
+  - click: { role: button, name: Sign out }
+    caption: Now sign in as someone who may read this panel, but not its system or its location.
+  - type: { target: '#login-username', text: panel-reader }
+    caption: Panel Reader is a viewer on two touch panels and one system.
+  - type: { target: '#login-password', text: lab-3869-Quartz-Reader }
+    caption: Nothing else in the fleet is theirs to open.
+  - press: Enter
+    caption: Sign in.
+  - wait: { selector: '[data-testid=user-chip]:has-text("Panel Reader")' }
+    caption: Signed in as Panel Reader.
+  - goto: /components/hq-mr75-1-touch-control-1
+    caption: The same panel. Before, both cards said "Hidden from you".
+  - wait: { selector: '[data-testid=strip-system]:has-text("Bardeen"):not(:has(a))' }
+    caption: Now the system is named. It is plain text, with no link and no health.
+    hold: 1500
+  - hover: '[data-testid=location-plain-name]'
+    caption: The location is named too, with no link and no tags.
+    poster: true
+    hold: 1200
+  - goto: /components/hq-mr75-1-touch-control-1?tab=timeline&command=1
+    caption: The panel was rebooted through the platform that manages it.
+  - wait: { selector: '[data-testid=command-detail]:has-text("UCC Platform"):not(:has(a:text-is("UCC Platform")))' }
+    caption: Sent via names the platform. What the platform answered is still not shown.
+    hold: 2000
+  - goto: /components/hq-mr75-2-touch-control-1
+    caption: This panel is in three systems, and the reader may open one of them.
+  - wait: { selector: '[data-testid=strip-systems]:has(li:nth-child(3)):has(a)' }
+    caption: All three are named. Only Wilkins is a link and shows its health.
+    hold: 2500
