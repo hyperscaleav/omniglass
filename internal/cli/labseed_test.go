@@ -828,8 +828,8 @@ func TestKeptScaleLabRefusalNamesItsOwnScenario(t *testing.T) {
 // (#2989): the reserved system that holds Omniglass's own parts is placed
 // nowhere by design and cannot be moved, which is why Explore does not count
 // it as one an operator should place (web/src/lib/outline.ts). Any other
-// system the world seeds with no place would show as "Placed nowhere you can
-// see" on the default lab.
+// system the world seeds with no place would show under "Not placed" on
+// the default lab.
 func TestLabScaleSeedPlacesEverySystem(t *testing.T) {
 	ctx := context.Background()
 	t.Setenv("OMNIGLASS_DSN", storagetest.NewDSN(t))
