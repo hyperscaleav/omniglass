@@ -30,6 +30,12 @@ async function mount() {
 }
 
 describe("Roles page", () => {
+  it("names each open button by the role's label, not its id", async () => {
+    await mount();
+    expect(screen.getByRole("button", { name: "Open Viewer" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open Administrator" })).toBeTruthy();
+  });
+
   it("renders a directory row per role, ordered by tier (viewer before owner)", async () => {
     await mount();
     expect(screen.getByText("Owner")).toBeTruthy();
@@ -131,5 +137,16 @@ describe("Roles page", () => {
     await mount();
     expect(screen.getByRole("combobox")).toBeTruthy();
     expect(screen.getByPlaceholderText("filter roles by name or permission")).toBeTruthy();
+  });
+
+  // #3925: the list counted the wildcard strings (owner: 1) while the blade
+  // counted the permissions the role holds (owner: all of them).
+  it("counts in the list what the blade counts as Held", async () => {
+    await mount();
+    for (const role of seed) {
+      const row = screen.getByText(role.label!).closest("tr")!;
+      const count = row.querySelectorAll("td")[2];
+      expect([role.name, count.textContent]).toEqual([role.name, String(role.held!.length)]);
+    }
   });
 });

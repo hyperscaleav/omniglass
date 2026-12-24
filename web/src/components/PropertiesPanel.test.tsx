@@ -283,3 +283,48 @@ describe("PropertiesPanel origins (#2864)", () => {
     expect(getByTestId("value-origin-line").textContent).toContain("Declared by an operator, not observed.");
   });
 });
+
+// A contract property a poll has read stands at what was read (#3343), so
+// nothing on the panel may call it the contract default.
+describe("PropertiesPanel on a polled property", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const poll = { kind: "polled" as const, label: "boreal, poll identity", summary: "Read by boreal's identity poll over http." };
+  const reported = (extra: Partial<EffectiveProperty>): EffectiveProperty => ({
+    property_type_name: "model-number", property_type_id: "model-number-id", label: "Model number", data_type: "string", required: false,
+    is_set: false, from_contract: true, value: "SW-8", value_origin: poll,
+    reconciliation: { want: null, told: null, is: "SW-8", is_instance: "http", is_source: "http", drift: false, is_origin: poll },
+    ...extra,
+  });
+
+  it("marks the value reported, not default, while editing", async () => {
+    const edit = createEditSlot();
+    const { getByText } = await mount([reported({ default_value: "M-0" })], edit);
+    edit.begin();
+    flush();
+    const cell = editCell(getByText("Model number"));
+    expect(within(cell).getByText("SW-8")).toBeTruthy();
+    expect(within(cell).getByText("reported")).toBeTruthy();
+    expect(within(cell).queryByText("default")).toBeNull();
+  });
+
+  it("does not save a reading as the required value nobody typed", async () => {
+    const edit = createEditSlot();
+    const { server, getByPlaceholderText } = await mount([reported({ required: true })], edit);
+    edit.begin();
+    flush();
+    expect((getByPlaceholderText("reported: SW-8") as HTMLInputElement).value).toBe("");
+    await expect(edit.save()).rejects.toThrow("required property is missing");
+    expect(writes(server, "PUT")).toEqual([]);
+  });
+
+  it("shows the reading as what stands in the drill-in, not the default", async () => {
+    const server = api([reported({ default_value: "M-0" })]);
+    const { getByText } = render(() => <Body id={propertyBladeId("disp-1", "model-number")} />);
+    await server.settle();
+    expect(getByText("contract default").className).toContain("badge-ghost");
+    const row = chainRow(getByText("reported"));
+    expect(getByText("reported").className).toContain("badge-primary");
+    expect(row.textContent).toContain("SW-8");
+  });
+});

@@ -951,30 +951,6 @@ export const ApprovalBodyCurrentBy = {
 /**
  * What kind of thing it is
  */
-export type ApprovalChoiceBodyKind = typeof ApprovalChoiceBodyKind[keyof typeof ApprovalChoiceBodyKind];
-
-
-export const ApprovalChoiceBodyKind = {
-  component: 'component',
-  system: 'system',
-} as const;
-
-export type ApprovalChoiceBody = {
-  /** Whether the caller may update it, so may approve the item by choosing it */
-  can_choose: boolean;
-  /** Its uuid, the address to navigate by, and what an approval names as its choice */
-  id: string;
-  /** What kind of thing it is */
-  kind: ApprovalChoiceBodyKind;
-  /** What an operator reads for it; absent when it has no label, and the name stands in */
-  label?: string;
-  /** Its name */
-  name: string;
-};
-
-/**
- * What kind of thing it is
- */
 export type MatchedThingBodyKind = typeof MatchedThingBodyKind[keyof typeof MatchedThingBodyKind];
 
 
@@ -1003,6 +979,80 @@ export type ApprovalPlaceBody = {
   name: string;
 };
 
+export type MatchedOnBody = {
+  /**
+     * For a system found through a component in it, the components that have the value, those the caller can read. Empty for the rest
+     * @nullable
+     */
+  components: MatchedThingBody[] | null;
+  /** The field, as an operator reads it, such as Serial number */
+  field: string;
+  /** Its value, such as SN4 */
+  value: string;
+};
+
+/**
+ * The end it is missing on
+ */
+export type MissingRightBodyEnd = typeof MissingRightBodyEnd[keyof typeof MissingRightBodyEnd];
+
+
+export const MissingRightBodyEnd = {
+  upstream: 'upstream',
+  downstream: 'downstream',
+} as const;
+
+/**
+ * The permission
+ */
+export type MissingRightBodyPermission = typeof MissingRightBodyPermission[keyof typeof MissingRightBodyPermission];
+
+
+export const MissingRightBodyPermission = {
+  'component:update': 'component:update',
+  'command:issue': 'command:issue',
+  'system:update': 'system:update',
+} as const;
+
+export type MissingRightBody = {
+  /** The end it is missing on */
+  end: MissingRightBodyEnd;
+  /** The component or system it is missing on */
+  on: MatchedThingBody;
+  /** The permission */
+  permission: MissingRightBodyPermission;
+};
+
+/**
+ * The end it is needed on: upstream, the service that reports the record, or downstream, what the record links to
+ */
+export type LinkRightBodyEnd = typeof LinkRightBodyEnd[keyof typeof LinkRightBodyEnd];
+
+
+export const LinkRightBodyEnd = {
+  upstream: 'upstream',
+  downstream: 'downstream',
+} as const;
+
+/**
+ * The permission
+ */
+export type LinkRightBodyPermission = typeof LinkRightBodyPermission[keyof typeof LinkRightBodyPermission];
+
+
+export const LinkRightBodyPermission = {
+  'component:update': 'component:update',
+  'command:issue': 'command:issue',
+  'system:update': 'system:update',
+} as const;
+
+export type LinkRightBody = {
+  /** The end it is needed on: upstream, the service that reports the record, or downstream, what the record links to */
+  end: LinkRightBodyEnd;
+  /** The permission */
+  permission: LinkRightBodyPermission;
+};
+
 export type ApprovalSubjectBody = {
   /** For a record, its key: the property type naming what kind of ID its name is (e.g. ucc-device-id) */
   key?: string;
@@ -1015,16 +1065,16 @@ export type ApprovalSubjectBody = {
 };
 
 /**
- * A change that waits for someone who may approve it to say yes or no, such as a record the driver's match found two or more candidates for, or a link the match says belongs to something else.
+ * A change that waits for someone who may approve it to say yes or no, such as the component or system a driver's match found for a service's record, or a link the match says belongs to something else.
  */
 export type ApprovalBody = {
-  /** Whether the caller holds it on at least one choice, and on what the subject is linked to now. An item it cannot approve is refused */
+  /** Whether the caller has every permission for at least one choice it can read, and so may approve or reject it. An item it may not decide is refused */
   can_approve: boolean;
   /**
-     * What approving links the subject to: the one for a link_move or a re_point, the candidates to choose from for an ambiguous_match. Only those the caller can read are named
+     * What approving links the subject to: the one for a first_match, a link_move or a re_point, the candidates to choose from for an ambiguous_match, each named by its uuid in an approval. Only those the caller can read are named, and each of those may be chosen
      * @nullable
      */
-  choices: ApprovalChoiceBody[] | null;
+  choices: MatchedThingBody[] | null;
   /** What the subject is linked to now; absent when nothing is, or when the caller cannot read it */
   current?: MatchedThingBody;
   /** How the current link was made: hand by a person or a token, proposal by a person approving an item here, match by the driver's match, seed by the lab seed */
@@ -1035,27 +1085,35 @@ export type ApprovalBody = {
   found: number;
   /** The item's address for a decision. It says what was read, so deciding an item that changed since is refused */
   id: string;
-  /** What waits: ambiguous_match is a record the driver's match found two or more candidates for, which a person chooses between; link_move is a linked record the match now finds another thing for, which moves only on approval (a link made by a person is pinned, so this is how the match proposes a change to it); re_point is a record with no link that matches what another record of the same service is linked to, as when the service gives a thing a new ID */
+  /** What waits: first_match is a record with no link that the driver's match found one thing for, which links only on approval; ambiguous_match is a record the driver's match found two or more candidates for, which a person chooses between; link_move is a linked record the match now finds another thing for, which moves only on approval (a link made by a person is pinned, so this is how the match proposes a change to it); re_point is a record with no link that matches what another record of the same service is linked to, as when the service gives a thing a new ID */
   kind: string;
   /**
      * Where its choices and current link are, among those the caller can read: what the location filter looks at
      * @nullable
      */
   locations: ApprovalPlaceBody[] | null;
+  /** The field the match compared, and the value both sides have */
+  matched_on: MatchedOnBody;
+  /**
+     * Those of them the caller does not have, each with the component or system it is missing on, among those the caller can read. With several choices it says what is missing for each of them. Empty when nothing is missing
+     * @nullable
+     */
+  missing: MissingRightBody[] | null;
   /** Whether the match found more things than it names: the choices are the first it found, and found counts one past them */
   more: boolean;
-  /** The permission approving it needs on what it links to (component:update or system:update), beyond component:update on the subject's service, which every item listed needs */
-  permission: string;
-  /** Why it waits, in a sentence */
-  reason: string;
-  /** For a re_point, the record whose link moves to this one */
+  /**
+     * What approving or rejecting it takes on each end of the link it proposes: component:update and command:issue on both the upstream and the downstream, or, when it links to a system, component:update on the upstream and system:update on the system
+     * @nullable
+     */
+  permissions: LinkRightBody[] | null;
+  /** Since when the driver's match has found this: it moves only when what it found changes */
+  proposed_at: string;
+  /** For a re_point, the record whose link moves to this one; absent when the caller cannot read what it is linked to */
   replaces?: string;
   /** What the item is about */
   subject: ApprovalSubjectBody;
   /** The component the subject is on: for a record, the service that reports it */
   upstream?: MatchedThingBody;
-  /** Since when the driver's match has found what the item says: it moves only when that finding changes */
-  waiting_since: string;
 };
 
 export type ApprovalDecisionBody = {
@@ -1424,7 +1482,7 @@ export type ComponentBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * The scope-aware actions the caller may perform on this row (create a child, update, delete); a UI hint, the server still enforces.
+     * The scope-aware actions the caller may perform on this row: create (a child), update, delete, and link (be an end of a relationship to another component, which takes update and command:issue on it); a UI hint, the server still enforces.
      * @nullable
      */
   actions?: string[] | null;
@@ -3295,11 +3353,11 @@ export type EffectivePropertyBody = {
   source_rule?: string;
   /** That calc rule's uuid, the stable form of source_rule */
   source_rule_id?: string;
-  /** The effective value: the declared value, else a calc rule's calculated value, else the contract default; omitted for a property nothing declares or calculates (one only observed or told), whose standing is its reconciliation */
+  /** The effective value: the declared value, else a calc rule's calculated value, else, for a property the contract declares, the observed value (reconciliation.is), else the contract default; omitted when there is none of these. For a property no contract declares that is only observed or told, standing is its reconciliation */
   value?: unknown;
   /** The stored value's id when set; omitted when the property is unset */
   value_id?: string;
-  /** Where the row's standing value came from (#2864): declared by an operator, calculated by a calc rule, or the contract default; absent when nothing gives the property a value, so a value only observed carries its origin on the reconciliation, not here */
+  /** Where the row's standing value came from (#2864): declared by an operator, calculated by a calc rule, observed (the same origin as reconciliation.is_origin, on a property the contract declares), or the contract default; absent when value is absent, so an observed value no contract declares carries its origin on the reconciliation, not here */
   value_origin?: ValueOriginBody;
 };
 
@@ -5156,6 +5214,17 @@ export type DeleteBlocker = {
   name: string;
 };
 
+export type DeletePreviewOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** How many other components hold history that this delete removes: values, events and log lines it reported about them, whether their relationship is live or ended. Every such component counts, also one you may not read, and none is named */
+  components_losing_history: number;
+  /** Why the delete would be refused: some of those components and systems are outside what the caller may edit. It counts them and names none. Absent when the delete may go ahead */
+  refusal?: string;
+  /** The same for systems */
+  systems_losing_history: number;
+};
+
 export type ErrorDetail = {
   /** Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
   location?: string;
@@ -6337,6 +6406,25 @@ export type FireSimInputBody = {
   surface: string;
 };
 
+export type FleetAboveBody = {
+  /** The location's uuid, on a location the caller may read. Absent on one they may not, which is then its name and label and nothing else (ADR-3888) */
+  id?: string;
+  /** What an operator reads for it; absent when it has no label, and the name stands in */
+  label?: string;
+  /** Its current name */
+  name: string;
+};
+
+export type FleetComponentBody = {
+  /**
+     * The locations above the component, outermost first and the one it sits at last, starting at the nearest one the caller may read, else at the top of the tree. One the caller may not read is its name and label alone
+     * @nullable
+     */
+  above: FleetAboveBody[] | null;
+  /** The component's uuid */
+  component: string;
+};
+
 export type FleetDotBody = {
   /** The component's uuid: what a renderer navigates to when a dot is clicked */
   component: string;
@@ -6541,6 +6629,11 @@ export type FleetHealthOutputBody = {
 };
 
 export type FleetLocationBody = {
+  /**
+     * Given only when the caller may not read the location's parent: the locations above this one, outermost first and its parent last, starting at the nearest one the caller may read, else at the top of the tree. One the caller may not read is its name and label alone
+     * @nullable
+     */
+  above?: FleetAboveBody[] | null;
   /** The location's recorded health, worst-wins over the systems beneath it */
   health: string;
   /** The location's uuid, the address a renderer navigates by */
@@ -6551,11 +6644,16 @@ export type FleetLocationBody = {
   /** The type's uuid, the stable handle beside its renameable name */
   location_type_id: string;
   name: string;
-  /** The uuid of this location's parent; absent on a root, and where the caller may not read the parent, so the client roots its tree at the locations it may read. The tree is flat here and assembled by the client */
+  /** The uuid of this location's parent; absent on a root, and where the caller may not read the parent, where above says what is over it. The tree is flat here and assembled by the client */
   parent?: string;
 };
 
 export type FleetSystemBody = {
+  /**
+     * Given only when the caller may not read the system's location: the locations above the system, outermost first and the one it sits at last, starting at the nearest one the caller may read, else at the top of the tree. One the caller may not read is its name and label alone
+     * @nullable
+     */
+  above?: FleetAboveBody[] | null;
   /**
      * One entry per component in this system; empty when the caller may read the system but not its components
      * @nullable
@@ -6566,7 +6664,7 @@ export type FleetSystemBody = {
   /** The system's uuid, the address a renderer navigates by */
   id: string;
   label: string;
-  /** The uuid of the location this system is placed at; absent when it is placed nowhere or at a location the caller may not read */
+  /** The uuid of the location this system is placed at; absent when it is placed nowhere or at a location the caller may not read (above then says where it is) */
   location?: string;
   name: string;
 };
@@ -6574,6 +6672,11 @@ export type FleetSystemBody = {
 export type FleetViewOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /**
+     * Each component the caller may read that sits at a location they may not and is in no system they may read, with the locations above it. Absent when there is none, as it is for a caller who may read every location
+     * @nullable
+     */
+  components?: FleetComponentBody[] | null;
   /**
      * Every location the caller may read, flat: each carries its parent, and the client builds the tree. Flat rather than nested so the fleet can be gathered into bands by something other than location without a second read
      * @nullable
@@ -6972,7 +7075,7 @@ export type ListComponentMembershipsOutputBody = {
 };
 
 /**
- * How the relationship was made: by hand (a person or a token), an accepted proposal, a match, derived from another, or the lab seed
+ * How the relationship was made: by hand (a person or a token), an approved proposal, a match (an older version made these by itself), derived from another, or the lab seed
  */
 export type RelationshipBodyBy = typeof RelationshipBodyBy[keyof typeof RelationshipBodyBy];
 
@@ -7004,8 +7107,15 @@ export const RelationshipBodyDownstreamKind = {
   system: 'system',
 } as const;
 
+export type LookedUpBody = {
+  /** The field, as an operator reads it, such as Serial number */
+  field: string;
+  /** Its value, such as SN4 */
+  value: string;
+};
+
 /**
- * What the driver's match found: matched is one, none is nothing, several is more than one, which never links, shared is one that another record of the same service also matches or is linked to, so neither links, disagrees is one that says two different values of itself, no_field is that the service said nothing the driver compares, unlinked is one that a person ended the link to, no_location is that the service has no location to match in, loop is one component that already manages the service, which it does not manage back
+ * What the driver's match found: matched is one (a record with no link then waits in GET /approvals as a first_match), none is nothing, several is more than one, which never links, shared is one that another record of the same service also matches or is linked to, so neither is proposed, disagrees is one that says two different values of itself, no_field is that the service said nothing the driver compares, unlinked is one that a person ended the link to, no_location is that the service has no location to match in, loop is one component that already manages the service, which it does not manage back
  */
 export type RecordMatchBodyOutcome = typeof RecordMatchBodyOutcome[keyof typeof RecordMatchBodyOutcome];
 
@@ -7024,22 +7134,33 @@ export const RecordMatchBodyOutcome = {
 
 export type RecordMatchBody = {
   /**
+     * For shared, the other records of the same service on the same component or system, the first five by name, those the caller can see. Only on the unmatched list, not on a relationship
+     * @nullable
+     */
+  also_on: string[] | null;
+  /** How many other records those are in all */
+  also_on_count: number;
+  /** How many of them are linked to something the caller cannot read, so are counted and not named */
+  also_on_hidden: number;
+  /**
      * Those of them the caller can read
      * @nullable
      */
   candidates: MatchedThingBody[] | null;
   /** For a relationship, whether the match now says something else of it: another component or system, none, or more than one. Nothing moves or ends it: a person decides */
   differs_from_link: boolean;
-  /** The property that line looks things up by, as an operator reads it, such as Serial number */
-  field?: string;
   /** How many components or systems the line found, those the caller cannot read too. Counting stops past 20, so 21 means more than 20 */
   found: number;
-  /** The driver's match line that decided, or the first one tried; on a relationship a match made, the line that made it */
+  /** The driver's match line that decided, or the first one tried; on a relationship a match made by itself, as an older version did, the line that made it */
   line?: string;
-  /** What the driver's match found: matched is one, none is nothing, several is more than one, which never links, shared is one that another record of the same service also matches or is linked to, so neither links, disagrees is one that says two different values of itself, no_field is that the service said nothing the driver compares, unlinked is one that a person ended the link to, no_location is that the service has no location to match in, loop is one component that already manages the service, which it does not manage back */
+  /** What that line looked up. For no_field, every field the driver compares, with no value; empty for no_location */
+  matched_on: LookedUpBody;
+  /** What the driver's match found: matched is one (a record with no link then waits in GET /approvals as a first_match), none is nothing, several is more than one, which never links, shared is one that another record of the same service also matches or is linked to, so neither is proposed, disagrees is one that says two different values of itself, no_field is that the service said nothing the driver compares, unlinked is one that a person ended the link to, no_location is that the service has no location to match in, loop is one component that already manages the service, which it does not manage back */
   outcome: RecordMatchBodyOutcome;
-  /** What it found, in a sentence; absent when the relationship and the match agree */
-  reason?: string;
+  /** Whether a person rejected it there. It waits again when the match finds something else */
+  rejected: boolean;
+  /** Whether it waits in GET /approvals */
+  waiting: boolean;
 };
 
 /**
@@ -7073,14 +7194,14 @@ export const RelationshipBodyUpstreamKind = {
 export type RelationshipBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** How the relationship was made: by hand (a person or a token), an accepted proposal, a match, derived from another, or the lab seed */
+  /** How the relationship was made: by hand (a person or a token), an approved proposal, a match (an older version made these by itself), derived from another, or the lab seed */
   by: RelationshipBodyBy;
   /**
      * What comes through the relationship, from its type's behaviors (#3739): values (what the upstream reports lands on the downstream), commands (the downstream's commands go through the upstream). Empty for a type that passes on neither
      * @nullable
      */
   comes_through: RelationshipBodyComesThroughItem[] | null;
-  /** When the relationship was made */
+  /** When the relationship starts. That is when it was made, or, for a proposal someone approved, when the match first proposed it */
   created_at: string;
   /** Name of the downstream end, the thing the relationship points to: the system or component managed, or the system scheduled */
   downstream: string;
@@ -7102,7 +7223,7 @@ export type RelationshipBody = {
   key?: string;
   /** For a manages relationship, when the managing component last reported the record; absent until it has */
   last_reported_at?: string;
-  /** What the managing component's driver matches the record to: on a relationship a match made, the line that made it; on any, a reason when the match no longer agrees. Absent when the driver's match says nothing of it. The lists answer it */
+  /** What the managing component's driver matches the record to: on a relationship a match made by itself, as an older version did, the line that made it; on any, what the match finds now when it no longer agrees. Absent when the driver's match says nothing of it. The lists answer it */
   match?: RecordMatchBody;
   /** For a manages relationship, since when the record has been missing; absent while it is not */
   missing_since?: string;
@@ -7309,6 +7430,8 @@ export type NotificationBody = {
   attempts: number;
   /** How it travels: a webhook post, a person's console inbox (delivered by its own commit), or email */
   channel: NotificationBodyChannel;
+  /** When the alarm was cleared, on a message about its clear; absent on one about its raise */
+  cleared_at?: string;
   /** The alarm's component, by name; empty for a system's alarm */
   component: string;
   /** The component's uuid; empty for a system's alarm */
@@ -7325,6 +7448,8 @@ export type NotificationBody = {
   next_attempt_at?: string;
   /** The notification type that rendered it, by name */
   notification_type: string;
+  /** When the alarm was raised, to the second */
+  raised_at?: string;
   /** When its recipient read it, for an inbox entry */
   read_at?: string;
   /** The person it is addressed to, by username: shown to that person and to holders of user:read:admin, withheld from everyone else (see recipient_withheld) */
@@ -8231,7 +8356,7 @@ export type RelationshipOnDeleteBody = {
 };
 
 /**
- * What making one needs on the upstream, beyond update on the downstream
+ * Whether making or purging one needs update or only read on the upstream. Making a manages or a schedules relationship needs rights on both ends: POST /relationships says which
  */
 export type RelationshipTypeBodyUpstreamPermission = typeof RelationshipTypeBodyUpstreamPermission[keyof typeof RelationshipTypeBodyUpstreamPermission];
 
@@ -8293,7 +8418,7 @@ export type RelationshipTypeBody = {
      * @nullable
      */
   upstream_kinds: string[] | null;
-  /** What making one needs on the upstream, beyond update on the downstream */
+  /** Whether making or purging one needs update or only read on the upstream. Making a manages or a schedules relationship needs rights on both ends: POST /relationships says which */
   upstream_permission: RelationshipTypeBodyUpstreamPermission;
   /** How the upstream reads, such as manages */
   upstream_verb: string;
@@ -10580,7 +10705,7 @@ export type PushInputBody = {
      */
   properties?: PushProperty[] | null;
   /**
-     * What a service says about the systems and components it manages, one record each. Only a component whose product is a service may send them. A record that matches no manages relationship lands nowhere and waits in the service's unmatched records
+     * What a service says about the systems and components it manages, one record each. Only a component whose product is a service may send them. A record that matches no relationship is kept with its history, about no system or component, and waits in the service's unmatched records
      * @nullable
      */
   records?: PushRecord[] | null;
@@ -12630,7 +12755,7 @@ export const UnmatchedRecordBodyRelationshipType = {
 } as const;
 
 /**
- * A record a service reported that has no relationship yet, so its values land nowhere until an operator says which system or component it is about. The console lists it under Unmatched.
+ * A record a service reported that has no relationship yet, so its values are kept but shown nowhere until an operator says which system or component it is about. The console lists it under Unmatched.
  */
 export type UnmatchedRecordBody = {
   /** How many samples named the record, across the time it has been heard */
@@ -12658,7 +12783,7 @@ export type UnmatchedRecordBody = {
   /** The record's value: the service's own id for what it reported on */
   value: string;
   /**
-     * The latest value of each metric and property its samples sent, with no history: what it is and how it is doing before it links. Its events and logs are not kept
+     * The latest value of each metric and property its samples sent: what it is and how it is doing before it links. Its older values, events and log lines are kept too, and show on what it is linked to once it is
      * @nullable
      */
   values: RecordValueBody[] | null;
@@ -13663,6 +13788,8 @@ export const ListAlarmsSnoozed = {
 export type ListApprovalsParams = {
   /** Only items of this kind, as an item's kind names it. A kind no item can have is refused with the kinds there are */
   kind?: string;
+  /** Only items on this component, by name, uuid or dotted address: the first matches, moves and the rest that wait on one service's records */
+  upstream?: string;
   /** Only items whose choices or current link sit at this location or below it, by name, uuid or dotted address */
   location?: string;
 };
@@ -15440,7 +15567,7 @@ export const getListApprovalsUrl = (params?: ListApprovalsParams,) => {
 }
 
 /**
- * The approvals inbox: every change that waits for someone who may approve it, newest first, each with its kind, its subject, why it waits, what approving it does, and the permission that approves it. Today its items come from the driver's match: a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update: an item about a record lists only when the caller may update the service that reports it, and its choices and current link are named only within the caller's read. can_approve says whether the caller may also update what it would link to; POST /approvals:approve refuses an item it may not.
+ * The approvals inbox: every change that waits for someone who may approve it, newest first, each with its kind, its subject, what it matched on, what approving it links to, and the permissions that takes. Today its items come from the driver's match: a record with no link that fits one thing (first_match; a match never links by itself), a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update. An item about a record lists when the caller may update the service that reports it, or may read that service and update one of the things it would link to. Its choices and current link are named only within the caller's read. missing says which of the permissions the caller does not have, and on what, and can_approve whether it may approve or reject the item; POST /approvals:approve and :reject refuse one it may not.
  * @summary List what waits for someone to approve or reject
  */
 export const listApprovals = async (params?: ListApprovalsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listApprovalsResponse> => {
@@ -15484,7 +15611,7 @@ export const getApproveApprovalsUrl = () => {
 }
 
 /**
- * Approves each item, each on its own: one refused leaves the rest to go through, and the results say what became of each. Approving a record's item makes the manages relationship it proposes, made by proposal: an ambiguous_match links to the choice named, a link_move and a re_point end the link they replace (its row kept as history, and the driver's match never makes it again) and link to their one choice. Each approval writes its audit rows in the same transaction: the approval, and each relationship it ends or makes. Gated by component:update on the item's service; approving also needs update on what it links to (component:update or system:update, the item's permission) and on what it ends. An item that changed since it was read is refused, and the list read again shows what waits now.
+ * Approves each item, each on its own: one refused leaves the rest to go through, and the results say what became of each. Approving a record's item makes the manages relationship it proposes, made by proposal: a first_match links to its one choice, an ambiguous_match to the choice named, a link_move and a re_point end the link they replace (its row kept as history, and the driver's match never makes it again) and link to their one choice. Each approval writes its audit rows in the same transaction: the approval, and each relationship it ends or makes. Approving makes a link, so it takes what a link does: component:update and command:issue on both the service and the component it links to, or, for a system, component:update on the service and system:update on the system. An item that lacks one is refused with a 403 that says which, and on what. Ending the link a move or a re-point replaces asks nothing more. Gated by component:update. An item that changed since it was read is refused, and the list read again shows what waits now.
  * @summary Approve several waiting items at once
  */
 export const approveApprovals = async (approveApprovalsInputBody: NonReadonly<ApproveApprovalsInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<approveApprovalsResponse> => {
@@ -15526,7 +15653,7 @@ export const getRejectApprovalsUrl = () => {
 }
 
 /**
- * Rejects each item, each on its own, as :approve approves them. Rejecting changes nothing in the fleet: a record stays as it is, linked or not, and its item stays gone until the driver's match finds something else for it. Each rejection writes an audit row in the same transaction. Gated by component:update on the item's service.
+ * Rejects each item, each on its own, as :approve approves them. Rejecting changes nothing in the fleet: a record stays as it is, linked or not, and its item stays gone until the driver's match finds something else for it. Each rejection writes an audit row in the same transaction. Rejecting takes what approving does, on both ends of the link the item proposes; for an ambiguous_match, on the service and at least one of its choices. An item that lacks one is refused with a 403 that says which, and on what. Gated by component:update.
  * @summary Reject several waiting items at once
  */
 export const rejectApprovals = async (rejectApprovalsInputBody: NonReadonly<RejectApprovalsInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<rejectApprovalsResponse> => {
@@ -18475,7 +18602,7 @@ export const getDeleteComponentUrl = (name: string,) => {
 }
 
 /**
- * Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere. A slot it fills is left with the delete, and the fill is audited. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.
+ * Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere. A slot it fills is left with the delete, and the fill is audited. Everything it reported about other components and systems goes too, from their pages as well, whether their relationship is live or ended. What they reported themselves stays. To keep that history, end the relationships and keep the component. Ask GET /components/{name}:previewDelete how many that is. It takes component:update on each such component and system:update on each such system: with any outside the caller's scope the delete is refused (403), with a count and no names. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.
  * @summary Delete a component
  */
 export const deleteComponent = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteComponentResponse> => {
@@ -18563,7 +18690,7 @@ export const getUpdateComponentUrl = (name: string,) => {
 }
 
 /**
- * Patches a component's label or product. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. Product is required, so it is unchanged when omitted and reclassified when named, but an explicit empty string is refused (422), not a clear. A product whose driver matches records to components and systems by itself lets the component match what is at its location and below, or the whole fleet with no location, so setting one also needs system:update over that (403). Gated by component:update; read and update scopes drive the 404 versus 403 split.
+ * Patches a component's label or product. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. Product is required, so it is unchanged when omitted and reclassified when named, but an explicit empty string is refused (422), not a clear. A product whose driver matches records to components and systems lets the component match what is at its location and below, or the whole fleet with no location, so setting one also needs system:update over that (403). Gated by component:update; read and update scopes drive the 404 versus 403 split.
  * @summary Update a component
  */
 export const updateComponent = async (name: string,
@@ -19082,7 +19209,7 @@ export const getIssueComponentCommandUrl = (name: string,
 }
 
 /**
- * Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer), which needs command:issue on that component too (else a 403). A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.
+ * Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer). command:issue on this component is the whole check: the caller needs no grant on the managing component and gains none there. To a caller who may not read the managing component, via gives its name and label with no id (hidden is true), and a refusal gives its name. A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.
  * @summary Issue a command to a component
  */
 export const issueComponentCommand = async (name: string,
@@ -19799,7 +19926,7 @@ export const getListComponentLogsUrl = (name: string,
 }
 
 /**
- * Returns the component's recent raw log lines (the ingest lane of ADR-0066, distinct from typed events), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and source, with the sources the window carries. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+ * Returns the component's recent raw log lines (the ingest lane of ADR-0066, distinct from typed events), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and source, with the sources the window carries. A service's own lines include those it reported about records nothing links yet, for a caller who may update it. Gated by component:read; an out-of-scope component is a non-disclosing 404.
  * @summary List a component's recent log lines
  */
 export const listComponentLogs = async (name: string,
@@ -20118,7 +20245,7 @@ export const getListComponentPropertiesUrl = (name: string,) => {
 }
 
 /**
- * Every property the component has: each its product declares, resolved to the component's own value or the contract default (is_set marks a declared value), each set directly on the component (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance and observer, naming is_instance and is_source) and drift, computed on read. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+ * Every property the component has: each its product declares, resolved to the component's own value, else what was observed, else the contract default (is_set marks a declared value), each set directly on the component (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance and observer, naming is_instance and is_source) and drift, computed on read. Gated by component:read; an out-of-scope component is a non-disclosing 404.
  * @summary List a component's properties and where each stands
  */
 export const listComponentProperties = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentPropertiesResponse> => {
@@ -20163,7 +20290,7 @@ export const getClearComponentPropertyUrl = (name: string,
 }
 
 /**
- * Removes the component's declared value, so the property falls back to the product contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the component never set is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.
+ * Removes the component's declared value, so the property falls back to what was last observed, else the product contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the component never set is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.
  * @summary Clear a property on a component
  */
 export const clearComponentProperty = async (name: string,
@@ -20651,7 +20778,7 @@ export const getListUnmatchedRecordsUrl = (name: string,) => {
 }
 
 /**
- * A service reports records about other systems and components. A record's values land on the system or component its relationship (manages or schedules) names. A record with no relationship lands on nothing and is kept here, one row per key and value, with how many samples named it, when it was first and last heard, what its samples carried, what the service says the thing is, the latest value of each metric and property it sent, and, when the service's driver matches records to components and systems by itself, why this one did not match. A component or system it found that the caller cannot read is counted, never named. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making a relationship for a record (POST /relationships) takes it off this list, and its next values land. Only someone who can match a record sees the list, its values included: gated by component:update on the service, the write a match costs there. A service outside the caller's read is a non-disclosing 404, and one it reads but cannot update a 403.
+ * A service reports records about other systems and components. A record's values land on the system or component its relationship (manages or schedules) names. A record with no relationship is about none of them yet: its values are kept, and it is listed here, one row per key and value, with how many samples named it, when it was first and last heard, what its samples carried, what the service says the thing is, the latest value of each metric and property it sent, and, when the service's driver matches records to components and systems, what it found for this one: one that fits waits in GET /approvals. A component or system it found that the caller cannot read is counted, never named. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making a relationship for a record (POST /relationships) takes it off this list, and the values it sent since the relationship starts show on what it names. Only someone who may update the service sees the list, its values included: gated by component:update on it. Making a relationship takes more, on both of its ends: POST /relationships says what. A service outside the caller's read is a non-disclosing 404, and one it reads but cannot update a 403.
  * @summary List the records a service reported that no relationship names
  */
 export const listUnmatchedRecords = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listUnmatchedRecordsResponse> => {
@@ -20739,7 +20866,7 @@ export const getMoveComponentUrl = (name: string,) => {
 }
 
 /**
- * Relocates and/or re-parents a component: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a component for read and create only). A separate act from update, and a separately grantable one (component:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. Does not recompute health: a component's own health is purely its active alarms, unaffected by where it sits. A taken name at the destination is a 409. Gated by component:move; read and move scopes drive the 404 versus 403 split, for the component moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422). A service whose driver matches records to components and systems by itself matches what is at its location and below, and the whole fleet with no location, so a move that lets one match more also needs component:update and system:update over what is added (403).
+ * Relocates and/or re-parents a component: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a component for read and create only). A separate act from update, and a separately grantable one (component:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. Does not recompute health: a component's own health is purely its active alarms, unaffected by where it sits. A taken name at the destination is a 409. Gated by component:move; read and move scopes drive the 404 versus 403 split, for the component moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422). A service whose driver matches records to components and systems matches what is at its location and below, and the whole fleet with no location, so a move that lets one match more also needs component:update and system:update over what is added (403).
  * @summary Move a component
  */
 export const moveComponent = async (name: string,
@@ -20749,6 +20876,50 @@ export const moveComponent = async (name: string,
   {
     ...options,
     ...jsonRequestOptions('POST', moveComponentInputBody, options?.headers)
+  }
+);}
+
+
+
+export type previewDeleteComponentResponse200 = {
+  data: DeletePreviewOutputBody
+  status: 200
+}
+
+export type previewDeleteComponentResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type previewDeleteComponentResponseSuccess = (previewDeleteComponentResponse200) & {
+  headers: Headers;
+};
+export type previewDeleteComponentResponseError = (previewDeleteComponentResponseDefault) & {
+  headers: Headers;
+};
+
+export type previewDeleteComponentResponse = (previewDeleteComponentResponseSuccess | previewDeleteComponentResponseError)
+
+export const getPreviewDeleteComponentUrl = (name: string,) => {
+
+
+
+
+  return `/components/${name}:previewDelete`
+}
+
+/**
+ * Says what deleting the component would take from others, and deletes nothing. A service's delete takes everything it reported, also from the pages of the components and systems it was about. Counts those that hold some of it, and says when the delete would be refused because the caller may not edit some of them. Gated by component:delete, with the delete's own 404 and 403.
+ * @summary Preview a component delete
+ */
+export const previewDeleteComponent = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<previewDeleteComponentResponse> => {
+
+  return ogFetch<previewDeleteComponentResponse>(getPreviewDeleteComponentUrl(name),
+  {
+    ...options,
+    method: 'GET'
+
+
   }
 );}
 
@@ -25660,7 +25831,7 @@ export const getPreviewNotificationTypeUrl = (namespace: string,
 }
 
 /**
- * Renders the type's subject and text (or a draft of either, sent in the body) against one real alarm, exactly as a delivery of that alarm's transition would carry them, with the facts they read. Writes nothing. The alarm is named by its component and id; without an id, the component's most recently raised alarm. A draft the sandbox refuses is a 422, one that fails to render (its output past the cap) a 422 naming it. Gated by notification_type:read; the component is resolved in the caller's component read scope, so a component outside it is a non-disclosing 404.
+ * Renders the type's subject and text (or a draft of either, sent in the body) against one real alarm, exactly as a delivery of that alarm's transition would carry them, with the facts they read. An email of a shipped type also says when the alarm was raised and cleared, in UTC, below the text. Writes nothing. The alarm is named by its component and id; without an id, the component's most recently raised alarm. A draft the sandbox refuses is a 422, one that fails to render (its output past the cap) a 422 naming it. Gated by notification_type:read; the component is resolved in the caller's component read scope, so a component outside it is a non-disclosing 404.
  * @summary Preview a notification type against an alarm
  */
 export const previewNotificationType = async (namespace: string,
@@ -25973,7 +26144,7 @@ export const getDeleteOutpostUrl = (name: string,) => {
 }
 
 /**
- * Decommissions an outpost: a hard delete that cascades its endpoints, their derived tasks, its outpost-owned tags and self-telemetry, its platform component, and its enrollment credential. Component telemetry it collected is unaffected. Requires an all-scope action. Gated by outpost:delete. Hard delete: the row is removed.
+ * Decommissions an outpost: a hard delete that cascades its endpoints, their derived tasks, its outpost-owned tags and self-telemetry, its platform component, and its enrollment credential. Telemetry it collected from a component's own endpoint stays. What its platform component reported about other components and systems goes, from their pages as well: ask GET /outposts/{name}:previewDelete how many that is. It takes component:update on each such component and system:update on each such system: with any outside the caller's scope the delete is refused (403), with a count and no names. Requires an all-scope action. Gated by outpost:delete. Hard delete: the row is removed.
  * @summary Delete an outpost
  */
 export const deleteOutpost = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteOutpostResponse> => {
@@ -26330,6 +26501,50 @@ export const getListOutpostTagsUrl = (name: string,) => {
 export const listOutpostTags = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listOutpostTagsResponse> => {
 
   return ogFetch<listOutpostTagsResponse>(getListOutpostTagsUrl(name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type previewDeleteOutpostResponse200 = {
+  data: DeletePreviewOutputBody
+  status: 200
+}
+
+export type previewDeleteOutpostResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type previewDeleteOutpostResponseSuccess = (previewDeleteOutpostResponse200) & {
+  headers: Headers;
+};
+export type previewDeleteOutpostResponseError = (previewDeleteOutpostResponseDefault) & {
+  headers: Headers;
+};
+
+export type previewDeleteOutpostResponse = (previewDeleteOutpostResponseSuccess | previewDeleteOutpostResponseError)
+
+export const getPreviewDeleteOutpostUrl = (name: string,) => {
+
+
+
+
+  return `/outposts/${name}:previewDelete`
+}
+
+/**
+ * Says what deleting the outpost would take from others, and deletes nothing. Its platform component goes with it, and with that everything the platform component reported about other components and systems. Counts those that hold some of it, and gives the delete's refusal when any are outside the caller's component:update or system:update scope. Requires an all-scope action, as the delete does. Gated by outpost:delete.
+ * @summary Preview an outpost delete
+ */
+export const previewDeleteOutpost = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<previewDeleteOutpostResponse> => {
+
+  return ogFetch<previewDeleteOutpostResponse>(getPreviewDeleteOutpostUrl(name),
   {
     ...options,
     method: 'GET'
@@ -27847,7 +28062,7 @@ export const getCreateRelationshipUrl = () => {
 }
 
 /**
- * Makes one relationship on one record the upstream reports, named by its key (a registered property type) and value, so the upstream's values for that record land on the downstream. manages: a component (such as a UCC platform) manages a system or another component; a managed component's commands and declared values can also be sent through it, as its driver allows. schedules: a booking service schedules a system, the value its calendar resource ID. A component does not manage itself (422): its own values already land on it. A record has one subject: one that already has a live relationship of either type on this upstream is a 409. A manages relationship that would close a loop of managing components is a 409. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system, component:update for a component) and on the upstream (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new relationship takes its record off the upstream's unmatched records.
+ * Makes one relationship on one record the upstream reports, named by its key (a registered property type) and value, so the upstream's values for that record land on the downstream. manages: a component (such as a UCC platform) manages a system or another component; a managed component's commands and declared values can also be sent through it, as its driver allows. schedules: a booking service schedules a system, the value its calendar resource ID. A component does not manage itself (422): its own values already land on it. A record has one subject: one that already has a live relationship of either type on this upstream is a 409. A manages relationship that would close a loop of managing components is a 409. A relationship lets the upstream write about the downstream, and lets commands go through the upstream, so making one takes rights on both ends: component:update and command:issue on both components, or, when the downstream is a system, component:update on the upstream and system:update on the system. An end outside the caller's read is a non-disclosing 404. A right the caller lacks on an end it can read is a 403 that names each one and what it is missing on. Gated by component:update. A new relationship takes its record off the upstream's unmatched records.
  * @summary Make a relationship
  */
 export const createRelationship = async (createRelationshipInputBody: NonReadonly<CreateRelationshipInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createRelationshipResponse> => {
@@ -27889,7 +28104,7 @@ export const getDeleteRelationshipUrl = (id: string,) => {
 }
 
 /**
- * Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended relationship lands no more of its record's values, and no command goes through an ended manages relationship). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs update on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable.
+ * Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended relationship lands no more of its record's values, and no command goes through an ended manages relationship). A relationship that was never true is removed with :purge once ended. Either side may end it: gated by component:update or system:update, it needs that on the upstream or on the downstream, whichever the caller holds, even when it cannot read the other end. One the caller can read at both ends and update at neither is a 403; any other is a 404, as one that does not exist is; one already ended is a 409. The driver's match never proposes a manages relationship a person ended again. Soft delete: the row is kept, marked removed, so its history stays readable.
  * @summary End a relationship
  */
 export const deleteRelationship = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteRelationshipResponse> => {
@@ -27933,7 +28148,7 @@ export const getPurgeRelationshipUrl = (id: string,) => {
 }
 
 /**
- * Removes an ended relationship and its whole history, for one that was never true (made by mistake). An audit row records who purged it. A live relationship is a 409: end it with DELETE first. One that a command not settled yet was sent through is a 409 naming the command. Gated by component:update or system:update, with the same checks on both ends as ending it. Purge: the soft-deleted resource is removed permanently and cannot be undeleted.
+ * Removes an ended relationship and its whole history, for one that was never true (made by mistake). The values that came through it leave the system or component and go back to the record, for the right relationship to show. Alarms already closed stay. An audit row records who purged it. A live relationship is a 409: end it with DELETE first. One that a command not settled yet was sent through is a 409 naming the command. Gated by component:update or system:update, and it needs update on both ends, since it removes history either side may need. Purge: the soft-deleted resource is removed permanently and cannot be undeleted.
  * @summary Purge an ended relationship
  */
 export const purgeRelationship = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<purgeRelationshipResponse> => {
@@ -31923,7 +32138,7 @@ export const getListSystemPropertiesUrl = (name: string,) => {
 }
 
 /**
- * Every property the system has: each its standard declares, resolved to the system's own value or the contract default (is_set marks a declared value), each set directly on the system (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance and observer, naming is_instance and is_source) and drift, computed on read. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * Every property the system has: each its standard declares, resolved to the system's own value, else what was observed, else the contract default (is_set marks a declared value), each set directly on the system (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance and observer, naming is_instance and is_source) and drift, computed on read. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary List a system's properties and where each stands
  */
 export const listSystemProperties = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listSystemPropertiesResponse> => {
@@ -31968,7 +32183,7 @@ export const getClearSystemPropertyUrl = (name: string,
 }
 
 /**
- * Removes the system's declared value, so the property falls back to the standard contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the system never set is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.
+ * Removes the system's declared value, so the property falls back to what was last observed, else the standard contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the system never set is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.
  * @summary Clear a property on a system
  */
 export const clearSystemProperty = async (name: string,
@@ -33629,7 +33844,7 @@ export const getPushTelemetryUrl = () => {
 }
 
 /**
- * Accepts per-lane observations (metrics, properties, events) and raw log lines for one component and publishes them onto the ingest lane. Each lane validates against its own catalog: an unregistered name is rejected and reported in the response rather than silently dropped, and a property or event payload violating its type's schema refuses the batch with a 422. Every key has one writer class, and a push writes only a collected key: a built-in key an outpost writes (a reachability or rung, a probe metric or timing, a held session's state, collection-failed, an endpoint's collection telemetry) is an outpost's own observation and a platform key (health, the webhook receiver's counts) is the platform's, each rejected by name on every lane; a key a calc rule outputs is rejected naming the rule. The owner is the component that sends the batch. A system as the owner is refused with a 422: what a service knows about a system goes in its records. Each record names itself with a record_key, and the service's manages relationship for that key and value says where its values land. A record no relationship matches lands nowhere and waits in the service's unmatched records, and the sender never chooses where a record goes. Only a component whose product is a service may send records. The batch's source is its observer: a source naming a transport claims one of the owner's endpoints, so one naming no endpoint on the owner refuses the batch with a 422 naming it and listing the owner's endpoints, while a sender's own name or no source lands. A batch that carries records may not name an endpoint as its source at all (a 422): a record is observed by the push, not by an endpoint. An observation's instance names which value of the key it is (a port, an outlet), or none for the owner's own value; one naming a transport is read as that endpoint's, so it too must name an endpoint of the owner. Gated by telemetry:push, whose scope must cover the component (one check per batch): the push scope alone is enough to see it (no component:read is needed), a component outside both the push scope and the caller's component:read is a non-disclosing 404, and one the caller can read but may not push to is a 403.
+ * Accepts per-lane observations (metrics, properties, events) and raw log lines for one component and publishes them onto the ingest lane. Each lane validates against its own catalog: an unregistered name is rejected and reported in the response rather than silently dropped, and a property or event payload violating its type's schema refuses the batch with a 422. Every key has one writer class, and a push writes only a collected key: a built-in key an outpost writes (a reachability or rung, a probe metric or timing, a held session's state, collection-failed, an endpoint's collection telemetry) is an outpost's own observation and a platform key (health, the webhook receiver's counts) is the platform's, each rejected by name on every lane; a key a calc rule outputs is rejected naming the rule. The owner is the component that sends the batch. A system as the owner is refused with a 422: what a service knows about a system goes in its records. Each record names itself with a record_key, and the service's manages relationship for that key and value says where its values land. A record no relationship matches is kept, about no system or component, and waits in the service's unmatched records, and the sender never chooses where a record goes. Only a component whose product is a service may send records. The batch's source is its observer: a source naming a transport claims one of the owner's endpoints, so one naming no endpoint on the owner refuses the batch with a 422 naming it and listing the owner's endpoints, while a sender's own name or no source lands. A batch that carries records may not name an endpoint as its source at all (a 422): a record is observed by the push, not by an endpoint. An observation's instance names which value of the key it is (a port, an outlet), or none for the owner's own value; one naming a transport is read as that endpoint's, so it too must name an endpoint of the owner. Gated by telemetry:push, whose scope must cover the component (one check per batch): the push scope alone is enough to see it (no component:read is needed), a component outside both the push scope and the caller's component:read is a non-disclosing 404, and one the caller can read but may not push to is a 403.
  * @summary Push telemetry for a component
  */
 export const pushTelemetry = async (pushInputBody: NonReadonly<PushInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<pushTelemetryResponse> => {
@@ -36440,7 +36655,7 @@ export const getGetFleetViewUrl = () => {
 }
 
 /**
- * Returns every in-scope location (flat, with parent and health), every in-scope system (with location and health), and one dot per component in each system. A dot carries the component id, its health, and the primary/shared flags, not a full component row. The open_alarms count is the alarms open on the components the caller may read. Each tier is scoped on its own read permission: a caller who can read locations but not components gets locations with empty systems, and a caller with no scope gets an empty result, not an error. Gated by location:read.
+ * Returns every in-scope location (flat, with parent and health), every in-scope system (with location and health), and one dot per component in each system. A dot carries the component id, its health, and the primary/shared flags, not a full component row. A row whose location the caller may not read says where it is in above: every location over it, outermost first, each one the caller may not read by its name and label alone. The open_alarms count is the alarms open on the components the caller may read. Each tier is scoped on its own read permission: a caller who can read locations but not components gets locations with empty systems, and a caller with no scope gets an empty result, not an error. Gated by location:read.
  * @summary Read the whole in-scope fleet in one call
  */
 export const getFleetView = async ( options?: Parameters<typeof ogFetch>[1]): Promise<getFleetViewResponse> => {

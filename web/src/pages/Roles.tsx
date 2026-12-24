@@ -3,7 +3,8 @@ import Page from "../components/Page";
 import { useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import { identityColumn } from "../components/IdentityCell";
-import { type Role, rolesQuery, roleFilterKeys, effectivePerms } from "../lib/users";
+import { entityLabel } from "../lib/entities";
+import { type Role, rolesQuery, roleFilterKeys } from "../lib/users";
 import { identityRegistry } from "../lib/identityBlades";
 
 // Roles: the catalog of roles on the shared FlatList surface (the same list shell
@@ -26,9 +27,12 @@ const columns: FlatColumn<Role>[] = [
       </Show>
     ),
   },
+  // Counts held, the permissions the server enforces that this role covers, so
+  // the number is the one the blade shows as Held. The effective strings are not
+  // a count: one wildcard stands for many permissions.
   {
-    key: "perms", label: "Permissions", width: "130px", sortVal: (r) => effectivePerms(r).length,
-    cell: (r) => <span class="tnum text-muted">{effectivePerms(r).length}</span>,
+    key: "perms", label: "Permissions", width: "130px", sortVal: (r) => r.held?.length ?? 0,
+    cell: (r) => <span class="tnum text-muted">{r.held?.length ?? 0}</span>,
   },
   // Origin rides its own column now that the name cell is the shared identity
   // treatment. It is the fact that separates a seeded role from one this fleet
@@ -56,10 +60,11 @@ export default function Roles() {
           filterPlaceholder: "filter roles by name or permission",
           columns,
           empty: "No roles yet.",
-          // Roles are built in only (no New), but the bar keeps the height every
+          // Roles cannot be made here (no New), but the bar keeps the height every
           // other list's create button gives it, so the tables line up (#2447).
           railExtra: () => <span class="h-8" aria-hidden="true" data-testid="bar-height" />,
           rowId: (r) => r.id,
+          rowLabel: entityLabel,
           rowAlt: (r) => r.name,
           blades: { registry: identityRegistry, rootKind: "role" },
         }}

@@ -82,3 +82,6 @@ refs: [1641, 1623, 453, 1595, 1639, 1640, 1625, 1628, 1691, 1692, 1696, 1698, 16
     hole in it.
   - **Counting deduplicated items on both sides.** A retry storm would dilute the ratio and could hide
     real loss.
+- **Amended (#3820):** nothing counts `unmatched` now. A value whose record no relationship names is stored
+  under the record, so it counts `stored` ([ADR-3820](/developer/architecture/decisions/adr-3820/)). The outcome stays so an
+  older ledger still reads.

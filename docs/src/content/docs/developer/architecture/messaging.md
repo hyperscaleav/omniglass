@@ -241,10 +241,10 @@ A hole the outpost does not account for was shipped and never landed, and reads 
 **The receipt is the accounting row.** The landing transaction writes the ledger and each item's
 outcome on the batch's receipt, so the accounting commits exactly when the data does. The outcomes:
 
-- **out**: `stored`; `coalesced` (an unchanged property value the transition guard skipped on
-  purpose); `unmatched` (a value whose record no relationship names, which is the operator's configuration and
-  shows in the service's
-  [unmatched records](/concepts/collection/#shared-api-collection-one-component-many-owners)); `task-gone`
+- **out**: `stored` (a value whose record no relationship names is stored too, under the record, and shows in the
+  service's [unmatched records](/concepts/collection/#shared-api-collection-one-component-many-owners));
+  `coalesced` (an unchanged property value the transition guard skipped on purpose); `unmatched` (only in a
+  ledger an older release wrote, which did not store such a value); `task-gone`
   (the batch's task no longer exists: the operator deleted what it measured, so there is nothing to
   store it for and nothing lost).
 - **lost**: the refusals (`refused-unregistered`, `refused-writer`, `refused-instance`,

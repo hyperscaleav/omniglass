@@ -805,6 +805,14 @@ collection: {
     shape: sql_table
     component_id: uuid {constraint: primary_key}
   }
+  record_value_move: {
+    shape: sql_table
+    id: bigint {constraint: primary_key}
+    component_id: uuid {constraint: foreign_key}
+    from_series: bigint {constraint: foreign_key}
+    system_id: uuid {constraint: foreign_key}
+    to_series: bigint {constraint: foreign_key}
+  }
   relationship_history: {
     shape: sql_table
     id: bigint {constraint: primary_key}
@@ -1035,6 +1043,10 @@ collection.property_observed.outpost_id -> collection.outpost.user_id
 collection.property_observed.property_type_id -> telemetry.property_type.id
 collection.property_observed.system_id -> fleet.system.id
 collection.record_presence_watch.component_id -> fleet.component.id
+collection.record_value_move.component_id -> fleet.component.id
+collection.record_value_move.from_series -> telemetry.metric_series.id
+collection.record_value_move.system_id -> fleet.system.id
+collection.record_value_move.to_series -> telemetry.metric_series.id
 collection.schedules_relationship.downstream_system_id -> fleet.system.id
 collection.schedules_relationship.key_id -> telemetry.property_type.id
 collection.schedules_relationship.upstream_component_id -> fleet.component.id

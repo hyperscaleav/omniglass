@@ -16,7 +16,10 @@ summary: "Explore (`/explore`) is the fleet's one door, and it draws one thing: 
   several systems heads a row per system. A component two systems share appears under both,
   marked with the other; a component in no system sits under its place. Systems and
   components with no place the caller can read gather under one node, **Placed nowhere you
-  can see**, so nothing disappears because its place is out of scope.
+  can see**, so nothing disappears because its place is out of scope. **Amended (#3888):** that node
+  is gone ([ADR-3888](/developer/architecture/decisions/adr-3888/)). What sits at a place the caller
+  cannot read is drawn there, under every place above it by name, and what has no place at all sits
+  under **Not placed**.
 
   **A chain of one folds.** A place whose only content is one child place folds into it,
   rendered as the path (`Headquarters / West Building`), and its add menu offers each place

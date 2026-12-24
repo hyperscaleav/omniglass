@@ -173,7 +173,7 @@ func TestAStaleFanOutIsRedeliveredNotDropped(t *testing.T) {
 		_, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: "stale", Writer: storage.PushWriter(),
 			Metrics: []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: f.managedBy, Key: "participant-count", Value: 1}},
 			Fanned: &storage.FannedRows{Writer: storage.FanoutWriter(f.managedBy), Relationships: relationships, Metrics: []storage.MetricSampleWrite{
-				{OwnerKind: "system", OwnerID: owner, Key: "participant-count", Value: 2, Source: "disp-1/http"}}},
+				{OwnerKind: "system", OwnerID: owner, Key: "participant-count", Value: 2, Source: "disp-1/http", Record: &storage.RecordRef{IdentityKey: storage.IdentityKey{Key: "ucc-room-id", Value: "zr-a"}}}}},
 		})
 		return err
 	}
@@ -277,7 +277,7 @@ func TestAStaleFlagOnAFannedRowIsHeldToTheCatalog(t *testing.T) {
 		before := f.count(t, `select count(*) from component_calc_rule_pending`)
 		if _, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: id, Writer: storage.PushWriter(),
 			Fanned: &storage.FannedRows{Writer: storage.FanoutWriter(f.managedBy), Relationships: []string{observed}, Metrics: []storage.MetricSampleWrite{
-				{OwnerKind: "component", OwnerID: panel, Namespace: namespace, BareInEffect: bare, Key: "fan-in", Value: 2, Source: "disp-1/http"}}},
+				{OwnerKind: "component", OwnerID: panel, Namespace: namespace, BareInEffect: bare, Key: "fan-in", Value: 2, Source: "disp-1/http", Record: &storage.RecordRef{IdentityKey: storage.IdentityKey{Key: "ucc-room-id", Value: "zr-b"}}}}},
 		}); err != nil {
 			t.Fatalf("land %s: %v", id, err)
 		}

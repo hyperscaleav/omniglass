@@ -75,6 +75,7 @@ type retentionStore interface {
 	AssistantSettings(ctx context.Context) (settings.AssistantSettings, error)
 	PruneAssistantConversations(ctx context.Context, before time.Time, limit int) (int64, error)
 	PruneEndedInstances(ctx context.Context, before time.Time, limit int) (int64, error)
+	PruneRecords(ctx context.Context, before time.Time, limit int) (int64, error)
 }
 
 // retentionLane is one thing a pass prunes to one window: a sample lane, or a
@@ -135,6 +136,9 @@ func retentionLanes(store retentionStore, w settings.RetentionSettings, override
 			}})
 		}
 	}
+	// The records no link ever named, not heard for as long as their values
+	// are kept, with all they sent.
+	lanes = append(lanes, retentionLane{"record", max(w.MetricDays, w.PropertyDays), store.PruneRecords})
 	if conversationDays != 0 {
 		lanes = append(lanes, retentionLane{"assistant_conversation", conversationDays, store.PruneAssistantConversations})
 	}

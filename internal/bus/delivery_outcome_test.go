@@ -154,8 +154,14 @@ func TestFanOutTalliesUnmatchedAndUnidentified(t *testing.T) {
 	})
 	t.Run("unmatched", func(t *testing.T) {
 		var tally delivery.Tally
-		s.fanOut(fanned(), bound, reg, &storage.IdentityResolution{ManagedByName: "c"}, &tally)
-		everyKind(t, tally, delivery.Unmatched)
+		// Kept under the record (#3820), so the landing counts each stored.
+		rows, unmatched, _, _ := s.fanOut(fanned(), bound, reg, &storage.IdentityResolution{ManagedByName: "c"}, &tally)
+		if len(unmatched) != 1 || rows == nil || len(rows.Metrics) != 1 || len(rows.Properties) != 1 || len(rows.Events) != 1 || rows.Metrics[0].OwnerKind != "record" {
+			t.Errorf("rows %+v, unmatched %+v, want one row of each kind about the record, and the record listed", rows, unmatched)
+		}
+		if tally.Items(delivery.Metric) != 0 {
+			t.Errorf("tally = %s, want nothing counted before the landing", mustJSON(t, tally))
+		}
 	})
 	t.Run("bound, refused by its lane", func(t *testing.T) {
 		var tally delivery.Tally

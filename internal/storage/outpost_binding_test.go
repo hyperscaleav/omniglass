@@ -383,7 +383,7 @@ func TestDeletingAnOutpostFallsItsBindingsBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.gw.DeleteOutpost(ctx, "", "edge-a", all, all, allSecrets); err != nil {
+	if err := r.gw.DeleteOutpost(ctx, "", "edge-a", all, all, allEdits, allSecrets); err != nil {
 		t.Fatalf("delete the outpost: %v", err)
 	}
 	// Everything edge-a held through a binding falls to the platform's edge-b.
@@ -557,6 +557,9 @@ func TestMovingAComponentOrAPlaceMovesItsEndpoints(t *testing.T) {
 
 // allSecrets is the secret scope of an actor who may bind every secret.
 var allSecrets = storage.SecretUse{Read: scope.Set{All: true}, Bind: scope.Set{All: true}, CanAdmin: true}
+
+// allEdits may edit every component and system.
+var allEdits = storage.Edits{Components: scope.Set{All: true}, Systems: scope.Set{All: true}}
 
 // A pin can be cleared back to inheriting (#3514): an empty outpost on the
 // patch takes the outpost pin off, and pinned_to_server false takes the server

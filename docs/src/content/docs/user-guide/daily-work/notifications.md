@@ -14,9 +14,13 @@ disappears from your inbox ([alarms and actions](/concepts/health-and-alarms/ala
 ## Your inbox
 
 The bell in the top bar counts what you have not read, and opens **Inbox**: newest first, each entry
-the alarm's rendered message, its component, and the rule that told you. **Mark read** marks one,
+the alarm's rendered message, its component or system, and the rule that told you. **Mark read** marks one,
 **Mark all read** the rest, and **Unread only** filters to what is left. Opening an entry's component
-marks it read too.
+or system marks it read too.
+
+Each entry also says when the alarm was raised, and when it was cleared if the entry is about that,
+in your own time zone. An entry from before this was added may still hold a UTC time in its message as
+well: a message you were sent is never rewritten.
 
 ::screenshot{#notifications-inbox}
 
@@ -34,7 +38,7 @@ omniglass auth me notification markAllRead
 ```
 
 Each entry is the message the alarm's transition rendered (its subject and text) and the alarm it is
-about. Reading or marking an entry is yours alone; nobody else can mark your inbox. Who an entry was
+about. Its `raised_at`, and `cleared_at` on a cleared one, say when, as standard UTC times. Reading or marking an entry is yours alone; nobody else can mark your inbox. Who an entry was
 for is shown to you and to admins, and withheld from anyone else who can see the alarm.
 
 ## Subscribe yourself

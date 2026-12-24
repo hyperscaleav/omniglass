@@ -58,7 +58,7 @@ export function relatedParties(end: PanelEnd, subject: { kind: SubjectKind; id: 
 
 export type RelatedActions = {
   busy: boolean;
-  mayWrite: (row: PanelRow) => boolean;
+  mayEnd: (row: PanelRow) => boolean;
   detail: (row: PanelRow) => string | undefined;
   freshness: (row: PanelRow) => FreshnessState;
   onEnd: (row: PanelRow) => void;
@@ -214,11 +214,11 @@ function idLines(rows: PanelRow[]): { rows: PanelRow[] }[] {
 // what its buttons do.
 function Rail(props: { end: PanelEnd; actions: RelatedActions }): JSX.Element {
   const a = () => props.actions;
-  const many = () => props.end.rows.filter(a().mayWrite).length > 1;
+  const many = () => props.end.rows.filter(a().mayEnd).length > 1;
   useFormActions().bind({
     busy: () => a().busy,
     destructives: () =>
-      props.end.rows.filter(a().mayWrite).map((row) => {
+      props.end.rows.filter(a().mayEnd).map((row) => {
         const detail = a().detail(row);
         const twin = props.end.rows.filter((r) => r.rel.type === row.rel.type).length > 1;
         return {
@@ -277,7 +277,7 @@ export function UnmatchedPanel(props: { record: UnmatchedRecord; now: number; re
   return (
     <Drawer open={!props.closing} wide onClose={props.onClose} title={<span class="font-data text-sm">{u().value}</span>}>
       <div data-testid="related-panel" class="flex flex-col gap-4 text-sm">
-        <p class="text-base-content/80">Not matched to a system or component yet. Its values land nowhere until it is matched.</p>
+        <p class="text-base-content/80">Not matched to a system or component yet. Its values are kept, and show there once it is matched.</p>
         <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-xs">
           <dt class="text-faint">ID</dt>
           <dd class="font-data break-all">{u().value}</dd>
@@ -292,7 +292,7 @@ export function UnmatchedPanel(props: { record: UnmatchedRecord; now: number; re
         </dl>
         <Show when={values().length > 0}>
           <section data-testid="unmatched-values" class="flex min-w-0 flex-col gap-1">
-            <Eyebrow label="Values it carried" hint="The latest value of each thing it sent, with no history. They land on a system or component once it is matched." />
+            <Eyebrow label="Values it carried" hint="The latest value of each thing it sent." />
             <div class="overflow-x-auto">
               <FlatTable label="Values it carried" class="w-full" columns={columns} rows={values()} rowKey={(v) => `${v.kind}/${v.key}`} rowProps={(v) => ({ "data-testid": `unmatched-value-${v.key}` })} />
             </div>

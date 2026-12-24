@@ -88,7 +88,8 @@ export function badgeText(unread: number | undefined): string {
 }
 
 // inboxEntryHref is where an entry leads: its component's Timeline, where
-// the alarm it is about sits with what happened (Activity's until #3093).
-export function inboxEntryHref(e: Pick<InboxEntry, "component_id">): string {
-  return `/components/${e.component_id}?tab=timeline`;
+// the alarm it is about sits with what happened (Activity's until #3093), or
+// the system's page for a system's alarm, as the message's link does.
+export function inboxEntryHref(e: Pick<InboxEntry, "component_id" | "system_id">): string {
+  return e.system_id ? `/systems/${e.system_id}` : `/components/${e.component_id}?tab=timeline`;
 }

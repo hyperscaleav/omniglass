@@ -210,7 +210,7 @@ func registerCommandRoutes(api huma.API, a *authenticator, gw storage.Gateway, w
 		Method:      http.MethodPost,
 		Path:        "/components/{name}/commands:issue",
 		Summary:     "Issue a command to a component",
-		Description: "Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer), which needs command:issue on that component too (else a 403). A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.",
+		Description: "Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer). command:issue on this component is the whole check: the caller needs no grant on the managing component and gains none there. To a caller who may not read the managing component, via gives its name and label with no id (hidden is true), and a refusal gives its name. A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.",
 	}, "command", "issue"), func(ctx context.Context, in *issueCommandInput) (*commandOutput, error) {
 		// The ACTION scope comes from command:issue, so only the grants whose
 		// role actually carries the actuation contribute their scope. The READ
@@ -241,8 +241,13 @@ func registerCommandRoutes(api huma.API, a *authenticator, gw storage.Gateway, w
 			}
 			defer waits.release(user)
 		}
+		// That check is the whole check, even when the command goes through a
+		// component that manages this one: a command the component hands to
+		// its manager is the component's, and the caller needs nothing on the
+		// manager (#3889). The answer still hides the manager from a caller
+		// who may not read it.
 		cmd, err := gw.IssueComponentCommand(ctx, actorID(ctx), compID, in.Body.CommandType, in.Body.Instance,
-			in.Body.Value, in.Body.Params, storage.CommandRouteScopes{ComponentRead: a.scopeFor(ctx, "component", "read"), CommandIssue: a.scopeFor(ctx, "command", "issue")})
+			in.Body.Value, in.Body.Params)
 		if err != nil {
 			return nil, mapCommandErr(err)
 		}
@@ -390,8 +395,7 @@ func waitForOutcome(ctx context.Context, gw storage.Gateway, compID string, read
 // does not exist (or an invalid one) is a 422, as is a non-numeric intended value for
 // a metric target or a params payload that violates the type's params_schema; a
 // command not on the component it was read under is a 404; a managing component
-// the caller may not command is a 403, and one that cannot pass the command on
-// now a 409, each with its reason; an out-of-scope
+// that cannot pass the command on now is a 409 with its reason; an out-of-scope
 // component falls through to the component mapping (a non-disclosing 404).
 func mapCommandErr(err error) error {
 	if refused, ok := mapKeyWriterErr(err); ok {
@@ -401,8 +405,6 @@ func mapCommandErr(err error) error {
 	switch {
 	case err == nil:
 		return nil
-	case errors.As(err, &route) && route.Forbidden:
-		return huma.Error403Forbidden(route.Reason)
 	case errors.As(err, &route):
 		return huma.Error409Conflict(route.Reason)
 	case errors.Is(err, storage.ErrCommandTypeNotFound), errors.Is(err, storage.ErrCommandTypeInvalid):

@@ -110,7 +110,7 @@ func newFanIngest(t *testing.T, opts ...storage.Option) *fanIngest {
 
 func allRelationshipScopes() storage.RelationshipScopes {
 	all := scope.Set{All: true}
-	return storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
+	return storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all, ComponentCommand: all}
 }
 
 // manage makes service's record (ucc-room-id, value) about a system or a

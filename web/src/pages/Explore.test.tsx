@@ -13,7 +13,7 @@ vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
 // Explore as an outline of locations (#861, #867): one tree of locations, each
 // location wearing the system that sits there, components directly beneath. The
 // fixture is deliberately uneven: a campus of two buildings, a room holding
-// two systems, a degraded room, a system at a location this caller cannot read.
+// two systems, a degraded room, a system with no location.
 
 const owner: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
 const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username: "viewer" }, permissions: ["location:read", "system:read", "component:read", "tag:read"], grants: [] };
@@ -45,7 +45,7 @@ const view = {
     sys("s-class2", "Classroom 2", "lab", "outage", [dot("disp-2", "outage")]),
     sys("s-aud", "Auditorium AV", "aud", "degraded", [dot("dsp-1", "outage"), dot("mic-1")]),
     sys("s-bay", "Bay AV", "bay", "healthy", [dot("bay-dsp")]),
-    sys("s-hidden", "Hidden AV", "elsewhere", "healthy"),
+    sys("s-hidden", "Hidden AV", "", "healthy"),
   ],
 } as unknown as FleetView;
 
@@ -135,6 +135,7 @@ async function mount(path = "/web/explore", me: Me = owner, fleet: FleetView | "
   const r = renderRoutes([
     { path: "/explore", component: Explore },
     { path: "/:kind/create", component: () => { const l = useLocation(); return <div data-testid="create-page">{l.pathname + l.search}</div>; } },
+    { path: "/locations/:id", component: () => <div data-testid="detail-page" /> },
   ], { base: "/web" });
   await server.settle();
   return { ...r, server };
@@ -251,7 +252,7 @@ describe("arrival", () => {
   it("shows the top-level locations only, sorted by name, collapsed", async () => {
     await mount();
     await screen.findByRole("tree");
-    expect(rowLabels()).toEqual(["Headquarters", "Service Depot", "Placed nowhere you can see"]);
+    expect(rowLabels()).toEqual(["Headquarters", "Service Depot", "Not placed"]);
     expect(row("Headquarters").getAttribute("aria-expanded")).toBe("false");
   });
 
@@ -406,7 +407,7 @@ describe("an empty fleet", () => {
     const fleet = { locations: [], systems: [] } as unknown as FleetView;
     await mount("/web/explore", owner, fleet, false, [{ id: uuidFor("stray"), name: "stray", label: "", product: "lyra-bar", system_count: 0, actions: ["update", "delete"] }]);
     await screen.findByRole("tree");
-    expect(rowLabels()).toEqual(["Placed nowhere you can see"]);
+    expect(rowLabels()).toEqual(["Not placed"]);
     expect(screen.queryByText("No locations yet.")).toBeNull();
   });
 });
@@ -527,10 +528,10 @@ describe("finding things", () => {
 });
 
 describe("the states an operator can land in", () => {
-  it("collects systems at a location this caller cannot read under their own node", async () => {
+  it("collects systems with no location under Not placed", async () => {
     await mount();
     await screen.findByRole("tree");
-    expand("Placed nowhere you can see");
+    expand("Not placed");
     expect(rowLabels()).toContain("Hidden AV");
   });
 
@@ -635,26 +636,101 @@ describe("keyboard", () => {
   });
 });
 
+// A person granted one system deep in the tree (#3888, ADR-3888): the fleet view
+// names every place above it, and gives an id for none of them.
+describe("the places above what you can open", () => {
+  const deep = {
+    locations: [],
+    systems: [
+      { ...sys("s-deep", "Boardroom AV", "", "outage", [dot("bar-9", "outage")]), above: [{ name: "hq", label: "Headquarters" }, { name: "main", label: "Main" }, { name: "r1", label: "Room 301" }] },
+      { ...sys("s-north", "Lobby AV", "", "healthy"), above: [{ name: "north", label: "North Campus" }, { name: "main", label: "Main" }, { name: "r1", label: "Room 301" }] },
+    ],
+  } as unknown as FleetView;
+  const text = (r: HTMLElement) => r.textContent ?? "";
+
+  it("shows the system under every place above it, open at first, and each place as plain text", async () => {
+    const standards = { "/systems": { systems: [{ id: uuidFor("s-deep"), name: "s-deep", label: "Boardroom AV", standard: "auditorium" }] } };
+    const { container } = await mount("/web/explore", viewer, deep, false, [], standards);
+    await screen.findByRole("tree");
+    expect(rowLabels()).toEqual(["Room 301", "Boardroom AV", "bar-9", "Room 301", "Lobby AV"]);
+    const [hq, , , north] = rows();
+    // The standard is the system's to say, on the system's own row.
+    expect(within(row("Boardroom AV")).getByText("Auditorium")).toBeTruthy();
+    expect(text(hq)).toBe("Headquarters/Main/Room 301");
+    expect(text(north)).toBe("North Campus/Main/Room 301");
+    for (const place of [hq, north]) {
+      // No light, no count, no add and no link: the expander is its one control.
+      expect(within(place).queryByTestId("health")).toBeNull();
+      expect(within(place).queryAllByRole("link")).toEqual([]);
+      expect(within(place).getAllByRole("button")).toHaveLength(1);
+      // The name is the row's one cell, across every column, so a long path is not cut.
+      expect(place.children).toHaveLength(1);
+      expect(place.firstElementChild!.classList.contains("col-span-full")).toBe(true);
+    }
+    expect(within(row("Boardroom AV")).getByTestId("health").getAttribute("aria-label")).toBe("outage");
+    expect(container.textContent).not.toContain("Not placed");
+  });
+
+  it("closes and opens on a press, opens no panel, and leaves no trace in the browser or the address", async () => {
+    await mount("/web/explore", viewer, deep, false, []);
+    await screen.findByRole("tree");
+    fireEvent.click(rows()[0]);
+    expect(rowLabels()).toEqual(["Room 301", "Room 301", "Lobby AV"]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(localStorage.getItem("explore-open") ?? "[]").toBe("[]");
+    expect(window.location.search).toBe("");
+    fireEvent.click(rows()[0]);
+    expect(rowLabels()).toContain("Boardroom AV");
+  });
+
+  it("finds the system by a place in its path, and never the place", async () => {
+    await mount("/web/explore", viewer, deep, false, []);
+    await screen.findByRole("tree");
+    const filter = screen.getByPlaceholderText(/^filter by/);
+    fireEvent.input(filter, { target: { value: "path:North" } });
+    fireEvent.keyDown(filter, { key: "Enter" });
+    const hits = await waitFor(() => within(screen.getByRole("list", { name: "Matches" })).getAllByRole("listitem"));
+    expect(hits.map((h) => h.querySelector("[data-label]")?.textContent)).toEqual(["Lobby AV"]);
+  });
+
+  it("opens a place closed by hand to reveal a result in it", async () => {
+    await mount("/web/explore", viewer, deep, false, []);
+    await screen.findByRole("tree");
+    fireEvent.click(rows()[0]);
+    expect(rowLabels()).not.toContain("Boardroom AV");
+    const filter = screen.getByPlaceholderText(/^filter by/);
+    fireEvent.input(filter, { target: { value: "Boardroom" } });
+    fireEvent.keyDown(filter, { key: "Enter" });
+    const hit = await waitFor(() => within(screen.getByRole("list", { name: "Matches" })).getAllByRole("listitem")[0]);
+    fireEvent.keyDown(hit, { key: "Enter" });
+    await screen.findByRole("tree");
+    expect(row("Boardroom AV").getAttribute("aria-selected")).toBe("true");
+    expect(rows()[0].getAttribute("aria-expanded")).toBe("true");
+    // The filter left the address, and no name of a place they may not open went in (#3893).
+    expect(window.location.search).toBe("");
+  });
+});
+
 describe("what a link or a result points at", () => {
   const hidden = {
     locations: [loc("annex", "Annex Campus", "campus"), loc("annex-b", "Annex", "building", "annex")],
-    systems: [sys("s-h1", "Hidden One", "elsewhere", "degraded"), sys("s-h2", "Hidden Two", "", "healthy")],
+    systems: [sys("s-h1", "Hidden One", "", "degraded"), sys("s-h2", "Hidden Two", "", "healthy")],
   } as unknown as FleetView;
 
-  it("reveals the node of things placed out of sight, rather than opening a location that is not one", async () => {
+  it("reveals the Not placed group, rather than opening a location that is not one", async () => {
     await mount("/web/explore", owner, hidden, false, []);
     await screen.findByRole("tree");
-    fireEvent.input(screen.getByPlaceholderText(/^filter by/), { target: { value: "Placed nowhere" } });
+    fireEvent.input(screen.getByPlaceholderText(/^filter by/), { target: { value: "Not placed" } });
     fireEvent.keyDown(screen.getByPlaceholderText(/^filter by/), { key: "Enter" });
     const hit = await waitFor(() => {
-      const h = within(screen.getByRole("list", { name: "Matches" })).getAllByRole("listitem").find((r) => (r.textContent ?? "").includes("Placed nowhere"));
+      const h = within(screen.getByRole("list", { name: "Matches" })).getAllByRole("listitem").find((r) => (r.textContent ?? "").includes("Not placed"));
       if (!h) throw new Error("no hit yet");
       return h;
     });
     fireEvent.click(hit);
     await screen.findByRole("tree");
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(row("Placed nowhere you can see").getAttribute("aria-selected")).toBe("true");
+    expect(row("Not placed").getAttribute("aria-selected")).toBe("true");
   });
 
   it("selects a folded row when a link names its outer location", async () => {
@@ -663,7 +739,7 @@ describe("what a link or a result points at", () => {
     await waitFor(() => expect(row("Annex").getAttribute("aria-selected")).toBe("true"));
   });
 
-  it("opens the node of things placed out of sight to reveal a system linked there", async () => {
+  it("opens the Not placed group to reveal a system linked there", async () => {
     await mount(`/web/explore?node=${uuidFor("s-h2")}`, owner, hidden, false, []);
     await screen.findByRole("tree");
     await waitFor(() => expect(row("Hidden Two").getAttribute("aria-selected")).toBe("true"));
@@ -785,4 +861,101 @@ describe("the outline's columns", () => {
     expect(detail.textContent).toContain("2 buildings");
     expect(detail.className).not.toContain("truncate");
   });
+});
+
+// The panel and the opened places live in the address (#3893), so a link, a
+// reload and Back all show the same view.
+describe("the view lives in the address (#3893)", () => {
+  const query = () => new URLSearchParams(window.location.search);
+  const title = () => screen.getByRole("dialog").getAttribute("aria-labelledby");
+  const code = (h: string) => uuidFor(h).slice(-12);
+  const openRow = (label: string) => fireEvent.click(row(label).querySelector("[data-label]")!);
+
+  it("puts the open panel in the address, and Back closes it without leaving Explore", async () => {
+    await mount("/web/explore");
+    await screen.findByRole("tree");
+    openRow("Headquarters");
+    await screen.findByRole("dialog");
+    await waitFor(() => expect(query().get("open")).toBe(uuidFor("hq")));
+    window.history.back();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(window.location.pathname).toBe("/web/explore");
+    expect(query().get("open")).toBeNull();
+  });
+
+  it("opens the panel a link names, whatever its kind", async () => {
+    await mount(`/web/explore?open=${uuidFor("dsp-1")}`);
+    await screen.findByRole("dialog");
+    expect(title()).toBe(`blade-title-component-${uuidFor("dsp-1")}`);
+  });
+
+  it("clears the address when the panel is closed", async () => {
+    await mount(`/web/explore?open=${uuidFor("hq")}`);
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(query().get("open")).toBeNull());
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("says so when the address names nothing the caller can see", async () => {
+    await mount(`/web/explore?open=${uuidFor("nowhere-at-all")}`);
+    expect((await screen.findByTestId("drawer-miss")).textContent).toContain(uuidFor("nowhere-at-all"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("keeps Explore and its panel behind Back after Expand", async () => {
+    await mount("/web/explore");
+    await screen.findByRole("tree");
+    openRow("Headquarters");
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Expand" }));
+    await screen.findByTestId("detail-page");
+    window.history.back();
+    await screen.findByRole("dialog");
+    expect(window.location.pathname).toBe("/web/explore");
+    expect(query().get("open")).toBe(uuidFor("hq"));
+  });
+
+  it("puts the opened places in the address, and a fresh browser opens them from it", async () => {
+    await mount("/web/explore");
+    await screen.findByRole("tree");
+    expand("Headquarters");
+    await waitFor(() => expect(query().get("expanded")).toBe(code("hq")));
+    cleanup();
+    await mount(`/web/explore?expanded=${code("hq")}`);
+    await screen.findByRole("tree");
+    expect(row("Headquarters").getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("writes what this browser remembers into a bare address", async () => {
+    localStorage.setItem("explore-open", JSON.stringify([uuidFor("hq")]));
+    await mount("/web/explore", owner, view, true);
+    await screen.findByRole("tree");
+    await waitFor(() => expect(query().get("expanded")).toBe(code("hq")));
+  });
+
+  it("drops the key when the last place is closed", async () => {
+    await mount(`/web/explore?expanded=${code("hq")}`);
+    await screen.findByRole("tree");
+    fireEvent.click(within(row("Headquarters")).getByRole("button", { name: /^Collapse Headquarters/ }));
+    await waitFor(() => expect(query().get("expanded")).toBeNull());
+    expect(row("Headquarters").getAttribute("aria-expanded")).toBe("false");
+  });
+  it("keeps the filter one Back away after revealing a match", async () => {
+    const chips = JSON.stringify([{ key: "name", op: "contains", values: ["Auditorium"] }]);
+    await mount(`/web/explore?chips=${encodeURIComponent(chips)}`);
+    const before = window.history.length;
+    const match = within(await screen.findByRole("list", { name: "Matches" })).getAllByRole("listitem")[0];
+    fireEvent.keyDown(match, { key: "Enter" });
+    await screen.findByRole("tree");
+    await waitFor(() => expect(query().get("chips")).toBeNull());
+    expect(window.history.length).toBe(before + 1);
+    window.history.back();
+    await screen.findByRole("list", { name: "Matches" });
+  });
+
+  it("does not call a component link not found when the components read failed", async () => {
+    await mount(`/web/explore?open=${uuidFor("dsp-1")}`, owner, view, false, components, { "/components": gone });
+    await screen.findByRole("tree");
+    expect(screen.queryByTestId("drawer-miss")).toBeNull();
+  });
+
 });

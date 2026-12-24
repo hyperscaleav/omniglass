@@ -174,7 +174,7 @@ const RESERVED = new Set(CALC_RESERVED_NAMES);
 // aliasError says what is wrong with an alias, given the other inputs'
 // aliases; undefined when it is fine.
 export function aliasError(alias: string, others: string[]): string | undefined {
-  if (!alias) return "An alias, the name the expression uses for this input.";
+  if (!alias) return "An alias is required: the name the expression uses for this input.";
   if (!IDENT.test(alias)) return "An alias is a letter or underscore, then letters, digits or underscores.";
   if (alias.length > CALC_ALIAS_MAX) return `An alias is at most ${CALC_ALIAS_MAX} characters.`;
   if (RESERVED.has(alias)) return `${alias} is reserved: a keyword, a function's name, or one the expression binds itself.`;
@@ -279,14 +279,14 @@ export type CalcDraftErrors = Partial<Record<"name" | "inputs" | "reduce" | "out
 export function validateCalcDraft(d: CalcDraft, editing?: string): CalcDraftErrors {
   const e: CalcDraftErrors = {};
   const name = d.name.trim();
-  if (!name) e.name = "A name for the rule.";
+  if (!name) e.name = "A name is required.";
   else if (name !== editing && entityNameError(name)) e.name = entityNameError(name)!;
   const input: Record<number, string> = {};
   const seenKey = new Set<string>();
   d.inputs.forEach((x, i) => {
     const earlier = d.inputs.slice(0, i).map((y) => y.alias);
     const key = inputKeyLabel(x);
-    if (!x.key) input[i] = "The key this input reads.";
+    if (!x.key) input[i] = "A key is required: choose what this input reads.";
     else if (seenKey.has(key)) input[i] = `${key} is read twice; read it once and use its alias.`;
     else {
       const a = aliasError(x.alias, earlier);
@@ -295,9 +295,9 @@ export function validateCalcDraft(d: CalcDraft, editing?: string): CalcDraftErro
     seenKey.add(key);
   });
   if (Object.keys(input).length) e.input = input;
-  if (d.inputs.length === 0) e.inputs = "At least one input.";
-  if (!d.expr.trim()) e.reduce = "An expression over the inputs' aliases, e.g. max(" + (d.inputs[0]?.alias || "x") + ").";
-  if (!d.outputKey) e.outputKey = "The property or metric the rule writes.";
+  if (d.inputs.length === 0) e.inputs = "At least one input is required.";
+  if (!d.expr.trim()) e.reduce = "An expression is required, e.g. max(" + (d.inputs[0]?.alias || "x") + ").";
+  if (!d.outputKey) e.outputKey = "Writes is required: choose a property or metric.";
   return e;
 }
 

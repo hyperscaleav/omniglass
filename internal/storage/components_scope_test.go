@@ -67,10 +67,10 @@ func TestComponentScopeCRUD(t *testing.T) {
 	if _, err := gw.UpdateComponent(ctx, "", "sub", storage.ComponentPatch{Label: strptr("S")}, readDisp, scope.Set{}); !errors.Is(err, storage.ErrComponentForbidden) {
 		t.Errorf("update in-read not-action = %v, want ErrComponentForbidden", err)
 	}
-	if err := gw.DeleteComponent(ctx, "", "disp", all, all); !errors.Is(err, storage.ErrComponentOccupied) {
+	if err := gw.DeleteComponent(ctx, "", "disp", all, all, storage.Edits{Components: all, Systems: all}); !errors.Is(err, storage.ErrComponentOccupied) {
 		t.Errorf("delete occupied disp = %v, want ErrComponentOccupied", err)
 	}
-	if err := gw.DeleteComponent(ctx, "", "sub", all, all); err != nil {
+	if err := gw.DeleteComponent(ctx, "", "sub", all, all, storage.Edits{Components: all, Systems: all}); err != nil {
 		t.Errorf("delete leaf sub = %v, want ok", err)
 	}
 
@@ -143,7 +143,7 @@ func TestComponentDeleteRefusedWhileItOwnsEndpoints(t *testing.T) {
 		t.Fatalf("create endpoint: %v", err)
 	}
 
-	err = gw.DeleteComponent(ctx, "", "owner", all, all)
+	err = gw.DeleteComponent(ctx, "", "owner", all, all, storage.Edits{Components: all, Systems: all})
 	if !errors.Is(err, storage.ErrComponentHasEndpoints) {
 		t.Fatalf("delete component with an endpoint = %v, want ErrComponentHasEndpoints", err)
 	}
@@ -163,10 +163,10 @@ func TestComponentDeleteRefusedWhileItOwnsEndpoints(t *testing.T) {
 	if err := gw.DeleteEndpoint(ctx, "", ep.ID, all, all); err != nil {
 		t.Fatalf("delete endpoint: %v", err)
 	}
-	if err := gw.DeleteComponent(ctx, "", "owner", all, all); err != nil {
+	if err := gw.DeleteComponent(ctx, "", "owner", all, all, storage.Edits{Components: all, Systems: all}); err != nil {
 		t.Errorf("delete component once its endpoint is gone = %v, want ok", err)
 	}
-	if err := gw.DeleteComponent(ctx, "", "bare", all, all); err != nil {
+	if err := gw.DeleteComponent(ctx, "", "bare", all, all, storage.Edits{Components: all, Systems: all}); err != nil {
 		t.Errorf("delete component with no children and no endpoints = %v, want ok", err)
 	}
 }

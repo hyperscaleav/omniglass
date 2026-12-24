@@ -33,13 +33,13 @@ type relationshipBody struct {
 	DownstreamInstance *string          `json:"downstream_instance,omitempty" doc:"The row of the downstream the relationship is on, when its type names one"`
 	Key                string           `json:"key,omitempty" doc:"The record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id)"`
 	Value              string           `json:"value,omitempty" doc:"The record's value: the upstream's own id for what it manages or schedules"`
-	By                 string           `json:"by" enum:"hand,proposal,match,derived,seed" doc:"How the relationship was made: by hand (a person or a token), an accepted proposal, a match, derived from another, or the lab seed"`
-	CreatedAt          time.Time        `json:"created_at" doc:"When the relationship was made"`
+	By                 string           `json:"by" enum:"hand,proposal,match,derived,seed" doc:"How the relationship was made: by hand (a person or a token), an approved proposal, a match (an older version made these by itself), derived from another, or the lab seed"`
+	CreatedAt          time.Time        `json:"created_at" doc:"When the relationship starts. That is when it was made, or, for a proposal someone approved, when the match first proposed it"`
 	EndedAt            *time.Time       `json:"ended_at,omitempty" doc:"When the relationship was ended; absent while it is live"`
 	LastReportedAt     *time.Time       `json:"last_reported_at,omitempty" doc:"For a manages relationship, when the managing component last reported the record; absent until it has"`
 	Presence           string           `json:"presence" enum:"live,missing,ended,never_reported,unknown" doc:"What the upstream says of the record: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the upstream has reported it, unknown while the upstream is not heard. A schedules relationship keeps no presence: unknown while it is live"`
 	MissingSince       *time.Time       `json:"missing_since,omitempty" doc:"For a manages relationship, since when the record has been missing; absent while it is not"`
-	Match              *recordMatchBody `json:"match,omitempty" doc:"What the managing component's driver matches the record to: on a relationship a match made, the line that made it; on any, a reason when the match no longer agrees. Absent when the driver's match says nothing of it. The lists answer it"`
+	Match              *recordMatchBody `json:"match,omitempty" doc:"What the managing component's driver matches the record to: on a relationship a match made by itself, as an older version did, the line that made it; on any, what the match finds now when it no longer agrees. Absent when the driver's match says nothing of it. The lists answer it"`
 	ComesThrough       []string         `json:"comes_through" enum:"values,commands" doc:"What comes through the relationship, from its type's behaviors (#3739): values (what the upstream reports lands on the downstream), commands (the downstream's commands go through the upstream). Empty for a type that passes on neither"`
 }
 
@@ -79,7 +79,7 @@ type relationshipTypeBody struct {
 	PerUpstreamInstance *int                       `json:"per_upstream_instance,omitempty" doc:"How many live downstreams one upstream instance may have; absent when there is no limit"`
 	PerDownstream       *int                       `json:"per_downstream,omitempty" doc:"How many live upstreams one downstream may have; absent when there is no limit"`
 	ExtraColumns        []string                   `json:"extra_columns" doc:"The type's own fields beyond every relationship's, such as key and value"`
-	UpstreamPermission  string                     `json:"upstream_permission" enum:"read,update" doc:"What making one needs on the upstream, beyond update on the downstream"`
+	UpstreamPermission  string                     `json:"upstream_permission" enum:"read,update" doc:"Whether making or purging one needs update or only read on the upstream. Making a manages or a schedules relationship needs rights on both ends: POST /relationships says which"`
 	OnDelete            relationshipOnDeleteBody   `json:"on_delete" doc:"What deleting each end does to the relationship"`
 	QuorumAllowed       bool                       `json:"quorum_allowed" doc:"Whether a relationship of this type may join a quorum group"`
 	FillsSlots          bool                       `json:"fills_slots" doc:"Whether a system slot can be filled through a relationship of this type"`
@@ -187,10 +187,12 @@ type listRelationshipTypesOutput struct {
 // the fleet list and a system's or a component's list, made with POST, ended with DELETE (the
 // row and its history stay) and, once ended, purged; and the type catalog.
 // Reads filter each end by its own kind's read scope and leave out, without
-// a count, what they hide. Writes are stamped component:update or system:update; the gateway
-// then holds the downstream to its own kind's update scope and the upstream
-// to the type's upstream_permission, an end outside read being a
-// non-disclosing 404.
+// a count, what they hide. Making one takes rights on both ends (#3889): it is
+// gated by component:update, and the gateway then holds the caller to edit and
+// command rights on both components, or to update on both ends when the
+// downstream is a system. Ending one is gated by component:update or
+// system:update, on either end. A purge takes update on both ends.
+// An end outside read is a non-disclosing 404.
 func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 	huma.Register(api, a.gated(huma.Operation{
 		OperationID: "list-relationship-types",
@@ -269,15 +271,15 @@ func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		return out, nil
 	})
 
-	huma.Register(api, a.gatedEither(huma.Operation{
+	huma.Register(api, a.gated(huma.Operation{
 		OperationID:   "create-relationship",
 		Extensions:    mcpExposed(),
 		Method:        http.MethodPost,
 		Path:          "/relationships",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Make a relationship",
-		Description:   "Makes one relationship on one record the upstream reports, named by its key (a registered property type) and value, so the upstream's values for that record land on the downstream. manages: a component (such as a UCC platform) manages a system or another component; a managed component's commands and declared values can also be sent through it, as its driver allows. schedules: a booking service schedules a system, the value its calendar resource ID. A component does not manage itself (422): its own values already land on it. A record has one subject: one that already has a live relationship of either type on this upstream is a 409. A manages relationship that would close a loop of managing components is a 409. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system, component:update for a component) and on the upstream (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new relationship takes its record off the upstream's unmatched records.",
-	}, []string{"component", "update"}, []string{"system", "update"}), func(ctx context.Context, in *createRelationshipInput) (*relationshipOutput, error) {
+		Description:   "Makes one relationship on one record the upstream reports, named by its key (a registered property type) and value, so the upstream's values for that record land on the downstream. manages: a component (such as a UCC platform) manages a system or another component; a managed component's commands and declared values can also be sent through it, as its driver allows. schedules: a booking service schedules a system, the value its calendar resource ID. A component does not manage itself (422): its own values already land on it. A record has one subject: one that already has a live relationship of either type on this upstream is a 409. A manages relationship that would close a loop of managing components is a 409. A relationship lets the upstream write about the downstream, and lets commands go through the upstream, so making one takes rights on both ends: component:update and command:issue on both components, or, when the downstream is a system, component:update on the upstream and system:update on the system. An end outside the caller's read is a non-disclosing 404. A right the caller lacks on an end it can read is a 403 that names each one and what it is missing on. Gated by component:update. A new relationship takes its record off the upstream's unmatched records.",
+	}, "component", "update"), func(ctx context.Context, in *createRelationshipInput) (*relationshipOutput, error) {
 		r, err := gw.CreateRelationship(ctx, actorID(ctx), storage.RelationshipSpec{
 			Type: in.Body.Type, UpstreamKind: in.Body.UpstreamKind, Upstream: in.Body.Upstream, UpstreamInstance: in.Body.UpstreamInstance,
 			DownstreamKind: in.Body.DownstreamKind, Downstream: in.Body.Downstream, Key: in.Body.Key, Value: in.Body.Value,
@@ -296,7 +298,7 @@ func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		Path:          "/relationships/{id}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "End a relationship",
-		Description:   "Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended relationship lands no more of its record's values, and no command goes through an ended manages relationship). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs update on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409.",
+		Description:   "Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended relationship lands no more of its record's values, and no command goes through an ended manages relationship). A relationship that was never true is removed with :purge once ended. Either side may end it: gated by component:update or system:update, it needs that on the upstream or on the downstream, whichever the caller holds, even when it cannot read the other end. One the caller can read at both ends and update at neither is a 403; any other is a 404, as one that does not exist is; one already ended is a 409. The driver's match never proposes a manages relationship a person ended again.",
 	}), []string{"component", "update"}, []string{"system", "update"}), func(ctx context.Context, in *relationshipIDInput) (*struct{}, error) {
 		if err := gw.EndRelationship(ctx, actorID(ctx), in.ID, relationshipScopes(ctx, a)); err != nil {
 			return nil, mapRelationshipErr(err)
@@ -311,7 +313,7 @@ func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		Path:          "/relationships/{id}:purge",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Purge an ended relationship",
-		Description:   "Removes an ended relationship and its whole history, for one that was never true (made by mistake). An audit row records who purged it. A live relationship is a 409: end it with DELETE first. One that a command not settled yet was sent through is a 409 naming the command. Gated by component:update or system:update, with the same checks on both ends as ending it.",
+		Description:   "Removes an ended relationship and its whole history, for one that was never true (made by mistake). The values that came through it leave the system or component and go back to the record, for the right relationship to show. Alarms already closed stay. An audit row records who purged it. A live relationship is a 409: end it with DELETE first. One that a command not settled yet was sent through is a 409 naming the command. Gated by component:update or system:update, and it needs update on both ends, since it removes history either side may need.",
 	}), []string{"component", "update"}, []string{"system", "update"}), func(ctx context.Context, in *relationshipIDInput) (*struct{}, error) {
 		if err := gw.PurgeRelationship(ctx, actorID(ctx), in.ID, relationshipScopes(ctx, a)); err != nil {
 			return nil, mapRelationshipErr(err)
@@ -332,15 +334,36 @@ func relationshipScopes(ctx context.Context, a *authenticator) storage.Relations
 	return storage.RelationshipScopes{
 		ComponentRead: a.scopeFor(ctx, "component", "read"), ComponentUpdate: a.scopeFor(ctx, "component", "update"),
 		SystemRead: a.scopeFor(ctx, "system", "read"), SystemUpdate: a.scopeFor(ctx, "system", "update"),
+		ComponentCommand: a.scopeFor(ctx, "command", "issue"),
 	}
 }
 
 // ErrRelationshipEndOutOfScope is the 403 for an end the caller reads but
-// holds no update over. Reached only for an end the caller can read, so
+// holds no update over, such as on a purge. A link refused for the rights
+// it needs says them all (linkRefusal). Reached only for an end the caller can read, so
 // naming it discloses nothing.
-const ErrRelationshipEndOutOfScope = "the %s %s is outside the %s:update scope your grants resolve to; a relationship writes onto both its ends, so both must be in scope. Ask for a %s:update grant covering it."
+const ErrRelationshipEndOutOfScope = "the %s %s is outside the %s:update scope your grants resolve to. Ask for a %s:update grant covering it."
+
+// linkRefusal is the 403 for a link whose maker lacks some of its rights: each
+// one, and the component or system it is missing on, among those the caller can
+// read.
+func linkRefusal(e *storage.LinkRightsError) error {
+	var lacks []string
+	for _, m := range e.Missing {
+		lacks = append(lacks, fmt.Sprintf("%s on the %s %s %s", m.Permission, m.End, m.On.Kind, m.On.Name))
+	}
+	list := strings.Join(lacks, ", ")
+	if n := len(lacks); n > 1 {
+		list = strings.Join(lacks[:n-1], ", ") + " and " + lacks[n-1]
+	}
+	return huma.Error403Forbidden("a link needs rights on both ends. You are missing " + list + ". Ask for a grant that covers it.")
+}
 
 func mapRelationshipErr(err error) error {
+	var rights *storage.LinkRightsError
+	if errors.As(err, &rights) {
+		return linkRefusal(rights)
+	}
 	var inUse *storage.RelationshipInUseError
 	if errors.As(err, &inUse) {
 		return huma.Error409Conflict("a command sent through this relationship is not settled yet: " + strings.Join(inUse.Commands, ", ") + "; purge it once each has settled, failed or timed out")
@@ -361,6 +384,8 @@ func mapRelationshipErr(err error) error {
 	switch {
 	case errors.Is(err, storage.ErrRelationshipNotFound):
 		return huma.Error404NotFound("relationship not found")
+	case errors.Is(err, storage.ErrRelationshipForbidden):
+		return huma.Error403Forbidden("ending a relationship takes update on one of its ends, and both are outside the scope your grants resolve to. Ask for a component:update or system:update grant covering either one.")
 	case errors.Is(err, storage.ErrRelationshipTypeUnknown):
 		return huma.Error422UnprocessableEntity("unknown relationship type: GET /relationship-types lists them")
 	case errors.Is(err, storage.ErrMembershipListNeedsEnd):

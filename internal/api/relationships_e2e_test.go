@@ -241,13 +241,15 @@ func TestTheFleetListRefusesMembershipsWithNoEndNamed(t *testing.T) {
 
 // Reads leave out what the caller cannot read, with no count of it (#3633): a
 // viewer of room-a who cannot read the service sees no relationship there, and
-// a write needs both ends: a room editor with no read on the service is a
-// non-disclosing 404 on the upstream.
+// making one takes rights on the service too: an editor of the room and of another
+// component is a non-disclosing 404 on a service it cannot read, and a 403 on
+// one it can.
 func TestRelationshipsLeaveOutAnEndTheCallerCannotRead(t *testing.T) {
 	t.Parallel()
 	f := newRelationshipE2E(t)
 	f.c.do(f.owner, http.MethodPost, "/relationships", manageSystemBody("ucc-cloud", "R-1", "room-a"), http.StatusCreated)
-	roomA := f.user("room-a-editor", grant{role: "room-editor", scopeKind: "system", scopeID: f.ids["room-a"]})
+	panel := grant{role: "component-editor", scopeKind: "component", scopeID: f.ids["panel-1"]}
+	roomA := f.user("room-a-editor", grant{role: "room-editor", scopeKind: "system", scopeID: f.ids["room-a"]}, panel)
 	for _, path := range []string{"/systems/room-a/relationships", "/relationships"} {
 		raw := f.c.do(roomA, http.MethodGet, path, nil, http.StatusOK)
 		var l relationshipListWire
@@ -262,7 +264,7 @@ func TestRelationshipsLeaveOutAnEndTheCallerCannotRead(t *testing.T) {
 	if st, raw := f.c.send(roomA, http.MethodPost, "/relationships", manageSystemBody("ucc-cloud", "R-9", "room-a")); st != http.StatusNotFound || !strings.Contains(string(raw), "upstream") {
 		t.Errorf("managing from a service outside read = %d %s, want a 404 on the upstream", st, raw)
 	}
-	reader := f.user("room-a-service-reader", grant{role: "room-editor", scopeKind: "system", scopeID: f.ids["room-a"]}, grant{role: "viewer", scopeKind: "all"})
+	reader := f.user("room-a-service-reader", grant{role: "room-editor", scopeKind: "system", scopeID: f.ids["room-a"]}, panel, grant{role: "viewer", scopeKind: "all"})
 	if st, raw := f.c.send(reader, http.MethodPost, "/relationships", manageSystemBody("ucc-cloud", "R-9", "room-a")); st != http.StatusForbidden || !strings.Contains(string(raw), "component:update") {
 		t.Errorf("managing from a readable, unwritable service = %d %s, want 403 naming component:update", st, raw)
 	}
@@ -487,9 +489,10 @@ func manageBody(upstream, value, component string) map[string]any {
 // A manages relationship to a component over HTTP (#3633): made on a record,
 // listed for its component, refused on no record, for a record already
 // placed and in a loop with a plain reason, ended
-// and purged, each a person's write with one audit row. It costs update on
-// both components: one outside the caller's read is a 404 that names only the
-// end, and one it reads but cannot write a 403.
+// and purged, each a person's write with one audit row. The managing
+// component's side makes it (#3889): one outside the caller's read is a 404
+// that names only the end, and one it reads but cannot write a 403. Either
+// side ends it, whether or not it can read the other.
 func TestManagesAComponentOverHTTP(t *testing.T) {
 	t.Parallel()
 	f := newRelationshipE2E(t)
@@ -529,8 +532,11 @@ func TestManagesAComponentOverHTTP(t *testing.T) {
 		t.Errorf("managed by a readable, unwritable component = %d %s, want a 403 naming the upstream", st, raw)
 	}
 	for _, who := range []string{downOnly, upOnly} {
-		if st, raw := f.c.send(who, http.MethodDelete, "/relationships/"+r.ID, nil); st != http.StatusNotFound {
-			t.Errorf("ending it with one end in read = %d %s, want 404", st, raw)
+		var other relationshipWire
+		mustJSON(t, f.c.do(f.owner, http.MethodPost, "/relationships", manageBody("ucc-cloud", "D-7", "panel-1"), http.StatusCreated), &other)
+		f.c.do(who, http.MethodDelete, "/relationships/"+other.ID, nil, http.StatusNoContent)
+		if st, raw := f.c.send(who, http.MethodPost, "/relationships/"+other.ID+":purge", nil); st != http.StatusNotFound {
+			t.Errorf("purging it with one end in read = %d %s, want 404", st, raw)
 		}
 	}
 	f.c.do(f.owner, http.MethodDelete, "/relationships/"+r.ID, nil, http.StatusNoContent)

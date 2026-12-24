@@ -72,7 +72,9 @@ its outpost's detail, and a task has no console panel of its own.
 sit at each, drawn from one projection, `GET /views/fleet`, rather than a component row per mark. Its
 model is one pure function (`web/src/lib/outline.ts`) that nests the locations, folds single-child
 chains, and counts systems by health; what may sit under a location is read from its type's
-`allowed_parent_types`, never from a type's name.
+`allowed_parent_types`, never from a type's name. A location the reader may not open comes with no id
+([ADR-3888](/developer/architecture/decisions/adr-3888/)), so the outline knows it by its path of names.
+That key is never written to the browser or the address, and the row starts open on every visit.
 
 A **detail view** is one per system, with its location as context
 ([ADR-0139](/developer/architecture/decisions/adr-0139/)): a location card above the system card, then tabs that are URL
@@ -83,6 +85,11 @@ card. Where a view lands is pure (`web/src/lib/detail.ts`).
 A **blade** is the right-hand panel a list row opens (`BladeStack`). A fleet blade renders the detail
 view's own body, so there is one way to look at a thing. While a blade is open the shell behind it is
 `inert`: focus, the accessibility tree and clicks reach only the top blade.
+
+Explore's view is in its address: `?open=<uuid>` is the root blade, bound by the same
+`useDrawerAddress` the list pages use, and `?expanded=` lists the opened locations
+(`web/src/lib/explore_address.ts`). Opening a panel adds a history entry; opening a location replaces
+the current one.
 
 **A name-shaped address** (`/web/components/mic-1`) resolves to the uuid and redirects, keeping its query
 string, when it names exactly one visible entity; when it names several, the page says so and points

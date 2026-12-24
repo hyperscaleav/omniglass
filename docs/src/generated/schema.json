@@ -985,7 +985,7 @@
     "checks": [
      {
       "name": "approval_rejection_kind_check",
-      "expr": "CHECK ((kind = ANY (ARRAY['ambiguous_match'::text, 'link_move'::text, 're_point'::text])))"
+      "expr": "CHECK ((kind = ANY (ARRAY['first_match'::text, 'ambiguous_match'::text, 'link_move'::text, 're_point'::text])))"
      }
     ]
    },
@@ -1069,11 +1069,6 @@
       "name": "line",
       "type": "text",
       "nullable": false
-     },
-     {
-      "name": "proof_relationship_id",
-      "type": "uuid",
-      "nullable": true
      }
     ]
    },
@@ -1872,12 +1867,17 @@
       "name": "observed_at",
       "type": "timestamp with time zone",
       "nullable": false
+     },
+     {
+      "name": "record_id",
+      "type": "uuid",
+      "nullable": true
      }
     ],
     "checks": [
      {
       "name": "property_observed_owner_arc_check",
-      "expr": "CHECK ((num_nonnulls(component_id, system_id, location_id, outpost_id) = 1))"
+      "expr": "CHECK ((num_nonnulls(component_id, system_id, location_id, outpost_id, record_id) = 1))"
      }
     ]
    },
@@ -1963,6 +1963,115 @@
       "name": "resumed_at",
       "type": "timestamp with time zone",
       "nullable": true
+     }
+    ]
+   },
+   "record_value_move": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "bigint",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "lane",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "record_id",
+      "type": "uuid",
+      "nullable": true
+     },
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "was_id",
+      "type": "uuid",
+      "nullable": true
+     },
+     {
+      "name": "at_type",
+      "type": "uuid",
+      "nullable": true
+     },
+     {
+      "name": "at_instance",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "at_ts",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "at_id",
+      "type": "bigint",
+      "nullable": true
+     },
+     {
+      "name": "from_series",
+      "type": "bigint",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "metric_series.id"
+     },
+     {
+      "name": "to_series",
+      "type": "bigint",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "metric_series.id"
+     },
+     {
+      "name": "from_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "until_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     }
+    ],
+    "checks": [
+     {
+      "name": "record_value_move_check",
+      "expr": "CHECK (((lane = 'metric'::text) = ((from_series IS NOT NULL) AND (to_series IS NOT NULL))))"
+     },
+     {
+      "name": "record_value_move_check1",
+      "expr": "CHECK (((lane = 'rules'::text) = ((from_at IS NULL) AND (until_at IS NULL))))"
+     },
+     {
+      "name": "record_value_move_check2",
+      "expr": "CHECK (((lane = 'rules'::text) OR (record_id IS NOT NULL)))"
+     },
+     {
+      "name": "record_value_move_check3",
+      "expr": "CHECK ((num_nonnulls(component_id, system_id) \u003c= 1))"
+     },
+     {
+      "name": "record_value_move_check4",
+      "expr": "CHECK (((lane \u003c\u003e 'rules'::text) OR (num_nonnulls(component_id, system_id) = 1)))"
+     },
+     {
+      "name": "record_value_move_lane_check",
+      "expr": "CHECK ((lane = ANY (ARRAY['metric'::text, 'property'::text, 'event'::text, 'log_line'::text, 'rules'::text])))"
      }
     ]
    },
@@ -2349,6 +2458,47 @@
       "type": "boolean",
       "nullable": false,
       "default": "false"
+     },
+     {
+      "name": "first_match",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
+     },
+     {
+      "name": "proposed_since",
+      "type": "ARRAY",
+      "nullable": false,
+      "default": "'{}'::timestamp with time zone[]"
+     },
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()"
+     },
+     {
+      "name": "unlinked_from",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "was_linked",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
+     },
+     {
+      "name": "has_values",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
+     },
+     {
+      "name": "proposal",
+      "type": "integer",
+      "nullable": false,
+      "default": "0"
      }
     ],
     "checks": [
@@ -2359,6 +2509,12 @@
      {
       "name": "service_record_target_kind_check",
       "expr": "CHECK ((target_kind = ANY (ARRAY['component'::text, 'system'::text])))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "service_record_id_key",
+      "definition": "CREATE UNIQUE INDEX service_record_id_key ON public.service_record USING btree (id)"
      }
     ]
    },
@@ -7819,6 +7975,11 @@
       "name": "upstream_component_id",
       "type": "uuid",
       "nullable": true
+     },
+     {
+      "name": "record_id",
+      "type": "uuid",
+      "nullable": true
      }
     ],
     "checks": [
@@ -7828,11 +7989,11 @@
      },
      {
       "name": "event_owner_arc_check",
-      "expr": "CHECK ((((owner_kind = 'component'::text) AND (component_id IS NOT NULL) AND (system_id IS NULL) AND (location_id IS NULL) AND (outpost_id IS NULL)) OR ((owner_kind = 'system'::text) AND (system_id IS NOT NULL) AND (component_id IS NULL) AND (location_id IS NULL) AND (outpost_id IS NULL)) OR ((owner_kind = 'location'::text) AND (location_id IS NOT NULL) AND (component_id IS NULL) AND (system_id IS NULL) AND (outpost_id IS NULL)) OR ((owner_kind = 'outpost'::text) AND (outpost_id IS NOT NULL) AND (component_id IS NULL) AND (system_id IS NULL) AND (location_id IS NULL))))"
+      "expr": "CHECK (((num_nonnulls(component_id, system_id, location_id, outpost_id) =\nCASE owner_kind\n    WHEN 'record'::text THEN 0\n    ELSE 1\nEND) AND (\nCASE owner_kind\n    WHEN 'component'::text THEN component_id\n    WHEN 'system'::text THEN system_id\n    WHEN 'location'::text THEN location_id\n    WHEN 'outpost'::text THEN outpost_id\n    ELSE record_id\nEND IS NOT NULL)))"
      },
      {
       "name": "event_owner_kind_check",
-      "expr": "CHECK ((owner_kind = ANY (ARRAY['component'::text, 'system'::text, 'location'::text, 'outpost'::text])))"
+      "expr": "CHECK ((owner_kind = ANY (ARRAY['component'::text, 'system'::text, 'location'::text, 'outpost'::text, 'record'::text])))"
      },
      {
       "name": "event_provenance_check",
@@ -7944,7 +8105,7 @@
      {
       "name": "component_id",
       "type": "uuid",
-      "nullable": false,
+      "nullable": true,
       "fk": true,
       "fk_target": "component.id"
      },
@@ -7994,6 +8155,17 @@
       "name": "upstream_component_id",
       "type": "uuid",
       "nullable": true
+     },
+     {
+      "name": "record_id",
+      "type": "uuid",
+      "nullable": true
+     }
+    ],
+    "checks": [
+     {
+      "name": "log_line_subject_check",
+      "expr": "CHECK (((component_id IS NOT NULL) OR (record_id IS NOT NULL)))"
      }
     ]
    },
@@ -8268,16 +8440,27 @@
       "name": "upstream_component_id",
       "type": "uuid",
       "nullable": true
+     },
+     {
+      "name": "record_id",
+      "type": "uuid",
+      "nullable": true
+     },
+     {
+      "name": "record_proposal",
+      "type": "integer",
+      "nullable": false,
+      "default": "0"
      }
     ],
     "checks": [
      {
       "name": "metric_series_owner_arc_check",
-      "expr": "CHECK ((((owner_kind = 'component'::text) AND (component_id IS NOT NULL) AND (system_id IS NULL) AND (location_id IS NULL) AND (outpost_id IS NULL)) OR ((owner_kind = 'system'::text) AND (system_id IS NOT NULL) AND (component_id IS NULL) AND (location_id IS NULL) AND (outpost_id IS NULL)) OR ((owner_kind = 'location'::text) AND (location_id IS NOT NULL) AND (component_id IS NULL) AND (system_id IS NULL) AND (outpost_id IS NULL)) OR ((owner_kind = 'outpost'::text) AND (outpost_id IS NOT NULL) AND (component_id IS NULL) AND (system_id IS NULL) AND (location_id IS NULL))))"
+      "expr": "CHECK (((num_nonnulls(component_id, system_id, location_id, outpost_id) =\nCASE owner_kind\n    WHEN 'record'::text THEN 0\n    ELSE 1\nEND) AND (\nCASE owner_kind\n    WHEN 'component'::text THEN component_id\n    WHEN 'system'::text THEN system_id\n    WHEN 'location'::text THEN location_id\n    WHEN 'outpost'::text THEN outpost_id\n    ELSE record_id\nEND IS NOT NULL) AND ((record_id IS NULL) OR (upstream_component_id IS NOT NULL)) AND ((record_proposal = 0) OR (owner_kind = 'record'::text))))"
      },
      {
       "name": "metric_series_owner_kind_check",
-      "expr": "CHECK ((owner_kind = ANY (ARRAY['component'::text, 'system'::text, 'location'::text, 'outpost'::text])))"
+      "expr": "CHECK ((owner_kind = ANY (ARRAY['component'::text, 'system'::text, 'location'::text, 'outpost'::text, 'record'::text])))"
      },
      {
       "name": "metric_series_provenance_check",
@@ -8287,7 +8470,7 @@
     "uniques": [
      {
       "name": "metric_series_key",
-      "definition": "CREATE UNIQUE INDEX metric_series_key ON public.metric_series USING btree (owner_id, metric_type_id, instance, provenance, source, collector_outpost_id, upstream_component_id) NULLS NOT DISTINCT"
+      "definition": "CREATE UNIQUE INDEX metric_series_key ON public.metric_series USING btree (owner_id, metric_type_id, instance, provenance, source, collector_outpost_id, upstream_component_id, record_id, record_proposal) NULLS NOT DISTINCT"
      }
     ]
    },
@@ -9011,6 +9194,11 @@
       "name": "root_alarm_id",
       "type": "uuid",
       "nullable": true
+     },
+     {
+      "name": "record_id",
+      "type": "uuid",
+      "nullable": true
      }
     ],
     "checks": [
@@ -9024,11 +9212,11 @@
      },
      {
       "name": "property_owner_arc_check",
-      "expr": "CHECK ((((owner_kind = 'component'::text) AND (component_id IS NOT NULL) AND (system_id IS NULL) AND (location_id IS NULL) AND (outpost_id IS NULL)) OR ((owner_kind = 'system'::text) AND (system_id IS NOT NULL) AND (component_id IS NULL) AND (location_id IS NULL) AND (outpost_id IS NULL)) OR ((owner_kind = 'location'::text) AND (location_id IS NOT NULL) AND (component_id IS NULL) AND (system_id IS NULL) AND (outpost_id IS NULL)) OR ((owner_kind = 'outpost'::text) AND (outpost_id IS NOT NULL) AND (component_id IS NULL) AND (system_id IS NULL) AND (location_id IS NULL))))"
+      "expr": "CHECK (((num_nonnulls(component_id, system_id, location_id, outpost_id) =\nCASE owner_kind\n    WHEN 'record'::text THEN 0\n    ELSE 1\nEND) AND (\nCASE owner_kind\n    WHEN 'component'::text THEN component_id\n    WHEN 'system'::text THEN system_id\n    WHEN 'location'::text THEN location_id\n    WHEN 'outpost'::text THEN outpost_id\n    ELSE record_id\nEND IS NOT NULL)))"
      },
      {
       "name": "property_owner_kind_check",
-      "expr": "CHECK ((owner_kind = ANY (ARRAY['component'::text, 'system'::text, 'location'::text, 'outpost'::text])))"
+      "expr": "CHECK ((owner_kind = ANY (ARRAY['component'::text, 'system'::text, 'location'::text, 'outpost'::text, 'record'::text])))"
      },
      {
       "name": "property_provenance_check",

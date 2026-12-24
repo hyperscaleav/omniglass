@@ -232,10 +232,10 @@ test.describe("operator console", () => {
     await expect(page.getByRole("heading", { level: 1 })).toContainText(draftedLabel);
 
     // Clean up after the run, and prove on the way that a component placed
-    // nowhere is still findable: it sits in the outline's "Placed nowhere you
-    // can see" outpost, whose row blade carries the confirm-delete (#799).
+    // nowhere is still findable: it sits in the outline's "Not placed" group,
+    // whose row blade carries the confirm-delete (#799).
     await page.goto("/web/explore");
-    await page.getByRole("button", { name: "Expand Placed nowhere you can see" }).click();
+    await page.getByRole("button", { name: "Expand Not placed" }).click();
     const row = page.getByRole("treeitem").filter({ has: page.locator("[data-label]", { hasText: draftedLabel }) });
     await row.first().click();
     await expect(page.locator("aside[data-blade]")).toBeVisible();
@@ -420,7 +420,8 @@ test.describe("operator console", () => {
     const exploreCrumb = page.getByTestId("breadcrumb").getByRole("link", { name: "Explore" });
     await expect(exploreCrumb).toHaveAttribute("href", `/web/explore?node=${systemId}`);
     await exploreCrumb.click();
-    await page.waitForURL(new RegExp(`/web/explore\\?node=${systemId}$`));
+    // The outline adds what it has opened to the address (#3893).
+    await page.waitForURL(new RegExp(`/web/explore\\?node=${systemId}(&expanded=|$)`));
     await expect(rowOf(buildingLabel)).toHaveAttribute("aria-selected", "true");
 
     // The campus holds two buildings and no system: a folder, its own card
@@ -436,7 +437,7 @@ test.describe("operator console", () => {
 
     // The retired canvas address lands on the outline.
     await page.goto("/web/fleet");
-    await page.waitForURL(/\/web\/explore$/);
+    await page.waitForURL(/\/web\/explore(\?expanded=[^&]*)?$/);
     await expect(page.getByRole("tree", { name: "Locations" })).toBeVisible();
 
     // Clean up: the system through its blade (the blade delete under test),

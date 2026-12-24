@@ -348,6 +348,17 @@ async function play(page, base, step, total, cursor, phase, redraw = async () =>
       await overlay(page, 'cursor', { ...cursor, ms: 0 });
       await page.waitForTimeout(PACE.load);
       return;
+    case 'back':
+    case 'reload':
+      // Like goto, a reload is a new document: the caption and cursor go up again.
+      at('act', ACT_TIMEOUT);
+      if (step.kind === 'back') await page.goBack({ timeout: ACT_TIMEOUT });
+      else await page.reload({ waitUntil: 'load', timeout: ACT_TIMEOUT });
+      await overlay(page, 'caption', { text: step.caption, n: step.n, total });
+      await redraw();
+      await overlay(page, 'cursor', { ...cursor, ms: 0 });
+      await page.waitForTimeout(PACE.load);
+      return;
     case 'press':
       at('act', null);
       await page.keyboard.press(step.key);
@@ -397,8 +408,14 @@ async function play(page, base, step, total, cursor, phase, redraw = async () =>
     await page.waitForTimeout(PACE.aside);
     at('act', ACT_TIMEOUT + step.text.length * PACE.key);
     await el.pressSequentially(step.text, { delay: PACE.key, timeout: ACT_TIMEOUT + step.text.length * PACE.key });
-  } else {
+  } else if (await el.evaluate((n) => n.tagName === 'SELECT')) {
     await el.selectOption(step.value, { timeout: ACT_TIMEOUT });
+  } else {
+    // A searchable picker (#3914): type the value, then take the option whose
+    // second line names it ("key" or "key · unit").
+    await el.fill(step.value, { timeout: ACT_TIMEOUT });
+    const named = page.getByText(new RegExp(`^${step.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( · .*)?$`));
+    await page.getByRole('option').filter({ has: named }).click({ timeout: ACT_TIMEOUT });
   }
   await overlay(page, 'ring', null);
 }

@@ -75,6 +75,13 @@ async function mount(opts: { list?: User[]; archived?: User[]; me?: Me; over?: T
 afterEach(() => window.history.pushState({}, "", "/"));
 
 describe("Users page", () => {
+  it("names each open button by the name the row shows, not its id", async () => {
+    await mount();
+    expect(screen.getByRole("button", { name: "Open Alice Ng" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open ingest-bot" })).toBeTruthy(); // a machine user
+    expect(screen.getByRole("button", { name: "Open bob" })).toBeTruthy(); // a person with no label
+  });
+
   it("renders a directory row per user: name, username, kind, and grant count", async () => {
     const { getByText, getAllByText } = await mount();
     expect(getByText("Alice Ng")).toBeTruthy();
@@ -504,5 +511,13 @@ describe("edit as a URL fact", () => {
     const posts = () => server.callsTo("POST", `/users/${uuidFor("u-alice")}/identity-links`);
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posts()[0].body).toEqual({ identifier: "https://login.example.com|alice-2" });
+  });
+
+  it("shows the refused sign-in log line as code, with no backticks", async () => {
+    await mount();
+    fireEvent.click(screen.getByText("Alice Ng"));
+    const line = await screen.findByText("sso: sign-in refused");
+    expect(line.tagName).toBe("CODE");
+    expect(line.closest("p")?.textContent).not.toContain("`");
   });
 });

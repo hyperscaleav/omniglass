@@ -42,7 +42,9 @@ refs: [3869, 3633, 3040, 3803]
 - **What stays as it was.** A system's member list and its slots still leave out a member the reader cannot
   read. So do search, and a list of relationships
   ([ADR-3633](/developer/architecture/decisions/adr-3633/) decision 4). A location's own parent is named only
-  where the reader can open it, since the rule is about components and systems.
+  where the reader can open it, since the rule is about components and systems. **Amended (#3888):**
+  Explore names every location above whatever the reader can open, a location included
+  ([ADR-3888](/developer/architecture/decisions/adr-3888/)).
 - **Cost accepted:** the name and label of a system or a location now show to anyone who can read a
   component in it, so a sensitive name would show too.
 - **Not chosen:** a nested object under a new key for each field (`location_ref`). It would say the same

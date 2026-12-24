@@ -4,7 +4,7 @@ import { Dynamic } from "@solidjs/web";
 import Popover from "./ui/Popover";
 import { ChevronRight, CircleCheck, LayoutDashboard, OctagonX, Plus, TriangleAlert, resolveIcon } from "./icons";
 import type { ComponentGroup, ComponentRow, Lights, LocationNode } from "../lib/outline";
-import { NO_COMPONENTS } from "../lib/outline";
+import { isOpenable, NO_COMPONENTS, wornSystem } from "../lib/outline";
 import { HEALTH_HUE, type HealthState } from "../lib/health";
 import OutlineName from "./OutlineName";
 import Tooltip from "./ui/Tooltip";
@@ -139,10 +139,11 @@ export default function Outline(props: {
   // row is several locations, and the outer ones must stay reachable, or a campus
   // of one building could never gain a second.
   const addTargets = (n: LocationNode): AddTarget[] =>
-    n.id === "unplaced" ? [] : n.chain.map((c) => ({ id: c.id, label: c.label, kinds: props.addOptions(c) })).filter((t) => t.kinds.length > 0);
-  // A header per system only where a location holds several; the node of
-  // systems placed out of sight exists to list them, so it always heads.
-  const grouped = (n: LocationNode) => n.id === "unplaced" || n.groups.filter((g) => g.system).length > 1;
+    !isOpenable(n) ? [] : n.chain.map((c) => ({ id: c.id, label: c.label, kinds: props.addOptions(c) })).filter((t) => t.kinds.length > 0);
+  // A header per system only where a location holds several, and always under a
+  // row that does not open: it cannot stand for the system, so the system has a
+  // row of its own.
+  const grouped = (n: LocationNode) => !isOpenable(n) || n.groups.filter((g) => g.system).length > 1;
   const rows = createMemo<Row[]>(() => {
     const out: Row[] = [];
     const walk = (n: LocationNode, depth: number, parent: string | null, within: string) => {
@@ -181,8 +182,9 @@ export default function Outline(props: {
   const targetOf = (r: Row): OpenTarget | null => {
     if (r.kind === "component") return { kind: "component", id: r.row.id };
     if (r.kind === "group") return { kind: "system", id: r.group.system!.id };
-    if (r.node.id === "unplaced") return null;
-    return r.node.systems.length === 1 ? { kind: "system", id: r.node.systems[0].id } : { kind: "location", id: r.node.id };
+    if (!isOpenable(r.node)) return null;
+    const worn = wornSystem(r.node);
+    return worn ? { kind: "system", id: worn.id } : { kind: "location", id: r.node.id };
   };
   // Only a row that would open onto something wears a chevron: a location whose
   // one system holds no components yet has nothing beneath it.
@@ -192,7 +194,7 @@ export default function Outline(props: {
   // into it, and to the system it wears; a header or a component to its own.
   const answersTo = (r: Row, id: string) =>
     r.kind === "location"
-      ? r.node.chain.some((c) => c.id === id) || (r.node.id !== "unplaced" && r.node.systems.length === 1 && r.node.systems[0].id === id)
+      ? r.node.chain.some((c) => c.id === id) || wornSystem(r.node)?.id === id
       : (r.kind === "component" ? r.row.id : r.group.system!.id) === id;
 
   const onKey = (e: KeyboardEvent, r: Row, i: number) => {
@@ -249,6 +251,7 @@ export default function Outline(props: {
           const r = () => at().row;
           const i = () => at().index;
           const node = () => { const x = r(); return x.kind === "location" ? x.node : undefined; };
+          const plain = () => node()?.plain === true;
           const comp = () => { const x = r(); return x.kind === "component" ? x.row : undefined; };
           const grp = () => { const x = r(); return x.kind === "group" ? x.group : undefined; };
           const issue = () => { const x = r(); return x.kind === "component" ? props.issueOf?.(x.row.id) : undefined; };
@@ -273,7 +276,10 @@ export default function Outline(props: {
                 else if (expandable(r())) props.onToggle((r() as { node: LocationNode }).node, false);
               }}
             >
-              <span class="flex min-w-0 items-center gap-2 pr-4" style={{ "padding-left": `calc(${r().depth} * var(--og-indent))` }}>
+              {/* A location the reader may not open has a name and nothing else, so
+                  its name takes the whole row (ADR-3888): the locations above a
+                  thing are what the row is there to say, and none is cut short. */}
+              <span class={["flex min-w-0 items-center gap-2 pr-4", { "col-span-full": plain() }]} style={{ "padding-left": `calc(${r().depth} * var(--og-indent))` }}>
                 <Show
                   when={r().kind === "location" && expandable(r())}
                   fallback={<span class="w-4 flex-none" aria-hidden="true" />}
@@ -281,7 +287,7 @@ export default function Outline(props: {
                   <button
                     type="button"
                     tabindex={-1}
-                    class="grid h-4 w-4 flex-none cursor-pointer place-items-center rounded text-faint hover:text-base-content"
+                    class="og-tap grid h-4 w-4 flex-none cursor-pointer place-items-center rounded text-faint hover:text-base-content"
                     aria-label={expanderName(isOpen(), node()!.chain[node()!.chain.length - 1].label, expanderWithin((r() as { within: string }).within, node()!.chain))}
                     onClick={(e) => { e.stopPropagation(); if (r().kind === "location") props.onToggle(node()!, e.altKey); }}
                   >
@@ -315,14 +321,14 @@ export default function Outline(props: {
                         </Show>
                         <Tooltip as="span" class="flex min-w-0 items-baseline" content={n().chain.map((c) => c.label).join(" / ")}>
                           <Show when={n().chain.length > 1}>
-                            <span class="min-w-[1.25em] shrink-[999] truncate font-medium text-muted @max-[28rem]:hidden">
+                            <span class={["min-w-[1.25em] shrink-[999] truncate font-medium text-muted", { "@max-[28rem]:hidden": !n().plain }]}>
                               <For each={n().chain.slice(0, -1)}>
                                 {(c, i) => <>{i() > 0 && <span class="mx-1.5 text-faint">/</span>}{c.label}</>}
                               </For>
                             </span>
-                            <span class="mx-1.5 shrink-0 text-faint @max-[28rem]:hidden">/</span>
+                            <span class={["mx-1.5 shrink-0 text-faint", { "@max-[28rem]:hidden": !n().plain }]}>/</span>
                           </Show>
-                          <OutlineName kind={soleName(n()) ? "address" : "location"} label={n().chain[n().chain.length - 1].label} class="min-w-0" />
+                          <OutlineName kind={n().plain ? "plain" : soleName(n()) ? "address" : "location"} label={n().chain[n().chain.length - 1].label} class="min-w-0" />
                         </Tooltip>
                       </>
                     );
@@ -353,32 +359,34 @@ export default function Outline(props: {
                   })()}
                 </Show>
               </span>
-              <span class={`truncate pr-4 text-muted ${ROOMY_ONLY}`}>{r().kind === "location" ? node()!.type : ""}</span>
-              <span data-testid={r().kind === "location" && node()!.systems.length === 1 ? "standard" : undefined} class={`truncate pr-4 text-base-content/75 ${WIDE_ONLY}`}>
-                {r().kind === "location"
-                  ? (node()!.systems.length === 1 ? node()!.systems[0].standard : "")
-                  : r().kind === "component" ? comp()!.product : grp()!.system!.standard}
-              </span>
-              <Tooltip as="span"
-                class={[`pr-4 text-[13px] leading-4 ${NARROW_HIDDEN}`, { "text-error": !!issue(), "text-muted": !issue(), truncate: r().kind !== "location" }]}
-                content={issue()}
-              >
-                {r().kind === "location" ? <DetailText text={node()!.contents} /> : r().kind === "group" && grp()!.components.length === 0 ? NO_COMPONENTS : (issue() ?? "")}
-              </Tooltip>
-              <span>
-                {r().kind === "location"
-                  ? <HealthSlots lights={node()!.lights} />
-                  : r().kind === "component" ? <HealthSlots single={comp()!.health} /> : <HealthSlots single={grp()!.system!.health} />}
-              </span>
-              <span class="grid place-items-center" onClick={(e) => e.stopPropagation()}>
-                <Show when={r().kind === "location" && addTargets(node()!)}>
-                  {(targets) => (
-                    <Show when={targets().length > 0}>
-                      <AddMenu name={(r() as { node: LocationNode }).node.chain.map((c) => c.label).join(" / ")} targets={targets()} onAdd={props.onAdd} />
-                    </Show>
-                  )}
-                </Show>
-              </span>
+              <Show when={!plain()}>
+                <span class={`truncate pr-4 text-muted ${ROOMY_ONLY}`}>{r().kind === "location" ? node()!.type : ""}</span>
+                <span data-testid={r().kind === "location" && wornSystem(node()!) ? "standard" : undefined} class={`truncate pr-4 text-base-content/75 ${WIDE_ONLY}`}>
+                  {r().kind === "location"
+                    ? (wornSystem(node()!)?.standard ?? "")
+                    : r().kind === "component" ? comp()!.product : grp()!.system!.standard}
+                </span>
+                <Tooltip as="span"
+                  class={[`pr-4 text-[13px] leading-4 ${NARROW_HIDDEN}`, { "text-error": !!issue(), "text-muted": !issue(), truncate: r().kind !== "location" }]}
+                  content={issue()}
+                >
+                  {r().kind === "location" ? <DetailText text={node()!.contents} /> : r().kind === "group" && grp()!.components.length === 0 ? NO_COMPONENTS : (issue() ?? "")}
+                </Tooltip>
+                <span>
+                  {r().kind === "location"
+                    ? <HealthSlots lights={node()!.lights} />
+                    : r().kind === "component" ? <HealthSlots single={comp()!.health} /> : <HealthSlots single={grp()!.system!.health} />}
+                </span>
+                <span class="grid place-items-center" onClick={(e) => e.stopPropagation()}>
+                  <Show when={r().kind === "location" && addTargets(node()!)}>
+                    {(targets) => (
+                      <Show when={targets().length > 0}>
+                        <AddMenu name={(r() as { node: LocationNode }).node.chain.map((c) => c.label).join(" / ")} targets={targets()} onAdd={props.onAdd} />
+                      </Show>
+                    )}
+                  </Show>
+                </span>
+              </Show>
             </div>
           );
         }}
@@ -389,7 +397,10 @@ export default function Outline(props: {
 
 // The name of the one system a location wears, when the location's own label
 // is only its address (#2757); a system named for its room has none to add.
-const soleName = (n: LocationNode): string | undefined => (n.id !== "unplaced" && n.systems.length === 1 && n.systems[0].address ? n.systems[0].label : undefined);
+const soleName = (n: LocationNode): string | undefined => {
+  const worn = wornSystem(n);
+  return worn?.address ? worn.label : undefined;
+};
 
 const KIND_LABEL: Record<AddKind, string> = { location: "Location", system: "System", component: "Component" };
 

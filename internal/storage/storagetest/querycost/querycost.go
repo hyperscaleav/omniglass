@@ -215,7 +215,7 @@ func measure(t *testing.T, p Path, items int) Run {
 	plans := slowestPlans(logUpTo(t, db.Conn, logged, "path done"))
 	for _, c := range costs {
 		if pl, ok := plans[c.id]; ok {
-			c.Plan, c.Read = pl, rowsRead(pl)
+			c.Plan, c.Read = pl, RowsRead(pl)
 		}
 		// Two ids can share one text (a temp table's, a search path's).
 		if had, ok := out.Costs[c.SQL]; ok {

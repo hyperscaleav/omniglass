@@ -55,6 +55,8 @@ func (b *backlogStore) PruneAssistantConversations(ctx context.Context, before t
 	return b.PruneSamples(ctx, "assistant_conversation", before, limit)
 }
 
+func (b *backlogStore) PruneRecords(context.Context, time.Time, int) (int64, error) { return 0, nil }
+
 // PruneEndedInstances is the ended table instance lane of the same store,
 // keyed "table_instance".
 func (b *backlogStore) PruneEndedInstances(ctx context.Context, before time.Time, limit int) (int64, error) {

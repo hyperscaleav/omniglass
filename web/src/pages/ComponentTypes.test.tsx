@@ -324,9 +324,9 @@ describe("ComponentTypes page", () => {
       return el as HTMLElement;
     });
     expect(within(pristine).queryByText("Restore default")).toBeNull();
-    // A shipped row that is still pristine greys its destructive slot with the
-    // official sentence: nothing to delete, nothing yet to discard.
-    expect(within(pristine).getByTestId("footer-note").textContent).toBe("Official, read-only");
+    // A shipped row that is still pristine has nothing to delete or discard, and
+    // Edit is live, so the note says where an edit goes (#3918).
+    expect(within(pristine).getByTestId("footer-note").textContent).toBe("Official, edits save as your own version");
     expect(within(pristine).queryByLabelText("Delete")).toBeNull();
 
     fireEvent.click(screen.getByText("House Projector"));

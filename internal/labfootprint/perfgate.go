@@ -42,6 +42,17 @@ import (
 // ceiling sits clear of a healthy run's window-to-window spread.
 const ConsumerLaneBusyCeiling = 0.7
 
+// LatencyFloorMS is the least a p95 latency figure may move, or spread across
+// runs, before the gate counts it (#3142). A tolerance that is only a share of
+// the median is too fine to measure on a tiny figure: 20 % of a 0.05 ms p95 is
+// 0.01 ms. The host records endpoint latency in buckets 0.004 ms wide there,
+// and runs of the same build were seen 0.012 ms (three buckets) apart, which
+// is timer and scheduler noise. 0.02 ms sits above that, and below the
+// smallest figure in a committed baseline (0.029 ms), so a tiny latency that
+// doubles still fails. Above a 0.1 ms median the 20 % share is the wider of
+// the two, so the floor changes nothing there.
+const LatencyFloorMS = 0.02
+
 // PerfClass is how a figure gates.
 type PerfClass string
 
@@ -180,6 +191,9 @@ type gatedFamily struct {
 	Family    string
 	Class     PerfClass
 	Tolerance float64
+	// Floor is the least the tolerance allows, in the figure's own unit,
+	// whatever share of the baseline Tolerance comes to. 0 is no floor.
+	Floor float64
 	// TwoSided figures fail past the tolerance either way: a rate that falls
 	// is a change in what the lab does, not an improvement.
 	TwoSided bool
@@ -262,7 +276,7 @@ func gatedFamilies() []gatedFamily {
 			"WAL one evaluation of a rule kind writes, claim overhead included; moves with checkpoint timing, so its tolerance is wider than a count's"),
 		unitCostFamily("unit_cost_db_ms_per_evaluation", ClassHostDependent, 0.20, "ms",
 			"database time one evaluation of a rule kind takes, claim overhead included"),
-		{Family: "endpoint_latency_p95_ms", Class: ClassHostDependent, Tolerance: 0.20, Unit: "ms",
+		{Family: "endpoint_latency_p95_ms", Class: ClassHostDependent, Tolerance: 0.20, Floor: LatencyFloorMS, Unit: "ms",
 			About: "the simulated endpoints' p95 service time, per protocol",
 			Read: func(r ScaleReport) map[string]float64 {
 				if r.Endpoints == nil {
@@ -276,7 +290,7 @@ func gatedFamilies() []gatedFamily {
 				}
 				return out
 			}},
-		{Family: "ingest_lag_p95_ms", Class: ClassHostDependent, Tolerance: 0.20, Unit: "ms",
+		{Family: "ingest_lag_p95_ms", Class: ClassHostDependent, Tolerance: 0.20, Floor: LatencyFloorMS, Unit: "ms",
 			About: "p95 from a sample's probe to its commit",
 			Read: func(r ScaleReport) map[string]float64 {
 				if r.IngestLagGap != nil || r.IngestLag.N == 0 {
@@ -300,7 +314,7 @@ func gatedFamilies() []gatedFamily {
 				}
 				return nil
 			}},
-		{Family: "fleet_view_p95_ms", Class: ClassHostDependent, Tolerance: 0.20, Unit: "ms",
+		{Family: "fleet_view_p95_ms", Class: ClassHostDependent, Tolerance: 0.20, Floor: LatencyFloorMS, Unit: "ms",
 			About: "p95 of the console's fleet view reads across the window",
 			Read: func(r ScaleReport) map[string]float64 {
 				if r.FleetView.N == 0 {
@@ -564,7 +578,10 @@ type FigureVerdict struct {
 	BaselineSpread float64    `json:"baseline_spread"`
 	Spread         float64    `json:"spread"`
 	Tolerance      float64    `json:"tolerance"`
-	Note           string     `json:"note,omitempty"`
+	// Floor is the figure's least allowed move in its own unit, 0 when it
+	// has none.
+	Floor float64 `json:"floor,omitempty"`
+	Note  string  `json:"note,omitempty"`
 }
 
 // PerfVerdict is a check: invalid, fail, noisy or pass, with every figure.
@@ -804,7 +821,7 @@ func gatedVerdicts(base Baseline, runs []ScaleReport, tol Tolerances, hostMatch 
 			}
 		}
 		for _, n := range baseNames {
-			fv := FigureVerdict{Name: n, Family: fam.Family, Class: fam.Class, Tolerance: t}
+			fv := FigureVerdict{Name: n, Family: fam.Family, Class: fam.Class, Tolerance: t, Floor: fam.Floor}
 			got := vals[n]
 			if len(got) > 0 {
 				fv.Observed, fv.Spread = medianSpread(got)
@@ -841,22 +858,32 @@ func gatedVerdicts(base Baseline, runs []ScaleReport, tol Tolerances, hostMatch 
 	return out
 }
 
+// allowance is how far a gated figure may move from median, in its own unit:
+// the tolerance's share of it, or the floor when that is more. The name is
+// which of the two it is, for a reader.
+func allowance(tolerance, floor, median float64) (float64, string) {
+	if share := tolerance * math.Abs(median); share >= floor {
+		return share, pct(tolerance) + " tolerance"
+	}
+	return floor, num(floor) + " ms floor"
+}
+
 // judge is a gated figure's status. It fails only when the median is past
 // the tolerance and past the combined spread (the baseline's runs' plus the
 // fresh runs'), so a figure whose own noise could hold the excess passes.
 // Fresh runs that spread past the tolerance could not have seen a regression
 // of that size, so read noisy rather than pass.
 func judge(f FigureVerdict, twoSided bool) (PerfStatus, string) {
-	tolAbs := f.Tolerance * math.Abs(f.Baseline)
+	tolAbs, name := allowance(f.Tolerance, f.Floor, f.Baseline)
 	excess := f.Delta
 	if twoSided {
 		excess = math.Abs(f.Delta)
 	}
 	switch {
 	case excess > tolAbs && excess > f.BaselineSpread+f.Spread:
-		return PerfFail, fmt.Sprintf("past its %s tolerance and the runs' combined spread", pct(f.Tolerance))
+		return PerfFail, fmt.Sprintf("past its %s and the runs' combined spread", name)
 	case f.Spread > tolAbs:
-		return PerfNoisy, fmt.Sprintf("the runs spread %s, past the %s tolerance: a regression this size could not be seen", num(f.Spread), pct(f.Tolerance))
+		return PerfNoisy, fmt.Sprintf("the runs spread %s, past the %s: a regression this size could not be seen", num(f.Spread), name)
 	case !twoSided && -f.Delta > tolAbs:
 		return PerfImproved, "better than its tolerance: refresh the baseline"
 	}
@@ -919,8 +946,8 @@ func GenerateBaseline(in PerfInputs, runs []ScaleReport, tol Tolerances) (Baseli
 				continue
 			}
 			med, spread := medianSpread(got)
-			if spread > t*math.Abs(med) {
-				bad = append(bad, fmt.Sprintf("%s spread %s over a median of %s, past its %s tolerance", n, num(spread), num(med), pct(t)))
+			if limit, name := allowance(t, fam.Floor, med); spread > limit {
+				bad = append(bad, fmt.Sprintf("%s spread %s over a median of %s, past its %s", n, num(spread), num(med), name))
 				continue
 			}
 			b.Figures = append(b.Figures, BaselineFigure{Name: n, Median: med, Spread: spread, Values: got})
@@ -1003,6 +1030,9 @@ func (v PerfVerdict) WriteTable(w io.Writer) {
 			}
 			spread = num(f.BaselineSpread) + "/" + num(f.Spread)
 			tol = pct(f.Tolerance)
+			if abs, _ := allowance(f.Tolerance, f.Floor, f.Baseline); f.Floor > 0 && abs == f.Floor {
+				tol = num(f.Floor) + " ms"
+			}
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", f.Status, f.Name, f.Class, num(f.Baseline), num(f.Observed), delta, spread, tol, f.Note)
 	}
@@ -1032,6 +1062,7 @@ type PerfFigureFact struct {
 	Family    string    `json:"family"`
 	Class     PerfClass `json:"class"`
 	Tolerance float64   `json:"tolerance"`
+	Floor     float64   `json:"floor,omitempty"`
 	TwoSided  bool      `json:"two_sided"`
 	Unit      string    `json:"unit,omitempty"`
 	About     string    `json:"about"`
@@ -1059,7 +1090,7 @@ func PerfGateFacts() PerfFacts {
 	}
 	for _, f := range gatedFamilies() {
 		out.Figures = append(out.Figures, PerfFigureFact{Family: f.Family, Class: f.Class, Tolerance: f.Tolerance,
-			TwoSided: f.TwoSided, Unit: f.Unit, About: f.About})
+			Floor: f.Floor, TwoSided: f.TwoSided, Unit: f.Unit, About: f.About})
 	}
 	for _, s := range lab.PerfSizes() {
 		out.Sizes = append(out.Sizes, PerfSizeFact{Name: s.Name, Scenario: s.Scenario, Systems: s.Systems,

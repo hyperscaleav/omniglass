@@ -583,7 +583,7 @@ function IdentityLinksSection(props: { id: string; linkable: boolean }) {
           <Button size="sm" intent="action" loading={busy()} disabled={!identifier().includes("|")} onClick={onLink}>Link</Button>
         </div>
         <p class="text-[11px] text-faint">
-          The subject is in the provider's admin console, and an unlinked sign-in logs the whole identifier on the server's `sso: sign-in refused` line.
+          The subject is in the provider's admin console, and an unlinked sign-in logs the whole identifier on the server's <code class="font-data">sso: sign-in refused</code> line.
         </p>
       </Show>
     </div>
@@ -637,12 +637,13 @@ function GrantEditor(props: { user: User; editing: boolean; canGrant: boolean; c
       <GrantBuilder
         userId={props.user.id}
         current={current()}
-        roles={(roles.data ?? []).map((r) => ({ id: r.id, label: entityLabel(r), title: [r.description, `Grants: ${(r.effective_permissions ?? r.permissions).join(", ")}`].filter(Boolean).join("\n\n") }))}
+        roles={(roles.data ?? []).map((r) => ({ id: r.id, name: r.name, label: entityLabel(r), title: [r.description, `Grants: ${(r.effective_permissions ?? r.permissions).join(", ")}`].filter(Boolean).join("\n\n") }))}
         entities={entities}
         scopeName={(id) => nameOf().get(id)}
         canGrant={props.editing && props.canGrant}
         canRevoke={props.editing && props.canRevoke}
         onSave={onSave}
+        emptyText="No grants yet. This user can sign in but has no permissions."
         bind={props.onBind}
       />
       <Show when={inherited().length}>

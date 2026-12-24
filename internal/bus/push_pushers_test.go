@@ -3,6 +3,7 @@ package bus_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -161,9 +162,9 @@ func TestAMeasuredCorporateLabReadsItsPushLane(t *testing.T) {
 	to := time.Now().UTC()
 	time.Sleep(5 * time.Millisecond)
 
-	// The seed leaves the platform's rooms to its driver's match (#3760), which
-	// needs the devices it lists. Nothing polls it here, so a person's hand links
-	// each room, a room a sign shares once (#2934).
+	// The seed links the platform's rooms but the one it leaves for a learner to
+	// approve and the rooms that hold only a sign (#3889). A person's hand links
+	// the rest, a room a sign shares once (#2934).
 	planRooms := map[string]bool{}
 	for _, site := range plan.Sites {
 		for _, ps := range site.Pushers {
@@ -179,7 +180,7 @@ func TestAMeasuredCorporateLabReadsItsPushLane(t *testing.T) {
 					if _, err := seedGW.CreateRelationship(f.ctx, "", storage.RelationshipSpec{
 						Type: relationship.TypeManages, UpstreamKind: relationship.KindComponent, Upstream: ps.Name,
 						DownstreamKind: relationship.KindSystem, Downstream: sys.Name, Key: "ucc-room-id", Value: sys.Name, By: relationship.ByHand,
-					}, storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}); err != nil {
+					}, storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all, ComponentCommand: all}); err != nil && !errors.Is(err, storage.ErrRelationshipRecordTaken) {
 						t.Fatalf("link the platform's room %s: %v", sys.Name, err)
 					}
 				}

@@ -417,11 +417,12 @@ func TestSeriesNewestIsAnIndexProbe(t *testing.T) {
 	if _, err := f.conn.Exec(ctx, "set enable_seqscan = off"); err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct{ lane, index string }{
-		{"property", "property_series_idx"},
-		{"metric", "series_id_ts_id_idx"},
+	for _, tc := range []struct{ lane, index, sql string }{
+		{"property", "property_series_idx", storage.ExportSeriesNewestSQL("property")},
+		{"property", "property_source_series_idx", storage.ExportPropertyNewestSQL()},
+		{"metric", "series_id_ts_id_idx", storage.ExportSeriesNewestSQL("metric")},
 	} {
-		rows, err := f.conn.Query(ctx, "explain "+storage.ExportSeriesNewestSQL(tc.lane), uuid.NewString(), uuid.NewString(), "tcp")
+		rows, err := f.conn.Query(ctx, "explain "+tc.sql, uuid.NewString(), uuid.NewString(), "tcp")
 		if err != nil {
 			t.Fatalf("explain %s: %v", tc.lane, err)
 		}

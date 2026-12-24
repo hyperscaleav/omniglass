@@ -5,8 +5,8 @@ sidebar:
   order: 103
 ---
 
-The fleet has one door in the sidebar: **Explore**. It is an outline of every location you
-can read, nested the way your own tree is nested, with each system on the location where it
+The fleet has one door in the sidebar: **Explore**. It is an outline of your locations,
+nested the way your own tree is nested, with each system on the location where it
 sits and each component beneath its system. From any row you open a side panel, and from
 the panel the **detail view** at the entity's own address. The old `/fleet`, `/locations`,
 `/systems` and `/components` addresses all land on Explore.
@@ -48,9 +48,15 @@ and a fleet of plots, sectors and coordinates, or any hierarchy your
 [location types](/admin-guide/catalog/location-types/) allow, nests, folds and counts by the same
 rules and is described in its own words.
 
-**Placed nowhere you can see** collects what has no location on the page: a system at a
-location your grants do not reach, and a component created with no system and no location.
-Nothing disappears because its location is out of view. The one exception is the reserved
+**You always see where a thing is.** If you can open a system, a component or a location, Explore shows
+it at its real spot, with every location above it up to the top. Your access may not reach some of
+those locations. Each of those is plain, muted text: its name and nothing else. It has no health and no
+counts, it opens no panel, and it does not say what else is in it. A system there has a row of its own
+beneath it. These rows start open each time you come, and clicking one closes or opens it. To find what
+sits in such a location, filter by `path:` with its name.
+
+**Not placed** collects what has no location at all: a system or a component created without one. The
+one exception is the reserved
 **platform** system that holds Omniglass's own parts (its servers and outposts): it is placed
 nowhere by design and cannot be moved, so Explore leaves it out rather than list it as a system
 nobody placed. Its health is on the Platform page.
@@ -63,7 +69,11 @@ nobody placed. Its health is on the Platform page.
 - From the keyboard, the arrows move up and down, Right opens a row and Left closes it or
   moves to its parent, `*` opens the whole branch, Enter or Space opens the side panel, and
   `+` opens the row's add menu.
-- What you have opened is remembered in this browser, so coming back lands where you left off.
+- The address keeps your view: the side panel you opened and the locations you opened. A reload,
+  **Back** or a link to someone else shows the same thing, and **Back** closes the side panel.
+  A panel you opened from inside another panel is not in the address. This browser also
+  remembers the opened locations, so coming back from the sidebar lands where you left off. Past
+  200 opened locations the address leaves them out and only this browser remembers them.
 - On a narrow window the columns give way in order, **Standard or product**, then **Type**,
   then **Detail**, so the name and its health always fit. A folded row's outer path shortens
   before the location's own name does, and at the narrowest it steps aside (hover the name for
@@ -555,23 +565,28 @@ commands going through it.
 
 The **Unmatched** tab lists what the service reports on that is not matched to a system or component
 yet: the record, how many times it was heard, when it was last heard and which values it sent. When the
-service's driver [links things by itself](/concepts/fleet/relationships/#when-a-driver-links-things-by-itself),
-the row also says what the thing is (its make, model and serial number) and why it is not linked, such as
-**More than one component has serial number SN-4BE6B5B0E6**. Those values land nowhere until it is
-matched (the raw log line of a webhook post is still kept on the service). A row leaves the list seven
-days after it was last heard. Unmatched shows only when you may update the service, since matching a row
-is the only thing to do with it, and so do the values it keeps. A service that reports on hundreds of
-things shows the first 25 of each table and a **Show more** button. Pointing at the name on a row the
-driver linked says that its match made it, and on which value.
+service's driver [matches its records](/concepts/fleet/relationships/#when-a-driver-matches-its-records),
+the row also says what the thing is (its make, model and serial number) and what it was matched on, such as
+**Serial number SN-4BE6B5B0E6**, with what came of it: no match, or each component that has it. Those values are kept, but no system or
+component shows them until it is matched. A row leaves the list seven
+days after it was last heard. Unmatched, the values it keeps and the log lines the service sent about those records show only when you may update the service. A service that reports on hundreds of
+things shows the first 25 of each table and a **Show more** button.
+
+When the service's driver found what a record is, the link waits for a yes from someone who may edit and
+command both the service and the component. Proposals come first on the service's **Overview**, under **Waiting for approval**: pick the ones that are right, or all of
+them, and approve ([setting up a platform](/concepts/fleet/relationships/#setting-up-a-platform)).
 
 Click an unmatched row to open its side panel: what the service last said, each value with its latest
 value and when it was last observed, in the same table a matched thing shows. Then **Manage** (or **Schedule**, for a booking service's
 calendar). Choose the system or component it is and confirm. The row moves into its Systems or
-Components table, and the next value lands there, with the service named as its source. A booking
-service's record offers only systems, since it schedules systems. A relationship writes onto both of its
-ends, so it needs update on both: the buttons show only when you may update the service, and the picker
-offers only what you may update. When the server says no, the panel says why in plain words: **Not
-allowed** (a permission you lack on one end, named), **Not found** (it is gone, or outside what you can
+Components table, and its values show there, with the service named as their source
+([what shows, and from when](/concepts/fleet/relationships/#who-reported-a-value-and-what-it-is-about)). A booking
+service's record offers only systems, since it schedules systems. Making a link takes
+[rights on both ends](/concepts/access/identity-access/#who-decides-a-link), so **Manage** shows only when you may
+update the service, and the picker offers the systems you may update and the components you may update and
+command. **End**
+shows when you may update either end. When the server says no, the panel says why in plain words: **Not
+allowed** (a permission you lack), **Not found** (it is gone, or outside what you can
 see) or **Not a valid relationship** (the rules refuse it). The CLI does the same with
 `omniglass component relationship list`, `omniglass relationship create` and `delete`, and
 `omniglass component unmatched list`.
@@ -663,7 +678,10 @@ its outpost, never the whole fleet, and stops while the browser tab is hidden.
 
 The page shows only what you can read. Without system read access you see the location
 tree with no contents; with no fleet access at all you see an empty page, not an error.
-An out-of-scope root is absent.
+
+The one thing you see past your scope is where your things are. A location you may not open, above
+something you can, shows as its name in plain text and nothing else, as [Explore](#explore) describes.
+A location with nothing of yours beneath it does not show at all.
 
 ## Limits today
 
@@ -671,3 +689,5 @@ An out-of-scope root is absent.
 - **A half-built system reads healthy.** A system with empty slots reads healthy while its Warning is open, and the Warning can notify anyone who asked to hear about Warnings. A "not in service" state will stop that. Tracked in [#3648](https://github.com/hyperscaleav/omniglass/issues/3648).
 - **No dashboards.** The fleet page is the one view of your scope; there is no grid of draggable widgets you choose a part of the fleet for. Tracked in [#1833](https://github.com/hyperscaleav/omniglass/issues/1833).
 - **A system's At a glance can trail its values.** The system's cards re-read when the system's health is recomputed (as a member's health is), not when a value changes, so on a system page left open a value can lag its owner's own page and come to read as stale. Open the member for its current values. Tracked in [#2781](https://github.com/hyperscaleav/omniglass/issues/2781).
+- **A system inside another can read as not placed.** A system with no location of its own sits under Not placed, even when the system it belongs to has a location. Tracked in [#4030](https://github.com/hyperscaleav/omniglass/issues/4030).
+- **Other pages name fewer locations than Explore.** The path at the top of a page, and the Location card on it, leave out the locations above a thing that you may not open. Tracked in [#4029](https://github.com/hyperscaleav/omniglass/issues/4029).

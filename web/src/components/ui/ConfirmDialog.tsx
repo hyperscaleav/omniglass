@@ -20,7 +20,8 @@ import ModalDialog, { DialogClose, DialogHeading } from "./ModalDialog";
 // of a confirm the server refused, shown as an alert above the rail. onCancel,
 // when set, is the cancel button's own choice (a named "Keep it" that also
 // moves on), so that button carries no x: Esc, the overlay and the corner x
-// still only close.
+// still only close. withheld is an act that cannot be done at all: the body says
+// why, there is no confirm button, and the other one reads Close.
 export default function ConfirmDialog(props: {
   open: boolean;
   onClose: () => void;
@@ -31,16 +32,20 @@ export default function ConfirmDialog(props: {
   onConfirm: () => void;
   busy?: boolean;
   disabled?: boolean;
+  withheld?: boolean;
   error?: string | null;
   cancelLabel?: string;
   onCancel?: () => void;
   tone?: "action" | "danger";
+  // A layer from lib/layers, for a confirm asked over a drawer on a blade.
+  style?: JSX.CSSProperties;
 }) {
   return (
     <ModalDialog
       alert
       open={props.open}
       onClose={props.onClose}
+      style={props.style}
       overlayClass="fixed inset-0 z-[70] bg-black/50"
       frameClass="fixed inset-0 z-[70] flex items-center justify-center p-4"
       class="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-box border border-base-300 bg-base-100 shadow-2xl"
@@ -62,17 +67,19 @@ export default function ConfirmDialog(props: {
       <PanelFooter>
         <div class="ml-auto flex items-center gap-2">
           <Button icon={props.onCancel ? undefined : X} onClick={() => (props.onCancel ?? props.onClose)()} disabled={props.busy}>
-            {props.cancelLabel ?? "Cancel"}
+            {props.cancelLabel ?? (props.withheld ? "Close" : "Cancel")}
           </Button>
-          <Button
-            intent={props.tone ?? "action"}
-            icon={props.confirmIcon}
-            loading={props.busy}
-            disabled={props.disabled}
-            onClick={() => props.onConfirm()}
-          >
-            {props.confirmLabel}
-          </Button>
+          <Show when={!props.withheld}>
+            <Button
+              intent={props.tone ?? "action"}
+              icon={props.confirmIcon}
+              loading={props.busy}
+              disabled={props.disabled}
+              onClick={() => props.onConfirm()}
+            >
+              {props.confirmLabel}
+            </Button>
+          </Show>
         </div>
       </PanelFooter>
     </ModalDialog>

@@ -84,6 +84,31 @@ upgraded member once as a single member, with no cluster port, and wait for the 
 stream is drained and deleted; then start it clustered. A fresh install, or one whose store holds nothing,
 has no step to take.
 
+**After upgrading from 0.2.0, look over what each platform is linked to.** In 0.2.0 a person could tie a service's
+record to the component or system it was about, with edit rights on both. The upgrade turns
+each of those into a [link](/concepts/fleet/relationships/#manages-a-component-manages-a-system-or-another-component).
+It keeps working, so no data stops. A link to a component now also carries commands: anyone who may command the
+component can send one through the platform. Making such a link today takes
+[command rights on both ends](/concepts/access/identity-access/#who-decides-a-link), and these were never
+asked for that. So open each platform's own page, read the **Manages** card, and end any link you do not want.
+
+**Values a platform reported before the upgrade may not name their record.** From this release a value names the
+[record it came from](/concepts/fleet/relationships/#who-reported-a-value-and-what-it-is-about), so purging a wrong
+link takes its values back. The upgrade moves no stored value and changes none. It names the record of a metric
+where the platform only ever had one link to that component or system. Older properties, events and log lines do not
+name theirs, so purging a wrong link leaves those on the component.
+
+**This upgrade reads your largest tables.** It checks and indexes the property, event and log line tables, one
+after the other. Reads go on meanwhile, and nothing can be written to a table while its indexes are built. On a
+test machine it took 13 seconds in all, and at most 4 for one table, with 5 million properties, 5 million events
+and 10 million log lines. Time grows with the size of the tables. The server is stopped while it migrates, and
+your outposts keep what they collect until it is back.
+
+**Deleting a platform takes more rights than it did.** It now takes history from the components and systems the
+platform reported on, so it needs the right to edit each of them. Someone who holds less is refused, and told how
+many are outside their access
+([what a delete takes](/concepts/fleet/relationships/#deleting-a-service-deletes-what-it-reported)).
+
 ## Sizing PostgreSQL
 
 Postgres ships with settings sized for a small machine it shares with other work, and a fleet's

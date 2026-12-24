@@ -253,6 +253,10 @@ with the reason `endpoint_gone` ("endpoint snmp deleted"): before, no path ended
 observer went away, so a deleted endpoint's alarm stayed open. A series another observer still speaks
 for is judged by that observer instead, and an instance still missing on another endpoint keeps its
 hold. A static instance or a plain value is never missing, so only a table's rows are held.
+**Ending a record's relationship**, or deleting the service that reported the record, clears the alarms that stood
+on the record's value alone, with the reason `link_ended`: the record is not about the component any more
+([who reported a value](/concepts/fleet/relationships/#who-reported-a-value-and-what-it-is-about)).
+An alarm whose time had already run out when the relationship ended opens first, and then clears.
 
 **A hand clear leaves the firing.** Firing is the firing row, not the alarm, so the next alarm opens only
 on the next new transition, the same manual close a Zabbix trigger allows
@@ -554,6 +558,11 @@ secret is in it:
 
 <NotificationFacts />
 
+The shipped messages leave `RaisedAt` and `ClearedAt` out of their text. The row keeps both among its facts,
+and each channel says them its own way: the inbox in the reader's time zone, an email as a readable UTC
+line under the text, a webhook as the facts themselves
+([say what](/admin-guide/automation/notifications/#4-say-what-optional)).
+
 `Link` is built on the `console_url` key of the `notification` [settings](/concepts/values/settings/)
 namespace, since the server cannot know the name a receiver reaches it by.
 `POST /notification-types/{namespace}/{name}:preview` renders a type, or a draft of either rule, against a real alarm
@@ -684,7 +693,7 @@ A notification is a stateful row with its own delivery state: `queued`, `sent`, 
 because it is [caused by an upstream outage](#a-parents-outage-explains-its-dependents-alarms),
 never sent). It is written **in the same transaction as the alarm transition**, at the one seam every raise and
 clear passes, so no transition is lost and none is written twice, and it is rendered then, so a retry
-sends the same bytes and a preview is what a delivery carries.
+sends the same bytes and a preview shows the subject and text a delivery carries.
 
 A server tick (every 2 s) drains due rows, one per transaction under `FOR UPDATE SKIP LOCKED`, sending
 while the row is locked, so two replicas never send one twice outside the crash window between a send
@@ -893,7 +902,7 @@ not mutually exclusive.
     promoted_at: 'When a caused alarm whose root cleared, still failing past its rule\'s fire sustain, became a root of its own (#3101)',
     raised_at: 'When the alarm was raised',
     cleared_at: 'NULL while open; the one-open index keys on it',
-    cleared_reason: 'Why the evaluator cleared it when it had a cause (expired, operator, table_gone, endpoint_gone, or a system rule\'s resolved, replaced, rule or alternate); NULL on a plain clear, a person\'s (their audit row names them) and any alarm cleared before #3357',
+    cleared_reason: 'Why the evaluator cleared it when it had a cause (expired, operator, table_gone, endpoint_gone, link_ended, or a system rule\'s resolved, replaced, rule or alternate); NULL on a plain clear, a person\'s (their audit row names them) and any alarm cleared before #3357',
     owner_kind: 'component or system: which of component_id and system_id the alarm is about (ADR-3200)',
     component_id: 'The component the alarm is about; NULL on a system\'s own alarm',
     system_id: 'The system a system event rule raised the alarm on, about the system as a whole (ADR-3200); NULL on a component\'s alarm',

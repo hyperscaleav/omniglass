@@ -146,6 +146,7 @@ async function mount(path = `/web/components/${uuidFor("cf-c-bar")}`, membership
     "/components/{name}/ports": { component: "x", ports: [] },
     "/components/{name}/relationships": { relationships: [], hidden_upstreams: 0, hidden_downstreams: 0 },
     "/components/{name}/unmatched": { records: [] },
+    "/approvals": { approvals: [] },
     "/components/{name}/instances": { keys: [] },
     "/components/{name}/reported/values": { component: "x", values: null, total: 0, hidden: 0 },
     "/components/{name}/reported/events": { component: "x", events: null, hidden: 0 },

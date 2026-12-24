@@ -152,7 +152,7 @@ func TestMovingALocationOrSystemUnderAServiceTakesUpdate(t *testing.T) {
 	r.says("floating", "serial-number", "SN2")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
 	r.hears("cloud", "ucc-device-id", "d2", "serial-number=SN2")
-	r.match()
+	r.matchAndApprove()
 	at := func(locations ...string) scope.Set {
 		var s scope.Set
 		for _, l := range locations {
@@ -178,7 +178,7 @@ func TestMovingALocationOrSystemUnderAServiceTakesUpdate(t *testing.T) {
 	if err := moveSystem("room", north, storage.MatchUse{}); !errors.Is(err, storage.ErrMatchScopeForbidden) {
 		t.Errorf("a system moved under the service with no update: %v, want refused", err)
 	}
-	r.match()
+	r.matchAndApprove()
 	r.wantLink("after the refused moves", "cloud", "d1", "")
 	r.wantLink("after the refused moves", "cloud", "d2", "")
 	// Out of a service's reach, or with update over what comes in, it may.
@@ -191,9 +191,9 @@ func TestMovingALocationOrSystemUnderAServiceTakesUpdate(t *testing.T) {
 	if err := moveSystem("room", north, storage.MatchUse{ComponentUpdate: all, SystemUpdate: all}); err != nil {
 		t.Errorf("a system move with update: %v", err)
 	}
-	r.match()
-	r.wantLink("after the allowed moves", "cloud", "d1", "victim by match")
-	r.wantLink("after the allowed moves", "cloud", "d2", "floating by match")
+	r.matchAndApprove()
+	r.wantLink("after the allowed moves", "cloud", "d1", "victim by proposal")
+	r.wantLink("after the allowed moves", "cloud", "d2", "floating by proposal")
 }
 
 // Giving a driver match lines, changing them, or giving a product a driver

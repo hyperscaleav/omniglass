@@ -151,8 +151,9 @@ property series itself
 so an edit appends and the history is the series.
 
 One read, `EffectiveProperties(ownerKind, ownerID)`, serves every owner kind. It returns each
-contract property as `coalesce(the owner's latest declared value, the contract default)`, plus any
-value set on the owner off contract. A component with a generic product, a one-off system, or an
+contract property as `coalesce(the owner's latest declared value, a calc rule's value, what was last
+observed, the contract default)`, plus any value set on the owner off contract
+([ADR-3343](/developer/architecture/decisions/adr-3343/)). A component with a generic product, a one-off system, or an
 outpost (which has no classifier) resolves its off-contract values alone. The pairs differ only in
 five identifiers held as data, so the SQL is written once:
 
@@ -397,12 +398,15 @@ omniglass dependency-proposal dismiss <id>
 
 ## Ownership: the exclusive-arc
 
-Everything observed, asserted or told attaches to exactly one owner through the **exclusive-arc**:
+Everything observed, asserted or told about a part of the fleet attaches to exactly one owner through the **exclusive-arc**:
 an `owner_kind` column, the matching typed foreign key (`component_id`, `system_id`, `location_id`,
 `outpost_id`), and a CHECK that exactly the matching one is set. The sample lanes, `event` and
 `command` carry it, so a system and an outpost own telemetry as first-class owners: a
 system owns its health and what a push or a calc rule reports for it as a whole, an outpost its
 self-health. A location owns its declared properties and calculated health, and no observed sample.
+One kind of row has none of these: what a service reports about a thing nobody has linked yet. Its
+`owner_kind` is `record`, `record_id` names the thing, the four keys are empty, and no component or system
+shows it ([a service's records](/developer/architecture/storage/#a-services-records)).
 Alarms are component-owned ([alarms and actions](/concepts/health-and-alarms/alarms-actions/)).
 
 The config cells ride a sibling arc with a `platform` arm instead of `outpost`: a variable, secret
@@ -416,7 +420,8 @@ A delete is refused while the row still has structural children or something sti
 it: a location with child locations, a system with subsystems, a product or type still
 classifying something. Deleting a system removes its memberships and keeps the components.
 Deleting a component or system that fills a slot is not refused: its fills end with it, and
-each end is audited. The console shows what is in the way ([entities](/user-guide/fleet-setup/entities/#delete-and-what-is-in-the-way)).
+each end is audited. Deleting a service deletes everything it reported about others, and
+[says how many lose history](/concepts/fleet/relationships/#deleting-a-service-deletes-what-it-reported) first. The console shows what is in the way ([entities](/user-guide/fleet-setup/entities/#delete-and-what-is-in-the-way)).
 
 ## How an entity is identified
 

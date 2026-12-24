@@ -185,3 +185,11 @@ describe("New variable refuses a bad value in plain words (#3903)", () => {
     expect(server.callsTo("POST", "/variables")).toHaveLength(0);
   });
 });
+
+describe("Variables page row names", () => {
+  it("names each open button by the variable's label or name, not its id", async () => {
+    await mount(owner, { variables: [{ ...seed[0], label: "Poll Interval" }, seed[1]] });
+    expect(screen.getByRole("button", { name: "Open Poll Interval" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open room_poll" })).toBeTruthy();
+  });
+});

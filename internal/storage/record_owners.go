@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strconv"
 
 	"github.com/hyperscaleav/omniglass/internal/relationship"
 )
@@ -13,7 +14,7 @@ import (
 // the component that reported it: its manages rows, and a booking service's
 // schedules rows. It runs in the ingest's
 // system mode, as the rest of ingest does: who may place a record was checked
-// when the relationship was made (update on both ends), and the landing reads
+// when the relationship was made (link_rights.go, #3889), and the landing reads
 // the relationship again in its own transaction (fanGroups).
 
 // IdentityKey is one record a sample names: its key and value.
@@ -39,6 +40,8 @@ type IdentityOwner struct {
 type IdentityResolution struct {
 	ManagedByName string
 	Owners        map[IdentityKey]IdentityOwner
+	// Records is the row of each record the batch named that has one.
+	Records map[IdentityKey]*RecordRef
 }
 
 // ResolveRecordOwners resolves, in one read, the records named on each
@@ -75,12 +78,22 @@ func (p *PG) ResolveRecordOwners(ctx context.Context, ids map[string][]IdentityK
 			join unnest($2::uuid[], $3::text[], $4::text[]) as u(service, key, value)
 				on u.service = c.id and u.key = t.name and u.value = o.value
 			where o.upstream_component_id = c.id and o.ended_at is null) r on true
-		where c.id = any($1::uuid[])`, services, on, keys, values)
+		where c.id = any($1::uuid[])
+		union all
+		select s.service_id::text, '', u.key, s.value, 'record', s.id::text, s.proposal::text, (s.heard_at < now() - interval '1 day' or not s.has_values)::text
+		from (select distinct u.service, k.id as key_id, u.key, u.value from unnest($2::uuid[], $3::text[], $4::text[]) as u(service, key, value)
+			join property_type_in_effect() k on k.name = u.key) u
+		join service_record s on s.service_id = u.service and s.key_id = u.key_id and s.value = u.value`, services, on, keys, values)
 	if err != nil {
 		return nil, fmt.Errorf("storage: resolve the records: %w", err)
 	}
 	defer rows.Close()
 	out := make(map[string]*IdentityResolution, len(services))
+	type recordOf struct {
+		service string
+		ref     *RecordRef
+	}
+	var refs []recordOf
 	for rows.Next() {
 		var id, name string
 		var k, v, kind, owner, relType, rel *string
@@ -88,8 +101,16 @@ func (p *PG) ResolveRecordOwners(ctx context.Context, ids map[string][]IdentityK
 			return nil, fmt.Errorf("storage: resolve the records: %w", err)
 		}
 		res := out[id]
+		if kind != nil && *kind == ownerRecord {
+			ref := &RecordRef{IdentityKey: IdentityKey{Key: *k, Value: *v}, ID: *owner, Aging: *rel == "true"}
+			if ref.Proposal, err = strconv.Atoi(*relType); err != nil {
+				return nil, fmt.Errorf("storage: resolve the records: %w", err)
+			}
+			refs = append(refs, recordOf{id, ref})
+			continue
+		}
 		if res == nil {
-			res = &IdentityResolution{ManagedByName: name, Owners: map[IdentityKey]IdentityOwner{}}
+			res = &IdentityResolution{ManagedByName: name, Owners: map[IdentityKey]IdentityOwner{}, Records: map[IdentityKey]*RecordRef{}}
 			out[id] = res
 		}
 		if k != nil {
@@ -100,6 +121,11 @@ func (p *PG) ResolveRecordOwners(ctx context.Context, ids map[string][]IdentityK
 		return nil, fmt.Errorf("storage: resolve the records: %w", err)
 	}
 	rows.Close()
+	for _, r := range refs {
+		if res := out[r.service]; res != nil {
+			res.Records[r.ref.IdentityKey] = r.ref
+		}
+	}
 	// Each manages relationship whose record the batch named is stamped
 	// as last reported now (absorbing #3607's last-named stamp), by the
 	// coalesced stamp an endpoint's last-seen time uses: one statement per

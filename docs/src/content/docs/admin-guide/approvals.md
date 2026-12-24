@@ -1,48 +1,71 @@
 ---
 title: Approvals
-description: "The inbox of changes that wait for a person: records the driver's match cannot settle on its own, approved or rejected several at a time."
+description: "The inbox of changes that wait for a person: what a driver's match found for a service's records, approved or rejected several at a time."
 sidebar:
   order: 150
 ---
 
-Some changes should not happen by themselves. When a driver's match finds more than one thing a record
-could be, or finds something new for a record that is already linked, Omniglass does not guess. It puts
-the change in **Admin > Approvals** and waits for a person to say yes or no.
+Some changes should not happen by themselves. When a driver's match finds which component a service's
+record is, linking the two brings values in and lets commands out, so a person decides it. Each proposal
+goes in **Admin > Approvals** and waits for someone to say yes or no.
 
 ## What waits
 
-Each row is one item. It says what kind of change it is, which record it is about, why it waits, and
-what approving it would link the record to. Today every item comes from the
-[driver's match](/concepts/fleet/relationships/#when-a-driver-links-things-by-itself):
+Each row is one item. **Kind** and **Record** say what changes. **Matched on** is the field the match
+compared and its value, such as "Serial number SN4". **Links to** is what approving links the record to, and
+**Proposed** is since when. Today every item comes from the
+[driver's match](/concepts/fleet/relationships/#when-a-driver-matches-its-records):
 
+- **First match.** A record has no link yet, and one thing fits it. Until you approve it, no page shows the
+  record's values and no command goes through it. The values are kept: once you approve, what the service
+  reported since the proposal shows. A system can match through a component in it, and the
+  row names that component, such as "on Touch Control".
 - **Ambiguous match.** A record fits two or more things, such as two codecs with the same serial
   number. Nothing is linked, since a guess could put one codec's values on another. You pick the one it
   is, then approve.
 - **Link move.** A record is linked, but the match now finds something else for it. The link stays
   where it is until you approve. Approving ends the old link (it stays in the history) and makes the new
-  one. This is also how a link a person made shows a disagreement: the match never changes it, it only
-  asks.
+  one. The row says where the link is now, such as "now on Codec 3, HQ / Boardroom". This is also how a link a
+  person made shows a disagreement: the match never changes it, it only asks.
 - **Re-point.** A record has no link, but it says the same thing as another record of the same service
   that is linked. This happens when a service gives a device a new ID. Approving moves the link from
-  the old record to the new one.
+  the old record to the new one. The row says which ID it replaces, when you
+  can see what that one is linked to.
 
 An item goes away by itself when its record gets linked some other way, or when the match finds
 something else.
 
-## Who can approve
+## Who can decide
 
-The page shows to anyone who can update components (`component:update`). An item about a record lists
-only if you may update the service that reports it. Approving it also needs update on what it links
-to: `component:update` for a component, `system:update` for a system, and the same on the link it
-ends. If you lack one, the row cannot be picked and says what you need, such as "You need
-system:update on Room 9". The API gives each item's `permission` and `can_approve`. A row names only
-the choices and the locations you may read: one you may not read is left out,
-and the row says how many it left out ("and 2 you cannot see").
+A link lets a service write about a component, and lets people send the component commands through the
+service. So deciding on one, yes or no, takes rights on
+[both sides](/concepts/access/identity-access/#who-decides-a-link):
+
+- **For a component:** `component:update` and `command:issue`, on the service and on the component.
+- **For a system:** `component:update` on the service and `system:update` on the system. A system takes no
+  commands itself.
+
+This is the same for every kind of item. The [roles page](/admin-guide/access/roles/#roles) shows which roles
+hold each of these permissions.
+
+**If you hold only one side, you still see the item.** You see every item of a service you may update. You
+also see an item that proposes a component or system you may update, when you can read the service. The row
+says what you are missing and on what, such as "Missing command:issue on UCC Platform", and it cannot be picked.
+Give that line to whoever hands out access, or ask someone who holds both
+sides to decide it. On a service's own page, what you are missing on the service itself is said once, above the list.
+
+**Rejecting takes the same rights as approving.** For an ambiguous match, both take rights on the service and on
+at least one of the things to choose from.
+
+A row names only the choices and the locations you may read: one you may not read is left out, and the row
+says how many it left out ("and 2 you cannot see"). When you can see none of them, the row cannot be
+picked. The API says the same in `can_approve`, and what you lack in `missing`.
 
 ## Find and decide
 
-- **Filter by kind** with the buttons at the top, or **by location** with the location picker. A location
-  keeps the items whose choices or current link sit there or below it. Both are in the address, so a
+- **Filter by kind** with the buttons at the top, **by service** with its picker (it shows when more than one
+  service has something waiting), or **by location** with the location picker. A location
+  keeps the items whose choices or current link sit there or below it. All three are in the address, so a
   filtered view can be shared as a link.
 - **Pick several rows** with their checkboxes (or every one you may approve, from the header), then **Approve** or
   **Reject**. Each item is decided on its own, so one that is refused does not stop the rest. A note
@@ -51,21 +74,31 @@ and the row says how many it left out ("and 2 you cannot see").
   choice shows where it is under its name, so two with the same name are told apart, and you can type
   a place to find one.
 
-Approving makes the relationship the item proposes, marked `by: proposal`. From then on it is pinned
+Approving makes the relationship the item proposes, marked `by: proposal`. It starts
+[when it was first proposed](/concepts/fleet/relationships/#how-a-match-is-found), not when you approve it, so
+taking a few days to decide loses nothing. For a move, the old link ends at that same time. From then on it is pinned
 like a link made by hand: the match never moves or ends it. Rejecting hides the item until the match
-finds something different for that record, so the same question is not asked twice. A rejection
-answers only what the match found when you rejected it: if the match later changes its mind and then
-comes back to the same answer, the item waits again.
+finds something different for that record, so the same question is not asked twice. A rejection answers only what the match found when you rejected it: if the match later changes its mind and
+then comes back to the same answer, the item waits again.
 
 Every approve and every reject writes a row in the [audit trail](/admin-guide/access/audit/), in the
-same step as the change: who decided, what kind of item it was, and the relationship it made.
+same step as the change: who decided, what kind of item it was, the relationship it made and when that starts.
+
+**To set up one platform, use its own page.** A service's page lists what waits on it first, under
+**Waiting for approval**: the same rows and buttons, for that service alone. Pick every item from the header and approve in
+one go. More than 500 are sent in parts, and the page says how far it got. See
+[setting up a platform](/concepts/fleet/relationships/#setting-up-a-platform).
 
 A record with more than one match is also named in its service's **Unmatched** tab, with each thing
-the match found and a **This one** button, so you can settle it from the service's page too.
+the match found and a **This one** button, so you can settle it from the service's page too. A first
+match that waits shows there in the same way.
 
 ## The API and the CLI
 
-- `GET /approvals` lists the items (`omniglass approval list`), with `kind` and `location` to filter.
+- `GET /approvals` lists the items (`omniglass approval list`), with `kind`, `upstream` (the
+  service) and `location` to filter. `matched_on` has the `field`, the `value` and the `components` that
+  carry it, `proposed_at` is since when the match has found it, `permissions` is what approving or rejecting takes on
+  each end, and `missing` is what you lack of that.
 - `POST /approvals:approve` approves up to 500 at once (`omniglass approval approve`). An ambiguous
   match names its `choice` by the uuid the list gives it, never by its name, since two choices can
   share a name (say a `codec` in each of two rooms). A name, or a uuid that is not one of the choices

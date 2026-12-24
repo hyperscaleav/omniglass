@@ -1,15 +1,14 @@
 import { query } from "@solidjs/router";
 import { api } from "../api/client";
-import type { ApprovalBody, ApprovalChoiceBody, ApprovalResultBody } from "../api/api.gen";
+import type { ApprovalBody, ApprovalResultBody } from "../api/api.gen";
 
 // The approvals inbox (#3761): every change that waits for an approver, from
 // every source, in one list. Each item has a kind, a subject (what it is
-// about), the permission that approves it and whether the reader holds it.
+// about), and what the reader is missing to decide it.
 // The first kinds come from the driver's match. The server holds every item to
 // its permission; this only keeps the page from offering what it would refuse.
 
 export type Approval = ApprovalBody;
-export type ApprovalChoice = ApprovalChoiceBody;
 export type ApprovalResult = ApprovalResultBody;
 
 // Every read shares one prefix, so a decision refreshes the page and anything
@@ -19,6 +18,7 @@ export const APPROVALS_PREFIX = "approvals";
 // The kinds built today, each with the word the page says for it. A kind the
 // page does not know yet still lists, under its own name.
 export const KIND_WORDS: Record<string, string> = {
+  first_match: "First match",
   ambiguous_match: "Ambiguous match",
   link_move: "Link move",
   re_point: "Re-point",
@@ -28,14 +28,19 @@ export const kindWord = (kind: string) => KIND_WORDS[kind] ?? kind.replaceAll("_
 
 // What each kind is, for its tooltip.
 export const KIND_HINTS: Record<string, string> = {
-  ambiguous_match: "The driver's match found two or more things this record could be, so it links to none of them by itself. Choose the one it is.",
-  link_move: "The driver's match now finds another thing for a linked record. The link does not move by itself, and a link a person made is never moved by a rule. Approve to move it; the old link is kept as history.",
-  re_point: "This record has no link, and it matches what another record of the same service is linked to: the service may have given the thing a new ID. Approve to move the link here.",
+  first_match: "One component or system fits this record.",
+  ambiguous_match: "Two or more fit this record. Choose one.",
+  link_move: "A linked record now fits another component or system. Approving ends the old link and keeps it as history.",
+  re_point: "A record with a new ID fits what another record of the same service is linked to. Approving moves the link here.",
 };
 
-export async function listApprovals(kind: string, location: string): Promise<Approval[]> {
+// The most items one read lists, and the most one decision call takes.
+export const LIST_MOST = 1000;
+export const DECIDE_MOST = 500;
+
+export async function listApprovals(kind: string, location: string, upstream = ""): Promise<Approval[]> {
   const { data, error } = await api.GET("/approvals", {
-    params: { query: { kind: kind || undefined, location: location || undefined } },
+    params: { query: { kind: kind || undefined, location: location || undefined, upstream: upstream || undefined } },
   });
   if (error) throw error;
   return (data?.approvals ?? []) as Approval[];
@@ -56,17 +61,52 @@ export async function reject(ids: string[]): Promise<ApprovalResult[]> {
 }
 
 // choiceOf is what an approval links an item to: the one picked, else its one
-// choice when it has exactly one the reader may choose.
+// choice when it has exactly one. The server names only what the reader can
+// see, and each of those may be chosen.
 export function choiceOf(a: Approval, picked: string | undefined): string | undefined {
   const choices = a.choices ?? [];
-  if (picked && choices.some((c) => c.id === picked && c.can_choose)) return picked;
-  if (a.kind !== "ambiguous_match" && choices.length === 1 && choices[0]!.can_choose) return choices[0]!.id;
+  if (picked && choices.some((c) => c.id === picked)) return picked;
+  if (a.kind !== "ambiguous_match" && choices.length === 1) return choices[0]!.id;
   return undefined;
 }
 
-// mayApprove is whether the reader may approve an item now: it holds the
-// permission, and an item with several choices has one picked.
-export const mayApprove = (a: Approval, picked: string | undefined) => a.can_approve && choiceOf(a, picked) !== undefined;
+// mayApprove is whether the reader may approve an item now: an item with several
+// choices has one picked, and nothing is missing on the service or on that one.
+export const mayApprove = (a: Approval, picked: string | undefined) => {
+  const choice = choiceOf(a, picked);
+  return a.can_approve && choice !== undefined && !(a.missing ?? []).some((m) => m.end === "upstream" || m.on.id === choice);
+};
+
+export type MissingLine = { permissions: string; on: NonNullable<Approval["missing"]>[number]["on"][] };
+
+// missingLines is what the reader lacks to approve an item (#3889), a line for
+// each set of permissions with the things they are missing on, the service first.
+// Of an item with several choices it says the rest of only the one picked, and of
+// all of them when none can be approved. A service's own page says what is missing
+// on the service once (missingOnService), so its rows leave that out.
+export function missingLines(a: Approval, picked: string | undefined, ofOne = false): MissingLine[] {
+  const byThing = new Map<string, MissingLine>();
+  for (const m of a.missing ?? []) {
+    if (m.end === "upstream" ? ofOne : picked ? m.on.id !== picked : a.can_approve) continue;
+    const line = byThing.get(m.on.id);
+    if (line) line.permissions += `, ${m.permission}`;
+    else byThing.set(m.on.id, { permissions: m.permission, on: [m.on] });
+  }
+  const out: MissingLine[] = [];
+  for (const line of byThing.values()) {
+    const same = out.find((x) => x.permissions === line.permissions);
+    if (same) same.on.push(...line.on);
+    else out.push(line);
+  }
+  return out;
+}
+
+// missingOnService is what the reader lacks on the one service all these items are
+// on, undefined for nothing.
+export function missingOnService(items: Approval[]): MissingLine | undefined {
+  const missing = items.flatMap((a) => a.missing ?? []).filter((m) => m.end === "upstream");
+  return missing.length > 0 ? { permissions: [...new Set(missing.map((m) => m.permission))].join(", "), on: [missing[0]!.on] } : undefined;
+}
 
 // resultWords sums up what became of a batch: how many went through, and
 // each refusal's reason once with how many it held back.

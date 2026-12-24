@@ -112,9 +112,10 @@ func stampObserved(ctx context.Context, tx pgx.Tx, series []observedSeries, prov
 		kinds[i], arcs[i], keys[i], instances[i], observers[i], ats[i] = s.kind, s.arc, s.key, s.instance, s.observer, s.at
 	}
 	if _, err := tx.Exec(ctx, `insert into property_observed
-			(component_id, system_id, location_id, outpost_id, property_type_id, instance, provenance, observer, observed_at)
+			(component_id, system_id, location_id, outpost_id, record_id, property_type_id, instance, provenance, observer, observed_at)
 		select case when u.kind = 'component' then u.arc::uuid end, case when u.kind = 'system' then u.arc::uuid end,
 			case when u.kind = 'location' then u.arc::uuid end, case when u.kind = 'outpost' then u.arc::uuid end,
+			case when u.kind = 'record' then u.arc::uuid end,
 			pt.id, u.instance, $7::text, u.observer, u.at
 		from unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[])
 			with ordinality as u(kind, arc, key, instance, observer, at, ord)

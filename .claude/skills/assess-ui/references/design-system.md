@@ -41,6 +41,38 @@ client in `client.ts` ([ADR-1619](https://docs.omniglass.hyperscaleav.com/develo
 TypeScript error in the SPA. The cobra
 CLI is generated the same way. `make gen` regenerates all of it; a non-empty diff fails the slice.
 
+## Words on screen
+
+**Name it. State it. Stop.** People scan the console while something is broken. Every word they read
+that is not a name or a value slows them down, and explaining what they can already see talks down to
+them. Most defects of this kind come from trying to be helpful.
+
+| Where | Write | Not |
+|---|---|---|
+| Column heading | Matched on | Why it waits |
+| Table cell | Serial number SN4 | Same serial number, SN4. It links only if you approve. |
+| Time | Proposed: 12s ago | Waiting: 12s ago |
+| Card title | Systems | Systems it serves |
+| Nothing to show | no card, no space | A box that says there is nothing yet |
+| Something you can't open | its name, as plain text | Hidden from you |
+| Result | 2 approved. | Both are linked now, and values will start to appear. |
+
+- **A heading names its content**, in a noun or two. It is not a question and does not start with Why,
+  How or What.
+- **A cell is a value.** No full sentence, no reason, no advice. If two facts matter, the second goes on
+  its own line under the first.
+- **Nothing repeats down a column.** If every row would say it, say it once above the list, or in the
+  hint, or not at all.
+- **An empty list page is the one place that says so.** It is the whole page, so it says in one line
+  what goes there and offers the create action. A card or a section with nothing in it is not drawn.
+- **An explanation goes in the `(i)` hint**, one or two short sentences, or in the docs.
+- **Full sentences are for** an error and how to fix it, a confirmation before something that can't be
+  undone, and text a person or a device wrote (a message, a description).
+- **The API and the CLI use the same words** as the console, so a field is `matched_on`, not `reason`.
+
+Teaching (the learning-tool doctrine) happens in hints, learning surfaces and docs, not in the flow of
+an operator page.
+
 ## Core UI contracts
 
 - **One list shell: `ListShell` with `FlatList` / `TreeList` bodies.** Every list page
@@ -74,6 +106,11 @@ CLI is generated the same way. `make gen` regenerates all of it; a non-empty dif
   whether the row is absent or out of scope. A blade drilled over the root keeps its own stack and
   is not in the URL, and the param composes with the page's filter, sort and `?edit=1`. Every
   link into a drawer from another surface is `drawerHref(kind, address)`, never a hand-built string.
+- **A Drawer never drops typing without asking** (#3913). `Drawer` itself watches what is typed
+  into it and asks before Escape, a click outside or the X closes it; a form registers nothing. A
+  search box does not count. Text its owner keeps is marked `data-draft="kept"`, and a body whose
+  draft the drawer cannot read off the page (a tabbed panel, one that saves and stays open) says so
+  with `useDrawerDraft().holds()`.
 - **A name you cannot open is plain text** ([ADR-3869](../../../../docs/src/content/decisions/adr-3869-a-reader-sees-the-name-of-everything-a-thing-points-at.md)).
   Whoever may read a component or a system sees the name of everything it points at (its systems, its
   location) and of everything that touched it (an alarm's cause, a value's source, what sent a command).
@@ -119,7 +156,7 @@ CLI is generated the same way. `make gen` regenerates all of it; a non-empty dif
   the time (`Last observed`) shows it.
 - **A filter bar's placeholder is lower case** ("filter by name, type…"), pinned by
   `filter-placeholder-guard.test.ts`.
-- **An empty list that has a create action teaches.** `FlatList`'s `empty` takes a function that
+- **An empty list that has a create action says what goes there.** `FlatList`'s `empty` takes a function that
   receives the create action when the viewer may create, so an empty directory says what the thing
   is for and offers it (user groups, as the Inbox and Subscriptions do) instead of a bare line.
 - **A list's sort and open work from the keyboard.** `FlatList`'s sort and open are keyboard operable from the primitive: a sortable header renders its label in a `<button>` and the `<th>` carries `aria-sort`, and an openable row ends in a button named `Open <name>` (`rowLabel`, else the entity noun and the row address), which also gives a scrolling table its focus stop.
@@ -464,6 +501,7 @@ same keys and focus, and the library underneath is swappable in one directory.
 | A floating panel from a button | `Popover` | the column menu, Snooze, Add under |
 | A row's actions behind one button | `Menu` | grouped items under eyebrow headings, an optional heading naming the target, an item may carry a detail swapped into the same panel with Back; portalled, focus returns to the trigger |
 | Help on hover or focus | `Tooltip` | `InfoTip` is the (i) built on it; never inside a `<label>`. Never the native `title` attribute: it never shows on keyboard focus (a guard test bars it). `Button` and `Popover` take a `title` prop and render the tooltip; a truncated value is `Truncate` |
+| A small icon that is tapped | the `og-tap` class | A tap area of at least 24 by 24 pixels around the drawn icon (#3938). A square `Button` and `InfoTip` carry it; a hand-written icon button adds it |
 | A short fixed list with drawn options | `Select` | `TreeSelect` is built on it |
 | Choose from a long list by typing | `Picker` | single or `multiple`; `detail` tells two same-named rows apart; `onCreate` adds the create row; works inside a `Drawer` |
 | Find by typing, results from the server | `Search` | grouped rows the caller already filtered; the palette's field. The list renders inside its dialog (never portalled out of it); the first row is the default and Enter takes it |

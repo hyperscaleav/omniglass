@@ -485,8 +485,11 @@ type sampleClock struct {
 	now time.Time
 }
 
-func (c *sampleClock) cap(ctx context.Context, key string, ts time.Time) (time.Time, error) {
-	if class, ok := writerclass.Reserved(key); !ok || class != writerclass.OutpostProbe {
+// A value about a record is held to it too: a link takes a record's values by
+// their time, so one dated ahead would go to whatever the record is linked to
+// next.
+func (c *sampleClock) cap(ctx context.Context, key string, record *RecordRef, ts time.Time) (time.Time, error) {
+	if class, ok := writerclass.Reserved(key); record == nil && (!ok || class != writerclass.OutpostProbe) {
 		return ts, nil
 	}
 	if c.now.IsZero() {

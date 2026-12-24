@@ -318,11 +318,10 @@ func TestLabScaleSeedEnrollsEverySiteOutpost(t *testing.T) {
 			t.Errorf("outpost %s holds %d webhooks to post, want its site's %d platforms", name, len(hooks), senders[site.Name])
 		}
 		for comp, h := range hooks {
-			// The seed links none of the platform's rooms (#3760): its driver's
-			// match does, once it is polled. The simulator lists them from the
-			// world it is served, so it is handed none here.
-			if len(h.Identities) != 0 {
-				t.Errorf("platform %s is handed rooms %v at the seed, want none: its driver's match links them", comp, h.Identities)
+			// The seed links every room with something signed in to the
+			// platform (#3889), at every site, so it is handed each here.
+			if want := []string{"branch-01-huddle-room-1", "hq-huddle-room-1", "regional-01-huddle-room-1"}; !slices.Equal(h.Identities, want) {
+				t.Errorf("platform %s is handed rooms %v at the seed, want %v", comp, h.Identities, want)
 			}
 			if h.Path == "" || h.Secret == "" {
 				t.Errorf("platform %s posts to %q (secret set %v), want a path and a secret", comp, h.Path, h.Secret != "")
@@ -829,8 +828,8 @@ func TestKeptScaleLabRefusalNamesItsOwnScenario(t *testing.T) {
 // (#2989): the reserved system that holds Omniglass's own parts is placed
 // nowhere by design and cannot be moved, which is why Explore does not count
 // it as one an operator should place (web/src/lib/outline.ts). Any other
-// system the world seeds with no place would show as "Placed nowhere you can
-// see" on the default lab.
+// system the world seeds with no place would show under "Not placed" on
+// the default lab.
 func TestLabScaleSeedPlacesEverySystem(t *testing.T) {
 	ctx := context.Background()
 	t.Setenv("OMNIGLASS_DSN", storagetest.NewDSN(t))

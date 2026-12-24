@@ -1386,3 +1386,35 @@ func TestCheckScenarioRefusesTheRetiredNamesNamingWhatExists(t *testing.T) {
 		t.Errorf("CheckScenario(nope) = %v, want an unknown-scenario error that does not claim a retirement", err)
 	}
 }
+
+// A lab with a simulator per site gives each the address it answers the others
+// on, its own name on the lab network, and one token they share (#3984). A lab
+// with one simulator needs neither.
+func TestPlanScaleLabLetsTheSiteSimulatorsAskEachOther(t *testing.T) {
+	o := scaleOptions()
+	s, err := Plan(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Outposts) < 2 {
+		t.Fatalf("the scale lab has %d outposts, the test needs two", len(s.Outposts))
+	}
+	token := simoutpost.PeerTokenEnv + "=" + peerToken(o.SiteOutposts)
+	for _, n := range s.Outposts {
+		if want := simoutpost.PeerAddrEnv + "=" + n.Name + ":9970"; !slices.Contains(n.Env, want) || !slices.Contains(n.Env, token) {
+			t.Errorf("outpost %s env lacks %s or the shared token", n.Name, want)
+		}
+		if n.Publish != nil {
+			t.Errorf("outpost %s publishes a port", n.Name)
+		}
+	}
+	dev, err := Plan(testOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range dev.Outpost.Env {
+		if strings.HasPrefix(e, "OMNIGLASS_SIM_PEER") {
+			t.Errorf("the lab with one simulator names a peer setting: %s", strings.SplitN(e, "=", 2)[0])
+		}
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"syscall"
 	"testing"
 	"time"
 
@@ -203,5 +204,82 @@ func TestNetlinkRateLimitsBothDirections(t *testing.T) {
 	}
 	if took < 190*time.Millisecond || took > 350*time.Millisecond {
 		t.Errorf("a connect took %v with 200 ms of latency; want the latency once per round trip", took)
+	}
+}
+
+// A component with its cable pulled sends nothing either (#3393). If what it
+// sends still arrives (a retransmit on a held connection, a datagram), the
+// collector's keepalive never gives up and the session goes on reading up.
+func TestNetlinkUnpluggedComponentSendsNothing(t *testing.T) {
+	if os.Getenv("OMNIGLASS_NETADMIN") != "1" {
+		t.Fatal("this test rewrites the network it runs in; run it through make test-netadmin")
+	}
+	const dev = "127.61.0.3"
+	l, err := net.Listen("tcp", dev+":8081")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		c, err := l.Accept()
+		if err == nil {
+			accepted <- c
+		}
+	}()
+	// The collector: a held connection with a short keepalive, and a socket
+	// waiting for datagrams.
+	d := net.Dialer{Timeout: time.Second, KeepAliveConfig: net.KeepAliveConfig{
+		Enable: true, Idle: time.Second, Interval: time.Second, Count: 3}}
+	held, err := d.Dial("tcp", dev+":8081")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { held.Close() })
+	var side net.Conn
+	select {
+	case side = <-accepted:
+		t.Cleanup(func() { side.Close() })
+	case <-time.After(2 * time.Second):
+		t.Fatal("the component never accepted the connection")
+	}
+	in, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { in.Close() })
+
+	ap := NewNetlink()
+	t.Cleanup(func() { _ = ap.Clear() })
+	if err := ap.Apply(PlanFor([]Component{{Addr: netip.MustParseAddr(dev), Impairment: Impairment{Unplugged: true}}})); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+
+	// A datagram from the component's address never arrives.
+	out, err := net.DialUDP("udp", &net.UDPAddr{IP: net.ParseIP(dev)}, in.LocalAddr().(*net.UDPAddr))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { out.Close() })
+	if _, err := out.Write([]byte("push")); err != nil {
+		t.Fatal(err)
+	}
+	_ = in.SetReadDeadline(time.Now().Add(time.Second))
+	if _, _, err := in.ReadFrom(make([]byte, 16)); err == nil {
+		t.Error("a datagram from an unplugged component arrived")
+	}
+
+	// What it writes on the held connection never arrives, and the collector's
+	// keepalive gives the connection up.
+	if _, err := side.Write([]byte("status\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	_ = held.SetReadDeadline(time.Now().Add(15 * time.Second))
+	n, err := held.Read(make([]byte, 64))
+	if n > 0 {
+		t.Fatalf("read %d bytes from an unplugged component", n)
+	}
+	if !errors.Is(err, syscall.ETIMEDOUT) {
+		t.Errorf("the held connection ended with %v, want the keepalive to time it out", err)
 	}
 }

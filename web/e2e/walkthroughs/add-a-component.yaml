@@ -8,42 +8,40 @@
 # through the outpost; Open the component lands on its Telemetry, where the
 # sample the test read is already collected.
 title: Add a component
-description: Add a display to a system from the Simulation page, with a simulated device as its address, pick its credential, test it, and land on its collected values.
+description: Add a display, test it, and see its values.
 steps:
   - goto: /simulation
-    caption: The lab's simulated devices. Adding one to monitor starts here, or from Explore's New menu, or a system's Components.
+    caption: Start on Simulation.
   - click: { role: button, name: Add and monitor a component }
-    caption: One flow, from the product to an endpoint that has answered. Nothing is created until the test.
+    caption: One flow for all of it.
   - type: { target: '[data-step=product] >> role=combobox', text: Boreal Edge 55 }
-    caption: Choose what it is. Products are found by name, type or vendor.
+    caption: Find the product.
   - click: '[role=option]:has-text("Boreal Edge 55")'
-    caption: A Boreal Edge 55, a display. The platform names it from its type.
+    caption: Named from its type.
   - click: { role: button, name: Next }
     caption: Next, where it sits.
   - click: '[data-step=where] >> role=button[name=/^System/]'
-    caption: The system it serves.
+    caption: Choose its system.
   - click: { role: option, name: Signage }
-    caption: The headquarters' Signage system.
+    caption: HQ's Signage system.
   - select: { target: '[data-step=where] select', value: panel }
-    caption: It fills the system's panel slot. Only the slots a display may fill are offered, and its location comes from the system.
+    caption: Fill its panel slot.
   - click: { role: button, name: Next }
-    caption: Next, how the outpost reaches it.
+    caption: Next, how to reach it.
   - wait: { selector: '[data-testid=simulated-device]:has-text("in use")', timeout: 15000 }
-    caption: The product's own driver is chosen, and a new simulated display fills in the outpost, its address and the driver's inputs.
-    hold: 600
+    caption: A simulated one fills it in.
   - click: { role: button, name: Next }
     caption: Next, its credential.
   - wait: { selector: '[data-step=credentials] [role=combobox]' }
-    caption: The SNMP community is picked from the secrets of that kind, never typed. The simulator's is already chosen.
-    hold: 800
+    caption: Picked, never typed.
   - click: { role: button, name: Create and test }
-    caption: Create the component and its endpoint, and test them.
+    caption: Create it and test it.
   - wait: { selector: '[data-step=test] [data-testid=poll-result][data-state=ok]', timeout: 30000 }
-    caption: The outpost ran the driver's poll and shows what it read. A failure would name its cause and offer the step to fix.
-    hold: 1500
+    caption: The test shows what it read.
+    hold: 1000
   - click: { role: button, name: Open the component }
-    caption: Done. The new display opens on its Telemetry, every value it holds.
+    caption: Open the component.
   - wait: { selector: '[data-testid=telemetry-tab] [data-testid^="key-row-"]', timeout: 30000 }
-    caption: Its first values are already collected, with no detour to another page.
-    hold: 1500
+    caption: Its values are here.
+    hold: 1000
     poster: true

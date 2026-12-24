@@ -185,6 +185,19 @@ export const OFFICIAL_LOCK = "Official: ships with Omniglass and updates with it
 // one note says so in a line, instead of a pair of buttons that can never act.
 export const READ_ONLY_KIND_LOCK = "Read-only: this catalog ships with Omniglass and has no write route.";
 
+// A shipped row of a catalog that forks (#655, ADR-0095): Edit is live and
+// saves the operator's own version, so its sentence must not say read-only.
+export const FORKABLE_LOCK = "Official: ships with Omniglass. An edit saves as your own version, and it cannot be deleted.";
+
+// The footer's short note for each shipped-row sentence, the one place every
+// catalog page's wording comes from. The full sentence rides the tooltip. A
+// lock reason not listed here (a missing permission) is not a note.
+export const OFFICIAL_NOTES: ReadonlyMap<string, string> = new Map([
+  [OFFICIAL_LOCK, "Official, read-only"],
+  [READ_ONLY_KIND_LOCK, "Official, read-only"],
+  [FORKABLE_LOCK, "Official, edits save as your own version"],
+]);
+
 // The ROOT-STEM rule, in the words the two tree catalogs' create forms say it
 // with. It is one rule (`ErrRootComponentTypeNeedsStem` and
 // `ErrRootSystemTypeNeedsStem` refuse the same thing on their own tier: a root
@@ -220,7 +233,7 @@ export const TYPE_PARENT_HINT =
 // `forkable` is the opt-in for a catalog that has adopted the fork (#655,
 // ADR-0095): an edit there does not write the shipped row, it stores the
 // operator's version over it, so Edit is live on a shipped row and judged on
-// the update permission like any other. Delete stays locked with the official
+// the update permission like any other. Delete stays locked with the forkable
 // sentence, because a shipped row still cannot be deleted (restoring, which
 // discards the operator's version, is the footer's destructive action
 // instead). Default false: the catalogs that have not adopted yet keep the
@@ -236,10 +249,10 @@ export function catalogLock(
   if (row.official) {
     if (!opts?.forkable) return OFFICIAL_LOCK;
     // A shipped row is never deleted, so the destructive slot is greyed with
-    // the official sentence while the row is still pristine: there is neither
+    // the forkable sentence while the row is still pristine: there is neither
     // a row to remove nor changes to discard. Once forked it unlocks, because
     // the page puts Restore (discard the fork) in that slot.
-    return { edit, delete: row.forked ? null : OFFICIAL_LOCK };
+    return { edit, delete: row.forked ? null : FORKABLE_LOCK };
   }
   const del = can(me, resource, "delete") ? null : `Requires ${resource}:delete`;
   return edit == null && del == null ? null : { edit, delete: del };

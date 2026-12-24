@@ -152,6 +152,16 @@ describe("the form's rules", () => {
     expect(validateDraft({ ...draftFromRule(hot), name: "0b6f8d2e-6f4e-4f7a-9d55-3c1f2d7a9e10" }, "too-hot").name).toMatch(/uuid/);
   });
 
+  it("says an empty required field is required", () => {
+    const blank = { ...emptyDraft(""), fireEventType: "" };
+    const e = validateDraft(blank);
+    for (const k of ["name", "sampleKey", "fireValue", "fireEventType"] as const) expect(e[k], k).toMatch(/ is required/);
+    const written = validateDraft({ ...blank, fireExpr: " ", clearMode: "custom", clearExpr: "" });
+    expect(written.fireExpr).toMatch(/ is required/);
+    expect(written.clearExpr).toMatch(/ is required/);
+    expect(validateDraft({ ...blank, lane: "property", clearMode: "custom" }).clearValue).toMatch(/ is required/);
+  });
+
   it("asks for a clear value only when the author chose a clear criterion", () => {
     const d = { ...draftFromRule(reach), clearValue: "" };
     expect(validateDraft(d).clearValue).toBeTruthy();

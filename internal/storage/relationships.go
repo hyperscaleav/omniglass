@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -29,6 +30,9 @@ var (
 	// see: none, or one with an end outside the caller's read (a
 	// non-disclosing not-found, as the list counts it without naming it).
 	ErrRelationshipNotFound = errors.New("storage: relationship not found")
+	// ErrRelationshipForbidden is an end of a relationship by a caller who can
+	// read both its ends and may update neither: either one is enough (#3889).
+	ErrRelationshipForbidden = errors.New("storage: ending a relationship takes update on one of its ends")
 	// ErrRelationshipTypeUnknown names a type the catalog does not hold.
 	ErrRelationshipTypeUnknown = errors.New("storage: unknown relationship type")
 	// ErrMembershipListNeedsEnd is a fleet list of memberships that names no
@@ -149,13 +153,18 @@ type RelationshipSpec struct {
 	// By is how it is made: hand for a person or a token, seed for the lab
 	// seed. Only a person's or a token's write is audited.
 	By string
+	// start is when an approved one starts, zero for linkStart to say.
+	start time.Time
 }
 
 // RelationshipScopes are the caller's sets for a relationship read or write:
-// each end resolves in its own kind's read, then its update.
+// each end resolves in its own kind's read, then its update. ComponentCommand is
+// where the caller holds command:issue, which a link to a component takes on both
+// ends (link_rights.go).
 type RelationshipScopes struct {
 	ComponentRead, ComponentUpdate scope.Set
 	SystemRead, SystemUpdate       scope.Set
+	ComponentCommand               scope.Set
 }
 
 func (sc RelationshipScopes) read(kind string) scope.Set {
@@ -183,21 +192,24 @@ type RelationshipFilter struct {
 // relationshipAudit is the audit image of a relationship: its type and both
 // ends by name, so the row reads as the relationship it records.
 type relationshipAudit struct {
-	Type             string     `json:"relationship_type"`
-	UpstreamKind     string     `json:"upstream_kind"`
-	Upstream         string     `json:"upstream"`
-	UpstreamInstance string     `json:"upstream_instance"`
-	DownstreamKind   string     `json:"downstream_kind"`
-	Downstream       string     `json:"downstream"`
-	Key              string     `json:"key,omitempty"`
-	Value            string     `json:"value,omitempty"`
-	By               string     `json:"by"`
-	EndedAt          *time.Time `json:"ended_at,omitempty"`
+	Type             string `json:"relationship_type"`
+	UpstreamKind     string `json:"upstream_kind"`
+	Upstream         string `json:"upstream"`
+	UpstreamInstance string `json:"upstream_instance"`
+	DownstreamKind   string `json:"downstream_kind"`
+	Downstream       string `json:"downstream"`
+	Key              string `json:"key,omitempty"`
+	Value            string `json:"value,omitempty"`
+	By               string `json:"by"`
+	// Start is since when it counts, which for an approved one is before the
+	// row's own time (linkStart).
+	Start   time.Time  `json:"start"`
+	EndedAt *time.Time `json:"ended_at,omitempty"`
 }
 
 func (r *Relationship) audit() relationshipAudit {
 	return relationshipAudit{Type: r.Type, UpstreamKind: r.UpstreamKind, Upstream: r.UpstreamName, UpstreamInstance: r.UpstreamInstance,
-		DownstreamKind: r.DownstreamKind, Downstream: r.DownstreamName, Key: r.Key, Value: r.Value, By: r.By, EndedAt: r.EndedAt}
+		DownstreamKind: r.DownstreamKind, Downstream: r.DownstreamName, Key: r.Key, Value: r.Value, By: r.By, Start: r.CreatedAt, EndedAt: r.EndedAt}
 }
 
 // relationshipSQL is how one type's table reads as a Relationship: the read
@@ -399,12 +411,21 @@ func (p *PG) ReconcileRelationshipTypes(ctx context.Context, types []relationshi
 }
 
 // CreateRelationship makes one relationship, in one transaction with its
-// audit row when a person or a token makes it. The downstream resolves in its
-// kind's read then update; the upstream in component read, then the type's
-// upstream_permission (update for both types built). Each refusal from an end
-// is wrapped in RelationshipEndError. What else a type asks of its instance,
-// and what it refuses, is insertRecordRelationship's.
+// audit row when a person or a token makes it. Each end resolves in its kind's
+// read, a refusal wrapped in RelationshipEndError, and the caller is then held to
+// every right a link takes on both ends (holdToLink, #3889), the same for every
+// type. What else a type asks of its instance, and what it refuses, is
+// insertRecordRelationship's.
 func (p *PG) CreateRelationship(ctx context.Context, actorID string, spec RelationshipSpec, sc RelationshipScopes) (*Relationship, error) {
+	r, err := onceMoved(ctx, p, func() (*Relationship, error) { return p.createRelationship(ctx, actorID, spec, sc) })
+	if err != nil {
+		return nil, err
+	}
+	p.linked(ctx, r.ID)
+	return r, nil
+}
+
+func (p *PG) createRelationship(ctx context.Context, actorID string, spec RelationshipSpec, sc RelationshipScopes) (*Relationship, error) {
 	t, ok := relationship.ByName(spec.Type)
 	if !ok {
 		return nil, ErrRelationshipTypeUnknown
@@ -433,16 +454,15 @@ func (p *PG) CreateRelationship(ctx context.Context, actorID string, spec Relati
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	downID, err := resolveRelationshipEnd(ctx, tx, "downstream", spec.DownstreamKind, spec.Downstream, sc.read(spec.DownstreamKind), sc.update(spec.DownstreamKind))
+	downID, err := resolveRelationshipEnd(ctx, tx, "downstream", spec.DownstreamKind, spec.Downstream, sc.read(spec.DownstreamKind), sc.read(spec.DownstreamKind))
 	if err != nil {
 		return nil, err
 	}
-	upAction := sc.update(spec.UpstreamKind)
-	if t.UpstreamPermission == relationship.PermissionRead {
-		upAction = sc.read(spec.UpstreamKind)
-	}
-	upID, err := resolveRelationshipEnd(ctx, tx, "upstream", spec.UpstreamKind, spec.Upstream, sc.read(spec.UpstreamKind), upAction)
+	upID, err := resolveRelationshipEnd(ctx, tx, "upstream", spec.UpstreamKind, spec.Upstream, sc.read(spec.UpstreamKind), sc.read(spec.UpstreamKind))
 	if err != nil {
+		return nil, err
+	}
+	if err := holdToLink(ctx, tx, []linkEnds{{upID, spec.DownstreamKind, downID}}, sc); err != nil {
 		return nil, err
 	}
 	id, err := insertRecordRelationship(ctx, tx, t, upID, downID, spec)
@@ -490,7 +510,7 @@ func (spec *RelationshipSpec) nameInstance() error {
 // record has one subject. A manages row between two components may not close
 // a loop of managing components (ErrRelationshipCycle); one lock covers every
 // such write, so the check reads a settled set. It lets go of the upstream's
-// unmatched record, if it had one.
+// unmatched record, if it had one, and of what the match proposed for it.
 func insertRecordRelationship(ctx context.Context, tx pgx.Tx, t relationship.Type, upID, downID string, spec RelationshipSpec) (string, error) {
 	if spec.UpstreamKind == spec.DownstreamKind && upID == downID {
 		return "", ErrRelationshipItself
@@ -499,9 +519,7 @@ func insertRecordRelationship(ctx context.Context, tx pgx.Tx, t relationship.Typ
 	if err != nil {
 		return "", err
 	}
-	// The record's lock, so two writes racing on one record run one after the
-	// other, and the second sees the first's row.
-	if err := lockAdvisory(ctx, tx, recordLockKey(upID, keyID, spec.Value)); err != nil {
+	if err := holdRecords(ctx, tx, upID, recordRef{keyID, spec.Value}); err != nil {
 		return "", err
 	}
 	var taken bool
@@ -525,11 +543,17 @@ func insertRecordRelationship(ctx context.Context, tx pgx.Tx, t relationship.Typ
 			return "", ErrRelationshipCycle
 		}
 	}
+	start := spec.start
+	if start.IsZero() {
+		if start, err = linkStart(ctx, tx, t.Name, upID, keyID, spec.Value, downID); err != nil {
+			return "", err
+		}
+	}
 	var id string
 	if err := tx.QueryRow(ctx, `insert into `+t.Table()+`
-			(upstream_component_id, upstream_instance, `+relationship.EndColumn("downstream", spec.DownstreamKind)+`, key_id, value, by)
-		values ($1, $2, $3, $4, $5, $6) returning id`,
-		upID, spec.UpstreamInstance, downID, keyID, spec.Value, spec.By).Scan(&id); err != nil {
+			(upstream_component_id, upstream_instance, `+relationship.EndColumn("downstream", spec.DownstreamKind)+`, key_id, value, by, created_at)
+		values ($1, $2, $3, $4, $5, $6, $7) returning id`,
+		upID, spec.UpstreamInstance, downID, keyID, spec.Value, spec.By, start).Scan(&id); err != nil {
 		// The lock and the check above make this unreachable today; a
 		// unique violation still reads as the record being taken, a 409,
 		// never a raw database error.
@@ -544,47 +568,143 @@ func insertRecordRelationship(ctx context.Context, tx pgx.Tx, t relationship.Typ
 		upID, keyID, spec.Value); err != nil {
 		return "", fmt.Errorf("storage: let go of the unmatched record: %w", err)
 	}
+	// Nothing is proposed for it until the match looks at it again: were this
+	// link ended first, what it was proposed for would be offered again (#3889).
 	// Its values land on what it is linked to now, so those kept for a person
-	// to read go, as they do when the match links it.
+	// to read go.
 	if _, err := tx.Exec(ctx, `delete from service_record_field where service_id = $1 and key_id = $2 and value = $3 and not compared`,
 		upID, keyID, spec.Value); err != nil {
 		return "", fmt.Errorf("storage: let go of the values kept to read: %w", err)
 	}
+	var record string
+	var moving bool
+	if err := tx.QueryRow(ctx, `insert into service_record as s (service_id, key_id, value, was_linked) values ($1, $2, $3, true)
+		on conflict (service_id, key_id, value) do update set was_linked = true, first_match = false, moved = false, proposed_since = '{}', unlinked_from = null
+		returning s.id::text, `+valuesMovingSQL("s.id"), upID, keyID, spec.Value).Scan(&record, &moving); err != nil {
+		return "", fmt.Errorf("storage: note that the record is linked: %w", err)
+	}
+	if moving {
+		return "", &valuesMovingError{record}
+	}
+	// What it sent since the link starts is about its subject now.
+	if err := giveSubject(ctx, tx, subjectWindow{record: record, kind: spec.DownstreamKind, id: downID, start: start, until: endOfTime}); err != nil {
+		return "", err
+	}
 	return id, nil
 }
 
-// EndRelationship ends a live relationship: ended_at is set and the row
-// stays, so it reads in relationship history as true until now. Both ends
-// must be inside the caller's read (a non-disclosing not-found otherwise),
-// the downstream inside its update, and the upstream inside the type's
-// upstream_permission. A person's or a token's end writes one audit row.
-func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc RelationshipScopes) error {
-	tx, err := p.pool.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("storage: begin end relationship: %w", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	before, err := lockRelationshipForWrite(ctx, tx, id, sc)
-	if err != nil {
+// recordRef is a record of a service: its key and its value.
+type recordRef struct{ keyID, value string }
+
+// holdRecords takes a service's records before a write that places them. For
+// each, its lock, so two writes racing on one record run one after the other and
+// the second sees the first's row; then each one's unmatched record; then each
+// one's service_record row. Several come in the order the matching pass takes a
+// round's (writeMatches), by key and value. All of it comes before the lock every
+// manages link shares (relationshipLoopLock) and before a relationship's row:
+// taken after either, a write would hold others up behind a round of the pass, or
+// deadlock with one. Taking a record twice in one transaction is harmless.
+func holdRecords(ctx context.Context, tx pgx.Tx, upID string, recs ...recordRef) error {
+	// Before any row a landing takes: no batch of the service is part way in
+	// while its records are placed.
+	if err := lockAdvisory(ctx, tx, recordServiceLock(upID)); err != nil {
 		return err
 	}
-	if err := endLockedRelationship(ctx, tx, actorID, before); err != nil {
-		return err
+	for _, r := range recs {
+		if err := lockAdvisory(ctx, tx, recordLockKey(upID, r.keyID, r.value)); err != nil {
+			return err
+		}
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("storage: commit end relationship: %w", err)
+	for _, r := range recs {
+		if _, err := tx.Exec(ctx, `select 1 from unmatched_record where upstream_component_id = $1 and key_id = $2 and value = $3 for update`,
+			upID, r.keyID, r.value); err != nil {
+			return fmt.Errorf("storage: hold the unmatched record: %w", err)
+		}
+	}
+	for _, r := range recs {
+		if _, err := tx.Exec(ctx, `select 1 from service_record where service_id = $1 and key_id = $2 and value = $3 for no key update`,
+			upID, r.keyID, r.value); err != nil {
+			return fmt.Errorf("storage: hold the record: %w", err)
+		}
 	}
 	return nil
 }
 
-// endLockedRelationship ends a relationship lockRelationshipForWrite holds,
+// linkStart is when a new relationship on a record starts (#3889): when the match
+// first proposed this same thing for it, when that is what waits, so what the
+// service reported while the proposal waited counts, and otherwise now. It is
+// never before an earlier relationship of the record, of either type, ended.
+// After a wrong link was purged it is that link's start, when that is earlier:
+// what the wrong one covered was the right one's all along.
+func linkStart(ctx context.Context, tx pgx.Tx, relType, upID, keyID, value, downID string) (time.Time, error) {
+	var at time.Time
+	if err := tx.QueryRow(ctx, `select greatest(
+			least((select s.unlinked_from from service_record s where s.service_id = $1 and s.key_id = $2 and s.value = $3),
+			coalesce((select s.proposed_since[array_position(s.candidate_ids, $4::uuid)] from service_record s
+				where $5 and s.service_id = $1 and s.key_id = $2 and s.value = $3
+				  and not exists (select 1 from approval_rejection j where j.service_id = s.service_id and j.key_id = s.key_id
+					and j.value = s.value and $4::uuid = any(j.target_ids))), now())),
+			(select max(r.ended_at) from `+recordRows+` r where r.upstream_component_id = $1 and r.key_id = $2 and r.value = $3))`,
+		upID, keyID, value, downID, relType == relationship.TypeManages).Scan(&at); err != nil {
+		return at, fmt.Errorf("storage: read when a relationship starts: %w", err)
+	}
+	return at, nil
+}
+
+// EndRelationship ends a live relationship: ended_at is set and the row
+// stays, so it reads in relationship history as true until now. Either side
+// may end it (#3889): update on one end is enough, whether or not the caller
+// can read the other. A person's or a token's end writes one audit row.
+func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc RelationshipScopes) error {
+	left, err := p.endRelationship(ctx, actorID, id, sc)
+	if err != nil {
+		return err
+	}
+	// An end moves no value, so what stood on the record's goes before it
+	// answers.
+	if _, err := p.lookAgain(ctx, actorID, left); err != nil {
+		slog.Warn("what a rule held on a record that left is let go of later", "facility", "match", "error", err.Error())
+	}
+	p.settleRecordValues()
+	return nil
+}
+
+// endRelationship is EndRelationship's transaction. It returns what the record
+// left.
+func (p *PG) endRelationship(ctx context.Context, actorID, id string, sc RelationshipScopes) (left string, err error) {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return "", fmt.Errorf("storage: begin end relationship: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := lockLink(ctx, tx, id); err != nil {
+		return "", err
+	}
+	before, err := lockRelationshipToEnd(ctx, tx, id, sc)
+	if err != nil {
+		return "", err
+	}
+	if err := p.endLockedRelationship(ctx, tx, actorID, before, time.Time{}); err != nil {
+		return "", err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", fmt.Errorf("storage: commit end relationship: %w", err)
+	}
+	return before.DownstreamID, nil
+}
+
+// endLockedRelationship ends a relationship lockRelationshipToEnd holds,
 // as a person does: the row stays as history, a manages one is remembered so
-// the match never makes it again, and one audit row says who ended it.
-func endLockedRelationship(ctx context.Context, tx pgx.Tx, actorID string, before *Relationship) error {
+// the match never proposes it again, and one audit row says who ended it. It
+// ends now, or at the time given.
+func (p *PG) endLockedRelationship(ctx context.Context, tx pgx.Tx, actorID string, before *Relationship, at time.Time) error {
 	if before.EndedAt != nil {
 		return ErrRelationshipEnded
 	}
-	if _, err := tx.Exec(ctx, `update `+relationshipTable(before.Type)+` set ended_at = greatest(now(), created_at) where id = $1`, before.ID); err != nil {
+	if err := p.payDueStreaks(ctx, tx, before); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `update `+relationshipTable(before.Type)+` set ended_at = greatest(coalesce($2::timestamptz, now()), created_at) where id = $1`, before.ID, zeroNil(at)); err != nil {
 		return fmt.Errorf("storage: end relationship: %w", err)
 	}
 	if err := keepEnded(ctx, tx, before); err != nil {
@@ -594,12 +714,22 @@ func endLockedRelationship(ctx context.Context, tx pgx.Tx, actorID string, befor
 	if err != nil {
 		return fmt.Errorf("storage: read ended relationship: %w", err)
 	}
+	record, _, err := recordOf(ctx, tx, before)
+	if err != nil {
+		return err
+	}
+	if err := endMoves(ctx, tx, record, *after.EndedAt); err != nil {
+		return err
+	}
+	if err := noteRules(ctx, tx, record, before.DownstreamKind, before.DownstreamID); err != nil {
+		return err
+	}
 	return writeAuditRes(ctx, tx, actorID, "end", "relationship", before.ID, before.audit(), after.audit())
 }
 
 // keepEnded remembers a manages relationship a person ended, whoever made it,
-// so the driver's match never makes it again, even once the ended row is
-// purged (#3760). A match makes nothing else, so a schedules relationship has
+// so the driver's match never proposes it again, even once the ended row is
+// purged (#3760). A match proposes nothing else, so a schedules relationship has
 // nothing to remember.
 func keepEnded(ctx context.Context, tx pgx.Tx, r *Relationship) error {
 	if r.Type != relationship.TypeManages {
@@ -621,14 +751,26 @@ func keepEnded(ctx context.Context, tx pgx.Tx, r *Relationship) error {
 // goes too. A live relationship is refused (ErrRelationshipNotEnded): end it
 // first, as purge removes only what is already deleted elsewhere. One that a
 // command not yet settled was sent through is refused, naming each command
-// (RelationshipInUseError). The checks are EndRelationship's.
+// (RelationshipInUseError). It takes both ends (lockRelationshipToPurge): it
+// removes history both sides may need.
 func (p *PG) PurgeRelationship(ctx context.Context, actorID, id string, sc RelationshipScopes) error {
+	_, err := onceMoved(ctx, p, func() (struct{}, error) { return struct{}{}, p.purgeRelationship(ctx, actorID, id, sc) })
+	if err == nil {
+		p.settleRecordValues()
+	}
+	return err
+}
+
+func (p *PG) purgeRelationship(ctx context.Context, actorID, id string, sc RelationshipScopes) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin purge relationship: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	before, err := lockRelationshipForWrite(ctx, tx, id, sc)
+	if err := lockLink(ctx, tx, id); err != nil {
+		return err
+	}
+	before, err := lockRelationshipToPurge(ctx, tx, id, sc)
 	if err != nil {
 		return err
 	}
@@ -649,6 +791,34 @@ func (p *PG) PurgeRelationship(ctx context.Context, actorID, id string, sc Relat
 	if len(blockers) > 0 {
 		return &RelationshipInUseError{Commands: blockers}
 	}
+	// A purged link was never true: what it made about its subject has none
+	// again.
+	record, keyID, err := recordOf(ctx, tx, before)
+	if err != nil {
+		return err
+	}
+	// Every value that came through it goes, however the device dated it,
+	// unless another link of the record names the same thing: then its time is
+	// all that tells the two apart.
+	w := subjectWindow{record: record, kind: ownerRecord, wasKind: before.DownstreamKind, was: before.DownstreamID, start: before.CreatedAt, until: *before.EndedAt}
+	var again, moving bool
+	if err := tx.QueryRow(ctx, `select `+valuesMovingSQL("nullif($6, '')::uuid")+`, exists (select 1 from `+recordRows+` r where r.upstream_component_id = $1 and r.key_id = $2 and r.value = $3
+		and coalesce(r.downstream_component_id, r.downstream_system_id) = $4::uuid and r.id <> $5::uuid)`,
+		before.UpstreamID, keyID, before.Value, before.DownstreamID, before.ID, record).Scan(&moving, &again); err != nil {
+		return fmt.Errorf("storage: read the record's other relationships: %w", err)
+	}
+	if moving {
+		return &valuesMovingError{record}
+	}
+	if !again {
+		w.start, w.until = time.Unix(0, 0).UTC(), endOfTime
+	}
+	if err := giveSubject(ctx, tx, w); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `update service_record set unlinked_from = least(unlinked_from, $2::timestamptz) where id = nullif($1, '')::uuid`, record, before.CreatedAt); err != nil {
+		return fmt.Errorf("storage: note since when the record waits: %w", err)
+	}
 	if _, err := tx.Exec(ctx, `delete from `+relationshipTable(before.Type)+` where id = $1`, before.ID); err != nil {
 		return fmt.Errorf("storage: purge relationship: %w", err)
 	}
@@ -664,15 +834,12 @@ func (p *PG) PurgeRelationship(ctx context.Context, actorID, id string, sc Relat
 	return nil
 }
 
-// lockRelationshipForWrite reads and locks one relationship by id for a
-// write, and holds the caller to it: both ends inside read (else not found),
-// the downstream inside update and the upstream inside the type's
-// upstream_permission (else the refusing end's forbidden, wrapped).
-func lockRelationshipForWrite(ctx context.Context, tx pgx.Tx, id string, sc RelationshipScopes) (out *Relationship, err error) {
+// lockRelationship reads and locks one relationship by id for a write, and
+// checks nothing of the caller.
+func lockRelationship(ctx context.Context, tx pgx.Tx, id string) (*Relationship, error) {
 	if !isUUID(id) {
 		return nil, ErrRelationshipNotFound
 	}
-	var r *Relationship
 	for _, name := range relationship.Names() {
 		tag, err := tx.Exec(ctx, `select 1 from `+relationshipTable(name)+` where id = $1 for update`, id)
 		if err != nil {
@@ -681,27 +848,76 @@ func lockRelationshipForWrite(ctx context.Context, tx pgx.Tx, id string, sc Rela
 		if tag.RowsAffected() == 0 {
 			continue
 		}
-		if r, err = readRelationship(ctx, tx, name, id); err != nil {
+		r, err := readRelationship(ctx, tx, name, id)
+		if err != nil {
 			return nil, fmt.Errorf("storage: read relationship: %w", err)
 		}
-		break
+		return r, nil
 	}
-	if r == nil {
-		return nil, ErrRelationshipNotFound
+	return nil, ErrRelationshipNotFound
+}
+
+// lockRelationshipToEnd locks one relationship for its end, and holds the
+// caller to one end of it (#3889): update on either is enough. One who may
+// update neither is refused when it can read both, and otherwise finds
+// nothing. A membership is held to both ends, as its purge is, and then
+// refused: it is ended through its system.
+func lockRelationshipToEnd(ctx context.Context, tx pgx.Tx, id string, sc RelationshipScopes) (*Relationship, error) {
+	r, err := lockRelationship(ctx, tx, id)
+	if err != nil {
+		return nil, err
 	}
-	t, _ := relationship.ByName(r.Type)
-	defer func() {
-		if err == nil && t.Name == relationship.TypeMembership {
-			out, err = nil, ErrRelationshipMembership
-		}
-	}()
-	for _, end := range []struct{ name, kind, id string }{{"downstream", r.DownstreamKind, r.DownstreamID}, {"upstream", r.UpstreamKind, r.UpstreamID}} {
+	if r.Type == relationship.TypeMembership {
+		return nil, holdToBothEnds(ctx, tx, r, sc)
+	}
+	readable := 0
+	for _, end := range []struct{ kind, id string }{{r.UpstreamKind, r.UpstreamID}, {r.DownstreamKind, r.DownstreamID}} {
 		ok, err := inScopeTree(ctx, tx, relationshipEndTable(end.kind), end.id, sc.read(end.kind))
 		if err != nil {
 			return nil, err
 		}
 		if !ok {
-			return nil, ErrRelationshipNotFound
+			continue
+		}
+		readable++
+		if ok, err = inScopeTree(ctx, tx, relationshipEndTable(end.kind), end.id, sc.update(end.kind)); err != nil {
+			return nil, err
+		} else if ok {
+			return r, nil
+		}
+	}
+	if readable < 2 {
+		return nil, ErrRelationshipNotFound
+	}
+	return nil, ErrRelationshipForbidden
+}
+
+// lockRelationshipToPurge locks one relationship for its purge, and holds the
+// caller to both ends of it.
+func lockRelationshipToPurge(ctx context.Context, tx pgx.Tx, id string, sc RelationshipScopes) (*Relationship, error) {
+	r, err := lockRelationship(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := holdToBothEnds(ctx, tx, r, sc); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+// holdToBothEnds holds a caller to both ends of a relationship: each inside
+// read (else not found), the downstream inside update and the upstream inside
+// the type's upstream_permission (else the refusing end's forbidden, wrapped).
+// A membership is then refused whoever asks.
+func holdToBothEnds(ctx context.Context, tx pgx.Tx, r *Relationship, sc RelationshipScopes) error {
+	t, _ := relationship.ByName(r.Type)
+	for _, end := range []struct{ name, kind, id string }{{"downstream", r.DownstreamKind, r.DownstreamID}, {"upstream", r.UpstreamKind, r.UpstreamID}} {
+		ok, err := inScopeTree(ctx, tx, relationshipEndTable(end.kind), end.id, sc.read(end.kind))
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return ErrRelationshipNotFound
 		}
 	}
 	upAction := sc.update(r.UpstreamKind)
@@ -714,13 +930,16 @@ func lockRelationshipForWrite(ctx context.Context, tx pgx.Tx, id string, sc Rela
 	}{{"downstream", r.DownstreamKind, r.DownstreamID, sc.update(r.DownstreamKind)}, {"upstream", r.UpstreamKind, r.UpstreamID, upAction}} {
 		ok, err := inScopeTree(ctx, tx, relationshipEndTable(end.kind), end.id, end.set)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if !ok {
-			return nil, &RelationshipEndError{End: end.name, Kind: end.kind, Err: relationshipEndForbidden(end.kind)}
+			return &RelationshipEndError{End: end.name, Kind: end.kind, Err: relationshipEndForbidden(end.kind)}
 		}
 	}
-	return r, nil
+	if t.Name == relationship.TypeMembership {
+		return ErrRelationshipMembership
+	}
+	return nil
 }
 
 // resolveRelationshipEnd resolves one end of a write in its kind's read then
@@ -1049,4 +1268,12 @@ func relationshipEndForbidden(kind string) error {
 		return ErrComponentForbidden
 	}
 	return ErrSystemForbidden
+}
+
+// relationshipEndNotFound is the not-found of an end's kind.
+func relationshipEndNotFound(kind string) error {
+	if kind == relationship.KindComponent {
+		return ErrComponentNotFound
+	}
+	return ErrSystemNotFound
 }

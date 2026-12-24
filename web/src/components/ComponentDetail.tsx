@@ -6,7 +6,10 @@ import ConfigureFace from "./ConfigureFace";
 import DependenciesPanel from "./DependenciesPanel";
 import PortsCard from "./PortsCard";
 import { portsQuery } from "../lib/ports";
+import { approvalsQuery } from "../lib/approvals";
+import { unmatchedRecordsQuery } from "../lib/service_records";
 import RelationshipsPanel from "./RelationshipsPanel";
+import ServiceApprovals from "./ServiceApprovals";
 import SystemsStrip, { type StripSystem } from "./SystemsStrip";
 import HealthBadge from "./HealthBadge";
 import ImpactedBy from "./ImpactedBy";
@@ -32,10 +35,11 @@ import { useBlades } from "../lib/blades";
 import { createLeaveGuard } from "../lib/leave_guard";
 import { configureTab, createTabState, type DetailHost } from "../lib/tabstate";
 import { useEntityDelete } from "../lib/entity_delete";
+import { historyWarning } from "../lib/delete_warning";
 import { useSeverity } from "../lib/severity";
 import { ladderObserved } from "../lib/session";
 import { fleetViewQuery } from "../lib/fleet";
-import { componentsQuery, deleteComponent, type Component as FleetComponent } from "../lib/components";
+import { componentsQuery, deleteComponent, previewDeleteComponent, type Component as FleetComponent } from "../lib/components";
 import { componentSystemsQuery } from "../lib/members";
 import { reachabilityQuery, lastSeenAt, type ReachEndpoint } from "../lib/reachability";
 import { componentAlarmsReadQuery, splitAlarms } from "../lib/alarms";
@@ -199,6 +203,12 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   const portsQ = useRead(portsQuery, () => !!component() && ([id()] as const), { refetchInterval: LEAF_POLL_MS });
   const instanceKeys = createMemo(() => instanceTableKeys(instancesQ.data));
   const canUpdate = () => can(me.data, "component", "update") && (Array.isArray(component()?.actions) ? component()!.actions!.includes("update") : true);
+  // What waits for an approver on its records (#3889), on the same poll. Only a
+  // component that reports on others has any: one that manages or schedules
+  // something, or did, or a new one whose records are all unmatched.
+  const unmatchedQ = useRead(unmatchedRecordsQuery, () => !!component() && canUpdate() && ([component()!.id] as const));
+  const reportsOnOthers = createMemo(() => !!component()?.reports_on_others || (unmatchedQ.data?.records ?? []).length > 0);
+  const waitingQ = useRead(approvalsQuery, () => canUpdate() && reportsOnOthers() && (["", "", component()!.id] as const), { refetchInterval: LEAF_POLL_MS });
   // An operator's remove (the audited soft DELETE): the instance leaves the table, and
   // the reads that count instances or hold an alarm on one read it again.
   const removeRow = async (instance: string, reads: { endpoint: string; poll: string }[]) => {
@@ -283,6 +293,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
     id: props.id,
     name: () => component()?.name,
     actions: () => component()?.actions ?? [],
+    warning: async (cid) => historyWarning(await previewDeleteComponent(cid), "component"),
     remove: (cid) => deleteComponent(cid),
     onDeleted: () => (props.host === "blade" ? blades.close() : navigate("/explore")),
     invalidate: () =>
@@ -377,6 +388,10 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
             </Show>
             <Show when={leafTab() === "overview"}>
               <div class="flex min-w-0 flex-1 flex-col gap-5 p-4">
+                {/* What waits for a decision comes first (#3889); keyed, so another component is another list. */}
+                <Show when={canUpdate() && component()?.id} keyed>
+                  {(cid) => <ServiceApprovals id={cid} rows={waitingQ.data ?? []} />}
+                </Show>
                 <AlarmsBox
                   alarms={boxAlarms()}
                   error={alarmsQ.error}

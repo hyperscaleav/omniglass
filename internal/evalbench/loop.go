@@ -681,7 +681,14 @@ func (l *loop) prime(ctx context.Context, samples []Sample) error {
 			break
 		}
 	}
-	return l.ev.Sweep(ctx, now)
+	if err := l.ev.Sweep(ctx, now); err != nil {
+		return err
+	}
+	// The run starts with statistics, as a server that has run a minute has:
+	// until autovacuum's first round, up to a minute in, the plans of the
+	// landing's lookups were a matter of chance, and so was the slowest 1%.
+	_, err := l.obs.Exec(ctx, `analyze`)
+	return err
 }
 
 // land lands one second's samples in batches on the first replica, each

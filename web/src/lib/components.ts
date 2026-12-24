@@ -1,4 +1,5 @@
 import { api } from "../api/client";
+import type { HistoryLost } from "./delete_warning";
 import { nameCheckOf, type NameCheck } from "./namecheck";
 import { query } from "@solidjs/router";
 
@@ -87,6 +88,14 @@ export async function listComponents(): Promise<Component[]> {
   }
 }
 
+// componentRef is a component as an address (a URL, an API filter) names it: its
+// name when no other component the reader sees has it, and otherwise its uuid,
+// since the server refuses a name two of them share. It is the uuid too until the
+// components are read.
+export function componentRef(components: Component[] | undefined, id: string): string {
+  const name = components?.find((c) => c.id === id)?.name;
+  return name && components!.filter((c) => c.name === name).length === 1 ? name : id;
+}
 
 export type CreateComponent = {
   // Optional (#627 Task 14): omit it and the platform mints "<stem>-<n>" from
@@ -170,6 +179,14 @@ export type { NameCheck } from "./namecheck";
 export async function checkComponentRename(name: string, to: string): Promise<NameCheck> {
   const { error } = await api.POST("/components/{name}:rename", { params: { path: { name } }, body: { name: to, validate_only: true } });
   return nameCheckOf(error, to);
+}
+
+// previewDeleteComponent is how many components and systems lose history when
+// this one is deleted (#3820): a count, naming none.
+export async function previewDeleteComponent(name: string): Promise<HistoryLost> {
+  const { data, error } = await api.GET("/components/{name}:previewDelete", { params: { path: { name } } });
+  if (error) throw error;
+  return data!;
 }
 
 export async function deleteComponent(name: string): Promise<void> {

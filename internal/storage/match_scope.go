@@ -11,10 +11,9 @@ import (
 )
 
 // Who may widen a match scope (#3760). Whoever can send as a service chooses
-// what its records say, and the records link to what matches at the service's
-// location and below. So a write that gives a service more to match is one
-// that lets it place data there, and it takes the permission placing data
-// takes: component:update and system:update over all of what is added.
+// what its records say, and its driver proposes links to what matches at the
+// service's location and below. So a write that gives a service more to match
+// takes component:update and system:update over all of what is added.
 
 // MatchUse is the caller's update scopes, for a write that widens what a
 // service's records can match. The zero value widens nothing.
@@ -40,7 +39,7 @@ type MatchScopeError struct {
 func (e *MatchScopeError) Error() string {
 	missing := strings.Join(e.Missing, " and ")
 	if e.Brought {
-		return fmt.Sprintf("a service that links what it reports to matching components and systems matches where this moves to, so this move lets it match what comes with it: it needs %s over all of that", missing)
+		return fmt.Sprintf("a service that matches what it reports to components and systems matches where this moves to, so this move lets it match what comes with it: it needs %s over all of that", missing)
 	}
 	where := "its new location and everything below it"
 	if e.Everywhere {
@@ -51,9 +50,9 @@ func (e *MatchScopeError) Error() string {
 		if e.Everywhere {
 			where = "the whole fleet, since one of its services has no location"
 		}
-		return fmt.Sprintf("this lets services link what they report to matching components and systems in %s: it needs %s there", where, missing)
+		return fmt.Sprintf("this lets services match what they report to components and systems in %s: it needs %s there", where, missing)
 	}
-	return fmt.Sprintf("this service links what it reports to matching components and systems, and this change lets it match in %s: it needs %s there", where, missing)
+	return fmt.Sprintf("this service matches what it reports to components and systems, and this change lets it match in %s: it needs %s there", where, missing)
 }
 
 func (e *MatchScopeError) Unwrap() error { return ErrMatchScopeForbidden }

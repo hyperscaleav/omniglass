@@ -78,3 +78,50 @@ describe("New file refuses a bad upload in plain words (#3903)", () => {
     expect(server.callsTo("POST", "/files")).toHaveLength(0);
   });
 });
+
+// The Name follows the picked file, so a wrong first pick does not leave its
+// name on the right one (#3904).
+describe("New file name", () => {
+  async function openCreate() {
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: /new file/i }));
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const name = screen.getByPlaceholderText("firmware-2.1.bin") as HTMLInputElement;
+    const pick = (...files: string[]) => {
+      Object.defineProperty(input, "files", { configurable: true, value: files.map((f) => new File(["x"], f)) });
+      fireEvent.change(input);
+    };
+    return { name, pick };
+  }
+
+  it("follows a second pick", async () => {
+    const { name, pick } = await openCreate();
+    pick("a2-empty.txt");
+    expect(name.value).toBe("a2-empty.txt");
+    pick("a2-notes.txt");
+    expect(name.value).toBe("a2-notes.txt");
+  });
+
+  it("keeps a name the person typed", async () => {
+    const { name, pick } = await openCreate();
+    fireEvent.input(name, { target: { value: "release notes" } });
+    pick("a2-notes.txt");
+    expect(name.value).toBe("release notes");
+  });
+
+  it("follows the pick again once the typed name is cleared", async () => {
+    const { name, pick } = await openCreate();
+    fireEvent.input(name, { target: { value: "release notes" } });
+    fireEvent.input(name, { target: { value: "" } });
+    pick("a2-empty.txt");
+    pick("a2-notes.txt");
+    expect(name.value).toBe("a2-notes.txt");
+  });
+
+  it("drops the filled name when the pick is cancelled", async () => {
+    const { name, pick } = await openCreate();
+    pick("a2-empty.txt");
+    pick();
+    expect(name.value).toBe("");
+  });
+});

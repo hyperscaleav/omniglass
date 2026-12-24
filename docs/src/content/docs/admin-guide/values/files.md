@@ -19,7 +19,8 @@ same. Two things differ:
 - The list is **flat**, not a tree, and tenant-wide rather than scoped to a subtree, so there is no
   parent.
 - You **upload** rather than fill a form. **New file** opens a drawer with a file picker; the name and
-  content type default from the file you choose. Each file's detail offers **Download** and **Delete**.
+  content type default from the file you choose. Choose another and the name follows it, unless you typed
+  your own. Each file's detail offers **Download** and **Delete**.
 
 ## Dedup and the content hash
 
