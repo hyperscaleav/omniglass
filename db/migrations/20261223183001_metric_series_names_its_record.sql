@@ -13,6 +13,24 @@ ALTER TABLE public.service_record ADD COLUMN IF NOT EXISTS proposal integer NOT 
 -- Metric series.
 ALTER TABLE public.metric_series ADD COLUMN IF NOT EXISTS record_id uuid REFERENCES public.service_record(id) ON DELETE CASCADE;
 ALTER TABLE public.metric_series ADD COLUMN IF NOT EXISTS record_proposal integer NOT NULL DEFAULT 0;
+
+-- The values stored so far already name both ends, but not which record. A
+-- series is that of the one record the service was ever linked to its owner
+-- by. Where there were more the rows do not say, and it stays unnamed: what
+-- the service reports next starts a series beside it. This comes before the old
+-- key goes, since that is what finds a series by its owner: after, each link read
+-- every series there is.
+WITH link AS (
+  SELECT upstream_component_id AS up, coalesce(downstream_component_id, downstream_system_id) AS down, key_id, value FROM public.manages_relationship
+  UNION
+  SELECT upstream_component_id, downstream_system_id, key_id, value FROM public.schedules_relationship
+), one AS (
+  SELECT up, down, (array_agg(key_id))[1] AS key_id, min(value) AS value FROM link GROUP BY up, down HAVING count(*) = 1
+)
+UPDATE public.metric_series s SET record_id = r.id
+FROM one o JOIN public.service_record r ON r.service_id = o.up AND r.key_id = o.key_id AND r.value = o.value
+WHERE s.upstream_component_id = o.up AND s.owner_id = o.down AND s.record_id IS NULL;
+
 ALTER TABLE public.metric_series DROP CONSTRAINT IF EXISTS metric_series_owner_kind_check;
 ALTER TABLE public.metric_series ADD CONSTRAINT metric_series_owner_kind_check CHECK (owner_kind IN ('component', 'system', 'location', 'outpost', 'record'));
 ALTER TABLE public.metric_series DROP CONSTRAINT IF EXISTS metric_series_owner_arc_check;
@@ -25,27 +43,13 @@ ALTER TABLE public.metric_series ADD CONSTRAINT metric_series_owner_arc_check CH
 DROP INDEX IF EXISTS public.metric_series_key;
 ALTER TABLE public.metric_series ALTER COLUMN owner_id SET EXPRESSION AS (COALESCE(component_id, system_id, location_id, outpost_id, record_id));
 
--- The values stored so far already name both ends, but not which record. A
--- series is that of the one record the service was ever linked to its owner
--- by. Where there were more the rows do not say, and it stays unnamed: what
--- the service reports next starts a series beside it.
-WITH link AS (
-  SELECT upstream_component_id AS up, coalesce(downstream_component_id, downstream_system_id) AS down, key_id, value FROM public.manages_relationship
-  UNION
-  SELECT upstream_component_id, downstream_system_id, key_id, value FROM public.schedules_relationship
-), one AS (
-  SELECT up, down, (array_agg(key_id))[1] AS key_id, min(value) AS value FROM link GROUP BY up, down HAVING count(*) = 1
-)
-UPDATE public.metric_series s SET record_id = r.id
-FROM one o JOIN public.service_record r ON r.service_id = o.up AND r.key_id = o.key_id AND r.value = o.value
-WHERE s.upstream_component_id = o.up AND s.owner_id = o.down AND s.record_id IS NULL;
-
-UPDATE public.service_record r SET has_values = true
-WHERE NOT r.has_values AND EXISTS (SELECT 1 FROM public.metric_series s WHERE s.record_id = r.id);
-
 CREATE UNIQUE INDEX IF NOT EXISTS metric_series_key ON public.metric_series (owner_id, metric_type_id, instance, provenance, source,
   collector_outpost_id, upstream_component_id, record_id, record_proposal) NULLS NOT DISTINCT;
 CREATE INDEX IF NOT EXISTS metric_series_record_idx ON public.metric_series (record_id) WHERE record_id IS NOT NULL;
+
+-- A record named above keeps values.
+UPDATE public.service_record r SET has_values = true
+WHERE NOT r.has_values AND EXISTS (SELECT 1 FROM public.metric_series s WHERE s.record_id = r.id);
 
 -- What a link made, ended or purged still has to do. A row of a value lane is
 -- stored values still to be given their subject, a slice at a time: one for each
