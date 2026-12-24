@@ -131,9 +131,10 @@ func (p *PG) PreviewDeleteComponent(ctx context.Context, name string, read, acti
 }
 
 // PreviewDeleteOutpost is PreviewDeleteComponent for an outpost's delete, which
-// takes its platform component. An outpost with none takes nothing. An outpost's
-// delete takes a right over every outpost there is, so nothing is outside it.
-func (p *PG) PreviewDeleteOutpost(ctx context.Context, name string, read, action scope.Set) (HistoryLost, error) {
+// takes its platform component. An outpost with none takes nothing. The right to
+// delete outposts does not cover what the platform component reported about
+// others: the delete takes the right to edit each of them too (edits).
+func (p *PG) PreviewDeleteOutpost(ctx context.Context, name string, read, action scope.Set, edits Edits) (HistoryLost, error) {
 	if err := RejectAddressForm("outpost", name); err != nil {
 		return HistoryLost{}, err
 	}
@@ -150,6 +151,5 @@ func (p *PG) PreviewDeleteOutpost(ctx context.Context, name string, read, action
 	if component == nil {
 		return HistoryLost{}, nil
 	}
-	everything := scope.Set{All: true}
-	return historyLost(ctx, p.pool, *component, Edits{Components: everything, Systems: everything})
+	return historyLost(ctx, p.pool, *component, edits)
 }

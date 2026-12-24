@@ -289,7 +289,7 @@ func (p *PG) UpdateOutpost(ctx context.Context, actorID, name string, patch Outp
 // unknown name is ErrOutpostNotFound. Audited before the row is gone; the actor is
 // the deleter (unaffected by the cascade) and audit_log.resource_id is plain
 // text, not a foreign key, so the deleted outpost's user id survives there.
-func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, action scope.Set, use SecretUse) error {
+func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, action scope.Set, edits Edits, use SecretUse) error {
 	if err := RejectAddressForm("outpost", name); err != nil {
 		return err
 	}
@@ -315,6 +315,11 @@ func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, acti
 	}
 	if componentID != nil {
 		if err := lockAdvisory(ctx, tx, recordServiceLock(*componentID)); err != nil {
+			return err
+		}
+		// What its platform component reported about others goes too, so the
+		// delete takes the right to edit each of them, as a component's does.
+		if err := refuseHistoryOutside(ctx, tx, *componentID, edits); err != nil {
 			return err
 		}
 	}

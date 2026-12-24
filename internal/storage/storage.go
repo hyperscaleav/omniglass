@@ -427,7 +427,7 @@ type Gateway interface {
 	// systems hold history that goes with the delete (#3820): what a person is
 	// warned of before they confirm it. A count, never their names.
 	PreviewDeleteComponent(ctx context.Context, name string, read, action scope.Set, edits Edits) (HistoryLost, error)
-	PreviewDeleteOutpost(ctx context.Context, name string, read, action scope.Set) (HistoryLost, error)
+	PreviewDeleteOutpost(ctx context.Context, name string, read, action scope.Set, edits Edits) (HistoryLost, error)
 	// DeleteBlockersOf names what stands in the way of a refused delete of a
 	// component, system or location (#2463): the rows the caller may read on
 	// each blocker's own kind, and a count of the rest. Read-only.
@@ -958,7 +958,7 @@ type Gateway interface {
 	// create says who may write an outpost, this says which locations it may name.
 	CreateOutpost(ctx context.Context, actorID string, spec OutpostSpec, create, locationRead scope.Set) (*Outpost, error)
 	UpdateOutpost(ctx context.Context, actorID, name string, patch OutpostPatch, read, action, locationRead scope.Set) (*Outpost, error)
-	DeleteOutpost(ctx context.Context, actorID, name string, read, action scope.Set, use SecretUse) error
+	DeleteOutpost(ctx context.Context, actorID, name string, read, action scope.Set, edits Edits, use SecretUse) error
 	// EnsurePlatform is the boot seed's platform step (#1625): it creates the
 	// reserved platform system if absent and gives every outpost without one its
 	// platform component. Idempotent.

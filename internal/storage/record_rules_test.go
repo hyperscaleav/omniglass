@@ -399,7 +399,7 @@ func TestDeletingAnOutpostClearsWhatItsRecordsHeld(t *testing.T) {
 	if got := r.open("codec-1"); got != "off" {
 		t.Fatalf("codec-1 has open alarms %q while linked, want off", got)
 	}
-	r.must(r.gw.DeleteOutpost(r.ctx, "", "edge-1", all, all, allSecrets))
+	r.must(r.gw.DeleteOutpost(r.ctx, "", "edge-1", all, all, allEdits, allSecrets))
 	r.looks()
 	r.nothingHeld("codec-1", "after the delete")
 	if n := r.count(`select count(*) from alarm where component_id = $1 and cleared_reason = 'link_ended'`, r.ids["codec-1"]); n != 1 {

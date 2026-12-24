@@ -374,7 +374,7 @@ func (UnimplementedGateway) DeleteComponent(context.Context, string, string, sco
 func (UnimplementedGateway) PreviewDeleteComponent(context.Context, string, scope.Set, scope.Set, Edits) (HistoryLost, error) {
 	return HistoryLost{}, nil
 }
-func (UnimplementedGateway) PreviewDeleteOutpost(context.Context, string, scope.Set, scope.Set) (HistoryLost, error) {
+func (UnimplementedGateway) PreviewDeleteOutpost(context.Context, string, scope.Set, scope.Set, Edits) (HistoryLost, error) {
 	return HistoryLost{}, nil
 }
 func (UnimplementedGateway) ListEndpoints(context.Context, scope.Set) ([]Endpoint, error) {
@@ -569,7 +569,7 @@ func (UnimplementedGateway) CreateOutpost(context.Context, string, OutpostSpec, 
 func (UnimplementedGateway) UpdateOutpost(context.Context, string, string, OutpostPatch, scope.Set, scope.Set, scope.Set) (*Outpost, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) DeleteOutpost(context.Context, string, string, scope.Set, scope.Set, SecretUse) error {
+func (UnimplementedGateway) DeleteOutpost(context.Context, string, string, scope.Set, scope.Set, Edits, SecretUse) error {
 	return nil
 }
 func (UnimplementedGateway) EnsurePlatform(context.Context) error {

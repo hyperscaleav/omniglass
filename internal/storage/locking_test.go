@@ -148,7 +148,7 @@ func TestEveryWriterTakesItsLocksInOrder(t *testing.T) {
 		{"approval of a move", []int{4, 5, 6, 7}, on(func() error {
 			return r.approve(r.only("d2 moves to codec-2").ID, "").Err
 		})},
-		{"outpost delete", []int{3, 4}, func() error { return gw.DeleteOutpost(r.ctx, "", "edge-x", all, all, allSecrets) }},
+		{"outpost delete", []int{3, 4}, func() error { return gw.DeleteOutpost(r.ctx, "", "edge-x", all, all, allEdits, allSecrets) }},
 		{"link end", []int{4, 5, 6, 7, 8, 12}, func() error { return gw.EndRelationship(r.ctx, "", d1, allRelScopes()) }},
 		{"link purge", []int{4, 5, 6, 7}, func() error { return gw.PurgeRelationship(r.ctx, "", d1, allRelScopes()) }},
 		{"link create", []int{4, 6, 9, 11}, func() error {

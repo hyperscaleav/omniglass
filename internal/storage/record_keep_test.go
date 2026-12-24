@@ -272,21 +272,50 @@ func TestAnOutpostDeletePreviewCountsItsPlatformComponent(t *testing.T) {
 	_, err = r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: "edge-1", DownstreamKind: "component", Downstream: "codec-1", Key: "ucc-device-id", Value: "d1"}, allRelScopes())
 	r.must(err)
 	for _, want := range []int{0, 1} {
-		got, err := r.gw.PreviewDeleteOutpost(r.ctx, "edge-1", all, all)
+		got, err := r.gw.PreviewDeleteOutpost(r.ctx, "edge-1", all, all, allEdits)
 		if err != nil || got.Components != want || got.Systems != 0 {
 			t.Errorf("deleting edge-1: %+v (%v), want %d components", got, err, want)
 		}
 		r.sends("edge-1", sent{"d1", "on", 1, r.hour(0)})
 	}
-	if _, err := r.gw.PreviewDeleteOutpost(r.ctx, "edge-gone", all, all); !errors.Is(err, storage.ErrOutpostNotFound) {
+	if _, err := r.gw.PreviewDeleteOutpost(r.ctx, "edge-gone", all, all, allEdits); !errors.Is(err, storage.ErrOutpostNotFound) {
 		t.Errorf("no such outpost: %v, want ErrOutpostNotFound", err)
 	}
-	if _, err := r.gw.PreviewDeleteOutpost(r.ctx, "edge-1", all, scope.Set{}); !errors.Is(err, storage.ErrOutpostForbidden) {
+	if _, err := r.gw.PreviewDeleteOutpost(r.ctx, "edge-1", all, scope.Set{}, allEdits); !errors.Is(err, storage.ErrOutpostForbidden) {
 		t.Errorf("one the caller may not delete: %v, want ErrOutpostForbidden", err)
 	}
 	if _, err := r.gw.PreviewDeleteComponent(r.ctx, "cloud", all, scope.Set{}, storage.Edits{Components: all, Systems: all}); !errors.Is(err, storage.ErrComponentForbidden) {
 		t.Errorf("a component the caller may not delete: %v, want ErrComponentForbidden", err)
 	}
+}
+
+// An outpost's delete takes its platform component, so it takes the right to
+// edit everything that loses history with it, as a service's delete does: the
+// right to delete outposts is not enough.
+func TestAnOutpostDeleteTakesTheRightToEditAllThatLosesHistory(t *testing.T) {
+	t.Parallel()
+	r := newStartRig(t)
+	o, err := r.gw.CreateOutpost(r.ctx, "", storage.OutpostSpec{Name: "edge-1"}, all, all)
+	r.must(err)
+	r.ids["edge-1"] = *o.PlatformComponentID
+	_, err = r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: "edge-1", DownstreamKind: "component", Downstream: "codec-1", Key: "ucc-device-id", Value: "d1"}, allRelScopes())
+	r.must(err)
+	r.sends("edge-1", sent{"d1", "on", 1, r.hour(0)})
+	readOnly := storage.Edits{Components: scope.Set{IDs: []string{r.ids["edge-1"]}}}
+	want := storage.HistoryOutsideError{Components: 1}
+	n, err := r.gw.PreviewDeleteOutpost(r.ctx, "edge-1", all, all, readOnly)
+	r.must(err)
+	if n.Outside != want {
+		t.Errorf("the preview says %+v, want the delete refused for %+v", n.Outside, want)
+	}
+	var got storage.HistoryOutsideError
+	if err := r.gw.DeleteOutpost(r.ctx, "", "edge-1", all, all, readOnly, allSecrets); !errors.As(err, &got) || got != want {
+		t.Errorf("the delete answers %v, want it refused for %+v", err, want)
+	}
+	if n := r.count(`select count(*) from outpost where name = 'edge-1'`); n != 1 {
+		t.Errorf("%d outposts named edge-1 after a refused delete, want it kept", n)
+	}
+	r.must(r.gw.DeleteOutpost(r.ctx, "", "edge-1", all, all, allEdits, allSecrets))
 }
 
 // A record linked while a prune waits on it stays: the link holds the row
