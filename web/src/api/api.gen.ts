@@ -6446,6 +6446,25 @@ export type FireSimInputBody = {
   surface: string;
 };
 
+export type FleetAboveBody = {
+  /** The location's uuid, on a location the caller may read. Absent on one they may not, which is then its name and label and nothing else (ADR-3888) */
+  id?: string;
+  /** What an operator reads for it; absent when it has no label, and the name stands in */
+  label?: string;
+  /** Its current name */
+  name: string;
+};
+
+export type FleetComponentBody = {
+  /**
+     * The locations above the component, outermost first and the one it sits at last, starting at the nearest one the caller may read, else at the top of the tree. One the caller may not read is its name and label alone
+     * @nullable
+     */
+  above: FleetAboveBody[] | null;
+  /** The component's uuid */
+  component: string;
+};
+
 export type FleetDotBody = {
   /** The component's uuid: what a renderer navigates to when a dot is clicked */
   component: string;
@@ -6650,6 +6669,11 @@ export type FleetHealthOutputBody = {
 };
 
 export type FleetLocationBody = {
+  /**
+     * Given only when the caller may not read the location's parent: the locations above this one, outermost first and its parent last, starting at the nearest one the caller may read, else at the top of the tree. One the caller may not read is its name and label alone
+     * @nullable
+     */
+  above?: FleetAboveBody[] | null;
   /** The location's recorded health, worst-wins over the systems beneath it */
   health: string;
   /** The location's uuid, the address a renderer navigates by */
@@ -6660,11 +6684,16 @@ export type FleetLocationBody = {
   /** The type's uuid, the stable handle beside its renameable name */
   location_type_id: string;
   name: string;
-  /** The uuid of this location's parent; absent on a root, and where the caller may not read the parent, so the client roots its tree at the locations it may read. The tree is flat here and assembled by the client */
+  /** The uuid of this location's parent; absent on a root, and where the caller may not read the parent, where above says what is over it. The tree is flat here and assembled by the client */
   parent?: string;
 };
 
 export type FleetSystemBody = {
+  /**
+     * Given only when the caller may not read the system's location: the locations above the system, outermost first and the one it sits at last, starting at the nearest one the caller may read, else at the top of the tree. One the caller may not read is its name and label alone
+     * @nullable
+     */
+  above?: FleetAboveBody[] | null;
   /**
      * One entry per component in this system; empty when the caller may read the system but not its components
      * @nullable
@@ -6675,7 +6704,7 @@ export type FleetSystemBody = {
   /** The system's uuid, the address a renderer navigates by */
   id: string;
   label: string;
-  /** The uuid of the location this system is placed at; absent when it is placed nowhere or at a location the caller may not read */
+  /** The uuid of the location this system is placed at; absent when it is placed nowhere or at a location the caller may not read (above then says where it is) */
   location?: string;
   name: string;
 };
@@ -6683,6 +6712,11 @@ export type FleetSystemBody = {
 export type FleetViewOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /**
+     * Each component the caller may read that sits at a location they may not and is in no system they may read, with the locations above it. Absent when there is none, as it is for a caller who may read every location
+     * @nullable
+     */
+  components?: FleetComponentBody[] | null;
   /**
      * Every location the caller may read, flat: each carries its parent, and the client builds the tree. Flat rather than nested so the fleet can be gathered into bands by something other than location without a second read
      * @nullable
@@ -36663,7 +36697,7 @@ export const getGetFleetViewUrl = () => {
 }
 
 /**
- * Returns every in-scope location (flat, with parent and health), every in-scope system (with location and health), and one dot per component in each system. A dot carries the component id, its health, and the primary/shared flags, not a full component row. The open_alarms count is the alarms open on the components the caller may read. Each tier is scoped on its own read permission: a caller who can read locations but not components gets locations with empty systems, and a caller with no scope gets an empty result, not an error. Gated by location:read.
+ * Returns every in-scope location (flat, with parent and health), every in-scope system (with location and health), and one dot per component in each system. A dot carries the component id, its health, and the primary/shared flags, not a full component row. A row whose location the caller may not read says where it is in above: every location over it, outermost first, each one the caller may not read by its name and label alone. The open_alarms count is the alarms open on the components the caller may read. Each tier is scoped on its own read permission: a caller who can read locations but not components gets locations with empty systems, and a caller with no scope gets an empty result, not an error. Gated by location:read.
  * @summary Read the whole in-scope fleet in one call
  */
 export const getFleetView = async ( options?: Parameters<typeof ogFetch>[1]): Promise<getFleetViewResponse> => {

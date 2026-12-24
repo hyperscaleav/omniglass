@@ -79,6 +79,7 @@ export default function Variables() {
           columns,
           empty: "No variables yet.",
           rowId: (v) => v.id,
+          rowLabel: entityLabel,
           blades: { registry: { variable: variableBlade }, rootKind: "variable" },
           create: can(me.data, "variable", "create")
             ? { label: "New variable", can: () => can(me.data, "variable", "create"), body: (ctx) => <CreateVariableForm onCreated={ctx.select} /> }

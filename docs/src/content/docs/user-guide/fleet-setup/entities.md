@@ -495,6 +495,9 @@ Each row is one slot with **where it came from**, **who fills it**, and **how ma
   differ](/admin-guide/catalog/standards/#slots-what-a-conforming-system-needs-filled).
 - **Assign** picks a component to fill the slot; **unassign** takes it out and the slot goes back to
   understaffed. Assigning the same component twice changes nothing.
+  The list opens as you type, and searches each component's label, name and location. Each entry shows
+  the name and location under the label, so two components with the same label can be told apart. A
+  component already in another slot of this system is greyed, and says which.
 - **Deleting a component that fills a slot takes it out.** The delete ends its fills in the same step,
   each one audited, and the slot goes back to understaffed. You do not need any right on the system that
   holds the slot.

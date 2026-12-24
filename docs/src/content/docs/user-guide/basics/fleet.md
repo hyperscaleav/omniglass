@@ -5,8 +5,8 @@ sidebar:
   order: 103
 ---
 
-The fleet has one door in the sidebar: **Explore**. It is an outline of every location you
-can read, nested the way your own tree is nested, with each system on the location where it
+The fleet has one door in the sidebar: **Explore**. It is an outline of your locations,
+nested the way your own tree is nested, with each system on the location where it
 sits and each component beneath its system. From any row you open a side panel, and from
 the panel the **detail view** at the entity's own address. The old `/fleet`, `/locations`,
 `/systems` and `/components` addresses all land on Explore.
@@ -48,9 +48,15 @@ and a fleet of plots, sectors and coordinates, or any hierarchy your
 [location types](/admin-guide/catalog/location-types/) allow, nests, folds and counts by the same
 rules and is described in its own words.
 
-**Placed nowhere you can see** collects what has no location on the page: a system at a
-location your grants do not reach, and a component created with no system and no location.
-Nothing disappears because its location is out of view. The one exception is the reserved
+**You always see where a thing is.** If you can open a system, a component or a location, Explore shows
+it at its real spot, with every location above it up to the top. Your access may not reach some of
+those locations. Each of those is plain, muted text: its name and nothing else. It has no health and no
+counts, it opens no panel, and it does not say what else is in it. A system there has a row of its own
+beneath it. These rows start open each time you come, and clicking one closes or opens it. To find what
+sits in such a location, filter by `path:` with its name.
+
+**Not placed** collects what has no location at all: a system or a component created without one. The
+one exception is the reserved
 **platform** system that holds Omniglass's own parts (its servers and outposts): it is placed
 nowhere by design and cannot be moved, so Explore leaves it out rather than list it as a system
 nobody placed. Its health is on the Platform page.
@@ -693,7 +699,10 @@ its outpost, never the whole fleet, and stops while the browser tab is hidden.
 
 The page shows only what you can read. Without system read access you see the location
 tree with no contents; with no fleet access at all you see an empty page, not an error.
-An out-of-scope root is absent.
+
+The one thing you see past your scope is where your things are. A location you may not open, above
+something you can, shows as its name in plain text and nothing else, as [Explore](#explore) describes.
+A location with nothing of yours beneath it does not show at all.
 
 ## Limits today
 
@@ -701,3 +710,5 @@ An out-of-scope root is absent.
 - **A half-built system reads healthy.** A system with empty slots reads healthy while its Warning is open, and the Warning can notify anyone who asked to hear about Warnings. A "not in service" state will stop that. Tracked in [#3648](https://github.com/hyperscaleav/omniglass/issues/3648).
 - **No dashboards.** The fleet page is the one view of your scope; there is no grid of draggable widgets you choose a part of the fleet for. Tracked in [#1833](https://github.com/hyperscaleav/omniglass/issues/1833).
 - **A system's At a glance can trail its values.** The system's cards re-read when the system's health is recomputed (as a member's health is), not when a value changes, so on a system page left open a value can lag its owner's own page and come to read as stale. Open the member for its current values. Tracked in [#2781](https://github.com/hyperscaleav/omniglass/issues/2781).
+- **A system inside another can read as not placed.** A system with no location of its own sits under Not placed, even when the system it belongs to has a location. Tracked in [#4030](https://github.com/hyperscaleav/omniglass/issues/4030).
+- **Other pages name fewer locations than Explore.** The path at the top of a page, and the Location card on it, leave out the locations above a thing that you may not open. Tracked in [#4029](https://github.com/hyperscaleav/omniglass/issues/4029).

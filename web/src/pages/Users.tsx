@@ -7,7 +7,7 @@ import { useFormActions } from "../lib/formactions";
 import PasswordField from "../components/PasswordField";
 import { type User, USERS_KEY, usersQuery, userQuery, createUser, userName, kindBadge, kindLabel } from "../lib/users";
 import { identityColumn } from "../components/IdentityCell";
-import { createIdentity, type Labelled } from "../lib/entities";
+import { createIdentity, entityLabel, type Labelled } from "../lib/entities";
 import UserAvatar from "../components/UserAvatar";
 import { identityRegistry } from "../lib/identityBlades";
 import { useMe, can } from "../lib/auth";
@@ -106,6 +106,7 @@ export default function Users() {
           columns,
           empty: "No users yet.",
           rowId: (p) => p.id,
+          rowLabel: (p) => entityLabel(userIdentity(p)),
           rowAlt: (p) => p.person?.username ?? p.machine?.name,
           legacyParam: "u",
           blades: { registry: identityRegistry, rootKind: "user" },

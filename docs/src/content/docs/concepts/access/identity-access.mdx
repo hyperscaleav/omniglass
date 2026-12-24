@@ -297,8 +297,24 @@ thing, you get its name and label and nothing else of it: no id, no health, no l
 A missing id is how a client knows: the console draws such a name as plain text, with no link. A
 component whose location you cannot open also says `location_withheld`.
 
+**Explore goes further: it names every location above what you can open, up to the top**
+([ADR-3888](/developer/architecture/decisions/adr-3888/)). Someone given a single system sees which room,
+floor and building it is in. A location they may not open is its name as plain text. They get no id,
+health, count, tag or type for it, and nothing about what else is in it, and opening it is still refused.
+This means that giving someone one system tells them the names of the locations above it.
+
+In the API this is the `above` list of `GET /views/fleet`, given only for a row whose location the caller
+may not read:
+
+```json
+{ "name": "boardroom", "label": "Boardroom AV",
+  "above": [ { "name": "hq", "label": "Headquarters" },
+             { "name": "hq-main", "label": "Main" },
+             { "name": "hq-room", "label": "Room 301" } ] }
+```
+
 Every other field that names a row beside the one a read serves carries it only where the caller's read
-on that row's tier admits it, and is absent otherwise: a location's `parent`, a cascade band's owner, an
+on that row's tier admits it, and is absent otherwise: a location's own `parent`, a cascade band's owner, an
 alarm's location and a search hit's system. A cascade keeps every value that reaches a component the
 caller reads; it drops only the owner it cannot name. A list of relationships leaves out each one whose
 other end the reader cannot read, with no count; a slot still counts the occupants it hides (`hidden`).
