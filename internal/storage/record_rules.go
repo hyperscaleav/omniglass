@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
 )
@@ -199,13 +200,17 @@ func (p *PG) lookAgain(ctx context.Context, actorID, only string) (bool, error) 
 	if err != nil || len(looked) == 0 {
 		return false, err
 	}
-	// A component a release failed on keeps its look, so the next pass lets go
-	// again: nothing else would, since its rules no longer read the value.
+	// A component a release could not get its locks for keeps its look, so the
+	// next pass lets go again: nothing else would, since its rules no longer
+	// read the value. Any other failure would fail again the same way, and a
+	// look kept for it would hold its place in every pass, so it is said and
+	// the look goes.
 	failed := map[string]bool{}
 	for _, h := range held {
 		if _, err := p.releaseSeries(ctx, actorID, h, clearCause{ClearReasonLinkEnded, "the record it stood on is not about this component any more"}); err != nil {
-			failed[h.component] = true
-			slog.Warn("a rule held on a record that left could not be released; the next pass tries again", "facility", "rules", "rule", h.ruleID, "component", h.component, "error", err.Error())
+			again := releaseMayPass(ctx, err)
+			failed[h.component] = failed[h.component] || again
+			slog.Warn("a rule held on a record that left could not be released", "facility", "rules", "rule", h.ruleID, "component", h.component, "tried_again", again, "error", err.Error())
 		}
 	}
 	var ids []int64
@@ -231,6 +236,14 @@ func (p *PG) lookAgain(ctx context.Context, actorID, only string) (bool, error) 
 		}
 		return p.wakeOwners(ctx, tx, sortedUnique(comps), sortedUnique(systems))
 	})
+}
+
+// releaseMayPass is whether a release that failed with err may pass when it is
+// tried again: it waited too long for a lock, was ended as a deadlock, or was
+// stopped with its server.
+func releaseMayPass(ctx context.Context, err error) bool {
+	var pgErr *pgconn.PgError
+	return ctx.Err() != nil || isDeadlock(err) || errors.As(err, &pgErr) && pgErr.Code == "55P03"
 }
 
 func sortedUnique(ids []string) []string { return slices.Compact(slices.Sorted(slices.Values(ids))) }
