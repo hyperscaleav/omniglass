@@ -750,9 +750,10 @@ is about. The managing component's own page shows it too, so you can read it fro
   carries `relationship_ended` and the console says so.
 - **Only a managing component is asked.** A component says `reports_on_others` once it manages or
   schedules anything, or did. A page asks for the three reads only then.
-- **A log line lands once.** If its record is placed on a component, the line is stored there and not
-  also on the managing component. A line about a system, or about a record nothing matches, stays on
-  the managing component.
+- **A log line lands once.** If its record is linked to a component, the line is stored there and not
+  also on the managing component. A line about a system stays on the managing component. A line of a
+  record with no link shows on the managing component's Logs, to anyone who may update that component,
+  until the record is linked. Then it moves to the component the link names.
 
 The reads are `GET /components/{name}/reported/values`, `.../reported/events` and
 `.../reported/logs`. They need `component:read` on the managing component. Each takes `owner_kind`

@@ -226,3 +226,42 @@ func TestMovingAComponentUnderAMatchingServiceTakesUpdate(t *testing.T) {
 	// And the mover may move it out again.
 	f.c.do(mover, http.MethodPost, "/components/panel-1:move", map[string]any{"location": "east"}, http.StatusOK)
 }
+
+// A line a service reported about a record nothing links is on no component's
+// page yet. It shows on the service's own Logs, its source among the sources to
+// pick from, only to someone who may update the service, as the rest of what
+// the record sent does (#3820).
+func TestAnUnlinkedRecordsLinesShowToWhoMayUpdateTheService(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newRelationshipE2E(t)
+	matchingPlatform(f)
+	f.component("cloud", "platform")
+	cloud := entityID(t, f.c, f.owner, "/components", "cloud")
+	now := time.Now()
+	key := storage.IdentityKey{Key: "ucc-device-id", Value: "d1"}
+	if _, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: "l1", Writer: storage.PushWriter(),
+		LogLines:  []storage.LogLineWrite{{OwnerKind: "component", OwnerID: cloud, Source: "platform-feed", Message: "the platform's own", TS: now}},
+		Unmatched: []storage.UnmatchedRecordWrite{{ManagedByID: cloud, Key: key.Key, Value: key.Value, Count: 1, FirstAt: now, LastAt: now}},
+		Fanned: &storage.FannedRows{Writer: storage.FanoutWriter(cloud), LogLines: []storage.LogLineWrite{
+			{OwnerKind: "record", UpstreamID: cloud, Source: "device-feed", Message: "the secret of d1", TS: now, Record: &storage.RecordRef{IdentityKey: key}}}}}); err != nil {
+		t.Fatal(err)
+	}
+	reads := func(tok string) string { return string(f.c.do(tok, http.MethodGet, "/components/cloud/logs", nil, http.StatusOK)) }
+	viewer := f.user("lines-viewer", grant{role: "viewer", scopeKind: "component", scopeID: cloud})
+	editor := f.user("lines-editor", grant{role: "component-editor", scopeKind: "component", scopeID: cloud})
+	for who, c := range map[string]struct {
+		tok string
+		all bool
+	}{"a viewer": {viewer, false}, "an editor": {editor, true}, "the owner": {f.owner, true}} {
+		body := reads(c.tok)
+		if !strings.Contains(body, "the platform's own") {
+			t.Errorf("%s does not read the service's own line: %s", who, body)
+		}
+		if strings.Contains(body, "the secret of d1") != c.all || strings.Contains(body, "device-feed") != c.all {
+			t.Errorf("%s reads %s, want the unlinked record's line there: %v", who, body, c.all)
+		}
+	}
+}

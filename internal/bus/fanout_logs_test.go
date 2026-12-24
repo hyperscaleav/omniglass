@@ -127,7 +127,7 @@ func TestALogLineFollowsTheRelationshipEnd(t *testing.T) {
 	if got := f.logsHeld(t); len(got) != 1 || got[0] != "record zr-c|late|meetings-cloud|[]" {
 		t.Errorf("log lines = %v, want the one about the record", got)
 	}
-	page, err := f.gw.ListComponentLogs(f.ctx, "meetings-cloud", storage.HistoryRange{Window: time.Hour}, 10, storage.LogFilter{})
+	page, err := f.gw.ListComponentLogs(f.ctx, "meetings-cloud", storage.HistoryRange{Window: time.Hour}, 10, storage.LogFilter{Unlinked: true})
 	if err != nil || len(page) != 1 || page[0].Message != "late" {
 		t.Errorf("the managing component's page = %+v (%v), want the line", page, err)
 	}

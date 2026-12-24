@@ -153,11 +153,11 @@ func TestEventsAndLogLinesFollowTheLink(t *testing.T) {
 		storage.ExportWaitRecordValues(r.gw)
 		ev, err := r.gw.ListComponentEvents(r.ctx, component, storage.HistoryRange{Window: 24 * time.Hour}, 100, storage.EventFilter{})
 		r.must(err)
-		ln, err := r.gw.ListComponentLogs(r.ctx, component, storage.HistoryRange{Window: 24 * time.Hour}, 100, storage.LogFilter{})
+		ln, err := r.gw.ListComponentLogs(r.ctx, component, storage.HistoryRange{Window: 24 * time.Hour}, 100, storage.LogFilter{Unlinked: true})
 		r.must(err)
 		return fmt.Sprint(len(ev), " ", len(ln))
 	}
-	// The unlinked line shows on the service's own Logs, as on main.
+	// The unlinked line shows on the service's own Logs, to who may update it.
 	if c, s := reads("codec-1"), reads("cloud"); c != "0 0" || s != "0 1" {
 		t.Errorf("unlinked: codec-1 reads %s and the service %s, want 0 0 and 0 1", c, s)
 	}

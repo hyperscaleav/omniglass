@@ -103,7 +103,7 @@ func TestQueryCostOfAServicesPagesBesideItsRecords(t *testing.T) {
 					if err != nil {
 						return err
 					}
-					lines, err := gw.ListComponentLogs(ctx, "ucc", storage.Trailing(24*time.Hour), page, storage.LogFilter{})
+					lines, err := gw.ListComponentLogs(ctx, "ucc", storage.Trailing(24*time.Hour), page, storage.LogFilter{Unlinked: true})
 					if err != nil {
 						return err
 					}

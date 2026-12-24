@@ -24,7 +24,8 @@ refs: [3820, 3624, 3739, 3760, 3778, 3889, 3773, 3840, 3879, 3987, 1282, 2865]
      service, not an older batch. A landing reads the link again in its own transaction and is worked out
      afresh when it changed.
   3. **With no link the subject is empty.** The row belongs to the record: it is kept with its full history,
-     no page of a component or system shows it, and no rule evaluates it.
+     no page of the thing it describes shows it, and no rule evaluates it. Someone who may update the service
+     sees the record on its unmatched list, and its log lines on the service's Logs.
   4. **Making a link gives the stored rows their subject,** from the time the link starts, which is when the
      match first proposed it ([ADR-3889](/developer/architecture/decisions/adr-3889/)). Rows from before stay
      with the record. The current values change hands in the link's own transaction, so they show at once. The

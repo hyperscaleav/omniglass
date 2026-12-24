@@ -121,6 +121,10 @@ type LogFilter struct {
 	Source   string
 	// Text is a case-insensitive substring of the message (#2437).
 	Text string
+	// Unlinked adds, on a service's own page, the lines it reported about
+	// records with no link. They are what the unmatched list shows, so only for
+	// someone who may update the service.
+	Unlinked bool
 }
 
 // ErrUnknownSeverity is a filter naming a severity outside the canonical set.
@@ -378,14 +382,18 @@ func nullableLogFields(severity, facility, correlationID string, attributes, lab
 }
 
 // ownLinesSQL is the log lines on a component's own page ($1): those about it,
-// and those it reported about a record with no subject, which have no other
-// page to show on.
+// and with unlinked those it reported about a record with no subject, which
+// have no other page to show on (LogFilter.Unlinked).
 //
 // Each is a range of an index of its own, newest first. rest is what follows
 // each one's where, so a page puts its order and its limit there: read as one
 // list, all of both would be sorted to show the first few.
-func ownLinesSQL(rest string) string {
-	return `((select * from log_line where component_id = $1::uuid` + rest + `)
+func ownLinesSQL(unlinked bool, rest string) string {
+	about := `(select * from log_line where component_id = $1::uuid` + rest + `)`
+	if !unlinked {
+		return about
+	}
+	return `(` + about + `
 		union all (select * from log_line where upstream_component_id = $1::uuid and num_nonnulls(component_id) = 0` + rest + `))`
 }
 
@@ -411,7 +419,7 @@ func (p *PG) ListComponentLogs(ctx context.Context, componentRef string, rng His
 	rows, err := p.pool.Query(ctx, `
 		select id, ts, instance, source,
 			coalesce(severity, ''), coalesce(facility, ''), message, attributes, labels, coalesce(correlation_id, ''), received_at, `+logUpstreamCols+`
-		from `+ownLinesSQL(" and "+bound+cond+page)+` log_line`+page, args...)
+		from `+ownLinesSQL(filter.Unlinked, " and "+bound+cond+page)+` log_line`+page, args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list logs %s: %w", componentRef, err)
 	}
@@ -432,8 +440,9 @@ func (p *PG) ListComponentLogs(ctx context.Context, componentRef string, rng His
 }
 
 // ListComponentLogSources lists the channels a component's lines inside
-// window arrived on (#1145), the source filter's facet, sorted.
-func (p *PG) ListComponentLogSources(ctx context.Context, componentRef string, rng HistoryRange) ([]string, error) {
+// window arrived on (#1145), the source filter's facet, sorted. unlinked is
+// LogFilter's.
+func (p *PG) ListComponentLogSources(ctx context.Context, componentRef string, rng HistoryRange, unlinked bool) ([]string, error) {
 	c, err := scopedByName(ctx, p.pool, componentConfig, componentRef)
 	if errors.Is(err, ErrComponentNotFound) {
 		return nil, nil
@@ -442,7 +451,7 @@ func (p *PG) ListComponentLogSources(ctx context.Context, componentRef string, r
 	}
 	bound, args := rng.predicate(logArrival, c.ID)
 	return p.logSources(ctx, `
-		select distinct source from `+ownLinesSQL(" and source <> '' and "+bound)+` log_line
+		select distinct source from `+ownLinesSQL(unlinked, " and source <> '' and "+bound)+` log_line
 		order by source limit 50`, args)
 }
 
