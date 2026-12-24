@@ -213,7 +213,10 @@ describe("Outposts page", () => {
   // Its platform component goes with it, and the history kept there about
   // other components (#3820): the dialog says so before it can be confirmed.
   it("warns how many components lose history with the outpost", async () => {
-    const { server } = await mount(owner, false, { "/outposts/{name}:previewDelete": { components_losing_history: 4, systems_losing_history: 0 } });
+    const { server } = await mount(owner, false, {
+      "/outposts/{name}:previewDelete": { components_losing_history: 4, systems_losing_history: 0 },
+      "DELETE /outposts/edge-hq": () => reply(null, 204),
+    });
     fireEvent.click(screen.getByText("HQ Edge Outpost"));
     const blade = await screen.findByRole("dialog");
     fireEvent.click(await within(blade).findByText("Delete"));
@@ -221,6 +224,10 @@ describe("Outposts page", () => {
     expect((await within(ask).findByTestId("delete-warning")).textContent).toContain("4 other components lose history if you delete this.");
     expect(server.callsTo("GET", "/outposts/edge-hq:previewDelete")).toHaveLength(1);
     fireEvent.click(within(ask).getByRole("button", { name: "Cancel" }));
+    // The delete would follow the dialog's answer, so wait for it to close and
+    // for every request to finish before checking that none was sent.
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await server.settle();
     expect(server.callsTo("DELETE", "/outposts/edge-hq")).toHaveLength(0);
   });
 
