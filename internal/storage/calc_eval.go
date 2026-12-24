@@ -486,7 +486,8 @@ func (p *PG) markCalcWindowsDue(ctx context.Context, holding heldKeys, limit int
 func (p *PG) markTierWindowsDue(ctx context.Context, t calcTier, holding heldKeys, limit int) error {
 	mine, args := holding.where(calcEvalKeySQL(t, t.state), 2)
 	rows, err := p.pool.Query(ctx, `select rule_id::text, coalesce(component_id, system_id)::text from `+t.state+`
-		where window_due_at <= now() and computed_at < window_due_at and (component_id is not null or system_id is not null)`+mine+`
+		where window_due_at <= now() and computed_at < window_due_at and (component_id is not null or system_id is not null)
+			and not `+waitsSQL(t.state+"."+t.ownerCol)+mine+`
 		order by window_due_at, rule_id limit $1`, append([]any{limit}, args...)...)
 	if err != nil {
 		return fmt.Errorf("storage: find due calc windows: %w", err)
@@ -1479,6 +1480,20 @@ func metricOutputFresh(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwn
 // source_rule.
 const calcSource = "calc"
 
+// calcMayLookBackSQL is the condition a rule's outcome on an owner (o) is kept
+// under when one of its inputs is a window or a fold: that none of the owner's
+// values are still changing hands (waitsSQL). It is asked as the outcome is
+// written, after every read of the past it stands on, and costs no statement of
+// its own. An outcome refused here is computed again when the values have moved.
+func calcMayLookBackSQL(r CalcRule) string {
+	for _, in := range typedInputs(r) {
+		if in.Window > 0 || in.Folded() {
+			return " and not " + waitsSQL("o.id")
+		}
+	}
+	return ""
+}
+
 // recordCalcState upserts a rule's last outcome on an owner, only where a
 // binding of the rule still reaches it (one statement), and reports whether it
 // wrote: an owner no binding reaches gets no state.
@@ -1509,7 +1524,7 @@ func recordCalcState(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner
 			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through, inputs_captured_at, inputs_changed_at, inputs_print)
 		select $1::uuid, $2::uuid, now(), $3, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8, case when $9::bool then now() end, $10::timestamptz,
 			$11::timestamptz, $12::timestamptz, $13::timestamptz, $14::timestamptz, $15::timestamptz, $15::timestamptz, nullif($16, '')
-		from `+string(t.ownerTable)+` o where o.id = $2::uuid and `+t.boundSQL("$1::uuid", "o")+`
+		from `+string(t.ownerTable)+` o where o.id = $2::uuid and `+t.boundSQL("$1::uuid", "o")+calcMayLookBackSQL(r)+`
 		on conflict on constraint `+t.state+`_key do update set computed_at = excluded.computed_at, rule_version = excluded.rule_version,
 			value = excluded.value, missing = excluded.missing, stale = excluded.stale, skipped = excluded.skipped, error = excluded.error,
 			no_members_since = case when $9::bool then coalesce(`+t.state+`.no_members_since, excluded.no_members_since) end,

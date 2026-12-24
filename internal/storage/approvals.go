@@ -181,7 +181,7 @@ type ApprovalDone struct {
 type ApprovalSource interface {
 	Kinds() []string
 	List(ctx context.Context, tx pgx.Tx, f ApprovalFilter, sc ApprovalScopes) ([]Approval, error)
-	Decide(ctx context.Context, tx pgx.Tx, actorID string, d ApprovalDecision, approve bool, sc ApprovalScopes) (ApprovalDone, error)
+	Decide(ctx context.Context, p *PG, tx pgx.Tx, actorID string, d ApprovalDecision, approve bool, sc ApprovalScopes) (ApprovalDone, error)
 }
 
 var (
@@ -351,11 +351,22 @@ func (p *PG) decideApprovals(ctx context.Context, actorID string, ds []ApprovalD
 			out[i].Err = ErrApprovalNotFound
 			continue
 		}
-		done, err := p.decideOne(ctx, src, actorID, d, approve, sc, func(tx pgx.Tx, done ApprovalDone) error {
-			return writeAuditRes(ctx, tx, actorID, verb, "approval", d.ID, nil,
-				approvalAudit{Name: done.Name, Kind: kind, Decision: decision, Choice: d.Choice, RelationshipID: done.RelationshipID, Start: done.Start, Item: done.Audit})
+		done, err := onceMoved(ctx, p, func() (ApprovalDone, error) {
+			return p.decideOne(ctx, src, actorID, d, approve, sc, func(tx pgx.Tx, done ApprovalDone) error {
+				return writeAuditRes(ctx, tx, actorID, verb, "approval", d.ID, nil,
+					approvalAudit{Name: done.Name, Kind: kind, Decision: decision, Choice: d.Choice, RelationshipID: done.RelationshipID, Start: done.Start, Item: done.Audit})
+			})
 		})
 		out[i].Err, out[i].RelationshipID = err, done.RelationshipID
+	}
+	if approve {
+		var made []string
+		for _, r := range out {
+			if r.Err == nil && r.RelationshipID != "" {
+				made = append(made, r.RelationshipID)
+			}
+		}
+		p.linked(ctx, made...)
 	}
 	return out, nil
 }
@@ -367,7 +378,7 @@ func (p *PG) decideOne(ctx context.Context, src ApprovalSource, actorID string, 
 		return ApprovalDone{}, fmt.Errorf("storage: begin decide approval: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	done, err := src.Decide(ctx, tx, actorID, d, approve, sc)
+	done, err := src.Decide(ctx, p, tx, actorID, d, approve, sc)
 	if err != nil {
 		return ApprovalDone{}, err
 	}

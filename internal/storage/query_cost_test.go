@@ -160,13 +160,16 @@ func landRecordsPath(name string, matched, compared bool) querycost.Path {
 							Fields: map[string]string{"ucc-room-id": k.Value, "serial-number": "SN-" + k.Value}})
 					}
 					o, ok := res[id].Owners[k]
-					if !ok {
+					ref := recordOf(res[id], k)
+					if ok {
+						f.Relationships = append(f.Relationships, o.RelationshipID)
+					} else {
+						// Kept under the record, and listed (#3820).
+						o = storage.IdentityOwner{Kind: "record", ID: ref.ID}
 						b.Unmatched = append(b.Unmatched, storage.UnmatchedRecordWrite{ManagedByID: id, Key: k.Key, Value: k.Value, Count: 2, FirstAt: now, LastAt: now, Keys: []string{"participant-count"}})
-						continue
 					}
-					f.Relationships = append(f.Relationships, o.RelationshipID)
-					f.Metrics = append(f.Metrics, storage.MetricSampleWrite{OwnerKind: o.Kind, OwnerID: o.ID, Key: "participant-count", Value: v, Source: service + "/http"})
-					f.Properties = append(f.Properties, storage.PropertySampleWrite{OwnerKind: o.Kind, OwnerID: o.ID, Key: "call-state", Value: fmt.Sprintf("s%v", v), Source: service + "/http"})
+					f.Metrics = append(f.Metrics, storage.MetricSampleWrite{OwnerKind: o.Kind, OwnerID: o.ID, Key: "participant-count", Value: v, Source: service + "/http", Record: ref})
+					f.Properties = append(f.Properties, storage.PropertySampleWrite{OwnerKind: o.Kind, OwnerID: o.ID, Key: "call-state", Value: fmt.Sprintf("s%v", v), Source: service + "/http", Record: ref})
 				}
 				if len(f.Metrics) > 0 {
 					b.Fanned = f
@@ -202,7 +205,7 @@ func landRecordsPath(name string, matched, compared bool) querycost.Path {
 			}
 			wantLanded, wantUnmatched := items, 0
 			if !matched {
-				wantLanded, wantUnmatched = 0, min(items, storage.UnmatchedBound)
+				wantUnmatched = min(items, storage.UnmatchedBound)
 			}
 			if compared {
 				var kept, due int
@@ -540,7 +543,7 @@ func TestQueryCostOfLandingAServicesRecords(t *testing.T) {
 					}
 					fanned.Relationships = append(fanned.Relationships, o.RelationshipID)
 					fanned.Metrics = append(fanned.Metrics, storage.MetricSampleWrite{OwnerKind: o.Kind, OwnerID: o.ID,
-						Key: "booking-count", Value: float64(i % 7), TS: at, Source: "bookings/push"})
+						Key: "booking-count", Value: float64(i % 7), TS: at, Source: "bookings/push", Record: recordOf(found[service], k)})
 				}
 				_, err = gw.LandBatch(ctx, storage.IngestBatch{BatchID: "og.push.records.1", Writer: storage.PushWriter(),
 					Fanned: &fanned, PushedBy: service})
@@ -698,11 +701,11 @@ func reportedFixture(t testing.TB, db *querycost.DB, items int) (*storage.PG, st
 	for _, k := range keys {
 		o := res[id].Owners[k]
 		f.Relationships = append(f.Relationships, o.RelationshipID)
-		f.Metrics = append(f.Metrics, storage.MetricSampleWrite{OwnerKind: o.Kind, OwnerID: o.ID, Key: "participant-count", Value: 3, TS: at, Source: manager + "/http"})
-		f.Properties = append(f.Properties, storage.PropertySampleWrite{OwnerKind: o.Kind, OwnerID: o.ID, Key: "call-state", Value: "active", TS: at, Source: manager + "/http"})
-		f.Events = append(f.Events, storage.EventWrite{OwnerKind: o.Kind, OwnerID: o.ID, Key: "call-started", Message: "started", TS: at, Source: manager + "/http"})
+		f.Metrics = append(f.Metrics, storage.MetricSampleWrite{OwnerKind: o.Kind, OwnerID: o.ID, Key: "participant-count", Value: 3, TS: at, Source: manager + "/http", Record: recordOf(res[id], k)})
+		f.Properties = append(f.Properties, storage.PropertySampleWrite{OwnerKind: o.Kind, OwnerID: o.ID, Key: "call-state", Value: "active", TS: at, Source: manager + "/http", Record: recordOf(res[id], k)})
+		f.Events = append(f.Events, storage.EventWrite{OwnerKind: o.Kind, OwnerID: o.ID, Key: "call-started", Message: "started", TS: at, Source: manager + "/http", Record: recordOf(res[id], k)})
 		if o.Kind == "component" {
-			f.LogLines = append(f.LogLines, storage.LogLineWrite{OwnerKind: "component", OwnerID: o.ID, UpstreamID: id, Source: "rooms", Message: "joined", TS: at})
+			f.LogLines = append(f.LogLines, storage.LogLineWrite{OwnerKind: "component", OwnerID: o.ID, UpstreamID: id, Source: "rooms", Message: "joined", TS: at, Record: recordOf(res[id], k)})
 		}
 	}
 	if _, err := gw.LandBatch(ctx, storage.IngestBatch{BatchID: "reported-fixture", Writer: storage.PushWriter(), Fanned: f}); err != nil {
@@ -926,7 +929,7 @@ func TestQueryCostOfLandingLogLinesOnTheirRecords(t *testing.T) {
 					o := res[id].Owners[k]
 					f.Relationships = append(f.Relationships, o.RelationshipID)
 					if o.Kind == "component" {
-						f.LogLines = append(f.LogLines, storage.LogLineWrite{OwnerKind: "component", OwnerID: o.ID, UpstreamID: id, Source: "rooms", Message: "again"})
+						f.LogLines = append(f.LogLines, storage.LogLineWrite{OwnerKind: "component", OwnerID: o.ID, UpstreamID: id, Source: "rooms", Message: "again", Record: recordOf(res[id], k)})
 					}
 				}
 				_, err = gw.LandBatch(ctx, storage.IngestBatch{BatchID: "reported-lines", Writer: storage.PushWriter(), Fanned: f})
@@ -961,9 +964,9 @@ func TestQueryCostOfLandingASystemPropertyReadsOneRowOfItsSeries(t *testing.T) {
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw, id := reportedFixture(t, db, items)
-			db.Exec(t, `insert into property (ts, owner_kind, system_id, property_type_id, instance, value, provenance, source, upstream_component_id)
-				select now() - interval '1 hour' - n * interval '1 second', 'system', y.id, (select id from property_type where name = 'call-state'), '',
-					to_jsonb(case when n % 2 = 0 then 'idle' else 'ringing' end), 'observed', 'ucc/http', $2::uuid
+			db.Exec(t, `insert into property (ts, owner_kind, system_id, record_id, property_type_id, instance, value, provenance, source, upstream_component_id)
+				select now() - interval '1 hour' - n * interval '1 second', 'system', y.id, (select id from service_record where service_id = $2::uuid and value = 'R-2'),
+					(select id from property_type where name = 'call-state'), '', to_jsonb(case when n % 2 = 0 then 'idle' else 'ringing' end), 'observed', 'ucc/http', $2::uuid
 				from (select id from system where name = 'room-2') y cross join generate_series(1, $1::int) n`, items*10, id)
 			db.Exec(t, `analyze property`)
 			key := storage.IdentityKey{Key: "ucc-room-id", Value: "R-2"}
@@ -975,7 +978,7 @@ func TestQueryCostOfLandingASystemPropertyReadsOneRowOfItsSeries(t *testing.T) {
 				o := res[id].Owners[key]
 				landed++
 				f := &storage.FannedRows{Writer: storage.FanoutWriter(id), Relationships: []string{o.RelationshipID}}
-				f.Properties = append(f.Properties, storage.PropertySampleWrite{OwnerKind: o.Kind, OwnerID: o.ID, Key: "call-state", Value: fmt.Sprintf("state-%d", landed), TS: time.Now().UTC(), Source: "ucc/http"})
+				f.Properties = append(f.Properties, storage.PropertySampleWrite{OwnerKind: o.Kind, OwnerID: o.ID, Key: "call-state", Value: fmt.Sprintf("state-%d", landed), TS: time.Now().UTC(), Source: "ucc/http", Record: recordOf(res[id], key)})
 				_, err = gw.LandBatch(ctx, storage.IngestBatch{BatchID: fmt.Sprintf("system-guard-%d", landed), Writer: storage.PushWriter(), Fanned: f})
 				return err
 			}
@@ -989,8 +992,8 @@ func TestQueryCostOfLandingASystemPropertyReadsOneRowOfItsSeries(t *testing.T) {
 		checked = true
 		small := r.Small.Costs[c.SQL]
 		t.Logf("the landing's rows read: %d at %d items, %d at %d\n%s", small.Read, r.Small.Items, c.Read, r.Large.Items, c.Plan)
-		if !strings.Contains(c.Plan, "property_system_series_idx") {
-			t.Errorf("the landing guard does not read the system series index\n%s", c.Plan)
+		if !strings.Contains(c.Plan, "property_record_series_idx") {
+			t.Errorf("the landing guard does not read the record's series index\n%s", c.Plan)
 		}
 		if c.Read > 2*small.Read+10 {
 			t.Errorf("the landing reads %d rows at %d items and %d at %d: it reads the series' history\n%s", small.Read, r.Small.Items, c.Read, r.Large.Items, c.Plan)
@@ -1446,22 +1449,27 @@ func approveCostPath(name, kind string) querycost.Path {
 		Name:         name,
 		LocksPerItem: "each item takes its own record's lock and row, and the manages lock a person's link takes, in its own transaction",
 		PerItem: map[string]string{
-			"advisory_xact_lock(hashtextextended(":               own,
-			"select pg_advisory_xact_lock":                       own,
-			"from service_record where service_id":               own,
-			"with recursive anc":                                 own,
-			"with live as":                                       own,
-			"insert into manages_relationship":                   own,
-			"from manages_relationship":                          own,
-			"property_type property_type where id":               own,
-			"from unmatched_record where upstream_component_id":  own,
-			"select exists (select $4 from":                      own,
-			"select greatest( coalesce((select s.proposed_since": own,
-			"delete from unmatched_record where":                 own,
-			"delete from service_record_field":                   own,
-			"insert into audit_log":                              own,
-			"begin":                                              own,
-			"commit":                                             own,
+			"advisory_xact_lock(hashtextextended(":              own,
+			"select pg_advisory_xact_lock":                      own,
+			"from service_record where service_id":              own,
+			"with recursive anc":                                own,
+			"with live as":                                      own,
+			"insert into manages_relationship":                  own,
+			"from manages_relationship":                         own,
+			"property_type property_type where id":              own,
+			"from unmatched_record where upstream_component_id": own,
+			"select exists (select $4 from":                     own,
+			"select greatest( least((select s.unlinked_from":    own,
+			"insert into service_record as s":                   own,
+			"from metric_series s cross join lateral":           own,
+			"insert into record_value_move":                     own,
+			"property_observed o cross join lateral":            own,
+			"from property_observed o join service_record r":    own,
+			"delete from unmatched_record where":                own,
+			"delete from service_record_field":                  own,
+			"insert into audit_log":                             own,
+			"begin":                                             own,
+			"commit":                                            own,
 		},
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
@@ -1496,8 +1504,8 @@ func approveCostPath(name, kind string) querycost.Path {
 			if kind == storage.ApprovalFirstMatch {
 				before = 0
 			}
-			if proposed != min(items, 1000) || matched != before {
-				t.Errorf("%d approved links and %d from before, want %d and %d", proposed, matched, min(items, 1000), before)
+			if proposed != min(items, storage.ApprovalsMost) || matched != before {
+				t.Errorf("%d approved links and %d from before, want %d and %d", proposed, matched, min(items, storage.ApprovalsMost), before)
 			}
 		},
 	}
@@ -1574,6 +1582,8 @@ func TestQueryCostOfSchedulingASystem(t *testing.T) {
 					select (select id from component where name = 'booking'), s.name, s.id, (select id from property_type where name = 'ucc-room-id'), s.name, 'hand',
 						now() - interval '2 days', case when n % 2 = 0 then now() - interval '1 day' end
 					from generate_series(1, $1::int) n join system s on s.name = 'sys-' || n`, others*items)
+				// Every record a link names has its row (#3820).
+				db.Exec(t, `insert into service_record (service_id, key_id, value, was_linked) select upstream_component_id, key_id, value, true from schedules_relationship`)
 				return func() error {
 					if !analyzed {
 						if _, err := db.Conn.Exec(ctx, `delete from pg_statistic where starelid = 'schedules_relationship'::regclass`); err != nil {
@@ -1637,7 +1647,7 @@ func TestQueryCostOfListingApprovals(t *testing.T) {
 			return s
 		}
 	}
-	newest := func(items int) int { return min(2*items, 1000) }
+	newest := func(items int) int { return min(2*items, storage.ApprovalsMost) }
 	querycost.Check(t, listApprovalsCostPath("list the approvals waiting", every, newest))
 	querycost.Check(t, listApprovalsCostPath("list the approvals waiting for someone with a grant on each component", named(`true`), newest))
 	querycost.Check(t, listApprovalsCostPath("list the approvals waiting for someone with rights on every component but the service", named(`name <> 'ucc'`), newest))
@@ -1780,8 +1790,9 @@ func TestQueryCostOfListingSystemsWaiting(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				if len(got) != items {
-					return fmt.Errorf("%d systems listed, want %d", len(got), items)
+				// The list holds the newest storage.ApprovalsMost, so a larger fleet is cut to that.
+				if want := min(items, storage.ApprovalsMost); len(got) != want {
+					return fmt.Errorf("%d systems listed, want %d", len(got), want)
 				}
 				for _, a := range got {
 					if len(a.MatchedOn.Components) != 1 {

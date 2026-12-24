@@ -112,7 +112,7 @@ type pushInput struct {
 		Properties []pushProperty `json:"properties,omitempty" doc:"Categorical observations, validated against property_type and each type's validation schema"`
 		Events     []pushEvent    `json:"events,omitempty" doc:"Natively caught occurrences, validated against event_type"`
 		Logs       []pushLog      `json:"logs,omitempty" doc:"Raw untyped log lines. No catalog gate"`
-		Records    []pushRecord   `json:"records,omitempty" doc:"What a service says about the systems and components it manages, one record each. Only a component whose product is a service may send them. A record that matches no manages relationship lands nowhere and waits in the service's unmatched records"`
+		Records    []pushRecord   `json:"records,omitempty" doc:"What a service says about the systems and components it manages, one record each. Only a component whose product is a service may send them. A record that matches no relationship is kept with its history, about no system or component, and waits in the service's unmatched records"`
 	}
 }
 
@@ -165,7 +165,7 @@ func registerTelemetryRoutes(api huma.API, a *authenticator, gw storage.Gateway,
 			"naming the rule. The owner is the component that sends the batch. A system as the owner is refused with a " +
 			"422: what a service knows about a system goes in its records. Each record names itself with a record_key, " +
 			"and the service's manages relationship for that key and value says where its values land. A record no " +
-			"relationship matches lands nowhere and waits in the service's unmatched records, and the sender never " +
+			"relationship matches is kept, about no system or component, and waits in the service's unmatched records, and the sender never " +
 			"chooses where a record goes. Only a component whose product is a service may send records. The batch's source is its observer: a source naming a transport claims " +
 			"one of the owner's endpoints, so one naming no endpoint on the owner refuses the batch with a 422 naming it " +
 			"and listing the owner's endpoints, while a sender's own name or no source lands. A batch that carries records may not name an endpoint as its source at all (a 422): a record is observed by the push, not by an endpoint. An " +

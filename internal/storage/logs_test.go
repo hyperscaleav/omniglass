@@ -332,7 +332,7 @@ func TestEveryLogLineWriteSharesTheTableTheCapsAndTheFilters(t *testing.T) {
 	if _, err := gw.ListComponentLogs(ctx, "panel-9", storage.Trailing(time.Hour), 10, storage.LogFilter{Severity: "warn"}); !errors.Is(err, storage.ErrUnknownSeverity) {
 		t.Fatalf("an alias as a filter = %v, want ErrUnknownSeverity (the filter takes the canonical word)", err)
 	}
-	sources, err := gw.ListComponentLogSources(ctx, "panel-9", storage.Trailing(time.Hour))
+	sources, err := gw.ListComponentLogSources(ctx, "panel-9", storage.Trailing(time.Hour), false)
 	if err != nil || strings.Join(sources, ",") != "nvp,syslog" {
 		t.Fatalf("sources = %v %v", sources, err)
 	}

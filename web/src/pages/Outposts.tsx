@@ -28,6 +28,7 @@ import {
   createOutpost,
   updateOutpost,
   deleteOutpost,
+  previewDeleteOutpost,
   enrollOutpost,
   outpostStatus,
   outpostLabel,
@@ -42,6 +43,7 @@ import { describeError, rel } from "../lib/format";
 import { pushToast } from "../lib/toast";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
 import { confirmDelete } from "../lib/confirm";
+import { historyWarning } from "../lib/delete_warning";
 
 // Outposts: the collection-daemon inventory, a config over the shared FlatList (the
 // flat sibling of the inventory TreeList). A row per outpost with its liveness pill
@@ -195,7 +197,15 @@ function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput)
   async function removeOutpost() {
     const outpost = n();
     if (!outpost) return;
-    if (!(await confirmDelete({ kind: "outpost", name: outpostLabel(outpost), consequence: "Its endpoints, tasks, and enrollment are removed. This cannot be undone." }))) return;
+    if (
+      !(await confirmDelete({
+        kind: "outpost",
+        name: outpostLabel(outpost),
+        consequence: "Its endpoints, tasks, and enrollment are removed. This cannot be undone.",
+        warning: async () => historyWarning(await previewDeleteOutpost(outpost.name), "outpost"),
+      }))
+    )
+      return;
     setErr(null);
     try {
       await deleteOutpost(outpost.name);

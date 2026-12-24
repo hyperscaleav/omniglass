@@ -132,7 +132,7 @@ func TestAnAlarmIsToldWhenItsRootIsDeleted(t *testing.T) {
 	t.Parallel()
 	f, alarm := warmRoom(t)
 	f.unassignSensor1(t)
-	if err := f.gw.DeleteComponent(f.ctx, "", "sensor-1", f.all, f.all); err != nil {
+	if err := f.gw.DeleteComponent(f.ctx, "", "sensor-1", f.all, f.all, storage.Edits{Components: f.all, Systems: f.all}); err != nil {
 		t.Fatal(err)
 	}
 	// Even with no due mark left, the lost root alone brings the room back.
@@ -224,7 +224,7 @@ func TestAnAlarmHoldingItsClearIsNotToldWhenItsRootGoes(t *testing.T) {
 			f.unassignSensor1(t)
 			f.sweep(t)
 			if deleted {
-				if err := f.gw.DeleteComponent(f.ctx, "", "sensor-1", f.all, f.all); err != nil {
+				if err := f.gw.DeleteComponent(f.ctx, "", "sensor-1", f.all, f.all, storage.Edits{Components: f.all, Systems: f.all}); err != nil {
 					t.Fatal(err)
 				}
 				f.sweep(t)

@@ -16,8 +16,9 @@ compared and its value, such as "Serial number SN4". **Links to** is what approv
 **Proposed** is since when. Today every item comes from the
 [driver's match](/concepts/fleet/relationships/#when-a-driver-matches-its-records):
 
-- **First match.** A record has no link yet, and one thing fits it. Until you approve it, the record's
-  values land nowhere and no command goes through it. A system can match through a component in it, and the
+- **First match.** A record has no link yet, and one thing fits it. Until you approve it, no page shows the
+  record's values and no command goes through it. The values are kept: once you approve, what the service
+  reported since the proposal shows. A system can match through a component in it, and the
   row names that component, such as "on Touch Control".
 - **Ambiguous match.** A record fits two or more things, such as two codecs with the same serial
   number. Nothing is linked, since a guess could put one codec's values on another. You pick the one it

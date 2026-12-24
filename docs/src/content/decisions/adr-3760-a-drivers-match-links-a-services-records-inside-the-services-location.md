@@ -27,7 +27,10 @@ refs: [3760, 3624, 3639, 3761, 3087, 1395, 1282, 3294, 3062]
      lookup per distinct value.) It keeps the compared values of every
      record, with no bound, so every record is matched. One not heard for seven days goes, unless a live link
      names it, a bounded batch at a time, when the service next reports a record no link names
-     ([#3773](https://github.com/hyperscaleav/omniglass/issues/3773)).
+     ([#3773](https://github.com/hyperscaleav/omniglass/issues/3773)). **Amended (#3820):** what a record sends
+     is now stored, so only one with nothing stored goes after seven days. One that sent values goes whole, once
+     the service has not reported it for the retention window, and one that was ever linked stays
+     ([ADR-3820](/developer/architecture/decisions/adr-3820/), decision 10).
   3. **One links, two never do.** (**Amended (#3889):** one waits for approval.) None and several both stay unmatched and say why. A component whose reported and
      typed values differ is not one clear answer, so it is not linked either. Two records of one service that fit
      one component are several too: neither links, since that component's values would flip between them.
@@ -62,7 +65,9 @@ refs: [3760, 3624, 3639, 3761, 3087, 1395, 1282, 3294, 3062]
   10. **An unmatched record keeps its latest values to read.** The latest value of each metric and property it
      sent, with no history, events or logs, beside its compared values, for people who may update the managing
      component, as the unmatched list asks (**amended (#3889):** approving the match takes more than that).
-     They go when it links or leaves the unmatched list.
+     They go when it links or leaves the unmatched list. **Amended (#3820):** every value, event and log
+     line the record sent is kept beside them, with its history, and goes to what the record is linked to
+     ([ADR-3820](/developer/architecture/decisions/adr-3820/)).
 - **Rejected:**
   - Matching by name, even as a last line. Names are shared and changed, and the link would look as sure as one
     made by serial number. Offering it as a suggestion is for later.

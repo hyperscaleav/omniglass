@@ -192,7 +192,7 @@ func TestStandardChangeKeepsPositionsWithinTheNewCapacity(t *testing.T) {
 	if err := f.gw.RemoveMember(ctx, "", "cap-room", "cap-3", f.all, f.all, f.all, f.all); err != nil {
 		t.Fatalf("unbind the released member: %v", err)
 	}
-	if err := f.gw.DeleteComponent(ctx, "", "cap-3", f.all, f.all); err != nil {
+	if err := f.gw.DeleteComponent(ctx, "", "cap-3", f.all, f.all, storage.Edits{Components: f.all, Systems: f.all}); err != nil {
 		t.Fatalf("delete the released component: %v", err)
 	}
 }
@@ -345,7 +345,7 @@ func TestStrandedAssignmentBackfillReleasesOnlyTheStrands(t *testing.T) {
 	if err := f.gw.RemoveMember(ctx, "", "hq-huddle", "bar-1", f.all, f.all, f.all, f.all); err != nil {
 		t.Fatalf("unbind the released member: %v", err)
 	}
-	if err := f.gw.DeleteComponent(ctx, "", "bar-1", f.all, f.all); err != nil {
+	if err := f.gw.DeleteComponent(ctx, "", "bar-1", f.all, f.all, storage.Edits{Components: f.all, Systems: f.all}); err != nil {
 		t.Fatalf("delete the released component: %v", err)
 	}
 }

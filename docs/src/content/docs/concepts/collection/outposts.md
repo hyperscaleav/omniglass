@@ -28,7 +28,10 @@ bind to it directly, with no cascade. Creating an outpost (`outpost:create`) doe
 enrolling is a separate act (`outpost:enroll`, [below](#enrollment)). Decommissioning
 (`DELETE /outposts/{name}`, `outpost:delete`) deletes the outpost and cascades its endpoints, their
 derived tasks, its tags, its self-logs, its [platform component](/developer/architecture/self-monitoring/) and
-its credential; the telemetry it collected from components is untouched.
+its credential. The telemetry it collected from a component's own endpoint stays. What its platform component reported about
+other components and systems goes, and the delete
+[says how many lose some](/concepts/fleet/relationships/#deleting-a-service-deletes-what-it-reported) first.
+It takes the right to edit each of them, so `outpost:delete` alone is not enough when there are any.
 
 An outpost acts only for itself. Its bus credential is permitted only its own subjects, and the
 server's landing pool confines what it lands to the tasks placed on it: a batch group for another outpost's

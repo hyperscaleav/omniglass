@@ -56,3 +56,5 @@ refs: [1659, 1641, 1623, 1625, 1627, 1628, 1644, 1646, 1692, 1712]
   The node and server still reported their drops as bespoke counts, in batches rather than items,
   each needing knowledge of its reasons to read. Folding them into the uniform keys lets #1646's
   Loss group, and any rule, read every hop the same way.
+- **Amended (#3820):** nothing counts `unmatched` now. A value whose record no relationship names is stored
+  under the record, so it counts `stored` ([ADR-3820](/developer/architecture/decisions/adr-3820/)).

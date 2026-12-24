@@ -68,9 +68,19 @@ var dynamicTableWriters = map[string]string{
 	"UpdateCalcRuleBinding":    "a calc tier's binding table (component_calc_rule_binding, system_calc_rule_binding, #3256), never a sample table",
 	"markCalcVariableReaders":  "a calc tier's pending table (component_calc_rule_pending, system_calc_rule_pending, #3256), never a sample table",
 	"writeCalcInputs":          "a calc tier's input table (component_calc_rule_input, system_calc_rule_input, #3256), never a sample table",
-	"EndRelationship":          "a relationship type's own table (manages_relationship, schedules_relationship, #3633), never a sample table",
 	"endLockedRelationship":    "a relationship type's own table (manages_relationship, schedules_relationship, #3761), never a sample table",
 	"insertRecordRelationship": "a record relationship type's own table (manages_relationship, schedules_relationship, #3633), never a sample table",
+	"moveRows":                 "property, event and log_line, whose subject alone it changes (subjectMovers)",
+}
+
+// subjectMovers is every function that changes what stored rows are about when
+// a link is made or taken back (#3820). They take no writer: each row was held to
+// its key's when it landed, and keeps its value, its time and who reported it.
+var subjectMovers = map[string]string{
+	"newestProperties": "the newest row of each property, with the link",
+	"startProperties":  "a property as it stood when the link starts: a copy of the row before it, by the same writer",
+	"moveSamples":      "samples on the wrong side of a link's start",
+	"moveRows":         "the rest of the property, event and log line rows",
 }
 
 // sampleWriters reads this package's non-test source and returns every
@@ -156,6 +166,9 @@ func TestEverySampleWritePathAdmitsItsWriter(t *testing.T) {
 		t.Fatal("found no sample write: the guard is reading the wrong files")
 	}
 	for name, admits := range found {
+		if _, ok := subjectMovers[name]; ok {
+			continue
+		}
 		if _, ok := SampleWritePaths[name]; !ok {
 			t.Errorf("%s writes a sample or event row but is not a registered write path: add it to SampleWritePaths with its writers, and a refusal case to TestWriterMismatchRefused", name)
 		}
@@ -189,6 +202,7 @@ func TestEverySampleWritePathAdmitsItsWriter(t *testing.T) {
 // why its write leaves every key's writer intact (a one-time backfill that
 // moved values between keys would not).
 var sampleMigrations = map[string]string{
+	"20261223183001_metric_series_names_its_record.sql":               "its down gives the samples of two records' series on one component to the older series, as they were before a series named its record (#3820); no key, value, provenance or writer changes",
 	"20260805170000_state_becomes_property.sql":                       "reshapes the value column of every existing property row in place (#591); no key, provenance or writer changes",
 	"20260805210000_command_status_and_intended_lineage.sql":          "repoints the lineage of existing intended rows onto the command that opened them (command_id); no key, value or writer changes",
 	"20261024120100_legacy_writer_backfill.sql":                       "holds legacy rows to the ruling (ADR-1100): stamps the source of a declared pin its audited :retry wrote, moves rows the ruling refuses into retired_sample, and its down restores them as they were; no key or value changes",

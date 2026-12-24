@@ -98,3 +98,6 @@ refs: [1282, 456, 1024, 510, 422, 161]
   ends. `unbound_identity` is now `unmatched_record`, the `source_conduit_id` column is now
   `upstream_component_id`, and a driver function says `record_key` where it said `identity`. The text above keeps
   the names it was decided with ([ADR-3624](/developer/architecture/decisions/adr-3624/)).
+- **Amended (#3820):** a value whose record no relationship names is no longer dropped. It is kept with its
+  history under the record, with no system or component it is about, until a relationship says which
+  ([ADR-3820](/developer/architecture/decisions/adr-3820/)).
