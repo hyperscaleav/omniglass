@@ -39,7 +39,7 @@ export default function ComponentIdentity(props: {
             <Pair name="vendor" label="Vendor">
               <Show when={!props.loading} fallback={<span class="invisible">{name()}</span>}>
                 <Show when={props.vendor} fallback={name()}>
-                  {(v) => <EntityLink kind="vendor" entity={v()} class="whitespace-normal!" />}
+                  {(v) => <EntityLink kind="vendor" entity={v()} class="og-tap whitespace-normal!" />}
                 </Show>
               </Show>
             </Pair>
@@ -50,7 +50,7 @@ export default function ComponentIdentity(props: {
             <Pair name="product" label="Product">
               <Show when={!props.loading} fallback={<span class="invisible">{name()}</span>}>
                 <Show when={props.product} fallback={name()}>
-                  {(p) => <EntityLink kind="product" entity={p()} class="whitespace-normal!" />}
+                  {(p) => <EntityLink kind="product" entity={p()} class="og-tap whitespace-normal!" />}
                 </Show>
               </Show>
             </Pair>
@@ -80,7 +80,8 @@ function Pair(props: { name: string; label: string; wide?: boolean; children: JS
   );
 }
 
-// One value, selectable to copy, its hint saying where it came from. One someone
+// One value, its hint saying where it came from. Its padding is a finger's 24px
+// (the og-tap overlay would stop a mouse from selecting the text to copy). One someone
 // typed that is not the one reported is amber, with a mark whose name says so,
 // and its hint has both.
 function Value(props: { value: IdentityValueBody }): JSX.Element {
@@ -91,7 +92,7 @@ function Value(props: { value: IdentityValueBody }): JSX.Element {
       as="span"
       tabIndex={0}
       data-testid="identity-value"
-      class={`wrap-anywhere rounded-sm font-data text-xs focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/60 ${differs() ? "text-warning" : ""}`}
+      class={`-mx-1.5 wrap-anywhere rounded-sm px-1.5 py-1 font-data text-xs focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/60 ${differs() ? "text-warning" : ""}`}
       contentClass="max-w-80 rounded-box border border-base-300 bg-base-100 px-2.5 py-1.5 text-xs leading-snug text-base-content shadow-lg"
       content={
         differs() ? (
