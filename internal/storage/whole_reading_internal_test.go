@@ -8,6 +8,7 @@ import (
 // wholeReading is what a component reports for a key as one thing (#4039): its
 // own reading, or its only instance's, never one port of many.
 func TestWholeReading(t *testing.T) {
+	t.Parallel()
 	v := func(instance, source, value, managedBy string) CurrentValue {
 		return CurrentValue{Instance: instance, Source: source, Value: json.RawMessage(value), managedBy: managedBy}
 	}

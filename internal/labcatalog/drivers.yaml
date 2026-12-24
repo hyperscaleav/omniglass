@@ -634,8 +634,8 @@ drivers:
                 facility: { extract: { jsonpath: facility } }
               message: { extract: { jsonpath: text } }
       polls:
-        # The bar's identity, slow-changing, on a slow poll: the
-        # rows the console shows under "What it is" (#2754).
+        # What the bar says of itself, slow-changing, on a slow poll (#2754).
+        # The keys under identity above head its page; the rest is on Telemetry.
         - name: system
           schedule: { every: 5m }
           request: { path: /api/system }

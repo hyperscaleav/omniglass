@@ -252,7 +252,7 @@ func TestKestrelAPIStatusPollReadsTheBarsStateAndCallStats(t *testing.T) {
 // kestrel-api's system poll reads the bar's identity (#2754): beside the
 // model, serial and firmware it always read, the hardware revision, the
 // hostname, the address and the MAC, slow-changing properties on the 5 min
-// identity poll that the console shows under "What it is".
+// identity poll.
 func TestKestrelAPISystemPollReadsTheBarsIdentity(t *testing.T) {
 	cat := loadShippedCatalog(t)
 	d := vroomInACall(t)
