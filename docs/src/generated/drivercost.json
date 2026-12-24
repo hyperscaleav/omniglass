@@ -793,8 +793,8 @@
       "kind": "https",
       "product": "scheduling-service",
       "polls": [
-        "5m0s",
-        "30s"
+        "30s",
+        "5m0s"
       ],
       "measured": false,
       "reason": "not yet measured"
@@ -867,12 +867,12 @@
       "kind": "https",
       "product": "ucc-platform",
       "polls": [
-        "5m0s",
         "30s",
         "30s",
         "30s",
         "30s",
-        "30s"
+        "30s",
+        "5m0s"
       ],
       "measured": false,
       "reason": "its polls changed since the sweep; not yet measured at its polls"

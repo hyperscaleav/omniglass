@@ -201,8 +201,8 @@ func TestTheShippedRoomListDeclaresTokenPaging(t *testing.T) {
 // its paging rule names the platform's own cursor.
 func TestTheShippedDriverReadsThePlatformsDevices(t *testing.T) {
 	sp := shippedSpec(t, "ucc-rooms")
-	if len(sp.Polls) != 5 || sp.Polls[0].Name != "rooms" || sp.Polls[1].Name != "dashboard" || sp.Polls[2].Name != "peripherals" || sp.Polls[3].Name != "devices" || sp.Polls[4].Name != "volumes" {
-		t.Fatalf("ucc-rooms polls = %d, want its rooms, its dashboard, its peripherals, its devices and its volumes", len(sp.Polls))
+	if len(sp.Polls) != 6 || sp.Polls[0].Name != "rooms" || sp.Polls[1].Name != "dashboard" || sp.Polls[2].Name != "peripherals" || sp.Polls[3].Name != "devices" || sp.Polls[4].Name != "volumes" || sp.Polls[5].Name != "account" {
+		t.Fatalf("ucc-rooms polls = %d, want its rooms, its dashboard, its peripherals, its devices, its volumes and its account", len(sp.Polls))
 	}
 	poll := pollNamed(t, "ucc-rooms", "devices")
 	if pg := poll.Request.Paginate; pg == nil || pg.Style != driver.PageCursor || pg.CursorFrom != "next_page_token" || pg.CursorParam != "next_page_token" || pg.SizeParam != "page_size" {
@@ -471,4 +471,16 @@ func TestTheShippedWebhookReadsARoomIssue(t *testing.T) {
 		return
 	}
 	t.Fatal("ucc-webhook has no room-issue listener")
+}
+
+// TestTheShippedDriverReadsThePlatformsAccount: the platform's own account id
+// lands on the platform's component, under no record, so it is what identifies
+// it (#4039).
+func TestTheShippedDriverReadsThePlatformsAccount(t *testing.T) {
+	poll := pollNamed(t, "ucc-rooms", "account")
+	fn := bake(poll.Name, poll.Records, poll.RecordKey, poll.Emits)
+	got, faults := fn.Interpret(driver.HTTPPayload(platformGet(t, "/api/account"), &poll.Request), time.Now())
+	if len(faults) > 0 || len(got) != 1 || got[0].Name != "account-id" || got[0].Text != "ucc-lab-account" || got[0].Identity != nil {
+		t.Errorf("account = %+v, faults %v, want the platform's account id on the platform itself", got, faults)
+	}
 }
