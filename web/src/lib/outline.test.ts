@@ -224,19 +224,81 @@ describe("folding", () => {
   });
 });
 
-describe("what you can and cannot see", () => {
-  it("collects systems readable at a location you cannot read under their own node", () => {
-    const o = buildOutline(input({ locations: [loc("a", "A", "room")], systems: [sys("s", "Hidden AV", "elsewhere", "healthy"), sys("n", "Nowhere AV", "", "outage")] }));
-    expect(o.unplaced?.systems.map((s) => s.label)).toEqual(["Hidden AV", "Nowhere AV"]);
-    expect(o.unplaced?.lights.outage).toBe(1);
-    expect(o.systemCount).toBe(2);
+describe("what you can and cannot open", () => {
+  // What the fleet view says is above a row whose location the reader may not
+  // open (ADR-3888): a name and a label, and an id only on one they may.
+  const ref = (name: string, label: string) => ({ name, label });
+  const hq = [ref("hq", "Headquarters"), ref("main", "Main")];
+  const below = (h: string, label: string, above: { id?: string; name: string; label: string }[], health = "healthy", dots: ReturnType<typeof dot>[] = []) =>
+    ({ ...sys(h, label, "", health, dots), above });
+  const all = (ns: LocationNode[]): LocationNode[] => ns.flatMap((n) => [n, ...all(n.children)]);
+
+  it("draws a system under every place above it, folded to one plain row", () => {
+    const o = buildOutline(input({ systems: [below("s", "Boardroom AV", [...hq, ref("r1", "Room 1")], "outage")] }));
+    expect(o.unplaced).toBeNull();
+    expect(roots(o)).toEqual(["Headquarters / Main / Room 1"]);
+    const place = o.roots[0];
+    expect(place).toMatchObject({ plain: true, type: "", typeName: "", icon: "", contents: "", health: null });
+    expect(place.groups.map((g) => g.system?.label)).toEqual(["Boardroom AV"]);
+    // It is the way to the system, never a thing of its own to find.
+    expect(entriesOf(o).map((e) => [e.kind, e.label, e.path.join(" / ")])).toEqual([["system", "Boardroom AV", "Headquarters / Main / Room 1"]]);
+    expect(ancestorsOf(o, uuidFor("s"))).toEqual([place.id]);
+  });
+
+  it("keeps two places with one label under different parents apart, and one place named twice as one", () => {
+    const o = buildOutline(input({
+      systems: [
+        below("a", "A AV", hq), below("b", "B AV", hq),
+        below("c", "C AV", [ref("north", "North Campus"), ref("main", "Main")]),
+      ],
+    }));
+    expect(roots(o)).toEqual(["Headquarters / Main", "North Campus / Main"]);
+    expect(o.roots.map((r) => r.systems.map((s) => s.label))).toEqual([["A AV", "B AV"], ["C AV"]]);
+    expect(o.roots[0].id).not.toBe(o.roots[1].id);
+  });
+
+  it("puts a location you can open under the ones you cannot, as a row of its own", () => {
+    const o = buildOutline(input({ locations: [{ ...loc("f", "Floor 3", "floor"), above: hq }, loc("r", "Room 301", "room", "f"), loc("r2", "Room 302", "room", "f")] }));
+    expect(roots(o)).toEqual(["Headquarters / Main"]);
+    expect(o.roots[0].children.map((c) => [c.chain.map((x) => x.label).join(" / "), !!c.plain, c.contents])).toEqual([["Floor 3", false, "2 rooms"]]);
+    expect(entriesOf(o).map((e) => e.label)).toEqual(["Floor 3", "Room 301", "Room 302"]);
+  });
+
+  it("joins a place you cannot open to the one above it you can, and counts neither it nor nothing", () => {
+    const o = buildOutline(input({ locations: [loc("hq", "Headquarters", "campus")], systems: [below("s", "Boardroom AV", [{ ...ref("hq", "Headquarters"), id: uuidFor("hq") }, ref("main", "Main")], "outage")] }));
+    expect(o.roots).toHaveLength(1);
+    expect(o.roots[0]).toMatchObject({ id: uuidFor("hq"), contents: "" });
+    expect(o.roots[0].lights.outage).toBe(1);
+    expect(o.roots[0].children.map((c) => [c.chain[0].label, c.plain])).toEqual([["Main", true]]);
+  });
+
+  it("puts a component whose system you cannot see at its own place", () => {
+    const o = buildOutline(input({ components: [{ component: uuidFor("mic"), above: hq }] } as Partial<FleetView>, {
+      components: [
+        { id: uuidFor("mic"), name: "mic", label: "Table Mic", system_count: 1, location: "main", location_label: "Main" },
+        // Read a moment before the fleet view was: its own row still says where it is.
+        { id: uuidFor("late"), name: "late", label: "Late Mic", system_count: 0, location: "main", location_label: "Main" },
+      ],
+    }));
+    expect(o.unplaced).toBeNull();
+    expect(roots(o)).toEqual(["Headquarters / Main", "Main"]);
+    expect(all(o.roots).map((n) => n.groups.flatMap((g) => g.components.map((c) => c.label)))).toEqual([["Table Mic"], ["Late Mic"]]);
+  });
+
+  it("lists a component of the platform system nowhere", () => {
+    const o = buildOutline(input({ systems: [sys("platform", "Platform", "", "healthy", [dot("srv")])] }, {
+      systems: [{ id: uuidFor("platform"), system_type: "platform" }],
+      components: [{ id: uuidFor("srv"), name: "srv", system_count: 1, system_id: uuidFor("platform") }],
+    }));
+    expect(o.unplaced).toBeNull();
+    expect(o.roots).toEqual([]);
   });
 });
 
 describe("the platform system", () => {
   // Omniglass's own parts live in the reserved platform system, placed nowhere
   // by design and never movable (#2989): it is not a place an operator has
-  // forgotten to fill, so the default lab shows no "Placed nowhere" group.
+  // forgotten to fill, so the default lab shows no "Not placed" group.
   const platform = { id: uuidFor("platform"), standard: "", system_type: "platform" };
   it("is not counted as a system placed nowhere", () => {
     const o = buildOutline(input({ locations: [loc("a", "A", "room")], systems: [sys("platform", "Platform", "", "healthy"), sys("s", "Boardroom", "a", "healthy")] },
@@ -253,17 +315,15 @@ describe("the platform system", () => {
   });
 });
 
-describe("things placed nowhere", () => {
-  it("collects a component in no system and at no location you can read beside the unplaced systems", () => {
-    const o = buildOutline(input({ locations: [loc("a", "A", "room")] }, {
-      components: [
-        { id: uuidFor("float"), name: "device-1", label: "Device 1", product: "generic", system_count: 0 },
-        { id: uuidFor("lost"), name: "device-2", label: "", product: "generic", system_count: 0, location_id: uuidFor("elsewhere") },
-      ],
+describe("things with no location", () => {
+  it("collects a system and a component with no location under Not placed", () => {
+    const o = buildOutline(input({ locations: [loc("a", "A", "room")], systems: [sys("n", "Nowhere AV", "", "outage")] }, {
+      components: [{ id: uuidFor("float"), name: "device-1", label: "Device 1", product: "generic", system_count: 0 }],
     }));
-    expect(o.unplaced?.chain[0].label).toBe("Placed nowhere you can see");
-    expect(o.unplaced?.groups.flatMap((g) => g.components.map((c) => c.label))).toEqual(["Device 1", "device-2"]);
-    expect(o.unplaced?.contents).toBe("2 components");
+    expect(o.unplaced?.chain[0].label).toBe("Not placed");
+    expect(o.unplaced?.systems.map((s) => s.label)).toEqual(["Nowhere AV"]);
+    expect(o.unplaced?.groups.flatMap((g) => g.components.map((c) => c.label))).toEqual(["Device 1"]);
+    expect(o.unplaced?.contents).toBe("1 system, 1 component");
   });
 });
 

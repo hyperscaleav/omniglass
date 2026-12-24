@@ -1,6 +1,7 @@
 import { For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import Eyebrow from "./Eyebrow";
+import Tooltip from "./ui/Tooltip";
 import { entityLabel } from "../lib/entities";
 import {
   type Template,
@@ -14,7 +15,9 @@ import {
 // types, pins), its choices and its contract lines. The standard template is
 // the one kind (ADR-3287).
 
-const CHIP = "badge badge-ghost badge-sm whitespace-nowrap font-data";
+// A chip wraps, at its hyphens first, rather than run past the drawer's edge
+// (#3920): a fixed-height, one-line badge made the Accepts column too wide.
+const CHIP = "badge badge-ghost badge-sm h-auto max-w-full whitespace-normal wrap-break-word font-data";
 
 export default function TemplatePreview(props: { template: Template }): JSX.Element {
   return (
@@ -26,7 +29,7 @@ function Chips(props: { items?: string[] | null; none: string }): JSX.Element {
   return (
     <Show when={(props.items ?? []).length > 0} fallback={<span class="text-faint">{props.none}</span>}>
       <span class="flex flex-wrap gap-1">
-        <For each={props.items ?? []}>{(x) => <span class={CHIP}>{x}</span>}</For>
+        <For each={props.items ?? []}>{(x) => <Tooltip as="span" content={x} class={CHIP}>{x}</Tooltip>}</For>
       </span>
     </Show>
   );
@@ -56,11 +59,11 @@ function StandardPreview(props: { standard: NonNullable<Template["standard"]> })
                     <td>
                       <div class="flex flex-col">
                         <span>{entityLabel(r)}</span>
-                        <Show when={r.label && r.label !== r.name}><span class="whitespace-nowrap font-data text-xs text-faint">{r.name}</span></Show>
+                        <Show when={r.label && r.label !== r.name}><span class="font-data text-xs text-faint sm:whitespace-nowrap">{r.name}</span></Show>
                         <Show when={choiceOf(r)}><span class="text-xs text-muted">{choiceOf(r)}</span></Show>
                       </div>
                     </td>
-                    <td class="whitespace-nowrap font-data tabular-nums">{quorumText(r)}</td>
+                    <td class="font-data tabular-nums sm:whitespace-nowrap">{quorumText(r)}</td>
                     <td>
                       <div class="flex flex-col gap-1">
                         <Chips items={r.accepted_types} none="any" />

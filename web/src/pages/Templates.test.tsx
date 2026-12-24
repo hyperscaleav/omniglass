@@ -10,6 +10,7 @@ import { type Standard } from "../lib/standards";
 import { uuidFor } from "../lib/testids";
 import { serve, reply, type Req, type Table } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
+import { tipOf } from "../test-tip";
 
 // The Templates page (#1329): the catalog of standard templates, the one kind
 // (ADR-3287), each row a blade that renders what the template creates from
@@ -116,6 +117,18 @@ describe("Templates page", () => {
     // The blade's Variant of names the parent by label too, not its slug.
     expect(within(b).getByText("Meeting Room")).toBeInTheDocument();
     expect(within(b).queryByText("meeting-room")).toBeNull();
+  });
+
+  // A long type name used to run past the drawer's edge (#3920). jsdom cannot
+  // measure it, so this holds the classes that let a chip wrap, and the tip.
+  it("lets a slot's accepted type wrap, and names it in full on hover", async () => {
+    await mount("/templates");
+    const preview = within(await blade("Meeting Room 55")).getByTestId("preview-standard");
+    const row = preview.querySelector('tr[data-slot="video-bar"]') as HTMLElement;
+    const chip = within(row).getByText("video-bar", { selector: ".badge" });
+    expect(chip.classList.contains("whitespace-nowrap")).toBe(false);
+    expect(chip.classList.contains("h-auto")).toBe(true);
+    expect(await tipOf(chip)).toBe("video-bar");
   });
 
   it("offers Start only to a caller who may create a standard", async () => {

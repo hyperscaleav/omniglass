@@ -347,6 +347,18 @@ describe("Alarms page, a storm", () => {
     expect(screen.getAllByTestId("alarm-message").map((m) => m.textContent)).toEqual(["switch down", "display-1 unreachable", "display-2 unreachable", "fan slow"]);
   });
 
+  // The count under the list says how many of them are not rows (#3896).
+  it("says how many alarms are folded under a cause, until the cause is opened", async () => {
+    await mount(me(OPERATOR), "/", storm);
+    const fold = await screen.findByRole("button", { name: "caused 2 alarms" });
+    const count = () => screen.getByTestId("alarm-count");
+    expect(count()).toHaveTextContent(/^4 active, 2 folded under a cause$/);
+    fireEvent.click(fold);
+    await waitFor(() => expect(count()).toHaveTextContent(/^4 active$/));
+    fireEvent.click(fold);
+    await waitFor(() => expect(count()).toHaveTextContent(/^4 active, 2 folded under a cause$/));
+  });
+
   it("names the cause in the side panel, with a link to it", async () => {
     await mount(me(OPERATOR), "/", storm);
     fireEvent.click(await screen.findByRole("button", { name: "caused 2 alarms" }));

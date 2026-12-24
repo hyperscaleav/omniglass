@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render } from "../testing/render";
+import { render, screen } from "../testing/render";
 import FieldRow from "./FieldRow";
 import TreeSelect from "./TreeSelect";
 
@@ -145,5 +145,22 @@ describe("FieldRow", () => {
     const info = getByRole("button", { name: /More about Stem/ });
     expect(Array.from(row.children).indexOf(dot)).toBe(1);
     expect(Array.from(row.children).indexOf(info)).toBe(2);
+  });
+});
+
+// The error prop marks the control one way for every form (#3903).
+describe("FieldRow error (#3903)", () => {
+  it("marks the control and ties the message to it", () => {
+    render(() => <FieldRow label="Port" error="Type a number."><input class="input" /></FieldRow>);
+    const input = screen.getByLabelText("Port");
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveClass("input-error");
+    expect(input).toHaveAccessibleDescription("Type a number.");
+  });
+
+  it("leaves a control that marks itself alone", () => {
+    render(() => <FieldRow label="Port"><input class="input input-error" aria-invalid="true" /></FieldRow>);
+    expect(screen.getByLabelText("Port")).toHaveClass("input-error");
+    expect(screen.getByLabelText("Port")).toHaveAttribute("aria-invalid", "true");
   });
 });

@@ -78,4 +78,25 @@ describe("Popover keyboard contract", () => {
     await screen.findByRole("dialog");
     await waitFor(() => expect(document.activeElement).toBe(screen.getByText("1 day")));
   });
+
+  // A hover over the trigger while the panel is open must not arm the title's
+  // tip to pop up by itself when the caller closes the panel (#3901).
+  it("shows no title tip when the caller closes the panel after a hover", async () => {
+    const [open, setOpen] = createSignal(false);
+    render(() => (
+      <Popover title="Silence it" aria-label="Snooze" open={open()} onOpenChange={setOpen} content={<button>1 hour</button>}>
+        Snooze
+      </Popover>
+    ));
+    const trigger = screen.getByRole("button", { name: "Snooze" });
+    fireEvent.click(trigger);
+    await screen.findByRole("dialog");
+    fireEvent.pointerEnter(trigger, { pointerType: "mouse" });
+    fireEvent.pointerMove(trigger, { pointerType: "mouse" });
+    await new Promise((r) => setTimeout(r, 300));
+    setOpen(false);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await new Promise((r) => setTimeout(r, 300));
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
 });

@@ -107,7 +107,8 @@ export default function Settings() {
 
   return (
     <section class="og-stack flex flex-col gap-4">
-      <div class="flex items-start justify-between gap-4">
+      {/* Stacked on a phone, so the intro keeps the full width (#3935). */}
+      <div class="flex flex-col items-start gap-3 sm:flex-row sm:justify-between sm:gap-4">
         <p class="max-w-160 text-sm text-muted">
           Platform preferences resolved down the settings cascade: declared defaults, the operator
           settings file, the server's environment, and the console binding. Each value shows where it came from; editing it

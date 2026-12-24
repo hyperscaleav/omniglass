@@ -159,7 +159,7 @@ describe("Secrets page env secrets (#2223)", () => {
 // name) to the blade opener.
 describe("Secrets create lands on the new row (#471)", () => {
   it("opens the created secret's blade after a successful create", async () => {
-    const created: Secret = { id: uuidFor("s-new"), name: "door_code", secret_type: "snmp-community", owner_kind: "platform", fields: [] };
+    const created: Secret = { id: uuidFor("s-new"), name: "door-code", secret_type: "snmp-community", owner_kind: "platform", fields: [] };
     let made = false;
     await mount(owner, {
       "POST /secrets": () => {
@@ -173,7 +173,7 @@ describe("Secrets create lands on the new row (#471)", () => {
     await openCreate();
     const typeSelect = screen.getByLabelText("Type") as HTMLSelectElement;
     fireEvent.change(typeSelect, { target: { value: "snmp-community" } });
-    fireEvent.input(screen.getByLabelText("Name"), { target: { value: "door_code" } });
+    fireEvent.input(screen.getByLabelText("Name"), { target: { value: "door-code" } });
     fireEvent.input(screen.getByLabelText(/community/i), { target: { value: "s3cr3t" } });
     fireEvent.click(screen.getByRole("button", { name: /create secret/i }));
     const blade = await waitFor(() => {
@@ -181,7 +181,7 @@ describe("Secrets create lands on the new row (#471)", () => {
       if (!el) throw new Error("no blade yet");
       return el as HTMLElement;
     });
-    expect((await within(blade).findByTestId("secret-name")).textContent).toBe("door_code");
+    expect((await within(blade).findByTestId("secret-name")).textContent).toBe("door-code");
   });
 });
 
@@ -236,5 +236,34 @@ describe("Secrets type and name presentation (#2447)", () => {
     const typeSelect = screen.getByLabelText("Type") as HTMLSelectElement;
     fireEvent.change(typeSelect, { target: { value: "snmp-community" } });
     expect(screen.getByTestId("type-name").textContent).toBe("snmp-community");
+  });
+});
+
+// A missing secret field is named on the field, in plain words, and nothing is
+// sent (#3903).
+describe("New secret refuses a missing field in plain words (#3903)", () => {
+  const basic: SecretType = {
+    id: uuidFor("basic-auth"), name: "basic-auth", label: "Basic Auth", namespace: "builtin", official: true,
+    fields: [
+      { name: "username", type: "string", secret: false, origin: "operator" },
+      { name: "password", type: "string", secret: true, origin: "operator" },
+    ],
+  };
+
+  it("marks username and password, focuses the first and posts nothing", async () => {
+    const { server } = await mount(owner, { "/secret-types": { secret_types: [basic] } });
+    await openCreate();
+    // The drawer takes the focus a moment after it opens; a person clicks later.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Close" })).toHaveFocus());
+    fireEvent.input(screen.getByLabelText("Label"), { target: { value: "a4 Secret" } });
+    fireEvent.change(screen.getByLabelText("Type"), { target: { value: "basic-auth" } });
+    fireEvent.click(screen.getByRole("button", { name: /create secret/i }));
+    await server.settle();
+    expect(screen.getByLabelText("username")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("password")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText("Type the username.", { selector: "p" })).toBeInTheDocument();
+    expect(screen.getByText("Type the password.", { selector: "p" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText("username")).toHaveFocus());
+    expect(server.callsTo("POST", "/secrets")).toHaveLength(0);
   });
 });

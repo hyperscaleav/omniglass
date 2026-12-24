@@ -157,7 +157,7 @@ function RuleGroup(
         hint={split() ? HEALTH_RULES_HINT : GROUP_HINTS[p.kind]}
         right={
           <Show when={canEdit() && !adding() && rows().length > 0}>
-            <Button size="xs" intent="quiet" icon={Plus} label={`Bind ${an(KINDS[p.kind].noun)} here`} onClick={() => { setAdding(true); setErr(null); }}>Bind a rule</Button>
+            <Button size="xs" intent="quiet" icon={Plus} label={`Bind a rule: ${KINDS[p.kind].noun} here`} onClick={() => { setAdding(true); setErr(null); }}>Bind a rule</Button>
           </Show>
         }
       />
@@ -174,7 +174,7 @@ function RuleGroup(
         <div class="flex flex-wrap items-center gap-2 rounded-box border border-dashed border-base-300 px-3 py-2 text-[12px]" data-testid={`effective-${p.kind}-empty`}>
           <span class="text-muted">{ENTITIES[p.entity.kind].empty(KINDS[p.kind].noun)}</span>
           <Show when={canEdit() && !adding()}>
-            <Button size="xs" intent="quiet" icon={Plus} label={`Bind ${an(KINDS[p.kind].noun)} here`} class="ml-auto" onClick={() => { setAdding(true); setErr(null); }}>Bind a rule</Button>
+            <Button size="xs" intent="quiet" icon={Plus} label={`Bind a rule: ${KINDS[p.kind].noun} here`} class="ml-auto" onClick={() => { setAdding(true); setErr(null); }}>Bind a rule</Button>
           </Show>
         </div>
       </Show>

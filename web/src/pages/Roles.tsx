@@ -3,6 +3,7 @@ import Page from "../components/Page";
 import { useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import { identityColumn } from "../components/IdentityCell";
+import { entityLabel } from "../lib/entities";
 import { type Role, rolesQuery, roleFilterKeys } from "../lib/users";
 import { identityRegistry } from "../lib/identityBlades";
 
@@ -63,6 +64,7 @@ export default function Roles() {
           // other list's create button gives it, so the tables line up (#2447).
           railExtra: () => <span class="h-8" aria-hidden="true" data-testid="bar-height" />,
           rowId: (r) => r.id,
+          rowLabel: entityLabel,
           rowAlt: (r) => r.name,
           blades: { registry: identityRegistry, rootKind: "role" },
         }}
