@@ -759,7 +759,7 @@ test.describe("operator console", () => {
     }
   });
 
-  test("platform health: where work is lost draws every hop the view serves, its ratio 0 for every kind it carried, and lists each hop's components", async ({ page }) => {
+  test("platform health: lost work draws every hop the view serves, its ratio 0 for every kind it carried, and lists each hop's components", async ({ page }) => {
     type Figure = { in: number; out: number; loss?: number };
     type Pipeline = {
       hops: { id: string; label: string; kinds: { kind: string; last_hour: Figure }[] | null; total: { last_hour: Figure }; by_component: { name: string }[] | null }[] | null;

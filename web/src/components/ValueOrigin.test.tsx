@@ -6,7 +6,7 @@ import type { ValueOriginBody } from "../api/api.gen";
 const fanned: ValueOriginBody = {
   kind: "polled",
   label: "ucc-rooms, poll rooms, managed by Meeting Platform",
-  summary: "Read by ucc-rooms' rooms poll. Managed by Meeting Platform, which reports on this as one of its records.",
+  summary: "Read by ucc-rooms' rooms poll. Managed by Meeting Platform.",
   driver: "ucc-rooms",
   polls: ["rooms"],
   endpoint: "https",
@@ -73,8 +73,8 @@ describe("ValueOrigin", () => {
   it("says declared and contract default plainly", () => {
     inRouter(() => (
       <>
-        <ValueOrigin origin={{ kind: "declared", label: "declared", summary: "Declared by an operator, not observed." }} />
-        <ValueOrigin origin={{ kind: "default", label: "contract default", summary: "The contract default: nothing has reported this value yet." }} />
+        <ValueOrigin origin={{ kind: "declared", label: "declared", summary: "Declared by an operator." }} />
+        <ValueOrigin origin={{ kind: "default", label: "contract default", summary: "The contract default." }} />
       </>
     ));
     expect(screen.getByText("declared")).toBeTruthy();
@@ -88,7 +88,7 @@ describe("ValueOrigin", () => {
   });
 
   it("names a managing component the caller cannot read and nothing else of it", () => {
-    inRouter(() => <ValueOrigin origin={{ kind: "polled", label: "managed by Meeting Platform", summary: "Managed by Meeting Platform, a component outside your scope.", managed_by: { name: "Meeting Platform" }, restricted: true }} />);
+    inRouter(() => <ValueOrigin origin={{ kind: "polled", label: "managed by Meeting Platform", summary: "Managed by Meeting Platform.", managed_by: { name: "Meeting Platform" }, restricted: true }} />);
     const el = screen.getByTestId("value-origin");
     expect(el.textContent).toBe("managed by Meeting Platform");
     expect(el.textContent).not.toContain("ucc-rooms");

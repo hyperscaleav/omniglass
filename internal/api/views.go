@@ -278,7 +278,7 @@ type platformViewOutput struct {
 		Groups      []platformGroupBody   `json:"groups" doc:"The outpost table's column groups, in order: the page renders these and has no key list of its own"`
 		Outposts    []platformOutpostBody `json:"outposts" doc:"One row per outpost, in name order"`
 		LossHops    []string              `json:"loss_hops" doc:"The hops an outpost's loss composes: the ones its own platform component records"`
-		Pipeline    *platformPipelineBody `json:"pipeline,omitempty" doc:"Where work is lost: each hop's in, out and loss per kind, newest window and last hour, and the end to end. Absent without a fleet-wide component read"`
+		Pipeline    *platformPipelineBody `json:"pipeline,omitempty" doc:"Lost work: each hop's in, out and loss per kind, newest window and last hour, and the end to end. Absent without a fleet-wide component read"`
 	}
 }
 

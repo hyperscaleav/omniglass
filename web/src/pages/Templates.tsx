@@ -143,7 +143,7 @@ function TemplateBladeBody(p: { name: string }): JSX.Element {
               <KVStacked label="To start one" hint="Starting one writes every piece as you, so it needs each permission those writes need." value={<span data-testid="start-needs" class="font-data text-xs text-muted">needs {permText(missing())}</span>} />
             </Show>
           </div>
-          <Eyebrow label="What it creates" hint="Read from the template itself." />
+          <Eyebrow label="Contents" hint="Read from the template itself." />
           <TemplatePreview template={t()} />
         </div>
       )}

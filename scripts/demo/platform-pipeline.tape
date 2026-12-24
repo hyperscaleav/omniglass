@@ -1,4 +1,4 @@
-# Read where work is lost, hop by hop
+# Read lost work, hop by hop
 #
 # omniglass view platform list (GET /views/platform, gated outpost:read) now serves the pipeline
 # behind Platform health: the hops an item crosses from its run to the store, in order, each read

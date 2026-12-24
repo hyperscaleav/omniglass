@@ -139,7 +139,7 @@ export default function Approvals(): JSX.Element {
               <span class="text-faint"><CircleCheck size={32} /></span>
               <div class="flex items-center gap-1.5">
                 <h2 class="text-base font-semibold">{filtered() ? "Nothing waits here" : "Nothing waits for you"}</h2>
-                <InfoTip text={HINTS.empty} label="What waits here" />
+                <InfoTip text={HINTS.empty} label="Nothing waits here" />
               </div>
               <Show when={filtered()}>
                 <Button onClick={() => setParams({ kind: undefined, location: undefined, upstream: undefined }, { replace: true })}>Show everything</Button>
