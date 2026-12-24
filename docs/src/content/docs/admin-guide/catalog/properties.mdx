@@ -109,7 +109,7 @@ writer's to give, so a default would stand in for it, and the save is refused na
 before that refusal lends the key no default, and the server names it in a warning at boot.
 
 Inheritance is **live, not a copy**: revise a contract default and every instance that has not
-overridden that property picks up the new value. Withdrawing a line leaves any value an instance set,
+overridden that property, and has had nothing reported for it, picks up the new value. Withdrawing a line leaves any value an instance set,
 now reading as **off contract**.
 
 ## Set a property on an instance

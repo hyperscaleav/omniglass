@@ -177,7 +177,7 @@ func registerComponentPropertyRoutes(api huma.API, a *authenticator, gw storage.
 		Path:          "/components/{name}/properties/{property}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Clear a property on a component",
-		Description:   "Removes the component's declared value, so the property falls back to the product contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the component never set is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split.",
+		Description:   "Removes the component's declared value, so the property falls back to what was last observed, else the product contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the component never set is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split.",
 	}), "component", "update"), func(ctx context.Context, in *componentPropertyPathInput) (*struct{}, error) {
 		if err := gw.ClearProperty(ctx, actorID(ctx), "component", in.Name, in.Property,
 			componentPropertyInstance,

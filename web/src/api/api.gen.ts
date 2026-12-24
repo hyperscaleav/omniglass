@@ -20241,7 +20241,7 @@ export const getClearComponentPropertyUrl = (name: string,
 }
 
 /**
- * Removes the component's declared value, so the property falls back to the product contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the component never set is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.
+ * Removes the component's declared value, so the property falls back to what was last observed, else the product contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the component never set is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.
  * @summary Clear a property on a component
  */
 export const clearComponentProperty = async (name: string,
@@ -32046,7 +32046,7 @@ export const getClearSystemPropertyUrl = (name: string,
 }
 
 /**
- * Removes the system's declared value, so the property falls back to the standard contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the system never set is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.
+ * Removes the system's declared value, so the property falls back to what was last observed, else the standard contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the system never set is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.
  * @summary Clear a property on a system
  */
 export const clearSystemProperty = async (name: string,

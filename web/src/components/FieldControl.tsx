@@ -129,7 +129,7 @@ export default function FieldControl(props: {
               valueType={props.dataType}
               value={props.draft ?? ""}
               onInput={(v) => props.onInput?.(v)}
-              placeholder="unset"
+              placeholder={props.inheritedAs && hasResolved() ? `${props.inheritedAs}: ${props.resolved}` : "unset"}
               class={props.invalid ? "input-error" : undefined}
             />
             <Show when={props.invalid}>

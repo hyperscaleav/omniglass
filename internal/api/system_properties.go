@@ -119,7 +119,7 @@ func registerSystemPropertyRoutes(api huma.API, a *authenticator, gw storage.Gat
 		Path:          "/systems/{name}/properties/{property}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Clear a property on a system",
-		Description:   "Removes the system's declared value, so the property falls back to the standard contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the system never set is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split.",
+		Description:   "Removes the system's declared value, so the property falls back to what was last observed, else the standard contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the system never set is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split.",
 	}), "system", "update"), func(ctx context.Context, in *systemPropertyPathInput) (*struct{}, error) {
 		if err := gw.ClearProperty(ctx, actorID(ctx), "system", in.Name, in.Property,
 			systemPropertyInstance,

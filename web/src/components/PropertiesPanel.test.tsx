@@ -310,9 +310,10 @@ describe("PropertiesPanel on a polled property", () => {
 
   it("does not save a reading as the required value nobody typed", async () => {
     const edit = createEditSlot();
-    const { server } = await mount([reported({ required: true })], edit);
+    const { server, getByPlaceholderText } = await mount([reported({ required: true })], edit);
     edit.begin();
     flush();
+    expect((getByPlaceholderText("reported: SW-8") as HTMLInputElement).value).toBe("");
     await expect(edit.save()).rejects.toThrow("required property is missing");
     expect(writes(server, "PUT")).toEqual([]);
   });
