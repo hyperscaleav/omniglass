@@ -75,7 +75,7 @@ export async function deleteFile(id: string): Promise<void> {
 // picked file's own name.
 export function fileNameError(name: string): string | null {
   if (name === "." || name === ".." || /[/\\]/.test(name)) return "Type a name without / or \\, and not just dots.";
-  if (new TextEncoder().encode(name).length > 255) return "Type a shorter name, at most 255 characters.";
+  if (new TextEncoder().encode(name).length > 255) return "Type a shorter name: at most 255 characters, and fewer with accents or symbols.";
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(name)) return "Type a name that is not shaped like an id.";
   return null;
 }

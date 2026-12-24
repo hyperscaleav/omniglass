@@ -131,4 +131,9 @@ describe("fileNameError (#3903)", () => {
       expect(fileNameError(bad)).toMatch(/^Type /);
     }
   });
+
+  it("says accented letters count for more when they push a name past the limit", () => {
+    expect(fileNameError("é".repeat(127))).toBeNull();
+    expect(fileNameError("é".repeat(128))).toBe("Type a shorter name: at most 255 characters, and fewer with accents or symbols.");
+  });
 });
