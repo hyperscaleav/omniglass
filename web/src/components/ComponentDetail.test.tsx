@@ -776,7 +776,7 @@ describe("what the component is", () => {
     expect(within(row).getByText("10.4.12.7:443")).toBeTruthy();
     expect(within(row).getByText("kestrel-web")).toBeTruthy();
     expect(screen.queryByText("Video Input")).toBeNull();
-    expect(screen.queryByText("What it is")).toBeNull();
+    expect(screen.queryByText("Identity")).toBeNull();
   });
 });
 

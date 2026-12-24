@@ -7,7 +7,7 @@ refs: [4039, 3069, 3624, 4036]
 ---
 
 - **Date:** 2026-12-24 | **Status:** Accepted | **Pages:** [the driver spec](/developer/integration/driver-spec/#identity), [explore your fleet](/user-guide/basics/fleet/#which-component-it-is), [drivers](/admin-guide/catalog/drivers/), [collection](/concepts/collection/)
-- **Context:** the What it is card on a component's Overview listed every property with a value. So a serial
+- **Context:** the Identity card on a component's Overview listed every property with a value. So a serial
   number sat among call states and video inputs, a typed serial number hid the reported one, and the card was
   on one tab. What identifies a component depends on what it is, and only the driver knows that.
 - **Decision:** (#4039)
