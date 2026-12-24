@@ -296,15 +296,16 @@ func TestQueryCostOfTheFirstValueAfterALinkEnds(t *testing.T) {
 // A component's page reads each of its values with which of the service's links
 // still stand for it. It asks about the component's own links, never about all
 // the service has: the page is read every few seconds, and a service may manage
-// thousands.
+// thousands. There are 25 records an item: with a few dozen links Postgres reads
+// them all whatever is asked.
 func TestQueryCostOfReadingOneComponentOfAServiceWithThousands(t *testing.T) {
 	t.Parallel()
 	r := querycost.Check(t, querycost.Path{
-		Name:         "read one component's values, its service linked to every other",
+		Name:         "read one component's values, its service linked to 25 components an item",
 		LogEveryPlan: true,
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
-			gw, service := serviceOfRecords(t, db, items, items)
+			gw, service := serviceOfRecords(t, db, items*25, items*25)
 			// The endpoint the values came through, so they are live.
 			db.Exec(t, `insert into endpoint (name, transport, component, params) values ('http', 'http', $1::uuid, '{}'::jsonb)`, service)
 			var id string
