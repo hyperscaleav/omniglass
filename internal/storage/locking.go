@@ -82,6 +82,7 @@ import (
 //	link create             4, 6
 //	link purge              4, 5 key share, 6, 7
 //	matching pass           6
+//	record prune            6 (service_record rows, by service, key and value)
 //	approval                4, 5 key share when it moves a link, 6, 7, 8, 12, 13
 //	event evaluation        8 shared, 11, 12, 13
 //

@@ -34,6 +34,9 @@ ALTER TABLE public.service_record ADD COLUMN IF NOT EXISTS was_linked boolean NO
 -- (PruneRecords) or stays.
 ALTER TABLE public.service_record ADD COLUMN IF NOT EXISTS has_values boolean NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS service_record_silent_idx ON public.service_record (service_id, heard_at) WHERE NOT was_linked AND NOT has_values;
+-- Those a link named that keep nothing: few, and all a retention pass looks for
+-- once the rest are done, in the order a landing takes them.
+CREATE INDEX IF NOT EXISTS service_record_unkept_idx ON public.service_record (service_id, key_id, value) WHERE was_linked AND NOT has_values;
 
 -- A relationship may name a record its service never reported.
 INSERT INTO public.service_record (service_id, key_id, value, was_linked)
@@ -142,6 +145,7 @@ BEGIN
       AND CASE owner_kind WHEN ''component'' THEN component_id WHEN ''system'' THEN system_id WHEN ''location'' THEN location_id ELSE outpost_id END IS NOT NULL)', t, t || '_owner_arc_check');
   END LOOP;
 END $$;
+DROP INDEX IF EXISTS public.service_record_unkept_idx;
 DROP INDEX IF EXISTS public.service_record_silent_idx;
 ALTER TABLE public.service_record DROP COLUMN IF EXISTS has_values;
 DROP INDEX IF EXISTS public.service_record_id_key;

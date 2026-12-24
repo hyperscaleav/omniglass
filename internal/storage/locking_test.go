@@ -142,6 +142,7 @@ func TestEveryWriterTakesItsLocksInOrder(t *testing.T) {
 			return storage.ExportBindRule(r.ctx, gw, "off-an-hour", storage.EventRuleBindingSpec{Component: "codec-3"})
 		}},
 		{"matching pass", []int{6}, on(func() error { _, err := r.gw.MatchRecords(r.ctx); return err })},
+		{"record prune", []int{6}, func() error { _, err := gw.PruneRecords(r.ctx, r.hour(-9000), 100); return err }},
 		{"approval of a first match", []int{4, 6}, on(func() error {
 			return r.approve(r.only("codec-3 fits d2").ID, "").Err
 		})},

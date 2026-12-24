@@ -2,6 +2,7 @@ package storage_test
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -342,5 +343,43 @@ func TestARecordLinkedWhileItIsPrunedStays(t *testing.T) {
 	r.must(<-done)
 	if n := r.count(`select count(*) from service_record where value = 'd1'`); n != 1 {
 		t.Errorf("%d rows of d1, want it kept: it was linked as the prune ran", n)
+	}
+}
+
+// A landing that hears two silent records takes them by service, key and value.
+// A prune takes them in that order too, whatever their ids, so neither holds
+// what the other waits for.
+func TestAPruneTakesRecordsInALandingsOrder(t *testing.T) {
+	t.Parallel()
+	for _, linked := range []bool{true, false} {
+		t.Run(fmt.Sprintf("linked once %v", linked), func(t *testing.T) {
+			t.Parallel()
+			r := newStartRig(t)
+			// The later value has the lower id, so id order is not value order.
+			for _, v := range []string{"d9", "d1"} {
+				_, err := r.conn.Exec(r.ctx, `insert into service_record (service_id, key_id, value, heard_at, was_linked)
+					select $1, (select id from property_type where name = 'ucc-device-id'), $2, $3, $4`, r.ids["cloud"], v, r.hour(0), linked)
+				r.must(err)
+			}
+			r.day(40)
+			landing, err := r.conn.Begin(r.ctx)
+			r.must(err)
+			take := func(v string) {
+				t.Helper()
+				if _, err := landing.Exec(r.ctx, `select 1 from service_record where value = $1 for no key update`, v); err != nil {
+					t.Fatalf("take %s as a landing does: %v", v, err)
+				}
+			}
+			take("d1")
+			done := make(chan error, 1)
+			go func() {
+				_, err := r.gw.PruneRecords(r.ctx, r.hour(10), 100)
+				done <- err
+			}()
+			waitersReach(t, r.ctx, connectDSN(t, r.dsn), 1)
+			take("d9")
+			r.must(landing.Commit(r.ctx))
+			r.must(<-done)
+		})
 	}
 }
