@@ -4,6 +4,7 @@ import Audit from "./Audit";
 import { AUDIT_PAGE, AUDIT_LOADING_ROWS, type AuditEvent } from "../lib/audit";
 import { uuidFor } from "../lib/testids";
 import { tipOf } from "../test-tip";
+import { fmtTime } from "../lib/format";
 
 // The Audit page renders the trail newest-first (resolving the actor to a name and
 // marking an impersonated action), and wears the list-view standard: the shared
@@ -41,6 +42,7 @@ const beforeParams: (string | null)[] = [];
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  window.history.replaceState(null, "", "/audit");
   beforeParams.length = 0;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const url = typeof input === "string" ? input : (input as Request).url;
@@ -390,5 +392,86 @@ describe("Audit change table, humanized (#2447)", () => {
     // No raw ISO string is printed as text anywhere in the table.
     expect(dialog.querySelector("table")!.textContent).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
     expect(dialog.querySelector("table")!.textContent).toMatch(/Nov 23, \d\d:\d\d [AP]M/);
+  });
+});
+
+// The filter is the page's address (#3894), so a reload or a pasted link shows
+// the same view, and a plain word searches every column the table shows.
+describe("Audit filter address and plain words (#3894)", () => {
+  const box = () => screen.getByRole("combobox") as HTMLInputElement;
+  const enter = (text: string) => {
+    fireEvent.input(box(), { target: { value: text } });
+    fireEvent.keyDown(box(), { key: "Enter" });
+  };
+  const bodyRows = (c: HTMLElement) => [...c.querySelectorAll("tbody tr")].map((r) => r.textContent ?? "");
+
+  it("keeps the filter in the address and shows it again after a reload", async () => {
+    const first = render(() => <Audit />);
+    await first.findByText("login");
+    enter("resource:secret");
+    await waitFor(() => expect(bodyRows(first.container)).toHaveLength(1));
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get("chips")).toContain("secret"));
+    first.unmount();
+
+    const again = render(() => <Audit />);
+    await again.findByText("core-snmp");
+    expect(bodyRows(again.container)).toHaveLength(1);
+    expect(again.queryByText("login")).toBeNull();
+
+    fireEvent.click(again.getByText("Clear"));
+    await waitFor(() => expect(window.location.search).toBe(""));
+  });
+
+  // One word per column, each naming exactly the rows that show it.
+  it.each([
+    ["When", fmtTime("2026-07-07T10:02:00Z"), "login"],
+    ["Who", "alice", "login"],
+    ["the assumed identity", "as alice", "as alice"],
+    ["the agent tag", "claude-desktop", "rack-amp"],
+    ["Channel", "mcp", "rack-amp"],
+    ["the client", "claude-code/2.1", "rack-amp"],
+    ["Action", "somenewverb", "widget"],
+    ["Resource", "tag_binding", "hq"],
+    ["Id", "core-snmp", "secret"],
+  ])("finds a plain word in %s", async (_, word, shows) => {
+    const { container, findByText } = render(() => <Audit />);
+    await findByText("login");
+    enter(word);
+    await waitFor(() => expect(bodyRows(container).length).toBeLessThan(seed.length));
+    expect(bodyRows(container).some((t) => t.includes(shows))).toBe(true);
+    expect(bodyRows(container).join()).not.toContain("No events match the filter.");
+  });
+
+  // These words are also part of a key's name (agent, resource, id, any): Enter
+  // must still search for the word, and Tab still completes the key.
+  it.each(["agent", "source", "id", "an"])("Enter searches for %s rather than picking a key", async (word) => {
+    const { findByText, getByTestId } = render(() => <Audit />);
+    await findByText("login");
+    enter(word);
+    await waitFor(() => expect(getByTestId("filter-row").textContent).toContain(`any~${word}`));
+    expect(box().value).toBe("");
+  });
+
+  it("still completes a key with Tab", async () => {
+    const { findByText } = render(() => <Audit />);
+    await findByText("login");
+    fireEvent.input(box(), { target: { value: "sour" } });
+    fireEvent.keyDown(box(), { key: "Tab" });
+    expect(box().value).toBe("resource:");
+  });
+
+  it("finds the exact instant the hover shows", async () => {
+    const { container, findByText } = render(() => <Audit />);
+    await findByText("login");
+    enter("2026-07-07T10:02:00Z");
+    await waitFor(() => expect(bodyRows(container)).toHaveLength(1));
+    expect(bodyRows(container)[0]).toContain("login");
+  });
+
+  it("does not run two columns together into one match", async () => {
+    const { findByText } = render(() => <Audit />);
+    await findByText("login");
+    enter("loginauth");
+    expect(await findByText("No events match the filter.")).toBeTruthy();
   });
 });
