@@ -401,3 +401,34 @@ func TestAWrongLinkTakenBackDuringTheFill(t *testing.T) {
 		t.Errorf("codec-2 has %d samples since the first proposal, want 83", n)
 	}
 }
+
+// A link's end lets go of what a rule held on the record's value. When that
+// release cannot get its lock (an evaluation holds the series), the look is kept,
+// and the next pass lets go: the alarm does not stay open on a record that is
+// not about the component any more (#3820).
+func TestAReleaseThatCouldNotLockIsTriedAgain(t *testing.T) {
+	t.Parallel()
+	r := newStartRig(t)
+	r.offRule("off", 0)
+	r.sends("cloud", sent{"d1", "off", 1, r.hour(0)})
+	r.hand("d1", "codec-1")
+	r.sends("cloud", sent{"d1", "off", 2, r.hour(0)})
+	r.looks()
+	if got := r.open("codec-1"); got != "off" {
+		t.Fatalf("codec-1 has open alarms %q while linked, want off", got)
+	}
+	var rule string
+	r.must(r.conn.QueryRow(r.ctx, `select id::text from component_event_rule where name = 'off'`).Scan(&rule))
+	tx, err := r.conn.Begin(r.ctx)
+	r.must(err)
+	r.must(storage.ExportLockRuleSeries(r.ctx, tx, rule, r.ids["codec-1"], ""))
+	r.end("d1", "codec-1")
+	storage.ExportWaitRecordValues(r.gw)
+	if got := r.open("codec-1"); got != "off" {
+		t.Fatalf("with the series locked the alarms are %q: the test proves nothing", got)
+	}
+	r.must(tx.Rollback(r.ctx))
+	r.must(r.gw.SettleRecordValues(r.ctx))
+	r.looks()
+	r.nothingHeld("codec-1", "after the next pass")
+}
