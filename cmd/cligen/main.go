@@ -358,7 +358,7 @@ var nameOverride = map[string]([]string){
 	"get-location-health":  {"location", "health", "get"},
 	"get-component-health": {"component", "health", "get"},
 	// The capacity view is one report of the deployment, not a list: read it
-	// with `get`, size a what-if beside it.
+	// with `get`, size a deployment beside it.
 	"get-platform-capacity": {"platform", "capacity", "get"},
 	// A component has one impairment: read and set, not list and update.
 	"get-component-impairment": {"component", "impairment", "get"},

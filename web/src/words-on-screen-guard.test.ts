@@ -140,6 +140,7 @@ describe("column headings name their content", () => {
     expect(badHeading("Why it waits")).not.toBeNull();
     expect(badHeading("How it links")).not.toBeNull();
     expect(badHeading("What it is")).not.toBeNull();
+    expect(badHeading("What if")).not.toBeNull();
     expect(badHeading("Linked?")).not.toBeNull();
     expect(badHeading("When")).toBeNull();
     expect(badHeading("What")).toBeNull();

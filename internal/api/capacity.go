@@ -21,7 +21,7 @@ import (
 )
 
 // The capacity routes (#3281): the live view of the queues beside the
-// model's forecast, and the pure what-if. Both read the deployment as a whole,
+// model's forecast, and the pure sizing. Both read the deployment as a whole,
 // so each takes the Platform health page's gate: platform:read, fleet-wide.
 
 // WithCapacityDeployment sets the deployment the capacity model sizes: what
@@ -227,7 +227,7 @@ type capacityBody struct {
 	Bottleneck                string                `json:"bottleneck,omitempty" doc:"The queue that saturates first at the current volumes; absent when no queue is calibrated"`
 	Roles                     []capacityRoleBody    `json:"roles" doc:"The cores, memory and disk each role needs at the current volumes"`
 	EvaluationsPerSecond      float64               `json:"evaluations_per_second" doc:"The rule evaluations a second the forecast counts: what the evaluation pipeline runs once it skips the rules whose inputs did not change, not the samples that land"`
-	EvaluationsPerSecondLabel string                `json:"evaluations_per_second_label" doc:"Where the evaluation rate came from: measured on this install (its pipeline's own evaluations, scaled to the tasks' cadence), projected from this install's rate per system (a what-if for a fleet other than this install's), the bench's rate per system (no rate of its own yet), or upper bound, every sample counted (no rate known at all)"`
+	EvaluationsPerSecondLabel string                `json:"evaluations_per_second_label" doc:"Where the evaluation rate came from: measured on this install (its pipeline's own evaluations, scaled to the tasks' cadence), projected from this install's rate per system (a sizing for a fleet other than this install's), the bench's rate per system (no rate of its own yet), or upper bound, every sample counted (no rate known at all)"`
 	SystemsPerServer          *int                  `json:"systems_per_server,omitempty" doc:"How many systems one server holds before one of its queues reaches its target (each queue's target field) or its estimated CPU reaches 70 percent; absent when it cannot be said (no systems, no evaluation cost, or no measured evaluation rate) and while the evaluation forecast is not proven (forecast_withheld on the evaluation queue)"`
 	SystemsPerServerAtLeast   bool                  `json:"systems_per_server_at_least" doc:"True when systems_per_server is the largest fleet the bench has measured: one server holds at least that many, and no larger fleet is claimed"`
 	MeasuredUpTo              *int                  `json:"measured_up_to,omitempty" doc:"The largest fleet, in systems, the evaluation bench has measured (a capacity step or a flat-out run); absent when the cost table records none"`
@@ -512,7 +512,7 @@ func applyDeployment(d capacity.Deployment, o *capacityDeploymentInput) capacity
 	return d
 }
 
-// registerCapacityRoutes wires the capacity view and the what-if.
+// registerCapacityRoutes wires the capacity view and the sizing.
 func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, adm *admission, log *slog.Logger) {
 	costs, costErr := adm.costs, adm.costErr
 	hosts := capacity.CostHosts(costs, thisHost())
@@ -550,7 +550,7 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		Method:      http.MethodPost,
 		Path:        "/platform/capacity:size",
 		Summary:     "Size a deployment for volumes you name",
-		Description: "The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A figure left out is the live fleet's: with no polls, the polls the fleet runs now, scaled to the systems asked for; with no standards, drivers or calc rules per system, the fleet's. With basis bench, the polls and evaluations left out are the evaluation bench's corporate fleet's per system instead, and the answer names its basis. Only then does it read the fleet; it writes nothing. Gated by platform:read, fleet-wide.",
+		Description: "Sizes a deployment: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A figure left out is the live fleet's: with no polls, the polls the fleet runs now, scaled to the systems asked for; with no standards, drivers or calc rules per system, the fleet's. With basis bench, the polls and evaluations left out are the evaluation bench's corporate fleet's per system instead, and the answer names its basis. Only then does it read the fleet; it writes nothing. Gated by platform:read, fleet-wide.",
 	}, "platform", "read"), func(ctx context.Context, in *capacitySizeInput) (*capacityOutput, error) {
 		if err := fleetWide(ctx); err != nil {
 			return nil, err
@@ -610,7 +610,7 @@ func thisHost() capacity.HostClass {
 	return h
 }
 
-// sameAsNow is whether a what-if leaves a figure to the live fleet: no
+// sameAsNow is whether a sizing leaves a figure to the live fleet: no
 // polls, no standards, no drivers, or no calc rules per system.
 func sameAsNow(in *capacitySizeInput) bool {
 	b := in.Body

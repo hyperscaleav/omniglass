@@ -60,9 +60,9 @@ today](#limits-today).
 A forecast well above its actual means the configured volumes have grown past what has landed yet. An
 actual above its forecast means load the configuration does not explain.
 
-## Ask what if
+## Sizing
 
-**What if** opens a drawer. Enter systems by type, standards per system and drivers, then size. The
+**Sizing** opens a drawer. Enter systems by type, standards per system and drivers, then size. The
 result is laid out as the live page is, without actuals, and nothing is changed.
 
 **Load per system** chooses what each system brings:

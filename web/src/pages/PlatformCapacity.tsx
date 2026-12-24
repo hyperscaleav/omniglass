@@ -69,7 +69,7 @@ function estimatedName(key: string): string {
 // Each queue is a worker pool, drawn as its actual utilization beside the
 // utilization the model forecasts from the deployment's volumes, the headroom
 // left, and what to do about it. Every figure is the server's; the page computes
-// nothing. The what-if sizes volumes you name through the same route and reads
+// nothing. Sizing runs the volumes you name through the same route and reads
 // back in the same layout, so changing a plan teaches the queues it loads.
 
 const FILL: Record<Tone, string> = { ok: "bg-primary", near: "bg-warning", full: "bg-error" };
@@ -91,15 +91,15 @@ export default function PlatformCapacity() {
       <Show when={view.data} fallback={<Show when={!view.error}><div class="text-sm text-faint">Loading capacity…</div></Show>}>
         {(c) => <CapacityView body={c()} onWhatIf={() => setWhatIf(true)} />}
       </Show>
-      <Drawer open={whatIf()} onClose={() => setWhatIf(false)} title="Deployment sizing" wide>
+      <Drawer open={whatIf()} onClose={() => setWhatIf(false)} title="Sizing" wide>
         <WhatIfForm close={() => setWhatIf(false)} />
       </Drawer>
     </Page>
   );
 }
 
-// CapacityView is the one layout: the live read and the what-if result both
-// render through it. The what-if has no actuals, so it carries no ceiling.
+// CapacityView is the one layout: the live read and the sizing result both
+// render through it. The sizing has no actuals, so it carries no ceiling.
 function CapacityView(props: { body: Capacity; whatIf?: boolean; onWhatIf?: () => void }) {
   const b = () => props.body;
   return (
@@ -127,7 +127,7 @@ function CapacityView(props: { body: Capacity; whatIf?: boolean; onWhatIf?: () =
         <SystemsPerServer body={b()} />
       </div>
       <Show when={(b().queues ?? []).length > 0}>
-        <Card testid="queues" label="Queues" action={props.onWhatIf && <Button icon={Sliders} size="sm" onClick={props.onWhatIf}>What if</Button>} hint="100% is the most a queue can keep up with: past it, its backlog grows without end. Its target is where its work starts to land late: the busiest the bench ran it while it still met its deadline.">
+        <Card testid="queues" label="Queues" action={props.onWhatIf && <Button icon={Sliders} size="sm" onClick={props.onWhatIf}>Sizing</Button>} hint="100% is the most a queue can keep up with: past it, its backlog grows without end. Its target is where its work starts to land late: the busiest the bench ran it while it still met its deadline.">
           <ul class="flex flex-col divide-y divide-base-300">
             <For each={b().queues ?? []} keyed={(q) => q.queue}>{(q) => <QueueRow queue={q()} />}</For>
           </ul>
