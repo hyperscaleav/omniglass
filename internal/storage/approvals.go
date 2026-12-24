@@ -90,7 +90,10 @@ type Approval struct {
 	// candidates to choose from. Found counts them all, those the caller may
 	// not read too.
 	Choices []MatchedThing
-	Found   int
+	// Slots is, by a choice's uuid, the slot of that system approving it fills
+	// too (#3756). A choice with none, or one that is a component, is absent.
+	Slots map[string]*ApprovalSlot
+	Found int
 	// More is whether the match found more than it names: Found then counts
 	// one past the choices it keeps, those the caller may not read too.
 	More bool
@@ -120,6 +123,9 @@ type MatchedOn struct {
 // record's ID), what it reads as (its make and model, when the service says
 // them), and, for a record, its key.
 type ApprovalSubject struct{ Kind, Name, Label, Key string }
+
+// ApprovalSlot is a slot of a system by name and label.
+type ApprovalSlot struct{ Name, Label string }
 
 // ApprovalPlace is a location by id, name and label.
 type ApprovalPlace struct{ ID, Name, Label string }

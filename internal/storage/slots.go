@@ -231,6 +231,11 @@ type EffectiveSlot struct {
 	// the caller may read it or not, so the staffing reads the same for
 	// everyone who may read the system.
 	AssignedCount int
+	// HiddenServices is what each service in the slot is called that the caller
+	// may not read (#3756): a system's reader sees what touches it, so a service
+	// is named, by its label and with no id. A component that sits in the system
+	// is only counted.
+	HiddenServices []string
 }
 
 // Assigned reports how many components fill the slot, named or not.
@@ -611,7 +616,10 @@ func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read, compRe
 		                  where ra.slot_id = slots.id and ra.system_id = sys.id and `+shown+`), '{}') as positions,
 		       (select count(*) from slot_fill ra
 		         where ra.slot_id = slots.id and ra.system_id = sys.id) as assigned_count,
-		       slots.holds, `+slotStandardsSQL("slots.id")+`
+		       slots.holds, `+slotStandardsSQL("slots.id")+`,
+		       coalesce((select array_agg(coalesce(ac.label, ac.name) order by ra.position)
+		                   from `+fillRows+` ra join component ac on ac.id = ra.component_id
+		                  where ra.slot_id = slots.id and ra.system_id = sys.id and ra.is_service and not (`+comp.Pred("ra.component_id")+`)), '{}') as hidden_services
 		from sys, slots
 		left join system_slot_override o on o.slot_id = slots.id and o.system_id = (select id from sys)
 		order by slots.name`, append(append([]any{sys.ID}, comp.Args...), sysf.Args...)...)
@@ -627,7 +635,7 @@ func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read, compRe
 			&e.Alternate, &e.FromStandard, &e.CreatedAt, &e.UpdatedAt,
 			&e.ExpectedInput, &e.ExpectedInputDefault, &e.ExpectedInputOverridden,
 			&e.QuorumDefault, &e.QuorumOverridden, &e.RouteInstances,
-			&e.AcceptedTypes, &e.PinnedProducts, &e.AssignedTo, &e.Positions, &e.AssignedCount, &e.Holds, &e.AcceptedStandards); err != nil {
+			&e.AcceptedTypes, &e.PinnedProducts, &e.AssignedTo, &e.Positions, &e.AssignedCount, &e.Holds, &e.AcceptedStandards, &e.HiddenServices); err != nil {
 			return nil, fmt.Errorf("storage: scan effective slot: %w", err)
 		}
 		out = append(out, e)
@@ -707,6 +715,11 @@ func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, s
 	if err != nil {
 		return err // ErrSystemNotFound out of read scope, ErrSystemForbidden out of action scope
 	}
+	// The component may be a service, which goes in through its link: the lock
+	// those fills share comes before the system's (Locking).
+	if err := shareServiceFills(ctx, tx); err != nil {
+		return err
+	}
 	if err := lockSystemForStaffing(ctx, tx, sys.ID); err != nil {
 		return err
 	}
@@ -747,6 +760,17 @@ func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, s
 	}
 	if err := p.slotShortfall(ctx, tx, component.ID, componentName, slotDisplay, acceptedTypes, pinnedProducts); err != nil {
 		return err
+	}
+	service, err := isService(ctx, tx, component.ID)
+	if err != nil {
+		return err
+	}
+	if service {
+		// Its records are held (Locking, step 4), so its link stays as it is and
+		// no other write puts it in a second slot here.
+		if err := lockAdvisory(ctx, tx, recordServiceLock(component.ID)); err != nil {
+			return err
+		}
 	}
 
 	// A component fills at most one slot per system (#626). This pre-check runs
@@ -801,32 +825,48 @@ func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, s
 		}
 	}
 
-	// A fill hangs on the component's membership of the system (#3636), so
+	// A service fills the slot through its link and joins nothing (#3756). One
+	// already in the slot stays as it is, a member or not.
+	var membershipID, linkID string
+	if service && !alreadyHere {
+		if linkID, err = linkOf(ctx, tx, serviceSystem{component.ID, sys.ID}); err != nil {
+			return err
+		}
+		if linkID == "" {
+			label, _, _, err := componentLabels(ctx, tx, component.ID)
+			if err != nil {
+				return err
+			}
+			return &ServiceNotLinked{Service: label, Slot: slotDisplay}
+		}
+	}
+	// Any other component's fill hangs on its membership of the system (#3636), so
 	// the membership is made here rather than asked of the operator as a
 	// separate step. The label lock goes first (see AddMember): the insert's
 	// foreign key shares the system's row, which a label cascade holding the
 	// lock waits for (#1214).
-	if err := lockMemberWrite(ctx, tx, component.ID); err != nil {
-		return err
-	}
-	membershipID, err := addMemberTx(ctx, tx, sys.ID, component.ID)
-	if err != nil {
-		return err
-	}
-	// That implicit bind is a label write path exactly as an explicit AddMember
-	// is: if this is the component's first system it is now its primary, and a
-	// label can read the primary system's type (#685). Before the health
-	// recompute below, which is the fixed lock order (label, then membership,
-	// then health).
-	if err := p.cascadeComponentLabel(ctx, tx, component.ID); err != nil {
-		return err
-	}
-	// The first membership is the component's primary, so its variable
-	// cascade may have moved, as AddMember's does (#3255). Before the marks
-	// below: the rule rows, then the marks (ownersMoved's order). A composite
-	// (a plan) runs it once at its end instead (healthDeferral, #3333).
-	if err := p.movedOrDefer(ctx, tx, deferred, []string{component.ID}); err != nil {
-		return err
+	if !service {
+		if err := lockMemberWrite(ctx, tx, component.ID); err != nil {
+			return err
+		}
+		if membershipID, err = addMemberTx(ctx, tx, sys.ID, component.ID); err != nil {
+			return err
+		}
+		// That implicit bind is a label write path exactly as an explicit AddMember
+		// is: if this is the component's first system it is now its primary, and a
+		// label can read the primary system's type (#685). Before the health
+		// recompute below, which is the fixed lock order (label, then membership,
+		// then health).
+		if err := p.cascadeComponentLabel(ctx, tx, component.ID); err != nil {
+			return err
+		}
+		// The first membership is the component's primary, so its variable
+		// cascade may have moved, as AddMember's does (#3255). Before the marks
+		// below: the rule rows, then the marks (ownersMoved's order). A composite
+		// (a plan) runs it once at its end instead (healthDeferral, #3333).
+		if err := p.movedOrDefer(ctx, tx, deferred, []string{component.ID}); err != nil {
+			return err
+		}
 	}
 	// Next free position: the lowest unused positive integer within
 	// (system, slot), capped at capacity when the slot declares one. Not
@@ -870,15 +910,15 @@ func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, s
 	// is the unique keys' refusal, named by mapSlotWriteErr.
 	if !alreadyHere {
 		if _, err := tx.Exec(ctx, `
-			insert into slot_fill (system_id, slot_id, membership_relationship_id, position)
-			values ($1::uuid, $2, $3::uuid, $4)`,
-			sys.ID, slotID, membershipID, position); err != nil {
+			insert into slot_fill (system_id, slot_id, membership_relationship_id, manages_relationship_id, position)
+			values ($1::uuid, $2, nullif($3, '')::uuid, nullif($5, '')::uuid, $4)`,
+			sys.ID, slotID, membershipID, position, linkID); err != nil {
 			return mapSlotWriteErr(err)
 		}
 	}
 	if route != nil {
-		if _, err := tx.Exec(ctx, `update slot_fill set route_instance = nullif($4, '')
-			where system_id = $1::uuid and slot_id = $2 and membership_relationship_id = $3::uuid`, sys.ID, slotID, membershipID, *route); err != nil {
+		if _, err := tx.Exec(ctx, `update slot_fill f set route_instance = nullif($4, '') where f.id in (select ra.id from `+fillRows+` ra
+			where ra.system_id = $1::uuid and ra.slot_id = $2 and ra.component_id = $3::uuid)`, sys.ID, slotID, component.ID, *route); err != nil {
 			return fmt.Errorf("storage: set route instance %s/%s/%s: %w", systemName, slotName, componentName, err)
 		}
 	}
@@ -893,6 +933,11 @@ func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, s
 	// Its standard rules read its members and slots (#3207).
 	if err := p.markSystemsChanged(ctx, tx, sys.ID); err != nil {
 		return err
+	}
+	if service {
+		// No calc rule reads a service that only serves the system, and its own
+		// health is not this system's to move.
+		return p.recomputeOrDefer(ctx, tx, deferred, nil, []ownerRef{{ID: sys.ID, Name: sys.Name}})
 	}
 	if err := markSystemCalcRules(ctx, tx, sys.ID); err != nil {
 		return err
@@ -964,12 +1009,11 @@ func (p *PG) UnassignSlot(ctx context.Context, actorID, systemName, slotName, co
 		return err
 	}
 	var assignmentID string
+	var byLink bool
 	if err := tx.QueryRow(ctx, `
-		delete from slot_fill f using membership_relationship m
-		where m.id = f.membership_relationship_id
-		  and f.system_id = $1::uuid and f.slot_id = $2
-		  and m.upstream_component_id = $3::uuid
-		returning f.id`, sys.ID, slotID, component.ID).Scan(&assignmentID); err != nil {
+		delete from slot_fill f where f.id in (select ra.id from `+fillRows+` ra
+			where ra.system_id = $1::uuid and ra.slot_id = $2 and ra.component_id = $3::uuid)
+		returning f.id, f.manages_relationship_id is not null`, sys.ID, slotID, component.ID).Scan(&assignmentID, &byLink); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrAssignmentMissing
 		}
@@ -977,6 +1021,16 @@ func (p *PG) UnassignSlot(ctx context.Context, actorID, systemName, slotName, co
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "delete", "slot_fill", assignmentID, before, nil); err != nil {
 		return err
+	}
+	// A service's link stays: only its place in the slot goes.
+	if byLink {
+		if err := p.serviceLeft(ctx, tx, actorID, component.ID, ownerRef{ID: sys.ID, Name: sys.Name}); err != nil {
+			return err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return fmt.Errorf("storage: commit unassign slot: %w", err)
+		}
+		return nil
 	}
 	// The member's open system alarms close at once, as replaced (#3207):
 	// whoever fills the slot next is evaluated afresh. Each clear's recompute
@@ -1064,12 +1118,16 @@ func slotOccupantsImage(ctx context.Context, q txQuerier, systemID, slotID, syst
 }
 
 // fillRows is every slot fill with its filler as two columns, the component
-// or the child system the fill's membership names (#3636), so a read keeps
-// the shape it had when the fill row held them itself. Postgres folds the
-// subquery into the outer query, so the indexes on both tables still serve.
-const fillRows = `(select f.id, f.system_id, f.slot_id, f.position, f.route_instance, f.created_at, f.membership_relationship_id,
-	fm.upstream_component_id as component_id, fm.upstream_system_id as child_system_id
-	from slot_fill f join membership_relationship fm on fm.id = f.membership_relationship_id)`
+// or the child system the fill's relationship names (#3636), so a read keeps
+// the shape it had when the fill row held them itself. A component fills through
+// its membership, or, a service, through its link to the system (#3756), and is
+// then no member: is_service says so. Postgres folds the subquery into the outer
+// query, so the indexes on the tables still serve a read that names the system.
+const fillRows = `(select f.id, f.system_id, f.slot_id, f.position, f.route_instance, f.created_at, f.membership_relationship_id, f.manages_relationship_id,
+	coalesce(fm.upstream_component_id, fl.upstream_component_id) as component_id, fm.upstream_system_id as child_system_id,
+	f.manages_relationship_id is not null as is_service
+	from slot_fill f left join membership_relationship fm on fm.id = f.membership_relationship_id
+	left join manages_relationship fl on fl.id = f.manages_relationship_id)`
 
 // slotPositionLockKey is the advisory-lock key AssignSlot, UnassignSlot and
 // SwapPositions all take on a (system, slot) pair, so position allocation and
@@ -1475,6 +1533,17 @@ func catalogLabels(ctx context.Context, q querier, table, catalog string, refs [
 	return out, nil
 }
 
+// isService is whether a component's product is a service: one that serves
+// systems from outside them, and so fills a slot through its link (#3756).
+func isService(ctx context.Context, q querier, componentID string) (bool, error) {
+	var ok bool
+	if err := q.QueryRow(ctx, `select exists (select 1 from component c join product p on p.id = c.product_id where c.id = $1::uuid and p.kind = $2)`,
+		componentID, ProductService).Scan(&ok); err != nil {
+		return false, fmt.Errorf("storage: read what kind component %s is: %w", componentID, err)
+	}
+	return ok, nil
+}
+
 // componentClassification is the pair the typed-slot guard compares against a
 // slot's accepted types and pinned products: the component's product and that
 // product's component_type. Every component carries a product and every
@@ -1514,7 +1583,7 @@ func mapSlotWriteErr(err error) error {
 		switch {
 		case pgErr.Code == "23505":
 			switch pgErr.ConstraintName {
-			case "slot_fill_membership_key":
+			case "slot_fill_membership_key", "slot_fill_manages_key":
 				return ErrComponentAlreadyStaffed
 			case "slot_fill_position_key":
 				return ErrSlotPositionTaken

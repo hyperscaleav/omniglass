@@ -50,14 +50,15 @@ relationship_types:
     upstream_permission: update
     on_delete: { upstream: removed, downstream: removed }
     quorum_allowed: false
-    # Phase 4 of #3624 turns slot filling on: fills_slots true and the
-    # slot_fill scope of explains. Until then a manages row fills no slot.
-    fills_slots: false
+    # A service fills a system's slot through its link to the system, and
+    # never joins the system (#3756). Its alarm then explains the system's
+    # alarm on the slot, as a member's does.
+    fills_slots: true
     proposals: true
     freshness: upstream_record
     behaviors:
       - name: explains
-        scopes: [routed_values, sent_commands]
+        scopes: [routed_values, sent_commands, slot_fill]
       - name: routes_values
       - name: routes_commands
       - name: routes_declared_values

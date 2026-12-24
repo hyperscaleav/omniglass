@@ -1,0 +1,447 @@
+package storage_test
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+)
+
+// A service fills a system's slot through the link that ties its record to the
+// system (#3756), never by joining the system.
+
+// fillRig is two meeting platforms and a recording service, and the systems a
+// test makes for them to fill.
+type fillRig struct{ *startRig }
+
+func newFillRig(t *testing.T) *fillRig {
+	r := &fillRig{newStartRig(t)}
+	for name, componentType := range map[string]string{"ucc": "ucc-service", "ucc-b": "ucc-service", "recorder": "recording-service"} {
+		r.serviceProduct(name+"-product", componentType)
+		r.at(name, name+"-product", "")
+	}
+	return r
+}
+
+// serviceProduct makes a service product of a component type, with a driver
+// whose records are matched.
+func (r *fillRig) serviceProduct(name, componentType string) {
+	r.t.Helper()
+	_, err := r.gw.CreateDriver(r.ctx, "", storage.Driver{Name: name, Label: name, Version: "1.0.0", Spec: []byte(matchingSpec)})
+	r.must(err)
+	_, err = r.gw.CreateProduct(r.ctx, "", storage.Product{Name: name, Label: name, Kind: string(storage.ProductService), DriverID: &name, ComponentType: componentType})
+	r.must(err)
+}
+
+// slot declares a slot on a system (or on a standard, as "standard/name").
+func (r *fillRig) slot(owner, name string, capacity int, types ...string) {
+	r.t.Helper()
+	kind := "system"
+	if std, ok := strings.CutPrefix(owner, "standard/"); ok {
+		kind, owner = "standard", std
+	}
+	spec := storage.SystemSlotSpec{Name: name, Label: strings.ToUpper(name[:1]) + name[1:], AcceptedTypes: types}
+	if capacity > 0 {
+		spec.Capacity = &capacity
+	}
+	_, err := r.gw.SetSystemSlot(r.ctx, "", kind, owner, spec)
+	r.must(err)
+}
+
+// room makes a system the service lists as record, holding a component that
+// carries the record's ID, so the match proposes the link.
+func (r *fillRig) room(name, record string) {
+	r.t.Helper()
+	r.at(name+"-bar", "", "")
+	r.system(name, "", name+"-bar")
+	r.says(name+"-bar", "ucc-room-id", record)
+}
+
+// manage links a service's record to a system by hand.
+func (r *fillRig) manage(service, record, system string) *storage.Relationship {
+	r.t.Helper()
+	rel, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: service, DownstreamKind: "system",
+		Downstream: system, Key: "ucc-room-id", Value: record}, allRelScopes())
+	r.must(err)
+	return rel
+}
+
+// inSlots is what fills each slot of a system, as "slot: name name", in name
+// order.
+func (r *fillRig) inSlots(system string) string {
+	r.t.Helper()
+	slots, err := r.gw.EffectiveSlots(r.ctx, system, all, all)
+	r.must(err)
+	var out []string
+	for _, s := range slots {
+		if len(s.AssignedTo) > 0 {
+			out = append(out, s.Name+": "+strings.Join(s.AssignedTo, " "))
+		}
+	}
+	slices.Sort(out)
+	return strings.Join(out, "; ")
+}
+
+func (r *fillRig) wantSlots(when, system, want string) {
+	r.t.Helper()
+	if got := r.inSlots(system); got != want {
+		r.t.Errorf("%s: the slots of %s hold %q, want %q", when, system, got, want)
+	}
+}
+
+// memberOf is whether a component is a member of a system.
+func (r *fillRig) memberOf(component, system string) bool {
+	return r.count(`select count(*) from membership_relationship where upstream_component_id = $1 and downstream_system_id = $2`, r.ids[component], r.ids[system]) > 0
+}
+
+// One approval links a system and fills the one slot that fits, and the item
+// names that slot. With none that fits, two that do, or a slot that takes
+// anything, it only links.
+func TestApprovingALinkFillsTheOneSlotThatFits(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		slots map[string]string // slot, and the type it accepts ("" for anything)
+		fills string
+	}{
+		"the service's own type": {map[string]string{"meetings": "ucc-service", "screen": "display"}, "meetings"},
+		"a type above it":        {map[string]string{"platform": "service"}, "platform"},
+		"none":                   {map[string]string{"recording": "recording-service"}, ""},
+		"two":                    {map[string]string{"meetings": "ucc-service", "backup": "ucc-service"}, ""},
+		"anything":               {map[string]string{"spare": ""}, ""},
+		"anything beside one":    {map[string]string{"spare": "", "meetings": "ucc-service"}, "meetings"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newFillRig(t)
+			r.room("briefing", "R1")
+			for slot, accepts := range c.slots {
+				if accepts == "" {
+					r.slot("briefing", slot, 0)
+				} else {
+					r.slot("briefing", slot, 0, accepts)
+				}
+			}
+			r.hears("ucc", "ucc-room-id", "R1")
+			r.match()
+			item := r.only("R1 fits briefing")
+			var named string
+			if s := item.Slots[r.ids["briefing"]]; s != nil {
+				named = s.Name
+			}
+			if named != c.fills {
+				t.Errorf("the item names slot %q, want %q", named, c.fills)
+			}
+			before := r.audits("update", "slot_fill")
+			r.must(r.approve(item.ID, "").Err)
+			r.wantLink("approved", "ucc", "R1", "briefing by proposal")
+			want := ""
+			if c.fills != "" {
+				want = c.fills + ": ucc"
+			}
+			r.wantSlots("approved", "briefing", want)
+			if r.memberOf("ucc", "briefing") {
+				t.Error("the platform joined the system")
+			}
+			if n := r.audits("update", "slot_fill") - before; (n == 1) != (c.fills != "") {
+				t.Errorf("%d audit rows for the fill", n)
+			}
+		})
+	}
+}
+
+// A slot that pins the service's product fits it, with no type named, and one
+// that pins another does not.
+func TestASlotThatPinsTheServicesProductFits(t *testing.T) {
+	t.Parallel()
+	r := newFillRig(t)
+	r.system("one", "")
+	r.system("two", "")
+	for system, product := range map[string]string{"one": "ucc-product", "two": "ucc-b-product"} {
+		_, err := r.gw.SetSystemSlot(r.ctx, "", "system", system, storage.SystemSlotSpec{Name: "platform", PinnedProducts: []string{product}})
+		r.must(err)
+	}
+	r.manage("ucc", "R1", "one")
+	r.manage("ucc", "R2", "two")
+	r.wantSlots("its product is pinned", "one", "platform: ucc")
+	r.wantSlots("another's is", "two", "")
+}
+
+// An item read before its slot changed is refused as changed: a slot that no
+// longer fits, one that fits now, and one another platform took.
+func TestAnApprovalWhoseSlotChangedIsRefused(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]func(*fillRig){
+		"the slot takes another kind": func(r *fillRig) { r.slot("briefing", "meetings", 1, "recording-service") },
+		"a second slot fits":          func(r *fillRig) { r.slot("briefing", "backup", 1, "ucc-service") },
+		"another platform took it":    func(r *fillRig) { r.manage("ucc-b", "B1", "briefing") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newFillRig(t)
+			r.room("briefing", "R1")
+			r.slot("briefing", "meetings", 1, "ucc-service")
+			r.hears("ucc", "ucc-room-id", "R1")
+			r.match()
+			item := r.only("R1 fits briefing")
+			change(r)
+			if err := r.approve(item.ID, "").Err; !errors.Is(err, storage.ErrApprovalChanged) {
+				t.Fatalf("approved an item whose slot changed: %v", err)
+			}
+			r.wantLink("refused", "ucc", "R1", "")
+			r.must(r.approve(r.only("read again").ID, "").Err)
+			r.wantLink("read again and approved", "ucc", "R1", "briefing by proposal")
+		})
+	}
+}
+
+// Of several systems a record could be, each choice names the slot it would
+// fill, and the one chosen is filled.
+func TestEachChoiceNamesTheSlotItWouldFill(t *testing.T) {
+	t.Parallel()
+	r := newFillRig(t)
+	r.room("east", "R1")
+	r.room("west", "R1")
+	r.slot("west", "meetings", 0, "ucc-service")
+	r.hears("ucc", "ucc-room-id", "R1")
+	r.match()
+	item := r.only("two systems have it")
+	if len(item.Slots) != 1 || item.Slots[r.ids["west"]] == nil || item.Slots[r.ids["west"]].Label != "Meetings" {
+		t.Errorf("the choices' slots are %+v, want west's Meetings alone", item.Slots)
+	}
+	r.slot("east", "meetings", 0, "ucc-service")
+	if err := r.approve(item.ID, r.ids["west"]).Err; !errors.Is(err, storage.ErrApprovalChanged) {
+		t.Errorf("approved after a choice gained a slot: %v", err)
+	}
+	r.must(r.approve(r.only("read again").ID, r.ids["west"]).Err)
+	r.wantSlots("chosen", "west", "meetings: ucc")
+	r.wantSlots("not chosen", "east", "")
+}
+
+// With two platforms, the one whose link is approved fills the slot. A slot
+// with room for one takes the first, and the second only links.
+func TestThePlatformWhoseLinkIsApprovedFillsTheSlot(t *testing.T) {
+	t.Parallel()
+	r := newFillRig(t)
+	r.system("open", "")
+	r.system("single", "")
+	r.slot("open", "meetings", 0, "ucc-service")
+	r.slot("single", "meetings", 1, "ucc-service")
+	r.manage("ucc-b", "B1", "open")
+	r.wantSlots("the second platform's link", "open", "meetings: ucc-b")
+	r.manage("ucc", "R1", "open")
+	r.wantSlots("a slot with no limit", "open", "meetings: ucc-b ucc")
+	r.manage("ucc-b", "B2", "single")
+	r.manage("ucc", "R2", "single")
+	r.wantSlots("a slot for one", "single", "meetings: ucc-b")
+}
+
+// Only a service fills a slot through a link: a component that manages a system
+// some other way sits in it, or does not.
+func TestAComponentThatIsNoServiceFillsNothingByItsLink(t *testing.T) {
+	t.Parallel()
+	r := newFillRig(t)
+	r.system("briefing", "")
+	r.slot("briefing", "control", 0, "generic-device")
+	r.manage("codec-1", "R1", "briefing")
+	r.wantSlots("a managing device", "briefing", "")
+	r.must(r.gw.AssignSlot(r.ctx, "", "briefing", "control", "codec-1", all, all, all, all))
+	r.wantSlots("assigned by hand", "briefing", "control: codec-1")
+	if !r.memberOf("codec-1", "briefing") {
+		t.Error("a device in a slot is not a member")
+	}
+}
+
+// By hand, a service goes in through its link: with none it is refused, and
+// with one it fills the slot and joins nothing. Taking it out leaves the link.
+func TestAServiceIsAssignedThroughItsLink(t *testing.T) {
+	t.Parallel()
+	r := newFillRig(t)
+	r.system("briefing", "")
+	r.slot("briefing", "meetings", 0, "ucc-service")
+	r.slot("briefing", "backup", 0, "ucc-service")
+	assign := func(slot string) error {
+		return r.gw.AssignSlot(r.ctx, "", "briefing", slot, "ucc", all, all, all, all)
+	}
+	var unlinked *storage.ServiceNotLinked
+	if err := assign("meetings"); !errors.As(err, &unlinked) {
+		t.Fatalf("assigned a service with no link: %v", err)
+	}
+	r.manage("ucc", "R1", "briefing")
+	r.wantSlots("two fit, so only linked", "briefing", "")
+	r.must(assign("backup"))
+	r.must(assign("backup"))
+	r.wantSlots("assigned by hand", "briefing", "backup: ucc")
+	if r.memberOf("ucc", "briefing") {
+		t.Error("the platform joined the system")
+	}
+	var held *storage.ComponentStaffedShortfall
+	if err := assign("meetings"); !errors.As(err, &held) {
+		t.Errorf("one service in two slots of a system: %v", err)
+	}
+	r.must(r.gw.UnassignSlot(r.ctx, "", "briefing", "backup", "ucc", all, all, all, all))
+	r.wantSlots("taken out", "briefing", "")
+	r.wantLink("taken out", "ucc", "R1", "briefing by hand")
+}
+
+// Ending a link ends its fill, audited. A link that moves takes the service out
+// of the system it leaves and into the one it joins, and one that moves to a
+// new ID of the same system leaves the slot as it was.
+func TestAFillEndsWithItsLinkAndMovesWithIt(t *testing.T) {
+	t.Parallel()
+	r := newFillRig(t)
+	r.room("east", "R1")
+	r.room("west", "R9")
+	for _, s := range []string{"east", "west"} {
+		r.slot(s, "meetings", 0, "ucc-service")
+	}
+	link := r.manage("ucc", "R1", "east")
+	r.wantSlots("linked", "east", "meetings: ucc")
+	r.must(r.gw.EndRelationship(r.ctx, "", link.ID, allRelScopes()))
+	r.wantSlots("ended", "east", "")
+	if n := r.audits("delete", "slot_fill"); n != 1 {
+		t.Errorf("%d audit rows for the ended fill, want 1", n)
+	}
+
+	r.manage("ucc", "R2", "east")
+	r.says("east-bar", "ucc-room-id", "R0")
+	r.says("west-bar", "ucc-room-id", "R2")
+	r.hears("ucc", "ucc-room-id", "R2")
+	r.match()
+	r.must(r.approve(r.only("R2 moves to west").ID, "").Err)
+	r.wantSlots("moved off", "east", "")
+	r.wantSlots("moved to", "west", "meetings: ucc")
+
+	r.slot("west", "backup", 0, "ucc-service")
+	r.says("west-bar", "ucc-room-id", "R3")
+	r.hears("ucc", "ucc-room-id", "R3")
+	r.match()
+	for _, a := range r.approvals(storage.ApprovalFilter{Kind: storage.ApprovalRePoint}, allApprovalScopes()) {
+		r.must(r.approve(a.ID, "").Err)
+	}
+	r.wantLink("a new ID", "ucc", "R3", "west by proposal")
+	r.wantSlots("a new ID keeps the slot", "west", "meetings: ucc")
+}
+
+// When a standard gains the slot, the links its systems already have fill it in
+// that write. A later edit of the slot puts nobody back who was taken out.
+func TestAStandardThatGainsTheSlotIsFilledByTheLinksThere(t *testing.T) {
+	t.Parallel()
+	r := newFillRig(t)
+	_, err := r.gw.CreateStandard(r.ctx, "", storage.Standard{Name: "briefing-room", Label: "Briefing Room"})
+	r.must(err)
+	std := "briefing-room"
+	for _, s := range []string{"one", "two", "three", "other"} {
+		spec := storage.SystemSpec{Name: s}
+		if s != "other" {
+			spec.StandardID = &std
+		}
+		sys, err := r.gw.CreateSystem(r.ctx, "", spec, all, all, all)
+		r.must(err)
+		r.ids[s] = sys.ID
+	}
+	for record, s := range map[string]string{"R1": "one", "R2": "two", "R4": "other"} {
+		r.manage("ucc", record, s)
+	}
+	r.slot("standard/briefing-room", "meetings", 0, "ucc-service")
+	r.wantSlots("the standard gained it", "one", "meetings: ucc")
+	r.wantSlots("the standard gained it", "two", "meetings: ucc")
+	r.wantSlots("no link", "three", "")
+	r.wantSlots("another standard", "other", "")
+
+	r.must(r.gw.UnassignSlot(r.ctx, "", "two", "meetings", "ucc", all, all, all, all))
+	label := "Meeting platform"
+	_, err = r.gw.SetSystemSlot(r.ctx, "", "standard", "briefing-room", storage.SystemSlotSpec{Name: "meetings", Label: label})
+	r.must(err)
+	r.wantSlots("a label edit", "two", "")
+
+	_, err = r.gw.UpdateSystem(r.ctx, "", "other", storage.SystemPatch{StandardID: &std}, all, all)
+	r.must(err)
+	r.wantSlots("a system that takes the standard", "other", "meetings: ucc")
+	none := ""
+	_, err = r.gw.UpdateSystem(r.ctx, "", "other", storage.SystemPatch{StandardID: &none}, all, all)
+	r.must(err)
+	r.wantSlots("and leaves it", "other", "")
+	r.wantLink("and leaves it", "ucc", "R4", "other by hand")
+}
+
+// A slot for one, given to a system two platforms manage, takes the one that
+// was linked first.
+func TestTheOldestLinkFillsASlotForOne(t *testing.T) {
+	t.Parallel()
+	r := newFillRig(t)
+	r.system("briefing", "")
+	r.day(1)
+	r.manage("ucc-b", "B1", "briefing")
+	r.day(2)
+	r.manage("ucc", "R1", "briefing")
+	r.slot("briefing", "meetings", 1, "ucc-service")
+	r.wantSlots("two linked", "briefing", "meetings: ucc-b")
+}
+
+// Deleting a service says how many systems it leaves with an empty slot, then
+// ends its fills, audited. A slot another platform also fills is not empty.
+func TestDeletingAServiceEmptiesItsSlots(t *testing.T) {
+	t.Parallel()
+	r := newFillRig(t)
+	for _, s := range []string{"one", "two", "three"} {
+		r.system(s, "")
+		r.slot(s, "meetings", 0, "ucc-service")
+		r.manage("ucc", "R-"+s, s)
+	}
+	r.manage("ucc-b", "B-three", "three")
+	edits := storage.Edits{Components: all, Systems: all}
+	lost, err := r.gw.PreviewDeleteComponent(r.ctx, "ucc", all, all, edits)
+	r.must(err)
+	if lost.EmptySlots != 2 {
+		t.Errorf("the preview says %d systems have a slot left empty, want 2", lost.EmptySlots)
+	}
+	before := r.audits("delete", "slot_fill")
+	r.must(r.gw.DeleteComponent(r.ctx, "", "ucc", all, all, edits))
+	r.wantSlots("deleted", "one", "")
+	r.wantSlots("deleted", "three", "meetings: ucc-b")
+	if n := r.audits("delete", "slot_fill") - before; n != 3 {
+		t.Errorf("%d audit rows for the ended fills, want 3", n)
+	}
+}
+
+// Deleting a system a service fills a slot of takes the fill and the link.
+func TestDeletingASystemAServiceFills(t *testing.T) {
+	t.Parallel()
+	r := newFillRig(t)
+	r.system("briefing", "")
+	r.slot("briefing", "meetings", 0, "ucc-service")
+	r.manage("ucc", "R1", "briefing")
+	r.must(r.gw.DeleteSystem(r.ctx, "", "briefing", all, all))
+	if n := r.count(`select count(*) from slot_fill`) + r.count(`select count(*) from manages_relationship where ended_at is null`); n != 0 {
+		t.Errorf("%d fills and links left", n)
+	}
+}
+
+// Someone who can't open the service sees what it is called in the slot, and
+// nothing that opens it. A component they can't open stays only counted.
+func TestASlotNamesAServiceItsReaderCannotOpen(t *testing.T) {
+	t.Parallel()
+	r := newFillRig(t)
+	r.system("briefing", "")
+	r.slot("briefing", "meetings", 0, "ucc-service")
+	r.slot("briefing", "control", 0, "generic-device")
+	label := "UCC Platform"
+	_, err := r.gw.UpdateComponent(r.ctx, "", "ucc", storage.ComponentPatch{Label: &label}, all, all)
+	r.must(err)
+	r.manage("ucc", "R1", "briefing")
+	r.must(r.gw.AssignSlot(r.ctx, "", "briefing", "control", "codec-1", all, all, all, all))
+	slots, err := r.gw.EffectiveSlots(r.ctx, "briefing", all, scope.Set{IDs: []string{r.ids["codec-2"]}})
+	r.must(err)
+	for _, s := range slots {
+		want := []string{}
+		if s.Name == "meetings" {
+			want = []string{"UCC Platform"}
+		}
+		if len(s.AssignedTo) != 0 || !slices.Equal(s.HiddenServices, want) || s.Assigned() != 1 {
+			t.Errorf("%s names %v, services %v of %d", s.Name, s.AssignedTo, s.HiddenServices, s.Assigned())
+		}
+	}
+}

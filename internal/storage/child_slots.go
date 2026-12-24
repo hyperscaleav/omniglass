@@ -444,22 +444,31 @@ func (p *PG) releaseFills(ctx context.Context, tx pgx.Tx, actorID, column, fille
 	if column != "upstream_component_id" && column != "upstream_system_id" {
 		return fmt.Errorf("storage: release fills of %q", column)
 	}
-	rows, err := tx.Query(ctx, `select f.id::text, f.system_id::text, f.slot_id::text, s.name, sl.name, coalesce(c.name, cs.name)
-		from slot_fill f
-		join membership_relationship m on m.id = f.membership_relationship_id
+	byLink := ""
+	if column == "upstream_component_id" {
+		byLink = `
+			union all select f.id, true from slot_fill f join manages_relationship l on l.id = f.manages_relationship_id where l.upstream_component_id = $1::uuid`
+	}
+	rows, err := tx.Query(ctx, `with held(id, by_link) as (
+			select f.id, false from slot_fill f join membership_relationship m on m.id = f.membership_relationship_id where m.`+column+` = $1::uuid`+byLink+`)
+		select f.id::text, f.system_id::text, f.slot_id::text, s.name, sl.name, coalesce(c.name, cs.name), h.by_link
+		from held h join slot_fill f on f.id = h.id
 		join system s on s.id = f.system_id
 		join system_slot sl on sl.id = f.slot_id
-		left join component c on c.id = m.upstream_component_id
-		left join system cs on cs.id = m.upstream_system_id
-		where m.`+column+` = $1::uuid order by s.name, sl.name, f.id`, fillerID)
+		left join component c on c.id = $1::uuid
+		left join system cs on cs.id = $1::uuid
+		order by s.name, sl.name, f.id`, fillerID)
 	if err != nil {
 		return fmt.Errorf("storage: fills of %s: %w", fillerID, err)
 	}
-	type fill struct{ ID, systemID, slotID, system, slot, filler string }
+	type fill struct {
+		ID, systemID, slotID, system, slot, filler string
+		byLink                                     bool
+	}
 	var fills []fill
 	for rows.Next() {
 		var x fill
-		if err := rows.Scan(&x.ID, &x.systemID, &x.slotID, &x.system, &x.slot, &x.filler); err != nil {
+		if err := rows.Scan(&x.ID, &x.systemID, &x.slotID, &x.system, &x.slot, &x.filler, &x.byLink); err != nil {
 			rows.Close()
 			return fmt.Errorf("storage: scan fill of %s: %w", fillerID, err)
 		}
@@ -478,10 +487,17 @@ func (p *PG) releaseFills(ctx context.Context, tx pgx.Tx, actorID, column, fille
 	// did not see (a fill that landed since) is only tried: waiting for it now
 	// would hold the label lock against an assign that holds that slot, so a
 	// busy one ends the attempt and the delete starts over from lockFillSlots.
+	//
+	// A service's own fills need none of them (#3756): only a write that holds the
+	// service's records puts it in a slot, and the delete holds those (Locking,
+	// step 4). A platform fills a slot on every system it serves, and Postgres has
+	// no room for a lock on each.
 	keys := make([]string, 0, len(fills))
 	ids := make([]string, 0, len(fills))
 	for _, x := range fills {
-		keys = append(keys, slotPositionLockKey(x.systemID, x.slotID))
+		if !x.byLink {
+			keys = append(keys, slotPositionLockKey(x.systemID, x.slotID))
+		}
 		ids = append(ids, x.ID)
 	}
 	slices.Sort(keys)
@@ -517,6 +533,7 @@ func (p *PG) releaseFills(ctx context.Context, tx pgx.Tx, actorID, column, fille
 	auditIDs := make([]string, 0, len(ended))
 	befores := make([]any, 0, len(ended))
 	parents := make([]string, 0, len(ended))
+	var staffed []string // the systems it sat in, whose calc rules read it
 	for _, x := range fills {
 		position, ok := ended[x.ID]
 		if !ok {
@@ -531,6 +548,9 @@ func (p *PG) releaseFills(ctx context.Context, tx pgx.Tx, actorID, column, fille
 		auditIDs = append(auditIDs, x.ID)
 		befores = append(befores, before)
 		parents = append(parents, x.systemID)
+		if !x.byLink {
+			staffed = append(staffed, x.systemID)
+		}
 	}
 	if len(parents) == 0 {
 		return nil
@@ -543,7 +563,8 @@ func (p *PG) releaseFills(ctx context.Context, tx pgx.Tx, actorID, column, fille
 	if err := p.markSystemsChanged(ctx, tx, parents...); err != nil {
 		return err
 	}
-	return markSystemCalcRules(ctx, tx, parents...)
+	slices.Sort(staffed)
+	return markSystemCalcRules(ctx, tx, slices.Compact(staffed)...)
 }
 
 // markParentsOfFaults marks due each parent whose slot holds one of systems
