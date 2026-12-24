@@ -205,7 +205,7 @@ func registerNotificationTypeRoutes(api huma.API, a *authenticator, gw storage.G
 		Method:      http.MethodPost,
 		Path:        "/notification-types/{namespace}/{name}:preview",
 		Summary:     "Preview a notification type against an alarm",
-		Description: "Renders the type's subject and text (or a draft of either, sent in the body) against one real alarm, exactly as a delivery of that alarm's transition would carry them, with the facts they read. Writes nothing. The alarm is named by its component and id; without an id, the component's most recently raised alarm. A draft the sandbox refuses is a 422, one that fails to render (its output past the cap) a 422 naming it. Gated by notification_type:read; the component is resolved in the caller's component read scope, so a component outside it is a non-disclosing 404.",
+		Description: "Renders the type's subject and text (or a draft of either, sent in the body) against one real alarm, exactly as a delivery of that alarm's transition would carry them, with the facts they read. An email of a shipped type also says when the alarm was raised and cleared, in UTC, below the text. Writes nothing. The alarm is named by its component and id; without an id, the component's most recently raised alarm. A draft the sandbox refuses is a 422, one that fails to render (its output past the cap) a 422 naming it. Gated by notification_type:read; the component is resolved in the caller's component read scope, so a component outside it is a non-disclosing 404.",
 	}, "notification_type", "read"), func(ctx context.Context, in *previewNotificationTypeInput) (*previewNotificationTypeOutput, error) {
 		compID, err := requireComponentInScope(ctx, a, gw, in.Body.Component, "read")
 		if err != nil {

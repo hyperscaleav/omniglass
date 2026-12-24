@@ -256,6 +256,16 @@
    "doc": "how far the simulated world's clock runs ahead of real time, as a Go duration (36h, -90m), read by the simulator (omniglass sim run, or outpost run --simulate); set by omniglass lab run --sim-clock-offset so a lab test stands the calendar's now inside a chosen meeting. It moves what the simulated world reads (the calendar, its time-of-day behaviors, uptime and the stamps a device writes) and never the cadence the node collects on or a timestamp Omniglass stamps; unset means real time"
   },
   {
+   "key": "OMNIGLASS_SIM_PEER_ADDR",
+   "scope": "cli",
+   "doc": "the address (outpost name and port) the simulator of omniglass outpost run --simulate answers the lab's other simulators on, and the port it asks them on, so a meeting platform manages the components of every site; set by omniglass lab run where it runs an outpost per site, unset means a platform reaches only its own simulator's components"
+  },
+  {
+   "key": "OMNIGLASS_SIM_PEER_TOKEN",
+   "scope": "cli",
+   "doc": "the token the simulators of one lab send each other, required with OMNIGLASS_SIM_PEER_ADDR; set by omniglass lab run, read when the command runs and never printed by help"
+  },
+  {
    "key": "OMNIGLASS_TEST_ADMIN_DSN",
    "scope": "test",
    "doc": "points the storage test harness at an existing admin database instead of a testcontainer"

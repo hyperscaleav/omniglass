@@ -67,9 +67,14 @@ type Notification struct {
 	SystemID   string
 	SystemName string
 	Transition string
-	Rule       string
-	Type       string
-	Target     string
+	// RaisedAt and ClearedAt are the alarm's times as this transition saw
+	// them, read from the row's stored facts and never from its text (#3899);
+	// nil when the facts hold none (ClearedAt on a raised row).
+	RaisedAt  *time.Time
+	ClearedAt *time.Time
+	Rule      string
+	Type      string
+	Target    string
 	// Channel is how it travels: webhook, inbox or email (#1341).
 	Channel string
 	// Personal is a row addressed to one person. Recipient is that person by
@@ -106,7 +111,8 @@ var (
 
 const notificationCols = `n.id::text, n.alarm_id::text, coalesce(n.component_id::text, ''), coalesce((select c.name from component c where c.id = n.component_id), ''),
 	coalesce(n.system_id::text, ''), coalesce((select s.name from system s where s.id = n.system_id), ''),
-	n.transition, n.rule_name, n.type_name, n.target_name, n.channel, n.recipient_name is not null, coalesce(n.recipient_name, ''),
+	n.transition, coalesce(n.facts->>'RaisedAt', ''), coalesce(n.facts->>'ClearedAt', ''),
+	n.rule_name, n.type_name, n.target_name, n.channel, n.recipient_name is not null, coalesce(n.recipient_name, ''),
 	coalesce(n.recipient_user_id::text, ''), n.read_at, n.subject, n.text, n.status, n.attempts,
 	case when n.status = 'queued' then n.next_attempt_at end, n.last_status, coalesce(n.last_error, ''), n.sent_at, n.created_at, n.updated_at,
 	coalesce(nr.id::text, ''), coalesce(nr.component_id::text, ''), coalesce((select c.name from component c where c.id = nr.component_id), ''),
@@ -146,12 +152,14 @@ func (v RecipientView) withhold(n *Notification) {
 
 func scanNotification(row pgx.Row) (*Notification, error) {
 	var n Notification
-	if err := row.Scan(&n.ID, &n.AlarmID, &n.ComponentID, &n.ComponentName, &n.SystemID, &n.SystemName, &n.Transition, &n.Rule, &n.Type, &n.Target,
+	var raisedAt, clearedAt string
+	if err := row.Scan(&n.ID, &n.AlarmID, &n.ComponentID, &n.ComponentName, &n.SystemID, &n.SystemName, &n.Transition, &raisedAt, &clearedAt, &n.Rule, &n.Type, &n.Target,
 		&n.Channel, &n.Personal, &n.Recipient, &n.RecipientID, &n.ReadAt,
 		&n.Subject, &n.Text, &n.Status, &n.Attempts, &n.NextAttemptAt, &n.LastStatus, &n.LastError, &n.SentAt, &n.CreatedAt, &n.UpdatedAt,
 		&n.RootAlarmID, &n.RootComponentID, &n.RootComponentName, &n.RootComponentLabel); err != nil {
 		return nil, err
 	}
+	n.RaisedAt, n.ClearedAt = parseFactTime(raisedAt), parseFactTime(clearedAt)
 	return &n, nil
 }
 
@@ -417,6 +425,9 @@ type NotificationSend struct {
 	ID, AlarmID, Type, Transition string
 	Subject, Text                 string
 	Facts                         map[string]string
+	// Official is set when a shipped type rendered it: its text leaves the
+	// alarm's times to the channel, where an operator's says what it says.
+	Official bool
 	// Channel is webhook or email; Target is a webhook's send, Email an
 	// email's (#1317).
 	Channel string
@@ -459,11 +470,12 @@ func (p *PG) DeliverNext(ctx context.Context, send SendFunc) (bool, error) {
 	var attempts int
 	var factsRaw []byte
 	err = tx.QueryRow(ctx, `select id::text, alarm_id::text, type_name, transition, subject, text, facts, target_id::text, attempts,
-			channel, recipient_user_id::text, coalesce(component_id::text, ''), coalesce(system_id::text, ''), created_at, rule_id::text, target_name
+			channel, recipient_user_id::text, coalesce(component_id::text, ''), coalesce(system_id::text, ''), created_at, rule_id::text, target_name,
+			coalesce((select t.official from notification_type t where t.id = notification.notification_type_id), false)
 		from notification where status = 'queued' and next_attempt_at <= now()
 		order by next_attempt_at, id for update skip locked limit 1`).
 		Scan(&ns.ID, &ns.AlarmID, &ns.Type, &ns.Transition, &ns.Subject, &ns.Text, &factsRaw, &targetID, &attempts,
-			&ns.Channel, &recipientID, &componentID, &systemID, &createdAt, &ruleID, &targetName)
+			&ns.Channel, &recipientID, &componentID, &systemID, &createdAt, &ruleID, &targetName, &ns.Official)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}

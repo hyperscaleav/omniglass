@@ -33,8 +33,9 @@ type Property struct {
 }
 
 // EffectiveProperty is one property an owner has: the set value when present,
-// otherwise a calc rule's value, otherwise the contract default (Value =
-// coalesce(set, calculated, default), IsSet marking the override), or no value
+// otherwise a calc rule's value, otherwise what was last observed (on a
+// contract property), otherwise the contract default (Value = coalesce(set,
+// calculated, observed, default), IsSet marking the override), or no value
 // at all for a key the owner only observes or was told (#1297), whose standing
 // is its Reconciliation. FromContract distinguishes a property the
 // component's product declares from an ad-hoc one set directly on the component
@@ -48,7 +49,7 @@ type EffectiveProperty struct {
 	Required         bool // from the product contract; always false for an ad-hoc property
 	DefaultValue     json.RawMessage
 	SetValue         json.RawMessage // nil when the component has not set it
-	Value            json.RawMessage // coalesce(SetValue, DefaultValue)
+	Value            json.RawMessage // coalesce(SetValue, calculated, observed, DefaultValue)
 	IsSet            bool
 	FromContract     bool
 	ValueID          string // the property id when set; empty when unset (what the surface clears)
@@ -63,9 +64,10 @@ type EffectiveProperty struct {
 	// anyone asked for, so there is nothing to reconcile it against.
 	Reconciliation *PropertyReconciliation
 	// ValueOrigin is where the row's standing value came from (#2864): an
-	// operator's declaration, the calc rule that derived it, the contract
-	// default, or, on a key only observed, the observer's driver poll or
-	// listener and managing component; the zero Origin when nothing gives it a value.
+	// operator's declaration, the calc rule that derived it, the observer's
+	// driver poll or listener and managing component (a contract property that
+	// was observed), or the contract default; the zero Origin when nothing
+	// gives it a value.
 	ValueOrigin valueorigin.Origin
 	// ObservedAt is when the observed value (Reconciliation.Is) was last
 	// observed (#3091): the latest batch that delivered it, changed or not,

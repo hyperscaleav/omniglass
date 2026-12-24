@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"os"
 	"slices"
 	"strconv"
@@ -61,6 +62,9 @@ type Config struct {
 	// chosen meeting (#2800). Zero is real time. It moves what the simulated
 	// world reads, never the cadence this node collects on.
 	ClockOffset time.Duration
+	// PeerAddr is where this simulator answers the lab's other simulators, and
+	// PeerToken the token they share (#3984, PeerAddrEnv). Empty runs alone.
+	PeerAddr, PeerToken string
 }
 
 // operatorSource is the arbiter source of the impairments an operator set
@@ -143,6 +147,20 @@ func Run(ctx context.Context, cfg Config) error {
 		engine.SetPortMap(sim.PrivilegedPortShift(cfg.PortOffset))
 	}
 	defer engine.StopAll()
+	if cfg.PeerAddr != "" {
+		_, port, err := net.SplitHostPort(cfg.PeerAddr)
+		if err != nil || cfg.PeerToken == "" {
+			return fmt.Errorf("sim: %s needs host:port and %s a value", PeerAddrEnv, PeerTokenEnv)
+		}
+		stopPeers, err := servePeers(cfg.PeerAddr, cfg.PeerToken, engine)
+		if err != nil {
+			return err
+		}
+		defer stopPeers()
+		engine.SetRemoteManaged(remoteManaged(func(outpost string) string {
+			return "http://" + net.JoinHostPort(outpost, port)
+		}, cfg.PeerToken))
+	}
 	hits := &hitBuffer{}
 	engine.SetHitReporter(hits.add)
 	ops, err := subscribeOperations(nc, cfg.Name, engine)
@@ -257,8 +275,12 @@ func Run(ctx context.Context, cfg Config) error {
 		if st := impairs.status(); st.Error != "" {
 			log.Warn("impairments did not apply", "error", st.Error)
 		}
-		for _, err := range subs.reconcile(components, engine.Components()) {
+		failed, recovered := subs.reconcile(components, engine.Components())
+		for _, err := range failed {
 			log.Warn("a webhook subscription did not apply", "error", err)
+		}
+		for _, what := range recovered {
+			log.Info("a webhook subscription applies again", "what", what)
 		}
 	}
 	pull()

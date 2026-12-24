@@ -17,7 +17,11 @@ denied**), so you can spot a brute-force attempt; attempts on usernames that do 
 ::screenshot{#audit}
 
 The page uses the same faceted search as the fleet lists: filter by **who**, **action**, **resource**,
-**id**, **channel**, **client**, or **agent** (type a term for a quick actor search, or `action:login` to pin a facet), and combine chips to narrow.
+**id**, **channel**, **client**, or **agent**, and combine chips to narrow. Type a plain word to search every column
+the table shows (the time, who, the channel and client, the action, the resource and the id), or `action:login` to
+pin a facet. Enter searches for the word you typed; press Tab to complete a key name instead. The chips are part of
+the page's address, so a reload keeps the filter and a copied link opens with it. The link does not carry how many
+older pages were loaded, and an age such as `5m ago` stops matching as the row gets older.
 Filtering runs over the rows already loaded; **Load older** pages further back in time, so a search that comes
 up short is a cue to load older and look deeper. The rows scroll inside the list's card, so the count and
 **Load older** stay at its foot however many pages you have loaded.

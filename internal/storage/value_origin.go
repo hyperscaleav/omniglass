@@ -207,11 +207,13 @@ func (p *PG) fillMetricOrigins(ctx context.Context, ownerKind, arc string, ms []
 }
 
 // fillPropertyOrigins stamps each effective property with where its standing
-// value came from (declared, calculated or the contract default), and its
-// reconciliation's observed value (and each of that value's observers) with
-// where it was observed. A property with no standing value carries no origin of
-// its own: an observed value's origin sits on the reconciliation, where the
-// value is (#2864).
+// value came from (declared, calculated, observed or the contract default), and
+// its reconciliation's observed value (and each of that value's observers) with
+// where it was observed. A contract property the owner has not set takes the
+// observed value as its standing value, in front of the default (#3343), so
+// nothing says it was never reported once a poll has read it. A property no
+// contract declares keeps no standing value when it is only observed: its value
+// and origin sit on the reconciliation (#2864).
 func (p *PG) fillPropertyOrigins(ctx context.Context, ownerKind, arc string, es []EffectiveProperty) error {
 	var sources []string
 	for _, e := range es {
@@ -245,6 +247,8 @@ func (p *PG) fillPropertyOrigins(ctx context.Context, ownerKind, arc string, es 
 			e.ValueOrigin = valueorigin.Declared()
 		case e.SourceRuleID != "":
 			e.ValueOrigin = valueorigin.Calculated(e.SourceRule, e.SourceRuleID)
+		case e.FromContract && e.Reconciliation != nil && e.Reconciliation.Is != nil:
+			e.Value, e.ValueOrigin = e.Reconciliation.Is, e.Reconciliation.IsOrigin
 		case len(e.DefaultValue) > 0 && string(e.DefaultValue) != "null":
 			e.ValueOrigin = valueorigin.Default()
 		}

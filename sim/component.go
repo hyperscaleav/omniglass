@@ -290,6 +290,9 @@ type Component struct {
 	// a component standing alone: how a platform acts on a component it
 	// manages (#3633).
 	peerSrc func(hostname string) *Component
+	// remoteSrc reaches a component another simulator serves (#3984), nil
+	// where the engine was given no way to.
+	remoteSrc RemoteManaged
 	// managed is what a platform that manages the component can ask of it, and
 	// hung says it has locked up and is dark until rebooted (#3633). Both nil
 	// for a family that declares neither.

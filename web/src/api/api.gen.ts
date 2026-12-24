@@ -3353,11 +3353,11 @@ export type EffectivePropertyBody = {
   source_rule?: string;
   /** That calc rule's uuid, the stable form of source_rule */
   source_rule_id?: string;
-  /** The effective value: the declared value, else a calc rule's calculated value, else the contract default; omitted for a property nothing declares or calculates (one only observed or told), whose standing is its reconciliation */
+  /** The effective value: the declared value, else a calc rule's calculated value, else, for a property the contract declares, the observed value (reconciliation.is), else the contract default; omitted when there is none of these. For a property no contract declares that is only observed or told, standing is its reconciliation */
   value?: unknown;
   /** The stored value's id when set; omitted when the property is unset */
   value_id?: string;
-  /** Where the row's standing value came from (#2864): declared by an operator, calculated by a calc rule, or the contract default; absent when nothing gives the property a value, so a value only observed carries its origin on the reconciliation, not here */
+  /** Where the row's standing value came from (#2864): declared by an operator, calculated by a calc rule, observed (the same origin as reconciliation.is_origin, on a property the contract declares), or the contract default; absent when value is absent, so an observed value no contract declares carries its origin on the reconciliation, not here */
   value_origin?: ValueOriginBody;
 };
 
@@ -7396,6 +7396,8 @@ export type NotificationBody = {
   attempts: number;
   /** How it travels: a webhook post, a person's console inbox (delivered by its own commit), or email */
   channel: NotificationBodyChannel;
+  /** When the alarm was cleared, on a message about its clear; absent on one about its raise */
+  cleared_at?: string;
   /** The alarm's component, by name; empty for a system's alarm */
   component: string;
   /** The component's uuid; empty for a system's alarm */
@@ -7412,6 +7414,8 @@ export type NotificationBody = {
   next_attempt_at?: string;
   /** The notification type that rendered it, by name */
   notification_type: string;
+  /** When the alarm was raised, to the second */
+  raised_at?: string;
   /** When its recipient read it, for an inbox entry */
   read_at?: string;
   /** The person it is addressed to, by username: shown to that person and to holders of user:read:admin, withheld from everyone else (see recipient_withheld) */
@@ -20207,7 +20211,7 @@ export const getListComponentPropertiesUrl = (name: string,) => {
 }
 
 /**
- * Every property the component has: each its product declares, resolved to the component's own value or the contract default (is_set marks a declared value), each set directly on the component (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance and observer, naming is_instance and is_source) and drift, computed on read. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+ * Every property the component has: each its product declares, resolved to the component's own value, else what was observed, else the contract default (is_set marks a declared value), each set directly on the component (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance and observer, naming is_instance and is_source) and drift, computed on read. Gated by component:read; an out-of-scope component is a non-disclosing 404.
  * @summary List a component's properties and where each stands
  */
 export const listComponentProperties = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentPropertiesResponse> => {
@@ -20252,7 +20256,7 @@ export const getClearComponentPropertyUrl = (name: string,
 }
 
 /**
- * Removes the component's declared value, so the property falls back to the product contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the component never set is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.
+ * Removes the component's declared value, so the property falls back to what was last observed, else the product contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the component never set is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.
  * @summary Clear a property on a component
  */
 export const clearComponentProperty = async (name: string,
@@ -25793,7 +25797,7 @@ export const getPreviewNotificationTypeUrl = (namespace: string,
 }
 
 /**
- * Renders the type's subject and text (or a draft of either, sent in the body) against one real alarm, exactly as a delivery of that alarm's transition would carry them, with the facts they read. Writes nothing. The alarm is named by its component and id; without an id, the component's most recently raised alarm. A draft the sandbox refuses is a 422, one that fails to render (its output past the cap) a 422 naming it. Gated by notification_type:read; the component is resolved in the caller's component read scope, so a component outside it is a non-disclosing 404.
+ * Renders the type's subject and text (or a draft of either, sent in the body) against one real alarm, exactly as a delivery of that alarm's transition would carry them, with the facts they read. An email of a shipped type also says when the alarm was raised and cleared, in UTC, below the text. Writes nothing. The alarm is named by its component and id; without an id, the component's most recently raised alarm. A draft the sandbox refuses is a 422, one that fails to render (its output past the cap) a 422 naming it. Gated by notification_type:read; the component is resolved in the caller's component read scope, so a component outside it is a non-disclosing 404.
  * @summary Preview a notification type against an alarm
  */
 export const previewNotificationType = async (namespace: string,
@@ -32100,7 +32104,7 @@ export const getListSystemPropertiesUrl = (name: string,) => {
 }
 
 /**
- * Every property the system has: each its standard declares, resolved to the system's own value or the contract default (is_set marks a declared value), each set directly on the system (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance and observer, naming is_instance and is_source) and drift, computed on read. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * Every property the system has: each its standard declares, resolved to the system's own value, else what was observed, else the contract default (is_set marks a declared value), each set directly on the system (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance and observer, naming is_instance and is_source) and drift, computed on read. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary List a system's properties and where each stands
  */
 export const listSystemProperties = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listSystemPropertiesResponse> => {
@@ -32145,7 +32149,7 @@ export const getClearSystemPropertyUrl = (name: string,
 }
 
 /**
- * Removes the system's declared value, so the property falls back to the standard contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the system never set is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.
+ * Removes the system's declared value, so the property falls back to what was last observed, else the standard contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the system never set is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.
  * @summary Clear a property on a system
  */
 export const clearSystemProperty = async (name: string,

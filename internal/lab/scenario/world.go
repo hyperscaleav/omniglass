@@ -218,7 +218,10 @@ func siteWorld(m *Manifest, cat Catalog, plan *Plan, sp SitePlan) (*world.World,
 				rs = append(rs, r)
 				cover[sys.Name] = world.Cover{System: sys.Name, Site: other.Name, Building: sys.Building, Room: sys.Room, Label: sys.Label}
 			}
-			w.Sites = append(w.Sites, world.Site{Name: other.Name, Archetype: other.Archetype, TimeZone: m.ZoneOf(other.Archetype), Rooms: rs})
+			// Their components are served by their own site's simulator, which
+			// this one asks to manage them (#3984).
+			w.Sites = append(w.Sites, world.Site{Name: other.Name, Archetype: other.Archetype, TimeZone: m.ZoneOf(other.Archetype),
+				Outpost: SiteOutpost(other.Name), Rooms: rs})
 		}
 		break
 	}

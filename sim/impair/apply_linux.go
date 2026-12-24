@@ -75,9 +75,9 @@ func queueDropTable(c *nftables.Conn) error {
 	return nil
 }
 
-// applyFirewall builds the simulator's table: traffic to an unplugged component
-// is dropped (a dark component: connects time out, datagrams vanish, pings go
-// unanswered), and an ICMP echo to a loopback address that is no component is
+// applyFirewall builds the simulator's table: traffic to and from an unplugged
+// component is dropped (a dark component: connects time out, datagrams vanish,
+// pings go unanswered, and nothing it sends arrives), and an ICMP echo to a loopback address that is no component is
 // dropped, so ping answers only for components. The old table goes and the new
 // one arrives in one batch, so an unplugged component never answers in between.
 func applyFirewall(p Plan) error {
@@ -106,14 +106,20 @@ func applyFirewall(p Plan) error {
 		&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{unix.NFPROTO_IPV4}},
 	}
 	daddr := &expr.Payload{DestRegister: 1, Base: expr.PayloadBaseNetworkHeader, Offset: 16, Len: 4}
+	saddr := &expr.Payload{DestRegister: 1, Base: expr.PayloadBaseNetworkHeader, Offset: 12, Len: 4}
 	drop := &expr.Verdict{Kind: expr.VerdictDrop}
 
-	// ip daddr @unplugged drop
-	c.AddRule(&nftables.Rule{Table: t, Chain: ch, Exprs: append(append([]expr.Any{}, ipv4...),
-		daddr,
-		&expr.Lookup{SourceRegister: 1, SetName: unplugged.Name, SetID: unplugged.ID},
-		drop,
-	)})
+	// ip daddr @unplugged drop, ip saddr @unplugged drop: a pulled cable
+	// carries nothing either way. Were only the first, a component's
+	// retransmits on a held connection would keep the collector's keepalive
+	// from ever giving up (#3393).
+	for _, addr := range []*expr.Payload{daddr, saddr} {
+		c.AddRule(&nftables.Rule{Table: t, Chain: ch, Exprs: append(append([]expr.Any{}, ipv4...),
+			addr,
+			&expr.Lookup{SourceRegister: 1, SetName: unplugged.Name, SetID: unplugged.ID},
+			drop,
+		)})
+	}
 	// icmp echo-request to 127.0.0.0/8, not 127.0.0.1, not @components: drop
 	c.AddRule(&nftables.Rule{Table: t, Chain: ch, Exprs: append(append([]expr.Any{}, ipv4...),
 		&expr.Payload{DestRegister: 1, Base: expr.PayloadBaseNetworkHeader, Offset: 9, Len: 1},

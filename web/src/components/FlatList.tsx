@@ -261,7 +261,7 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
                     openable
                       ? (r) => (
                           // The keyboard stop for the row: Enter/Space clicks it and the click bubbles to the row's onClick, so no second handler.
-                          <button type="button" class="inline-flex cursor-pointer" aria-label={`Open ${openName(r)}`}>
+                          <button type="button" class="og-tap inline-flex cursor-pointer" aria-label={`Open ${openName(r)}`}>
                             <ChevronRight size={15} />
                           </button>
                         )

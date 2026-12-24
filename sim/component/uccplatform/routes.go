@@ -31,7 +31,6 @@ const (
 var (
 	schemes = []string{"hmac", "token", "basic", "none"}
 	faults  = []string{"", "bad-signature", "stale", "redeliver"}
-	states  = []string{"idle", "in-call"}
 	online  = []string{"online", "offline"}
 )
 
@@ -218,8 +217,9 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-// addRoomRoute adds a room to the account. A room the account already knows keeps
-// its state, which must be one a room is added in (a room that reads offline is not).
+// addRoomRoute adds a room to the account. A room the account already knows is
+// left as it is, whatever it reads: in a call, or offline while its codec or bar
+// is unplugged (#3966).
 func addRoomRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	if unreadable(r) {
 		return httpapi.Unreadable()
@@ -228,16 +228,11 @@ func addRoomRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	if !ok {
 		return badSegment("id")
 	}
-	state := "idle"
-	if rooms, _ := d.Read(pathRooms).(map[string]any); rooms != nil {
-		if room, _ := rooms[id].(map[string]any); room != nil {
-			state = orText(room["state"], "idle")
-		}
+	rooms, _ := d.Read(pathRooms).(map[string]any)
+	if room, _ := rooms[id].(map[string]any); room != nil && truthy(room["state"]) {
+		return ack()
 	}
-	if !contains(states, state) {
-		return httpapi.Reject(httpapi.Invalid{Path: roomPath(id, "state"), Value: state, Enum: states})
-	}
-	if err := d.Write(roomPath(id, "state"), state); err != nil {
+	if err := d.Write(roomPath(id, "state"), "idle"); err != nil {
 		return spec.Failure(500, err.Error())
 	}
 	return ack()

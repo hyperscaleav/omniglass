@@ -81,3 +81,22 @@ func TestTheEnvelopeSchemaMatchesCommitted(t *testing.T) {
 		t.Error("docs/src/generated/notification-envelope.json drifted from notify.Envelope: run make gen and commit the result")
 	}
 }
+
+// A channel that cannot know its reader's time zone writes the alarm's times
+// readably and names the zone (#3899). A time it cannot read is left out.
+func TestTimesSaysWhenInUTCByName(t *testing.T) {
+	for name, tc := range map[string]struct {
+		facts map[string]string
+		want  string
+	}{
+		"raised":     {map[string]string{"RaisedAt": "2026-12-22T14:43:43Z", "ClearedAt": ""}, "Raised at 2026-12-22 14:43 UTC."},
+		"cleared":    {map[string]string{"RaisedAt": "2026-12-22T14:43:43Z", "ClearedAt": "2026-12-23T00:05:01Z"}, "Raised at 2026-12-22 14:43 UTC, cleared at 2026-12-23 00:05 UTC."},
+		"other zone": {map[string]string{"RaisedAt": "2026-12-22T07:43:43-07:00"}, "Raised at 2026-12-22 14:43 UTC."},
+		"unreadable": {map[string]string{"RaisedAt": "soon"}, ""},
+		"none":       {nil, ""},
+	} {
+		if got := notify.Times(tc.facts); got != tc.want {
+			t.Errorf("%s: Times = %q, want %q", name, got, tc.want)
+		}
+	}
+}

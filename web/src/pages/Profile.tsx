@@ -12,7 +12,7 @@ import { useFormActions } from "../lib/formactions";
 import SessionsList from "../components/SessionsList";
 import SelfIdentityLinks from "../components/SelfIdentityLinks";
 import { passwordError, isPasswordPolicyMessage, tokenTtlError } from "../lib/validate";
-import { can, useMe, useUpdateProfile, useChangePassword, setMyAvatar, removeMyAvatar, myAvatarQuery } from "../lib/auth";
+import { can, canFleet, useMe, useUpdateProfile, useChangePassword, setMyAvatar, removeMyAvatar, myAvatarQuery } from "../lib/auth";
 import { useSessions, useRevokeSession, useRevokeAllSelfSessions, createSelfToken, type Session } from "../lib/sessions";
 import { Bell, Check, Copy, Key, LogOut, Plus, Save, Trash } from "../components/icons";
 import { kindLabel, myGroupsQuery } from "../lib/users";
@@ -39,9 +39,14 @@ function AccessRow(p: { label: string; value: JSX.Element }) {
 
 export default function Profile() {
   const me = useMe();
-  // The caller's own groups, read from their user record; a caller who may not read
-  // it simply gets no Groups row rather than a wrong "none".
-  const groups = useRead(myGroupsQuery, () => !!me.data?.user.id && ([me.data!.user.id] as const), { retry: false });
+  // The caller's own groups, read from their user record. The server gates that read
+  // on user:read:admin over the whole fleet, so a caller without it is not sent to
+  // ask (#3934) and gets no Groups row rather than a wrong "none".
+  const groups = useRead(
+    myGroupsQuery,
+    () => canFleet(me.data, "user", "read", "admin") && ([me.data!.user.id] as const),
+    { retry: false },
+  );
   // The server reports a session that can change nothing (the guest login on a
   // public lab), so the page offers none of its self-service writes.
   const readOnly = () => !!me.data?.read_only;
@@ -153,6 +158,15 @@ export default function Profile() {
   // The change-password form lives in a slide-over so the page stays a compact
   // Profile + Access, rather than a third stacked form.
   const [pwOpen, setPwOpen] = createSignal(false);
+  // What was typed lives here, not in the drawer, so closing it empties it.
+  function closePassword() {
+    setCurrent("");
+    setNext("");
+    setConfirmation("");
+    setPwFieldError(null);
+    setPwMsg(null);
+    setPwOpen(false);
+  }
   async function savePassword() {
     if (next() !== confirmation()) {
       setPwMsg({ tone: "error", text: "The new passwords do not match." });
@@ -163,11 +177,7 @@ export default function Profile() {
     setPwFieldError(null);
     const r = await changePassword(current(), next());
     if (r.ok) {
-      setCurrent("");
-      setNext("");
-      setConfirmation("");
-      setPwMsg(null);
-      setPwOpen(false);
+      closePassword();
       // Feedback lands on the page (the drawer just closed).
       setProfileMsg({ tone: "success", text: "Password changed." });
     } else if (isPasswordPolicyMessage(r.message)) {
@@ -224,7 +234,7 @@ export default function Profile() {
       submit: () => void savePassword(),
       busy: pwBusy,
       disabled: () => !current() || !next() || next() !== confirmation() || !!passwordError(next(), human()?.username),
-      cancel: () => setPwOpen(false),
+      cancel: closePassword,
     });
     return (
       <form onSubmit={(e) => { e.preventDefault(); void savePassword(); }} class="flex flex-col gap-3">
@@ -526,7 +536,7 @@ export default function Profile() {
         </div>
       </div>
 
-      <Drawer open={pwOpen()} onClose={() => setPwOpen(false)} title="Change password">
+      <Drawer open={pwOpen()} onClose={closePassword} title="Change password">
         <PasswordBody />
       </Drawer>
 

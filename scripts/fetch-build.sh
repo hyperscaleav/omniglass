@@ -144,9 +144,15 @@ fetch_main() {
   local version
   version=$(version_of "$tmp/omniglass")
   [ "$version" = "$sha" ] || die "the binary in $ref is build $version, not $sha"
-  # The published image's version label is "latest", not the commit (image.yml),
-  # so the lab would refuse it by default: it is run with --image.
   docker tag "$ref" "omniglass:dev-$sha"
+  local label
+  label=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "omniglass:dev-$sha")
+  if [ "$label" = "$sha" ]; then
+    install_build "$tmp/omniglass" "$sha" "$sha"
+    return
+  fi
+  # An image published before #3970 is labelled "latest", not the commit, so
+  # the lab would refuse it by default: it is run with --image.
   install_build "$tmp/omniglass" "$sha" "$sha" "omniglass:dev-$sha"
   echo "fetch-build: run it with ./bin/omniglass lab run --image omniglass:dev-$sha (make story does this itself)"
 }

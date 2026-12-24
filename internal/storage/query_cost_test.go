@@ -3,6 +3,7 @@ package storage_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"regexp"
 	"strconv"
 	"strings"
@@ -1854,4 +1855,164 @@ func TestQueryCostOfListingApprovalsAmongLinkedRecords(t *testing.T) {
 	if !found {
 		t.Error("the waiting-services read did not run")
 	}
+}
+
+// One component is read, and a few are listed, beside a service that manages
+// and a service that schedules nearly everything (#3983). Whether each reports
+// on others is found by its own links, so a component with none costs the same
+// however many links the others hold, with statistics or without. Postgres once
+// expected a match in the first rows, and read both tables to their end.
+func TestQueryCostOfReadingAComponentBesideAServiceOfManyLinks(t *testing.T) {
+	t.Parallel()
+	for name, analyzed := range map[string]bool{
+		"read components beside a service of many links":                     true,
+		"read components beside a service of many links, without statistics": false,
+	} {
+		r := querycost.Check(t, componentsBesideManyLinksPath(name, analyzed))
+		found := 0
+		for sql, large := range r.Large.Costs {
+			if !strings.Contains(sql, "reports_on_others") {
+				continue
+			}
+			found++
+			// An index may grow one level deeper for each component read.
+			small := r.Small.Costs[sql]
+			if large.Pages > small.Pages+2*large.Returned {
+				t.Errorf("%s: it read %d pages beside few links and %d beside many: it must not grow\n%s", name, small.Pages, large.Pages, large.Plan)
+			}
+		}
+		if found != 2 {
+			t.Errorf("%s: %d component reads ran, want the one read and the list", name, found)
+		}
+	}
+}
+
+func componentsBesideManyLinksPath(name string, analyzed bool) querycost.Path {
+	// 100 links beside 10,000 at the default size, and no more at a larger one.
+	links := func(items int) int { return min(items*items/4, 10_000) }
+	const tables = `('manages_relationship'::regclass, 'schedules_relationship'::regclass)`
+	return querycost.Path{
+		Name:         name,
+		LogEveryPlan: true,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			if !analyzed {
+				db.Exec(t, `alter table manages_relationship set (autovacuum_enabled = false)`)
+				db.Exec(t, `alter table schedules_relationship set (autovacuum_enabled = false)`)
+			}
+			db.Exec(t, `insert into component (name, product_id) select n, (select id from product where name = 'generic-service')
+				from unnest(array['idle', 'ucc', 'booking', 'once-managed', 'once-scheduled']) n`)
+			db.Exec(t, `insert into system (name) select 'sys-' || n from generate_series(1, $1::int) n`, links(items))
+			for table, c := range map[string][2]string{"manages_relationship": {"ucc", "once-managed"}, "schedules_relationship": {"booking", "once-scheduled"}} {
+				db.Exec(t, `insert into `+table+` (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
+					select c.id, s.name, s.id, k.id, s.name, 'hand' from component c, system s, property_type k
+					where c.name = $1 and k.name = 'ucc-room-id'`, c[0])
+				// One whose only link has ended.
+				db.Exec(t, `insert into `+table+` (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by, ended_at)
+					select c.id, 'gone', s.id, k.id, 'gone', 'hand', now() from component c, system s, property_type k
+					where c.name = $1 and s.name = 'sys-1' and k.name = 'ucc-room-id'`, c[1])
+			}
+			return func() error {
+				if !analyzed {
+					for _, sql := range []string{
+						`delete from pg_statistic where starelid in ` + tables,
+						`update pg_class set relpages = 0, reltuples = -1 where oid in ` + tables,
+					} {
+						if _, err := db.Conn.Exec(ctx, sql); err != nil {
+							return err
+						}
+					}
+				}
+				idle, err := gw.GetComponent(ctx, "idle", all)
+				if err != nil {
+					return err
+				}
+				if idle.ReportsOnOthers {
+					return fmt.Errorf("idle says it reports on others")
+				}
+				listed, err := gw.ListComponents(ctx, all)
+				if err != nil {
+					return err
+				}
+				got := map[string]bool{}
+				for _, c := range listed {
+					got[c.Name] = c.ReportsOnOthers
+				}
+				want := map[string]bool{"idle": false, "ucc": true, "booking": true, "once-managed": true, "once-scheduled": true}
+				if !maps.Equal(got, want) {
+					return fmt.Errorf("reports on others: %v, want %v", got, want)
+				}
+				return nil
+			}
+		},
+	}
+}
+
+// inboxRows gives one person items delivered inbox entries about one alarm,
+// and their fleet-wide read; it returns the person's uuid.
+func inboxRows(t testing.TB, db *querycost.DB, items int, status, channel string) string {
+	t.Helper()
+	db.Exec(t, `insert into component (name, product_id) select 'panel', (select id from product limit 1)`)
+	db.Exec(t, unreachableSQL, `panel`)
+	var id string
+	if err := db.Conn.QueryRow(context.Background(), `insert into users (kind) values ('person') returning id::text`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	db.Exec(t, `insert into person (user_id, username) values ($1::uuid, 'ada')`, id)
+	db.Exec(t, `insert into notification (alarm_id, component_id, transition, rule_name, type_name, target_name, subject, text, facts,
+			status, channel, recipient_user_id, recipient_name, created_at, next_attempt_at)
+		select a.id, a.component_id, 'raised', 'r', 'alarm-raised', 't', 's', 'x',
+			jsonb_build_object('RaisedAt', '2026-12-22T14:43:43Z', 'ClearedAt', ''), $1, $2, $3::uuid, 'ada',
+			now() - n * interval '1 second', now() - n * interval '1 second'
+		from alarm a cross join generate_series(1, $4::int) n`, status, channel, id, items)
+	return id
+}
+
+// A person opens their inbox, which has grown over the years (#3899).
+func TestQueryCostOfReadingAnInbox(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "read a page of a person's inbox",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			id := inboxRows(t, db, items, storage.NotificationSent, storage.DeliveryInbox)
+			return func() error {
+				box, err := gw.ListInbox(ctx, id, storage.InboxFilter{Limit: 100}, all, all)
+				if err == nil && (box.Unread != items || box.Notifications[0].RaisedAt == nil) {
+					return fmt.Errorf("inbox = %d unread, first %+v", box.Unread, box.Notifications[0])
+				}
+				return err
+			}
+		},
+	})
+}
+
+// The delivery tick takes the next due message from a long queue (#3899).
+func TestQueryCostOfDeliveringTheNextMessage(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "deliver the next due message of a long queue",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			inboxRows(t, db, items, storage.NotificationQueued, storage.DeliveryEmail)
+			return func() error {
+				_, err := gw.DeliverNext(ctx, func(context.Context, storage.NotificationSend) storage.SendResult {
+					return storage.SendResult{OK: true, Status: 250}
+				})
+				return err
+			}
+		},
+	})
 }

@@ -87,7 +87,8 @@ only your own account, whatever your role.
 - **Access.** A read-only view of the identity model you operate under: your user, the
   roles granted to you, and the flattened permissions those roles carry (closed under
   **Permissions (N)**, the count; open it for the list). The server enforces these on every
-  request; the console only mirrors them.
+  request; the console only mirrors them. A **Groups** row lists your user groups when you may
+  manage users across the whole fleet (`user:read:admin`).
 - **Single sign-on.** Shown when a provider is connected or you already have a link: the identities
   at the provider you sign in through, each its subject and issuer, who made the link and when it last
   signed you in. **Link your identity** asks for your current password (a link outlives the session
@@ -120,3 +121,8 @@ console immediately gates you to a **Set a new password** screen: your account i
 other page is refused (by the server, not just the console) until you choose a new password. Enter
 the temporary password as the current one and set a new policy-compliant password; once it is saved
 the hold clears and you land in the console. Signing out is the only other way off the screen.
+
+## Limits today
+
+- **Most people do not see their own groups.** Profile lists them only for someone who may manage
+  users across the whole fleet. Tracked in [#4000](https://github.com/hyperscaleav/omniglass/issues/4000).

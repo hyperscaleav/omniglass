@@ -16,6 +16,7 @@ import SimFaultMenu from "./SimFaultMenu";
 import { ArrowUpRight, ChevronRight, RotateCcw, Save, Zap } from "./icons";
 import { activeFaults, applyFaultSteps, stateFields, type HeldFault } from "../lib/simfaults";
 import { useFormActions } from "../lib/formactions";
+import { useDrawerDraft } from "../lib/drawerdraft";
 import { can, useMe } from "../lib/auth";
 import { describeError, fmtCount, rel } from "../lib/format";
 import { entityLabel } from "../lib/entities";
@@ -148,6 +149,9 @@ function ComponentBody(props: { id: string; onRemoved: () => void }): JSX.Elemen
   const parsed = createMemo(() => parseImpairment(draft()));
   const stored = (): Impairment => imp.data ?? HEALTHY;
   const dirty = () => !!parsed().value && !sameImpairment(parsed().value!, stored());
+  // The draft outlives the Impairments tab, so it answers for a close itself,
+  // a value Save would refuse included.
+  useDrawerDraft().holds(() => (parsed().value ? dirty() : true));
 
   async function writeImpairment(body: Impairment) {
     setBusy(true);
@@ -536,6 +540,7 @@ function ImpairmentSection(props: {
       <input
         inputmode="decimal"
         autocomplete="off"
+        data-draft="kept"
         placeholder="0"
         class={["input input-bordered w-full font-data tnum", { "input-error": !!props.errors[k] }]}
         value={props.draft[k]}

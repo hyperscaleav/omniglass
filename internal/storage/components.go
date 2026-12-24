@@ -234,8 +234,17 @@ const componentCols = `id, name, coalesce(label, ''), parent_id,
 	-- Whether it manages or schedules anything, or did, ended relationships too:
 	-- the fact a page needs to ask what it reported on others (#3739). One probe
 	-- on each table's upstream index; these are the types that route values.
-	(exists (select 1 from manages_relationship o where o.upstream_component_id = component.id)
-	  or exists (select 1 from schedules_relationship o where o.upstream_component_id = component.id)) as reports_on_others`
+	-- Written as a range and an order, not "=" or exists (#3983): one service
+	-- often holds nearly every link, so Postgres expects a match at once and
+	-- reads the whole table for a component with none. It cannot guess that way
+	-- from a range, and only an index that starts with the upstream gives the
+	-- order without reading every link.
+	(coalesce((select true from manages_relationship o
+	    where o.upstream_component_id >= component.id and o.upstream_component_id <= component.id
+	    order by o.upstream_component_id limit 1), false)
+	  or coalesce((select true from schedules_relationship o
+	    where o.upstream_component_id >= component.id and o.upstream_component_id <= component.id
+	    order by o.upstream_component_id limit 1), false)) as reports_on_others`
 
 func scanComponent(row pgx.Row) (*Component, error) {
 	var c Component

@@ -251,7 +251,11 @@ export default function FilterBar<T>(props: {
             onInput={(e) => {
               setText(e.currentTarget.value);
               setOpen(true);
-              setSel(e.currentTarget.value.trim() ? 0 : -1);
+              // Where a plain word is a search of its own (a `plain` key), no key
+              // name is picked ahead of it: Enter searches, Tab completes.
+              const v = e.currentTarget.value;
+              const word = !v.includes(":") && props.keys.some((k) => k.plain);
+              setSel(v.trim() && !word ? 0 : -1);
             }}
             onFocus={() => setOpen(true)}
             onBlur={() => setTimeout(() => setOpen(false), 140)}

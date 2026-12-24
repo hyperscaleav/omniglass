@@ -7,6 +7,7 @@ import { type MetricRow } from "../lib/metric_types";
 import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
 import { expressionText, typeExpression, warmExpressionEditor } from "../components/ExpressionField.testing";
+import { pickInPicker, typeInPicker } from "../components/ui/Picker.testkit";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { reply, serve, type Req, type Server, type Table } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
@@ -278,10 +279,10 @@ describe("Calc rules page", () => {
     await current.settle();
     const name = await waitFor(() => screen.getByLabelText("Name") as HTMLInputElement);
     fireEvent.input(name, { target: { value: "temp-peak" } });
-    fireEvent.change(screen.getByLabelText("Input 1 key"), { target: { value: "room-temperature" } });
+    await pickInPicker(screen.getByLabelText("Input 1 key"), "Room temperature");
     expect((screen.getByLabelText("Input 1 alias") as HTMLInputElement).value).toBe("room_temperature");
     expect(screen.queryByLabelText("Reducer")).toBeNull();
-    fireEvent.change(screen.getByLabelText("Writes"), { target: { value: "avg-temp" } });
+    await pickInPicker(screen.getByLabelText("Writes"), "Average temperature");
     const editor = await screen.findByRole("textbox", { name: "Reduce" });
     fireEvent.click(await screen.findByRole("button", { name: "max(▮)" }));
     await waitFor(() => expect(expressionText(editor)).toBe("max()"));
@@ -299,13 +300,43 @@ describe("Calc rules page", () => {
     });
   });
 
+  // #3914: the key and the output are found by typing, with the picker the
+  // event rule form's Reads uses, not scrolled for in a long select.
+  it("finds a key and the output by typing, by label or name", async () => {
+    routes();
+    await mount();
+    fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
+    const key = await waitFor(() => screen.getByLabelText("Input 1 key") as HTMLInputElement);
+    expect(key.getAttribute("role")).toBe("combobox");
+    expect(key.placeholder).toBe("Type to find a metric or property…");
+    expect(await typeInPicker(key, "occup")).toEqual(["Occupancyoccupancy-count"]);
+    expect(await typeInPicker(key, "in-call")).toEqual(["In callin-call"]);
+    const out = screen.getByLabelText("Writes") as HTMLInputElement;
+    expect(out.getAttribute("role")).toBe("combobox");
+    await pickInPicker(out, "Average temperature");
+    await waitFor(() => expect(out.value).toBe("Average temperature"));
+    expect(screen.getByTestId("calc-binding").textContent).toContain("Writes avg-temp on each component");
+  });
+
+  it("shows a stored rule's keys in their pickers on edit", async () => {
+    routes();
+    await mount();
+    fireEvent.click(screen.getByText("Room mean"));
+    await blade();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await current.settle();
+    await waitFor(() => expect((screen.getByLabelText("Input 1 key") as HTMLInputElement).value).toBe("Room temperature"));
+    expect((screen.getByLabelText("Writes") as HTMLInputElement).value).toBe("Average temperature");
+  });
+
   it("refuses an alias the server would, saying why", async () => {
     routes();
     await mount();
     fireEvent.click(screen.getByText("New rule"));
     await current.settle();
     await waitFor(() => screen.getByLabelText("Name"));
-    fireEvent.change(screen.getByLabelText("Input 1 key"), { target: { value: "in-call" } });
+    await pickInPicker(screen.getByLabelText("Input 1 key"), "In call");
     const alias = screen.getByLabelText("Input 1 alias") as HTMLInputElement;
     for (const [bad, says] of [["members", /reserved/], ["max", /reserved/], ["2call", /letter or underscore/]] as const) {
       fireEvent.input(alias, { target: { value: bad } });
@@ -315,7 +346,7 @@ describe("Calc rules page", () => {
     }
     // An edited alias stays when the key changes.
     fireEvent.input(alias, { target: { value: "call" } });
-    fireEvent.change(screen.getByLabelText("Input 1 key"), { target: { value: "busy-flag" } });
+    await pickInPicker(screen.getByLabelText("Input 1 key"), "Busy");
     expect(alias.value).toBe("call");
   });
 
@@ -325,8 +356,8 @@ describe("Calc rules page", () => {
     fireEvent.click(screen.getByText("New rule"));
     await current.settle();
     await waitFor(() => screen.getByLabelText("Name"));
-    fireEvent.change(screen.getByLabelText("Input 1 key"), { target: { value: "in-call" } });
-    fireEvent.change(screen.getByLabelText("Writes"), { target: { value: "busy-flag" } });
+    await pickInPicker(screen.getByLabelText("Input 1 key"), "In call");
+    await pickInPicker(screen.getByLabelText("Writes"), "Busy");
     typeExpression(await screen.findByRole("textbox", { name: "Reduce" }), "any(in_call) || any(fan)");
     const bind = await screen.findByRole("button", { name: "Bind fan to a key" }, { timeout: 2000 });
     fireEvent.click(bind);
@@ -346,9 +377,9 @@ describe("Calc rules page", () => {
     fireEvent.click(screen.getByText("New rule"));
     await current.settle();
     fireEvent.input(await waitFor(() => screen.getByLabelText("Name")), { target: { value: "in-use" } });
-    fireEvent.change(screen.getByLabelText("Input 1 key"), { target: { value: "in-call" } });
+    await pickInPicker(screen.getByLabelText("Input 1 key"), "In call");
     fireEvent.input(screen.getByLabelText("Input 1 alias"), { target: { value: "call" } });
-    fireEvent.change(screen.getByLabelText("Writes"), { target: { value: "busy-flag" } });
+    await pickInPicker(screen.getByLabelText("Writes"), "Busy");
     typeExpression(await screen.findByRole("textbox", { name: "Reduce" }), "any(call)");
     const typed = () => reqs.find((r) => r.url.endsWith("/expressions:validate") && (r.body as { source?: string }).source === "any(call)");
     await waitFor(() => expect(typed()).toBeTruthy(), { timeout: 2000 });
@@ -386,7 +417,7 @@ describe("Calc rules page", () => {
     fireEvent.input(screen.getByLabelText("New metric label"), { target: { value: "Slowest TCP connect" } });
     fireEvent.input(screen.getByLabelText("New metric unit"), { target: { value: "s" } });
     fireEvent.click(screen.getByRole("button", { name: "Create metric" }));
-    await waitFor(() => expect((screen.getByLabelText("Writes") as HTMLSelectElement).value).toBe("tcp-worst"));
+    await waitFor(() => expect((screen.getByLabelText("Writes") as HTMLInputElement).value).toBe("Slowest TCP connect"));
     expect(reqs.filter((r) => r.method === "POST" && r.url.endsWith("/metric-types")).at(-1)!.body).toEqual({
       name: "tcp-worst", data_type: "float", label: "Slowest TCP connect", unit: "s",
     });
@@ -405,7 +436,7 @@ describe("Calc rules page", () => {
     fireEvent.input(screen.getByLabelText("New property name"), { target: { value: "is-busy" } });
     fireEvent.change(screen.getByLabelText("New property data type"), { target: { value: "bool" } });
     fireEvent.click(screen.getByRole("button", { name: "Create property" }));
-    await waitFor(() => expect((screen.getByLabelText("Writes") as HTMLSelectElement).value).toBe("is-busy"));
+    await waitFor(() => expect((screen.getByLabelText("Writes") as HTMLInputElement).value).toBe("is-busy"));
     expect(reqs.filter((r) => r.method === "POST" && r.url.endsWith("/property-types")).at(-1)!.body).toEqual({ name: "is-busy", data_type: "bool" });
   });
 
@@ -475,8 +506,8 @@ describe("Calc rules page", () => {
     await current.settle();
     await waitFor(() => screen.getByLabelText("Name"));
     fireEvent.change(screen.getByLabelText("Derives on"), { target: { value: "system" } });
-    fireEvent.change(screen.getByLabelText("Input 1 key"), { target: { value: "room-temperature" } });
-    fireEvent.change(screen.getByLabelText("Writes"), { target: { value: "avg-temp" } });
+    await pickInPicker(screen.getByLabelText("Input 1 key"), "Room temperature");
+    await pickInPicker(screen.getByLabelText("Writes"), "Average temperature");
     typeExpression(await screen.findByRole("textbox", { name: "Reduce" }), "avg(room_temperature)");
     const typed = () => reqs.find((r) => r.url.endsWith("/expressions:validate") && (r.body as { source?: string }).source === "avg(room_temperature)");
     await waitFor(() => expect(typed()).toBeTruthy(), { timeout: 2000 });

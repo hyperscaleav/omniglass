@@ -440,7 +440,7 @@ export default function TreeList<N extends ListNode>(props: { config: ListConfig
               <span class="inline-flex w-4 flex-none justify-center text-faint">
                 <Show when={canExpand()} fallback={<span class="font-data text-[11px]">{"·"}</span>}>
                   <Tooltip
-                    class="inline-flex"
+                    class="og-tap inline-flex"
                     content={open() ? "Collapse" : "Expand"}
                     style={{ transform: open() ? "none" : "rotate(-90deg)", transition: "transform .15s" }}
                     onClick={(e) => {

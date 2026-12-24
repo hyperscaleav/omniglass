@@ -9,17 +9,18 @@ import { Bell, Check, Plus, RotateCcw } from "../components/icons";
 import { can, useMe } from "../lib/auth";
 import { describeError, fmtTime, rel } from "../lib/format";
 import { INBOX_PAGE, inboxEntryHref, inboxListQuery, useInboxMarks, type InboxEntry } from "../lib/inbox";
+import Time from "../components/Time";
 import Tooltip from "../components/ui/Tooltip";
 import { useNavigate, withBase } from "../lib/base";
 
 // The console inbox (#1355, epic #1341): the notifications addressed to the
 // signed-in person on the inbox channel, newest first. Each entry says what
-// happened (its rendered subject), on which component (a link to that
-// component's Timeline, where the alarm sits), which transition (raised or cleared)
-// and when, and whether it has been read. One entry or all of them can be
+// happened (its rendered subject), on which component or system (a link to
+// that component's Timeline or that system, where the alarm sits), which transition (raised or cleared)
+// and when, in the reader's own time zone, and whether it has been read. One entry or all of them can be
 // marked read; either refreshes the bell in the top bar, which shares this
 // page's cache prefix. The page reads only what the server lets the caller
-// read: their own entries, about components their read scope admits now.
+// read: their own entries, about components and systems their read scope admits now.
 const HINTS = {
   inbox:
     "Notifications addressed to you on the inbox channel. You are only ever told about alarms on components you can read, and an entry about a component you can no longer read leaves your inbox.",
@@ -192,9 +193,17 @@ function InboxRow(props: { entry: InboxEntry; busy: boolean; disabled: boolean; 
         <Show when={e().text}>
           <p class="line-clamp-2 whitespace-pre-line text-xs text-faint" data-testid="inbox-entry-text">{e().text}</p>
         </Show>
+        <Show when={e().raised_at}>
+          {(raised) => (
+            <p class="text-xs text-faint" data-testid="inbox-entry-times">
+              Raised <Time iso={raised()} absolute />
+              <Show when={e().cleared_at}>{(cleared) => <>, cleared <Time iso={cleared()} absolute /></>}</Show>
+            </p>
+          )}
+        </Show>
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted" data-testid="inbox-entry-meta">
-          <Tooltip as="a" href={withBase(inboxEntryHref(e()))} class="link link-hover font-data text-base-content/80" onClick={props.onFollow} content="Open the component's activity, where this alarm sits">
-            {e().component}
+          <Tooltip as="a" href={withBase(inboxEntryHref(e()))} class="link link-hover font-data text-base-content/80" onClick={props.onFollow} content={e().system_id ? "Open the system, where this alarm sits" : "Open the component's activity, where this alarm sits"}>
+            {e().system_id ? e().system : e().component}
           </Tooltip>
           <span class={TRANSITION_PILL[e().transition] ?? "badge badge-sm badge-ghost"}>{e().transition}</span>
           <Tooltip as="span" tabIndex={0} class="tnum" content={fmtTime(e().created_at)}>{rel(e().created_at)}</Tooltip>
