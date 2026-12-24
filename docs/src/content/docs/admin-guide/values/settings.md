@@ -180,4 +180,4 @@ access. The setting is empty by default. It is a platform setting, changed with 
   forecasts are hidden until they pass their accuracy check, so they neither warn nor count against
   `max_utilization`
   ([#3612](https://github.com/hyperscaleav/omniglass/issues/3612)). `max_systems` is unchanged.
-- **Events, closed alarms and the audit log are never pruned.** Each is kept indefinitely; there is no window for events, closed alarms or the audit log. Tracked in [#1159](https://github.com/hyperscaleav/omniglass/issues/1159), [#1339](https://github.com/hyperscaleav/omniglass/issues/1339), and [#1340](https://github.com/hyperscaleav/omniglass/issues/1340).
+- **Events, closed alarms and the audit log are never pruned.** None has a window of its own, so each is kept indefinitely, but for the events of a thing nobody linked, which go with it, as above. Tracked in [#1159](https://github.com/hyperscaleav/omniglass/issues/1159), [#1339](https://github.com/hyperscaleav/omniglass/issues/1339), and [#1340](https://github.com/hyperscaleav/omniglass/issues/1340).

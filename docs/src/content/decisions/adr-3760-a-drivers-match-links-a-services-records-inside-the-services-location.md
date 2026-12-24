@@ -27,7 +27,9 @@ refs: [3760, 3624, 3639, 3761, 3087, 1395, 1282, 3294, 3062]
      lookup per distinct value.) It keeps the compared values of every
      record, with no bound, so every record is matched. One not heard for seven days goes, unless a live link
      names it, a bounded batch at a time, when the service next reports a record no link names
-     ([#3773](https://github.com/hyperscaleav/omniglass/issues/3773)).
+     ([#3773](https://github.com/hyperscaleav/omniglass/issues/3773)). **Amended (#3820):** only a record that
+     never sent a value goes after seven days. One that sent a value stays until the record retention, or for good
+     once anything was linked to it, as [ADR-3820](/developer/architecture/decisions/adr-3820/) point 10 says.
   3. **One links, two never do.** (**Amended (#3889):** one waits for approval.) None and several both stay unmatched and say why. A component whose reported and
      typed values differ is not one clear answer, so it is not linked either. Two records of one service that fit
      one component are several too: neither links, since that component's values would flip between them.

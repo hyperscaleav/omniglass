@@ -402,7 +402,9 @@ an `owner_kind` column, the matching typed foreign key (`component_id`, `system_
 `outpost_id`), and a CHECK that exactly the matching one is set. The sample lanes, `event` and
 `command` carry it, so a system and an outpost own telemetry as first-class owners: a
 system owns its health and what a push or a calc rule reports for it as a whole, an outpost its
-self-health. A location owns its declared properties and calculated health, and no observed sample.
+self-health. A value a service reports about a record nothing is linked to has owner kind `record`: no arc
+key is set, `record_id` names the record, and no read of a component or system finds the row
+([a service's records](/developer/architecture/storage/#a-services-records)). A location owns its declared properties and calculated health, and no observed sample.
 Alarms are component-owned ([alarms and actions](/concepts/health-and-alarms/alarms-actions/)).
 
 The config cells ride a sibling arc with a `platform` arm instead of `outpost`: a variable, secret
