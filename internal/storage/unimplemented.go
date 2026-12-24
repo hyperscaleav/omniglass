@@ -371,6 +371,12 @@ func (UnimplementedGateway) DeleteBlockersOf(context.Context, string, string, fu
 func (UnimplementedGateway) DeleteComponent(context.Context, string, string, scope.Set, scope.Set) error {
 	return nil
 }
+func (UnimplementedGateway) PreviewDeleteComponent(context.Context, string, scope.Set, scope.Set) (HistoryLost, error) {
+	return HistoryLost{}, nil
+}
+func (UnimplementedGateway) PreviewDeleteOutpost(context.Context, string, scope.Set, scope.Set) (HistoryLost, error) {
+	return HistoryLost{}, nil
+}
 func (UnimplementedGateway) ListEndpoints(context.Context, scope.Set) ([]Endpoint, error) {
 	return nil, nil
 }
@@ -1459,6 +1465,10 @@ func (UnimplementedGateway) ListUnclaimedSources(context.Context) ([]UnclaimedSo
 }
 func (UnimplementedGateway) ResolveRecordOwners(context.Context, map[string][]IdentityKey) (map[string]*IdentityResolution, error) {
 	return nil, nil
+}
+func (UnimplementedGateway) SettleRecordValues(context.Context) error { return nil }
+func (UnimplementedGateway) PruneRecords(context.Context, time.Time, int) (int64, error) {
+	return 0, nil
 }
 func (UnimplementedGateway) MatchRecords(context.Context) (MatchResult, error) {
 	return MatchResult{}, nil

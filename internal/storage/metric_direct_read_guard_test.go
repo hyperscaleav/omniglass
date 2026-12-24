@@ -41,6 +41,8 @@ var directMetricReaders = map[string]string{
 	"internal/storage/rule_window.go:ruleWindowSQL":                   "the reconcile's window averages over the most recent N hours, always raw rows in the reconcile (#1572)",
 	"internal/storage/rule_window.go:ruleAgeSQL":                      "the reconcile's series age since its oldest raw row; TODO: extend to blocks (#1572)",
 	"internal/storage/rule_window.go:processAgeSQL":                   "the reconcile's process age since its newest process-uptime raw row; TODO: extend to blocks (#1572)",
+	"internal/storage/record_subject.go:recordSeries":                 "a change of subject, which needs a series' oldest and newest sample beside its blocks' and trends' (#3820), no value read",
+	"internal/storage/record_fill.go:moveSamples":                     "a change of subject, which carries raw rows from one series to another (#3820), no value read",
 	"internal/evalbench/digest.go:calcOutputSQL":                      "the eval bench's correctness digest (#3340): each calc rule's newest output row by its source rule, raw rows only since no fold runs in a bench run",
 	"internal/storage/storagetest:*":                                  "test support that plants and counts raw rows",
 	"internal/labfootprint:*":                                         "the lab footprint tool, which measures the raw tier itself",

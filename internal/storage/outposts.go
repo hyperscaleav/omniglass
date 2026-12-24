@@ -313,6 +313,11 @@ func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, acti
 	} else if err != nil {
 		return fmt.Errorf("storage: delete outpost lookup %q: %w", name, err)
 	}
+	if componentID != nil {
+		if err := lockAdvisory(ctx, tx, recordServiceLock(*componentID)); err != nil {
+			return err
+		}
+	}
 	// The before image carries the name. Keying on the user id is right (a rename
 	// must not orphan the row), but without the image the row is unresolvable: the
 	// user is deleted in this same transaction and no API surface returns a
@@ -357,6 +362,9 @@ func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, acti
 	// Its platform component goes with it (#1625), once the outpost row that
 	// names it is gone.
 	if componentID != nil {
+		if err := noteServiceGone(ctx, tx, *componentID); err != nil {
+			return err
+		}
 		c, err := scanComponent(tx.QueryRow(ctx, `delete from component where id = $1 returning `+componentCols, *componentID))
 		if err != nil {
 			return fmt.Errorf("storage: delete outpost %q's platform component: %w", name, err)
@@ -368,6 +376,7 @@ func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, acti
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("storage: commit delete outpost: %w", err)
 	}
+	p.settleRecordValues()
 	return nil
 }
 

@@ -342,7 +342,7 @@ Delete a component
 omniglass component delete <name>
 ```
 
-Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere. A slot it fills is left with the delete, and the fill is audited. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.
+Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere. A slot it fills is left with the delete, and the fill is audited. Everything it reported about other components and systems goes too, from their pages as well, whether their relationship is live or ended. What they reported themselves stays. To keep that history, end the relationships and keep the component. Ask GET /components/{name}:previewDelete how many that is. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.
 
 Arguments:
   <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -985,6 +985,25 @@ Example:
 omniglass component port list core-switch
 ```
 
+### `omniglass component previewDelete`
+
+Preview a component delete
+
+```
+omniglass component previewDelete <name>
+```
+
+Says what deleting the component would take from others, and deletes nothing. A service's delete takes everything it reported, also from the pages of the components and systems it was about. Counts those that hold some of it. Gated by component:delete, with the delete's own 404 and 403.
+
+Arguments:
+  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass component previewDelete <name>
+```
+
 ### `omniglass component previewLabels`
 
 Preview a component label recompute
@@ -1431,7 +1450,7 @@ List the records a service reported that no relationship names
 omniglass component unmatched list <name>
 ```
 
-A service reports records about other systems and components. A record's values land on the system or component its relationship (manages or schedules) names. A record with no relationship lands on nothing and is kept here, one row per key and value, with how many samples named it, when it was first and last heard, what its samples carried, what the service says the thing is, the latest value of each metric and property it sent, and, when the service's driver matches records to components and systems, what it found for this one: one that fits waits in GET /approvals. A component or system it found that the caller cannot read is counted, never named. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making a relationship for a record (POST /relationships) takes it off this list, and its next values land. Only someone who may update the service sees the list, its values included: gated by component:update on it. Making a relationship takes more, on both of its ends: POST /relationships says what. A service outside the caller's read is a non-disclosing 404, and one it reads but cannot update a 403.
+A service reports records about other systems and components. A record's values land on the system or component its relationship (manages or schedules) names. A record with no relationship is about none of them yet: its values are kept, and it is listed here, one row per key and value, with how many samples named it, when it was first and last heard, what its samples carried, what the service says the thing is, the latest value of each metric and property it sent, and, when the service's driver matches records to components and systems, what it found for this one: one that fits waits in GET /approvals. A component or system it found that the caller cannot read is counted, never named. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making a relationship for a record (POST /relationships) takes it off this list, and the values it sent since the relationship starts show on what it names. Only someone who may update the service sees the list, its values included: gated by component:update on it. Making a relationship takes more, on both of its ends: POST /relationships says what. A service outside the caller's read is a non-disclosing 404, and one it reads but cannot update a 403.
 
 Arguments:
   <name>  The service's name, or a dotted address (e.g. hq.$comp.ucc-platform); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.

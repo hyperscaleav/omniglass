@@ -27,6 +27,9 @@ func (s *Server) startRecordMatch() error {
 	return s.clock.Register(clock.Job{Name: recordMatchJob, Every: recordMatchEvery, Run: func(ctx context.Context, _ clock.Fire) time.Duration {
 		pass, done := context.WithTimeout(ctx, recordMatchTimeout)
 		res, err := s.store.MatchRecords(pass)
+		if serr := s.store.SettleRecordValues(pass); serr != nil && ctx.Err() == nil {
+			slog.Warn("giving a record's stored values their subject stopped", "facility", "ingest", "error", serr.Error())
+		}
 		done()
 		if err != nil && ctx.Err() == nil {
 			slog.Warn("record matching pass failed", "facility", "ingest", "error", err.Error())

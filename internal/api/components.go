@@ -106,6 +106,21 @@ type componentOutput struct {
 	Body componentBody
 }
 
+// deletePreviewOutput is what a delete would take from other things, asked
+// before it is confirmed (#3820).
+type deletePreviewOutput struct {
+	Body struct {
+		ComponentsLosingHistory int `json:"components_losing_history" doc:"How many other components hold history that this delete removes: values, events and log lines it reported about them, whether their relationship is live or ended. Every such component counts, also one you may not read, and none is named"`
+		SystemsLosingHistory    int `json:"systems_losing_history" doc:"The same for systems"`
+	}
+}
+
+func deletePreviewOf(n storage.HistoryLost) *deletePreviewOutput {
+	out := &deletePreviewOutput{}
+	out.Body.ComponentsLosingHistory, out.Body.SystemsLosingHistory = n.Components, n.Systems
+	return out
+}
+
 type componentPathInput struct {
 	Name string `path:"name" doc:"The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)"`
 }
@@ -487,13 +502,27 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		return out, nil
 	})
 
+	huma.Register(api, a.gated(huma.Operation{
+		OperationID: "preview-delete-component",
+		Method:      http.MethodGet,
+		Path:        "/components/{name}:previewDelete",
+		Summary:     "Preview a component delete",
+		Description: "Says what deleting the component would take from others, and deletes nothing. A service's delete takes everything it reported, also from the pages of the components and systems it was about. Counts those that hold some of it. Gated by component:delete, with the delete's own 404 and 403.",
+	}, "component", "delete"), func(ctx context.Context, in *componentPathInput) (*deletePreviewOutput, error) {
+		n, err := gw.PreviewDeleteComponent(ctx, in.Name, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "delete"))
+		if err != nil {
+			return nil, mapComponentErr(err)
+		}
+		return deletePreviewOf(n), nil
+	})
+
 	huma.Register(api, a.gated(withDeleteRefusal(api, removes(removalHard, huma.Operation{
 		OperationID:   "delete-component",
 		Method:        http.MethodDelete,
 		Path:          "/components/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a component",
-		Description:   "Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere. A slot it fills is left with the delete, and the fill is audited. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split.",
+		Description:   "Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere. A slot it fills is left with the delete, and the fill is audited. Everything it reported about other components and systems goes too, from their pages as well, whether their relationship is live or ended. What they reported themselves stays. To keep that history, end the relationships and keep the component. Ask GET /components/{name}:previewDelete how many that is. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split.",
 	})), "component", "delete"), func(ctx context.Context, in *componentPathInput) (*struct{}, error) {
 		if err := gw.DeleteComponent(ctx, actorID(ctx), in.Name,
 			a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "delete")); err != nil {

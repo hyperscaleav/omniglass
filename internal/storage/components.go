@@ -289,6 +289,9 @@ var componentConfig = scopedConfig[Component]{
 		if err := lockMemberWrite(ctx, tx, before.ID); err != nil {
 			return err
 		}
+		if err := lockAdvisory(ctx, tx, recordServiceLock(before.ID)); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `select 1 from component where id = $1 for update`, before.ID); err != nil {
 			return fmt.Errorf("storage: lock component %s for delete: %w", before.ID, err)
 		}
@@ -301,6 +304,9 @@ var componentConfig = scopedConfig[Component]{
 		}
 		systems, err := scanNames(rows, "systems of a component")
 		if err != nil {
+			return err
+		}
+		if err := noteServiceGone(ctx, tx, before.ID); err != nil {
 			return err
 		}
 		return p.markSystemsChanged(ctx, tx, systems...)
@@ -402,6 +408,9 @@ func (p *PG) DeleteComponent(ctx context.Context, actorID, name string, read, ac
 	_, err := retryDeadlock(ctx, func() (struct{}, error) {
 		return struct{}{}, scopedDelete(ctx, p, componentConfig, actorID, name, read, action)
 	})
+	if err == nil {
+		p.settleRecordValues()
+	}
 	return err
 }
 

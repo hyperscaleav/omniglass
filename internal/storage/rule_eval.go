@@ -40,6 +40,9 @@ type ruleEvaluator struct {
 	// newestKnown is set by a batch that has checked each sample it evaluates
 	// against its series' newest already (the tick's, one statement a lane).
 	newestKnown bool
+	// waited is set when judge passed over a rule that looks back, since the
+	// component's values are still changing hands (waitsSQL).
+	waited bool
 }
 
 // ruleLive is a rule's coalesced last-judged stamp (#929). A batch judges only
@@ -379,6 +382,9 @@ func (e *ruleEvaluator) mark(ctx context.Context, tx pgx.Tx, ownerID, key, insta
 		if err != nil {
 			return err
 		}
+		if history.waits {
+			continue
+		}
 		action, ok := e.p.decide(r, o, instance, source, value, history)
 		if !ok || action == rules.Hold {
 			continue
@@ -482,6 +488,10 @@ func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, o
 		history, err := e.p.ruleHistory(ctx, tx, r, o, instance)
 		if err != nil {
 			return nil, err
+		}
+		if history.waits {
+			e.waited = true
+			continue
 		}
 		action, ok := e.p.decide(r, o, instance, source, value, history)
 		if ok {
@@ -785,7 +795,7 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) 
 			where s.owner_id = %[1]s and s.owner_kind = 'component' and s.metric_type_id = %[2]s and s.instance = %[3]s
 			  and (s.provenance <> 'observed' or %[7]s = any(%[8]s) or %[5]s)
 			order by %[6]s, s.upstream_component_id, n.ts desc, n.id desc) o`, component, typeID, instance, metricNewestSQL("s.id", days),
-			observerLiveSQL("s.instance", "s.source", "s.upstream_component_id", "'component'", component, transports, key, native),
+			observerLiveSQL("s.instance", "s.source", "s.upstream_component_id", "s.record_id", "'component'", component, transports, key, native),
 			sourceKeySQL("s.source", "s.upstream_component_id"), key, native)
 	}
 	key := `(select k.name from property_type k where k.id = ` + typeID + `)`
@@ -801,10 +811,7 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) 
 		select coalesce(jsonb_agg(jsonb_build_array(o.source, o.value, o.observer, o.upstream_component_id) order by o.observer), '[]'::jsonb) as value from (
 			(select distinct on (b.observer, b.upstream_component_id) b.source, b.value, b.observer, b.upstream_component_id from (
 				select n.source, n.value, n.ts, n.id, %[7]s as observer, n.upstream_component_id
-				from src cross join lateral (select x.source, x.value #>> '{}' as value, x.upstream_component_id, x.ts, x.id from property x
-					where x.component_id = %[1]s and x.property_type_id = %[2]s and x.provenance = 'observed' and x.instance = %[3]s
-					  and x.source = src.source
-					order by x.ts desc, x.id desc limit 1) n
+				from src cross join lateral (%[8]s) n
 				where %[5]s = any(%[6]s) or %[4]s) b
 			order by b.observer, b.upstream_component_id, b.ts desc, b.id desc)
 			union all
@@ -812,8 +819,9 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) 
 				where x.component_id = %[1]s and x.property_type_id = %[2]s and x.instance = %[3]s
 				order by x.ts desc, x.id desc limit 1) t
 			where t.provenance <> 'observed') o`, component, typeID, instance,
-		observerLiveSQL(instance, "n.source", "n.upstream_component_id", "'component'", component, transports, key, native), key, native,
-		sourceKeySQL("n.source", "n.upstream_component_id"))
+		observerLiveSQL(instance, "n.source", "n.upstream_component_id", "n.record_id", "'component'", component, transports, key, native), key, native,
+		sourceKeySQL("n.source", "n.upstream_component_id"),
+		newestObservedSQL("component_id", component, typeID, instance, "src.source", "value #>> '{}'"))
 }
 
 // textArrayLiteral is a list of names as a SQL text array literal, for a
@@ -889,16 +897,18 @@ func newestSamplesOn(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, compo
 	// (a probe key's observer is its instance's endpoint).
 	live := func(owner string) string {
 		return "(s.provenance <> 'observed' or $1 = any(" + native + ") or " +
-			observerLiveSQL("s.instance", "s.source", "s.upstream_component_id", "'component'", owner, transports, "$1", native) + ")"
+			observerLiveSQL("s.instance", "s.source", "s.upstream_component_id", "s.record_id", "'component'", owner, transports, "$1", native) + ")"
 	}
-	q := fmt.Sprintf(`select x.component_id, x.instance, x.source, x.observer, x.value, coalesce(x.upstream_component_id::text, '') from (
-			select distinct on (s.component_id, s.instance, %[5]s, s.upstream_component_id) s.component_id::text as component_id, s.instance, s.source,
-				%[5]s as observer, %[1]s as value, s.provenance, s.upstream_component_id
+	q := fmt.Sprintf(`select distinct on (x.component_id, x.instance, x.observer, x.upstream_component_id)
+			x.component_id, x.instance, x.source, x.observer, x.value, coalesce(x.upstream_component_id::text, '') from (
+			select distinct on (s.component_id, s.instance, %[5]s, s.upstream_component_id, s.record_id) s.component_id::text as component_id, s.instance, s.source,
+				%[5]s as observer, %[1]s as value, s.provenance, s.upstream_component_id, s.record_id, s.ts, s.id
 			from %[2]s s join `+catalogRows(typeTable, "")+` t on t.id = s.%[4]s_id
 			where t.name = $1 and s.component_id is not null and ($2::uuid is null or s.component_id = $2::uuid)
-			order by s.component_id, s.instance, %[5]s, s.upstream_component_id, s.ts desc, s.id desc) x
-		where (x.provenance <> 'observed' or $1 = any(%[6]s) or %[7]s)`, value, table, typeTable, typeTable, observer, native,
-		observerLiveSQL("x.instance", "x.source", "x.upstream_component_id", "'component'", "x.component_id::uuid", transports, "$1", native))
+			order by s.component_id, s.instance, %[5]s, s.upstream_component_id, s.record_id, s.ts desc, s.id desc) x
+		where (x.provenance <> 'observed' or $1 = any(%[6]s) or %[7]s)
+		order by x.component_id, x.instance, x.observer, x.upstream_component_id, x.ts desc, x.id desc`, value, table, typeTable, typeTable, observer, native,
+		observerLiveSQL("x.instance", "x.source", "x.upstream_component_id", "x.record_id", "'component'", "x.component_id::uuid", transports, "$1", native))
 	if lane == rules.LaneMetric {
 		// Each component series' newest sample, one probe a series rather
 		// than a read of the key's history.
@@ -988,7 +998,7 @@ func (p *PG) primeSeries(ctx context.Context, tx pgx.Tx, r EventRule, o *ruleOwn
 		return err
 	}
 	action, ok, value, holders := p.decideObservers(r, o, instance, observerValues(inst), history)
-	if !ok {
+	if !ok || history.waits {
 		return nil
 	}
 	return p.stepRule(ctx, tx, r, &o.comp, instance, action, now, sampledBy(value, holders), nil)
@@ -1310,6 +1320,15 @@ func (p *PG) sweepStreakBatch(ctx context.Context, dues []dueStreak) error {
 		return fmt.Errorf("storage: begin rule sweep: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := p.sweepStreaksIn(ctx, tx, dues); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// sweepStreaksIn is sweepStreakBatch's work in the caller's transaction, which
+// commits it.
+func (p *PG) sweepStreaksIn(ctx context.Context, tx pgx.Tx, dues []dueStreak) error {
 	ruleIDs := make([]string, 0, len(dues))
 	locks := make([]string, 0, len(dues))
 	for _, d := range dues {
@@ -1337,10 +1356,7 @@ func (p *PG) sweepStreakBatch(ctx context.Context, dues []dueStreak) error {
 	if err := p.flushComponentTransitions(hctx, tx, tb); err != nil {
 		return err
 	}
-	if err := deferred.flush(ctx, p, tx); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
+	return deferred.flush(ctx, p, tx)
 }
 
 // streakSweepFailed logs a streak the sweep could not act on.
@@ -1350,11 +1366,16 @@ func (p *PG) streakSweepFailed(d dueStreak, err error) {
 
 // dueStreaks are the pending streaks held past their sustain at now.
 func (p *PG) dueStreaks(ctx context.Context, now time.Time) ([]dueStreak, error) {
+	return dueStreaksOn(ctx, p.pool, now, "")
+}
+
+// dueStreaksOn is dueStreaks on one component, or on every one when it is "".
+func dueStreaksOn(ctx context.Context, q querier, now time.Time, component string) ([]dueStreak, error) {
 	// Each streak is due by its effective sustains: an override on a binding
 	// reaching the component holds it to its own (#3252).
-	rows, err := p.pool.Query(ctx, `select s.component_id::text, s.instance, s.pending, s.since, `+componentBindingsSQL("s.component_id", "r.id")+`, `+ruleCols("r.")+`
+	rows, err := q.Query(ctx, `select s.component_id::text, s.instance, s.pending, s.since, `+componentBindingsSQL("s.component_id", "r.id")+`, `+ruleCols("r.")+`
 		from component_event_rule_state s join component_event_rule r on r.id = s.rule_id
-		where r.enabled order by s.component_id, s.rule_id, s.instance`)
+		where r.enabled and ($1 = '' or s.component_id = nullif($1, '')::uuid) order by s.component_id, s.rule_id, s.instance`, component)
 	if err != nil {
 		return nil, fmt.Errorf("storage: rule sweep: %w", err)
 	}
@@ -1492,6 +1513,10 @@ func (p *PG) streakStillHolds(ctx context.Context, tx pgx.Tx, r EventRule, d due
 	history, err := p.ruleHistory(ctx, tx, r, o, d.instance)
 	if err != nil {
 		return nil, nil, transitionSample{}, err
+	}
+	if history.waits {
+		// The streak stays for the sweep after the wait.
+		return nil, nil, transitionSample{}, saveStreak(ctx, tx, r.ID, d.component, d.instance, d.streak)
 	}
 	action, ok, value, holders := p.decideObservers(r, o, d.instance, observerValues(newest), history)
 	if !ok || action != d.streak.Pending {
@@ -2398,7 +2423,7 @@ func (p *PG) judgeSeriesTx(ctx context.Context, tx pgx.Tx, actorID string, r Eve
 		return true, nil
 	}
 	history, err := p.ruleHistory(ctx, tx, r, o, instance)
-	if err != nil {
+	if err != nil || history.waits {
 		return false, err
 	}
 	action, _, value, holders := p.decideObservers(r, o, instance, observerValues(newest), history)

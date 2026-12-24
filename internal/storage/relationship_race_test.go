@@ -32,7 +32,7 @@ func (f fanFixture) deliver(id string, value float64) (string, error) {
 		if o, ok := res[f.managedBy].Owners[key]; ok {
 			on = o.ID
 			b.Fanned = &storage.FannedRows{Writer: storage.FanoutWriter(f.managedBy), Relationships: []string{o.RelationshipID},
-				Metrics: []storage.MetricSampleWrite{{OwnerKind: o.Kind, OwnerID: o.ID, Key: "participant-count", Value: value, Source: "disp-1/http"}}}
+				Metrics: []storage.MetricSampleWrite{{OwnerKind: o.Kind, OwnerID: o.ID, Key: "participant-count", Value: value, Source: "disp-1/http", Record: recordOf(res[f.managedBy], key)}}}
 		} else {
 			now := time.Now().UTC()
 			b.Unmatched = []storage.UnmatchedRecordWrite{{ManagedByID: f.managedBy, Key: key.Key, Value: key.Value, Count: 1, FirstAt: now, LastAt: now}}

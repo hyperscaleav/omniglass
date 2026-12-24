@@ -26,6 +26,9 @@ export { blockerHref, refusalOf, resetConfirm, type ConfirmRequest } from "./con
 // run is in flight, keeps open on a failure and says why, and on a refused
 // delete that names its blockers (the 409 DeleteRefusal) lists them, each with
 // its own link and delete, so the operator clears the way and retries in place.
+//
+// A request with warning asks the server what else the act costs as the dialog
+// opens, shows it, and holds the confirm button until the answer is in.
 
 // confirmAction asks; it resolves true when the operator confirms (and run,
 // when given, succeeded), false when they cancel, close or press Escape. A
@@ -57,6 +60,7 @@ export function confirmDelete(opts: {
   name: string;
   consequence?: string;
   verb?: string;
+  warning?: () => Promise<string | null>;
   run?: () => Promise<unknown>;
 }): Promise<boolean> {
   const verb = opts.verb ?? "Delete";
@@ -65,6 +69,7 @@ export function confirmDelete(opts: {
     body: opts.consequence ?? "This cannot be undone.",
     confirmLabel: `${verb} ${opts.kind}`,
     tone: "danger",
+    warning: opts.warning,
     run: opts.run,
   });
 }

@@ -92,6 +92,13 @@ component can send one through the platform. Making such a link today takes
 [command rights on both ends](/concepts/access/identity-access/#who-decides-a-link), and these were never
 asked for that. So open each platform's own page, read the **Manages** card, and end any link you do not want.
 
+**Values a platform reported before the upgrade may not name their record.** From this release a value names the
+[record it came from](/concepts/fleet/relationships/#who-reported-a-value-and-what-it-is-about), so purging a wrong
+link takes its values back. The upgrade moves no stored value and changes none. It names the record of a metric
+where the platform only ever had one link to that component or system. Older properties, events and log lines do not
+name theirs, so purging a wrong link leaves those on the component. The upgrade reads the whole of the property,
+event and log line tables to build their new indexes, so allow for that on a large database.
+
 ## Sizing PostgreSQL
 
 Postgres ships with settings sized for a small machine it shares with other work, and a fleet's

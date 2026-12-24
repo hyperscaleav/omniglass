@@ -16,6 +16,10 @@ export type ConfirmRequest = {
   // The confirm button's label: the verb ("Delete", "Revoke", "Discard").
   confirmLabel: string;
   tone?: ConfirmTone;
+  // What else the act costs, asked of the server once, as the dialog opens
+  // (#3820): text to warn with, or null for nothing to say. The confirm
+  // button waits for the answer, so nobody confirms before the warning shows.
+  warning?: () => Promise<string | null>;
   // The act, run inside the dialog. Resolves the request true on success;
   // a throw keeps the dialog open with the error (and any blockers) shown.
   run?: () => Promise<unknown>;

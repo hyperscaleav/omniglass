@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { flush } from "solid-js";
 import { fireEvent, screen, waitFor, within } from "../testing/render";
 import { confirmAction, confirmDelete } from "../lib/confirm";
+import { historyWarning } from "../lib/delete_warning";
 import { uuidFor } from "../lib/testids";
 
 const EP = uuidFor("icmp");
@@ -14,12 +16,17 @@ const CARD = uuidFor("codec-card");
 
 const deleteEndpoint = vi.fn();
 const deleteComponent = vi.fn();
+const previewDeleteComponent = vi.fn();
 vi.mock("../lib/endpoints", () => ({ deleteEndpoint: (id: string) => deleteEndpoint(id) }));
-vi.mock("../lib/components", () => ({ deleteComponent: (id: string) => deleteComponent(id) }));
+vi.mock("../lib/components", () => ({
+  deleteComponent: (id: string) => deleteComponent(id),
+  previewDeleteComponent: (id: string) => previewDeleteComponent(id),
+}));
 
 beforeEach(() => {
   deleteEndpoint.mockReset();
   deleteComponent.mockReset();
+  previewDeleteComponent.mockReset().mockResolvedValue({ components_losing_history: 0, systems_losing_history: 0 });
 });
 
 const dialog = () => screen.getByRole("alertdialog");
@@ -110,6 +117,7 @@ describe("a refused delete in the dialog", () => {
     await waitFor(() => expect(list.querySelector('[data-blocker="endpoint:icmp"]')).toBeNull());
 
     fireEvent.click(within(list).getByRole("button", { name: "Delete component Codec card" }));
+    await waitFor(() => expect((within(list).getByRole("button", { name: "Confirm delete component Codec card" }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(within(list).getByRole("button", { name: "Confirm delete component Codec card" }));
     await waitFor(() => expect(deleteComponent).toHaveBeenCalledWith(CARD));
     // Cleared, the refusal's sentence goes with the last row.
@@ -127,8 +135,72 @@ describe("a refused delete in the dialog", () => {
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete component" }));
     const list = await within(dialog()).findByTestId("delete-blockers");
     fireEvent.click(within(list).getByRole("button", { name: "Delete component Codec card" }));
+    await waitFor(() => expect((within(list).getByRole("button", { name: "Confirm delete component Codec card" }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(within(list).getByRole("button", { name: "Confirm delete component Codec card" }));
     await waitFor(() => expect(list.textContent).toContain("component has child components"));
     expect(within(list).getByRole("link", { name: "Codec card" })).toBeTruthy();
+  });
+});
+
+// What a delete takes from other components (#3820): asked as the dialog
+// opens, shown before the person can confirm.
+describe("a delete that costs other components their history", () => {
+  const button = () => within(dialog()).getByRole("button", { name: "Delete component" }) as HTMLButtonElement;
+
+  it("holds the delete until the answer is in, then warns", async () => {
+    let answerWith!: (t: string | null) => void;
+    const warning = vi.fn(() => new Promise<string | null>((r) => (answerWith = r)));
+    const answer = confirmDelete({ kind: "component", name: "ucc", warning });
+    await screen.findByRole("alertdialog");
+    expect(button().disabled).toBe(true);
+    expect(dialog().textContent).toContain("Checking what goes with it");
+    answerWith(historyWarning({ components_losing_history: 12, systems_losing_history: 0 }, "component"));
+    const note = await within(dialog()).findByTestId("delete-warning");
+    expect(note.textContent).toContain("12 other components lose history if you delete this.");
+    expect(note.textContent).toContain("end the relationships and keep this component");
+    expect(warning).toHaveBeenCalledTimes(1);
+    expect(button().disabled).toBe(false);
+    fireEvent.click(button());
+    await expect(answer).resolves.toBe(true);
+  });
+
+  it("says nothing more when no component loses any", async () => {
+    void confirmDelete({ kind: "component", name: "codec", warning: async () => historyWarning({ components_losing_history: 0, systems_losing_history: 0 }, "component") });
+    await screen.findByRole("alertdialog");
+    await waitFor(() => expect(button().disabled).toBe(false));
+    expect(within(dialog()).queryByTestId("delete-warning")).toBeNull();
+    expect(dialog().textContent).not.toContain("Checking");
+  });
+
+  it("says when it could not check, and still lets the person delete", async () => {
+    void confirmDelete({ kind: "component", name: "ucc", warning: () => Promise.reject({ status: 500 }) });
+    await screen.findByRole("alertdialog");
+    expect((await within(dialog()).findByTestId("delete-warning")).textContent).toContain("Could not check");
+    expect(button().disabled).toBe(false);
+  });
+
+  it("drops a late answer to a dialog that has closed", async () => {
+    let late!: (t: string | null) => void;
+    void confirmDelete({ kind: "component", name: "ucc", warning: () => new Promise<string | null>((r) => (late = r)) });
+    await screen.findByRole("alertdialog");
+    void confirmDelete({ kind: "tag", name: "floor-3" });
+    await screen.findByRole("alertdialog", { name: 'Delete tag "floor-3"?' });
+    late("12 other components lose history if you delete this.");
+    await Promise.resolve();
+    flush();
+    expect(within(dialog()).queryByTestId("delete-warning")).toBeNull();
+  });
+
+  it("warns for a component in the way too, before its own delete", async () => {
+    previewDeleteComponent.mockResolvedValue({ components_losing_history: 1, systems_losing_history: 0 });
+    const blocked = { status: 409, detail: "in the way", blockers: [{ kind: "component", id: CARD, name: "codec-card", label: "Codec card" }], blockers_hidden: 0 };
+    void confirmDelete({ kind: "location", name: "room", run: () => Promise.reject(blocked) });
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete location" }));
+    const list = await within(dialog()).findByTestId("delete-blockers");
+    expect(previewDeleteComponent).not.toHaveBeenCalled();
+    fireEvent.click(within(list).getByRole("button", { name: "Delete component Codec card" }));
+    expect((await within(list).findByTestId("delete-warning")).textContent).toContain("1 other component loses history if you delete this.");
+    expect(previewDeleteComponent).toHaveBeenCalledWith(CARD);
+    expect(deleteComponent).not.toHaveBeenCalled();
   });
 });

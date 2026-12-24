@@ -1,0 +1,78 @@
+---
+title: "A value says who reported it and what it is about"
+date: 2026-12-23
+status: Accepted
+summary: "Every value, event and log line a service reports about a record stores its source (the service, and the record it named) and its subject (the component or system the record is linked to). With no link the subject is empty and the row is kept, with its history, under the record. Making a link gives the record's stored rows their subject from the link's start on. Ending one leaves the past where it is. Purging one takes back what came through it. Reads and rules stay as they were."
+refs: [3820, 3624, 3739, 3760, 3778, 3889, 3773, 3840, 3879, 3987, 1282, 2865]
+---
+
+- **Date:** 2026-12-23 | **Status:** Accepted | **Pages:** [relationships](/concepts/fleet/relationships/#who-reported-a-value-and-what-it-is-about), [collection](/concepts/collection/#shared-api-collection-one-component-many-owners), [storage](/developer/architecture/storage/#a-services-records)
+- **Context:** a service, such as a meeting platform, reports values about things it knows by its own ids. We
+  call each one a record. A link says which of our components or systems a record is. Before this, a record's
+  values were stored only once it was linked. Until then the service kept the latest of each, with no
+  history, so a week of waiting for an approval was a week of lost history. A value on a linked component
+  already named the service it came through ([ADR-3739](/developer/architecture/decisions/adr-3739/)), but
+  not the record, so a wrong link could not be undone. Two designs were built and measured. The first kept
+  every value on the service, and had each read of a component work out the links and their dates. The second
+  is this one.
+- **Decision:** (#3820)
+  1. **A value stores its source and its subject.** The source is the component that reported it, and for a
+     service the record it named. The subject is the component or system it is about. Most values are about
+     the component that reported them. A driver says when a value is about something else, by the record it
+     names.
+  2. **A link is what allows a service's values to name a subject.** Nothing else can: not a push, not the
+     service, not an older batch. A landing reads the link again in its own transaction and is worked out
+     afresh when it changed.
+  3. **With no link the subject is empty.** The row belongs to the record: it is kept with its full history,
+     no page of a component or system shows it, and no rule evaluates it.
+  4. **Making a link gives the stored rows their subject,** from the time the link starts, which is when the
+     match first proposed it ([ADR-3889](/developer/architecture/decisions/adr-3889/)). Rows from before stay
+     with the record. The current values change hands in the link's own transaction, so they show at once. The
+     rest follow in the background, a bounded part at a time, and another server finishes if this one stops.
+  5. **Rules on current values do not wait. Rules that look back do.** While a component's or a system's rows
+     are still changing hands, a rule over a window, a rule on a value's age, and a calc rule over a window or a
+     fold do not evaluate it. They evaluate it once the rows have moved.
+  6. **Ending a link leaves the past where it is.** New values have no subject. An alarm or a streak that stood
+     on the record's value alone clears, with the reason `link_ended`. One that had already run its time raises
+     first. The end waits for the evaluations in flight, so none can raise from a value it read before the end.
+  7. **Purging an ended link takes back what came through it,** since it was never true. The rows go back to the
+     record with their history, and the next link starts where the wrong one did. Closed alarms stay as they
+     were ([#3987](https://github.com/hyperscaleav/omniglass/issues/3987)).
+  8. **A value counts as current while its own record's link stands.** Two records of one service on one
+     component are two sources, and one ending leaves the other's value standing.
+  9. **Deleting a service deletes everything it reported,** and the console, the API and the CLI say first how
+     many components and systems lose history. It is a count with no names, since some may be outside what the
+     person may read.
+  10. **A record never linked goes whole** once the service has not reported it for the metric or property
+      retention window, whichever is longer: its values, events and log lines. A record that is linked, or ever
+      was, keeps what any component keeps.
+  11. **The upgrade moves no stored value.** A metric series is given its record where the service only ever had
+      one link to that component or system. Older properties, events and log lines do not name their record, so
+      purging a wrong link does not take those back.
+- **Why this one:** both designs passed the same tests. Each was run against the version before it on a fleet of
+  3,000 systems and 4,263 records. The two were compared with the version before in separate runs:
+
+  | Against the version before | Values stay on the service | Source and subject |
+  | --- | --- | --- |
+  | Database time to land values | +21.5% | -2.1% |
+  | Database time for calculated values | +8.5% | -5.9% |
+  | Server CPU | +1.8% | -4.7% |
+  | Lines added in the trial | about 4,700 | about 1,600 |
+
+  With source and subject, the slowest 1% of landings took 3.9% less time, and the database wrote 1.3% more to
+  its log. The rule results were the same in every run.
+- **What it costs:** a change of link rewrites stored rows, so it takes longer the more history there is, and
+  everything worked out from a value has to hear when its subject changes. That list is kept beside the code
+  that changes one, and a test fails when a new store is on neither side of it. A link on a record whose values
+  are still moving for the change before waits for them.
+- **Rejected:**
+  - Keeping values on the service and following the link on every read. Every reader had to change, and every
+    landing paid for it.
+  - Putting the record's id into the value's `instance`. A part of a record keeps the real instance, and long
+    text in an index is what made the first design's landings slow.
+  - Guessing the record of older rows where a service had several links to one component. A wrong guess would
+    hand a value to the wrong thing at the next purge.
+  - Refusing to delete a service that has history, or copying it out first.
+- **Consequences:** a record's parts are not told apart beyond their instance
+  ([#3840](https://github.com/hyperscaleav/omniglass/issues/3840)). How long a record nobody linked is kept is
+  not a setting yet ([#3773](https://github.com/hyperscaleav/omniglass/issues/3773)).

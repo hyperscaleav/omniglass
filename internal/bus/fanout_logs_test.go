@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -15,8 +16,9 @@ import (
 // through ("-" for none), sorted.
 func (f *fanIngest) logsHeld(t *testing.T) []string {
 	t.Helper()
-	rows, err := f.conn.Query(f.ctx, `select c.name, l.message, coalesce(o.name, '-'), l.instance
-		from log_line l join component c on c.id = l.component_id left join component o on o.id = l.upstream_component_id`)
+	rows, err := f.conn.Query(f.ctx, `select coalesce(c.name, 'record ' || r.value), l.message, coalesce(o.name, '-'), l.instance
+		from log_line l left join component c on c.id = l.component_id left join component o on o.id = l.upstream_component_id
+		left join service_record r on r.id = l.record_id`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +72,7 @@ func TestALogLineLandsOnItsRecordsComponentOnce(t *testing.T) {
 		"meetings-cloud|about a system|-|[]",
 		"meetings-cloud|about nothing|-|[]",
 		"meetings-cloud|invalid record|-|[]",
-		"meetings-cloud|unmatched record|-|[]",
+		"record zr-x|unmatched record|meetings-cloud|[]",
 	}
 	for _, lane := range []string{"webhook", "outpost"} {
 		f := newFanIngest(t)
@@ -107,7 +109,8 @@ func TestALogLineLandsOnItsRecordsComponentOnce(t *testing.T) {
 }
 
 // TestALogLineFollowsTheRelationshipEnd: a relationship that ended places
-// nothing, so a line naming its record stays on the managing component.
+// nothing, so a line naming its record is about the record alone (#3820). The
+// managing component's own Logs page shows it.
 func TestALogLineFollowsTheRelationshipEnd(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
@@ -121,7 +124,11 @@ func TestALogLineFollowsTheRelationshipEnd(t *testing.T) {
 	f.end(t, rel)
 	subject, ev := f.webhookLane(&ogv1.TelemetryBatch{Logs: []*ogv1.LogLine{{Message: "late", Identity: &ogv1.Identity{Key: "ucc-room-id", Value: "zr-c"}}}})
 	f.deliver(t, subject, ev, "")
-	if got := f.logsHeld(t); len(got) != 1 || got[0] != "meetings-cloud|late|-|[]" {
-		t.Errorf("log lines = %v, want the one on the managing component", got)
+	if got := f.logsHeld(t); len(got) != 1 || got[0] != "record zr-c|late|meetings-cloud|[]" {
+		t.Errorf("log lines = %v, want the one about the record", got)
+	}
+	page, err := f.gw.ListComponentLogs(f.ctx, "meetings-cloud", storage.HistoryRange{Window: time.Hour}, 10, storage.LogFilter{})
+	if err != nil || len(page) != 1 || page[0].Message != "late" {
+		t.Errorf("the managing component's page = %+v (%v), want the line", page, err)
 	}
 }

@@ -239,9 +239,9 @@ Every sample a record yields carries its record key on the wire. A record whose 
 nothing, and record faults collapse to one per kind per run, so a renamed id field is one fault rather
 than thousands. A log line may name its record the same way a value does. It lands once, on the
 component its record is about, and it names the managing component it came through. A line with no
-record, a record no relationship matches, or a record about a system stays on the managing component
-itself, since a system keeps no log of its own. A record no relationship matches is also listed in the
-managing component's unmatched records. The record key names a record, never an owner: only the
+record, or about a system, is the managing component's own, since a system keeps no log of its own. A line of a
+record no relationship matches shows on the managing component's Logs until one does, and the record is listed
+in its unmatched records. The record key names a record, never an owner: only the
 managing component's [relationships](/concepts/fleet/relationships/) say what the record is about
 ([below](#shared-api-collection-one-component-many-owners)).
 
@@ -529,15 +529,17 @@ one credential. We call it a **service**. Its data lands on the systems and comp
 - **Each value lands once.** It lands on the system or component, never also on the service, and only
   for a `collected` key. It lands at the empty instance, and its `source` names the service and how
   the value came in: `<component>/<endpoint>` for a poll, `<component>/<sender>` for a push that names
-  its sender, or `<component>/push` for one that names none. A value that names no record lands on the service as before.
+  its sender, or `<component>/push` for one that names none. It also stores the record it came from
+  ([who reported a value, and what it is about](/concepts/fleet/relationships/#who-reported-a-value-and-what-it-is-about)). A value that names no record lands on the service.
 - **The owner can be a system.** What a platform says *about a system* belongs to the system. Make a
   virtual component only for a real member of it.
 - **Unmatched records are kept**, never dropped and never put on the service by mistake. A record with
-  no relationship waits in the service's **unmatched records**
+  no relationship keeps all its values, with their history, about nothing but itself, and waits in the service's
+  **unmatched records**
   (`GET /components/{name}/unmatched`, shown to someone who may update the service, with `component:update`
   on it; making a link takes [more than that](/concepts/access/identity-access/#who-decides-a-link)): one row per key and value, with a count, when it was first and last
-  heard, and the relationship type that would match it. A service keeps at most 1024, and lets go of one it has not heard
-  for seven days. Make the relationship and the next value naming the record lands, with no restart.
+  heard, and the relationship type that would match it. A service lists at most 1024, and lets go of one it has not heard
+  for seven days. Make the relationship and the values the record sent since it starts show on what it names, with no restart.
 
 Treat a vendor's own status as an input to a system's health, not the health: corroborate a reported
 "offline" before marking the system down ([health](/concepts/health-and-alarms/health/)). A

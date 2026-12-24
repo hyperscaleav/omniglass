@@ -38,6 +38,9 @@ type LogLineWrite struct {
 	// line the ingest placed on the component its record is about, empty on a
 	// line a component reported itself.
 	UpstreamID string
+	// Record is the record of UpstreamID the line names, nil for none. With no
+	// link the record is the line's owner (OwnerKind 'record').
+	Record *RecordRef
 }
 
 // OutpostLogWrite is one of an outpost's own log lines to persist: the self-log lane
@@ -166,27 +169,36 @@ func (p *PG) writeLogLines(ctx context.Context, tx pgx.Tx, lines []LogLineWrite)
 		return nil
 	}
 	n := len(lines)
+	clock := sampleClock{q: tx}
 	ts := make([]time.Time, n)
 	arcs := make([]string, n)
 	instances := make([]string, n)
 	sources := make([]string, n)
 	messages := make([]string, n)
-	upstreams := make([]string, n)
+	upstreams, records := make([]string, n), make([]string, n)
 	sevs, facs, attrs, labels, corrs := make([]*string, n), make([]*string, n), make([]*string, n), make([]*string, n), make([]*string, n)
 	for i, l := range lines {
-		upstreams[i] = l.UpstreamID
-		if l.OwnerKind != "component" {
+		upstreams[i], records[i] = l.UpstreamID, l.Record.id()
+		if l.OwnerKind != "component" && l.OwnerKind != ownerRecord {
 			return fmt.Errorf("storage: log line %s: log_line is component-owned (#589), refusing owner_kind %q (an outpost's self-logs land in outpost_log)", l.OwnerID, l.OwnerKind)
 		}
 		ts[i] = l.TS
 		if ts[i].IsZero() {
 			ts[i] = time.Now().UTC()
 		}
-		arc, err := p.ownerArcValue(ctx, tx, "component", l.OwnerID)
+		if l.Record != nil {
+			var err error
+			if ts[i], err = clock.cap(ctx, "", l.Record, ts[i]); err != nil {
+				return err
+			}
+		}
+		arc, err := p.ownerArcValue(ctx, tx, l.OwnerKind, l.OwnerID)
 		if err != nil {
 			return fmt.Errorf("storage: log line %s: %w", l.OwnerID, err)
 		}
-		arcs[i] = arc
+		if l.OwnerKind != ownerRecord {
+			arcs[i] = arc
+		}
 		// Every writer's line is held here to what the lane shares (#1145):
 		// the severity on RFC 5424's canonical set (a word the table does not
 		// know kept as severity_raw), the message and attributes within
@@ -205,20 +217,20 @@ func (p *PG) writeLogLines(ctx context.Context, tx pgx.Tx, lines []LogLineWrite)
 	// order by construction, not by trusting the sequence to follow the
 	// insert's row order (the pattern InsertEvents uses).
 	rows, err := tx.Query(ctx, `with u as (
-			select * from unnest($1::timestamptz[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[], $10::text[], $11::text[])
-				with ordinality as u(ts, arc, instance, source, severity, facility, message, attributes, labels, correlation_id, upstream, ord)
+			select * from unnest($1::timestamptz[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[], $10::text[], $11::text[], $12::text[])
+				with ordinality as u(ts, arc, instance, source, severity, facility, message, attributes, labels, correlation_id, upstream, record, ord)
 		), a as (
 			select u.ord, nextval(pg_get_serial_sequence('log_line', 'id')) as id from u
 		), ins as (
-			insert into log_line (id, ts, component_id, instance, source, severity, facility, message, attributes, labels, correlation_id, upstream_component_id)
+			insert into log_line (id, ts, component_id, instance, source, severity, facility, message, attributes, labels, correlation_id, upstream_component_id, record_id)
 			overriding system value
-			select a.id, u.ts, u.arc::uuid, u.instance, u.source, u.severity, u.facility, u.message, u.attributes::jsonb, u.labels::jsonb, u.correlation_id,
-				nullif(u.upstream, '')::uuid
+			select a.id, u.ts, nullif(u.arc, '')::uuid, u.instance, u.source, u.severity, u.facility, u.message, u.attributes::jsonb, u.labels::jsonb, u.correlation_id,
+				nullif(u.upstream, '')::uuid, nullif(u.record, '')::uuid
 			from u join a on a.ord = u.ord
 			returning id, received_at
 		)
 		select a.id, ins.received_at from a join ins on ins.id = a.id order by a.ord`,
-		ts, arcs, instances, sources, sevs, facs, messages, attrs, labels, corrs, upstreams)
+		ts, arcs, instances, sources, sevs, facs, messages, attrs, labels, corrs, upstreams, records)
 	type landedLine struct {
 		id       int64
 		received time.Time
@@ -237,7 +249,7 @@ func (p *PG) writeLogLines(ctx context.Context, tx pgx.Tx, lines []LogLineWrite)
 		return fmt.Errorf("storage: insert log lines: %d rows landed for a batch of %d", len(landed), n)
 	}
 	for i, l := range landed {
-		landedRows(ctx, tail.Row{Lane: tail.LaneLog, OwnerKind: "component", OwnerID: arcs[i], Instance: instances[i], TS: ts[i],
+		landedRows(ctx, tail.Row{Lane: tail.LaneLog, OwnerKind: lines[i].OwnerKind, OwnerID: arcs[i], Instance: instances[i], TS: ts[i],
 			ID: l.id, ReceivedAt: l.received, Message: messages[i], Severity: nullText(sevs[i]), Facility: nullText(facs[i]), Channel: sources[i],
 			Attributes: nullJSON(attrs[i]), UpstreamID: upstreams[i]})
 	}
@@ -365,6 +377,18 @@ func nullableLogFields(severity, facility, correlationID string, attributes, lab
 	return sev, fac, corr, attrs, labels
 }
 
+// ownLinesSQL is the log lines on a component's own page ($1): those about it,
+// and those it reported about a record with no subject, which have no other
+// page to show on.
+//
+// Each is a range of an index of its own, newest first. rest is what follows
+// each one's where, so a page puts its order and its limit there: read as one
+// list, all of both would be sorted to show the first few.
+func ownLinesSQL(rest string) string {
+	return `((select * from log_line where component_id = $1::uuid` + rest + `)
+		union all (select * from log_line where upstream_component_id = $1::uuid and num_nonnulls(component_id) = 0` + rest + `))`
+}
+
 // ListComponentLogs returns a component's raw log lines newest-first, inside
 // window (counted back from the DATABASE's clock, tsSince, #719), capped at
 // limit and narrowed by filter (#1145). Mirrors ListComponentEvents.
@@ -383,13 +407,11 @@ func (p *PG) ListComponentLogs(ctx context.Context, componentRef string, rng His
 	if err != nil {
 		return nil, err
 	}
-	rows, err := p.pool.Query(ctx, fmt.Sprintf(`
+	page := ` order by ` + logArrival + ` desc, id desc limit $2`
+	rows, err := p.pool.Query(ctx, `
 		select id, ts, instance, source,
-			coalesce(severity, ''), coalesce(facility, ''), message, attributes, labels, coalesce(correlation_id, ''), received_at, %s
-		from log_line
-		where component_id = $1::uuid and %s%s
-		order by %s desc, id desc
-		limit $2`, logUpstreamCols, bound, cond, logArrival), args...)
+			coalesce(severity, ''), coalesce(facility, ''), message, attributes, labels, coalesce(correlation_id, ''), received_at, `+logUpstreamCols+`
+		from `+ownLinesSQL(" and "+bound+cond+page)+` log_line`+page, args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list logs %s: %w", componentRef, err)
 	}
@@ -419,10 +441,9 @@ func (p *PG) ListComponentLogSources(ctx context.Context, componentRef string, r
 		return nil, err
 	}
 	bound, args := rng.predicate(logArrival, c.ID)
-	return p.logSources(ctx, fmt.Sprintf(`
-		select distinct source from log_line
-		where component_id = $1::uuid and source <> '' and %s
-		order by source limit 50`, bound), args)
+	return p.logSources(ctx, `
+		select distinct source from `+ownLinesSQL(" and source <> '' and "+bound)+` log_line
+		order by source limit 50`, args)
 }
 
 // logSources reads a distinct-source query.

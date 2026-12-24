@@ -145,7 +145,7 @@ func writeUnmatchedRecords(ctx context.Context, tx pgx.Tx, us []UnmatchedRecordW
 			where f.service_id = g.upstream_component_id and f.key_id = g.key_id and f.value = g.value and not f.compared and not g.aged
 		)
 		delete from service_record s using gone g
-		where g.aged and s.service_id = g.upstream_component_id and s.key_id = g.key_id and s.value = g.value
+		where g.aged and s.service_id = g.upstream_component_id and s.key_id = g.key_id and s.value = g.value and not `+recordHasValuesSQL("s.id")+`
 			and not exists (select 1 from manages_relationship r where r.upstream_component_id = s.service_id
 				and r.key_id = s.key_id and r.value = s.value and r.ended_at is null)`,
 		managers, UnmatchedBound, UnmatchedMaxAge.String()); err != nil {
@@ -158,7 +158,7 @@ func writeUnmatchedRecords(ctx context.Context, tx pgx.Tx, us []UnmatchedRecordW
 	if _, err := tx.Exec(ctx, `
 		with aged as (
 			select s.service_id, s.key_id, s.value from service_record s
-			where s.service_id = any($1::uuid[]) and s.heard_at < now() - $2::interval
+			where s.service_id = any($1::uuid[]) and s.heard_at < now() - $2::interval and not `+recordHasValuesSQL("s.id")+`
 				and not exists (select 1 from manages_relationship r where r.upstream_component_id = s.service_id
 					and r.key_id = s.key_id and r.value = s.value and r.ended_at is null)
 				-- One this batch or a recent one heard is on the list, and not

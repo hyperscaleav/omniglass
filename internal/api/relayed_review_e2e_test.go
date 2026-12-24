@@ -56,7 +56,7 @@ func TestAPropertyShowsWhenItWasLastReportedOverHTTP(t *testing.T) {
 		t.Helper()
 		if _, err := r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: id, Writer: storage.PushWriter(), Fanned: &storage.FannedRows{
 			Writer: storage.FanoutWriter(r.manager), Relationships: []string{rel},
-			Properties: []storage.PropertySampleWrite{{OwnerKind: "system", OwnerID: sysID, Key: "call-state", Value: "idle", Source: "meetings-cloud/http", TS: at}}}}); err != nil {
+			Properties: []storage.PropertySampleWrite{{OwnerKind: "system", OwnerID: sysID, Key: "call-state", Value: "idle", Source: "meetings-cloud/http", TS: at, Record: linkedRecord(t, r.ctx, conn, rel)}}}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -214,8 +214,8 @@ func TestAManagersReportedReadsTakeOneOwnerOverHTTP(t *testing.T) {
 	}
 	if _, err := r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: "own-1", Writer: storage.PushWriter(), Fanned: &storage.FannedRows{
 		Writer: storage.FanoutWriter(r.manager), Relationships: []string{rel},
-		Metrics: []storage.MetricSampleWrite{{OwnerKind: "system", OwnerID: sysID, Key: "participant-count", Value: 7, Source: "meetings-cloud/http"}},
-		Events:  []storage.EventWrite{{OwnerKind: "system", OwnerID: sysID, Key: "call-started", Message: "boardroom call", Source: "meetings-cloud/http"}}}}); err != nil {
+		Metrics: []storage.MetricSampleWrite{{OwnerKind: "system", OwnerID: sysID, Key: "participant-count", Value: 7, Source: "meetings-cloud/http", Record: linkedRecord(t, r.ctx, conn, rel)}},
+		Events:  []storage.EventWrite{{OwnerKind: "system", OwnerID: sysID, Key: "call-started", Message: "boardroom call", Source: "meetings-cloud/http", Record: linkedRecord(t, r.ctx, conn, rel)}}}}); err != nil {
 		t.Fatal(err)
 	}
 	get := func(tok, read, q string, status int) []byte {

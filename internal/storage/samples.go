@@ -41,6 +41,9 @@ type MetricSampleWrite struct {
 	Value        float64
 	Source       string
 	TS           time.Time
+	// Record is the record of a service the sample was reported about, nil
+	// for any other (record_ref.go).
+	Record *RecordRef
 }
 
 // MetricSample is a stored observed/derived metric row (read side).
@@ -69,6 +72,8 @@ func ownerColumn(kind string) (string, error) {
 		return "location_id", nil
 	case "outpost":
 		return "outpost_id", nil
+	case ownerRecord:
+		return "record_id", nil
 	default:
 		return "", ErrUnknownOwnerKind
 	}
@@ -181,6 +186,10 @@ func onCommit(ctx context.Context, fn func()) {
 func landedRows(ctx context.Context, rows ...tail.Row) {
 	if h, ok := ctx.Value(commitHooksKey{}).(*commitHooks); ok {
 		for _, r := range rows {
+			// What a record with no subject says is on nobody's page.
+			if r.OwnerKind == ownerRecord {
+				continue
+			}
 			// The row as a read finds it: Postgres keeps microseconds.
 			r.TS, r.ReceivedAt = r.TS.Truncate(time.Microsecond), r.ReceivedAt.Truncate(time.Microsecond)
 			h.landed = append(h.landed, r)
@@ -344,7 +353,7 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) (
 		if ts.IsZero() {
 			ts = time.Now().UTC()
 		}
-		if stamps[i], err = clock.cap(ctx, ev.Key, ts); err != nil {
+		if stamps[i], err = clock.cap(ctx, ev.Key, ev.Record, ts); err != nil {
 			return err
 		}
 		stamps[i] = metrictime.MetricTime(stamps[i])
@@ -422,42 +431,49 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) (
 	// it and conflicts, the sample finds no series, and the statement fails on
 	// series_id's NOT NULL, as it does for an unknown type name. The ingest
 	// redelivers such a batch (IsRefusedWrite), which finds the series committed.
+	//
+	// The lookup of a known series cannot be merged into a join (offset 0), so
+	// each is found by its key. Joined, Postgres at times read every series of
+	// the service and compared each with every one of the batch: 50 to 100 ms,
+	// where the lookups take 2.
 	const metricInsertSQL = `with u as (
-		select u.ts, u.owner_kind, u.owner::uuid as owner, coalesce(mt.id, qt.id) as type_id, u.instance, u.value, u.source, u.ord
-		from unnest($1::timestamptz[], $2::text[], $3::text[], $4::text[], $5::text[], $6::float8[], $7::text[], $14::text[])
-			with ordinality as u(ts, owner_kind, owner, key, instance, value, source, ns, ord)
+		select u.ts, u.owner_kind, u.owner::uuid as owner, coalesce(mt.id, qt.id) as type_id, u.instance, u.value, u.source, u.ord,
+			nullif(u.record, '')::uuid as record, u.proposal
+		from unnest($1::timestamptz[], $2::text[], $3::text[], $4::text[], $5::text[], $6::float8[], $7::text[], $14::text[], $15::text[], $16::int[])
+			with ordinality as u(ts, owner_kind, owner, key, instance, value, source, ns, record, proposal, ord)
 		left join metric_type_in_effect() mt on mt.name = u.key and u.ns = ''
 		left join metric_type qt on qt.namespace = u.ns and qt.name = u.key and u.ns <> ''
 	),
-	k as (select distinct type_id, owner_kind, owner, instance, source from u where type_id is not null),
+	k as (select distinct type_id, owner_kind, owner, instance, source, record, proposal from u where type_id is not null),
 	known as (
-		select s.id, s.owner_id, s.metric_type_id, s.instance, s.source
-		from k join metric_series s on s.owner_id = k.owner and s.metric_type_id = k.type_id
+		select s.id, s.owner_id, s.metric_type_id, s.instance, s.source, s.record_id
+		from k cross join lateral (select s.* from metric_series s where s.owner_id = k.owner and s.metric_type_id = k.type_id
 			and s.instance = k.instance and s.provenance = $8::text and s.source = k.source
 			and s.collector_outpost_id is not distinct from $12::uuid
 			and s.upstream_component_id is not distinct from $13::uuid
+			and s.record_id is not distinct from k.record and s.record_proposal = k.proposal offset 0) s
 	),
 	fresh as (
 		insert into metric_series (metric_type_id, owner_kind, component_id, system_id, location_id, outpost_id,
-			instance, provenance, source, collector_outpost_id, upstream_component_id)
+			instance, provenance, source, collector_outpost_id, upstream_component_id, record_id, record_proposal)
 		select k.type_id, k.owner_kind,
 			case when k.owner_kind = 'component' then k.owner end,
 			case when k.owner_kind = 'system' then k.owner end,
 			case when k.owner_kind = 'location' then k.owner end,
 			case when k.owner_kind = 'outpost' then k.owner end,
-			k.instance, $8::text, k.source, $12::uuid, $13::uuid
+			k.instance, $8::text, k.source, $12::uuid, $13::uuid, k.record, k.proposal
 		from k
 		where not exists (select 1 from known n where n.owner_id = k.owner and n.metric_type_id = k.type_id
-			and n.instance = k.instance and n.source = k.source)
+			and n.instance = k.instance and n.source = k.source and n.record_id is not distinct from k.record)
 		on conflict do nothing
-		returning id, owner_id, metric_type_id, instance, source
+		returning id, owner_id, metric_type_id, instance, source, record_id
 	),
 	series as (select * from known union all select * from fresh),
 	landed as (
 		insert into metric (series_id, ts, value, source_rule, source_rule_version, source_rule_id)
 		select s.id, u.ts, u.value, $9::text, $10::bigint, $11::uuid
 		from u left join series s on s.owner_id = u.owner and s.metric_type_id = u.type_id
-			and s.instance = u.instance and s.source = u.source
+			and s.instance = u.instance and s.source = u.source and s.record_id is not distinct from u.record
 		order by u.ord
 		returning series_id, ts, id, value),
 	fold_late as (
@@ -500,12 +516,14 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) (
 		values := make([]float64, len(idx))
 		sources := make([]string, len(idx))
 		namespaces := make([]string, len(idx))
+		records, proposals := make([]string, len(idx)), make([]int32, len(idx))
 		for j, i := range idx {
+			records[j], proposals[j] = evs[i].Record.of(evs[i].OwnerKind)
 			ts[j], kinds[j], owners[j], keys[j] = stamps[i], evs[i].OwnerKind, arcs[i], evs[i].Key
 			instances[j], values[j], sources[j], namespaces[j] = evs[i].Instance, evs[i].Value, evs[i].Source, evs[i].Namespace
 		}
 		rows, err := tx.Query(ctx, metricInsertSQL,
-			ts, kinds, owners, keys, instances, values, sources, provenance, sourceRule, sourceVersion, sourceRuleID, collector, w.managedBy(), namespaces)
+			ts, kinds, owners, keys, instances, values, sources, provenance, sourceRule, sourceVersion, sourceRuleID, collector, w.managedBy(), namespaces, records, proposals)
 		if err == nil {
 			for rows.Next() {
 				var id, series int64
@@ -889,12 +907,15 @@ func (p *PG) ListMetricSeriesRange(ctx context.Context, ownerKind, ownerRef, key
 // the batch's). Two endpoints observing one component's own value (the empty
 // instance, #2885) are two series, so they land in the one statement.
 func metricSeriesKey(ev MetricSampleWrite, arc string) string {
-	return ev.OwnerKind + "\x00" + arc + "\x00" + ev.Namespace + "\x00" + ev.Key + "\x00" + ev.Instance + "\x00" + ev.Source
+	return ev.OwnerKind + "\x00" + arc + "\x00" + ev.Namespace + "\x00" + ev.Key + "\x00" + ev.Instance + "\x00" + ev.Source + "\x00" + ev.Record.id()
 }
 
 // judgedBare reports whether the rules addressing the sample's key by its
 // bare name judge it: a bare sample, or one flagged BareInEffect (#1457).
-func (w MetricSampleWrite) judgedBare() bool { return w.Namespace == "" || w.BareInEffect }
+// No rule addresses a record with no subject.
+func (w MetricSampleWrite) judgedBare() bool {
+	return w.OwnerKind != ownerRecord && (w.Namespace == "" || w.BareInEffect)
+}
 
 // sampleTime is a sample's time as the marking compares it: its own, or now
 // for one a write stamps itself.

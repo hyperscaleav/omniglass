@@ -32,6 +32,8 @@ type PropertySampleWrite struct {
 	Value        string
 	Source       string
 	TS           time.Time
+	// Record is read as MetricSampleWrite's.
+	Record *RecordRef
 }
 
 // PropertySample is a stored observed/derived property row (read side). Value
@@ -82,7 +84,7 @@ func (p *PG) writePropertySamples(ctx context.Context, tx pgx.Tx, w KeyWriter, e
 
 // propertyOwnerKinds is the order a property batch lands its owner kinds in,
 // one statement each (writePropertySets).
-var propertyOwnerKinds = []string{"component", "system", "location", "outpost"}
+var propertyOwnerKinds = []string{"component", "system", "location", "outpost", ownerRecord}
 
 // writePropertySets is the property lane's sample-write path, in the
 // caller's transaction: the ingest's observed batch or a calc rule's
@@ -188,7 +190,7 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 		if ts.IsZero() {
 			ts = time.Now().UTC()
 		}
-		if stamps[i], err = clock.cap(ctx, ev.Key, ts); err != nil {
+		if stamps[i], err = clock.cap(ctx, ev.Key, ev.Record, ts); err != nil {
 			return 0, err
 		}
 	}
@@ -212,6 +214,11 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 			return nil
 		}
 		col, _ := ownerColumn(kind)
+		// The record is the row's owner, or beside it.
+		recordCol, recordVal := ", record_id", ", u.record"
+		if kind == ownerRecord {
+			recordCol, recordVal = "", ""
+		}
 		guard := ""
 		if transitionOnly {
 			// An observed guard names its provenance as a literal, so the
@@ -234,33 +241,34 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 				where latest.value = to_jsonb(u.value))`, col, prov, sameObserverSQL(w.managedBy() != nil))
 		}
 		sql := fmt.Sprintf(`with u as (
-				select u.ts, u.owner::uuid as owner, pt.id as type_id, u.instance, u.value, u.source, u.ord
-				from unnest($1::timestamptz[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $13::text[])
-					with ordinality as u(ts, owner, key, instance, value, source, ns, ord)
+				select u.ts, u.owner::uuid as owner, pt.id as type_id, u.instance, u.value, u.source, u.ord, nullif(u.record, '')::uuid as record
+				from unnest($1::timestamptz[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $13::text[], $14::text[])
+					with ordinality as u(ts, owner, key, instance, value, source, ns, record, ord)
 				left join property_type_in_effect() it on it.name = u.key and u.ns = ''
 				left join property_type qt on qt.namespace = u.ns and qt.name = u.key and u.ns <> ''
 				cross join lateral (select coalesce(it.id, qt.id) as id) pt
 			),
 			ins as (
-				insert into property (ts, owner_kind, %[1]s, property_type_id, instance, value, provenance, source, source_rule, source_rule_version, source_rule_id, upstream_component_id)
+				insert into property (ts, owner_kind, %[1]s, property_type_id, instance, value, provenance, source, source_rule, source_rule_version, source_rule_id, upstream_component_id%[3]s)
 				select u.ts, $7::text, u.owner, u.type_id, u.instance, to_jsonb(u.value),
-					$8::text, u.source, $9::text, $10::bigint, $11::uuid, $12::uuid
+					$8::text, u.source, $9::text, $10::bigint, $11::uuid, $12::uuid%[4]s
 				from u%[2]s
 				order by u.ord
 				returning id, %[1]s as owner, property_type_id, instance, source)
-			select u.ord, ins.id from ins join u on u.owner = ins.owner and u.type_id = ins.property_type_id and u.instance = ins.instance and u.source = ins.source`, col, guard)
+			select u.ord, ins.id from ins join u on u.owner = ins.owner and u.type_id = ins.property_type_id and u.instance = ins.instance and u.source = ins.source`, col, guard, recordCol, recordVal)
 		ts := make([]time.Time, len(idx))
 		owners := make([]string, len(idx))
 		keys := make([]string, len(idx))
 		instances := make([]string, len(idx))
 		values := make([]string, len(idx))
 		sources := make([]string, len(idx))
-		namespaces := make([]string, len(idx))
+		namespaces, records := make([]string, len(idx)), make([]string, len(idx))
 		for j, i := range idx {
+			records[j] = evs[i].Record.id()
 			ts[j], owners[j], keys[j] = stamps[i], arcs[i], evs[i].Key
 			instances[j], values[j], sources[j], namespaces[j] = evs[i].Instance, evs[i].Value, evs[i].Source, evs[i].Namespace
 		}
-		rows, err := tx.Query(ctx, sql, ts, owners, keys, instances, values, sources, kind, provenance, sourceRule, sourceVersion, sourceRuleID, w.managedBy(), namespaces)
+		rows, err := tx.Query(ctx, sql, ts, owners, keys, instances, values, sources, kind, provenance, sourceRule, sourceVersion, sourceRuleID, w.managedBy(), namespaces, records)
 		if err == nil {
 			for rows.Next() {
 				var ord, id int64
@@ -408,7 +416,7 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 // index on upstream_component_id answers it as a condition.
 func sameObserverSQL(managed bool) string {
 	if managed {
-		return `upstream_component_id = $12::uuid and regexp_replace(source, '^.*/', '') = regexp_replace(u.source, '^.*/', '')`
+		return `upstream_component_id = $12::uuid and regexp_replace(source, '^.*/', '') = regexp_replace(u.source, '^.*/', '') and record_id is not distinct from u.record`
 	}
 	return `upstream_component_id is null and source = u.source`
 }
@@ -565,7 +573,7 @@ func (p *PG) PropertyTransitions(ctx context.Context, componentRef, key, instanc
 // source is not judged.
 func liveObserverOfSQL(table, arc, key, transports, native string) string {
 	return "(" + key + " = any(" + native + "::text[]) or " +
-		observerLiveSQL(table+".instance", table+".source", table+".upstream_component_id", "'component'", arc, transports, key, native) + ")"
+		observerLiveSQL(table+".instance", table+".source", table+".upstream_component_id", table+".record_id", "'component'", arc, transports, key, native) + ")"
 }
 
 // ListPropertySeries returns one property series' change history newest
@@ -585,11 +593,11 @@ func (p *PG) ListPropertySeries(ctx context.Context, ownerKind, ownerRef, key st
 		select ts, owner_kind,
 			(select pt.name from property_type pt where pt.id = property.property_type_id), instance, value #>> '{}', provenance, `+sourceRendered("property")+`
 		from property
-		where %s = $1::uuid
+		where %s = $1::uuid and owner_kind = '%s'
 		  and property_type_id = (select id from property_type_in_effect() property_type where name = $2)
 		  and %s
 		order by ts desc
-		limit $3`, col, bound), args...)
+		limit $3`, col, ownerKind, bound), args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list property series %s/%s: %w", ownerRef, key, err)
 	}
@@ -606,7 +614,9 @@ func (p *PG) ListPropertySeries(ctx context.Context, ownerKind, ownerRef, key st
 }
 
 // judgedBare is MetricSampleWrite.judgedBare on the property lane.
-func (w PropertySampleWrite) judgedBare() bool { return w.Namespace == "" || w.BareInEffect }
+func (w PropertySampleWrite) judgedBare() bool {
+	return w.OwnerKind != ownerRecord && (w.Namespace == "" || w.BareInEffect)
+}
 
 // noteReachOutposts notes, as changed, the outpost collecting each endpoint
 // whose reach verdict just moved: the endpoint is the verdict's instance on

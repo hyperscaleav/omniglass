@@ -423,6 +423,11 @@ type Gateway interface {
 	ResetComponentName(ctx context.Context, actorID, name string, read, action scope.Set) (*Component, error)
 	ComponentNameTaken(ctx context.Context, name string, parentRef, locationRef *string, read, locationRead scope.Set) (bool, error)
 	DeleteComponent(ctx context.Context, actorID, name string, read, action scope.Set) error
+	// PreviewDeleteComponent and PreviewDeleteOutpost say how many components and
+	// systems hold history that goes with the delete (#3820): what a person is
+	// warned of before they confirm it. A count, never their names.
+	PreviewDeleteComponent(ctx context.Context, name string, read, action scope.Set) (HistoryLost, error)
+	PreviewDeleteOutpost(ctx context.Context, name string, read, action scope.Set) (HistoryLost, error)
 	// DeleteBlockersOf names what stands in the way of a refused delete of a
 	// component, system or location (#2463): the rows the caller may read on
 	// each blocker's own kind, and a count of the rest. Read-only.
@@ -835,6 +840,12 @@ type Gateway interface {
 	// system its driver's match lines say it is (#3760), in system mode, over
 	// what changed since it last ran.
 	MatchRecords(ctx context.Context) (MatchResult, error)
+	// SettleRecordValues gives the stored values that a change of link left to
+	// move their subject, and has the rules look again (record_fill.go).
+	SettleRecordValues(ctx context.Context) error
+	// PruneRecords is retention for the records a service reported that were
+	// never linked to anything: with all they sent, once silent since before.
+	PruneRecords(ctx context.Context, before time.Time, limit int) (int64, error)
 	// ComparedRecordFields is the fields kept with each record a service
 	// reports, for the ingest to keep beside its catalog.
 	ComparedRecordFields(ctx context.Context) (map[string]bool, error)
@@ -1674,6 +1685,8 @@ type PG struct {
 	// systemCountMu queues this process's system-adding writes ahead of the
 	// advisory lock (WithSystemCountLock, #3434).
 	systemCountMu sync.Mutex
+	// settler fills in what links left (record_subject.go).
+	settler recordSettler
 	// healthSwitched is set once this gateway has seen every system's health
 	// come from its alarms (healthSwitchDone, #3656); it never goes back.
 	healthSwitched atomic.Bool
@@ -1802,7 +1815,9 @@ type PG struct {
 	wideBindingWrites bool
 	// batchHook is a test seam on the pipeline's batches: it is called as a
 	// series batch ("series") and a calc batch ("calc") begins, and an error
-	// fails the batch (eval_fallback_forget_export_test.go).
+	// fails the batch (eval_fallback_forget_export_test.go). A series batch
+	// calls it again ("read") once it has read its newest samples, before it
+	// takes any lock.
 	batchHook func(stage string) error
 }
 
@@ -2009,7 +2024,10 @@ func (p *PG) Ping(ctx context.Context) error {
 }
 
 // Close releases the pool.
-func (p *PG) Close() { p.pool.Close() }
+func (p *PG) Close() {
+	p.waitRecordValues(true)
+	p.pool.Close()
+}
 
 // pgParseReason is pgx's reason a DSN does not parse, without the DSN. pgx
 // quotes the DSN in its error with the user:password masked, but not a

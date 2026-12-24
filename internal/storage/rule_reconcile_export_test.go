@@ -69,7 +69,7 @@ func ExportRuleCandidatesSQL(lane string) string { return ruleCandidatesSQL(rule
 // ExportRuleWindowSQL is a windowed rule's window read ($1 component, $2 key,
 // $3 instance, $4 bucket seconds, $5 buckets, $6 samples a bucket), so a
 // test can EXPLAIN it.
-const ExportRuleWindowSQL = ruleWindowSQL
+var ExportRuleWindowSQL = ruleWindowSQL
 
 // ExportWindowBucketSamples is the most samples a window's bucket reads.
 const ExportWindowBucketSamples = windowBucketSamples

@@ -76,7 +76,8 @@ relationship and make a new one. A component does not manage itself (422): its o
 on it. A chain of managing components that comes back to where it started is refused too (409).
 
 **A record with no relationship is unmatched.** A driver can say how to link it, and then nobody has to:
-see [when a driver matches its records](#when-a-driver-matches-its-records). Until it is linked, its values land nowhere, and the service keeps it in
+see [when a driver matches its records](#when-a-driver-matches-its-records). Until it is linked, its values are kept with their full history, but no
+system or component shows them ([below](#who-reported-a-value-and-what-it-is-about)), and the service lists it in
 its [unmatched records](#unmatched-records). Making the relationship takes the record off that list, and
 ending it lets the record show up there again when it is next heard. Values that landed before you
 ended it stay where they are.
@@ -91,8 +92,8 @@ something a component or a system says. When exactly one thing fits, Omniglass *
 person with rights on both ends approves it. A match never links by itself: a link brings values in and sends
 commands out, so [a person decides it](/concepts/access/identity-access/#who-decides-a-link).
 
-An approved match makes the manages relationship, marked `by: proposal`, and values land from the next
-report on. Commands go through the same relationship, when the driver says how. A match proposes only manages
+An approved match makes the manages relationship, marked `by: proposal`. It starts when the match first
+proposed it, so what the service reported while you were deciding shows too. Commands go through the same relationship, when the driver says how. A match proposes only manages
 relationships: a booking service's records are never matched, so a person makes its schedules relationships
 (or the lab seed does). An approved match to a system makes only the relationship; it never puts the service
 in one of the system's slots.
@@ -206,15 +207,12 @@ These checks ask nothing more of someone who holds both permissions over the who
 ### What is compared
 
 Omniglass keeps the compared values of each record beside it, with its make and model so a person can tell
-what the thing is. It keeps them for every record the service reports, however many. A record the service
-has not reported for seven days goes, unless it is linked. This is checked when the service next reports a
-record that is not linked, a thousand old records at a time. A poll that says the same values again writes
-none of them again.
+what the thing is. It keeps them for every record the service reports, however many. A poll that says the
+same values again writes none of them again.
 
 Until a record is linked, Omniglass also keeps the latest value of each metric and property it sent, so a
-person who may update the service can tell what the thing is doing. Only the latest is kept: no history, and no
-events or logs. `GET /components/{name}/unmatched` returns them as `values`, to someone with `component:update` on the service, as it does the rest of the list. Once the record links, they go,
-and its values land on the component from then on.
+person who may update the service can tell what the thing is doing at a glance. `GET /components/{name}/unmatched` returns them as `values`, to someone with `component:update` on the service, as it does the rest of the list. Once the record links, they go,
+and the component shows [the values themselves](#who-reported-a-value-and-what-it-is-about).
 
 ### Sending through a managing component
 
@@ -313,7 +311,7 @@ values:
 
 **The relationship decides where a record lands, never the sender.** Each record lands on the system
 or component the service's live manages or schedules relationship names. A record that matches none
-lands nowhere and waits in the service's unmatched records. The answer is the same either way, so the
+waits in the service's unmatched records, its values kept. The answer is the same either way, so the
 sender learns nothing about the fleet. Someone who steals the service's token can send false values
 for what it manages or schedules, and for nothing else.
 
@@ -421,6 +419,61 @@ through the relationship still goes while the record is missing.
 - **The relationship API** lists `presence` and `missing_since` on each relationship, on the fleet,
   system and component lists.
 
+## Who reported a value, and what it is about
+
+A meeting platform says a codec is in a call. Two facts matter about that value: the platform said it, and
+it is about the codec. Omniglass stores both on every value, event and log line:
+
+- **The source**: the component that reported it. For a service, also the record it named.
+- **The subject**: the component or system it is about.
+
+Most values are about the component that reported them, so the two are the same. A driver says when a value
+is about something else, by the record it names. A relationship is what allows a service's values to be
+about something else. Nothing the service sends can.
+
+**Before a record is linked**, its values have a source and no subject. They are all kept, with their
+history, under the record. No component's or system's page shows them, and no rule evaluates them.
+
+**When you link it**, the values it sent since the relationship started become about the component or system.
+The current ones show at once. Older ones fill in just after, which takes longer the more there are. What the
+record sent before the relationship started stays with the record. A relationship made by hand starts now.
+One the match proposed starts when it was first proposed.
+
+**While older values fill in**, a rule that looks back over time waits for that component: an alarm rule over a
+window or on a value's age, and a calc rule over a window. Half a history would give it a wrong answer. A rule
+on the current value does not wait.
+
+**When you end a relationship**, the past stays where it is and new values have no subject again. An alarm
+that stood on the record's value alone clears, and says `link_ended` as its reason.
+
+**When you purge an ended relationship**, you say it was never true. The values that came through it leave the
+component and go back to the record, with their history. Link the record to the right component, and that one
+shows them all, from the time the wrong relationship started. Open alarms that stood only on those values
+clear. Alarms already closed stay in the history as they were
+([#3987](https://github.com/hyperscaleav/omniglass/issues/3987)).
+
+**Two records can be about one component.** Each is a source of its own. End one relationship, and the other
+record's value is the current one.
+
+**A record nobody ever linked** goes, with everything it sent, once the service has not reported it for as long
+as metrics or properties are kept, whichever is longer
+([how long data is kept](/admin-guide/values/settings/#how-long-data-is-kept)). Anything that is linked, or once was, keeps what any
+component keeps.
+
+[ADR-3820](/developer/architecture/decisions/adr-3820/) holds the reasons.
+
+### Deleting a service deletes what it reported
+
+A service's delete takes everything it reported, from its own page and from the pages of the components and
+systems it was about. What they reported themselves stays. An outpost's delete does the same for its platform
+component.
+
+So you are told first. The delete dialog says how many components and systems lose history, and
+`omniglass component delete` and `omniglass outpost delete` say it before they ask you to go on. The API gives
+the count at `GET /components/{name}:previewDelete` and `GET /outposts/{name}:previewDelete`. It is a count,
+with no names, since some may be outside what you can read. To keep the history, end the relationships and
+keep the service.
+
 ## Making and ending a relationship
 
 `POST /relationships` makes a **manages** or a **schedules** relationship. A membership is not made
@@ -442,7 +495,7 @@ read both ends and update neither, you are refused (403).
 |---|---|---|
 | Make one | `POST /relationships` | Makes the relationship and writes one audit row naming you and it. |
 | End one | `DELETE /relationships/{id}` | Sets when it ended. It stops routing values, and it stays in history. The audit row reads "end", not "delete", because nothing is removed. |
-| Remove one | `POST /relationships/{id}:purge` | Only for one already ended. Removes it and its history, and writes an audit row naming who removed it. It takes update on both ends, since both may need the history. Refused (409) while a command sent through it has no outcome yet; the refusal names that command. |
+| Remove one | `POST /relationships/{id}:purge` | Only for one already ended. Removes it and its history, takes back the values that came through it, and writes an audit row naming who removed it. It takes update on both ends, since both may need the history. Refused (409) while a command sent through it has no outcome yet; the refusal names that command. |
 
 A relationship that the seed makes writes no audit row. Deleting either end removes the relationship, and
 its history records that it went.
@@ -538,9 +591,9 @@ console, the API and the CLI. An unmatched row
 opens its own side panel, with its record, how many times it was heard, when it was first and last heard,
 and **Manage** (or **Schedule**). Under them is **Values it carried**: each value the service sent, with
 its latest value and when it was last observed (to within a minute), in the same table as **Values**
-above. What its driver compares, such as the serial number, is in the table too. Only the latest of each
-is kept, with no history. A name the service sent that is not a value, such as an event, is listed
-beneath. The values go when the thing is linked, since they then land on it, and when it leaves the list.
+above. What its driver compares, such as the serial number, is in the table too. The table shows the latest of
+each. A name the service sent that is not a value, such as an event, is listed
+beneath.
 
 When its driver has match lines, each unmatched row also says **what it is** (its make and model, serial
 number and so on, as the service says them) and what it was **matched on**: the field and value the match
@@ -574,7 +627,7 @@ You can make and end relationships from the side panel, with the permissions the
   components you may update and command. Choose the one it is and confirm. The picker makes the type the record names: a booking service's record says
   **Schedule** and offers systems only, since a schedules relationship points at a system. The row moves
   into its Systems or Components table.
-- **End** in a row's panel ends one relationship after a confirm. Values already landed stay, and the
+- **End** in a row's panel ends one relationship after a confirm. Values it already has stay, and the
   record goes back under Unmatched when it is next heard. Ending a manages relationship also stops
   commands going through it.
 
@@ -807,7 +860,7 @@ generated from them.
   is not a child counts as outside it when an alarm is read for `own` or `impacted`. System parents come
   out in [#3780](https://github.com/hyperscaleav/omniglass/issues/3780).
 - **Moving a record by hand takes two steps.** You end its relationship, then make the new one. Values
-  that arrive in between do not land, and they are not kept to land later. A move the match proposes is
+  that arrive in between stay with the record, and the new relationship does not bring them. A move the match proposes is
   one step, in [Approvals](/admin-guide/approvals/). Moving one without the match in one step comes with
   [#3639](https://github.com/hyperscaleav/omniglass/issues/3639).
 - **A service that both manages and schedules the same thing is always named as managing it.** A value
@@ -827,9 +880,13 @@ generated from them.
   that name.
 - **Both sides must write a value the same way.** The match does not turn `01-23-45` into `01:23:45`. The MAC
   address property only takes lowercase pairs with colons.
-- **An old record goes only when its service reports something not linked.** A service that stops sending,
-  or that sends only records that are linked, keeps the records it no longer reports
-  ([#3773](https://github.com/hyperscaleav/omniglass/issues/3773)).
+- **How long an unmatched record is kept is not a setting of its own.** It follows the metric and property
+  retention ([#3773](https://github.com/hyperscaleav/omniglass/issues/3773)).
+- **Values stored before version 0.3.0 may not name their record.** Metrics do where the service only ever had
+  one relationship to the component. Properties, events and log lines do not. Purging a wrong relationship
+  leaves those older ones on the component.
+- **A part of a record is told apart only by its instance.** A camera in a room's record has no page and no
+  relationship of its own ([#3840](https://github.com/hyperscaleav/omniglass/issues/3840)).
 - **Unmatched shows a service's 1,024 most recently heard records.** Every record is still matched, but
   only those keep their latest values to read.
 - **A property reported before its stamp was kept is not on the managing component's list.** The list

@@ -203,7 +203,7 @@ const pushedRecordSource = "push"
 // a sample that carries no time. t counts each sample that lands no row under
 // its outcome (#1641): unidentified, unmatched, or its lane's refusal.
 func planFanOut(fanned *ogv1.TelemetryBatch, managedByID, managedByName, endpoint string,
-	owners map[storage.IdentityKey]storage.IdentityOwner, reg collection.Catalog, now time.Time, t *delivery.Tally) fanPlan {
+	owners map[storage.IdentityKey]storage.IdentityOwner, records map[storage.IdentityKey]*storage.RecordRef, reg collection.Catalog, now time.Time, t *delivery.Tally) fanPlan {
 	w := storage.FanoutWriter(managedByID)
 	p := fanPlan{rows: storage.FannedRows{Writer: w}}
 	source := managedByName + "/" + cmp.Or(endpoint, pushedRecordSource)
@@ -231,50 +231,62 @@ func planFanOut(fanned *ogv1.TelemetryBatch, managedByID, managedByName, endpoin
 			h.keys = append(h.keys, key)
 		}
 	}
-	// route sorts one sample: its owner's sub-batch when its record is
-	// placed, the unmatched records when not, nothing when it names no valid
-	// record. Two records about one owner share its sub-batch.
-	byOwner := map[sampleArc]*ogv1.TelemetryBatch{}
-	var owned []sampleArc
+	// route sorts one sample into its record's sub-batch: about the owner the
+	// record is linked to, or with no subject, about the record itself, when
+	// it is not. One that names no valid record goes nowhere.
+	byRecord := map[storage.IdentityKey]*ogv1.TelemetryBatch{}
+	var named []storage.IdentityKey
 	used := map[string]bool{}
-	sub := func(placed storage.IdentityOwner) *ogv1.TelemetryBatch {
-		if !used[placed.RelationshipID] {
+	ref := func(k storage.IdentityKey) *storage.RecordRef {
+		if records[k] == nil {
+			if records == nil {
+				records = map[storage.IdentityKey]*storage.RecordRef{}
+			}
+			records[k] = &storage.RecordRef{IdentityKey: k}
+		}
+		return records[k]
+	}
+	arcOf := func(k storage.IdentityKey) sampleArc {
+		if o, ok := owners[k]; ok {
+			return sampleArc{Kind: o.Kind, ID: o.ID}
+		}
+		return sampleArc{Kind: "record", ID: ref(k).ID}
+	}
+	sub := func(k storage.IdentityKey) *ogv1.TelemetryBatch {
+		if placed, ok := owners[k]; ok && !used[placed.RelationshipID] {
 			used[placed.RelationshipID] = true
 			p.rows.Relationships = append(p.rows.Relationships, placed.RelationshipID)
 		}
-		o := sampleArc{Kind: placed.Kind, ID: placed.ID}
-		b, ok := byOwner[o]
+		b, ok := byRecord[k]
 		if !ok {
 			b = &ogv1.TelemetryBatch{Ts: fanned.GetTs(), Source: source}
-			byOwner[o] = b
-			owned = append(owned, o)
+			byRecord[k] = b
+			named = append(named, k)
 		}
 		return b
 	}
 	keep := newRecordFields(managedByID, reg)
-	route := func(kind delivery.Kind, id *ogv1.Identity, name string, known bool) (storage.IdentityOwner, bool) {
+	route := func(kind delivery.Kind, id *ogv1.Identity, name string, known bool) (storage.IdentityKey, bool) {
 		k, ok := identityKey(id)
 		if !ok {
 			p.invalid++
 			t.Add(kind, delivery.Unidentified, 1)
-			return storage.IdentityOwner{}, false
+			return k, false
 		}
 		keep.named(k)
-		o, ok := owners[k]
-		if !ok {
+		if _, ok := owners[k]; !ok {
 			hear(k, name, known)
-			t.Add(kind, delivery.Unmatched, 1)
-			return storage.IdentityOwner{}, false
 		}
-		return o, true
+		return k, true
 	}
 	for _, m := range fanned.GetMetrics() {
 		_, known := reg.MetricIn(m.GetNamespace(), m.GetName())
-		if o, ok := route(delivery.Metric, m.GetIdentity(), m.GetName(), known); ok {
-			b := sub(o)
+		if k, ok := route(delivery.Metric, m.GetIdentity(), m.GetName(), known); ok {
+			b := sub(k)
 			b.Metrics = append(b.Metrics, &ogv1.MetricSample{Namespace: m.GetNamespace(), Name: m.GetName(), Instance: m.GetInstance(), Value: m.GetValue(), Ts: m.GetTs()})
-		} else if k, ok := identityKey(m.GetIdentity()); ok {
-			keep.metric(k, m)
+			if _, linked := owners[k]; !linked {
+				keep.metric(k, m)
+			}
 		}
 	}
 	for _, s := range fanned.GetProperties() {
@@ -282,28 +294,38 @@ func planFanOut(fanned *ogv1.TelemetryBatch, managedByID, managedByName, endpoin
 		if k, ok := identityKey(s.GetIdentity()); ok {
 			keep.add(k, s)
 		}
-		if o, ok := route(delivery.Property, s.GetIdentity(), s.GetName(), known); ok {
-			b := sub(o)
+		if k, ok := route(delivery.Property, s.GetIdentity(), s.GetName(), known); ok {
+			b := sub(k)
 			b.Properties = append(b.Properties, &ogv1.PropertySample{Namespace: s.GetNamespace(), Name: s.GetName(), Instance: s.GetInstance(), ValueJson: s.GetValueJson(), Ts: s.GetTs()})
-		} else if k, ok := identityKey(s.GetIdentity()); ok {
-			keep.property(k, s)
+			if _, linked := owners[k]; !linked {
+				keep.property(k, s)
+			}
 		}
 	}
 	for _, e := range fanned.GetEvents() {
 		_, known := reg.EventIn(e.GetNamespace(), e.GetName())
-		if o, ok := route(delivery.Event, e.GetIdentity(), e.GetName(), known); ok {
-			b := sub(o)
+		if k, ok := route(delivery.Event, e.GetIdentity(), e.GetName(), known); ok {
+			b := sub(k)
 			b.Events = append(b.Events, &ogv1.EventSample{Namespace: e.GetNamespace(), Name: e.GetName(), Instance: e.GetInstance(), Message: e.GetMessage(), Payload: e.GetPayload(), Ts: e.GetTs()})
 		}
 	}
 	// The owner passed to the lanes names no endpoint, so a lane stamps no
 	// endpoint as an instance: a sample's own (an identified row) stands.
 	none := storage.TaskOwner{}
-	for _, o := range owned {
-		b := byOwner[o]
-		p.rows.Metrics = append(p.rows.Metrics, deriveMetrics(b, o, none, reg, w, t)...)
-		p.rows.Properties = append(p.rows.Properties, deriveProperties(b, o, none, reg, w, t)...)
-		p.rows.Events = append(p.rows.Events, deriveEvents(b, o, none, reg, w, t)...)
+	for _, k := range named {
+		b, o, r := byRecord[k], arcOf(k), ref(k)
+		for _, m := range deriveMetrics(b, o, none, reg, w, t) {
+			m.Record = r
+			p.rows.Metrics = append(p.rows.Metrics, m)
+		}
+		for _, s := range deriveProperties(b, o, none, reg, w, t) {
+			s.Record = r
+			p.rows.Properties = append(p.rows.Properties, s)
+		}
+		for _, e := range deriveEvents(b, o, none, reg, w, t) {
+			e.Record = r
+			p.rows.Events = append(p.rows.Events, e)
+		}
 	}
 	// A log line names a record as a value does (#3739). One placed on a
 	// component lands there once, naming the managing component in upstream_component_id; a line
@@ -316,12 +338,14 @@ func planFanOut(fanned *ogv1.TelemetryBatch, managedByID, managedByName, endpoin
 			o, found := owners[k]
 			if !found {
 				hear(k, "", false)
-			} else if o.Kind == "component" {
-				if !used[o.RelationshipID] {
+			}
+			if !found || o.Kind == "component" {
+				arc := arcOf(k)
+				if found && !used[o.RelationshipID] {
 					used[o.RelationshipID] = true
 					p.rows.Relationships = append(p.rows.Relationships, o.RelationshipID)
 				}
-				w := storage.LogLineWrite{OwnerKind: "component", OwnerID: o.ID, UpstreamID: managedByID,
+				w := storage.LogLineWrite{OwnerKind: arc.Kind, OwnerID: arc.ID, UpstreamID: managedByID, Record: ref(k),
 					Severity: l.GetSeverity(), Facility: l.GetFacility(), Message: l.GetMessage(),
 					Attributes: l.GetAttributes(), Labels: l.GetLabels(), CorrelationID: l.GetCorrelationId(), TS: lineTime(fanned, l)}
 				// The managing component's endpoint is no endpoint of the component the line

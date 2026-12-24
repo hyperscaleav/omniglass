@@ -62,7 +62,9 @@ refs: [3760, 3624, 3639, 3761, 3087, 1395, 1282, 3294, 3062]
   10. **An unmatched record keeps its latest values to read.** The latest value of each metric and property it
      sent, with no history, events or logs, beside its compared values, for people who may update the managing
      component, as the unmatched list asks (**amended (#3889):** approving the match takes more than that).
-     They go when it links or leaves the unmatched list.
+     They go when it links or leaves the unmatched list. **Amended (#3820):** every value, event and log
+     line the record sent is kept beside them, with its history, and goes to what the record is linked to
+     ([ADR-3820](/developer/architecture/decisions/adr-3820/)).
 - **Rejected:**
   - Matching by name, even as a last line. Names are shared and changed, and the link would look as sure as one
     made by serial number. Offering it as a suggestion is for later.

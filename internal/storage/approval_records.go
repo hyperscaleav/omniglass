@@ -632,7 +632,7 @@ type recordApprovalAudit struct {
 	Ends    string   `json:"ends,omitempty"`
 }
 
-func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d ApprovalDecision, approve bool, sc ApprovalScopes) (ApprovalDone, error) {
+func (recordApprovals) Decide(ctx context.Context, p *PG, tx pgx.Tx, actorID string, d ApprovalDecision, approve bool, sc ApprovalScopes) (ApprovalDone, error) {
 	it, ok := parseRecordItem(d.ID)
 	if !ok {
 		return ApprovalDone{}, ErrApprovalNotFound
@@ -746,7 +746,7 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 		if before.CreatedAt.After(start) {
 			start = before.CreatedAt
 		}
-		if err := endLockedRelationship(ctx, tx, actorID, before, start); err != nil {
+		if err := p.endLockedRelationship(ctx, tx, actorID, before, start); err != nil {
 			return ApprovalDone{}, err
 		}
 		if w.kind == ApprovalRePoint {

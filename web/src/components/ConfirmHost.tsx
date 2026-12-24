@@ -7,7 +7,8 @@ import Button from "./Button";
 import { Trash } from "./icons";
 import { blockerHref, claimConfirmHost, pendingConfirm, refusalOf } from "../lib/confirm_store";
 import { describeError } from "../lib/format";
-import { deleteComponent } from "../lib/components";
+import { deleteComponent, previewDeleteComponent } from "../lib/components";
+import { WARNING_UNKNOWN, historyWarning } from "../lib/delete_warning";
 import { deleteSystem } from "../lib/systems";
 import { deleteLocation } from "../lib/locations";
 import { deleteEndpoint } from "../lib/endpoints";
@@ -45,6 +46,40 @@ export function removeBlocker(b: Pick<DeleteBlocker, "kind" | "id">): Promise<vo
   }
 }
 
+// createWarning asks once what else an act costs (#3820), and says it is asking
+// until the answer is in. A failed ask says so rather than nothing. ask
+// starts over, so a late answer to an earlier question is dropped.
+function createWarning() {
+  const [text, setText] = createSignal<string | null>(null);
+  const [asking, setAsking] = createSignal(false);
+  let turn = 0;
+  const ask = (question?: () => Promise<string | null>) => {
+    const mine = ++turn;
+    setText(null);
+    setAsking(!!question);
+    if (!question) return;
+    const answered = (t: string | null) => {
+      if (mine !== turn) return;
+      setText(t);
+      setAsking(false);
+    };
+    question().then(answered, () => answered(WARNING_UNKNOWN));
+  };
+  return { text, asking, ask };
+}
+
+// WarningNote is that warning as the dialog shows it: nothing at all when there
+// is nothing to say.
+function WarningNote(props: { text: string | null; asking: boolean }) {
+  return (
+    <Show when={props.text} fallback={<Show when={props.asking}><p role="status" class="mt-3 text-sm text-muted">Checking what goes with it...</p></Show>}>
+      <p role="status" data-testid="delete-warning" class="mt-3 rounded-box border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+        {props.text}
+      </p>
+    </Show>
+  );
+}
+
 export default function ConfirmHost(props: { navigate?: (href: string) => void }) {
   if (props.navigate) onCleanup(claimConfirmHost());
   const [busy, setBusy] = createSignal(false);
@@ -52,9 +87,11 @@ export default function ConfirmHost(props: { navigate?: (href: string) => void }
   const [blockers, setBlockers] = createSignal<DeleteBlocker[]>([]);
   const [hidden, setHidden] = createSignal(0);
   const [refused, setRefused] = createSignal(false);
+  const warning = createWarning();
 
   // A new request starts clean.
-  createEffect(pendingConfirm, () => {
+  createEffect(pendingConfirm, (req) => {
+    warning.ask(req?.warning);
     setBusy(false);
     setError(null);
     setBlockers([]);
@@ -110,6 +147,7 @@ export default function ConfirmHost(props: { navigate?: (href: string) => void }
       tone={pendingConfirm()?.tone ?? "action"}
       onConfirm={() => void act()}
       busy={busy()}
+      disabled={warning.asking()}
       // A refusal that names its blockers reads as the list below, the
       // server's sentence its lede; any other failure is the rail's alert.
       error={refused() ? null : error()}
@@ -117,6 +155,7 @@ export default function ConfirmHost(props: { navigate?: (href: string) => void }
       <Show when={pendingConfirm()?.body}>
         <p class="text-sm">{pendingConfirm()?.body}</p>
       </Show>
+      <WarningNote text={warning.text()} asking={warning.asking()} />
       <Show when={refused()}>
         <section class="mt-4" aria-label="In the way" data-testid="delete-blockers">
           <h3 class="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">In the way</h3>
@@ -151,7 +190,19 @@ function BlockerRow(props: { blocker: DeleteBlocker; follow: (e: MouseEvent, hre
   const [armed, setArmed] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   const [err, setErr] = createSignal<string | null>(null);
+  const warning = createWarning();
   const href = () => blockerHref(props.blocker);
+  // A component in the way may keep other components' history too: arming its
+  // delete asks, as the dialog does for its own.
+  const arm = () => {
+    setArmed(true);
+    const b = props.blocker;
+    warning.ask(b.kind === "component" ? async () => historyWarning(await previewDeleteComponent(b.id), "component") : undefined);
+  };
+  const keep = () => {
+    setArmed(false);
+    warning.ask();
+  };
   const remove = async () => {
     setBusy(true);
     setErr(null);
@@ -160,7 +211,7 @@ function BlockerRow(props: { blocker: DeleteBlocker; follow: (e: MouseEvent, hre
       props.onRemoved();
     } catch (e) {
       setErr(describeError(e));
-      setArmed(false);
+      keep();
     } finally {
       setBusy(false);
     }
@@ -179,19 +230,20 @@ function BlockerRow(props: { blocker: DeleteBlocker; follow: (e: MouseEvent, hre
         <Show
           when={armed()}
           fallback={
-            <Button size="xs" intent="quiet" icon={Trash} onClick={() => setArmed(true)} label={`Delete ${props.blocker.kind} ${props.blocker.label}`}>
+            <Button size="xs" intent="quiet" icon={Trash} onClick={arm} label={`Delete ${props.blocker.kind} ${props.blocker.label}`}>
               Delete
             </Button>
           }
         >
-          <Button size="xs" intent="quiet" onClick={() => setArmed(false)} disabled={busy()}>
+          <Button size="xs" intent="quiet" onClick={keep} disabled={busy()}>
             Keep
           </Button>
-          <Button size="xs" intent="danger" loading={busy()} onClick={() => void remove()} label={`Confirm delete ${props.blocker.kind} ${props.blocker.label}`}>
+          <Button size="xs" intent="danger" loading={busy()} disabled={warning.asking()} onClick={() => void remove()} label={`Confirm delete ${props.blocker.kind} ${props.blocker.label}`}>
             Delete {props.blocker.kind}
           </Button>
         </Show>
       </div>
+      <WarningNote text={warning.text()} asking={warning.asking()} />
       <Show when={err()}>
         <p class="text-xs text-error">{err()}</p>
       </Show>
