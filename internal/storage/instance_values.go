@@ -99,17 +99,24 @@ func observedPerspectivesSQL(lane, value, col string) (walk, newest string) {
 // is the newest of each record the service is still linked to the owner by,
 // since an ended link's last value would hide what another still reports; with
 // none left it is the newest there is, for the reader to call not live. Each row
-// is an index probe. col is the owner's column, and value the column expression
+// is an index probe, the links through the owner's downstream column. col is the owner's column, and value the column expression
 // read as value; the rest are SQL expressions.
 func newestObservedSQL(col, owner, typeID, instance, source, value string) string {
 	from := `from property where ` + col + ` = ` + owner + ` and property_type_id = ` + typeID + ` and instance = ` + instance + `
 			and source = ` + source + ` and provenance = 'observed'`
 	const cols, newest = `, ts, id, provenance, source, upstream_component_id, record_id `, ` order by ts desc, id desc limit 1`
+	// A link ends on a component or a system, so the owner's own downstream
+	// column finds it through that column's index; no link ends on any other
+	// owner, whose newest row then stands.
+	downstream := "false"
+	if col == "component_id" || col == "system_id" {
+		downstream = `r.downstream_` + col + ` = ` + owner
+	}
 	return `with top as materialized (select ` + value + ` as value` + cols + from + newest + `),
 			linked as materialized (select n.* from top cross join lateral (select sr.id from ` + recordRows + ` r
 					join service_record sr on sr.service_id = r.upstream_component_id and sr.key_id = r.key_id and sr.value = r.value
 					where top.record_id is not null and r.ended_at is null and r.upstream_component_id = top.upstream_component_id
-						and coalesce(r.downstream_component_id, r.downstream_system_id) = ` + owner + `) l
+						and ` + downstream + `) l
 				cross join lateral (select ` + value + ` as value` + cols + from + ` and record_id = l.id` + newest + `) n)
 			select * from linked union all select * from top where not exists (select 1 from linked)`
 }

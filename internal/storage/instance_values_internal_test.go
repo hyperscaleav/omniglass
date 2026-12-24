@@ -2,6 +2,7 @@ package storage
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
@@ -133,5 +134,29 @@ func TestSettleAndReductionsCompareByMeaning(t *testing.T) {
 	}
 	if got := agreeingValue(&CurrentValue{Value: json.RawMessage(`true`)}, instanceValues("a", `false`, "b", `true`)); got == nil || got.Instance != "b" {
 		t.Fatalf("agreeingValue = %+v, want instance b", got)
+	}
+}
+
+// The newest-observed probe finds the links of a service to its owner through
+// the owner's own downstream column, which the (downstream_*_id, ended_at)
+// indexes serve, not a coalesce over both, which no index covers and so reads
+// every live link of the service (#3820).
+func TestNewestObservedSQLNamesTheOwnersDownstreamColumn(t *testing.T) {
+	t.Parallel()
+	for col, want := range map[string]string{
+		"component_id": "r.downstream_component_id = $2",
+		"system_id":    "r.downstream_system_id = $2",
+	} {
+		got := newestObservedSQL(col, "$2", "$3", "''", "''", "value")
+		if !strings.Contains(got, want) {
+			t.Errorf("%s: the link probe does not name %q:\n%s", col, want, got)
+		}
+		if strings.Contains(got, "coalesce(r.downstream_component_id") {
+			t.Errorf("%s: the link probe matches the owner through a coalesce no index covers:\n%s", col, got)
+		}
+	}
+	// No link names any other owner, so its probe finds none and the newest stands.
+	if got := newestObservedSQL("location_id", "$2", "$3", "''", "''", "value"); strings.Contains(got, "r.downstream_") {
+		t.Errorf("location_id: the probe reads links no location is the end of:\n%s", got)
 	}
 }
