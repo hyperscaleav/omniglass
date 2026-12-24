@@ -140,7 +140,7 @@ func TestTheRecordingListPagesAndNamesEachRoom(t *testing.T) {
 func TestHealthAndWorkReportTheState(t *testing.T) {
 	f := spectest.NewFake(Spec(), Name)
 	_ = f.Write(pathStorage, 41.5)
-	if got := string(route(t, "GET /api/health").Handle(f, spec.HTTPRequest{}).Body.([]byte)); !strings.Contains(got, `"status": "ok"`) || !strings.Contains(got, `"version": "2026.10.2"`) {
+	if got := string(route(t, "GET /api/health").Handle(f, spec.HTTPRequest{}).Body.([]byte)); !strings.Contains(got, `"status": "ok"`) || !strings.Contains(got, `"version": "2026.10.2"`) || !strings.Contains(got, `"account_id": "recording-lab-account"`) {
 		t.Errorf("health = %s", got)
 	}
 	if got := string(route(t, "GET /api/work").Handle(f, spec.HTTPRequest{}).Body.([]byte)); !strings.Contains(got, `"storage_used_percent": 41.5`) || !strings.Contains(got, `"recordings_in_progress": 4`) {

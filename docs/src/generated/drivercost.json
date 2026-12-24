@@ -215,7 +215,9 @@
         "kestrel-api",
         "kestrel-gaze-api",
         "kestrel-relay-api",
-        "shinra-capture-api"
+        "scheduling-service-api",
+        "shinra-capture-api",
+        "ucc-rooms"
       ],
       "drivers": [
         "kestrel-gaze-api",
@@ -791,6 +793,7 @@
       "kind": "https",
       "product": "scheduling-service",
       "polls": [
+        "5m0s",
         "30s"
       ],
       "measured": false,
@@ -864,6 +867,7 @@
       "kind": "https",
       "product": "ucc-platform",
       "polls": [
+        "5m0s",
         "30s",
         "30s",
         "30s",

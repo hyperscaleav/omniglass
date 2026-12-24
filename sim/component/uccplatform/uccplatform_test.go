@@ -713,3 +713,15 @@ func TestTheFamilyDeclaresItsWebhookFace(t *testing.T) {
 		t.Errorf("webhook face = %+v", w)
 	}
 }
+
+// The account answers its own id, the one its posts name, which is what tells
+// this service from another account of the same platform (#4039).
+func TestTheAccountAnswersItsOwnID(t *testing.T) {
+	var doc struct {
+		ID string `json:"id"`
+	}
+	res := route(t, "GET /api/account").Handle(spectest.NewFake(Spec(), Name), spec.HTTPRequest{})
+	if err := json.Unmarshal(res.Body.([]byte), &doc); err != nil || doc.ID != account {
+		t.Errorf("account = %s (%v), want %s", res.Body, err, account)
+	}
+}

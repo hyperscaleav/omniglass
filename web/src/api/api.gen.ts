@@ -3019,14 +3019,14 @@ export type ComponentFaultBody = {
 };
 
 /**
- * live while some observer still reads it (a table's row: while its table's latest complete read saw it); missing once a complete read of its table no longer did
+ * The lane the key is on
  */
-export type KeyInstanceBodyPresence = typeof KeyInstanceBodyPresence[keyof typeof KeyInstanceBodyPresence];
+export type IdentityValueBodyLane = typeof IdentityValueBodyLane[keyof typeof IdentityValueBodyLane];
 
 
-export const KeyInstanceBodyPresence = {
-  live: 'live',
-  missing: 'missing',
+export const IdentityValueBodyLane = {
+  metric: 'metric',
+  property: 'property',
 } as const;
 
 /**
@@ -3085,6 +3085,36 @@ export type ValueOriginBody = {
   /** One sentence of what collection did to produce the value, the line the console teaches from */
   summary: string;
 };
+
+export type IdentityValueBody = {
+  /** The key, such as serial-number */
+  key: string;
+  /** The key's label, when its type has one */
+  label?: string;
+  /** The lane the key is on */
+  lane: IdentityValueBodyLane;
+  /** What is reported, when someone typed a different value */
+  reported?: unknown;
+  /** Where the reported value came from */
+  reported_origin?: ValueOriginBody;
+  /** A metric's display unit */
+  unit?: string;
+  /** The value: what someone typed, else what is reported */
+  value: unknown;
+  /** Where the value came from, and the component it came through when that was another one */
+  value_origin?: ValueOriginBody;
+};
+
+/**
+ * live while some observer still reads it (a table's row: while its table's latest complete read saw it); missing once a complete read of its table no longer did
+ */
+export type KeyInstanceBodyPresence = typeof KeyInstanceBodyPresence[keyof typeof KeyInstanceBodyPresence];
+
+
+export const KeyInstanceBodyPresence = {
+  live: 'live',
+  missing: 'missing',
+} as const;
 
 export type KeyInstanceBody = {
   /** True when the instance names an endpoint of the component (a probe key's instance) */
@@ -3365,6 +3395,11 @@ export type ComponentGlanceBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   component: string;
+  /**
+     * The values that say which component this is (#4039), in the order the first lines of its page read them: the keys its own drivers list as identity, then the keys the drivers of the components that report on it list, each key once and only with a value. When that gives nothing: its serial number and MAC address, if it has them
+     * @nullable
+     */
+  identity: IdentityValueBody[] | null;
   /**
      * A component's instance rows for the starred keys read from a table or declared with static instances, as its instances read answers them; empty on a system
      * @nullable
@@ -5286,19 +5321,19 @@ export type DraftLabelOutputBody = {
 /**
  * The lane the key resolves to
  */
-export type DriverStarBodyLane = typeof DriverStarBodyLane[keyof typeof DriverStarBodyLane];
+export type DriverKeyBodyLane = typeof DriverKeyBodyLane[keyof typeof DriverKeyBodyLane];
 
 
-export const DriverStarBodyLane = {
+export const DriverKeyBodyLane = {
   metric: 'metric',
   property: 'property',
 } as const;
 
-export type DriverStarBody = {
-  /** The key, spelled as the spec's emits spell it; a star covers every instance */
+export type DriverKeyBody = {
+  /** The key, spelled as the spec's emits spell it; it covers every instance */
   key: string;
   /** The lane the key resolves to */
-  lane: DriverStarBodyLane;
+  lane: DriverKeyBodyLane;
   /** The namespace of the catalog row the key resolves to: local shadows builtin */
   namespace: string;
 };
@@ -5311,6 +5346,11 @@ export type DriverBody = {
   readonly $schema?: string;
   /** The driver's uuid, the stable handle that survives a rename */
   id: string;
+  /**
+     * The keys that say which component one is (#4039), such as a serial number, in the spec's declared order, each resolved along the search path. Derived from the spec on read; empty when it lists none
+     * @nullable
+     */
+  identity: DriverKeyBody[] | null;
   label: string;
   /** The name an operator reads and types; renameable */
   name: string;
@@ -5323,7 +5363,7 @@ export type DriverBody = {
      * The keys the driver stars, worth seeing at a glance (#3069), in the spec's declared order, each resolved along the search path. Derived from the spec on read; empty when it stars nothing
      * @nullable
      */
-  stars: DriverStarBody[] | null;
+  stars: DriverKeyBody[] | null;
   version?: string;
 };
 
@@ -36476,8 +36516,8 @@ export const getGetComponentGlanceViewUrl = (name: string,) => {
 }
 
 /**
- * The component's At a glance: every key some value of which the driver that produced it stars (its own endpoints' drivers, and a managing component's driver for a value it fanned out here), ordered by that driver's name then its star order, with the component's property, metric and instance rows for those keys exactly as its properties, metrics and instances reads answer them. Starring is worked out from each value's stored provenance, so the caller needs no driver:read. Gated by component:read; an out-of-scope component is a non-disclosing 404.
- * @summary Read a component's values worth seeing first
+ * The component's At a glance: every key some value of which the driver that produced it stars (its own endpoints' drivers, and a managing component's driver for a value it fanned out here), ordered by that driver's name then its star order, with the component's property, metric and instance rows for those keys exactly as its properties, metrics and instances reads answer them. Beside them, identity is the values that say which component this is, chosen by the same drivers, each with its value and where it came from. Starring is worked out from each value's stored provenance, so the caller needs no driver:read. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+ * @summary Read a component's values worth seeing first, and which component it is
  */
 export const getComponentGlanceView = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getComponentGlanceViewResponse> => {
 

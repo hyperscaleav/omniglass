@@ -41,9 +41,17 @@ func ack() spec.HTTPResponse {
 	}{true})}
 }
 
+// accountRoute answers the account's own id, the one every alert names.
+func accountRoute(spec.Component, spec.HTTPRequest) spec.HTTPResponse {
+	return spec.HTTPResponse{ContentType: "application/json", Body: httpapi.Spaced(struct {
+		ID string `json:"id"`
+	}{account})}
+}
+
 func routes() []spec.HTTPRoute {
 	return []spec.HTTPRoute{
 		{Match: "GET /", Summary: "UCC platform dashboard: every room on the account", Handle: dashboardRoute},
+		{Match: "GET /api/account", Summary: "The account this platform serves", Handle: accountRoute},
 		{Match: "GET /api/rooms", Summary: "Every room on the account with its status, a page at a time", Handle: roomsRoute},
 		{Match: "GET /api/devices", Summary: "Every managed device on the account with its model, app version and status, a page at a time", Handle: componentsRoute},
 		// What the platform sends for a component it manages, and the volume it

@@ -17,6 +17,7 @@ drivers:
       # level. Identity sits at .5, sysDescr and sysUpTime are MIB-II's.
       transport: snmp
       stars: [mute, audio-level]
+      identity: [serial-number]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "161" }
@@ -47,6 +48,7 @@ drivers:
       # Arc has no battery, so it has a driver of its own.
       transport: snmp
       stars: [mute, audio-level, battery-charge]
+      identity: [serial-number]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "161" }
@@ -82,6 +84,7 @@ drivers:
       # scalars, so it cannot reach either signal.
       transport: snmp
       stars: [video-input, signal-state]
+      identity: [serial-number]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "161" }
@@ -114,6 +117,7 @@ drivers:
       # driver of its own beside the switcher's.
       transport: snmp
       stars: [link-state, signal-state]
+      identity: [serial-number]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "161" }
@@ -152,6 +156,7 @@ drivers:
       # control face this driver does not speak.
       transport: snmp
       stars: [power-state, video-input, shutter-state, light-source-hours]
+      identity: [serial-number]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "161" }
@@ -194,6 +199,7 @@ drivers:
       # speaks; this driver reads and never writes.
       transport: snmp
       stars: [power-state, video-input]
+      identity: [serial-number]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "161" }
@@ -228,6 +234,7 @@ drivers:
       # amplifier's HTTP API, a control face this driver does not speak.
       transport: snmp
       stars: [power-state, protect-state, temperature]
+      identity: [serial-number]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "161" }
@@ -265,6 +272,7 @@ drivers:
       # set (#1360).
       transport: snmp
       stars: [mute, audio-level, active-channel-count]
+      identity: [serial-number, mac-address]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "161" }
@@ -343,6 +351,7 @@ drivers:
       # walk, and one it gains is collected with no driver edit.
       transport: snmp
       stars: [outlet-state, current, voltage]
+      identity: [serial-number]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "161" }
@@ -412,6 +421,7 @@ drivers:
       # component depends on which port.
       transport: snmp
       stars: [link-state, poe-power-budget-ratio, cpu-utilization]
+      identity: [serial-number]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "161" }
@@ -507,6 +517,7 @@ drivers:
       # set-outlet settles on (#2891); no reply settles it.
       transport: http
       stars: [firmware-version]
+      identity: [serial-number]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "80" }
@@ -538,6 +549,7 @@ drivers:
       # key pinned on first use, every request carrying basic auth.
       transport: https
       stars: [call-state, power-state, content-sharing-state, participant-count]
+      identity: [serial-number, mac-address]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "443" }
@@ -705,6 +717,7 @@ drivers:
       # VRoom's alone.
       transport: https
       stars: [call-state, participant-count, peripheral-count]
+      identity: [serial-number]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "443" }
@@ -755,6 +768,7 @@ drivers:
       # sits on and whether it tracks the presenter.
       transport: https
       stars: [tracking-state, camera-preset]
+      identity: [serial-number]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "443" }
@@ -794,6 +808,7 @@ drivers:
       # resolution it sends.
       transport: http
       stars: [power-state, lamp-state, camera-source]
+      identity: [serial-number]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "80" }
@@ -906,6 +921,7 @@ drivers:
       version: 1
       transport: tcp
       stars: [video-input, scene-state]
+      identity: [serial-number]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "51325" }
@@ -1034,6 +1050,7 @@ drivers:
       version: 1
       transport: tcp
       stars: [booking-state]
+      identity: [serial-number]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "51325" }
@@ -1216,6 +1233,7 @@ drivers:
       # (#902), every request carrying its api key in the X-Census-Key header.
       transport: http
       stars: [occupancy-state]
+      identity: [serial-number]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "80" }
@@ -1280,6 +1298,7 @@ drivers:
       # playback route.
       transport: http
       stars: [playback-state, content-name]
+      identity: [serial-number]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "80" }
@@ -1321,6 +1340,7 @@ drivers:
       # on the system this component manages under that room id.
       transport: https
       stars: [service-state, active-recording-count, queue-depth]
+      identity: [account-id]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "443" }
@@ -1348,6 +1368,7 @@ drivers:
             - { name: service-state, extract: { jsonpath: status } }
             - { name: software-version, extract: { jsonpath: version } }
             - { name: uptime, extract: { jsonpath: uptime } }
+            - { name: account-id, extract: { jsonpath: account_id } }
         - name: work
           schedule: { every: 30s }
           request: { path: /api/work }
@@ -1390,6 +1411,7 @@ drivers:
       # many recordings its schedule holds (the week ahead).
       transport: https
       stars: [recording-state, storage-utilization, scheduled-recording-count]
+      identity: [serial-number]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "443" }
@@ -1432,6 +1454,7 @@ drivers:
       # memory and disk); and whether someone is signed in at its console.
       transport: http
       stars: [service-state, login-state, cpu-utilization]
+      identity: [serial-number]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "8085" }
@@ -1476,6 +1499,7 @@ drivers:
       # of the program audio it carries.
       transport: http
       stars: [power-state, transmit-channel, audio-level]
+      identity: [serial-number]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "80" }
@@ -1513,6 +1537,7 @@ drivers:
       # password: one attempt, and the endpoint reads rejected.
       transport: https
       stars: [firmware-version, uptime]
+      identity: [serial-number]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "443" }
@@ -1548,6 +1573,7 @@ drivers:
       # afresh, and an answer refused outright is a wrong password.
       transport: http
       stars: [model-number, uptime]
+      identity: [serial-number]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "80" }
@@ -1700,6 +1726,7 @@ drivers:
       # pinned on first use, every request carrying its token.
       transport: https
       stars: [booking-state, booking-count]
+      identity: [account-id]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "443" }
@@ -1717,6 +1744,12 @@ drivers:
           record_key: { key: sched-room-id, unique: true }
           values: [booking-state, booking-count]
       polls:
+        # The account itself, which is what identifies this component.
+        - name: account
+          schedule: { every: 5m }
+          request: { path: /api/account }
+          emits:
+            - { name: account-id, extract: { jsonpath: id } }
         - name: rooms
           schedule: { every: 30s }
           # The room list pages (#2789): each answer carries the cursor of the
@@ -1769,6 +1802,7 @@ drivers:
       # its key in the X-Support-Key header.
       transport: https
       stars: [service-state]
+      identity: [account-id]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "443" }
@@ -1793,6 +1827,7 @@ drivers:
             - { name: service-state, extract: { jsonpath: status } }
             - { name: software-version, extract: { jsonpath: version } }
             - { name: uptime, extract: { jsonpath: uptime } }
+            - { name: account-id, extract: { jsonpath: account_id } }
   - id: ucc-rooms
     label: UCC Rooms and Devices
     version: "1.0.0"
@@ -1801,10 +1836,11 @@ drivers:
       # The account-wide UCC platform's room admin plane (#1282, #2790), in
       # the shapes a real platform's reference documents (#2865; the reference
       # fixtures sit beside the simulated platform, sim/component/uccplatform/
-      # reference). Five polls of one https endpoint, each walking a
-      # token-paged list and fanning each record out by its id to the system or
-      # component this component manages under that id. The match lines under
-      # provides make those links (#3760):
+      # reference). Six polls of one https endpoint. One reads the account's own
+      # id, GET /api/account. Each of the others walks a token-paged list and
+      # fans each record out by its id to the system or component this component
+      # manages under that id. The match lines under provides make those links
+      # (#3760):
       #   rooms        GET /api/rooms: each room's status and call state
       #   dashboard    GET /api/metrics/rooms: each room's health, its first
       #                issue, and the meeting it holds (topic, host, headcount)
@@ -1825,6 +1861,7 @@ drivers:
       # every request carrying its token.
       transport: https
       stars: [room-status, call-state, platform-health]
+      identity: [account-id, serial-number, mac-address]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "443" }
@@ -1881,6 +1918,12 @@ drivers:
           request: { method: POST, path: "/api/devices/${arg.record}/volume", body: { volume: "${value}" } }
           settle: { from: response, extract: { jsonpath: volume } }
       polls:
+        # The account itself, which is what identifies this component.
+        - name: account
+          schedule: { every: 5m }
+          request: { path: /api/account }
+          emits:
+            - { name: account-id, extract: { jsonpath: id } }
         - name: rooms
           schedule: { every: 30s }
           # The room list pages (#2789): each answer carries the cursor of the

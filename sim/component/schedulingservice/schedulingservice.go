@@ -115,6 +115,7 @@ func Spec() spec.Spec {
 		HTTP: []spec.HTTPRoute{
 			{Match: "GET /", Summary: "Scheduling service dashboard", Handle: dashboardRoute},
 			{Match: "GET /api/status", Summary: "Service status (today's bookings, sync health)", Handle: statusRoute},
+			{Match: "GET /api/account", Summary: "The account the service serves", Handle: accountRoute},
 			{Match: "GET /api/rooms", Summary: "Every room the platform serves with its bookings, one record each", Handle: roomsRoute},
 			{Match: "GET /api/bookings", Summary: "Today's bookings + config sync flag", Handle: bookingsRoute},
 		},
@@ -148,6 +149,15 @@ func statusRoute(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 	doc.Bookings.Today, doc.Bookings.Remaining, doc.Bookings.InProgress = spec.Int64(d, pathToday), spec.Int64(d, pathRemaining), spec.Int64(d, pathProgress)
 	doc.Config.RoomsServed, doc.Config.SyncOK = spec.Int64(d, pathServed), spec.Bool(d, pathSyncOK)
 	return spec.HTTPResponse{ContentType: "application/json", Body: httpapi.Document(doc)}
+}
+
+// account is the id of the account the service serves.
+const account = "scheduling-lab-account"
+
+func accountRoute(spec.Component, spec.HTTPRequest) spec.HTTPResponse {
+	return spec.HTTPResponse{ContentType: "application/json", Body: httpapi.Document(struct {
+		ID string `json:"id"`
+	}{account})}
 }
 
 // bookingsRoute is GET /api/bookings: the day's counts and the sync flag, each

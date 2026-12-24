@@ -4727,6 +4727,16 @@
           "component": {
             "type": "string"
           },
+          "identity": {
+            "description": "The values that say which component this is (#4039), in the order the first lines of its page read them: the keys its own drivers list as identity, then the keys the drivers of the components that report on it list, each key once and only with a value. When that gives nothing: its serial number and MAC address, if it has them",
+            "items": {
+              "$ref": "#/components/schemas/IdentityValueBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "instances": {
             "description": "A component's instance rows for the starred keys read from a table or declared with static instances, as its instances read answers them; empty on a system",
             "items": {
@@ -4770,6 +4780,7 @@
         },
         "required": [
           "component",
+          "identity",
           "keys",
           "properties",
           "metrics",
@@ -8037,6 +8048,16 @@
             "description": "The driver's uuid, the stable handle that survives a rename",
             "type": "string"
           },
+          "identity": {
+            "description": "The keys that say which component one is (#4039), such as a serial number, in the spec's declared order, each resolved along the search path. Derived from the spec on read; empty when it lists none",
+            "items": {
+              "$ref": "#/components/schemas/DriverKeyBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "label": {
             "type": "string"
           },
@@ -8057,7 +8078,7 @@
           "stars": {
             "description": "The keys the driver stars, worth seeing at a glance (#3069), in the spec's declared order, each resolved along the search path. Derived from the spec on read; empty when it stars nothing",
             "items": {
-              "$ref": "#/components/schemas/DriverStarBody"
+              "$ref": "#/components/schemas/DriverKeyBody"
             },
             "type": [
               "array",
@@ -8074,15 +8095,16 @@
           "label",
           "namespace",
           "official",
-          "stars"
+          "stars",
+          "identity"
         ],
         "type": "object"
       },
-      "DriverStarBody": {
+      "DriverKeyBody": {
         "additionalProperties": false,
         "properties": {
           "key": {
-            "description": "The key, spelled as the spec's emits spell it; a star covers every instance",
+            "description": "The key, spelled as the spec's emits spell it; it covers every instance",
             "type": "string"
           },
           "lane": {
@@ -11145,6 +11167,51 @@
         },
         "required": [
           "links"
+        ],
+        "type": "object"
+      },
+      "IdentityValueBody": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "description": "The key, such as serial-number",
+            "type": "string"
+          },
+          "label": {
+            "description": "The key's label, when its type has one",
+            "type": "string"
+          },
+          "lane": {
+            "description": "The lane the key is on",
+            "enum": [
+              "metric",
+              "property"
+            ],
+            "type": "string"
+          },
+          "reported": {
+            "description": "What is reported, when someone typed a different value"
+          },
+          "reported_origin": {
+            "$ref": "#/components/schemas/ValueOriginBody",
+            "description": "Where the reported value came from"
+          },
+          "unit": {
+            "description": "A metric's display unit",
+            "type": "string"
+          },
+          "value": {
+            "description": "The value: what someone typed, else what is reported"
+          },
+          "value_origin": {
+            "$ref": "#/components/schemas/ValueOriginBody",
+            "description": "Where the value came from, and the component it came through when that was another one"
+          }
+        },
+        "required": [
+          "key",
+          "lane",
+          "value"
         ],
         "type": "object"
       },
@@ -52724,7 +52791,7 @@
     },
     "/views/components/{name}/glance": {
       "get": {
-        "description": "The component's At a glance: every key some value of which the driver that produced it stars (its own endpoints' drivers, and a managing component's driver for a value it fanned out here), ordered by that driver's name then its star order, with the component's property, metric and instance rows for those keys exactly as its properties, metrics and instances reads answer them. Starring is worked out from each value's stored provenance, so the caller needs no driver:read. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
+        "description": "The component's At a glance: every key some value of which the driver that produced it stars (its own endpoints' drivers, and a managing component's driver for a value it fanned out here), ordered by that driver's name then its star order, with the component's property, metric and instance rows for those keys exactly as its properties, metrics and instances reads answer them. Beside them, identity is the values that say which component this is, chosen by the same drivers, each with its value and where it came from. Starring is worked out from each value's stored provenance, so the caller needs no driver:read. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
         "operationId": "get-component-glance-view",
         "parameters": [
           {
@@ -52760,7 +52827,7 @@
             "description": "Error"
           }
         },
-        "summary": "Read a component's values worth seeing first",
+        "summary": "Read a component's values worth seeing first, and which component it is",
         "x-omniglass-permission": "component:read"
       }
     },
