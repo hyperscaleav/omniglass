@@ -5,6 +5,7 @@ import { type Me } from "../lib/auth";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { serve, type Table } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
+import { uuidFor } from "../lib/testids";
 
 // The Profile page is the signed-in operator's own account surface. Its avatar
 // section renders the current picture (fetched as base64 and wrapped in a data
@@ -226,5 +227,41 @@ describe("Profile access rows", () => {
     const rows = await screen.findByTestId("access-rows");
     expect(rows.textContent).toMatch(/Role/);
     expect(rows.textContent).toMatch(/Everywhere/);
+  });
+});
+
+// The Groups row reads the caller's user record, which the server gates on
+// user:read:admin over the whole fleet. A caller without it must not ask (#3934):
+// the refusal shows as a failed request and a console error on every load.
+describe("Profile groups", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const meHolding = (permissions: string[], fleet: string[]): Me => ({
+    ...meWith(false),
+    permissions,
+    fleet_permissions: fleet,
+  });
+  const userReads = (calls: { path: string }[]) => calls.filter((c) => c.path === "/users/u-me");
+
+  it.each([
+    ["a viewer", ["*:read"], ["*:read"]],
+    ["an admin of one location only", ["*:read", "user:read:admin"], []],
+  ])("does not ask for the user record as %s, and shows no Groups row", async (_who, permissions, fleet) => {
+    const { server } = await mount(false, undefined, { "/auth/me": meHolding(permissions, fleet) });
+    const rows = await screen.findByTestId("access-rows");
+    await server.settle();
+    expect(userReads(server.calls)).toHaveLength(0);
+    expect(rows.textContent).not.toMatch(/Groups/);
+  });
+
+  it("lists the groups of a caller who may read the user record", async () => {
+    await mount(false, undefined, {
+      "/auth/me": meHolding([">"], [">"]),
+      "/users/{id}": {
+        id: "u-me",
+        groups: [{ id: uuidFor("av-techs"), name: "av-techs" }],
+      },
+    });
+    expect(await screen.findByText("av-techs")).toBeTruthy();
   });
 });
