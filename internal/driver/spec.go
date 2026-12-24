@@ -76,6 +76,10 @@ type Spec struct {
 	// each a whole key, spelled as the spec's emits spell it, on the metric or
 	// property lane. Consoles read them through ResolveStars.
 	Stars []string `json:"stars,omitempty"`
+	// Identity is the keys that say which component one is (#4039): its serial
+	// number, its hostname, its account, in the order a page reads them. Held to
+	// the rules stars are, and never a key that is also a star.
+	Identity []string `json:"identity,omitempty"`
 	// Provides and Uses are the relationships the component takes part in
 	// (#3624): the types it can be the upstream of, and the types it expects
 	// as a downstream, each held to the relationship type catalog
@@ -1186,7 +1190,7 @@ func (s *Spec) Validate(cat Catalog) error {
 			}
 		}
 	}
-	if err := s.validateStars(cat); err != nil {
+	if err := s.validateKeyLists(cat); err != nil {
 		return err
 	}
 	if err := s.validateRelationships(cat); err != nil {

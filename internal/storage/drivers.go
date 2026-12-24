@@ -414,17 +414,17 @@ func (p *PG) DeleteDriver(ctx context.Context, actorID, id string) error {
 	return nil
 }
 
-// DriverStars resolves the stars of each driver's spec along the search path
-// (#3069): one catalog read for the lot, then the pure resolution per spec. A
-// driver with no spec, or one that no longer parses, stars nothing.
-func (p *PG) DriverStars(ctx context.Context, drivers []Driver) (map[string][]driver.Star, error) {
-	out := make(map[string][]driver.Star, len(drivers))
+// DriverKeyLists resolves the stars (#3069) and the identity (#4039) of each
+// driver's spec along the search path: one catalog read for the lot, then the pure resolution per spec. A
+// driver with no spec, or one that no longer parses, lists nothing.
+func (p *PG) DriverKeyLists(ctx context.Context, drivers []Driver) (map[string]driver.KeyLists, error) {
+	out := make(map[string]driver.KeyLists, len(drivers))
 	cat, err := loadDriverCatalog(ctx, p.pool)
 	if err != nil {
 		return nil, err
 	}
 	for _, d := range drivers {
-		out[d.ID] = []driver.Star{}
+		out[d.ID] = driver.KeyLists{Stars: []driver.ListedKey{}, Identity: []driver.ListedKey{}}
 		if len(d.Spec) == 0 {
 			continue
 		}
@@ -432,7 +432,7 @@ func (p *PG) DriverStars(ctx context.Context, drivers []Driver) (map[string][]dr
 		if err != nil {
 			continue
 		}
-		out[d.ID] = sp.ResolveStars(cat)
+		out[d.ID] = driver.KeyLists{Stars: sp.ResolveStars(cat), Identity: sp.ResolveIdentity(cat)}
 	}
 	return out, nil
 }

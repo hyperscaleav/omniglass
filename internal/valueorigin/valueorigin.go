@@ -16,6 +16,7 @@
 package valueorigin
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -200,6 +201,58 @@ func (e Endpoint) star(key string) int {
 		return 0
 	}
 	return slices.Index(e.Spec.Stars, key) + 1
+}
+
+// IdentityPlace is where a key sits among the lists of what identifies a
+// component (#4039): whose list, and its place in it, from 1. The zero place is
+// a key no list names.
+type IdentityPlace struct {
+	// Upstream is true for the list of a component that reports on this one: its
+	// keys come after the component's own.
+	Upstream bool
+	// By orders the lists: the driver's name for the component's own, the
+	// reporting component's name for another's, which every reader may see.
+	By string
+	At int
+}
+
+// Listed is whether any list names the key.
+func (p IdentityPlace) Listed() bool { return p.At > 0 }
+
+// Compare orders two listed places as a page reads them.
+func (p IdentityPlace) Compare(q IdentityPlace) int {
+	if p.Upstream != q.Upstream {
+		if p.Upstream {
+			return 1
+		}
+		return -1
+	}
+	return cmp.Or(cmp.Compare(p.By, q.By), cmp.Compare(p.At, q.At))
+}
+
+// IdentityPlace is a key's first place among the lists of the owner's own
+// drivers, then of the components that report on it. It is a fact of the key,
+// not of one value: a serial number someone typed is the driver's to place too.
+func (l Lookup) IdentityPlace(key string) IdentityPlace {
+	var best IdentityPlace
+	consider := func(ep Endpoint, upstream bool, by string) {
+		if ep.Spec == nil {
+			return
+		}
+		p := IdentityPlace{Upstream: upstream, By: by, At: slices.Index(ep.Spec.Identity, key) + 1}
+		if p.Listed() && (!best.Listed() || p.Compare(best) < 0) {
+			best = p
+		}
+	}
+	for _, ep := range l.Endpoints {
+		consider(ep, false, ep.Driver)
+	}
+	for _, m := range l.Managers {
+		for _, ep := range m.Endpoints {
+			consider(ep, true, m.Name)
+		}
+	}
+	return best
 }
 
 // every is the shortest schedule among the named polls, 0 when none has one.

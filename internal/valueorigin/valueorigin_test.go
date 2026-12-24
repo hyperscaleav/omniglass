@@ -1,6 +1,7 @@
 package valueorigin_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -385,5 +386,31 @@ func TestOriginNamesTheManagingComponentByLabel(t *testing.T) {
 	}
 	if got := o.Restrict().Summary(); got != "Managed by UCC Platform, a component outside your scope." {
 		t.Errorf("restricted: %q", got)
+	}
+}
+
+// A key identifies a component when a driver that reads it lists the key
+// (#4039): the component's own drivers first, in the order each lists them,
+// then the drivers of the components that report on it.
+func TestIdentityPlaceIsTheOwnDriversFirst(t *testing.T) {
+	lists := func(name, identity string) valueorigin.Endpoint {
+		return valueorigin.Endpoint{Name: "https", Transport: "https", Driver: name, Spec: spec(t, `{"version":1,"transport":"https","identity":[`+identity+`],"polls":[]}`)}
+	}
+	lk := valueorigin.Lookup{
+		Endpoints: map[string]valueorigin.Endpoint{
+			"https": lists("codec-web", `"hostname","serial-number"`),
+			"snmp":  lists("codec-snmp", `"serial-number"`),
+			"ssh":   {Name: "ssh", Transport: "ssh"},
+		},
+		Managers: map[string]valueorigin.Manager{
+			"b-platform": {Name: "b-platform", Endpoints: map[string]valueorigin.Endpoint{"https": lists("a-driver", `"account-id","mac-address","serial-number"`)}},
+			"a-platform": {Name: "a-platform", Endpoints: map[string]valueorigin.Endpoint{"https": lists("z-driver", `"mac-address"`)}},
+		},
+	}
+	keys := []string{"account-id", "mac-address", "hostname", "uptime", "serial-number"}
+	listed := slices.DeleteFunc(slices.Clone(keys), func(k string) bool { return !lk.IdentityPlace(k).Listed() })
+	slices.SortFunc(listed, func(a, b string) int { return lk.IdentityPlace(a).Compare(lk.IdentityPlace(b)) })
+	if want := []string{"serial-number", "hostname", "mac-address", "account-id"}; !slices.Equal(listed, want) {
+		t.Fatalf("order %v, want %v", listed, want)
 	}
 }
