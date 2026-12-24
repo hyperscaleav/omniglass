@@ -908,7 +908,7 @@ describe("the component's outpost", () => {
     await server.settle();
     expect(within(panel).getByTestId("placement-phrase").textContent).toBe("outpost-a");
     // It sits in the Placement group, after where the component sits.
-    expect(panel.parentElement!.textContent).toMatch(/Placement.*Where it sits/s);
+    expect(panel.parentElement!.textContent).toMatch(/Placement.*Location/s);
     fireEvent.change(within(panel).getByLabelText("Outpost"), { target: { value: "outpost-b" } });
     fireEvent.click(within(panel).getByRole("button", { name: "Set outpost" }));
     await server.settle();
@@ -968,7 +968,7 @@ describe("what waits for approval on a service", () => {
     kind: "first_match", subject: { kind: "record", name: "dev-9", key: "ucc-device-id" }, matched_on: { field: "Serial number", value: "SN9", components: [] },
     choices: [{ kind: "component", id: uuidFor("cd-codec"), name: "codec-1" }], found: 1, can_approve: true, permission: "component:update", proposed_at: iso(60) };
 
-  it("is the first card on Overview, above What it is and the alarms", async () => {
+  it("is the first card on Overview, above Identity and the alarms", async () => {
     await mountPage(undefined, { component: { reports_on_others: true }, over: { "/approvals": { approvals: [waits] } } });
     const list = await screen.findByTestId("approvals-list");
     expect(list.previousElementSibling).toBeNull();

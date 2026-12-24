@@ -650,7 +650,7 @@ describe("probe timeout", () => {
 });
 
 // Platform health's walkthrough (#1730) teaches the page as it is: it opens a
-// hop under "Where work is lost" (#1646) and reads the simulation section
+// hop under "Lost work" (#1646) and reads the simulation section
 // (#1647), each captioned as a loss ratio where 0 is healthy. The recording
 // replays these steps, so the stills carry what the script reaches.
 describe("read-platform-health", () => {
@@ -660,7 +660,7 @@ describe("read-platform-health", () => {
   const selector = (t: unknown) => (typeof t === "string" ? t : ((t as { selector?: string } | undefined)?.selector ?? ""));
   const on = (needle: string) => w.steps.filter((s) => selector(s.target).includes(needle));
 
-  it("opens a hop under Where work is lost and waits on its explainer", () => {
+  it("opens a hop under Lost work and waits on its explainer", () => {
     expect(on("pipeline-hop-").some((s) => s.kind === "click")).toBe(true);
     expect(on("pipeline-hop-detail").some((s) => s.kind === "wait")).toBe(true);
   });

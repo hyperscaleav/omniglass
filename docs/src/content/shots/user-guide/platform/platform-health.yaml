@@ -10,7 +10,7 @@ screenshots:
   # every capture, so the panel grid is masked whole in the baseline.
   - id: platform-health
     path: /web/platform
-    alt: "Platform health with every section folded to one line: the platform system's health linking to its system, the build the server runs and how long it has been up, then Where work is lost with its end to end loss, the server with its health and open alarms, and the outposts with how many are up, each its health and the one number that matters; a simulator section joins them while a simulator is connected."
+    alt: "Platform health with every section folded to one line: the platform system's health linking to its system, the build the server runs and how long it has been up, then Lost work with its end to end loss, the server with its health and open alarms, and the outposts with how many are up, each its health and the one number that matters; a simulator section joins them while a simulator is connected."
     steps:
       - action: wait
         selector: "[data-testid=section-server-server] [data-testid=section-summary]"
@@ -104,7 +104,7 @@ screenshots:
         timeout: 150000
       - action: click
         selector: "[data-testid=pipeline-hop-ingest]"
-    alt: "Where work is lost on Platform health with the Ingest hop open: what the server's ingest takes in and hands on, what counts as lost there, the three delivery keys it is read from with their descriptions, and its components with their share."
+    alt: "Lost work on Platform health with the Ingest hop open: what the server's ingest takes in and hands on, what counts as lost there, the three delivery keys it is read from with their descriptions, and its components with their share."
     mask:
       - "[data-testid=platform-version] >> xpath=ancestor::div[3]"
       - "[data-testid=platform-uptime] >> xpath=ancestor::div[3]"

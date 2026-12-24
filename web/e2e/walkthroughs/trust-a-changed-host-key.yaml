@@ -9,7 +9,7 @@
 # changes, then makes the offered key the pin; the outpost redials onto it at its
 # next check-in (2s on the lab) and the session reads up.
 title: Trust a changed host key
-description: A touch panel was reimaged, so it presents a new ssh host key and the outpost refused it. Read both keys, learn why a key changes, trust the new one, and watch the session come up.
+description: A touch panel was reimaged, so it presents a new ssh host key and the outpost refused it. Read both keys, learn the reasons a key changes, trust the new one, and watch the session come up.
 steps:
   - goto: /locations/hq-tower-9-01
     caption: This location's system. An outpost collects its touch panel over the panel's ssh console.
@@ -23,7 +23,7 @@ steps:
   - click: { role: button, name: Trust this key }
     caption: Trusting a key decides who the outpost will talk to, so it confirms first.
   - wait: { role: alertdialog }
-    caption: The confirm shows both keys again, and why a key changes.
+    caption: The confirm shows both keys again, and the reasons a key changes.
   - press: Shift+Tab
     caption: Each cause teaches itself on hover or focus.
   - wait: { selector: 'button[aria-label="Man in the middle"][data-expanded]' }

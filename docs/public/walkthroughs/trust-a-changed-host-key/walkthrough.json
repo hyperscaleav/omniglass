@@ -1,7 +1,7 @@
 {
   "id": "trust-a-changed-host-key",
   "title": "Trust a changed host key",
-  "description": "A touch panel was reimaged, so it presents a new ssh host key and the outpost refused it. Read both keys, learn why a key changes, trust the new one, and watch the session come up.",
+  "description": "A touch panel was reimaged, so it presents a new ssh host key and the outpost refused it. Read both keys, learn the reasons a key changes, trust the new one, and watch the session come up.",
   "steps": [
     {
       "n": 1,
@@ -36,7 +36,7 @@
     {
       "n": 6,
       "kind": "wait",
-      "caption": "The confirm shows both keys again, and why a key changes.",
+      "caption": "The confirm shows both keys again, and the reasons a key changes.",
       "still": "step-06.png"
     },
     {

@@ -100,13 +100,39 @@ export function columnLabels(src: string): Column[] {
   return found;
 }
 
-const BAD_START = /^(why|how|what)\s+\S/i;
+const BAD_START = /^(why|how|what|where|which|who|when)\s+\S/i;
 
 export function badHeading(label: string): string | null {
   const t = label.trim();
   if (t.endsWith("?")) return "ends with a question mark";
-  if (BAD_START.test(t)) return "starts with Why, How or What and more words";
+  if (BAD_START.test(t)) return "starts with Why, How, What, Where, Which, Who or When and more words";
   return null;
+}
+
+// A heading that is not a column: the `label` or `eyebrow` a component takes
+// (Eyebrow, Card, a blade field, a group, a section, a segmented control, a
+// hint's name), a Drawer's `title`, and the text of an h1 to h6, a legend, a th
+// or an element with class "eyebrow" or "font-semibold". A confirmation's title may be a
+// question, so ConfirmDialog is left out. A label that is not a plain string
+// is not seen.
+export type Heading = { text: string; line: number };
+
+export function headingTexts(src: string): Heading[] {
+  const found: Heading[] = [];
+  const lineAt = (i: number) => src.slice(0, i).split("\n").length;
+  const attr = /\b(label|eyebrow|title)="([^"\n]*)"/g;
+  let m: RegExpExecArray | null;
+  while ((m = attr.exec(src))) {
+    const before = src.slice(0, m.index);
+    const tag = /<([A-Za-z][\w.]*)(?![\s\S]*<[A-Za-z])/.exec(before.slice(Math.max(0, before.length - 600)));
+    const name = tag?.[1] ?? "";
+    if (!/^[A-Z]/.test(name)) continue;
+    if (m[1] === "title" && !/^(Drawer|Card|Page|Section)$/.test(name)) continue;
+    found.push({ text: m[2], line: lineAt(m.index) });
+  }
+  const el = /<(h[1-6]|legend|th|[a-z]+ [^<>]*class="[^"]*\b(?:eyebrow|font-semibold)\b[^"]*"[^<>]*)(?:\s[^<>]*)?>([^<>{}\n]+)</g;
+  while ((m = el.exec(src))) found.push({ text: m[2].trim(), line: lineAt(m.index) });
+  return found;
 }
 
 describe("column headings name their content", () => {
@@ -195,5 +221,33 @@ describe("table cells are values, not sentences", () => {
     expect(tableProblems(t).map((p) => p.why)).toEqual(["repeats"]);
     const v = table(["Name", "State"], [["a", "First match"], ["b", "First match"]]);
     expect(tableProblems(v)).toEqual([]);
+  });
+});
+
+describe("card and section headings name their content", () => {
+  it("finds a heading by the component that draws it", () => {
+    const src = [
+      `<Eyebrow label="What it is" hint="x" />`,
+      `<ConfirmDialog title="Remove this?" />`,
+      `<Drawer open title="What if" />`,
+      `<h2 class="eyebrow">Where work is lost</h2>`,
+      `<Card label="Queues" action={<Button>What if</Button>} />`,
+      `<div title="Why not">x</div>`,
+    ].join("\n");
+    expect(headingTexts(src).map((h) => h.text)).toEqual(["What it is", "What if", "Queues", "Where work is lost"]);
+  });
+
+  it("no heading under web/src is a question or starts Why, How, What, Where, Which, Who or When with more words", () => {
+    const hits: string[] = [];
+    let seen = 0;
+    for (const file of sources(SRC)) {
+      for (const h of headingTexts(readFileSync(file, "utf8"))) {
+        seen++;
+        const why = badHeading(h.text);
+        if (why) hits.push(`${relative(SRC, file)}:${h.line} "${h.text}" ${why}`);
+      }
+    }
+    expect(seen).toBeGreaterThan(100); // the finder still sees the headings
+    expect(hits).toEqual([]);
   });
 });

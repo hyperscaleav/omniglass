@@ -10094,7 +10094,7 @@ export type PlatformViewOutputBody = {
      * @nullable
      */
   outposts: PlatformOutpostBody[] | null;
-  /** Where work is lost: each hop's in, out and loss per kind, newest window and last hour, and the end to end. Absent without a fleet-wide component read */
+  /** Lost work: each hop's in, out and loss per kind, newest window and last hour, and the end to end. Absent without a fleet-wide component read */
   pipeline?: PlatformPipelineBody;
   /** The server's clock when the view was read: uptime and the liveness pill are both judged against it, so they read one clock */
   read_at: string;

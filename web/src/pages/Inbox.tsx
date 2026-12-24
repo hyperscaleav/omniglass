@@ -226,7 +226,7 @@ function EmptyInbox(props: { canSubscribe: boolean; onSubscribe: () => void }) {
           <InfoTip text={HINTS.inbox} label="Your inbox is empty" />
         </div>
         <div class="flex flex-wrap items-center justify-center gap-2 text-xs text-muted">
-          <span>What reaches it:</span>
+          <span>Sources:</span>
           <InfoTip text={HINTS.group} label="A group notification" class="badge badge-sm badge-ghost cursor-help">
             A group notification
           </InfoTip>

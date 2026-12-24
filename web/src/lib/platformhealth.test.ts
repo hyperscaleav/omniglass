@@ -279,7 +279,7 @@ describe("devices", () => {
   });
 });
 
-// Where work is lost (#1646): every figure is a loss ratio, 0 is healthy, and
+// Lost work (#1646): every figure is a loss ratio, 0 is healthy, and
 // nothing in is no ratio at all, never a fake 0.
 describe("lossPercent", () => {
   it("reads a zero ratio as 0%", () => {

@@ -165,7 +165,7 @@ function Detail(props: { c: Command; asked: string; id: string; href?: string })
         </For>
       </ol>
       <div class="grid gap-x-6 gap-y-3 md:grid-cols-3">
-        <Group label="What was asked">
+        <Group label="Request">
           <Show when={props.asked}>
             <KVStacked
               label="Asked"
@@ -181,7 +181,7 @@ function Detail(props: { c: Command; asked: string; id: string; href?: string })
             {(href) => <a href={withBase(href())} class="link link-primary text-[12px]" aria-label="Link to this command">Link to this command</a>}
           </Show>
         </Group>
-        <Group label="How it settled">
+        <Group label="Result">
           <Show when={props.c.reason}>
             <p class="text-[12px] text-base-content/75" data-testid="command-reason">{props.c.reason}</p>
           </Show>
@@ -201,7 +201,7 @@ function Detail(props: { c: Command; asked: string; id: string; href?: string })
           </Show>
         </Group>
         <Show when={ranOn()}>
-          <Group label="Where it ran">
+          <Group label="Path">
             <Show when={props.c.via}>
               {(via) => (
                 <KVStacked

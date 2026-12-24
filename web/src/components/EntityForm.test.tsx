@@ -149,7 +149,7 @@ describe("the one form, read", () => {
     // Placement reads the location's label, resolved by id, so the label
     // shows twice: once as the system's own label, once as where it sits.
     expect(within(form).getAllByText("Huddle Room").length).toBe(2);
-    expect(within(form).getByText("Where it sits")).toBeTruthy();
+    expect(within(form).getByText("Location")).toBeTruthy();
   });
 });
 

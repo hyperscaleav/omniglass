@@ -147,14 +147,14 @@ describe("CommandItem", () => {
     expect(items[1].textContent).toContain("Delivered to edge-hq");
 
     const groups = within(detail).getAllByRole("group").map((g) => g.getAttribute("aria-label"));
-    expect(groups).toEqual(["What was asked", "How it settled", "Where it ran"]);
-    const asked = within(detail).getByRole("group", { name: "What was asked" });
+    expect(groups).toEqual(["Request", "Result", "Path"]);
+    const asked = within(detail).getByRole("group", { name: "Request" });
     expect(asked.textContent).toContain("Issued by");
     expect(asked.textContent).toContain("dev");
-    const settled = within(detail).getByRole("group", { name: "How it settled" });
+    const settled = within(detail).getByRole("group", { name: "Result" });
     expect(settled.textContent).toContain("Settles from");
     expect(within(settled).getByTestId("command-reply").textContent).toBe('{"id":"a1","type":"result","value":40}');
-    const ran = within(detail).getByRole("group", { name: "Where it ran" });
+    const ran = within(detail).getByRole("group", { name: "Path" });
     expect(ran.textContent).toContain("kestrel-ws");
     expect(ran.textContent).toContain("edge-hq");
     expect(ran.textContent).toContain("wss");
@@ -163,14 +163,14 @@ describe("CommandItem", () => {
   it("names the component a command was sent via, as a link to it", async () => {
     const id = uuidFor("item-platform");
     await mount(command({ id: 8, via: { relationship_type: "manages", relationship_id: uuidFor("item-rel"), component: "hq-meeting-1", component_label: "Meeting Platform", component_id: id } }), { open: true });
-    const ran = within(screen.getByTestId("command-detail")).getByRole("group", { name: "Where it ran" });
+    const ran = within(screen.getByTestId("command-detail")).getByRole("group", { name: "Path" });
     expect(ran.textContent).toContain("Sent via");
     expect(within(ran).getByRole("link", { name: "Meeting Platform" }).getAttribute("href")).toContain(`/components/${id}`);
   });
 
   it("names the component a command was sent via as plain text when the reader cannot open it", async () => {
     await mount(command({ id: 9, endpoint: undefined, endpoint_id: undefined, outpost: undefined, driver: undefined, via: { relationship_type: "manages", component: "hq-meeting-1", component_label: "Meeting Platform", hidden: true } }), { open: true });
-    const ran = within(screen.getByTestId("command-detail")).getByRole("group", { name: "Where it ran" });
+    const ran = within(screen.getByTestId("command-detail")).getByRole("group", { name: "Path" });
     expect(ran.textContent).toContain("Sent via");
     expect(ran.textContent).toContain("Meeting Platform");
     expect(ran.textContent).not.toContain("cannot see");
@@ -251,7 +251,7 @@ describe("CommandItem", () => {
     expect(detail.textContent).toContain("hdmi3");
     expect(detail.textContent).not.toContain("Delivered");
     expect(within(detail).queryByTestId("command-reply")).toBeNull();
-    // Nothing carried it, so there is no "Where it ran" group to read.
-    expect(within(detail).queryByRole("group", { name: "Where it ran" })).toBeNull();
+    // Nothing carried it, so there is no "Path" group to read.
+    expect(within(detail).queryByRole("group", { name: "Path" })).toBeNull();
   });
 });

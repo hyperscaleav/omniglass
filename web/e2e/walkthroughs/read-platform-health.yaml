@@ -2,7 +2,7 @@
 # tile carries the platform system's verdict and how many outposts are not up;
 # the page names the build the server runs and how long it has been up, then
 # folds every section to one line, a verdict and the one number that matters
-# (#2446), and opens on demand: where work is lost hop by hop (#1646), each
+# (#2446), and opens on demand: lost work hop by hop (#1646), each
 # server's panels (Requests, Ingest, Queues, Retention), each outpost's row of
 # platform figures and, with a simulator connected, what the devices saw against
 # what was collected (#1647). The open sections are held in the URL. Every hop and every gap reads as a loss ratio, 0
@@ -14,7 +14,7 @@
 # default), so the script is ready only once it has: that wait is off camera,
 # and the recording never spends its budget on a lab that has just come up.
 title: Read the platform's health
-description: From Home, open Platform health, read each section's one-line verdict, open a hop under where work is lost, open the outposts and the simulator's gaps, then open the server's panels on the Requests panel and follow the slowest route's figure onto its series on the server's platform component.
+description: From Home, open Platform health, read each section's one-line verdict, open a hop under lost work, open the outposts and the simulator's gaps, then open the server's panels on the Requests panel and follow the slowest route's figure onto its series on the server's platform component.
 ready:
   goto: /platform?open=server-server
   wait: { selector: '[data-testid=server-panel-requests] tr[data-testid=panel-row-http-request-duration-max] button[aria-expanded]', timeout: 150000 }
@@ -26,9 +26,9 @@ steps:
   - wait: { selector: '[data-testid=platform-version]' }
     caption: The build, its uptime and the platform's health, each read from the platform's own components. Every section below is folded to one line, its health and the one number that matters.
   - click: '[data-testid=section-pipeline] button[aria-expanded]'
-    caption: Open where work is lost. What is open is held in the address, so a reload keeps it.
+    caption: Open lost work. What is open is held in the address, so a reload keeps it.
   - wait: { selector: '[data-testid=pipeline]:has([data-testid=pipeline-hop-outpost] [data-testid=hop-loss]:text-is("0%")):has([data-testid=pipeline-hop-ingest] [data-testid=hop-loss]:text-is("0%"))', timeout: 30000 }
-    caption: Where work is lost follows a sample from its run to the store, hop by hop. Each hop reads a loss ratio, the share it took in and did not hand on. 0% is healthy.
+    caption: Lost work follows a sample from its run to the store, hop by hop. Each hop reads a loss ratio, the share it took in and did not hand on. 0% is healthy.
     hold: 1000
   - click: '[data-testid=pipeline-hop-outpost]'
     caption: Open the outpost hop to read what counts as lost there.

@@ -505,7 +505,7 @@ export default function EntityForm(props: {
           <span class={EYEBROW}>Placement</span>
           <Show when={props.kind === "location"} fallback={
             <>
-              <BladeField label="Where it sits" edit={slot} value={() => placementLine(props.kind, row(), locations.data)} />
+              <BladeField label="Location" edit={slot} value={() => placementLine(props.kind, row(), locations.data)} />
               <Show when={slot.editing() && canMove()}>
                 <MoveEntity
                   kind={props.kind as "component" | "system"}

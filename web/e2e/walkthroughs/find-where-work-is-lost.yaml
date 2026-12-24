@@ -1,4 +1,4 @@
-# Where work is lost (#1646): Platform health draws the path a sample takes
+# Lost work (#1646): Platform health draws the path a sample takes
 # from its run to the store as the hops the view serves, each read from the
 # same three delivery keys, so one rule (the share of what a hop took in that
 # it did not hand on) reads every hop. The walkthrough reads the path at 0,
@@ -42,7 +42,7 @@ steps:
   - wait: { selector: 'li:has([data-testid=collection-tcp]:text-is("component reports down"))', timeout: 30000 }
     caption: The outage lands on the panel's own component. It reads down, and its polls are held, not run.
   - goto: /platform?open=pipeline
-    caption: Back on Platform health, Where work is lost still open.
+    caption: Back on Platform health, Lost work still open.
   - wait: { selector: '[data-testid=pipeline]:has([data-testid=pipeline-hop-outpost] [data-testid=hop-loss]:text-is("0%")):has([data-testid=pipeline-hop-ingest] [data-testid=hop-loss]:text-is("0%"))' }
     caption: Every hop still reads 0%. A device that did not answer is not work the platform dropped. A hop that does lose a share is tinted, so it stands out.
     poster: true

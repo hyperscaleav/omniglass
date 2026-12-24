@@ -91,7 +91,7 @@ export default function PlatformCapacity() {
       <Show when={view.data} fallback={<Show when={!view.error}><div class="text-sm text-faint">Loading capacity…</div></Show>}>
         {(c) => <CapacityView body={c()} onWhatIf={() => setWhatIf(true)} />}
       </Show>
-      <Drawer open={whatIf()} onClose={() => setWhatIf(false)} title="What if" wide>
+      <Drawer open={whatIf()} onClose={() => setWhatIf(false)} title="Deployment sizing" wide>
         <WhatIfForm close={() => setWhatIf(false)} />
       </Drawer>
     </Page>

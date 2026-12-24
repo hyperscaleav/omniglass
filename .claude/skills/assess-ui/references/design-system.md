@@ -58,7 +58,8 @@ them. Most defects of this kind come from trying to be helpful.
 | Result | 2 approved. | Both are linked now, and values will start to appear. |
 
 - **A heading names its content**, in a noun or two. It is not a question and does not start with Why,
-  How or What.
+  How, What, Where, Which, Who or When followed by more words ("Lost work", not "Where work is lost").
+  A test reads every card, section and column heading in the console.
 - **A cell is a value.** No full sentence, no reason, no advice. If two facts matter, the second goes on
   its own line under the first.
 - **Nothing repeats down a column.** If every row would say it, say it once above the list, or in the
@@ -422,7 +423,7 @@ and the **offered** key, each a `KVStacked` fact whose `hint` (an `(i)` beside t
 the key is, read off the gate as data. `TrustKeyButton` beside Retry opens a `ConfirmDialog`, the
 console's confirm for a decision that needs reading first (a centred `ModalDialog` with role `alertdialog`, its rail
 the one `PanelFooter`, the focus on Cancel when it opens): the confirm repeats both keys and teaches
-**Why a key changes** as three chips, each an `InfoTip` trigger, the man in the middle on the
+**Reasons** as three chips, each an `InfoTip` trigger, the man in the middle on the
 warning hue and the two routine causes on the neutral chip. Both are generic over the class, so a
 tls certificate's pinned key renders the same. Every other destructive confirm reaches the same
 dialog through `confirmDelete` / `confirmAction` (`web/src/lib/confirm.ts`), one line at the site:
