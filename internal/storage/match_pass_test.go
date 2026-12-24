@@ -731,9 +731,10 @@ func TestAMatchNeverClosesALoopOfManagingComponents(t *testing.T) {
 
 // twoPlatforms is two platforms of one product, each on its own account, and
 // two rooms with a codec each.
-func twoPlatforms(t *testing.T) *matchRig {
+func twoPlatforms(t *testing.T, spec string) *matchRig {
 	t.Helper()
-	r := newMatchRig(t)
+	r := &matchRig{heardRig: newHeardRig(t)}
+	r.product("platform", spec)
 	r.at("cloud-a", "platform", "")
 	r.at("cloud-b", "platform", "")
 	for _, n := range []string{"1", "2"} {
@@ -749,7 +750,7 @@ func twoPlatforms(t *testing.T) *matchRig {
 // that platform gave.
 func TestTwoPlatformsMayCallOneRoomByTheirOwnIDs(t *testing.T) {
 	t.Parallel()
-	r := twoPlatforms(t)
+	r := twoPlatforms(t, matchingSpec)
 	r.hears("cloud-a", "ucc-device-id", "a1", "serial-number=SN1", "ucc-room-id=old-1")
 	r.hears("cloud-b", "ucc-device-id", "b1", "serial-number=SN1", "ucc-room-id=new-1")
 	r.matchAndApprove()
@@ -769,7 +770,7 @@ func TestTwoPlatformsMayCallOneRoomByTheirOwnIDs(t *testing.T) {
 // ID is a reason to propose the other's room.
 func TestARoomIDCountsOnlyFromThePlatformThatGaveIt(t *testing.T) {
 	t.Parallel()
-	r := twoPlatforms(t)
+	r := twoPlatforms(t, matchingSpec)
 	r.hears("cloud-a", "ucc-device-id", "a1", "serial-number=SN1", "ucc-room-id=r1")
 	r.matchAndApprove()
 	r.hears("cloud-a", "ucc-room-id", "r1")
@@ -787,7 +788,7 @@ func TestARoomIDCountsOnlyFromThePlatformThatGaveIt(t *testing.T) {
 // same ID. Each platform's proposal names the codec that platform lists.
 func TestAProposalNamesTheComponentItsOwnPlatformLists(t *testing.T) {
 	t.Parallel()
-	r := twoPlatforms(t)
+	r := twoPlatforms(t, matchingSpec)
 	r.must(r.gw.AddMember(r.ctx, "", "room-1", "codec-2", all, all, all, all))
 	r.must(r.gw.RemoveMember(r.ctx, "", "room-2", "codec-2", all, all, all, all))
 	r.hears("cloud-a", "ucc-device-id", "a1", "serial-number=SN1", "ucc-room-id=r1")
@@ -806,4 +807,21 @@ func TestAProposalNamesTheComponentItsOwnPlatformLists(t *testing.T) {
 			t.Errorf("the room of %s matched on %+v, want %s alone", a.Upstream.Name, a.MatchedOn, want[a.Upstream.Name])
 		}
 	}
+}
+
+// The same holds for a line that asks more than the room's ID.
+func TestAWholeLineReadsARoomIDFromItsOwnPlatform(t *testing.T) {
+	t.Parallel()
+	member := `#[\"ucc-room-id\"] == record[\"ucc-room-id\"]`
+	spec := strings.Replace(matchingSpec, member, member+` && #[\"serial-number\"] != \"\"`, 1)
+	if spec == matchingSpec {
+		t.Fatal("the line asks for nothing more")
+	}
+	r := twoPlatforms(t, spec)
+	r.hears("cloud-a", "ucc-device-id", "a1", "serial-number=SN1", "ucc-room-id=old-1")
+	r.hears("cloud-b", "ucc-device-id", "b1", "serial-number=SN1", "ucc-room-id=new-1")
+	r.matchAndApprove()
+	r.hears("cloud-b", "ucc-room-id", "new-1")
+	r.matchAndApprove()
+	r.wantLink("the room on the new platform", "cloud-b", "new-1", "room-1 by proposal")
 }
