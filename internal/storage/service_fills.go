@@ -284,17 +284,17 @@ func (p *PG) endLinkFill(ctx context.Context, tx pgx.Tx, actorID string, link *R
 	if link.Type != relationship.TypeManages || link.DownstreamKind != relationship.KindSystem {
 		return nil
 	}
-	var id, slot string
+	var fillID, slot string
 	var position int
 	err := tx.QueryRow(ctx, `delete from slot_fill f using system_slot r where f.manages_relationship_id = $1::uuid and r.id = f.slot_id
-		returning f.id::text, r.name, f.position`, link.ID).Scan(&id, &slot, &position)
+		returning f.id::text, r.name, f.position`, link.ID).Scan(&fillID, &slot, &position)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("storage: end the fill of a relationship: %w", err)
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "delete", "slot_fill", id,
+	if err := writeAuditRes(ctx, tx, actorID, "delete", "slot_fill", fillID,
 		map[string]any{"system": link.DownstreamName, "slot": slot, "component": link.UpstreamName, "assigned": true, "position": position}, nil); err != nil {
 		return err
 	}
