@@ -648,10 +648,13 @@ describe("the places above what you can open", () => {
   const text = (r: HTMLElement) => r.textContent ?? "";
 
   it("shows the system under every place above it, open at first, and each place as plain text", async () => {
-    const { container } = await mount("/web/explore", viewer, deep, false, []);
+    const standards = { "/systems": { systems: [{ id: uuidFor("s-deep"), name: "s-deep", label: "Boardroom AV", standard: "auditorium" }] } };
+    const { container } = await mount("/web/explore", viewer, deep, false, [], standards);
     await screen.findByRole("tree");
     expect(rowLabels()).toEqual(["Room 301", "Boardroom AV", "bar-9", "Room 301", "Lobby AV"]);
     const [hq, , , north] = rows();
+    // The standard is the system's to say, on the system's own row.
+    expect(within(row("Boardroom AV")).getByText("Auditorium")).toBeTruthy();
     expect(text(hq)).toBe("Headquarters/Main/Room 301");
     expect(text(north)).toBe("North Campus/Main/Room 301");
     for (const place of [hq, north]) {

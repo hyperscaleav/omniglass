@@ -4,7 +4,7 @@ import { Dynamic } from "@solidjs/web";
 import Popover from "./ui/Popover";
 import { ChevronRight, CircleCheck, LayoutDashboard, OctagonX, Plus, TriangleAlert, resolveIcon } from "./icons";
 import type { ComponentGroup, ComponentRow, Lights, LocationNode } from "../lib/outline";
-import { isOpenable, NO_COMPONENTS } from "../lib/outline";
+import { isOpenable, NO_COMPONENTS, wornSystem } from "../lib/outline";
 import { HEALTH_HUE, type HealthState } from "../lib/health";
 import OutlineName from "./OutlineName";
 import Tooltip from "./ui/Tooltip";
@@ -183,7 +183,8 @@ export default function Outline(props: {
     if (r.kind === "component") return { kind: "component", id: r.row.id };
     if (r.kind === "group") return { kind: "system", id: r.group.system!.id };
     if (!isOpenable(r.node)) return null;
-    return r.node.systems.length === 1 ? { kind: "system", id: r.node.systems[0].id } : { kind: "location", id: r.node.id };
+    const worn = wornSystem(r.node);
+    return worn ? { kind: "system", id: worn.id } : { kind: "location", id: r.node.id };
   };
   // Only a row that would open onto something wears a chevron: a location whose
   // one system holds no components yet has nothing beneath it.
@@ -193,7 +194,7 @@ export default function Outline(props: {
   // into it, and to the system it wears; a header or a component to its own.
   const answersTo = (r: Row, id: string) =>
     r.kind === "location"
-      ? r.node.chain.some((c) => c.id === id) || (isOpenable(r.node) && r.node.systems.length === 1 && r.node.systems[0].id === id)
+      ? r.node.chain.some((c) => c.id === id) || wornSystem(r.node)?.id === id
       : (r.kind === "component" ? r.row.id : r.group.system!.id) === id;
 
   const onKey = (e: KeyboardEvent, r: Row, i: number) => {
@@ -355,9 +356,9 @@ export default function Outline(props: {
                 </Show>
               </span>
               <span class={`truncate pr-4 text-muted ${ROOMY_ONLY}`}>{r().kind === "location" ? node()!.type : ""}</span>
-              <span data-testid={r().kind === "location" && node()!.systems.length === 1 ? "standard" : undefined} class={`truncate pr-4 text-base-content/75 ${WIDE_ONLY}`}>
+              <span data-testid={r().kind === "location" && wornSystem(node()!) ? "standard" : undefined} class={`truncate pr-4 text-base-content/75 ${WIDE_ONLY}`}>
                 {r().kind === "location"
-                  ? (node()!.systems.length === 1 ? node()!.systems[0].standard : "")
+                  ? (wornSystem(node()!)?.standard ?? "")
                   : r().kind === "component" ? comp()!.product : grp()!.system!.standard}
               </span>
               <Tooltip as="span"
@@ -390,7 +391,10 @@ export default function Outline(props: {
 
 // The name of the one system a location wears, when the location's own label
 // is only its address (#2757); a system named for its room has none to add.
-const soleName = (n: LocationNode): string | undefined => (isOpenable(n) && n.systems.length === 1 && n.systems[0].address ? n.systems[0].label : undefined);
+const soleName = (n: LocationNode): string | undefined => {
+  const worn = wornSystem(n);
+  return worn?.address ? worn.label : undefined;
+};
 
 const KIND_LABEL: Record<AddKind, string> = { location: "Location", system: "System", component: "Component" };
 

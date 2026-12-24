@@ -69,6 +69,10 @@ export type LocationNode = {
 // add, or wears a system, so each lists its systems as rows of their own.
 export const isOpenable = (n: Pick<LocationNode, "id" | "plain">) => n.id !== "unplaced" && !n.plain;
 
+// The one system a location wears on its own row, if it wears one.
+export const wornSystem = (n: Pick<LocationNode, "id" | "plain" | "systems">): SystemRef | undefined =>
+  isOpenable(n) && n.systems.length === 1 ? n.systems[0] : undefined;
+
 export type Outline = {
   roots: LocationNode[];
   unplaced: LocationNode | null;
@@ -375,7 +379,7 @@ export function entriesOf(outline: Outline, roots?: LocationNode[]): OutlineEntr
     const path = [...above, ...n.chain.slice(0, -1).map((c) => c.label)];
     // One system wears the location; several (or the ones under a row that does
     // not open) are rows of their own, each with its own verdict.
-    const wears = isOpenable(n) && n.systems.length === 1;
+    const wears = wornSystem(n) !== undefined;
     // A place the reader may not open is nothing to find: it is the path of what
     // is beneath it, which the path filter still matches.
     if (!n.plain) out.push({
