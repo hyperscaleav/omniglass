@@ -95,6 +95,7 @@ promise: if a label runs automation it is named `run:<task>`, and if a label is 
 | `run:preview` | spins up a live [PR preview environment](https://docs.omniglass.hyperscaleav.com/developer/contributing/pr-previews/); removing it tears the preview down | yes |
 | `run:test` | on a draft PR, runs the checks a draft skips (`docs-build`, `docs-shots` verify, `migrations`, the `goreleaser` snapshot) now instead of at `ready_for_review`; a ready PR runs them anyway | yes |
 | `run:dev-gha` | on an issue, has a Claude Code agent in GitHub Actions build the ticket into a PR ([agents in CI](agents-in-ci.md)); only a maintainer's label counts, and the label comes off as the build starts | yes |
+| `run:agent-test` | on a same-repo PR, has an agent try the PR out in a sealed copy of the app and post one comment on what it saw ([agents in CI](agents-in-ci.md#trying-a-pr-out)); only a maintainer's label counts, it blocks nothing, and the label comes off as the run starts, so adding it again is the retry | yes |
 
 `run:preview` is live today (the [PR previews guide](https://docs.omniglass.hyperscaleav.com/developer/contributing/pr-previews/) covers it, and
 `preview-comment.yml` is the workflow behind it). There is no label that records a demo: a PR's

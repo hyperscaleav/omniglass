@@ -14,6 +14,7 @@
 #   agent-trust.sh settle   read the verdict now, or wait for the review in flight?
 #   agent-trust.sh actors   the logins whose comments the model may read
 #   agent-trust.sh open     may this dispatch open a PR from a session's branch?
+#   agent-trust.sh test     may this run:agent-test label start a test, and of what?
 #   agent-trust.sh teams O  print {"maintainers":[...],"contributors":[...]} for
 #                           org O, read with gh (needs a token that can read
 #                           org teams); a team that is missing or unreadable is
@@ -34,10 +35,17 @@
 # how the reviewer says no on a PR its own App wrote. actors
 # reads maintainers and contributors. open reads sender (who dispatched
 # agent-open-pr), head_ref (the branch to open the PR from), open_prs (open PRs
-# already on that branch, a count) and maintainers. A comment reaches fix only
+# already on that branch, a count) and maintainers. test reads labeler, fork
+# (bool), maintainers, and what the plan found: something (bool: the diff changes
+# the app), ready (bool: a security finding has somewhere private to go) and
+# sandbox (bool: the head has the sandbox's code). A comment reaches fix only
 # when it mentions @hyperscale-agent or @claude, so a comment needs only a team
 # member as sender; a review runs when it requests changes or mentions either
 # name.
+#
+# test prints "run", "refuse: <reason>" for a label that does not count, or why
+# there will be no test: "nothing", "setup" or "old" (agenttestlib.mjs WHY). Only
+# run may start a build, a sandbox or a model.
 #
 # build, fix and open print "run", or "refuse: <reason>" / "skip: <reason>"; fix
 # prints "park: <reason>" when the reviewer's automatic rounds are used up, so
@@ -75,8 +83,8 @@ if [ "$mode" = teams ]; then
 fi
 
 case "$mode" in
-  build | fix | verdict | settle | actors | open) [ $# -eq 1 ] || { printf 'usage: agent-trust.sh %s < facts.json\n' "$mode" >&2; exit 64; } ;;
-  *) printf 'usage: agent-trust.sh build|fix|verdict|settle|actors|open < facts.json, or teams <org>\n' >&2; exit 64 ;;
+  build | fix | verdict | settle | actors | open | test) [ $# -eq 1 ] || { printf 'usage: agent-trust.sh %s < facts.json\n' "$mode" >&2; exit 64; } ;;
+  *) printf 'usage: agent-trust.sh build|fix|verdict|settle|actors|open|test < facts.json, or teams <org>\n' >&2; exit 64 ;;
 esac
 
 facts=$(cat)
@@ -110,6 +118,19 @@ case "$mode" in
         elif ($ref | test("^claude/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$") | not) or ($ref | contains("..")) then
           "refuse: \($ref) is not a claude/ branch"
         elif (.open_prs // 0) > 0 then "refuse: \($ref) already has an open PR"
+        else "run" end'
+    ;;
+
+  # A missing fact stops the test, never starts it.
+  test)
+    printf '%s' "$facts" | jq -r "$common"'
+      if .fork != false then "refuse: the PR comes from a fork"
+        elif (.labeler // "") == "" then "refuse: the event names no labeler"
+        elif maintainer(.labeler) | not then
+          "refuse: run:agent-test was applied by @\(.labeler), who is not on the maintainers team"
+        elif .something != true then "nothing"
+        elif .ready != true then "setup"
+        elif .sandbox != true then "old"
         else "run" end'
     ;;
 

@@ -22,6 +22,13 @@ Say what changed, for whom, and why it matters, in two to four plain sentences.
 
 Closes #
 
+<!-- Optional: what an agent should try first when a maintainer adds
+run:agent-test. One plain sentence each, naming who does it:
+
+**Try this**
+- as the operator, acknowledge an alarm, then check it stays so after a reload
+-->
+
 <details><summary>Details for reviewers</summary>
 
 <!-- Everything a reviewer may want to check, kept out of the way. Short bullets. -->

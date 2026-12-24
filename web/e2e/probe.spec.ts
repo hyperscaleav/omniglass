@@ -2,7 +2,7 @@ import { test, type BrowserContext, type Page } from "@playwright/test";
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ROUTE_MANIFEST } from "../src/lib/routemanifest";
-import { locate, parseWalkthrough, probeTimeout, runSetup } from "./walkthroughlib.mjs";
+import { locate, movePage, parseWalkthrough, probeTimeout, runSetup } from "./walkthroughlib.mjs";
 import { loadShift } from "./digestlib.mjs";
 import { settle as quiet, trackRequests } from "./settle.mjs";
 import { signIn, watchPage } from "./drive.mjs";
@@ -246,6 +246,9 @@ async function replay(page: Page, step: any) {
       return;
     case "press":
       await page.keyboard.press(step.key);
+      return;
+    case "page":
+      await movePage(page, step.move, STEP_TIMEOUT);
       return;
     case "wait":
       await locate(page, step.target).filter({ visible: true }).first().waitFor({ state: "visible", timeout: step.timeout });

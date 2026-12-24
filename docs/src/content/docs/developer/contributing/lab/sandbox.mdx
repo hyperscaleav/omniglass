@@ -41,6 +41,10 @@ When it is ready, it prints the console's address, the login (`dev`, password `d
 pull request's own command line inside the container. Press **Ctrl-C** to stop it. Both containers and both networks go,
 and there is no volume to leave behind.
 
+On GitHub, a maintainer can have an agent do this: the label `run:agent-test` starts the pull request in a sandbox on a
+throwaway machine, tries it, and posts what it saw as one comment
+([ADR-3944](/developer/architecture/decisions/adr-3944/)).
+
 ## Drive it from a script
 
 `--ready-file` names a file the sandbox writes once it is ready. The file holds shell assignments. `--while-pid` stops the

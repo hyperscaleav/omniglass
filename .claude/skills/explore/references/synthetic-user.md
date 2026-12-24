@@ -121,6 +121,12 @@ records (`explorer-key: <key>`). A digest finding's key comes from the digest it
 
 Weekly triage is the architect's: promote what is worth doing, ignore the rest.
 
+## One set of missions, two readers
+
+`missions.yaml` also serves the test of a pull request (`run:agent-test`,
+[trying a PR out](../../contribute/references/agents-in-ci.md#trying-a-pr-out)): it takes the mission whose `surfaces`
+the diff touches most, among those that need only the small corporate world. A new mission added here serves both.
+
 ## The ceiling
 
 A run's token ceiling (250k a day to start, reset after two weeks to the observed 90th
