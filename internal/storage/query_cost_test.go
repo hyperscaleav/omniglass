@@ -1496,8 +1496,8 @@ func approveCostPath(name, kind string) querycost.Path {
 			if kind == storage.ApprovalFirstMatch {
 				before = 0
 			}
-			if proposed != min(items, 1000) || matched != before {
-				t.Errorf("%d approved links and %d from before, want %d and %d", proposed, matched, min(items, 1000), before)
+			if proposed != min(items, storage.ApprovalsMost) || matched != before {
+				t.Errorf("%d approved links and %d from before, want %d and %d", proposed, matched, min(items, storage.ApprovalsMost), before)
 			}
 		},
 	}
@@ -1637,7 +1637,7 @@ func TestQueryCostOfListingApprovals(t *testing.T) {
 			return s
 		}
 	}
-	newest := func(items int) int { return min(2*items, 1000) }
+	newest := func(items int) int { return min(2*items, storage.ApprovalsMost) }
 	querycost.Check(t, listApprovalsCostPath("list the approvals waiting", every, newest))
 	querycost.Check(t, listApprovalsCostPath("list the approvals waiting for someone with a grant on each component", named(`true`), newest))
 	querycost.Check(t, listApprovalsCostPath("list the approvals waiting for someone with rights on every component but the service", named(`name <> 'ucc'`), newest))
@@ -1780,8 +1780,9 @@ func TestQueryCostOfListingSystemsWaiting(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				if len(got) != items {
-					return fmt.Errorf("%d systems listed, want %d", len(got), items)
+				// The list holds the newest storage.ApprovalsMost, so a larger fleet is cut to that.
+				if want := min(items, storage.ApprovalsMost); len(got) != want {
+					return fmt.Errorf("%d systems listed, want %d", len(got), want)
 				}
 				for _, a := range got {
 					if len(a.MatchedOn.Components) != 1 {
