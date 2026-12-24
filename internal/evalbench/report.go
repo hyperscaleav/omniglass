@@ -122,6 +122,9 @@ type FleetReport struct {
 	// Records is how many components a platform service reports as its
 	// records (Config.Records), 0 on the fleet with none.
 	Records int `json:"records,omitempty"`
+	// Platform is the service that fills a slot on every system
+	// (Config.Platform), nil on the fleet with none.
+	Platform *PlatformSeed `json:"platform,omitempty"`
 }
 
 // Candidate is one evaluator's run.
@@ -152,7 +155,9 @@ type Candidate struct {
 	// AlarmChanges are the alarms each rule opened and cleared in the
 	// measured window, by rule (#3618).
 	AlarmChanges []RuleChanges `json:"alarm_changes_by_rule,omitempty"`
-	EvalsPerS    float64       `json:"evaluations_per_s"`
+	// Platform is the platform's outage, on a run with one (#3756).
+	Platform  *PlatformOutage `json:"platform_outage,omitempty"`
+	EvalsPerS float64         `json:"evaluations_per_s"`
 	// PipelinePhases are the pipeline's phases and the sweep over the run:
 	// passes, wall time, and their counts by kind.
 	PipelinePhases []PipelinePhase `json:"pipeline_phases,omitempty"`
