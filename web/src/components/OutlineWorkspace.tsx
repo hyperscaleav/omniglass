@@ -80,6 +80,10 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
     try { localStorage.setItem(OPEN_KEY, JSON.stringify([...next])); } catch { /* a private window: expansion lasts the visit */ }
   };
   const [selected, setSelected] = createSignal<string | null>(null);
+  // A place the reader may not open has no uuid to remember, so it starts open
+  // on every visit and only this visit knows it was closed (#3888). Its key is
+  // its path of names, which never goes into `open`, the browser or the address.
+  const [closedPlain, setClosedPlain] = createSignal<Set<string>>(new Set());
 
   const tags = createMemo(() => {
     const m = new Map<string, Record<string, string>>();
@@ -110,6 +114,20 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
     if (props.rootId) return root()?.children ?? [];
     return outline().unplaced ? [...outline().roots, outline().unplaced!] : outline().roots;
   });
+  const plainIds = createMemo(() => {
+    const out = new Set<string>();
+    const walk = (n: LocationNode) => { if (n.plain) out.add(n.id); n.children.forEach(walk); };
+    roots().forEach(walk);
+    return out;
+  });
+  // What is open on screen: the locations the operator opened, and every place
+  // they may not open that they have not closed.
+  const expanded = createMemo(() => new Set([...open(), ...[...plainIds()].filter((id) => !closedPlain().has(id))]));
+  // Opens and closes rows of either kind, each remembered where its kind is.
+  const setExpanded = (next: Set<string>) => {
+    setClosedPlain(new Set([...plainIds()].filter((id) => !next.has(id))));
+    setOpen(new Set([...next].filter((id) => !plainIds().has(id))));
+  };
   const entries = createMemo(() => entriesOf(outline(), props.rootId ? roots() : undefined));
 
   const filterKeys = createMemo<FilterKey<OutlineEntry>[]>(() => {
@@ -141,7 +159,7 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
   // Each read is shared with the system workspace's cache.
   const troubled = createMemo(() => {
     if (effective().length > 0) return [];
-    const o = open();
+    const o = expanded();
     const ids: string[] = [];
     const walk = (n: LocationNode) => {
       if (!o.has(n.id)) return;
@@ -212,11 +230,11 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
 
   const subtree = (n: LocationNode): string[] => [n.id, ...n.children.flatMap(subtree)];
   const onToggle = (n: LocationNode, deep: boolean) => {
-    const next = new Set(open());
+    const next = new Set(expanded());
     if (deep) for (const id of subtree(n)) next.add(id);
     else if (next.has(n.id)) next.delete(n.id);
     else next.add(n.id);
-    setOpen(next);
+    setExpanded(next);
   };
 
   const blades = useBlades();
@@ -229,9 +247,9 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
   };
 
   const reveal = (id: string) => {
-    const next = new Set(open());
+    const next = new Set(expanded());
     for (const a of ancestorsOf(outline(), id)) next.add(a);
-    setOpen(next);
+    setExpanded(next);
     setSelected(id);
     queueMicrotask(() => document.querySelector<HTMLElement>(`[role=treeitem][aria-selected=true]`)?.scrollIntoView?.({ block: "nearest" }));
   };
@@ -334,7 +352,7 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
                       fallback={
                         <Outline
                           roots={roots()}
-                          expanded={open()}
+                          expanded={expanded()}
                           selected={selected()}
                           onToggle={onToggle}
                           onOpen={openTarget}
@@ -377,7 +395,7 @@ function findLocation(roots: LocationNode[], id: string): LocationNode | undefin
 function targetOfEntry(e: OutlineEntry, roots: LocationNode[]): OpenTarget | null {
   if (e.kind === "component") return { kind: "component", id: e.id };
   if (e.kind === "system") return { kind: "system", id: e.id };
-  // The node of things out of sight is no location; it has no panel to open.
+  // The "Not placed" group is no location; it has no panel to open.
   if (e.id === "unplaced") return null;
   const n = findLocation(roots, e.id);
   return n && n.systems.length === 1 ? { kind: "system", id: n.systems[0].id } : { kind: "location", id: e.id };

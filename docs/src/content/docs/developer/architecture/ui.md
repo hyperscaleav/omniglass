@@ -72,7 +72,9 @@ its outpost's detail, and a task has no console panel of its own.
 sit at each, drawn from one projection, `GET /views/fleet`, rather than a component row per mark. Its
 model is one pure function (`web/src/lib/outline.ts`) that nests the locations, folds single-child
 chains, and counts systems by health; what may sit under a location is read from its type's
-`allowed_parent_types`, never from a type's name.
+`allowed_parent_types`, never from a type's name. A location the reader may not open comes with no id
+([ADR-3888](/developer/architecture/decisions/adr-3888/)), so the outline knows it by its path of names.
+That key is never written to the browser or the address, and the row starts open on every visit.
 
 A **detail view** is one per system, with its location as context
 ([ADR-0139](/developer/architecture/decisions/adr-0139/)): a location card above the system card, then tabs that are URL

@@ -4,7 +4,7 @@ import { Dynamic } from "@solidjs/web";
 import Popover from "./ui/Popover";
 import { ChevronRight, CircleCheck, LayoutDashboard, OctagonX, Plus, TriangleAlert, resolveIcon } from "./icons";
 import type { ComponentGroup, ComponentRow, Lights, LocationNode } from "../lib/outline";
-import { NO_COMPONENTS } from "../lib/outline";
+import { isOpenable, NO_COMPONENTS } from "../lib/outline";
 import { HEALTH_HUE, type HealthState } from "../lib/health";
 import OutlineName from "./OutlineName";
 import Tooltip from "./ui/Tooltip";
@@ -139,10 +139,11 @@ export default function Outline(props: {
   // row is several locations, and the outer ones must stay reachable, or a campus
   // of one building could never gain a second.
   const addTargets = (n: LocationNode): AddTarget[] =>
-    n.id === "unplaced" ? [] : n.chain.map((c) => ({ id: c.id, label: c.label, kinds: props.addOptions(c) })).filter((t) => t.kinds.length > 0);
-  // A header per system only where a location holds several; the node of
-  // systems placed out of sight exists to list them, so it always heads.
-  const grouped = (n: LocationNode) => n.id === "unplaced" || n.groups.filter((g) => g.system).length > 1;
+    !isOpenable(n) ? [] : n.chain.map((c) => ({ id: c.id, label: c.label, kinds: props.addOptions(c) })).filter((t) => t.kinds.length > 0);
+  // A header per system only where a location holds several, and always under a
+  // row that does not open: it cannot stand for the system, so the system has a
+  // row of its own.
+  const grouped = (n: LocationNode) => !isOpenable(n) || n.groups.filter((g) => g.system).length > 1;
   const rows = createMemo<Row[]>(() => {
     const out: Row[] = [];
     const walk = (n: LocationNode, depth: number, parent: string | null, within: string) => {
@@ -181,7 +182,7 @@ export default function Outline(props: {
   const targetOf = (r: Row): OpenTarget | null => {
     if (r.kind === "component") return { kind: "component", id: r.row.id };
     if (r.kind === "group") return { kind: "system", id: r.group.system!.id };
-    if (r.node.id === "unplaced") return null;
+    if (!isOpenable(r.node)) return null;
     return r.node.systems.length === 1 ? { kind: "system", id: r.node.systems[0].id } : { kind: "location", id: r.node.id };
   };
   // Only a row that would open onto something wears a chevron: a location whose
@@ -192,7 +193,7 @@ export default function Outline(props: {
   // into it, and to the system it wears; a header or a component to its own.
   const answersTo = (r: Row, id: string) =>
     r.kind === "location"
-      ? r.node.chain.some((c) => c.id === id) || (r.node.id !== "unplaced" && r.node.systems.length === 1 && r.node.systems[0].id === id)
+      ? r.node.chain.some((c) => c.id === id) || (isOpenable(r.node) && r.node.systems.length === 1 && r.node.systems[0].id === id)
       : (r.kind === "component" ? r.row.id : r.group.system!.id) === id;
 
   const onKey = (e: KeyboardEvent, r: Row, i: number) => {
@@ -322,7 +323,7 @@ export default function Outline(props: {
                             </span>
                             <span class="mx-1.5 shrink-0 text-faint @max-[28rem]:hidden">/</span>
                           </Show>
-                          <OutlineName kind={soleName(n()) ? "address" : "location"} label={n().chain[n().chain.length - 1].label} class="min-w-0" />
+                          <OutlineName kind={n().plain ? "plain" : soleName(n()) ? "address" : "location"} label={n().chain[n().chain.length - 1].label} class="min-w-0" />
                         </Tooltip>
                       </>
                     );
@@ -367,7 +368,7 @@ export default function Outline(props: {
               </Tooltip>
               <span>
                 {r().kind === "location"
-                  ? <HealthSlots lights={node()!.lights} />
+                  ? <Show when={!node()!.plain}><HealthSlots lights={node()!.lights} /></Show>
                   : r().kind === "component" ? <HealthSlots single={comp()!.health} /> : <HealthSlots single={grp()!.system!.health} />}
               </span>
               <span class="grid place-items-center" onClick={(e) => e.stopPropagation()}>
@@ -389,7 +390,7 @@ export default function Outline(props: {
 
 // The name of the one system a location wears, when the location's own label
 // is only its address (#2757); a system named for its room has none to add.
-const soleName = (n: LocationNode): string | undefined => (n.id !== "unplaced" && n.systems.length === 1 && n.systems[0].address ? n.systems[0].label : undefined);
+const soleName = (n: LocationNode): string | undefined => (isOpenable(n) && n.systems.length === 1 && n.systems[0].address ? n.systems[0].label : undefined);
 
 const KIND_LABEL: Record<AddKind, string> = { location: "Location", system: "System", component: "Component" };
 

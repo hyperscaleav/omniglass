@@ -232,10 +232,10 @@ test.describe("operator console", () => {
     await expect(page.getByRole("heading", { level: 1 })).toContainText(draftedLabel);
 
     // Clean up after the run, and prove on the way that a component placed
-    // nowhere is still findable: it sits in the outline's "Placed nowhere you
-    // can see" outpost, whose row blade carries the confirm-delete (#799).
+    // nowhere is still findable: it sits in the outline's "Not placed" group,
+    // whose row blade carries the confirm-delete (#799).
     await page.goto("/web/explore");
-    await page.getByRole("button", { name: "Expand Placed nowhere you can see" }).click();
+    await page.getByRole("button", { name: "Expand Not placed" }).click();
     const row = page.getByRole("treeitem").filter({ has: page.locator("[data-label]", { hasText: draftedLabel }) });
     await row.first().click();
     await expect(page.locator("aside[data-blade]")).toBeVisible();

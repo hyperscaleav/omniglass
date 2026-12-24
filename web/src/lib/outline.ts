@@ -57,7 +57,17 @@ export type LocationNode = {
   // The one system's health when the location holds exactly one; otherwise the
   // row's lights carry it.
   health: HealthState | null;
+  // A place the reader may not open (ADR-3888): its name, drawn as plain text,
+  // over what they can open beneath it. It has no uuid, so its id is its path of
+  // names (placeKey), which addresses nothing; its lights are only for the rows
+  // above it to add up, never for its own.
+  plain?: boolean;
 };
+
+// Whether a row stands for a location the reader can open. The other two are a
+// place they may not open and the "Not placed" group: neither opens, takes an
+// add, or wears a system, so each lists its systems as rows of their own.
+export const isOpenable = (n: Pick<LocationNode, "id" | "plain">) => n.id !== "unplaced" && !n.plain;
 
 export type Outline = {
   roots: LocationNode[];
@@ -70,7 +80,7 @@ type TypeInfo = { name: string; label: string; icon: string };
 
 export type OutlineInput = {
   view: FleetView;
-  components: Array<{ id: string; name: string; label?: string; product?: string; system_id?: string; system_count?: number; location_id?: string }>;
+  components: Array<{ id: string; name: string; label?: string; product?: string; system_id?: string; system_count?: number; location_id?: string; location?: string; location_label?: string }>;
   systems: Array<{ id: string; standard?: string; system_type?: string }>;
   types: TypeInfo[];
   standardLabel: (handle: string) => string;
@@ -119,14 +129,40 @@ export function withoutPlatform<T extends { id: string }>(fleetSystems: T[], sys
   return fleetSystems.filter((s) => !platformIds.has(s.id));
 }
 
+type Above = NonNullable<NonNullable<FleetView["locations"]>[number]["above"]>[number];
+// A place in the tree: a location the reader can open, or one they are only
+// told the name of.
+type Place = { id: string; name: string; label: string; location_type: string; parent?: string; plain?: boolean };
+
+// placeKey is what a place with no uuid goes by here: its name under its
+// parent's own key. A name is unique under its parent, so two places with one
+// label under different parents stay two, and the same place named by two rows
+// is one.
+const placeKey = (parent: string | undefined, name: string) => `plain:${parent ?? ""}/${name}`;
+
 export function buildOutline(input: OutlineInput): Outline {
-  const locations = input.view.locations ?? [];
+  const locations: Place[] = (input.view.locations ?? []).map((l) => ({ ...l }));
   const fleetSystems = withoutPlatform(input.view.systems ?? [], input.systems);
   const typeOf = new Map(input.types.map((t) => [t.name, t] as const));
   const standardOf = new Map(input.systems.map((s) => [s.id, s.standard ?? ""] as const));
   const componentOf = new Map(input.components.map((c) => [c.id, c] as const));
   const locationIds = new Set(locations.map((l) => l.id));
   const locationById = new Map(locations.map((l) => [l.id, l] as const));
+  // The places above a row, as the fleet view names them, added to the tree; the
+  // answer is the one the row sits at.
+  const placed = (above: Above[] | null | undefined): string | undefined => {
+    let at: string | undefined;
+    for (const a of above ?? []) {
+      const parent: string | undefined = at;
+      at = a.id ?? placeKey(parent, a.name);
+      if (locationIds.has(at)) continue;
+      locationIds.add(at);
+      locations.push({ id: at, name: a.name, label: a.label ?? "", location_type: "", parent, plain: true });
+    }
+    return at;
+  };
+  for (const l of input.view.locations ?? []) if (l.above?.length) locationById.get(l.id)!.parent = placed(l.above);
+  const aboveComponent = new Map((input.view.components ?? []).map((c) => [c.component, c.above] as const));
   const iconFor = (product: string | undefined) => (product && input.componentIcon ? input.componentIcon(product) : "box");
 
   const systemRef = (s: (typeof fleetSystems)[number]): SystemRef => {
@@ -162,27 +198,32 @@ export function buildOutline(input: OutlineInput): Outline {
   const systemsAt = new Map<string, (typeof fleetSystems)[number][]>();
   const unplacedSystems: (typeof fleetSystems)[number][] = [];
   for (const s of fleetSystems) {
-    if (s.location && locationIds.has(s.location)) {
-      const list = systemsAt.get(s.location) ?? [];
+    const at = s.location ?? placed(s.above);
+    if (at && locationIds.has(at)) {
+      const list = systemsAt.get(at) ?? [];
       list.push(s);
-      systemsAt.set(s.location, list);
+      systemsAt.set(at, list);
     } else {
       unplacedSystems.push(s);
     }
   }
 
-  // Components in no system, under the location they sit at; one placed nowhere
-  // the caller can read joins the node of things placed out of sight, so a
-  // component created a moment ago without a placement is never invisible.
+  // Components in no system the reader sees, under the location they sit at. One
+  // with no location joins the "Not placed" group, so a component created a
+  // moment ago without a placement is never invisible.
+  const drawn = new Set((input.view.systems ?? []).flatMap((s) => (s.dots ?? []).map((d) => d.component)));
   const looseAt = new Map<string, ComponentRow[]>();
   const looseNowhere: ComponentRow[] = [];
   for (const c of input.components) {
-    if ((c.system_count ?? 0) > 0 || c.system_id) continue;
+    if (c.system_id || drawn.has(c.id)) continue;
     const row: ComponentRow = { id: c.id, name: c.name, label: entityLabel({ name: c.name, label: c.label }), product: c.product ? input.productLabel(c.product) : "", icon: iconFor(c.product), health: null, also: [] };
-    if (!c.location_id || !locationIds.has(c.location_id)) { looseNowhere.push(row); continue; }
-    const list = looseAt.get(c.location_id) ?? [];
+    // The component's own row names its location where the reader may not open
+    // it, so one the fleet view has not caught up with still reads as placed.
+    const at = c.location_id ?? placed(aboveComponent.get(c.id) ?? (c.location ? [{ name: c.location, label: c.location_label }] : undefined));
+    if (!at || !locationIds.has(at)) { looseNowhere.push(row); continue; }
+    const list = looseAt.get(at) ?? [];
     list.push(row);
-    looseAt.set(c.location_id, list);
+    looseAt.set(at, list);
   }
 
   const childrenOf = new Map<string, typeof locations>();
@@ -217,8 +258,10 @@ export function buildOutline(input: OutlineInput): Outline {
     const link = [...chain, { id: loc.id, name: loc.name, label: entityLabel(loc), typeName: loc.location_type }];
 
     // Fold: a location holding nothing of its own whose only child is another
-    // location becomes one row with that child.
-    if (here.length === 0 && loose.length === 0 && kids.length === 1) {
+    // location becomes one row with that child. A place the reader may not open
+    // folds only into another such place: a row that opens is one that is open
+    // all through.
+    if (here.length === 0 && loose.length === 0 && kids.length === 1 && !kids[0].plain === !loc.plain) {
       const folded = build(kids[0], link);
       if (folded) {
         visiting.delete(loc.id);
@@ -241,13 +284,15 @@ export function buildOutline(input: OutlineInput): Outline {
     const counts = new Map<string, number>();
     // Counted by the place each child row starts at: a folded row is a chain,
     // and its parent holds the first place in it.
-    for (const c of children) counts.set(c.chain[0].typeName, (counts.get(c.chain[0].typeName) ?? 0) + 1);
+    for (const c of children) if (!c.plain) counts.set(c.chain[0].typeName, (counts.get(c.chain[0].typeName) ?? 0) + 1);
     const parts = [...counts.entries()].map(([t, n]) => countWord(entityLabel(typeOf.get(t) ?? { name: t }), n));
     // Several systems here is what a place holds, so Detail says so; one is
     // worn by the row (its standard and health) and needs no count.
     if (systems.length > 1) parts.push(countWord("system", systems.length));
     if (componentCount > 0) parts.push(countWord("component", componentCount));
     else if (systems.length > 0) parts.push(NO_COMPONENTS);
+
+    if (loc.plain) return { id: loc.id, chain: link, type: "", typeName: "", icon: "", systems, groups, children, contents: "", lights, health: null, plain: true };
 
     const info = typeOf.get(loc.location_type);
     return {
@@ -259,7 +304,9 @@ export function buildOutline(input: OutlineInput): Outline {
       systems,
       groups,
       children,
-      contents: parts.length > 0 ? parts.join(", ") : "Empty",
+      // One holding only a place the reader may not open is not empty, and what
+      // they cannot open is not counted.
+      contents: parts.length > 0 ? parts.join(", ") : children.length > 0 ? "" : "Empty",
       lights,
       health: systems.length === 1 ? systems[0].health : null,
     };
@@ -281,7 +328,7 @@ export function buildOutline(input: OutlineInput): Outline {
     ];
     unplaced = {
       id: "unplaced",
-      chain: [{ id: "unplaced", name: "", label: "Placed nowhere you can see", typeName: "" }],
+      chain: [{ id: "unplaced", name: "", label: "Not placed", typeName: "" }],
       type: "",
       typeName: "",
       icon: "",
@@ -300,9 +347,9 @@ export function buildOutline(input: OutlineInput): Outline {
 // One filterable row: a location or a component, with its path (the locations above
 // it, top first) and the facts the filter bar matches on.
 export type OutlineEntry = {
-  // A "system" entry exists only for a system in a place holding several (or in
-  // the node of things out of sight): a place holding exactly one wears it, and
-  // is its row.
+  // A "system" entry exists only for a system in a place holding several, in one
+  // the reader may not open, or in the "Not placed" group: any other place
+  // holding exactly one wears it, and is its row.
   kind: "location" | "system" | "component";
   id: string;
   label: string;
@@ -326,10 +373,12 @@ export function entriesOf(outline: Outline, roots?: LocationNode[]): OutlineEntr
   const visit = (n: LocationNode, above: string[]) => {
     const own = n.chain[n.chain.length - 1].label;
     const path = [...above, ...n.chain.slice(0, -1).map((c) => c.label)];
-    // One system wears the location; several (or the out-of-sight node) are
-    // rows of their own, each with its own verdict.
-    const wears = n.id !== "unplaced" && n.systems.length === 1;
-    out.push({
+    // One system wears the location; several (or the ones under a row that does
+    // not open) are rows of their own, each with its own verdict.
+    const wears = isOpenable(n) && n.systems.length === 1;
+    // A place the reader may not open is nothing to find: it is the path of what
+    // is beneath it, which the path filter still matches.
+    if (!n.plain) out.push({
       kind: "location",
       id: n.id,
       label: own,
@@ -416,8 +465,8 @@ export function ancestorsOf(outline: Outline, id: string): string[] {
     if (n.chain.some((c) => c.id === id)) return above;
     if (n.groups.some((g) => g.components.some((c) => c.id === id))) return [...above, n.id];
     // A system shows as its location's own row, unless the location heads a row per
-    // system (it holds several, or it is the node of things out of sight).
-    if (n.groups.some((g) => g.system?.id === id)) return n.id === "unplaced" || n.systems.length > 1 ? [...above, n.id] : above;
+    // system (it holds several, or the row does not open).
+    if (n.groups.some((g) => g.system?.id === id)) return !isOpenable(n) || n.systems.length > 1 ? [...above, n.id] : above;
     for (const k of n.children) {
       const found = walk(k, [...above, n.id]);
       if (found) return found;

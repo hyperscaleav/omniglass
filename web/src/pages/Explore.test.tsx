@@ -13,7 +13,7 @@ vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
 // Explore as an outline of locations (#861, #867): one tree of locations, each
 // location wearing the system that sits there, components directly beneath. The
 // fixture is deliberately uneven: a campus of two buildings, a room holding
-// two systems, a degraded room, a system at a location this caller cannot read.
+// two systems, a degraded room, a system with no location.
 
 const owner: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
 const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username: "viewer" }, permissions: ["location:read", "system:read", "component:read", "tag:read"], grants: [] };
@@ -45,7 +45,7 @@ const view = {
     sys("s-class2", "Classroom 2", "lab", "outage", [dot("disp-2", "outage")]),
     sys("s-aud", "Auditorium AV", "aud", "degraded", [dot("dsp-1", "outage"), dot("mic-1")]),
     sys("s-bay", "Bay AV", "bay", "healthy", [dot("bay-dsp")]),
-    sys("s-hidden", "Hidden AV", "elsewhere", "healthy"),
+    sys("s-hidden", "Hidden AV", "", "healthy"),
   ],
 } as unknown as FleetView;
 
@@ -251,7 +251,7 @@ describe("arrival", () => {
   it("shows the top-level locations only, sorted by name, collapsed", async () => {
     await mount();
     await screen.findByRole("tree");
-    expect(rowLabels()).toEqual(["Headquarters", "Service Depot", "Placed nowhere you can see"]);
+    expect(rowLabels()).toEqual(["Headquarters", "Service Depot", "Not placed"]);
     expect(row("Headquarters").getAttribute("aria-expanded")).toBe("false");
   });
 
@@ -406,7 +406,7 @@ describe("an empty fleet", () => {
     const fleet = { locations: [], systems: [] } as unknown as FleetView;
     await mount("/web/explore", owner, fleet, false, [{ id: uuidFor("stray"), name: "stray", label: "", product: "lyra-bar", system_count: 0, actions: ["update", "delete"] }]);
     await screen.findByRole("tree");
-    expect(rowLabels()).toEqual(["Placed nowhere you can see"]);
+    expect(rowLabels()).toEqual(["Not placed"]);
     expect(screen.queryByText("No locations yet.")).toBeNull();
   });
 });
@@ -527,10 +527,10 @@ describe("finding things", () => {
 });
 
 describe("the states an operator can land in", () => {
-  it("collects systems at a location this caller cannot read under their own node", async () => {
+  it("collects systems with no location under Not placed", async () => {
     await mount();
     await screen.findByRole("tree");
-    expand("Placed nowhere you can see");
+    expand("Not placed");
     expect(rowLabels()).toContain("Hidden AV");
   });
 
@@ -635,26 +635,84 @@ describe("keyboard", () => {
   });
 });
 
+// A person granted one system deep in the tree (#3888, ADR-3888): the fleet view
+// names every place above it, and gives an id for none of them.
+describe("the places above what you can open", () => {
+  const deep = {
+    locations: [],
+    systems: [
+      { ...sys("s-deep", "Boardroom AV", "", "outage", [dot("bar-9", "outage")]), above: [{ name: "hq", label: "Headquarters" }, { name: "main", label: "Main" }, { name: "r1", label: "Room 301" }] },
+      { ...sys("s-north", "Lobby AV", "", "healthy"), above: [{ name: "north", label: "North Campus" }, { name: "main", label: "Main" }, { name: "r1", label: "Room 301" }] },
+    ],
+  } as unknown as FleetView;
+  const text = (r: HTMLElement) => r.textContent ?? "";
+
+  it("shows the system under every place above it, open at first, and each place as plain text", async () => {
+    const { container } = await mount("/web/explore", viewer, deep, false, []);
+    await screen.findByRole("tree");
+    expect(rowLabels()).toEqual(["Room 301", "Boardroom AV", "bar-9", "Room 301", "Lobby AV"]);
+    const [hq, , , north] = rows();
+    expect(text(hq)).toBe("Headquarters/Main/Room 301");
+    expect(text(north)).toBe("North Campus/Main/Room 301");
+    for (const place of [hq, north]) {
+      // No light, no count, no add and no link: the expander is its one control.
+      expect(within(place).queryByTestId("health")).toBeNull();
+      expect(within(place).queryAllByRole("link")).toEqual([]);
+      expect(within(place).getAllByRole("button")).toHaveLength(1);
+    }
+    expect(within(row("Boardroom AV")).getByTestId("health").getAttribute("aria-label")).toBe("outage");
+    expect(container.textContent).not.toContain("Not placed");
+  });
+
+  it("closes and opens on a press, opens no panel, and leaves no trace in the browser or the address", async () => {
+    await mount("/web/explore", viewer, deep, false, []);
+    await screen.findByRole("tree");
+    fireEvent.click(rows()[0]);
+    expect(rowLabels()).toEqual(["Room 301", "Room 301", "Lobby AV"]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(localStorage.getItem("explore-open") ?? "[]").toBe("[]");
+    expect(window.location.search).toBe("");
+    fireEvent.click(rows()[0]);
+    expect(rowLabels()).toContain("Boardroom AV");
+  });
+
+  it("finds the system by a place in its path, and never the place", async () => {
+    await mount("/web/explore", viewer, deep, false, []);
+    await screen.findByRole("tree");
+    const filter = screen.getByPlaceholderText(/^filter by/);
+    fireEvent.input(filter, { target: { value: "path:North" } });
+    fireEvent.keyDown(filter, { key: "Enter" });
+    const hits = await waitFor(() => within(screen.getByRole("list", { name: "Matches" })).getAllByRole("listitem"));
+    expect(hits.map((h) => h.querySelector("[data-label]")?.textContent)).toEqual(["Lobby AV"]);
+  });
+
+  it("opens a place closed by hand to reveal a system a link names", async () => {
+    await mount(`/web/explore?node=${uuidFor("s-deep")}`, viewer, deep, false, []);
+    await screen.findByRole("tree");
+    await waitFor(() => expect(row("Boardroom AV").getAttribute("aria-selected")).toBe("true"));
+  });
+});
+
 describe("what a link or a result points at", () => {
   const hidden = {
     locations: [loc("annex", "Annex Campus", "campus"), loc("annex-b", "Annex", "building", "annex")],
-    systems: [sys("s-h1", "Hidden One", "elsewhere", "degraded"), sys("s-h2", "Hidden Two", "", "healthy")],
+    systems: [sys("s-h1", "Hidden One", "", "degraded"), sys("s-h2", "Hidden Two", "", "healthy")],
   } as unknown as FleetView;
 
-  it("reveals the node of things placed out of sight, rather than opening a location that is not one", async () => {
+  it("reveals the Not placed group, rather than opening a location that is not one", async () => {
     await mount("/web/explore", owner, hidden, false, []);
     await screen.findByRole("tree");
-    fireEvent.input(screen.getByPlaceholderText(/^filter by/), { target: { value: "Placed nowhere" } });
+    fireEvent.input(screen.getByPlaceholderText(/^filter by/), { target: { value: "Not placed" } });
     fireEvent.keyDown(screen.getByPlaceholderText(/^filter by/), { key: "Enter" });
     const hit = await waitFor(() => {
-      const h = within(screen.getByRole("list", { name: "Matches" })).getAllByRole("listitem").find((r) => (r.textContent ?? "").includes("Placed nowhere"));
+      const h = within(screen.getByRole("list", { name: "Matches" })).getAllByRole("listitem").find((r) => (r.textContent ?? "").includes("Not placed"));
       if (!h) throw new Error("no hit yet");
       return h;
     });
     fireEvent.click(hit);
     await screen.findByRole("tree");
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(row("Placed nowhere you can see").getAttribute("aria-selected")).toBe("true");
+    expect(row("Not placed").getAttribute("aria-selected")).toBe("true");
   });
 
   it("selects a folded row when a link names its outer location", async () => {
@@ -663,7 +721,7 @@ describe("what a link or a result points at", () => {
     await waitFor(() => expect(row("Annex").getAttribute("aria-selected")).toBe("true"));
   });
 
-  it("opens the node of things placed out of sight to reveal a system linked there", async () => {
+  it("opens the Not placed group to reveal a system linked there", async () => {
     await mount(`/web/explore?node=${uuidFor("s-h2")}`, owner, hidden, false, []);
     await screen.findByRole("tree");
     await waitFor(() => expect(row("Hidden Two").getAttribute("aria-selected")).toBe("true"));

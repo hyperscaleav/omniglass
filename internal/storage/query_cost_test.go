@@ -1844,3 +1844,58 @@ func TestQueryCostOfListingApprovalsAmongLinkedRecords(t *testing.T) {
 		t.Error("the waiting-services read did not run")
 	}
 }
+
+// The fleet view names every location above what its reader sees, even the ones
+// they may not open (#3888). The reader here may read half of the systems, each
+// in a room of its own, half of the components in no system, and no location at
+// all, so every row has its locations to name: one statement reads them,
+// however many rows.
+func TestQueryCostOfNamingTheLocationsAboveInTheFleetView(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "read the fleet view as a reader who may open no location",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into location (name, label, location_type) select 'top', 'Top', id from location_type where name = 'campus'`)
+			db.Exec(t, `insert into location (name, label, location_type, parent_id) select 'b-' || n, 'Building ' || n, t.id, l.id
+				from generate_series(1, greatest($1::int / 50, 1)) n, location_type t, location l where t.name = 'building' and l.name = 'top'`, items)
+			db.Exec(t, `insert into location (name, label, location_type, parent_id) select 'r-' || n, 'Room ' || n, t.id, l.id
+				from generate_series(1, $1::int) n join location l on l.name = 'b-' || (1 + n % greatest($1::int / 50, 1)), location_type t where t.name = 'room'`, items)
+			db.Exec(t, `insert into system (name, location_id) select 'sys-' || name, id from location where name like 'r-%'`)
+			db.Exec(t, `insert into component (name, product_id, location_id) select 'comp-' || l.name, p.id, l.id from location l, product p where l.name like 'r-%' and p.name = 'generic-device'`)
+			db.Exec(t, `analyze`)
+			half := func(table, prefix string) scope.Set {
+				var set scope.Set
+				if err := db.Conn.QueryRow(ctx, `select array_agg(id::text) from `+table+` where name like $1 and right(name, 1) in ('0', '2', '4', '6', '8')`, prefix+`%`).Scan(&set.IDs); err != nil {
+					t.Fatal(err)
+				}
+				return set
+			}
+			systems, comps := half("system", "sys-"), half("component", "comp-")
+			return func() error {
+				v, err := gw.FleetProjection(ctx, scope.Set{}, systems, comps)
+				if err != nil {
+					return err
+				}
+				if len(v.Systems) != items/2 || len(v.Components) != items/2 {
+					return fmt.Errorf("%d systems and %d components, want %d of each", len(v.Systems), len(v.Components), items/2)
+				}
+				for _, s := range v.Systems {
+					if len(s.Above) != 3 || s.Above[0].Name != "top" {
+						return fmt.Errorf("system %s sits under %v, want the three locations above it", s.Name, s.Above)
+					}
+				}
+				for _, c := range v.Components {
+					if len(c.Above) != 3 {
+						return fmt.Errorf("a component sits under %v, want the three locations above it", c.Above)
+					}
+				}
+				return nil
+			}
+		},
+	})
+}

@@ -5,8 +5,8 @@ sidebar:
   order: 103
 ---
 
-The fleet has one door in the sidebar: **Explore**. It is an outline of every location you
-can read, nested the way your own tree is nested, with each system on the location where it
+The fleet has one door in the sidebar: **Explore**. It is an outline of your locations,
+nested the way your own tree is nested, with each system on the location where it
 sits and each component beneath its system. From any row you open a side panel, and from
 the panel the **detail view** at the entity's own address. The old `/fleet`, `/locations`,
 `/systems` and `/components` addresses all land on Explore.
@@ -48,9 +48,15 @@ and a fleet of plots, sectors and coordinates, or any hierarchy your
 [location types](/admin-guide/catalog/location-types/) allow, nests, folds and counts by the same
 rules and is described in its own words.
 
-**Placed nowhere you can see** collects what has no location on the page: a system at a
-location your grants do not reach, and a component created with no system and no location.
-Nothing disappears because its location is out of view. The one exception is the reserved
+**You always see where a thing is.** If you can open a system, a component or a location, Explore shows
+it at its real spot, with every location above it up to the top. Your access may not reach some of
+those locations. Each of those is plain, muted text: its name and nothing else. It has no health and no
+counts, it opens no panel, and it does not say what else is in it. A system there has a row of its own
+beneath it. These rows start open each time you come, and clicking one closes or opens it. To find what
+sits in such a location, filter by `path:` with its name.
+
+**Not placed** collects what has no location at all: a system or a component created without one. The
+one exception is the reserved
 **platform** system that holds Omniglass's own parts (its servers and outposts): it is placed
 nowhere by design and cannot be moved, so Explore leaves it out rather than list it as a system
 nobody placed. Its health is on the Platform page.
