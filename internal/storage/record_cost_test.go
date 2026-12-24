@@ -140,7 +140,7 @@ func TestQueryCostOfLinkingARecordWithALongHistory(t *testing.T) {
 			db.Exec(t, `insert into property (ts, owner_kind, record_id, property_type_id, instance, value, provenance, source, upstream_component_id)
 				select now() - n * interval '1 minute', 'record', r.id, (select id from property_type where name = 'call-state'), '', to_jsonb(n::text), 'observed', 'ucc/http', $2::uuid
 				from service_record r, generate_series(1, $1::int) n`, items*25, id)
-			db.Exec(t, `insert into metric (series_id, ts, value) select s.id, now() - n * interval '1 second', n from metric_series s, generate_series(1, $1::int) n where s.record_id is not null`, items*25)
+			db.Exec(t, `insert into metric (series_id, ts, value) select s.id, now() - n * interval '1 millisecond', n from metric_series s, generate_series(1, $1::int) n where s.record_id is not null`, items*25)
 			db.Exec(t, `update service_record set proposed_since = array[now() - interval '30 days'], candidate_ids = array[(select id from component where name = 'codec-1')], outcome = 'matched', first_match = true`)
 			db.Exec(t, `analyze`)
 			release := storage.ExportHoldRecordValues(gw)
