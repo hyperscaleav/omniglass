@@ -221,6 +221,9 @@ describe("Outposts page", () => {
     expect((await within(ask).findByTestId("delete-warning")).textContent).toContain("4 other components lose history if you delete this.");
     expect(server.callsTo("GET", "/outposts/edge-hq:previewDelete")).toHaveLength(1);
     fireEvent.click(within(ask).getByRole("button", { name: "Cancel" }));
+    // The dialog has answered, and whatever the page sent after it has too.
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await server.settle();
     expect(server.callsTo("DELETE", "/outposts/edge-hq")).toHaveLength(0);
   });
 
