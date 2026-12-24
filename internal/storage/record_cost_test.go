@@ -292,3 +292,40 @@ func TestQueryCostOfTheFirstValueAfterALinkEnds(t *testing.T) {
 		t.Error("no write of the value ran")
 	}
 }
+
+// A component's page reads each of its values with which of the service's links
+// still stand for it. It asks about the component's own links, never about all
+// the service has: the page is read every few seconds, and a service may manage
+// thousands.
+func TestQueryCostOfReadingOneComponentOfAServiceWithThousands(t *testing.T) {
+	t.Parallel()
+	r := querycost.Check(t, querycost.Path{
+		Name:         "read one component's values, its service linked to every other",
+		LogEveryPlan: true,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw, service := serviceOfRecords(t, db, items, items)
+			// The endpoint the values came through, so they are live.
+			db.Exec(t, `insert into endpoint (name, transport, component, params) values ('http', 'http', $1::uuid, '{}'::jsonb)`, service)
+			var id string
+			if err := db.Conn.QueryRow(ctx, `select id::text from component where name = 'codec-1'`).Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			return func() error {
+				ps, err := gw.EffectiveProperties(ctx, "component", id, all)
+				if err != nil {
+					return err
+				}
+				in, err := gw.ComponentInstances(ctx, "codec-1", "call-state", all)
+				if err != nil {
+					return err
+				}
+				if len(ps) == 0 || len(in) != 1 {
+					return fmt.Errorf("%d properties and %d keys read, want some and one", len(ps), len(in))
+				}
+				return nil
+			}
+		},
+	})
+	readsNoMore(t, r, "linked as materialized")
+}

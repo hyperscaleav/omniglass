@@ -104,12 +104,19 @@ func observedPerspectivesSQL(lane, value, col string) (walk, newest string) {
 func newestObservedSQL(col, owner, typeID, instance, source, value string) string {
 	from := `from property where ` + col + ` = ` + owner + ` and property_type_id = ` + typeID + ` and instance = ` + instance + `
 			and source = ` + source + ` and provenance = 'observed'`
+	// The owner's own column, which its index serves: a coalesce of the two
+	// would read every link the service has.
+	linkedTo := "false"
+	switch col {
+	case "component_id", "system_id":
+		linkedTo = "r.downstream_" + col + " = " + owner
+	}
 	const cols, newest = `, ts, id, provenance, source, upstream_component_id, record_id `, ` order by ts desc, id desc limit 1`
 	return `with top as materialized (select ` + value + ` as value` + cols + from + newest + `),
 			linked as materialized (select n.* from top cross join lateral (select sr.id from ` + recordRows + ` r
 					join service_record sr on sr.service_id = r.upstream_component_id and sr.key_id = r.key_id and sr.value = r.value
 					where top.record_id is not null and r.ended_at is null and r.upstream_component_id = top.upstream_component_id
-						and coalesce(r.downstream_component_id, r.downstream_system_id) = ` + owner + `) l
+						and ` + linkedTo + `) l
 				cross join lateral (select ` + value + ` as value` + cols + from + ` and record_id = l.id` + newest + `) n)
 			select * from linked union all select * from top where not exists (select 1 from linked)`
 }
