@@ -492,6 +492,25 @@ describe("SlotsPanel", () => {
     expect(option("Touch Panel 1").getAttribute("aria-disabled")).not.toBe("true");
   });
 
+  // The count beside a slot is the health read's, so it moves when an
+  // assignment refreshes that read, without opening the page again.
+  it("counts the component once an assignment puts it to work", async () => {
+    let assigned = false;
+    const { getByText, getByLabelText } = await mount({
+      routes: {
+        "PUT /systems/{name}/slots/{slot}/assignments/{component}": () => { assigned = true; return reply(null, 204); },
+        "/systems/{name}/health": () => assigned
+          ? { ...health, slots: health.slots!.map((s) => (s.name === "spare-panel" ? { ...s, satisfying: 1, healthy: 1, short: 0, assigned_to: ["panel-1"] } : s)) }
+          : health,
+      },
+    });
+    const row = () => slotRow(getByText("Spare panel"));
+    expect(within(row()).getByText("0 of 1 working")).toBeTruthy();
+    await pickInPicker(getByLabelText("Component to fill spare-panel"), "Touch Panel 1");
+    fireEvent.click(getByLabelText("Assign to spare-panel"));
+    await waitFor(() => expect(within(row()).getByText("1 of 1 working")).toBeTruthy());
+  });
+
   // The refusal is the lesson: a component may fill a slot only if its product's
   // type falls within an accepted type, and the server's 422 names both parties.
   // The panel must show that message, not a generic failure, or the operator
