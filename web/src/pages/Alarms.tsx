@@ -129,6 +129,10 @@ export default function Alarms() {
     void queue.data;
     return Date.now();
   };
+  // How many of the listed alarms are not rows of their own right now: what is
+  // folded under a cause that is closed (#3896).
+  const folded = (alarms: Alarm[]) =>
+    groupByCause(alarms.map(queueRow)).reduce((n, g) => (folds.isOpen(g.alarm.id) ? n : n + g.caused.length), 0);
   const times = () => (state() === "active" ? "raised" : state() === "cleared" ? "cleared" : "all");
 
   return (
@@ -182,11 +186,12 @@ export default function Alarms() {
           ),
           rowId: (a) => a.id,
           detail: (a) => ({ title: alarmTitle(a), wide: true, body: <AlarmDetail alarm={a} surface={`${SURFACE}:drawer`} /> }),
-          footer: ({ shown, total, filtering }) => (
+          footer: ({ shown, total, filtering, rows }) => (
             <>
               <span data-testid="alarm-count">
                 {shown}
                 <Show when={filtering}> of {total} loaded</Show> {STATE_WORD[state()]}
+                <Show when={folded(rows)}>{(n) => <>, {n()} folded under a cause</>}</Show>
                 <Show when={queue.data?.more}>, more below</Show>
               </span>
               <Show when={queue.data?.more}>

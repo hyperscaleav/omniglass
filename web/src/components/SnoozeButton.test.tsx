@@ -57,6 +57,21 @@ describe("SnoozeButton", () => {
     expect(snoozes()[0].body).toEqual({ duration: "1h" });
   });
 
+  // Only the menu shows once it is open: the tip would sit over it (#3901).
+  it("closes the tip when the menu opens", async () => {
+    const { getAllByRole } = await mount(operator, { id: "a-tip" });
+    const trigger = getAllByRole("button", { name: /Snooze/ })[0];
+    expect(await tipOf(trigger)).toBe(SNOOZE_TIP);
+    fireEvent.click(trigger);
+    await screen.findByRole("button", { name: "1 hour" });
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+    // Nor does hovering the button again bring it back over the menu.
+    fireEvent.pointerEnter(trigger, { pointerType: "mouse" });
+    fireEvent.focus(trigger);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
   it("ends a snooze early, and the badge names who set it", async () => {
     const until = ago(-3_600_000);
     const { getAllByRole, getByText, server } = await mount(operator, { id: "a-1", snoozed_until: until, snoozed_by: "jordan" });
