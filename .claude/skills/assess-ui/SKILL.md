@@ -33,8 +33,9 @@ and `kobalte` cover the reactivity and primitive mechanics.
    `badge-neutral` (invisible on this theme; `badge-ghost` is restyled in `app.css` as the
    legible neutral chip, and healthy wears `badge-healthy`). Data renders in
    `font-data`.
-4. **Write the state list before the code.** Minimum: loading, empty (it must teach and
-   offer the create path), error (an alert with a retry, not a blank), populated with
+4. **Write the state list before the code.** Minimum: loading, empty (a list page
+   says in one line what goes there and offers the create action; a card with nothing in it takes
+   no space), error (an alert with a retry, not a blank), populated with
    the seeded fleet, long values, and denied-permission where the surface gates
    affordances. Each state becomes a capture in the proof pass; a state you cannot name
    now is a blank screen an operator finds later.
@@ -91,7 +92,8 @@ looked at. The rubric, each line pass or fail with a word of evidence:
    ADR says otherwise.
 2. **Hierarchy.** One primary action per view, wearing `btn-action`; eyebrow labels;
    the eye lands on the operator's question first, not on chrome.
-3. **States.** Empty teaches and offers the action; loading holds the layout (no jump
+3. **States.** An empty list page says in one line what goes there and offers the action, and an
+   empty card is not drawn; loading holds the layout (no jump
    when data lands); error alerts and offers retry.
 4. **Density and alignment.** Columns align; spacing is the shell's, with nothing
    cramped against a card edge; long names truncate by the Name-floor rule and the card
@@ -104,6 +106,9 @@ looked at. The rubric, each line pass or fail with a word of evidence:
 7. **Pedagogy.** The surface teaches through `InfoTip` and `Eyebrow` hints (the
    learning-tool doctrine), and carries no inline explanatory prose (tooltips, not
    prose).
+   **Words.** Read every heading and one full column of every table aloud. A heading that
+   asks or explains, a cell that is a sentence, or words that repeat down a column fails
+   ([words on screen](references/design-system.md#words-on-screen)).
 8. **Honesty.** The shots show the real seeded fleet, never mocked data, and the
    capture rendered the vendored faces (the fontguard aborts a capture in fallback
    metrics; a capture that aborted is not evidence).
