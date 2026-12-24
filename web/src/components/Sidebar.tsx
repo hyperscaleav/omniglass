@@ -18,6 +18,10 @@ import { useNavigate, withBase } from "../lib/base";
 // daisyUI.
 const BASE = "/web";
 
+// Important, because daisyUI's own focus rule is the more specific one.
+const FOCUS_RING =
+  "[&_:is(a,summary):focus-visible]:outline-solid! [&_:is(a,summary):focus-visible]:outline-2! [&_:is(a,summary):focus-visible]:-outline-offset-2! [&_:is(a,summary):focus-visible]:outline-primary!";
+
 export default function Sidebar(props: { collapsed: boolean; onToggle: () => void; drawer?: boolean }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -82,7 +86,10 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
         </div>
       </Show>
 
-      <ul class="menu min-h-0 w-full flex-1 flex-nowrap gap-0.5 overflow-y-auto [&_li>*]:rounded-field">
+      {/* daisyUI's menu turns a focused row's outline off and paints only the hover
+          tint, so a keyboard user loses their place (#3940). The ring goes back on,
+          drawn inside the row so the scrolling list never clips it. */}
+      <ul class={`menu min-h-0 w-full flex-1 flex-nowrap gap-0.5 overflow-y-auto [&_li>*]:rounded-field ${FOCUS_RING}`}>
         <For each={items()}>
           {(item) => (
             <Show when={item.children} fallback={<Leaf item={item} collapsed={props.collapsed} />}>

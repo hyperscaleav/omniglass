@@ -94,3 +94,19 @@ describe("Sidebar identity role", () => {
     await waitFor(() => expect(screen.getByTestId("identity-role").textContent).toBe("person"));
   });
 });
+
+// A keyboard user must be able to see where focus is (#3940). daisyUI's menu
+// turns the outline off and paints only the hover tint, so the rail puts a ring
+// back on every row it can focus. jsdom cannot measure the paint, so this holds
+// the classes; the look is shown in the PR's captures.
+describe("Sidebar focus ring", () => {
+  it.each([false, true])("rings a focused row (collapsed: %s)", async (collapsed) => {
+    const server = serve({ ...shell, "/auth/me": meWith(false), "/auth/me/avatar": { image_base64: jpegB64 } });
+    render(() => <Sidebar collapsed={collapsed} onToggle={() => {}} />);
+    await server.settle();
+    const menu = document.querySelector("ul.menu")!;
+    expect(menu.querySelector("a[href]")).toBeTruthy();
+    expect(menu.className).toContain("[&_:is(a,summary):focus-visible]:outline-2!");
+    expect(menu.className).toContain("[&_:is(a,summary):focus-visible]:outline-primary!");
+  });
+});
