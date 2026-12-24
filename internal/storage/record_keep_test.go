@@ -288,3 +288,30 @@ func TestAnOutpostDeletePreviewCountsItsPlatformComponent(t *testing.T) {
 		t.Errorf("a component the caller may not delete: %v, want ErrComponentForbidden", err)
 	}
 }
+
+// A record linked while a prune waits on it stays: the link holds the row
+// before it writes, and the prune asks again of a live link once it has it.
+func TestARecordLinkedWhileItIsPrunedStays(t *testing.T) {
+	t.Parallel()
+	r := newStartRig(t)
+	r.hand("d1", "codec-1")
+	r.end("d1", "codec-1")
+	r.day(40)
+	link, err := r.conn.Begin(r.ctx)
+	r.must(err)
+	_, err = link.Exec(r.ctx, `select 1 from service_record where value = 'd1' for no key update`)
+	r.must(err)
+	_, err = link.Exec(r.ctx, `update manages_relationship set ended_at = null where value = 'd1'`)
+	r.must(err)
+	done := make(chan error, 1)
+	go func() {
+		_, err := r.gw.PruneRecords(r.ctx, r.hour(10), 100)
+		done <- err
+	}()
+	waitersReach(t, r.ctx, connectDSN(t, r.dsn), 1)
+	r.must(link.Commit(r.ctx))
+	r.must(<-done)
+	if n := r.count(`select count(*) from service_record where value = 'd1'`); n != 1 {
+		t.Errorf("%d rows of d1, want it kept: it was linked as the prune ran", n)
+	}
+}

@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // PruneRecords lets go of the records no link ever named (was_linked) and not
@@ -36,12 +38,44 @@ func (p *PG) PruneRecords(ctx context.Context, before time.Time, limit int) (int
 	if total += tag.RowsAffected(); total >= int64(limit) {
 		return total, nil
 	}
-	tag, err = p.pool.Exec(ctx, `delete from service_record s where s.id = any(array(select s.id from service_record s
-			where s.heard_at < $1 and s.was_linked and not s.has_values and not exists (select 1 from `+recordRows+` r
-				where r.upstream_component_id = s.service_id and r.key_id = s.key_id and r.value = s.value and r.ended_at is null) limit $2))
-		and s.heard_at < $1 and not s.has_values`, before, int64(limit)-total)
+	n, err := p.pruneUnkept(ctx, before, int64(limit)-total)
 	if err != nil {
-		return total, fmt.Errorf("storage: prune records with nothing to keep: %w", err)
+		return total, err
 	}
-	return total + tag.RowsAffected(), nil
+	return total + n, nil
+}
+
+// pruneUnkept lets go of up to limit records that were linked once, sent
+// nothing that is stored, are silent since before and have no live link. A link
+// holds its record's row before it writes (holdRecords) and changes nothing the
+// row says that a recheck could read, so the rows are taken first and the live
+// link asked of in a later statement: its snapshot sees any link that committed
+// while the take waited, and a link that starts after the take waits for it.
+func (p *PG) pruneUnkept(ctx context.Context, before time.Time, limit int64) (int64, error) {
+	var n int64
+	err := pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
+		var ids []string
+		rows, err := tx.Query(ctx, `select s.id::text from service_record s
+			where s.heard_at < $1 and s.was_linked and not s.has_values and not exists (select 1 from `+recordRows+` r
+				where r.upstream_component_id = s.service_id and r.key_id = s.key_id and r.value = s.value and r.ended_at is null)
+			order by s.id limit $2 for update of s`, before, limit)
+		if err != nil {
+			return fmt.Errorf("storage: take the records with nothing to keep: %w", err)
+		}
+		if ids, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+			return fmt.Errorf("storage: take the records with nothing to keep: %w", err)
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		tag, err := tx.Exec(ctx, `delete from service_record s where s.id = any($1::uuid[])
+			and s.heard_at < $2 and s.was_linked and not s.has_values and not exists (select 1 from `+recordRows+` r
+				where r.upstream_component_id = s.service_id and r.key_id = s.key_id and r.value = s.value and r.ended_at is null)`, ids, before)
+		if err != nil {
+			return fmt.Errorf("storage: prune records with nothing to keep: %w", err)
+		}
+		n = tag.RowsAffected()
+		return nil
+	})
+	return n, err
 }
