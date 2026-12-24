@@ -318,7 +318,7 @@ func (p *PG) heldByLeft(ctx context.Context, only string) (looked []lookedAgain,
 }
 
 // evaluationWait is how long waitOutEvaluations waits before it leaves the look
-// for a later pass.
+// for a later pass. A test may give its gateway longer (PG.evaluationWait).
 const evaluationWait = 2 * time.Second
 
 // errEvaluationsInFlight is a wait for evaluations that ran out. What waited
@@ -336,8 +336,11 @@ func (p *PG) waitOutEvaluations(ctx context.Context) error {
 		and database = (select oid from pg_database where datname = current_database()) and mode = 'RowShareLock' and granted
 		and ($1::text[] is null or virtualtransaction = any($1::text[]))`
 	var left []string
-	pause := time.Millisecond
-	for giveUp := time.Now().Add(evaluationWait); ; pause = min(2*pause, 50*time.Millisecond) {
+	pause, budget := time.Millisecond, evaluationWait
+	if p.evaluationWait > 0 {
+		budget = p.evaluationWait
+	}
+	for giveUp := time.Now().Add(budget); ; pause = min(2*pause, 50*time.Millisecond) {
 		if err := p.pool.QueryRow(ctx, holding, left).Scan(&left); err != nil {
 			return fmt.Errorf("storage: read the evaluations in flight: %w", err)
 		}

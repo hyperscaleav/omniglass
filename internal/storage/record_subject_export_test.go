@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
 )
@@ -11,6 +12,10 @@ import (
 // ExportWaitRecordValues waits until every value a link covers has its
 // subject.
 func ExportWaitRecordValues(p *PG) { p.waitRecordValues(false) }
+
+// ExportEvaluationWait sets how long this gateway waits out the evaluations in
+// flight before it leaves a look for a later pass.
+func ExportEvaluationWait(p *PG, d time.Duration) { p.evaluationWait = d }
 
 // ExportHoldRecordValues keeps the filling in from starting until the function
 // it returns is called.

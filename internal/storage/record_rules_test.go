@@ -252,6 +252,9 @@ func TestAnEndWaitsForTheEvaluationInFlight(t *testing.T) {
 	_, err = tx.Exec(r.ctx, `select 1 from component_event_rule for share`)
 	r.must(err)
 	id := r.relationship("manages_relationship", "cloud", "d1")
+	// Far past the second the test holds the evaluation for, however slow the
+	// host: only a wrong end answers while it is held.
+	storage.ExportEvaluationWait(r.gw, time.Minute)
 	done := make(chan error, 1)
 	go func() { done <- r.gw.EndRelationship(r.ctx, "", id, allRelScopes()) }()
 	select {
@@ -302,6 +305,9 @@ func TestAnEndThatWaitsHoldsUpNoEvaluation(t *testing.T) {
 	_, err = tx.Exec(r.ctx, `select 1 from component_event_rule for share`)
 	r.must(err)
 	id := r.relationship("manages_relationship", "cloud", "d1")
+	// Far past the second the test holds the evaluation for, however slow the
+	// host: only a wrong end answers while it is held.
+	storage.ExportEvaluationWait(r.gw, time.Minute)
 	done := make(chan error, 1)
 	go func() { done <- r.gw.EndRelationship(r.ctx, "", id, allRelScopes()) }()
 	other := connectDSN(t, r.dsn)

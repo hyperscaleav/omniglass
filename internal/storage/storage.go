@@ -1696,6 +1696,9 @@ type PG struct {
 	// slotOverrideRead, set only by a test, runs after a slot override write
 	// reads the row it will replace.
 	slotOverrideRead func()
+	// evaluationWait, set only by a test, takes the place of the
+	// evaluationWait default while it is not zero.
+	evaluationWait time.Duration
 
 	// placementHook, when set, is called by a placement write's secret guard
 	// after its snapshots are read and before it commits. Only tests set it.
