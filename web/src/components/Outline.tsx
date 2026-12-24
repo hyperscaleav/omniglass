@@ -251,6 +251,7 @@ export default function Outline(props: {
           const r = () => at().row;
           const i = () => at().index;
           const node = () => { const x = r(); return x.kind === "location" ? x.node : undefined; };
+          const plain = () => node()?.plain === true;
           const comp = () => { const x = r(); return x.kind === "component" ? x.row : undefined; };
           const grp = () => { const x = r(); return x.kind === "group" ? x.group : undefined; };
           const issue = () => { const x = r(); return x.kind === "component" ? props.issueOf?.(x.row.id) : undefined; };
@@ -275,7 +276,10 @@ export default function Outline(props: {
                 else if (expandable(r())) props.onToggle((r() as { node: LocationNode }).node, false);
               }}
             >
-              <span class="flex min-w-0 items-center gap-2 pr-4" style={{ "padding-left": `calc(${r().depth} * var(--og-indent))` }}>
+              {/* A location the reader may not open has a name and nothing else, so
+                  its name takes the whole row (ADR-3888): the locations above a
+                  thing are what the row is there to say, and none is cut short. */}
+              <span class={["flex min-w-0 items-center gap-2 pr-4", { "col-span-full": plain() }]} style={{ "padding-left": `calc(${r().depth} * var(--og-indent))` }}>
                 <Show
                   when={r().kind === "location" && expandable(r())}
                   fallback={<span class="w-4 flex-none" aria-hidden="true" />}
@@ -317,12 +321,12 @@ export default function Outline(props: {
                         </Show>
                         <Tooltip as="span" class="flex min-w-0 items-baseline" content={n().chain.map((c) => c.label).join(" / ")}>
                           <Show when={n().chain.length > 1}>
-                            <span class="min-w-[1.25em] shrink-[999] truncate font-medium text-muted @max-[28rem]:hidden">
+                            <span class={["min-w-[1.25em] shrink-[999] truncate font-medium text-muted", { "@max-[28rem]:hidden": !n().plain }]}>
                               <For each={n().chain.slice(0, -1)}>
                                 {(c, i) => <>{i() > 0 && <span class="mx-1.5 text-faint">/</span>}{c.label}</>}
                               </For>
                             </span>
-                            <span class="mx-1.5 shrink-0 text-faint @max-[28rem]:hidden">/</span>
+                            <span class={["mx-1.5 shrink-0 text-faint", { "@max-[28rem]:hidden": !n().plain }]}>/</span>
                           </Show>
                           <OutlineName kind={n().plain ? "plain" : soleName(n()) ? "address" : "location"} label={n().chain[n().chain.length - 1].label} class="min-w-0" />
                         </Tooltip>
@@ -355,32 +359,34 @@ export default function Outline(props: {
                   })()}
                 </Show>
               </span>
-              <span class={`truncate pr-4 text-muted ${ROOMY_ONLY}`}>{r().kind === "location" ? node()!.type : ""}</span>
-              <span data-testid={r().kind === "location" && wornSystem(node()!) ? "standard" : undefined} class={`truncate pr-4 text-base-content/75 ${WIDE_ONLY}`}>
-                {r().kind === "location"
-                  ? (wornSystem(node()!)?.standard ?? "")
-                  : r().kind === "component" ? comp()!.product : grp()!.system!.standard}
-              </span>
-              <Tooltip as="span"
-                class={[`pr-4 text-[13px] leading-4 ${NARROW_HIDDEN}`, { "text-error": !!issue(), "text-muted": !issue(), truncate: r().kind !== "location" }]}
-                content={issue()}
-              >
-                {r().kind === "location" ? <DetailText text={node()!.contents} /> : r().kind === "group" && grp()!.components.length === 0 ? NO_COMPONENTS : (issue() ?? "")}
-              </Tooltip>
-              <span>
-                {r().kind === "location"
-                  ? <Show when={!node()!.plain}><HealthSlots lights={node()!.lights} /></Show>
-                  : r().kind === "component" ? <HealthSlots single={comp()!.health} /> : <HealthSlots single={grp()!.system!.health} />}
-              </span>
-              <span class="grid place-items-center" onClick={(e) => e.stopPropagation()}>
-                <Show when={r().kind === "location" && addTargets(node()!)}>
-                  {(targets) => (
-                    <Show when={targets().length > 0}>
-                      <AddMenu name={(r() as { node: LocationNode }).node.chain.map((c) => c.label).join(" / ")} targets={targets()} onAdd={props.onAdd} />
-                    </Show>
-                  )}
-                </Show>
-              </span>
+              <Show when={!plain()}>
+                <span class={`truncate pr-4 text-muted ${ROOMY_ONLY}`}>{r().kind === "location" ? node()!.type : ""}</span>
+                <span data-testid={r().kind === "location" && wornSystem(node()!) ? "standard" : undefined} class={`truncate pr-4 text-base-content/75 ${WIDE_ONLY}`}>
+                  {r().kind === "location"
+                    ? (wornSystem(node()!)?.standard ?? "")
+                    : r().kind === "component" ? comp()!.product : grp()!.system!.standard}
+                </span>
+                <Tooltip as="span"
+                  class={[`pr-4 text-[13px] leading-4 ${NARROW_HIDDEN}`, { "text-error": !!issue(), "text-muted": !issue(), truncate: r().kind !== "location" }]}
+                  content={issue()}
+                >
+                  {r().kind === "location" ? <DetailText text={node()!.contents} /> : r().kind === "group" && grp()!.components.length === 0 ? NO_COMPONENTS : (issue() ?? "")}
+                </Tooltip>
+                <span>
+                  {r().kind === "location"
+                    ? <HealthSlots lights={node()!.lights} />
+                    : r().kind === "component" ? <HealthSlots single={comp()!.health} /> : <HealthSlots single={grp()!.system!.health} />}
+                </span>
+                <span class="grid place-items-center" onClick={(e) => e.stopPropagation()}>
+                  <Show when={r().kind === "location" && addTargets(node()!)}>
+                    {(targets) => (
+                      <Show when={targets().length > 0}>
+                        <AddMenu name={(r() as { node: LocationNode }).node.chain.map((c) => c.label).join(" / ")} targets={targets()} onAdd={props.onAdd} />
+                      </Show>
+                    )}
+                  </Show>
+                </span>
+              </Show>
             </div>
           );
         }}

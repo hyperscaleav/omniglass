@@ -662,6 +662,9 @@ describe("the places above what you can open", () => {
       expect(within(place).queryByTestId("health")).toBeNull();
       expect(within(place).queryAllByRole("link")).toEqual([]);
       expect(within(place).getAllByRole("button")).toHaveLength(1);
+      // The name is the row's one cell, across every column, so a long path is not cut.
+      expect(place.children).toHaveLength(1);
+      expect(place.firstElementChild!.classList.contains("col-span-full")).toBe(true);
     }
     expect(within(row("Boardroom AV")).getByTestId("health").getAttribute("aria-label")).toBe("outage");
     expect(container.textContent).not.toContain("Not placed");
