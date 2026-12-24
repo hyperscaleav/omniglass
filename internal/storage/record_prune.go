@@ -6,13 +6,6 @@ import (
 	"time"
 )
 
-// recordHasValuesSQL is whether a record (an SQL expression of its row's id)
-// has a stored value, whatever it is about.
-func recordHasValuesSQL(record string) string {
-	return `(exists (select 1 from metric_series v where v.record_id = ` + record + `) or exists (select 1 from property v where v.record_id = ` + record + `)
-		or exists (select 1 from event v where v.record_id = ` + record + `) or exists (select 1 from log_line v where v.record_id = ` + record + `))`
-}
-
 // PruneRecords lets go of the records no link ever named (was_linked) and not
 // heard since before, with everything they sent, up to limit rows at once: their
 // property, event and log rows in parts, then the record, which takes its metric

@@ -26,6 +26,9 @@ type RecordRef struct {
 	Proposal int
 	// Aging is a record last marked heard more than a day ago.
 	Aging bool
+	// Sent is a record already marked as having sent a value
+	// (service_record.sent_value). A landing marks one that is not.
+	Sent bool
 }
 
 func (r *RecordRef) id() string {
@@ -65,7 +68,7 @@ func placeRecords(ctx context.Context, bt *batchTx, groups []landGroup, held boo
 		IdentityKey
 	}
 	ids := map[key]string{}
-	var services, on, keys, values, aging []string
+	var services, on, keys, values, mark []string
 	seen := map[string]bool{}
 	each := func(f *FannedRows, fn func(kind *string, owner *string, r **RecordRef)) {
 		for i := range f.Metrics {
@@ -101,8 +104,8 @@ func placeRecords(ctx context.Context, bt *batchTx, groups []landGroup, held boo
 				if !seen[ref.ID] {
 					seen[ref.ID] = true
 					bt.arcs[ownerRecord+"\x00"+ref.ID] = ref.ID
-					if ref.Aging {
-						aging = append(aging, ref.ID)
+					if ref.Aging || !ref.Sent {
+						mark = append(mark, ref.ID)
 					}
 				}
 				return
@@ -127,10 +130,13 @@ func placeRecords(ctx context.Context, bt *batchTx, groups []landGroup, held boo
 			return fmt.Errorf("storage: land batch: hold the services' records: %w", err)
 		}
 	}
-	if len(aging) > 0 {
-		if _, err := bt.Exec(ctx, `update service_record s set heard_at = now() from (
+	// A record the batch names is heard, and sends a value: each is marked
+	// once a day at most, and once as having sent one, so the sweep of aged
+	// records leaves it to the record retention (writeUnmatchedRecords).
+	if len(mark) > 0 {
+		if _, err := bt.Exec(ctx, `update service_record s set heard_at = now(), sent_value = true from (
 				select id from service_record where id = any($1::uuid[]) order by service_id, key_id, value for no key update) h
-			where s.id = h.id`, aging); err != nil {
+			where s.id = h.id`, mark); err != nil {
 			return fmt.Errorf("storage: land batch: mark the records heard: %w", err)
 		}
 	}
@@ -141,8 +147,8 @@ func placeRecords(ctx context.Context, bt *batchTx, groups []landGroup, held boo
 			select distinct u.service, k.id as key_id, u.key, u.value from unnest($1::uuid[], $2::text[], $3::text[]) as u(service, key, value)
 			join property_type_in_effect() k on k.name = u.key
 		), made as (
-			insert into service_record (service_id, key_id, value, heard_at) select service, key_id, value, now() from u order by 1, 2, 3
-			on conflict (service_id, key_id, value) do update set heard_at = service_record.heard_at
+			insert into service_record (service_id, key_id, value, heard_at, sent_value) select service, key_id, value, now(), true from u order by 1, 2, 3
+			on conflict (service_id, key_id, value) do update set heard_at = service_record.heard_at, sent_value = true
 			returning id, service_id, key_id, value)
 		select m.service_id::text, u.key, u.value, m.id::text from made m join u on u.service = m.service_id and u.key_id = m.key_id and u.value = m.value`,
 		on, keys, values)

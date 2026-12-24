@@ -67,7 +67,7 @@ func (p *PG) ResolveRecordOwners(ctx context.Context, ids map[string][]IdentityK
 	// live record index. Starting from the batch's records instead searched
 	// the index once for each, two to four times the cost at 5,000 records.
 	rows, err := p.pool.Query(ctx, `
-		select c.id::text, c.name, r.key, r.value, r.kind, r.owner, r.relationship_type, r.id
+		select c.id::text, c.name, r.key, r.value, r.kind, r.owner, r.relationship_type, r.id, false
 		from component c
 		left join lateral (
 			select t.name as key, o.value, o.id::text as id, o.relationship_type,
@@ -80,7 +80,7 @@ func (p *PG) ResolveRecordOwners(ctx context.Context, ids map[string][]IdentityK
 			where o.upstream_component_id = c.id and o.ended_at is null) r on true
 		where c.id = any($1::uuid[])
 		union all
-		select s.service_id::text, '', u.key, s.value, 'record', s.id::text, s.proposal::text, (s.heard_at < now() - interval '1 day')::text
+		select s.service_id::text, '', u.key, s.value, 'record', s.id::text, s.proposal::text, (s.heard_at < now() - interval '1 day')::text, s.sent_value
 		from (select distinct u.service, k.id as key_id, u.key, u.value from unnest($2::uuid[], $3::text[], $4::text[]) as u(service, key, value)
 			join property_type_in_effect() k on k.name = u.key) u
 		join service_record s on s.service_id = u.service and s.key_id = u.key_id and s.value = u.value`, services, on, keys, values)
@@ -97,12 +97,13 @@ func (p *PG) ResolveRecordOwners(ctx context.Context, ids map[string][]IdentityK
 	for rows.Next() {
 		var id, name string
 		var k, v, kind, owner, relType, rel *string
-		if err := rows.Scan(&id, &name, &k, &v, &kind, &owner, &relType, &rel); err != nil {
+		var sent bool
+		if err := rows.Scan(&id, &name, &k, &v, &kind, &owner, &relType, &rel, &sent); err != nil {
 			return nil, fmt.Errorf("storage: resolve the records: %w", err)
 		}
 		res := out[id]
 		if kind != nil && *kind == ownerRecord {
-			ref := &RecordRef{IdentityKey: IdentityKey{Key: *k, Value: *v}, ID: *owner, Aging: *rel == "true"}
+			ref := &RecordRef{IdentityKey: IdentityKey{Key: *k, Value: *v}, ID: *owner, Aging: *rel == "true", Sent: sent}
 			if ref.Proposal, err = strconv.Atoi(*relType); err != nil {
 				return nil, fmt.Errorf("storage: resolve the records: %w", err)
 			}

@@ -126,7 +126,8 @@ func writeUnmatchedRecords(ctx context.Context, tx pgx.Tx, us []UnmatchedRecordW
 	}
 	// A record let go of for the bound keeps what the match compares, so it is
 	// still matched, and lets go of the values kept for a person to read. One
-	// not heard for the whole age goes, unless it is linked (#3760).
+	// not heard for the whole age goes, unless it is linked or sent a value
+	// (#3760, #3820).
 	if _, err := tx.Exec(ctx, `
 		with doomed as (
 			select u.upstream_component_id, u.key_id, u.value, u.last_heard_at < now() - $3::interval as aged from unmatched_record u join (
@@ -145,7 +146,7 @@ func writeUnmatchedRecords(ctx context.Context, tx pgx.Tx, us []UnmatchedRecordW
 			where f.service_id = g.upstream_component_id and f.key_id = g.key_id and f.value = g.value and not f.compared and not g.aged
 		)
 		delete from service_record s using gone g
-		where g.aged and s.service_id = g.upstream_component_id and s.key_id = g.key_id and s.value = g.value and not `+recordHasValuesSQL("s.id")+`
+		where g.aged and s.service_id = g.upstream_component_id and s.key_id = g.key_id and s.value = g.value and not s.sent_value
 			and not exists (select 1 from manages_relationship r where r.upstream_component_id = s.service_id
 				and r.key_id = s.key_id and r.value = s.value and r.ended_at is null)`,
 		managers, UnmatchedBound, UnmatchedMaxAge.String()); err != nil {
@@ -153,12 +154,15 @@ func writeUnmatchedRecords(ctx context.Context, tx pgx.Tx, us []UnmatchedRecordW
 	}
 	// A record past the list is still kept for the match, so it ages out on
 	// its own: one not heard for the list's age goes, with its fields, unless
-	// a live link names it or the list says it was heard. At most ServiceRecordAgeBatch go at once, locked in
+	// it sent a value (it waits for the record retention, PruneRecords), a
+	// live link names it or the list says it was heard. Only those that sent
+	// none are read, by their own index, so the quiet ones with values cost a
+	// landing nothing however many there are. At most ServiceRecordAgeBatch go at once, locked in
 	// the order the pass locks them, passing over any the pass holds.
 	if _, err := tx.Exec(ctx, `
 		with aged as (
 			select s.service_id, s.key_id, s.value from service_record s
-			where s.service_id = any($1::uuid[]) and s.heard_at < now() - $2::interval and not `+recordHasValuesSQL("s.id")+`
+			where s.service_id = any($1::uuid[]) and s.heard_at < now() - $2::interval and not s.sent_value
 				and not exists (select 1 from manages_relationship r where r.upstream_component_id = s.service_id
 					and r.key_id = s.key_id and r.value = s.value and r.ended_at is null)
 				-- One this batch or a recent one heard is on the list, and not

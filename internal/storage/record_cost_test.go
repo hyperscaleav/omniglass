@@ -51,6 +51,8 @@ func serviceOfRecords(t testing.TB, db *querycost.DB, items, linked int) (*stora
 		select a.ts, `+owner+`, (select id from event_type where name = 'rule-fired'), '', 'caught', 'reported', 'observed', 'ucc/http', r.service_id `+rows)
 	db.Exec(t, `insert into log_line (ts, received_at, component_id, record_id, source, message, upstream_component_id)
 		select a.ts, a.ts, c.id, r.id, 'http', 'reported', r.service_id `+rows)
+	// Each record sent those, as a landing marks it.
+	db.Exec(t, `update service_record set sent_value = true`)
 	// Ten of its own of each, older than all of those.
 	db.Exec(t, `insert into event (ts, owner_kind, component_id, event_type_id, instance, origin, message, provenance, source)
 		select now() - interval '90 minutes' - k * interval '1 second', 'component', $1::uuid, (select id from event_type where name = 'rule-fired'), '', 'caught', 'own', 'observed', 'http' from generate_series(1, 10) k`, id)
@@ -244,4 +246,42 @@ func TestCostOfFillingInApprovedLinks(t *testing.T) {
 			t.Errorf("%d series given their subject, want %d", n, c.links)
 		}
 	}
+}
+
+// A landing that lets go of a service's aged records reads only those it can
+// let go of: a record that sent a value waits for the record retention
+// (PruneRecords), so however many of them have gone quiet, the sweep each
+// landing runs reads no more of them (#3820).
+func TestQueryCostOfALandingBesideQuietRecordsWithValues(t *testing.T) {
+	t.Parallel()
+	r := querycost.Check(t, querycost.Path{
+		Name:         "land one unmatched record beside quiet records that hold values",
+		LogEveryPlan: true,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw, id := serviceOfRecords(t, db, items, items/2)
+			db.Exec(t, `update service_record set heard_at = now() - $1::interval - interval '1 hour'`, storage.UnmatchedMaxAge.String())
+			db.Exec(t, `delete from manages_relationship`)
+			db.Exec(t, `analyze`)
+			return func() error {
+				k := storage.IdentityKey{Key: "ucc-room-id", Value: "R-new"}
+				now := time.Now().UTC()
+				_, err := gw.LandBatch(ctx, storage.IngestBatch{BatchID: "new", Writer: storage.PushWriter(),
+					Unmatched: []storage.UnmatchedRecordWrite{{ManagedByID: id, Key: k.Key, Value: k.Value, Count: 1, FirstAt: now, LastAt: now, Keys: []string{"participant-count"}}},
+					Fanned: &storage.FannedRows{Writer: storage.FanoutWriter(id), Metrics: []storage.MetricSampleWrite{{OwnerKind: "record",
+						Key: "participant-count", Value: 1, Source: "ucc/http", Record: &storage.RecordRef{IdentityKey: k}}}}})
+				return err
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var kept int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from service_record where value like 'R-%' and value <> 'R-new'`).Scan(&kept); err != nil {
+				t.Fatal(err)
+			}
+			if kept != items {
+				t.Errorf("%d quiet records with values kept, want all %d", kept, items)
+			}
+		},
+	})
+	readsNoMore(t, r, "with aged as")
 }
