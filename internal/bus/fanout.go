@@ -328,10 +328,12 @@ func planFanOut(fanned *ogv1.TelemetryBatch, managedByID, managedByName, endpoin
 		}
 	}
 	// A log line names a record as a value does (#3739). One placed on a
-	// component lands there once, naming the managing component in upstream_component_id; a line
-	// about a system, an unmatched or an invalid record stays on the managing component
-	// (a system keeps no log of its own). Its record is heard when no
-	// relationship places it, so it shows among the unmatched records.
+	// component lands there once, naming the managing component in upstream_component_id.
+	// A line of an unmatched record is kept under the record (#3820), on the managing
+	// component's Logs until a link moves it to what the link names. A line about a
+	// system or an invalid record stays on the managing component (a system keeps no
+	// log of its own). Its record is heard when no relationship places it, so it
+	// shows among the unmatched records.
 	placeLine := func(l *ogv1.LogLine, task bool) {
 		k, ok := identityKey(l.GetIdentity())
 		if ok {

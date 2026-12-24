@@ -755,8 +755,10 @@ is about. The managing component's own page shows it too, so you can read it fro
 - **Only a managing component is asked.** A component says `reports_on_others` once it manages or
   schedules anything, or did. A page asks for the three reads only then.
 - **A log line lands once.** If its record is placed on a component, the line is stored there and not
-  also on the managing component. A line about a system, or about a record nothing matches, stays on
-  the managing component.
+  also on the managing component. A line about a system stays on the managing component, since a system
+  keeps no log of its own. A line about a record nothing matches is kept under the record. It shows on
+  the managing component's Logs, only to someone who may update it (`component:update`), as its
+  unmatched records do. Once a link is made, the line moves to what the link names.
 
 The reads are `GET /components/{name}/reported/values`, `.../reported/events` and
 `.../reported/logs`. They need `component:read` on the managing component. Each takes `owner_kind`

@@ -153,7 +153,7 @@ func TestEventsAndLogLinesFollowTheLink(t *testing.T) {
 		storage.ExportWaitRecordValues(r.gw)
 		ev, err := r.gw.ListComponentEvents(r.ctx, component, storage.HistoryRange{Window: 24 * time.Hour}, 100, storage.EventFilter{})
 		r.must(err)
-		ln, err := r.gw.ListComponentLogs(r.ctx, component, storage.HistoryRange{Window: 24 * time.Hour}, 100, storage.LogFilter{})
+		ln, err := r.gw.ListComponentLogs(r.ctx, component, storage.HistoryRange{Window: 24 * time.Hour}, 100, storage.LogFilter{Unmatched: true})
 		r.must(err)
 		return fmt.Sprint(len(ev), " ", len(ln))
 	}

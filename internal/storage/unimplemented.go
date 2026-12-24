@@ -545,7 +545,7 @@ func (UnimplementedGateway) CountTelemetryReceipts(context.Context, string, time
 func (UnimplementedGateway) ListClosedLoopPollTargets(context.Context) ([]ClosedLoopPollTarget, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) ListComponentLogSources(context.Context, string, HistoryRange) ([]string, error) {
+func (UnimplementedGateway) ListComponentLogSources(context.Context, string, HistoryRange, bool) ([]string, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) ListComponentLogs(context.Context, string, HistoryRange, int, LogFilter) ([]LogLine, error) {

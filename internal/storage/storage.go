@@ -932,7 +932,7 @@ type Gateway interface {
 	// threshold and a source, either empty for all; the sources reads list
 	// the channels the window carries, the filter's facet.
 	ListComponentLogs(ctx context.Context, componentName string, window HistoryRange, limit int, filter LogFilter) ([]LogLine, error)
-	ListComponentLogSources(ctx context.Context, componentName string, window HistoryRange) ([]string, error)
+	ListComponentLogSources(ctx context.Context, componentName string, window HistoryRange, unmatched bool) ([]string, error)
 	// ListSystemLogs merges the members' raw log lines newest first, each
 	// naming its writer (#793).
 	ListSystemLogs(ctx context.Context, systemID string, window HistoryRange, limit int, filter LogFilter, compRead scope.Set) ([]LogLine, error)
