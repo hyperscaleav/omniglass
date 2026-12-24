@@ -3,6 +3,7 @@ package storage_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"regexp"
 	"strconv"
 	"strings"
@@ -1853,5 +1854,100 @@ func TestQueryCostOfListingApprovalsAmongLinkedRecords(t *testing.T) {
 	}
 	if !found {
 		t.Error("the waiting-services read did not run")
+	}
+}
+
+// One component is read, and a few are listed, beside a service that manages
+// and a service that schedules nearly everything (#3983). Whether each reports
+// on others is found by its own links, so a component with none costs the same
+// however many links the others hold, with statistics or without. Postgres once
+// expected a match in the first rows, and read both tables to their end.
+func TestQueryCostOfReadingAComponentBesideAServiceOfManyLinks(t *testing.T) {
+	t.Parallel()
+	for name, analyzed := range map[string]bool{
+		"read components beside a service of many links":                     true,
+		"read components beside a service of many links, without statistics": false,
+	} {
+		r := querycost.Check(t, componentsBesideManyLinksPath(name, analyzed))
+		found := 0
+		for sql, large := range r.Large.Costs {
+			if !strings.Contains(sql, "reports_on_others") {
+				continue
+			}
+			found++
+			// An index may grow one level deeper for each component read.
+			small := r.Small.Costs[sql]
+			if large.Pages > small.Pages+2*large.Returned {
+				t.Errorf("%s: it read %d pages beside few links and %d beside many: it must not grow\n%s", name, small.Pages, large.Pages, large.Plan)
+			}
+		}
+		if found != 2 {
+			t.Errorf("%s: %d component reads ran, want the one read and the list", name, found)
+		}
+	}
+}
+
+func componentsBesideManyLinksPath(name string, analyzed bool) querycost.Path {
+	// 100 links beside 10,000 at the default size, and no more at a larger one.
+	links := func(items int) int { return min(items*items/4, 10_000) }
+	const tables = `('manages_relationship'::regclass, 'schedules_relationship'::regclass)`
+	return querycost.Path{
+		Name:         name,
+		LogEveryPlan: true,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			if !analyzed {
+				db.Exec(t, `alter table manages_relationship set (autovacuum_enabled = false)`)
+				db.Exec(t, `alter table schedules_relationship set (autovacuum_enabled = false)`)
+			}
+			db.Exec(t, `insert into component (name, product_id) select n, (select id from product where name = 'generic-service')
+				from unnest(array['idle', 'ucc', 'booking', 'once-managed', 'once-scheduled']) n`)
+			db.Exec(t, `insert into system (name) select 'sys-' || n from generate_series(1, $1::int) n`, links(items))
+			for table, c := range map[string][2]string{"manages_relationship": {"ucc", "once-managed"}, "schedules_relationship": {"booking", "once-scheduled"}} {
+				db.Exec(t, `insert into `+table+` (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
+					select c.id, s.name, s.id, k.id, s.name, 'hand' from component c, system s, property_type k
+					where c.name = $1 and k.name = 'ucc-room-id'`, c[0])
+				// One whose only link has ended.
+				db.Exec(t, `insert into `+table+` (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by, ended_at)
+					select c.id, 'gone', s.id, k.id, 'gone', 'hand', now() from component c, system s, property_type k
+					where c.name = $1 and s.name = 'sys-1' and k.name = 'ucc-room-id'`, c[1])
+			}
+			return func() error {
+				if !analyzed {
+					for _, sql := range []string{
+						`delete from pg_statistic where starelid in ` + tables,
+						`update pg_class set relpages = 0, reltuples = -1 where oid in ` + tables,
+					} {
+						if _, err := db.Conn.Exec(ctx, sql); err != nil {
+							return err
+						}
+					}
+				}
+				idle, err := gw.GetComponent(ctx, "idle", all)
+				if err != nil {
+					return err
+				}
+				if idle.ReportsOnOthers {
+					return fmt.Errorf("idle says it reports on others")
+				}
+				listed, err := gw.ListComponents(ctx, all)
+				if err != nil {
+					return err
+				}
+				got := map[string]bool{}
+				for _, c := range listed {
+					got[c.Name] = c.ReportsOnOthers
+				}
+				want := map[string]bool{"idle": false, "ucc": true, "booking": true, "once-managed": true, "once-scheduled": true}
+				if !maps.Equal(got, want) {
+					return fmt.Errorf("reports on others: %v, want %v", got, want)
+				}
+				return nil
+			}
+		},
 	}
 }
