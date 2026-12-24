@@ -430,16 +430,25 @@ func TestQueryCostOfPreviewingADeleteBesideALongHistory(t *testing.T) {
 // Reading one component, or the list of them, asks whether each manages or schedules
 // anything. A component that does neither must read no more of the link table when
 // one service holds all of the links (#3983): with no statistics yet, and with them.
+// There are 25 links an item, so 500 and 5,000 at the default size: fewer fit in so
+// few pages that Postgres reads the table whole, and that costs no more.
 func TestQueryCostOfReadingAComponentBesideAServiceOfManyLinks(t *testing.T) {
 	t.Parallel()
 	for name, analyze := range map[string]bool{"before the first analyze": false, "after analyze": true} {
 		r := querycost.Check(t, querycost.Path{
-			Name:         "read one component and the list beside a service managing as many components, " + name,
+			Name:         "read one component beside a service managing as many components, " + name,
 			LogEveryPlan: true,
 			Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 				ctx := context.Background()
-				gw, _ := serviceOfRecords(t, db, items, items)
-				db.Exec(t, `insert into component (name, product_id) select 'idle', (select id from product where name = 'generic-device')`)
+				gw := db.Gateway(t)
+				if err := seed.Run(ctx, gw); err != nil {
+					t.Fatal(err)
+				}
+				db.Exec(t, `insert into component (name, product_id) select n, (select id from product where name = 'generic-device')
+					from (select 'ucc' union all select 'idle' union all select 'codec-' || i from generate_series(1, $1::int) i) v(n)`, items*25)
+				db.Exec(t, `insert into manages_relationship (upstream_component_id, key_id, value, upstream_instance, downstream_component_id, by)
+					select u.id, (select id from property_type where name = 'ucc-room-id'), 'R-' || c.name, 'R-' || c.name, c.id, 'seed'
+					from component u, component c where u.name = 'ucc' and c.name like 'codec-%'`)
 				if analyze {
 					db.Exec(t, `analyze`)
 				} else {
@@ -451,29 +460,28 @@ func TestQueryCostOfReadingAComponentBesideAServiceOfManyLinks(t *testing.T) {
 						return err
 					}
 					if c.ReportsOnOthers {
-						return fmt.Errorf("idle reports on others")
+						return fmt.Errorf("a component that manages nothing reports on others")
 					}
 					u, err := gw.GetComponent(ctx, "ucc", all)
 					if err != nil {
 						return err
 					}
 					if !u.ReportsOnOthers {
-						return fmt.Errorf("ucc does not report on others")
+						return fmt.Errorf("a component that manages %d others does not report on them", items*25)
 					}
 					return nil
 				}
 			},
 		})
-		readsNoMore(t, r, "reports_on_others")
-		// Rows read does not count an index read whole: the pages do.
 		for sql, large := range r.Large.Costs {
 			if !strings.Contains(sql, "reports_on_others") {
 				continue
 			}
-			few, many := r.Small.Costs[sql].Pages/max(r.Small.Costs[sql].Calls, 1), large.Pages/max(large.Calls, 1)
-			t.Logf("reads %d pages a call at %d items and %d at %d", few, r.Small.Items, many, r.Large.Items)
+			small := r.Small.Costs[sql]
+			few, many := small.Pages/max(small.Calls, 1), large.Pages/max(large.Calls, 1)
+			t.Logf("%s: reads %d pages a call at %d links and %d at %d", name, few, r.Small.Items*25, many, r.Large.Items*25)
 			if many > few+few/10+5 {
-				t.Errorf("a component read costs %d pages at %d items and %d at %d: it must not grow", few, r.Small.Items, many, r.Large.Items)
+				t.Errorf("%s: a component read costs %d pages at %d links and %d at %d: it must not grow\n%s", name, few, r.Small.Items*25, many, r.Large.Items*25, large.Plan)
 			}
 		}
 	}

@@ -121,7 +121,8 @@ func spellSettings(t *testing.T, conn *pgx.Conn, fromTable, fromCol, toTable, to
 }
 
 // stubRelationshipTable gives the old schema an empty manages_relationship and
-// schedules_relationship when it has none, because a component read asks
+// schedules_relationship when it has none (the columns a component read orders by,
+// and nothing else), because a component read asks
 // whether the component manages or schedules anything (#3739), and a
 // membership_relationship view over its system_member rows, because a
 // component read asks for its default system through membership (#3636). It
@@ -136,8 +137,8 @@ func stubRelationshipTable(t *testing.T, conn *pgx.Conn) bool {
 	if has {
 		return false
 	}
-	mustExec(t, conn, `create table manages_relationship (upstream_component_id uuid)`)
-	mustExec(t, conn, `create table schedules_relationship (upstream_component_id uuid)`)
+	mustExec(t, conn, `create table manages_relationship (upstream_component_id uuid, key_id uuid, value text)`)
+	mustExec(t, conn, `create table schedules_relationship (upstream_component_id uuid, key_id uuid, value text)`)
 	mustExec(t, conn, `create view membership_relationship as select id, component_id as upstream_component_id,
 		null::uuid as upstream_system_id, system_id as downstream_system_id, is_primary, created_at from system_member`)
 	return true

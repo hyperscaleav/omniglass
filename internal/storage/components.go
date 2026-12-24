@@ -242,7 +242,7 @@ const componentCols = `id, name, coalesce(label, ''), parent_id,
 	(exists (select 1 from (select 1 from manages_relationship o where o.upstream_component_id = component.id
 	    order by o.upstream_component_id, o.key_id, o.value limit 1) m)
 	  or exists (select 1 from (select 1 from schedules_relationship o where o.upstream_component_id = component.id
-	    order by o.upstream_component_id limit 1) s)) as reports_on_others`
+	    order by o.upstream_component_id, o.key_id, o.value limit 1) s)) as reports_on_others`
 
 func scanComponent(row pgx.Row) (*Component, error) {
 	var c Component
