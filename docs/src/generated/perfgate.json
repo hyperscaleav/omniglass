@@ -125,6 +125,7 @@
       "family": "endpoint_latency_p95_ms",
       "class": "host-dependent",
       "tolerance": 0.2,
+      "floor": 0.02,
       "two_sided": false,
       "unit": "ms",
       "about": "the simulated endpoints' p95 service time, per protocol"
@@ -133,6 +134,7 @@
       "family": "ingest_lag_p95_ms",
       "class": "host-dependent",
       "tolerance": 0.2,
+      "floor": 0.02,
       "two_sided": false,
       "unit": "ms",
       "about": "p95 from a sample's probe to its commit"
@@ -157,6 +159,7 @@
       "family": "fleet_view_p95_ms",
       "class": "host-dependent",
       "tolerance": 0.2,
+      "floor": 0.02,
       "two_sided": false,
       "unit": "ms",
       "about": "p95 of the console's fleet view reads across the window"

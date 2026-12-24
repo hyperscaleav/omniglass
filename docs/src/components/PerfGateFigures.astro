@@ -22,7 +22,8 @@ const rule = (f: Figure) => {
   if (f.class === 'exact') return 'must equal the baseline';
   if (f.class === 'ceiling') return `at most ${f.tolerance} on every run`;
   const pct = `${Math.round(f.tolerance * 100)}%`;
-  return f.two_sided ? `within ${pct} either way` : `no more than ${pct} worse`;
+  const share = f.two_sided ? `within ${pct} either way` : `no more than ${pct} worse`;
+  return 'floor' in f && f.floor ? `${share}, or ${f.floor} ${f.unit} if that is more` : share;
 };
 const minutes = (s: number) => (s % 60 === 0 ? `${s / 60} min` : `${s} s`);
 ---
