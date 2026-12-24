@@ -3,7 +3,7 @@ title: "A driver's match links a service's records, inside the service's locatio
 date: 2026-12-17
 status: "Accepted"
 summary: "The driver says how a record is told from another, by comparing values and never names. Exactly one component or system that fits is proposed, and a person with rights on both ends approves it ([ADR-3889](/developer/architecture/decisions/adr-3889/) ended linking by itself); two or more never link, and neither are two records that fit one thing. It looks only at the service's location and below, which the query enforces, and every change that widens that takes update on all it adds. A person's link is never touched, and a link a person ended is never made again."
-refs: [3760, 3624, 3639, 3761, 3087, 1395, 1282, 3294, 3062]
+refs: [3760, 3624, 3639, 3761, 3087, 1395, 1282, 3294, 3062, 4038]
 ---
 
 - **Date:** 2026-12-17 | **Status:** Accepted | **Pages:** [relationships](/concepts/fleet/relationships/#when-a-driver-matches-its-records), [the driver spec](/developer/integration/driver-spec/#a-driver-that-matches-its-records), [identity and access](/concepts/access/identity-access/#placing-a-service-that-matches-its-records), [collection](/concepts/collection/#shared-api-collection-one-component-many-owners), [workers](/developer/architecture/workers/), [time](/developer/architecture/time/)
@@ -49,6 +49,9 @@ refs: [3760, 3624, 3639, 3761, 3087, 1395, 1282, 3294, 3062]
      (service, record, target) is kept for it.
   7. **A value cannot prove its own link.** A value that came through a link counts only if the links behind it
      lead back to something the component said itself or a person typed, and not through the link in question.
+     (**Amended (#4038):** a record's own ID, such as a room's ID on a platform, counts only from the service
+     that gave it, since two platforms of one product each give their own. A one-time backfill marks every record
+     the match found something for, so the next pass judges it again under this rule.)
      (**Amended (#3889):** a person approves each link now, so a live link counts, but never the record's own.)
   8. **A match makes a manages relationship and nothing else** (revised 2026-12-19, when observation and
      management became the one `manages` type). The one row lands the record's values and, when the driver says
