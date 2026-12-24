@@ -24,7 +24,7 @@ type SlotLike = { name: string; label?: string; quorum: number; capacity?: numbe
 // What a slot offers the operator (ruled 2026-12-05): its pinned products when
 // it pins any, else every product of a type it accepts (or a subtype of one),
 // else every product. A slot pinning exactly one product comes pre-selected.
-type ProductLike = { name: string; label?: string; component_type: string };
+type ProductLike = { name: string; label?: string; component_type: string; kind?: string };
 type TypeLike = { name: string; parent?: string };
 
 function within(type: string, accepted: string, types: TypeLike[]): boolean {
@@ -35,14 +35,28 @@ function within(type: string, accepted: string, types: TypeLike[]): boolean {
   return false;
 }
 
+// takesProducts is whether a slot takes a component made with the system. A
+// service, such as a meeting platform, is one component for the whole fleet: it
+// fills a slot when one of its records is linked to the system (#3756), so a slot
+// only a service fits is left out of the walk, and lands empty.
+export function takesProducts(slot: SlotLike & { accepted_types?: string[] | null }, products: ProductLike[], types: TypeLike[]): boolean {
+  const pins = slot.pinned_products ?? [];
+  if (pins.length) return pins.some((n) => products.find((p) => p.name === n)?.kind !== "service");
+  const accepted = slot.accepted_types ?? [];
+  if (!accepted.length) return true;
+  const fit = products.filter((p) => accepted.some((a) => within(p.component_type, a, types)));
+  return fit.length === 0 || fit.some((p) => p.kind !== "service");
+}
+
 export function slotProducts<P extends ProductLike>(slot: SlotLike & { accepted_types?: string[] | null }, products: P[], types: TypeLike[]): (P | { name: string; label?: string })[] {
   const pins = slot.pinned_products ?? [];
   // A pin is offered by name even before (or without) the product list, so a
   // pre-selected pin always has its option.
-  if (pins.length) return pins.map((n) => products.find((p) => p.name === n) ?? { name: n });
+  const made = products.filter((p) => p.kind !== "service");
+  if (pins.length) return pins.filter((n) => products.find((p) => p.name === n)?.kind !== "service").map((n) => made.find((p) => p.name === n) ?? { name: n });
   const accepted = slot.accepted_types ?? [];
-  if (!accepted.length) return products;
-  return products.filter((p) => accepted.some((a) => within(p.component_type, a, types)));
+  if (!accepted.length) return made;
+  return made.filter((p) => accepted.some((a) => within(p.component_type, a, types)));
 }
 
 // preselect is the walk's starting choice, the console's alone (the server

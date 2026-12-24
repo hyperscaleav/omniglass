@@ -93,6 +93,9 @@ export type MemberRow = {
   alarm?: string;
   also: string[];
   noSlot: boolean;
+  // A service in a slot (#3756): it serves the system from outside. Its id is
+  // empty when the reader may not open it.
+  service?: boolean;
 };
 export type MemberGroup = {
   key: string;
@@ -119,7 +122,11 @@ export type MemberContext = {
 };
 
 export function memberModel(body: SystemBody, ctx: MemberContext): { rows: MemberRow[]; groups: MemberGroup[] } {
-  const row = (c: ComponentCard, slot: string): MemberRow => (c.systemId !== undefined ? childRow(c, c.systemId, slot) : {
+  const serviceRow = (c: ComponentCard, service: NonNullable<ComponentCard["service"]>, slot: string): MemberRow => ({
+    kind: "component", id: c.componentId, name: c.name, label: service.label, slot, service: true,
+    product: ctx.product(c.componentId), icon: ctx.icon(c.componentId), health: service.health, alarm: ctx.alarm(c.componentId), also: [], noSlot: false,
+  });
+  const row = (c: ComponentCard, slot: string): MemberRow => (c.service ? serviceRow(c, c.service, slot) : c.systemId !== undefined ? childRow(c, c.systemId, slot) : {
     kind: "component",
     id: c.componentId,
     name: c.name,
@@ -165,10 +172,11 @@ export function memberModel(body: SystemBody, ctx: MemberContext): { rows: Membe
 // glanceMembers is the members a system's At a glance lists (#3163): every
 // member filling a slot, once, in the order the Components section lists them
 // (its rows, then each slot group's). A component sitting in no slot is not
-// the system's to headline, and a hidden occupant is never a row at all.
+// the system's to headline, nor is a service that serves it from outside, and a
+// hidden occupant is never a row at all.
 export function glanceMembers(m: { rows: MemberRow[]; groups: MemberGroup[] }): MemberRow[] {
   const seen = new Set<string>();
-  return [...m.rows.filter((r) => !r.noSlot), ...m.groups.flatMap((g) => g.members)].filter((r) => !seen.has(r.id) && !!seen.add(r.id));
+  return [...m.rows.filter((r) => !r.noSlot), ...m.groups.flatMap((g) => g.members)].filter((r) => !r.service && !seen.has(r.id) && !!seen.add(r.id));
 }
 
 // What a location holds, in the outline's words: the locations directly beneath it

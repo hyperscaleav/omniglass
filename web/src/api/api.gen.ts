@@ -951,6 +951,37 @@ export const ApprovalBodyCurrentBy = {
 /**
  * What kind of thing it is
  */
+export type ApprovalChoiceBodyKind = typeof ApprovalChoiceBodyKind[keyof typeof ApprovalChoiceBodyKind];
+
+
+export const ApprovalChoiceBodyKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+export type ApprovalSlotBody = {
+  /** What an operator reads for it; its name when it has no label */
+  label: string;
+  /** The slot's name */
+  name: string;
+};
+
+export type ApprovalChoiceBody = {
+  /** Its uuid, the address to navigate by */
+  id: string;
+  /** What kind of thing it is */
+  kind: ApprovalChoiceBodyKind;
+  /** What an operator reads for it; absent when it has no label, and the name stands in */
+  label?: string;
+  /** Its name */
+  name: string;
+  /** The slot of this system approving the item fills with the service: the one open slot that accepts its component type, or a type above it, or pins its product. Absent when none does or several do, and then approving only links */
+  slot?: ApprovalSlotBody;
+};
+
+/**
+ * What kind of thing it is
+ */
 export type MatchedThingBodyKind = typeof MatchedThingBodyKind[keyof typeof MatchedThingBodyKind];
 
 
@@ -1071,10 +1102,10 @@ export type ApprovalBody = {
   /** Whether the caller has every permission for at least one choice it can read, and so may approve or reject it. An item it may not decide is refused */
   can_approve: boolean;
   /**
-     * What approving links the subject to: the one for a first_match, a link_move or a re_point, the candidates to choose from for an ambiguous_match, each named by its uuid in an approval. Only those the caller can read are named, and each of those may be chosen
+     * What approving links the subject to: the one for a first_match, a link_move or a re_point, the candidates to choose from for an ambiguous_match, each named by its uuid in an approval. Only those the caller can read are named, and each of those may be chosen. A system the service would also fill a slot of says which
      * @nullable
      */
-  choices: MatchedThingBody[] | null;
+  choices: ApprovalChoiceBody[] | null;
   /** What the subject is linked to now; absent when nothing is, or when the caller cannot read it */
   current?: MatchedThingBody;
   /** How the current link was made: hand by a person or a token, proposal by a person approving an item here, match by the driver's match, seed by the lab seed */
@@ -5223,6 +5254,8 @@ export type DeletePreviewOutputBody = {
   refusal?: string;
   /** The same for systems */
   systems_losing_history: number;
+  /** How many systems have a slot left empty: the component is a service that fills it through its link to the system, and nothing else is in it. Every such system counts, also one you may not read, and none is named */
+  systems_with_empty_slot: number;
 };
 
 export type ErrorDetail = {
@@ -5528,6 +5561,15 @@ export const EffectiveSlotBodyHolds = {
   systems: 'systems',
 } as const;
 
+export type SlotServiceBody = {
+  /** The service's name */
+  component: string;
+  /** Its uuid, the address to navigate by. Absent where the caller may not read the service (component:read), who sees its name and label alone */
+  component_id?: string;
+  /** What an operator reads for it; absent when it has no label */
+  component_label?: string;
+};
+
 export type EffectiveSlotBody = {
   /**
      * For a slot that holds systems: the standards a filling system must be built to; empty accepts any system, built to a standard or not
@@ -5588,6 +5630,11 @@ export type EffectiveSlotBody = {
      * @nullable
      */
   route_instances: string[] | null;
+  /**
+     * The services that fill the slot through their link to the system, in position order: each a component whose product's kind is service, such as a UCC platform, and no member of the system. One the caller may not read is named here too, with no component_id (ADR-3869). Absent when the slot has none
+     * @nullable
+     */
+  services?: SlotServiceBody[] | null;
   /** How many more assignment rows the slot wants before quorum, health-blind; zero when enough are assigned regardless of their own health. See the health read's short for the occupancy-aware figure */
   understaffed: number;
 };
@@ -6510,6 +6557,29 @@ export type HealthMemberBody = {
   slot?: string;
 };
 
+/**
+ * The service's own health, from its open alarms
+ */
+export type HealthSlotServiceBodyHealth = typeof HealthSlotServiceBodyHealth[keyof typeof HealthSlotServiceBodyHealth];
+
+
+export const HealthSlotServiceBodyHealth = {
+  healthy: 'healthy',
+  degraded: 'degraded',
+  outage: 'outage',
+} as const;
+
+export type HealthSlotServiceBody = {
+  /** The service's name */
+  component: string;
+  /** Its uuid, the address to navigate by. Absent where the caller may not read the service (component:read), who sees its name and label alone */
+  component_id?: string;
+  /** What an operator reads for it; absent when it has no label */
+  component_label?: string;
+  /** The service's own health, from its open alarms */
+  health: HealthSlotServiceBodyHealth;
+};
+
 export type HealthSlotBody = {
   /** True for an unconditional slot, or a slot whose alternate is the one currently answering its choice. False means the shipped rules do not check this slot */
   active: boolean;
@@ -6534,7 +6604,7 @@ export type HealthSlotBody = {
   down: string[] | null;
   /** How many of those assigned are healthy: no open alarm that means outage or degraded */
   healthy: number;
-  /** How many of those assigned the caller may not read (component:read, or system:read for a child system): counted, never named, so a reader sees that an occupant is outside its scope without learning which. Zero for a caller who may read every occupant; assigned_to plus hidden is the slot's full count */
+  /** How many of those assigned the caller may not read (component:read, or system:read for a child system): counted, never named, so a reader sees that an occupant is outside its scope without learning which. A service is named in services instead, and not counted here. Zero for a caller who may read every occupant */
   hidden: number;
   /** True when satisfying is below quorum */
   impaired: boolean;
@@ -6543,6 +6613,11 @@ export type HealthSlotBody = {
   quorum: number;
   /** How many of those assigned are working: no open alarm that means outage. A degraded one still counts */
   satisfying: number;
+  /**
+     * The services that fill the slot through their link to the system, each with its own health. One the caller may not read is named here too, with no component_id (ADR-3869). Absent when the slot has none
+     * @nullable
+     */
+  services?: HealthSlotServiceBody[] | null;
   /** How many more occupants the slot needs to reach quorum, counting only those currently occupying (own health not outage); zero once it does. Diverges from the slots read's understaffed when an assigned component is down */
   short: number;
   /** How many occupants the slot has beyond quorum; zero at or below quorum */
@@ -15567,7 +15642,7 @@ export const getListApprovalsUrl = (params?: ListApprovalsParams,) => {
 }
 
 /**
- * The approvals inbox: every change that waits for someone who may approve it, newest first, each with its kind, its subject, what it matched on, what approving it links to, and the permissions that takes. Today its items come from the driver's match: a record with no link that fits one thing (first_match; a match never links by itself), a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update. An item about a record lists when the caller may update the service that reports it, or may read that service and update one of the things it would link to. Its choices and current link are named only within the caller's read. missing says which of the permissions the caller does not have, and on what, and can_approve whether it may approve or reject the item; POST /approvals:approve and :reject refuse one it may not.
+ * The approvals inbox: every change that waits for someone who may approve it, newest first, each with its kind, its subject, what it matched on, what approving it links to, and the permissions that takes. Today its items come from the driver's match: a record with no link that fits one thing (first_match; a match never links by itself), a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update. An item about a record lists when the caller may update the service that reports it, or may read that service and update one of the things it would link to. Its choices and current link are named only within the caller's read. A choice that is a system says which of its slots the service would fill. missing says which of the permissions the caller does not have, and on what, and can_approve whether it may approve or reject the item; POST /approvals:approve and :reject refuse one it may not.
  * @summary List what waits for someone to approve or reject
  */
 export const listApprovals = async (params?: ListApprovalsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listApprovalsResponse> => {
@@ -15611,7 +15686,7 @@ export const getApproveApprovalsUrl = () => {
 }
 
 /**
- * Approves each item, each on its own: one refused leaves the rest to go through, and the results say what became of each. Approving a record's item makes the manages relationship it proposes, made by proposal: a first_match links to its one choice, an ambiguous_match to the choice named, a link_move and a re_point end the link they replace (its row kept as history, and the driver's match never makes it again) and link to their one choice. Each approval writes its audit rows in the same transaction: the approval, and each relationship it ends or makes. Approving makes a link, so it takes what a link does: component:update and command:issue on both the service and the component it links to, or, for a system, component:update on the service and system:update on the system. An item that lacks one is refused with a 403 that says which, and on what. Ending the link a move or a re-point replaces asks nothing more. Gated by component:update. An item that changed since it was read is refused, and the list read again shows what waits now.
+ * Approves each item, each on its own: one refused leaves the rest to go through, and the results say what became of each. Approving a record's item makes the manages relationship it proposes, made by proposal: a first_match links to its one choice, an ambiguous_match to the choice named, a link_move and a re_point end the link they replace (its row kept as history, and the driver's match never makes it again) and link to their one choice. Linking a service to a system also fills the slot the choice names, in the same transaction; the service does not become a member of the system. A re_point keeps the service in the slot it was in. Each approval writes its audit rows in the same transaction: the approval, and each relationship it ends or makes. Approving makes a link, so it takes what a link does: component:update and command:issue on both the service and the component it links to, or, for a system, component:update on the service and system:update on the system. An item that lacks one is refused with a 403 that says which, and on what. Ending the link a move or a re-point replaces asks nothing more. Gated by component:update. An item that changed since it was read is refused, also when the slot it would fill changed, and the list read again shows what waits now.
  * @summary Approve several waiting items at once
  */
 export const approveApprovals = async (approveApprovalsInputBody: NonReadonly<ApproveApprovalsInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<approveApprovalsResponse> => {
@@ -18602,7 +18677,7 @@ export const getDeleteComponentUrl = (name: string,) => {
 }
 
 /**
- * Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere. A slot it fills is left with the delete, and the fill is audited. Everything it reported about other components and systems goes too, from their pages as well, whether their relationship is live or ended. What they reported themselves stays. To keep that history, end the relationships and keep the component. Ask GET /components/{name}:previewDelete how many that is. It takes component:update on each such component and system:update on each such system: with any outside the caller's scope the delete is refused (403), with a count and no names. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.
+ * Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere. Each slot it fills is left with the delete, and each is audited: a component leaves those of the systems it is in, and a service those it fills through its links. Everything it reported about other components and systems goes too, from their pages as well, whether their relationship is live or ended. What they reported themselves stays. To keep that history, end the relationships and keep the component. Ask GET /components/{name}:previewDelete how many that is. It takes component:update on each such component and system:update on each such system: with any outside the caller's scope the delete is refused (403), with a count and no names. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.
  * @summary Delete a component
  */
 export const deleteComponent = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteComponentResponse> => {
@@ -20909,7 +20984,7 @@ export const getPreviewDeleteComponentUrl = (name: string,) => {
 }
 
 /**
- * Says what deleting the component would take from others, and deletes nothing. A service's delete takes everything it reported, also from the pages of the components and systems it was about. Counts those that hold some of it, and says when the delete would be refused because the caller may not edit some of them. Gated by component:delete, with the delete's own 404 and 403.
+ * Says what deleting the component would take from others, and deletes nothing. A service's delete takes everything it reported, also from the pages of the components and systems it was about. Counts those that hold some of it, and says when the delete would be refused because the caller may not edit some of them. Also counts the systems a service leaves with an empty slot. Gated by component:delete, with the delete's own 404 and 403.
  * @summary Preview a component delete
  */
 export const previewDeleteComponent = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<previewDeleteComponentResponse> => {
@@ -28062,7 +28137,7 @@ export const getCreateRelationshipUrl = () => {
 }
 
 /**
- * Makes one relationship on one record the upstream reports, named by its key (a registered property type) and value, so the upstream's values for that record land on the downstream. manages: a component (such as a UCC platform) manages a system or another component; a managed component's commands and declared values can also be sent through it, as its driver allows. schedules: a booking service schedules a system, the value its calendar resource ID. A component does not manage itself (422): its own values already land on it. A record has one subject: one that already has a live relationship of either type on this upstream is a 409. A manages relationship that would close a loop of managing components is a 409. A relationship lets the upstream write about the downstream, and lets commands go through the upstream, so making one takes rights on both ends: component:update and command:issue on both components, or, when the downstream is a system, component:update on the upstream and system:update on the system. An end outside the caller's read is a non-disclosing 404. A right the caller lacks on an end it can read is a 403 that names each one and what it is missing on. Gated by component:update. A new relationship takes its record off the upstream's unmatched records.
+ * Makes one relationship on one record the upstream reports, named by its key (a registered property type) and value, so the upstream's values for that record land on the downstream. manages: a component (such as a UCC platform) manages a system or another component; a managed component's commands and declared values can also be sent through it, as its driver allows. schedules: a booking service schedules a system, the value its calendar resource ID. A component does not manage itself (422): its own values already land on it. A record has one subject: one that already has a live relationship of either type on this upstream is a 409. A manages relationship that would close a loop of managing components is a 409. A relationship lets the upstream write about the downstream, and lets commands go through the upstream, so making one takes rights on both ends: component:update and command:issue on both components, or, when the downstream is a system, component:update on the upstream and system:update on the system. An end outside the caller's read is a non-disclosing 404. A right the caller lacks on an end it can read is a 403 that names each one and what it is missing on. Gated by component:update. A new relationship takes its record off the upstream's unmatched records. A manages relationship from a service to a system also fills the one open slot of the system that accepts the service's component type, or a type above it, or pins its product; with none or several that fit it only links.
  * @summary Make a relationship
  */
 export const createRelationship = async (createRelationshipInputBody: NonReadonly<CreateRelationshipInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createRelationshipResponse> => {
@@ -28104,7 +28179,7 @@ export const getDeleteRelationshipUrl = (id: string,) => {
 }
 
 /**
- * Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended relationship lands no more of its record's values, and no command goes through an ended manages relationship). A relationship that was never true is removed with :purge once ended. Either side may end it: gated by component:update or system:update, it needs that on the upstream or on the downstream, whichever the caller holds, even when it cannot read the other end. One the caller can read at both ends and update at neither is a 403; any other is a 404, as one that does not exist is; one already ended is a 409. The driver's match never proposes a manages relationship a person ended again. Soft delete: the row is kept, marked removed, so its history stays readable.
+ * Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended relationship lands no more of its record's values, and no command goes through an ended manages relationship). A slot it fills is left empty, and audited. A relationship that was never true is removed with :purge once ended. Either side may end it: gated by component:update or system:update, it needs that on the upstream or on the downstream, whichever the caller holds, even when it cannot read the other end. One the caller can read at both ends and update at neither is a 403; any other is a 404, as one that does not exist is; one already ended is a 409. The driver's match never proposes a manages relationship a person ended again. Soft delete: the row is kept, marked removed, so its history stays readable.
  * @summary End a relationship
  */
 export const deleteRelationship = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteRelationshipResponse> => {
@@ -31759,7 +31834,7 @@ export const getGetSystemHealthUrl = (name: string,
 }
 
 /**
- * The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, and healthy when none affects health. Three shipped rules raise them from its components: component-outage (a slot has fewer working components than its quorum, or a component in no slot is down), component-degraded (the same for healthy ones) and system-incomplete (a slot has fewer components than its quorum, a Warning that moves no health). Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its quorum (0 for an optional slot), who fills it, how many are working and healthy, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot counts too, since nothing covers for it. Cause and root_alarm say whether the trouble started outside the system. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits; the health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, and healthy when none affects health. Three shipped rules raise them from its components: component-outage (a slot has fewer working components than its quorum, or a component in no slot is down), component-degraded (the same for healthy ones) and system-incomplete (a slot has fewer components than its quorum, a Warning that moves no health). Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its quorum (0 for an optional slot), who fills it, how many are working and healthy, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot counts too, since nothing covers for it. Cause and root_alarm say whether the trouble started outside the system. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits, but for a service in a slot, which is named in its services with no id; the health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary Read a system's health
  */
 export const getSystemHealth = async (name: string,
@@ -32509,7 +32584,7 @@ export const getUnassignSystemSlotUrl = (name: string,
 }
 
 /**
- * Takes this component out of the slot, leaving the slot understaffed until another fills it. A component that was not filling the slot is a 404, and so is an occupant outside the caller's component:read, answered as a component that does not exist. Gated by system:update, and also needs component:update, as assigning does; read and update scopes drive the system's 404 versus 403 split, and a readable occupant outside the component:update scope is a 403. Hard delete: the row is removed.
+ * Takes this component out of the slot, leaving the slot understaffed until another fills it. It stays a member of the system, and a service keeps its link. A component that was not filling the slot is a 404, and so is an occupant outside the caller's component:read, answered as a component that does not exist. Gated by system:update, and also needs component:update, as assigning does; read and update scopes drive the system's 404 versus 403 split, and a readable occupant outside the component:update scope is a 403. Hard delete: the row is removed.
  * @summary Unassign a component from a slot
  */
 export const unassignSystemSlot = async (name: string,
@@ -32557,7 +32632,7 @@ export const getAssignSystemSlotUrl = (name: string,
 }
 
 /**
- * Puts this component in the slot for this system. Refused with a 422 naming both parties when the component is not a typed match: its product's component_type outside every type the slot accepts, or (if the slot pins products) its product not one of them. A slot with no accepted types takes any type. Idempotent. Gated by system:update, and also needs component:update, because staffing a slot makes the component a member and writes onto it: each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403.
+ * Puts this component in the slot for this system. Refused with a 422 naming both parties when the component is not a typed match: its product's component_type outside every type the slot accepts, or (if the slot pins products) its product not one of them. A slot with no accepted types takes any type. The component becomes a member of the system. A service does not (a component whose product's kind is service, such as a UCC platform): it fills the slot through its link, a live manages relationship from one of its records to this system, and one with no such link is refused with a 409 that says so. Idempotent. Gated by system:update, and also needs component:update, because staffing a slot writes onto the component: each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403.
  * @summary Assign a component to a slot
  */
 export const assignSystemSlot = async (name: string,

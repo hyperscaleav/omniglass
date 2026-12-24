@@ -272,6 +272,10 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
     // per-component fact (task 9 re-review: reading down() from the active
     // map alone over-corrected C5 into hiding it here too).
     const down = () => new Set(h()?.down ?? inactiveHealth()?.down ?? []);
+    // A service in the slot the reader may not open: what it is called, with
+    // nothing to press (#3756). One they may open is among assigned_to.
+    const unopened = () => (r().services ?? []).filter((s) => !s.component_id);
+    const inOutage = (name: string) => (h() ?? inactiveHealth())?.services?.some((s) => s.component === name && s.health === "outage") ?? false;
     // Occupants the reader may not open: counted, never named (#3033).
     const hidden = () => h()?.hidden ?? inactiveHealth()?.hidden ?? 0;
     // Drag-to-reorder the occupant list: only worth wiring, and only sound to
@@ -402,7 +406,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
         </span>
         <Show
           when={(r().assigned_to ?? []).length}
-          fallback={<Show when={!hidden()}><span class="text-[11px] italic text-faint">none yet</span></Show>}
+          fallback={<Show when={!hidden() && !unopened().length}><span class="text-[11px] italic text-faint">none yet</span></Show>}
         >
           <For each={r().assigned_to ?? []}>
             {(c, i) => (
@@ -441,6 +445,14 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
             )}
           </For>
         </Show>
+        <For each={unopened()} keyed={(s) => s.component}>
+          {(s) => (
+            <span class={`badge ${FITS_NAME} ${inOutage(s().component) ? "badge-error badge-soft" : "badge-ghost"}`}>
+              {entityLabel({ name: s().component, label: s().component_label })}
+              <Show when={inOutage(s().component)}> outage</Show>
+            </span>
+          )}
+        </For>
         <Show when={hidden()}><span class="text-[11px] italic text-muted">{hidden()} not visible to you</span></Show>
       </div>
 

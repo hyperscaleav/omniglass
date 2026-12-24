@@ -3,7 +3,7 @@ import { historyWarning } from "./delete_warning";
 
 // The words a person reads before a delete that takes history from others
 // (#3820).
-const lost = (c: number, s: number) => ({ components_losing_history: c, systems_losing_history: s });
+const lost = (c: number, s: number, empty = 0) => ({ components_losing_history: c, systems_losing_history: s, systems_with_empty_slot: empty });
 
 describe("historyWarning", () => {
   it("says why the server would refuse, and nothing else", () => {
@@ -21,5 +21,11 @@ describe("historyWarning", () => {
       "3 other components and 1 system lose history if you delete this. Everything this outpost reported about them goes with it. To keep that history, end the relationships and keep this outpost.",
     );
     expect(historyWarning(lost(0, 2), "component")?.text).toMatch(/^2 systems lose history/);
+  });
+  it("counts the systems a service leaves with an empty slot", () => {
+    expect(historyWarning(lost(2, 212, 212), "component")?.text).toBe(
+      "2 other components and 212 systems lose history if you delete this. Everything this component reported about them goes with it. 212 systems have a slot left empty. To keep that history, end the relationships and keep this component.",
+    );
+    expect(historyWarning(lost(0, 0, 1), "component")).toEqual({ text: "1 system has a slot left empty if you delete this." });
   });
 });

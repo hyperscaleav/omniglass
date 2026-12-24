@@ -169,15 +169,17 @@ type HealthSlot struct {
 	Spare      int // how many occupants the slot has beyond quorum
 	Impaired   bool
 	AssignedTo []string
-	Hidden     int      // assignees the caller may not read: counted, never named (#3033)
-	// HiddenServices is what each service in the slot that the caller may not
-	// read is called (#3756): named, with no id, and in Down by the same name.
-	HiddenServices []string
-	Down           []string // assignees in outage: components, or child systems in a slot that holds them
-	Alarms     []Alarm  // the active alarms on those down assignees
-	Choice     string   // the choice this slot belongs to; empty when unconditional
-	Alternate  string   // the alternate within Choice; empty when unconditional
-	Active     bool     // true for an unconditional slot, or a slot in its choice's active alternate
+	// Hidden is the assignees the caller may not read that are no service:
+	// counted, never named (#3033).
+	Hidden int
+	// Services is each service in the slot with its own health (#3756), those the
+	// caller may not read too, with no id.
+	Services  []SlotService
+	Down      []string // assignees in outage: components, or child systems in a slot that holds them
+	Alarms    []Alarm  // the active alarms on those down assignees
+	Choice    string   // the choice this slot belongs to; empty when unconditional
+	Alternate string   // the alternate within Choice; empty when unconditional
+	Active    bool     // true for an unconditional slot, or a slot in its choice's active alternate
 }
 
 // HealthSystem is one system under a location, with its recorded verdict. It is
@@ -230,9 +232,11 @@ type resolvedSlot struct {
 	// AssignedChild says, index for index, which assignees are child systems
 	// (#3657): a child is read by the system read, not the component read.
 	AssignedChild []bool
-	// AssignedService is, index for index, what a service that serves the system
-	// and is no member of it is called (#3756), empty for any other assignee.
-	AssignedService []string
+	// AssignedService says, index for index, which assignees are services that
+	// serve the system and are no members of it (#3756), and AssignedLabel what
+	// each assignee's label is, empty for none.
+	AssignedService []bool
+	AssignedLabel   []string
 	// ChoiceID, ChoiceName, AlternateID, AlternateName and AlternatePos are
 	// set when this slot joins one alternate of a choice (#626); nil means
 	// unconditional (system_slot.alternate_id is NULL), always folded
@@ -1166,13 +1170,14 @@ func (p *PG) resolveHealthSlotsMany(ctx context.Context, q txQuerier, systemIDs 
 		       -- unambiguously (#627): both come off the same
 		       -- f.component_id = ac.id join.
 		       -- A child system fills a slot that holds systems (#3657).
-		       coalesce(ra.names, '{}'), coalesce(ra.ids, '{}'), coalesce(ra.children, '{}'), coalesce(ra.services, '{}'),
+		       coalesce(ra.names, '{}'), coalesce(ra.ids, '{}'), coalesce(ra.children, '{}'), coalesce(ra.services, '{}'), coalesce(ra.labels, '{}'),
 		       slots.alternate_id, ca.name, ca.position, rc.id, rc.name
 		from slots
 		left join lateral (select array_agg(coalesce(ac.name, cs.name) order by f.position) as names,
 				array_agg(coalesce(f.component_id, f.child_system_id)::text order by f.position) as ids,
 				array_agg(f.child_system_id is not null order by f.position) as children,
-				array_agg(case when f.is_service then coalesce(ac.label, ac.name) else '' end order by f.position) as services
+				array_agg(f.is_service order by f.position) as services,
+				array_agg(coalesce(ac.label, cs.label, '') order by f.position) as labels
 			from `+fillRows+` f
 			left join component ac on ac.id = f.component_id
 			left join system cs on cs.id = f.child_system_id
@@ -1190,14 +1195,15 @@ func (p *PG) resolveHealthSlotsMany(ctx context.Context, q txQuerier, systemIDs 
 		assignedTo  []string
 		assignedIDs []string
 		isChild     []bool
-		services    []string
+		services    []bool
+		labels      []string
 	}
 	var raw []rawSlot
 	var assigned, children []string
 	for rows.Next() {
 		var r rawSlot
 		if err := rows.Scan(&r.system, &r.ID, &r.Name, &r.Label, &r.Quorum,
-			&r.assignedTo, &r.assignedIDs, &r.isChild, &r.services, &r.AlternateID, &r.AlternateName, &r.AlternatePos, &r.ChoiceID, &r.ChoiceName); err != nil {
+			&r.assignedTo, &r.assignedIDs, &r.isChild, &r.services, &r.labels, &r.AlternateID, &r.AlternateName, &r.AlternatePos, &r.ChoiceID, &r.ChoiceName); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("storage: scan health slot: %w", err)
 		}
@@ -1237,7 +1243,7 @@ func (p *PG) resolveHealthSlotsMany(ctx context.Context, q txQuerier, systemIDs 
 		slot := r.resolvedSlot
 		slot.Assigned = make([]health.Component, 0, len(r.assignedTo))
 		slot.AssignedIDs = append([]string(nil), r.assignedIDs...)
-		slot.AssignedChild, slot.AssignedService = r.isChild, r.services
+		slot.AssignedChild, slot.AssignedService, slot.AssignedLabel = r.isChild, r.services, r.labels
 		for i, name := range r.assignedTo {
 			id := r.assignedIDs[i]
 			slot.Assigned = append(slot.Assigned, health.Component{Name: name, Value: values[id]})
@@ -1646,30 +1652,30 @@ func (p *PG) explainSlot(ctx context.Context, q txQuerier, r resolvedSlot, activ
 		Short:      slot.Short(),
 		Spare:      slot.Spare(),
 		Impaired:   slot.Impaired(),
-		AssignedTo: make([]string, 0, len(r.Assigned)), HiddenServices: []string{},
-		Down:       []string{},
-		Alarms:     []Alarm{},
-		Choice:     choiceName,
-		Alternate:  altName,
-		Active:     active,
+		AssignedTo: make([]string, 0, len(r.Assigned)), Services: []SlotService{},
+		Down:      []string{},
+		Alarms:    []Alarm{},
+		Choice:    choiceName,
+		Alternate: altName,
+		Active:    active,
 	}
 	for i, c := range r.Assigned {
 		if readable[r.AssignedIDs[i]] {
 			row.AssignedTo = append(row.AssignedTo, c.Name)
-		} else if s := r.AssignedService[i]; s != "" {
-			row.HiddenServices = append(row.HiddenServices, s)
+		} else if !r.AssignedService[i] {
+			row.Hidden++
+		}
+		if r.AssignedService[i] {
+			s := SlotService{Name: c.Name, Label: r.AssignedLabel[i], Health: c.Value.String()}
+			if readable[r.AssignedIDs[i]] {
+				s.ID = r.AssignedIDs[i]
+			}
+			row.Services = append(row.Services, s)
 		}
 	}
-	row.Hidden = len(r.Assigned) - len(row.AssignedTo) - len(row.HiddenServices)
 
 	for i, c := range r.Assigned {
-		if c.Occupies() {
-			continue
-		}
-		if !readable[r.AssignedIDs[i]] {
-			if s := r.AssignedService[i]; s != "" {
-				row.Down = append(row.Down, s)
-			}
+		if c.Occupies() || !readable[r.AssignedIDs[i]] {
 			continue
 		}
 		row.Down = append(row.Down, c.Name)

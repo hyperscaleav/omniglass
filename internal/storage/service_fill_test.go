@@ -436,12 +436,12 @@ func TestASlotNamesAServiceItsReaderCannotOpen(t *testing.T) {
 	slots, err := r.gw.EffectiveSlots(r.ctx, "briefing", all, scope.Set{IDs: []string{r.ids["codec-2"]}})
 	r.must(err)
 	for _, s := range slots {
-		want := []string{}
+		want := []storage.SlotService{}
 		if s.Name == "meetings" {
-			want = []string{"UCC Platform"}
+			want = []storage.SlotService{{Name: "ucc", Label: "UCC Platform"}}
 		}
-		if len(s.AssignedTo) != 0 || !slices.Equal(s.HiddenServices, want) || s.Assigned() != 1 {
-			t.Errorf("%s names %v, services %v of %d", s.Name, s.AssignedTo, s.HiddenServices, s.Assigned())
+		if len(s.AssignedTo) != 0 || !slices.Equal(s.Services, want) || s.Assigned() != 1 {
+			t.Errorf("%s names %v, services %+v of %d", s.Name, s.AssignedTo, s.Services, s.Assigned())
 		}
 	}
 }

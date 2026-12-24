@@ -345,6 +345,14 @@ const Missing = (p: { line: MissingLine }) => (
   </span>
 );
 
+// Fills is the slot of the system that approving fills with the service (#3756),
+// nothing for one that only links.
+const Fills = (p: { choice: Choice | undefined }) => (
+  <Show when={p.choice?.slot}>
+    {(s) => <span class="text-muted" data-testid="approval-slot">{`Slot: ${entityLabel(s())}`}</span>}
+  </Show>
+);
+
 // LinksTo is what approving an item links its subject to: a choice to make
 // for an ambiguous match, the one thing for the rest, with what it is linked
 // to now and what the reader is missing to approve it.
@@ -367,6 +375,7 @@ function LinksTo(props: { item: Approval; wheres: ReadonlyMap<string, string>; c
                   <ThingLink {...c} />
                 </span>
                 <Show when={props.wheres.get(c.id)}>{(w) => <Truncate start class="text-muted" text={w()} />}</Show>
+                <Fills choice={c} />
               </span>
             )}
           </For>
@@ -388,6 +397,7 @@ function LinksTo(props: { item: Approval; wheres: ReadonlyMap<string, string>; c
               </span>
             )}
           </Show>
+          <Fills choice={choices().find((c) => c.id === props.chosen)} />
         </div>
       </Show>
       <Show when={hidden() > 0}>

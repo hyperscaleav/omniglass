@@ -46,6 +46,13 @@ describe("MemberRows", () => {
     expect(sizes).toEqual(["text-[13px]", "text-[13px]", "text-[13px]", "text-[13px]"]);
   });
 
+  it("draws a service the reader can't open as text, with nothing to press (#3756)", () => {
+    render(() => <MemberRows rows={[row({ id: "", name: "ucc", label: "UCC Platform", slot: "Meeting service", noSlot: false, service: true, health: "outage" })]} groups={[]} onOpen={() => {}} />);
+    expect(screen.getByText("UCC Platform")).toBeTruthy();
+    expect(screen.getByText("Meeting service")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   it("opens each row as what it is, a component or a child system (#3645)", () => {
     const opened: string[][] = [];
     render(() => <MemberRows rows={[row({}), row({ kind: "system", id: "s1", label: "Half A", noSlot: false })]} groups={[]} onOpen={(id, kind) => opened.push([kind, id])} />);

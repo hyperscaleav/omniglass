@@ -25,13 +25,27 @@ const TONE: Record<NonNullable<MemberGroup["tone"]>, string> = {
 
 function Row(props: { row: MemberRow; depth: number; onOpen: (id: string, kind: MemberRow["kind"]) => void }) {
   const r = () => props.row;
+  const grid = `grid w-full ${MEMBER_COLS} h-9 items-center px-4 text-left text-[13px]`;
+  // A service the reader may not open is a line of text (#3756): what it is
+  // called and how it is, with nothing to press.
   return (
-    <button
-      type="button"
-      data-testid={`member-${r().id}`}
-      class={`grid w-full ${MEMBER_COLS} h-9 cursor-pointer items-center px-4 text-left text-[13px] outline-none hover:bg-base-content/[0.03] focus-visible:shadow-[inset_0_0_0_1px_var(--color-primary)]`}
-      onClick={() => props.onOpen(r().id, r().kind)}
-    >
+    <Show when={r().id} fallback={<div data-testid={`member-${r().name}`} class={grid}><Cells {...props} /></div>}>
+      <button
+        type="button"
+        data-testid={`member-${r().id}`}
+        class={`${grid} cursor-pointer outline-none hover:bg-base-content/[0.03] focus-visible:shadow-[inset_0_0_0_1px_var(--color-primary)]`}
+        onClick={() => props.onOpen(r().id, r().kind)}
+      >
+        <Cells {...props} />
+      </button>
+    </Show>
+  );
+}
+
+function Cells(props: { row: MemberRow; depth: number }) {
+  const r = () => props.row;
+  return (
+    <>
       <span class="flex min-w-0 items-center gap-2 pr-4" style={{ "padding-left": `${props.depth * 22}px` }}>
         <span class="flex-none text-faint"><Dynamic component={r().kind === "system" ? LayoutDashboard : resolveIcon(r().icon)} size={16} /></span>
         <span data-label class="min-w-[4rem] truncate font-data">{r().label}</span>
@@ -50,7 +64,7 @@ function Row(props: { row: MemberRow; depth: number; onOpen: (id: string, kind: 
       <span class={`truncate pr-4 text-base-content/75 ${WIDE_ONLY}`}>{r().product}</span>
       <Tooltip as="span" class={[`truncate pr-4 ${NARROW_HIDDEN}`, { "text-error": !!r().alarm, "text-muted": !r().alarm }]} content={r().alarm}>{r().alarm ?? ""}</Tooltip>
       <span><HealthGlyph health={r().health} /></span>
-    </button>
+    </>
   );
 }
 

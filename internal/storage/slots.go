@@ -231,12 +231,15 @@ type EffectiveSlot struct {
 	// the caller may read it or not, so the staffing reads the same for
 	// everyone who may read the system.
 	AssignedCount int
-	// HiddenServices is what each service in the slot is called that the caller
-	// may not read (#3756): a system's reader sees what touches it, so a service
-	// is named, by its label and with no id. A component that sits in the system
-	// is only counted.
-	HiddenServices []string
+	// Services is each service that fills the slot through its link to the
+	// system (#3756), in position order. A reader of a system sees what serves
+	// it, so one the caller may not read is here too, with no id.
+	Services []SlotService
 }
+
+// SlotService is a service in a slot of a system it is no member of. ID is empty
+// for one the caller may not read. Health, on a health report, is its own.
+type SlotService struct{ ID, Name, Label, Health string }
 
 // Assigned reports how many components fill the slot, named or not.
 func (e EffectiveSlot) Assigned() int { return e.AssignedCount }
@@ -617,9 +620,9 @@ func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read, compRe
 		       (select count(*) from slot_fill ra
 		         where ra.slot_id = slots.id and ra.system_id = sys.id) as assigned_count,
 		       slots.holds, `+slotStandardsSQL("slots.id")+`,
-		       coalesce((select array_agg(coalesce(ac.label, ac.name) order by ra.position)
+		       coalesce((select jsonb_agg(jsonb_build_object('ID', case when `+comp.Pred("ra.component_id")+` then ac.id::text else '' end, 'Name', ac.name, 'Label', coalesce(ac.label, '')) order by ra.position)
 		                   from `+fillRows+` ra join component ac on ac.id = ra.component_id
-		                  where ra.slot_id = slots.id and ra.system_id = sys.id and ra.is_service and not (`+comp.Pred("ra.component_id")+`)), '{}') as hidden_services
+		                  where ra.slot_id = slots.id and ra.system_id = sys.id and ra.is_service), '[]') as services
 		from sys, slots
 		left join system_slot_override o on o.slot_id = slots.id and o.system_id = (select id from sys)
 		order by slots.name`, append(append([]any{sys.ID}, comp.Args...), sysf.Args...)...)
@@ -635,7 +638,7 @@ func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read, compRe
 			&e.Alternate, &e.FromStandard, &e.CreatedAt, &e.UpdatedAt,
 			&e.ExpectedInput, &e.ExpectedInputDefault, &e.ExpectedInputOverridden,
 			&e.QuorumDefault, &e.QuorumOverridden, &e.RouteInstances,
-			&e.AcceptedTypes, &e.PinnedProducts, &e.AssignedTo, &e.Positions, &e.AssignedCount, &e.Holds, &e.AcceptedStandards, &e.HiddenServices); err != nil {
+			&e.AcceptedTypes, &e.PinnedProducts, &e.AssignedTo, &e.Positions, &e.AssignedCount, &e.Holds, &e.AcceptedStandards, &e.Services); err != nil {
 			return nil, fmt.Errorf("storage: scan effective slot: %w", err)
 		}
 		out = append(out, e)

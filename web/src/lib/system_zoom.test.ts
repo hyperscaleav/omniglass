@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { alarmRows, componentCards, sinceOf, slotAlarmEffects, systemZoomVM } from "./system_zoom";
+import { glanceMembers, memberModel } from "./detail";
 import { severityScale } from "./severity";
 import type { FleetView } from "./fleet";
 import type { EffectiveSlot, FleetHealth } from "./system_zoom";
@@ -160,6 +161,30 @@ describe("systemZoomVM", () => {
     expect(mic.hidden).toBe(2);
     // Hidden occupants hold seats: none is empty.
     expect(mic.empty).toBe(0);
+  });
+
+  // A service fills a slot and is no member (#3756): it has no dot in the system,
+  // so the slot's own word for it is what the row reads. One the reader may not
+  // open has no id, and is still named.
+  it("lists a service in a slot, one the reader can't open too", () => {
+    const h = {
+      ...health,
+      slots: [{
+        name: "meetings", label: "Meeting service", quorum: 1, satisfying: 1, healthy: 1, short: 0, spare: 1, impaired: false, active: true, assigned_to: ["ucc"], hidden: 0, down: [], alarms: [],
+        services: [{ component: "ucc", component_label: "UCC Platform", component_id: uuidFor("ucc"), health: "healthy" }, { component: "ucc-b", health: "outage" }],
+      }],
+    } as unknown as FleetHealth;
+    const vm = systemZoomVM(h, [], view, uuidFor("sz-sys"));
+    expect(vm.unconditional[0].occupants.map((o) => [o.name, o.componentId, o.service?.label, o.service?.health, o.down])).toEqual([
+      ["ucc", uuidFor("ucc"), "UCC Platform", "healthy", false], ["ucc-b", "", "ucc-b", "outage", true],
+    ]);
+    const none = { health: () => null, alarm: () => undefined, product: () => "", label: (_: string, n: string) => n, icon: () => "" };
+    const rows = memberModel(componentCards(vm), none);
+    expect(rows.rows.filter((r) => !r.noSlot).map((r) => [r.id, r.label, r.slot, r.health])).toEqual([
+      [uuidFor("ucc"), "UCC Platform", "Meeting service", "healthy"], ["", "ucc-b", "Meeting service", "outage"],
+    ]);
+    // It is not the system's own to headline.
+    expect(glanceMembers(rows)).toEqual([]);
   });
 
   it("names the other system a shared occupant serves", () => {

@@ -26,10 +26,13 @@ type Slot struct {
 	Alternate      string
 }
 
-// Product is a catalog product and its component type.
+// Product is a catalog product and its component type. A service (a meeting
+// platform) staffs no slot of a new system: it is one component for the whole
+// fleet, and fills a slot once a record of it is linked to the system (#3756).
 type Product struct {
 	Name          string
 	ComponentType string
+	Service       bool
 }
 
 // Catalog is what the planner consults: which products are candidates for a
@@ -99,7 +102,7 @@ func PlanSystem(slots []Slot, products []Product, cat Catalog) SystemPlan {
 			want = *r.Capacity
 		}
 		fits := func(p Product) bool {
-			if !cat.Candidate(r.Name, p.Name) {
+			if p.Service || !cat.Candidate(r.Name, p.Name) {
 				return false
 			}
 			if len(r.AcceptedTypes) == 0 {
