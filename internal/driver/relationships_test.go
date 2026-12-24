@@ -42,6 +42,11 @@ func TestAUCCPlatformsProvidesParsesAndValidates(t *testing.T) {
 	if _, err := driver.Parse([]byte(strings.Replace(raw, `"expect_every"`, `"expect_evry"`, 1))); err == nil {
 		t.Fatal("a misspelled provides field parsed")
 	}
+	// What kind of service it is comes from its product's component type
+	// (#3756), so a driver no longer says it, and the refusal names the field.
+	if _, err := driver.Parse([]byte(strings.Replace(raw, `"instances"`, `"serves": "meeting", "instances"`, 1))); err == nil || !strings.Contains(err.Error(), "serves") {
+		t.Fatalf("a spec with serves: err = %v, want a refusal naming serves", err)
+	}
 }
 
 // Each field of provides and uses is held to the relationship type's
@@ -68,7 +73,6 @@ func TestProvidesAndUsesAreHeldToTheCatalog(t *testing.T) {
 		"an instance the type lacks":     {func(s *driver.Spec) { s.Provides[0].Instances = "outlets" }, `instances "outlets"`},
 		"no for":                         {func(s *driver.Spec) { s.Provides[0].For = "" }, "names no for"},
 		"a location downstream":          {func(s *driver.Spec) { s.Provides[0].For = "location" }, `for "location"`},
-		"a serves nothing is for":        {func(s *driver.Spec) { s.Provides[0].Serves = "lunch" }, "want one of"},
 		"a value in no catalog":          {func(s *driver.Spec) { s.Provides[0].Values = []string{"no-such"} }, "in no catalog"},
 		"a value twice":                  {func(s *driver.Spec) { s.Provides[0].Values = []string{"call-state", "call-state"} }, "twice"},
 		"a state not among the values":   {func(s *driver.Spec) { s.Provides[0].State = &driver.ProvideState{Key: "uptime", Off: []string{"0"}} }, "not one of its values"},

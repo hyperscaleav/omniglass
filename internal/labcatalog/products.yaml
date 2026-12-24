@@ -232,7 +232,7 @@ products:
     vendor_id: shinra-cloud
     driver_id: ucc-rooms
     kind: service
-    component_type: generic-service
+    component_type: ucc-service
   # The fleet's central recording service (the simulator's recording-service,
   # #1363, #2757): one component for the account, a software service watched
   # over its own https API, by a driver of its own. Its recordings list names
@@ -243,7 +243,7 @@ products:
     vendor_id: shinra-cloud
     driver_id: recording-service-api
     kind: service
-    component_type: generic-service
+    component_type: recording-service
   # The room-booking platform's scheduling service (the simulator's
   # scheduling-service, #2765): one component that speaks for every room it
   # serves, polled by scheduling-service-api (the room list read as records,
@@ -253,7 +253,7 @@ products:
     vendor_id: shinra-cloud
     driver_id: scheduling-service-api
     kind: service
-    component_type: generic-service
+    component_type: booking-service
   # The booking platform (the simulator's booking-service, #3633): a service
   # that sends its data itself. One component with no address: every 30 s it
   # pushes one record per system it books, and an alarm says when it goes quiet.
@@ -262,10 +262,11 @@ products:
     vendor_id: shinra-cloud
     driver_id: booking-service-push
     kind: service
-    component_type: generic-service
+    component_type: booking-service
   # The support desk (the simulator's support-desk, #3633): a service that
   # pushes a ticket's state only when it changes, so it is quiet for hours, and
-  # answers a health check that shows it is still up.
+  # answers a health check that shows it is still up. No slot asks for a support
+  # desk, so it is a generic service.
   - id: support-desk
     label: Shinra Support Desk
     vendor_id: shinra-cloud

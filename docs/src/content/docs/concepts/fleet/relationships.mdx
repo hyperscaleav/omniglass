@@ -906,7 +906,9 @@ generated from them.
 - **A system's missing record raises no alarm of its own.** The server writes `listed-by-service` on the
   system, but the shipped rule watches components only
   ([#3748](https://github.com/hyperscaleav/omniglass/issues/3748)).
-- **A service does not fill a slot yet.** A system's rules can read what a service reports about the
-  system, but a slot filled by a service's record comes with
+- **A service's relationship to a system does not fill a slot yet.** A slot can ask for a
+  [kind of service](/concepts/fleet/core-entities/#catalog-reference-data-component_type), and a person can
+  assign one to it, which makes the service a member of the system. Filling the slot through the
+  relationship instead comes with
   [#3756](https://github.com/hyperscaleav/omniglass/issues/3756). A booking service's slot comes with
   the bookings work ([#3062](https://github.com/hyperscaleav/omniglass/issues/3062)).

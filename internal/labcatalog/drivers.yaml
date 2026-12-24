@@ -1711,7 +1711,6 @@ drivers:
         api_key: { in: header, name: X-Sched-Token }
       provides:
         - type: schedules
-          serves: booking
           instances: records
           for: system
           record_key: { key: sched-room-id, unique: true }
@@ -1750,7 +1749,6 @@ drivers:
       # with nothing is three lost pushes: then it counts as not heard.
       provides:
         - type: schedules
-          serves: booking
           instances: records
           for: system
           record_key: { key: booking-room-id, unique: true }

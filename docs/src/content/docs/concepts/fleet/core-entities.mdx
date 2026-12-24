@@ -114,6 +114,12 @@ icon and what it would inherit, with the ancestor each fact comes from, in one s
 deep the tree runs, so no client re-implements the walk. A subtype exists only where a standard's
 slot would name it: `wireless-mic` beside `ceiling-mic`, never `lcd` beside `led`.
 
+A system can rely on a service as much as on a display, so services have types too, in a group called
+**Service**: **UCC Service** (a meeting platform), **Booking Service** and **Recording Service**. A slot
+that accepts `ucc-service` takes any vendor's meeting platform, and one that accepts `service` takes any
+of the three. A service that is none of these keeps the `generic-service` type, which is not in the
+group.
+
 <SeededSet kind="component_types" />
 
 ### Catalog reference data: `product`

@@ -2841,6 +2841,34 @@
    "icon": "server"
   },
   {
+   "id": "service",
+   "label": "Service",
+   "stem": "service",
+   "abbrev": "svc",
+   "icon": "server"
+  },
+  {
+   "id": "ucc-service",
+   "label": "UCC Service",
+   "parent_id": "service",
+   "stem": "ucc",
+   "abbrev": "ucc"
+  },
+  {
+   "id": "booking-service",
+   "label": "Booking Service",
+   "parent_id": "service",
+   "stem": "booking",
+   "abbrev": "book"
+  },
+  {
+   "id": "recording-service",
+   "label": "Recording Service",
+   "parent_id": "service",
+   "stem": "recording",
+   "abbrev": "recs"
+  },
+  {
    "id": "generic-device",
    "label": "Generic Device",
    "stem": "device",
@@ -5341,7 +5369,7 @@
    "label": "Shinra UCC Platform (account)",
    "vendor_id": "shinra-cloud",
    "driver_id": "ucc-rooms",
-   "component_type": "generic-service",
+   "component_type": "ucc-service",
    "kind": "service"
   },
   {
@@ -5349,7 +5377,7 @@
    "label": "Shinra Recording Service",
    "vendor_id": "shinra-cloud",
    "driver_id": "recording-service-api",
-   "component_type": "generic-service",
+   "component_type": "recording-service",
    "kind": "service"
   },
   {
@@ -5357,7 +5385,7 @@
    "label": "Shinra Scheduling Platform",
    "vendor_id": "shinra-cloud",
    "driver_id": "scheduling-service-api",
-   "component_type": "generic-service",
+   "component_type": "booking-service",
    "kind": "service"
   },
   {
@@ -5365,7 +5393,7 @@
    "label": "Shinra Booking Service",
    "vendor_id": "shinra-cloud",
    "driver_id": "booking-service-push",
-   "component_type": "generic-service",
+   "component_type": "booking-service",
    "kind": "service"
   },
   {

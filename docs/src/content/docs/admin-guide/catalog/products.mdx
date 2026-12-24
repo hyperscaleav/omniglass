@@ -41,7 +41,8 @@ model.
   the component type (`display`, `dsp`, `mic`, ...) that carries the naming stem a generated
   component name uses, the console glyph, and the hostname abbreviation. Three generic types
   (`generic-device`, `generic-app`, `generic-service`) exist for anything not yet modeled more
-  specifically. It is also what a
+  specifically. A cloud service has types of its own: `ucc-service`, `booking-service` and
+  `recording-service`. Pick one of these over `generic-service` when it fits, so a slot can ask for it. It is also what a
   [slot assignment](/admin-guide/catalog/standards/#staff-a-system-against-its-standard) checks: a
   component fills a slot only when its product's type falls within a type the slot accepts (self or
   a descendant), and, if the slot pins specific products, only when its product is one of them. That
