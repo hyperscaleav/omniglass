@@ -433,9 +433,9 @@ func (o Origin) Label() string {
 func (o Origin) Summary() string {
 	switch o.Kind {
 	case KindDeclared:
-		return "Declared by an operator, not observed."
+		return "Declared by an operator."
 	case KindDefault:
-		return "The contract default: nothing has reported this value yet."
+		return "The contract default."
 	case KindCalc:
 		return "Calculated by calc rule " + o.Rule + "."
 	case KindDerived:
@@ -445,14 +445,14 @@ func (o Origin) Summary() string {
 	case KindScheduled:
 		return "Raised by a schedule."
 	case KindSeeded:
-		return "Seeded by " + seedScene + ", not observed by a device."
+		return "Seeded by " + seedScene + "."
 	case KindPlatform:
 		return "Written by Omniglass itself."
 	case KindProbed:
 		if o.Endpoint != "" {
-			return "Reported by the outpost itself over " + o.Endpoint + ", not by a driver's function."
+			return "Reported by the outpost itself over " + o.Endpoint + "."
 		}
-		return "Reported by an outpost itself, not by a driver's function."
+		return "Reported by an outpost itself."
 	case KindPushed:
 		if o.Sender != "" {
 			return "Pushed to the API by " + o.pusher() + "."
@@ -460,7 +460,7 @@ func (o Origin) Summary() string {
 		return "Pushed to the API."
 	}
 	if o.Restricted {
-		return o.throughSentence() + " " + o.Upstream + ", a component outside your scope."
+		return o.throughSentence() + " " + o.Upstream + "."
 	}
 	var how string
 	switch {
@@ -476,7 +476,7 @@ func (o Origin) Summary() string {
 		return how + "."
 	}
 	if o.Upstream != "" {
-		return how + ". " + o.throughSentence() + " " + o.Upstream + ", which reports on this as one of its records."
+		return how + ". " + o.throughSentence() + " " + o.Upstream + "."
 	}
 	return how + " over " + o.Endpoint + "."
 }

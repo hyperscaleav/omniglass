@@ -13,10 +13,10 @@ import { serve } from "../testing/server";
 const seed: EffectiveProperty[] = [
   // On contract, not overridden: the contract default is what applies.
   { property_type_name: "display.diagonal_in", property_type_id: "display.diagonal_in-id", label: "Diagonal inches", data_type: "int", required: false, is_set: false, from_contract: true, default_value: 55, value: 55,
-    value_origin: { kind: "default", label: "contract default", summary: "The contract default: nothing has reported this value yet." } },
+    value_origin: { kind: "default", label: "contract default", summary: "The contract default." } },
   // On contract, overridden: the component's value wins over the default.
   { property_type_name: "display.resolution", property_type_id: "display.resolution-id", label: "Resolution", data_type: "string", required: false, is_set: true, from_contract: true, default_value: "1920x1080", set_value: "3840x2160", value: "3840x2160", value_id: "v-res",
-    value_origin: { kind: "declared", label: "declared", summary: "Declared by an operator, not observed." } },
+    value_origin: { kind: "declared", label: "declared", summary: "Declared by an operator." } },
   // On contract and required: always overridden, and it must carry a value.
   { property_type_name: "net.hostname", property_type_id: "net.hostname-id", label: "Hostname", data_type: "string", required: true, is_set: true, from_contract: true, set_value: "disp-1.hq", value: "disp-1.hq", value_id: "v-host" },
   // Off contract: set directly on this component, declared by no product.
@@ -265,10 +265,10 @@ describe("PropertiesPanel origins (#2864)", () => {
     // Quiet: no origin text on the row; the sentence is the mark's name and tooltip.
     expect(declared.textContent).toBe("");
     expect(rowOf(container, "display.resolution").textContent).not.toContain("declared");
-    expect(declared.getAttribute("aria-label")).toBe("Declared by an operator, not observed.");
+    expect(declared.getAttribute("aria-label")).toBe("Declared by an operator.");
     const def = within(rowOf(container, "display.diagonal_in")).getByTestId("value-origin");
     expect(def.textContent).toBe("");
-    expect(def.getAttribute("aria-label")).toBe("The contract default: nothing has reported this value yet.");
+    expect(def.getAttribute("aria-label")).toBe("The contract default.");
   });
 
   it("shows no origin under a blank value", async () => {
@@ -280,6 +280,6 @@ describe("PropertiesPanel origins (#2864)", () => {
 
   it("states the origin as a line in the property's detail blade", async () => {
     const { getByTestId } = await withCache(() => <Body id={propertyBladeId("disp-1", "display.resolution")} />);
-    expect(getByTestId("value-origin-line").textContent).toContain("Declared by an operator, not observed.");
+    expect(getByTestId("value-origin-line").textContent).toContain("Declared by an operator.");
   });
 });
