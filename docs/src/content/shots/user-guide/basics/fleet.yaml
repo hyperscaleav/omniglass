@@ -12,7 +12,7 @@ screenshots:
       # walk to the component view this shot teaches.
       - action: click
         selector: "aside[data-blade] button[aria-label=Expand]"
-    alt: "A component's view: the health with its since-line, which component it is (its product and vendor), its alarms, the system it is in with its slot there, collection, and its dependencies."
+    alt: "A component's view: the health with its since-line, which component it is (its vendor and product), its alarms, the system it is in with its slot there, collection, and its dependencies."
     # The since-line and the alarm ages count from the capture's own clock.
     #
     # A mask is painted at the size of what it resolves to, and a since-line

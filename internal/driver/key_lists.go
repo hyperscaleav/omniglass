@@ -14,12 +14,27 @@ type ListedKey struct {
 	Key       string `json:"key"`
 	Lane      string `json:"lane"`
 	Namespace string `json:"namespace"`
+	// InsteadOf is set on a key of the default identity that shows only when
+	// the key it names has no value.
+	InsteadOf string `json:"instead_of,omitempty"`
 }
+
+// DefaultKey is one key of the default identity.
+type DefaultKey struct{ Key, InsteadOf string }
+
+// DefaultIdentity is what identifies a component whose drivers list nothing,
+// and one with no driver (#4039): its serial number, then the name it has on the
+// network, or its address when it has no name. This is the one place that says
+// so: a driver's read, a component's read and the console all follow it.
+var DefaultIdentity = []DefaultKey{{Key: "serial-number"}, {Key: "hostname"}, {Key: "ip-address", InsteadOf: "hostname"}}
 
 // KeyLists are the two lists of a driver a page reads, resolved: the values
 // worth seeing first, and the ones that say which component this is.
 type KeyLists struct {
 	Stars, Identity []ListedKey
+	// IdentityDefault is whether Identity is DefaultIdentity, the driver having
+	// listed none.
+	IdentityDefault bool
 }
 
 // KeyResolver resolves a bare key along the search path to its lane and the
@@ -105,8 +120,25 @@ func validateKeyList(one, noun string, keys []string, emitted map[string]bool, c
 // ResolveStars is the spec's stars as a reader sees them (resolveKeys).
 func (s *Spec) ResolveStars(r KeyResolver) []ListedKey { return resolveKeys(s.Stars, r) }
 
-// ResolveIdentity is the spec's identity as a reader sees it (resolveKeys).
-func (s *Spec) ResolveIdentity(r KeyResolver) []ListedKey { return resolveKeys(s.Identity, r) }
+// ListsIdentity is whether the driver says what identifies a component itself.
+// Its list then replaces the default and never adds to it.
+func (s *Spec) ListsIdentity() bool { return s != nil && len(s.Identity) > 0 }
+
+// ResolveIdentity is the spec's identity as a reader sees it (resolveKeys), or
+// the default when it lists none.
+func (s *Spec) ResolveIdentity(r KeyResolver) []ListedKey {
+	if s.ListsIdentity() {
+		return resolveKeys(s.Identity, r)
+	}
+	out := make([]ListedKey, 0, len(DefaultIdentity))
+	for _, d := range DefaultIdentity {
+		for _, k := range resolveKeys([]string{d.Key}, r) {
+			k.InsteadOf = d.InsteadOf
+			out = append(out, k)
+		}
+	}
+	return out
+}
 
 // resolveKeys resolves a list along the search path, in its declared order. A
 // key that no longer resolves (its catalog row removed since the write) is left

@@ -1,6 +1,7 @@
 package driver_test
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -69,8 +70,43 @@ func TestResolveIdentityKeepsTheOrderAndLeavesOutAKeyGone(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("ResolveIdentity = %+v, want %+v", got, want)
 	}
-	if got := validSpec().ResolveIdentity(fakeResolver{}); got == nil || len(got) != 0 {
-		t.Fatalf("a spec with no identity = %#v, want an empty, non-nil list", got)
+}
+
+// A driver that lists nothing has a default, and its read says so (#4039): the
+// serial number, then the hostname, or the IP address when there is no hostname.
+func TestADriverThatListsNothingReadsItsDefaultIdentity(t *testing.T) {
+	all := fakeResolver{"serial-number": {"property", "builtin"}, "hostname": {"property", "builtin"}, "ip-address": {"property", "local"}}
+	want := []driver.ListedKey{
+		{Key: "serial-number", Lane: "property", Namespace: "builtin"},
+		{Key: "hostname", Lane: "property", Namespace: "builtin"},
+		{Key: "ip-address", Lane: "property", Namespace: "local", InsteadOf: "hostname"},
+	}
+	for name, s := range map[string]*driver.Spec{"a spec with no list": validSpec(), "no spec": nil} {
+		if got := s.ResolveIdentity(all); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s = %+v, want %+v", name, got, want)
+		}
+		if s.ListsIdentity() {
+			t.Errorf("%s does not say it is the default", name)
+		}
+	}
+	s := starSpec()
+	s.Identity = []string{"uptime"}
+	if !s.ListsIdentity() {
+		t.Error("a list of the driver's own is not the default")
+	}
+}
+
+// There is no cap on the list, as there is none on stars.
+func TestIdentityHasNoCap(t *testing.T) {
+	s, cat := starSpec(), starCatalog()
+	for i := range 40 {
+		key := fmt.Sprintf("id-%d", i)
+		cat.lanes[key] = "property"
+		s.Polls[1].Emits = append(s.Polls[1].Emits, driver.Emit{Name: key, Extract: driver.Extract{Regex: `(.*)`}})
+		s.Identity = append(s.Identity, key)
+	}
+	if err := s.Validate(cat); err != nil {
+		t.Fatalf("forty identity keys refused: %v", err)
 	}
 }
 

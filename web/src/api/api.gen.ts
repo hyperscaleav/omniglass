@@ -3396,7 +3396,7 @@ export type ComponentGlanceBody = {
   readonly $schema?: string;
   component: string;
   /**
-     * The values that say which component this is (#4039), in the order the first lines of its page read them: the keys its own drivers list as identity, then the keys the drivers of the components that report on it list, each key once and only with a value. When that gives nothing: its serial number and MAC address, if it has them
+     * The values that say which component this is (#4039), in the order the first lines of its page read them: the keys its own drivers list as identity, then the keys the drivers of the components that report on it list, each key once and only with a value. When none of its own drivers lists any, or it has no driver, the default comes first: its serial number, then its hostname, or its IP address when it has no hostname
      * @nullable
      */
   identity: IdentityValueBody[] | null;
@@ -5330,6 +5330,8 @@ export const DriverKeyBodyLane = {
 } as const;
 
 export type DriverKeyBody = {
+  /** On a key of the default identity, the key it stands in for: it shows only when that one has no value */
+  instead_of?: string;
   /** The key, spelled as the spec's emits spell it; it covers every instance */
   key: string;
   /** The lane the key resolves to */
@@ -5347,10 +5349,12 @@ export type DriverBody = {
   /** The driver's uuid, the stable handle that survives a rename */
   id: string;
   /**
-     * The keys that say which component one is (#4039), such as a serial number, in the spec's declared order, each resolved along the search path. Derived from the spec on read; empty when it lists none
+     * The keys that say which component one is (#4039), such as a serial number, in the spec's declared order, each resolved along the search path. Derived from the spec on read. When the spec lists none, these are the default, and identity_default says so
      * @nullable
      */
   identity: DriverKeyBody[] | null;
+  /** True when the driver lists no identity, so identity is the default: the serial number, then the hostname, or the IP address when there is no hostname. A driver's own list replaces the default and never adds to it */
+  identity_default: boolean;
   label: string;
   /** The name an operator reads and types; renameable */
   name: string;

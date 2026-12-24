@@ -269,7 +269,7 @@ if (nested && tree.length !== rows.length) {
                   .filter(Boolean).join(', ')
               : 'stub, no spec yet'}</td>
             <td>{(d.stars ?? []).map((k, i) => <>{i ? ', ' : ''}<code>{k}</code></>)}</td>
-            <td>{(d.identity ?? []).map((k, i) => <>{i ? ', ' : ''}<code>{k}</code></>)}</td>
+            <td>{(d.identity ?? []).length ? d.identity.map((k, i) => <>{i ? ', ' : ''}<code>{k}</code></>) : d.transport ? 'default' : ''}</td>
           </tr>
         ))}
       </tbody>

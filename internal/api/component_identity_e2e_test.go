@@ -45,7 +45,7 @@ func (g identityRead) line() string {
 // of what does.
 func identitySpec(stars, identity []string) map[string]any {
 	emits := []map[string]any{}
-	for _, k := range []string{"serial-number", "hostname", "mac-address", "call-state"} {
+	for _, k := range []string{"serial-number", "hostname", "ip-address", "mac-address", "call-state"} {
 		emits = append(emits, map[string]any{"name": k, "extract": map[string]any{"jsonpath": k}})
 	}
 	return map[string]any{"version": 1, "transport": "http", "stars": stars, "identity": identity,
@@ -55,8 +55,8 @@ func identitySpec(stars, identity []string) map[string]any {
 
 // A component's glance says which component it is (#4039): the keys its own
 // driver lists, then a platform's for the values it reports, each with where it
-// came from; what someone typed beside what is reported; and the serial number
-// and MAC address when no driver lists any. component:read alone reads it.
+// came from; what someone typed beside what is reported; and the default when no
+// driver lists any. component:read alone reads it.
 func TestComponentGlanceSaysWhichComponentItIs(t *testing.T) {
 	t.Parallel()
 	r := newOriginRig(t)
@@ -151,13 +151,29 @@ func TestComponentGlanceSaysWhichComponentItIs(t *testing.T) {
 	if _, err := r.gw.SetProperty(r.ctx, "", "component", "bare", "serial-number", "", json.RawMessage(`"SN-9"`), all, all); err != nil {
 		t.Fatal(err)
 	}
-	if got := r.identity(t, r.owner, "bare").line(); got != `serial-number="SN-9"` {
-		t.Errorf("a component with no driver = %q, want its serial number", got)
+	if _, err := r.gw.SetProperty(r.ctx, "", "component", "bare", "ip-address", "", json.RawMessage(`"10.4.12.7"`), all, all); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.identity(t, r.owner, "bare").line(); got != `serial-number="SN-9" ip-address="10.4.12.7"` {
+		t.Errorf("a component with no driver = %q, want its serial number and its address", got)
+	}
+	if _, err := r.gw.SetProperty(r.ctx, "", "component", "bare", "hostname", "", json.RawMessage(`"bare-1"`), all, all); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.identity(t, r.owner, "bare").line(); got != `serial-number="SN-9" hostname="bare-1"` {
+		t.Errorf("a component with no driver = %q, want its serial number and its hostname", got)
 	}
 
 	// The driver decides, on the next read.
 	r.c.do(r.owner, http.MethodPatch, "/drivers/local/box-web", map[string]any{"spec": identitySpec([]string{"call-state"}, []string{"serial-number"})}, http.StatusOK)
 	if got := r.identity(t, r.owner, "box").line(); got != `serial-number="SN-TYPED" mac-address="02:00:00:00:00:01"` {
 		t.Errorf("after the list changed = %q", got)
+	}
+
+	// With its list gone, the driver has the default, and the platform's list
+	// still follows it.
+	r.c.do(r.owner, http.MethodPatch, "/drivers/local/box-web", map[string]any{"spec": identitySpec([]string{"call-state"}, nil)}, http.StatusOK)
+	if got := r.identity(t, r.owner, "box").line(); got != `serial-number="SN-TYPED" hostname="box-1" mac-address="02:00:00:00:00:01"` {
+		t.Errorf("with no list = %q", got)
 	}
 }

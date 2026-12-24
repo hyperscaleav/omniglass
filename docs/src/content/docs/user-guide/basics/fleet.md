@@ -383,23 +383,23 @@ Timeline; Overview repeats only the starred ones.
 
 ### Which component it is
 
-When a device fails, the first thing the vendor asks for is its serial number. So the first lines of a
+When a device fails, the first thing its maker asks for is the serial number. So the first lines of a
 component's card say exactly which one it is, and they stay there on every tab:
 
-- the **Product**, which opens its page in the catalog;
-- the **Vendor**, with its support phone when the catalog has one;
-- the values that tell this component from every other one like it: a serial number and a MAC address for a
-  codec, an account ID for a cloud service.
+- the **Vendor** and the **Product**, each a link to its page in the catalog. The vendor's page has its
+  support phone;
+- the values that tell this component from every other one like it. Most show a serial number, then a
+  hostname, or an IP address when there is no hostname. A cloud service shows its account ID.
 
 The [driver](/developer/integration/driver-spec/#identity) decides which values those are, and in what
-order. When a service also reports on the component, the values its driver lists come after the component's
-own, and one that came in through the service says so: **through UCC Platform**. When no driver lists any, or
-nothing it lists has a value yet, the lines show the serial number and the MAC address, whether someone typed
-them or the component reports them.
+order. When a service also reports on the component, the values its driver lists come last.
 
-Sometimes the serial number someone typed is not the one on the box. Then both show: the typed one, and under
-it **reported** with the one the component reports. One of them is wrong, so check the label on the device
-before you call.
+Point at a value, tap it or move to it with the keyboard to see where it came from, such as the platform
+that reported it.
+
+Sometimes the serial number someone typed is not the one on the box. Then it turns amber with a warning mark,
+and its hint has both: the one that was typed and the one that is reported. One of them is wrong, so check the
+label on the device before you call.
 
 Everything else a component says about itself, such as its firmware version, is on **Telemetry**.
 

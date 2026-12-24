@@ -16,15 +16,16 @@ import (
 // driverBody is the wire shape of a driver catalog row. The catalog lists
 // alphabetically by label, like vendor.
 type driverBody struct {
-	ID        string          `json:"id" doc:"The driver's uuid, the stable handle that survives a rename"`
-	Name      string          `json:"name" doc:"The name an operator reads and types; renameable"`
-	Label     string          `json:"label"`
-	Version   string          `json:"version,omitempty"`
-	Namespace string          `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
-	Official  bool            `json:"official"`
-	Spec      json.RawMessage `json:"spec,omitempty" doc:"The declarative spec body (#813): transports, inputs, poll functions, listeners, command bindings. Absent on a stub that cannot be attached yet"`
-	Stars     []driverKeyBody `json:"stars" doc:"The keys the driver stars, worth seeing at a glance (#3069), in the spec's declared order, each resolved along the search path. Derived from the spec on read; empty when it stars nothing"`
-	Identity  []driverKeyBody `json:"identity" doc:"The keys that say which component one is (#4039), such as a serial number, in the spec's declared order, each resolved along the search path. Derived from the spec on read; empty when it lists none"`
+	ID              string          `json:"id" doc:"The driver's uuid, the stable handle that survives a rename"`
+	Name            string          `json:"name" doc:"The name an operator reads and types; renameable"`
+	Label           string          `json:"label"`
+	Version         string          `json:"version,omitempty"`
+	Namespace       string          `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
+	Official        bool            `json:"official"`
+	Spec            json.RawMessage `json:"spec,omitempty" doc:"The declarative spec body (#813): transports, inputs, poll functions, listeners, command bindings. Absent on a stub that cannot be attached yet"`
+	Stars           []driverKeyBody `json:"stars" doc:"The keys the driver stars, worth seeing at a glance (#3069), in the spec's declared order, each resolved along the search path. Derived from the spec on read; empty when it stars nothing"`
+	Identity        []driverKeyBody `json:"identity" doc:"The keys that say which component one is (#4039), such as a serial number, in the spec's declared order, each resolved along the search path. Derived from the spec on read. When the spec lists none, these are the default, and identity_default says so"`
+	IdentityDefault bool            `json:"identity_default" doc:"True when the driver lists no identity, so identity is the default: the serial number, then the hostname, or the IP address when there is no hostname. A driver's own list replaces the default and never adds to it"`
 }
 
 // driverKeyBody is one key of a driver's stars or identity as a reader sees it:
@@ -33,6 +34,7 @@ type driverKeyBody struct {
 	Key       string `json:"key" doc:"The key, spelled as the spec's emits spell it; it covers every instance"`
 	Lane      string `json:"lane" enum:"metric,property" doc:"The lane the key resolves to"`
 	Namespace string `json:"namespace" doc:"The namespace of the catalog row the key resolves to: local shadows builtin"`
+	InsteadOf string `json:"instead_of,omitempty" doc:"On a key of the default identity, the key it stands in for: it shows only when that one has no value"`
 }
 
 func toDriverBody(d *storage.Driver, lists driver.KeyLists) driverBody {
@@ -40,7 +42,7 @@ func toDriverBody(d *storage.Driver, lists driver.KeyLists) driverBody {
 		ID: d.ID, Name: d.Name, Label: d.Label, Version: d.Version, Official: d.Official, Namespace: catalogNamespaceOf(d.Official),
 		Spec:     json.RawMessage(d.Spec),
 		Stars:    toDriverKeyBodies(lists.Stars),
-		Identity: toDriverKeyBodies(lists.Identity),
+		Identity: toDriverKeyBodies(lists.Identity), IdentityDefault: lists.IdentityDefault,
 	}
 	return body
 }
@@ -48,7 +50,7 @@ func toDriverBody(d *storage.Driver, lists driver.KeyLists) driverBody {
 func toDriverKeyBodies(keys []driver.ListedKey) []driverKeyBody {
 	out := make([]driverKeyBody, 0, len(keys))
 	for _, k := range keys {
-		out = append(out, driverKeyBody{Key: k.Key, Lane: k.Lane, Namespace: k.Namespace})
+		out = append(out, driverKeyBody{Key: k.Key, Lane: k.Lane, Namespace: k.Namespace, InsteadOf: k.InsteadOf})
 	}
 	return out
 }

@@ -214,6 +214,9 @@ type IdentityPlace struct {
 	// reporting component's name for another's, which every reader may see.
 	By string
 	At int
+	// InsteadOf is the key this one stands in for: it counts only when that one
+	// has no value (driver.DefaultIdentity).
+	InsteadOf string
 }
 
 // Listed is whether any list names the key.
@@ -230,27 +233,47 @@ func (p IdentityPlace) Compare(q IdentityPlace) int {
 	return cmp.Or(cmp.Compare(p.By, q.By), cmp.Compare(p.At, q.At))
 }
 
-// IdentityPlace is a key's first place among the lists of the owner's own
-// drivers, then of the components that report on it. It is a fact of the key,
-// not of one value: a serial number someone typed is the driver's to place too.
+// IdentityPlace is where a key sits in what identifies the owner: in the lists
+// of its own drivers, else in the default when none of them lists any (or it has
+// no driver); then in the lists of the components that report on it. It is a fact
+// of the key, not of one value: a serial number someone typed is the driver's to
+// place too. A reporting component's driver with no list says nothing here, since
+// the default is already the owner's.
 func (l Lookup) IdentityPlace(key string) IdentityPlace {
-	var best IdentityPlace
-	consider := func(ep Endpoint, upstream bool, by string) {
-		if ep.Spec == nil {
-			return
-		}
-		p := IdentityPlace{Upstream: upstream, By: by, At: slices.Index(ep.Spec.Identity, key) + 1}
-		if p.Listed() && (!best.Listed() || p.Compare(best) < 0) {
-			best = p
-		}
-	}
+	var own, upstream IdentityPlace
+	lists := false
 	for _, ep := range l.Endpoints {
-		consider(ep, false, ep.Driver)
+		lists = lists || ep.Spec.ListsIdentity()
+		own = firstPlace(own, ep, key, IdentityPlace{By: ep.Driver})
 	}
 	for _, m := range l.Managers {
 		for _, ep := range m.Endpoints {
-			consider(ep, true, m.Name)
+			upstream = firstPlace(upstream, ep, key, IdentityPlace{Upstream: true, By: m.Name})
 		}
+	}
+	if !lists {
+		for i, d := range driver.DefaultIdentity {
+			if d.Key == key {
+				own = IdentityPlace{At: i + 1, InsteadOf: d.InsteadOf}
+			}
+		}
+	}
+	// A key the default holds only as a stand-in, and a reporting component
+	// lists outright, is listed outright.
+	if own.Listed() && (own.InsteadOf == "" || !upstream.Listed()) {
+		return own
+	}
+	return upstream
+}
+
+// firstPlace is the earlier of best and the key's place in the endpoint's list.
+func firstPlace(best IdentityPlace, ep Endpoint, key string, p IdentityPlace) IdentityPlace {
+	if ep.Spec == nil {
+		return best
+	}
+	p.At = slices.Index(ep.Spec.Identity, key) + 1
+	if p.Listed() && (!best.Listed() || p.Compare(best) < 0) {
+		return p
 	}
 	return best
 }

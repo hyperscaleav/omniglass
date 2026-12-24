@@ -51,9 +51,10 @@ and the shipped generic device product binds the generic SNMP driver this way. S
   shipped and lab driver **stars** the values worth seeing at a glance (a display's power and input, a codec's call
   state), listed in that table's Stars column; a page opens on the values its drivers read and
   star, a meeting platform's on the rooms it reports for. A custom driver stars its own in its spec ([stars](/developer/integration/driver-spec/#stars)).
-  Beside it, the Identity column lists the keys that tell one component from another, such as its serial
-  number. A component's page [opens with their values](/user-guide/basics/fleet/#which-component-it-is), and
-  a custom driver lists its own the same way ([identity](/developer/integration/driver-spec/#identity)).
+  Beside it, the Identity column lists the keys that tell one component from another, which a component's
+  page [opens with](/user-guide/basics/fleet/#which-component-it-is). Most drivers list none and have the
+  default: the serial number, then the hostname or IP address. A custom driver can list its own
+  ([identity](/developer/integration/driver-spec/#identity)).
 - **Delete** refuses while an **endpoint is attached** through the driver (422): an attach
   derives real collection work from the spec, so the driver cannot vanish out from under it.
   The [product](/admin-guide/catalog/products/) link stays soft: `product.driver_id` is

@@ -103,7 +103,23 @@ func TestDriverStarsAPI(t *testing.T) {
 		t.Fatal("list does not carry starry")
 	}
 
-	// Its identity (#4039) is held to the same rules, and to the stars: a key in
+	// It lists no identity (#4039), so its read says the default it falls back to.
+	var fallback struct {
+		Default  bool                `json:"identity_default"`
+		Identity []map[string]string `json:"identity"`
+	}
+	if err := json.Unmarshal(c.do(tok, http.MethodGet, "/drivers/local/starry", nil, http.StatusOK), &fallback); err != nil {
+		t.Fatalf("decode the default identity: %v", err)
+	}
+	if want := []map[string]string{
+		{"key": "serial-number", "lane": "property", "namespace": "builtin"},
+		{"key": "hostname", "lane": "property", "namespace": "builtin"},
+		{"key": "ip-address", "lane": "property", "namespace": "builtin", "instead_of": "hostname"},
+	}; !fallback.Default || !reflect.DeepEqual(fallback.Identity, want) {
+		t.Fatalf("a driver with no list reads %+v, want the default %v", fallback, want)
+	}
+
+	// Its identity is held to the same rules, and to the stars: a key in
 	// both lists is refused, and the reads carry the list resolved.
 	both := spec("uptime")
 	both["identity"] = []string{"rack-slot", "uptime"}
@@ -114,12 +130,13 @@ func TestDriverStarsAPI(t *testing.T) {
 	both["identity"] = []string{"rack-slot"}
 	c.do(tok, http.MethodPatch, "/drivers/local/starry", map[string]any{"spec": both}, http.StatusOK)
 	var listed struct {
+		Default  bool                `json:"identity_default"`
 		Identity []map[string]string `json:"identity"`
 	}
 	if err := json.Unmarshal(c.do(tok, http.MethodGet, "/drivers/local/starry", nil, http.StatusOK), &listed); err != nil {
 		t.Fatalf("decode identity: %v", err)
 	}
-	if !reflect.DeepEqual(listed.Identity, want[:1]) {
+	if listed.Default || !reflect.DeepEqual(listed.Identity, want[:1]) {
 		t.Fatalf("get identity = %v, want %v", listed.Identity, want[:1])
 	}
 

@@ -1,5 +1,5 @@
 import { layerStyle } from "../../lib/layers";
-import { Show, omit } from "solid-js";
+import { Show, createSignal, omit } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Dynamic } from "@solidjs/web";
 import { Tooltip as K } from "@kobalte/core/tooltip";
@@ -44,6 +44,10 @@ export type TooltipProps = Omit<JSX.HTMLAttributes<HTMLElement>, "content"> & {
   // button and the pointer goes through it, so it never blocks the button of
   // the row it lies over.
   through?: boolean;
+  // Opens on a tap too, for a trigger that does nothing else: a touch screen
+  // has no hover, and Kobalte closes a tip on the click a tap ends in. A tap
+  // elsewhere closes it.
+  tap?: boolean;
   children?: JSX.Element;
   // as={A} and the like forward their own props (href, activeClass, target).
   [attr: string]: any;
@@ -52,8 +56,14 @@ export type TooltipProps = Omit<JSX.HTMLAttributes<HTMLElement>, "content"> & {
 export default function Tooltip(props: TooltipProps) {
   const root = props;
   const own = props;
-  const trigger = omit(props, "placement", "gutter", "openDelay", "closeDelay", "open", "onOpenChange", "content", "as", "contentClass", "contentTestId", "through", "children");
+  const trigger = omit(props, "placement", "gutter", "openDelay", "closeDelay", "open", "onOpenChange", "content", "as", "contentClass", "contentTestId", "through", "tap", "children");
   const bare = omit(trigger, "tabIndex", "tabindex");
+  const [tapped, setTapped] = createSignal(false);
+  const onClick = (e: MouseEvent) => {
+    if (typeof own.onClick === "function") own.onClick(e as any);
+    // After Kobalte's own click handler, which closes the tip.
+    if ((e as PointerEvent).pointerType === "touch") setTimeout(() => setTapped(true));
+  };
   // An empty tip (a conditional that resolved to nothing) is no tooltip: the
   // trigger renders bare, without the tabIndex a tip would earn.
   return (
@@ -71,10 +81,13 @@ export default function Tooltip(props: TooltipProps) {
         openDelay={root.openDelay ?? 150}
         closeDelay={root.closeDelay ?? (root.through ? 0 : 100)}
         ignoreSafeArea={root.through}
-        open={root.open}
-        onOpenChange={root.onOpenChange}
+        open={root.open ?? (own.tap ? tapped() : undefined)}
+        onOpenChange={(open: boolean) => {
+          setTapped(open);
+          root.onOpenChange?.(open);
+        }}
       >
-        <K.Trigger as={own.as ?? "button"} type={(own.as ?? "button") === "button" ? "button" : undefined} {...trigger}>
+        <K.Trigger as={own.as ?? "button"} type={(own.as ?? "button") === "button" ? "button" : undefined} {...trigger} {...(own.tap ? { onClick } : {})}>
           {own.children}
         </K.Trigger>
         <K.Portal>

@@ -487,11 +487,10 @@ func TestTheShippedDriverReadsThePlatformsAccount(t *testing.T) {
 }
 
 // TestTheCloudServicesAreIdentifiedByTheirAccount: a cloud service has no serial
-// number, so its driver lists its account (#4039). The platform lists its
-// devices' numbers after that, for the components it reports on.
+// number, so its driver lists its account (#4039).
 func TestTheCloudServicesAreIdentifiedByTheirAccount(t *testing.T) {
 	for id, want := range map[string][]string{
-		"ucc-rooms":              {"account-id", "serial-number", "mac-address"},
+		"ucc-rooms":              {"account-id"},
 		"scheduling-service-api": {"account-id"},
 		"recording-service-api":  {"account-id"},
 		"support-desk-api":       {"account-id"},

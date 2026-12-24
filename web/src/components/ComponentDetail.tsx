@@ -225,7 +225,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   const probes = createMemo(() => probeRows(reach.data?.endpoints ?? [], probeLabels()));
 
   const product = createMemo(() => (products.data ?? []).find((p) => p.name === component()?.product));
-  // The vendor's own label and support phone; the product names the vendor alone.
+  // The vendor's own label and its address; the product names the vendor alone.
   const vendors = useRead(vendorsQuery, () => !!product()?.vendor_id && can(me.data, "vendor", "read") && ([] as const));
   const vendor = createMemo(() => (vendors.data ?? []).find((v) => v.id === product()?.vendor_id));
   const rows = createMemo(() => (view.data && memberships.data ? membershipRows(memberships.data, view.data) : []));
@@ -337,8 +337,8 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
               <SimFaultChipFor componentId={component()?.id ?? id()} name={component()?.name} />
               <span class="font-data text-xs text-muted">{component()?.name}</span>
               {/* Which component this is (#4039), on every tab: off the glance
-                  read the page already makes, so it costs no request. */}
-              <ComponentIdentity productName={component()?.product} product={product()} loading={products.isPending} vendor={vendor()} values={glanceQ.data?.identity ?? []} />
+                  read the page already makes, so its values cost no request. */}
+              <ComponentIdentity productName={component()?.product} product={product()} loading={products.isPending || (!!product()?.vendor_id && vendors.isPending && can(me.data, "vendor", "read"))} vendor={vendor()} values={glanceQ.data?.identity ?? []} />
             </div>
             <TabRail
               tabs={leafTabs()}

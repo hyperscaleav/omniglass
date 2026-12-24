@@ -3,16 +3,13 @@ package seed
 import (
 	"slices"
 	"testing"
+
+	"github.com/hyperscaleav/omniglass/internal/driver"
 )
 
-// identifying is what tells one component from every other of its kind.
-// A hostname is one too, but a codec's or a processor's is only its own name again,
-// so listing it is the driver author's choice.
-var identifying = []string{"serial-number", "account-id", "mac-address"}
-
-// TestShippedDriversSayWhatIdentifiesAComponent: a shipped or lab driver that
-// reads one of the identifying keys lists it (#4039), or its component's page
-// opens without the serial number a vendor asks for.
+// TestShippedDriversSayWhatIdentifiesAComponent: a shipped or lab driver lists
+// an identity only where it says something the default does not (#4039), and one
+// that reads an account ID does, or its component's page never shows it.
 func TestShippedDriversSayWhatIdentifiesAComponent(t *testing.T) {
 	cat := loadShippedCatalog(t)
 	for _, id := range shippedDriverIDs(t) {
@@ -20,9 +17,14 @@ func TestShippedDriversSayWhatIdentifiesAComponent(t *testing.T) {
 		if err := sp.Validate(cat); err != nil {
 			t.Errorf("shipped driver %s: %v", id, err)
 		}
+		if sp.ListsIdentity() && !slices.ContainsFunc(sp.Identity, func(k string) bool {
+			return !slices.ContainsFunc(driver.DefaultIdentity, func(d driver.DefaultKey) bool { return d.Key == k })
+		}) {
+			t.Errorf("driver %s lists %v, which the default already says: drop it", id, sp.Identity)
+		}
 		for _, p := range sp.Polls {
 			for _, em := range p.Emits {
-				if slices.Contains(identifying, em.Name) && !slices.Contains(sp.Identity, em.Name) {
+				if em.Name == "account-id" && !slices.Contains(sp.Identity, em.Name) {
 					t.Errorf("driver %s reads %s and does not list it under identity", id, em.Name)
 				}
 			}

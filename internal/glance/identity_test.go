@@ -78,15 +78,16 @@ func TestIdentifyShowsAListedKeySomeoneTyped(t *testing.T) {
 	}
 }
 
-// With no list, or a list nothing has a value for, the serial number and the
-// MAC address stand in, typed or reported.
-func TestIdentifyFallsBackToSerialNumberAndMACAddress(t *testing.T) {
-	none := valueorigin.IdentityPlace{}
-	got := glance.Identify([]storage.EffectiveProperty{
-		reports("mac-address", "02:00", none), reports("hostname", "bar-1", none), typed("serial-number", "SN1", none),
-	}, nil)
-	if want := []string{`serial-number="SN1"`, `mac-address="02:00"`}; !eq(names(got), want) {
-		t.Fatalf("identity %v, want %v", names(got), want)
+// An IP address stands in for a hostname: it shows only when there is none.
+func TestIdentifyShowsAStandInOnlyWithoutTheKeyItStandsInFor(t *testing.T) {
+	ip := reports("ip-address", "10.4.12.7", valueorigin.IdentityPlace{At: 3, InsteadOf: "hostname"})
+	serial, host := typed("serial-number", "SN1", valueorigin.IdentityPlace{At: 1}), reports("hostname", "bar-1", valueorigin.IdentityPlace{At: 2})
+	if got, want := names(glance.Identify([]storage.EffectiveProperty{ip, serial, host}, nil)), []string{`serial-number="SN1"`, `hostname="bar-1"`}; !eq(got, want) {
+		t.Fatalf("with a hostname: %v, want %v", got, want)
+	}
+	host.Reconciliation.Whole = nil
+	if got, want := names(glance.Identify([]storage.EffectiveProperty{ip, serial, host}, nil)), []string{`serial-number="SN1"`, `ip-address="10.4.12.7"`}; !eq(got, want) {
+		t.Fatalf("without one: %v, want %v", got, want)
 	}
 	if got := glance.Identify(nil, nil); got == nil || len(got) != 0 {
 		t.Fatalf("nothing to say reads as an empty list: %#v", got)

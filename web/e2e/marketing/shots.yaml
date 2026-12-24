@@ -493,7 +493,7 @@ shots:
     kind: loop
     # 20: five beats, each closed in on (#2752).
     max_seconds: 20
-    alt: "Everything one device says in Omniglass: a conference room's video bar in a call, its product, vendor, serial number and MAC address, its values moving (packet loss, jitter, bitrate, frame rate, levels, CPU, temperature, fan), and its two endpoints over https and websocket, each reachable, responsive and authenticated."
+    alt: "Everything one device says in Omniglass: a conference room's video bar in a call, its vendor, product, serial number and hostname, its values moving (packet loss, jitter, bitrate, frame rate, levels, CPU, temperature, fan), and its two endpoints over https and websocket, each reachable, responsive and authenticated."
     start: '/components/{@hq-divisible-conference-1/hq-divisible-conference-1-video-bar-1}'
     ready: { selector: '[data-testid=component-identity]' }
     steps:
@@ -503,15 +503,15 @@ shots:
         expect: ["healthy", "hq-divisible-conference-1-video-bar-1"]
         zoom: 1.0
         hold: 1300
-      # 2. Which one it is: its product and vendor, then its own numbers.
+      # 2. Which one it is: its vendor and product, then its own serial number and hostname.
       - wait: { selector: '[data-testid=component-identity] dt:text-is("Serial number")' }
         focus: '[data-testid=component-identity]'
         expect: ["Kestrel VRoom", "Serial number"]
         zoom: 1.6
         hold: 1600
-      - hover: '[data-testid=component-identity] dt:text-is("MAC address")'
+      - hover: '[data-testid=component-identity] dt:text-is("Hostname")'
         focus: here
-        expect: ["MAC address", "Serial number"]
+        expect: ["Hostname", "Serial number"]
         zoom: 1.9
         hold: 1600
       # 3. What it measures: its Telemetry, moving (#3093). The pointer goes to

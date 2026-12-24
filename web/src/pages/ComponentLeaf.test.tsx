@@ -964,14 +964,14 @@ describe("the component leaf refreshes (#934)", () => {
     const atMount = server.calls.length;
     // Before the poll: the stale sample, no Uptime, the old alarm.
     expect(screen.getByTestId("collection-ssh").textContent).toContain("check the component or the path");
-    expect(screen.getByTestId("identity-serial-number").textContent).toBe("Serial numberSN-1183");
+    expect(within(screen.getByTestId("identity-serial-number")).queryByRole("img")).toBeNull();
 
     polled = true;
     await vi.advanceTimersByTimeAsync(10_000);
     await server.settle();
 
     // What the component newly reports lands in its first lines without a reload.
-    expect(screen.getByTestId("identity-serial-number").textContent).toBe("Serial numberSN-1183reported SN-5D36");
+    expect(within(screen.getByTestId("identity-serial-number")).getByRole("img", { name: "Differs from the reported SN-5D36" })).toBeTruthy();
     expect(screen.getByTestId("collection-ssh").textContent).toBe("collecting");
     expect(screen.getByTestId("alarms-box").textContent).toContain("Reachability lost");
     // The health is the component's own, off its alarms read.

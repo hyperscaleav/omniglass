@@ -20,47 +20,35 @@ type Identifier struct {
 	ReportedOrigin valueorigin.Origin
 }
 
-// standIn is what identifies a component when no driver's list gives it a
-// value: a component with no driver still has a label on its back.
-var standIn = []string{"serial-number", "mac-address"}
-
-// Identify is what identifies a component, in the order its drivers list it
-// (valueorigin.Lookup.IdentityPlace), each key once and only with a value. When
-// that is nothing, it is its serial number and MAC address. Never nil.
+// Identify is what identifies a component, in the order its drivers list it, or
+// the default when none does (valueorigin.Lookup.IdentityPlace): each key once,
+// only with a value, and a stand-in only when the key it stands in for has none.
+// Never nil.
 func Identify(props []storage.EffectiveProperty, metrics []storage.EffectiveMetric) []Identifier {
 	type placed struct {
 		Identifier
 		at valueorigin.IdentityPlace
 	}
 	var listed []placed
-	standing := make([]*Identifier, len(standIn))
+	has := map[string]bool{}
+	add := func(id Identifier, ok bool, at valueorigin.IdentityPlace) {
+		if ok && at.Listed() {
+			listed, has[id.Key] = append(listed, placed{id, at}), true
+		}
+	}
 	for i := range props {
 		id, ok := propertyIdentifier(&props[i])
-		if !ok {
-			continue
-		}
-		if props[i].Identity.Listed() {
-			listed = append(listed, placed{id, props[i].Identity})
-		}
-		if at := slices.Index(standIn, id.Key); at >= 0 {
-			standing[at] = &id
-		}
+		add(id, ok, props[i].Identity)
 	}
 	for i := range metrics {
-		if id, ok := metricIdentifier(&metrics[i]); ok && metrics[i].Identity.Listed() {
-			listed = append(listed, placed{id, metrics[i].Identity})
-		}
+		id, ok := metricIdentifier(&metrics[i])
+		add(id, ok, metrics[i].Identity)
 	}
 	slices.SortStableFunc(listed, func(a, b placed) int { return cmp.Or(a.at.Compare(b.at), cmp.Compare(a.Key, b.Key)) })
-	out := make([]Identifier, 0, max(len(listed), len(standIn)))
+	out := make([]Identifier, 0, len(listed))
 	for _, l := range listed {
-		out = append(out, l.Identifier)
-	}
-	if len(out) == 0 {
-		for _, id := range standing {
-			if id != nil {
-				out = append(out, *id)
-			}
+		if !has[l.at.InsteadOf] {
+			out = append(out, l.Identifier)
 		}
 	}
 	return out

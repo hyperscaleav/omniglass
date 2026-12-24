@@ -38,7 +38,7 @@ type GlanceFields struct {
 type componentGlanceBody struct {
 	Component string `json:"component"`
 	GlanceFields
-	Identity []identityValueBody `json:"identity" doc:"The values that say which component this is (#4039), in the order the first lines of its page read them: the keys its own drivers list as identity, then the keys the drivers of the components that report on it list, each key once and only with a value. When that gives nothing: its serial number and MAC address, if it has them"`
+	Identity []identityValueBody `json:"identity" doc:"The values that say which component this is (#4039), in the order the first lines of its page read them: the keys its own drivers list as identity, then the keys the drivers of the components that report on it list, each key once and only with a value. When none of its own drivers lists any, or it has no driver, the default comes first: its serial number, then its hostname, or its IP address when it has no hostname"`
 }
 
 // identityValueBody is one value that says which component this is.

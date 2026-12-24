@@ -734,9 +734,9 @@ describe("which keys are listed by their instances", () => {
 // it is there whichever tab is open.
 describe("what the component is", () => {
   const line = () => [...screen.getByTestId("component-identity").querySelectorAll("dt")].map((dt) => `${dt.textContent}: ${dt.nextElementSibling!.textContent}`);
-  const all = ["Product: Kestrel VRoom", "Vendor: Kestrel+1 303 555 0104", "Serial Number: SN-1183"];
+  const all = ["Vendor: Kestrel", "Product: Kestrel VRoom", "Serial Number: SN-1183"];
 
-  it("reads its product, vendor and serial number on every tab, on the page and in a blade", async () => {
+  it("reads its vendor, product and serial number on every tab, on the page and in a blade", async () => {
     const { server } = await mountPage();
     for (const tab of ["Overview", "Telemetry", "Timeline", "Configure"]) {
       fireEvent.click(screen.getByRole("tab", { name: tab }));
@@ -751,7 +751,7 @@ describe("what the component is", () => {
 
   // The line rides the glance read; the card it replaced also polled every
   // table instance, on every tab.
-  it("asks for nothing of its own but the vendor's phone, once", async () => {
+  it("asks for nothing of its own but the vendor's label, once", async () => {
     const { server } = await mountPage();
     const asked = server.calls.map((c) => c.path);
     expect(asked.filter((p) => p === `/views/components/${CID}/glance`)).toHaveLength(1);
