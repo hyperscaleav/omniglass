@@ -60,10 +60,9 @@ import (
 // Two steps of a link's change run on their own, after it has committed, so the
 // change holds none of their locks (record_rules.go):
 //
-//   - The read of what rules hold on a record that left (heldByLeft) locks the
-//     whole of component_event_rule, which waits for every evaluation and rule
-//     write in flight. It holds nothing else, so nothing can wait on it in a
-//     circle.
+//   - The read of what rules hold on a record that left (heldByLeft) waits for
+//     the evaluations and rule writes in flight as it starts, and takes no lock
+//     for it, so nothing waits on it (waitOutEvaluations).
 //   - The last step (lookAgain) takes 9, then 11.
 //
 // Moving the stored values (SettleRecordValues) takes the rows of

@@ -799,6 +799,23 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) 
 			sourceKeySQL("s.source", "s.upstream_component_id"), key, native)
 	}
 	key := `(select k.name from property_type k where k.id = ` + typeID + `)`
+	return observerWalkSQL(component, typeID, instance) + fmt.Sprintf(`
+		select coalesce(jsonb_agg(jsonb_build_array(o.source, o.value, o.observer, o.upstream_component_id) order by o.observer), '[]'::jsonb) as value from (
+			(select distinct on (b.observer, b.upstream_component_id) b.source, b.value, b.observer, b.upstream_component_id from (
+				select n.source, n.value, n.ts, n.id, %[5]s as observer, n.upstream_component_id
+				from src cross join lateral (%[6]s) n
+				where %[3]s = any(%[4]s) or %[2]s) b
+			order by b.observer, b.upstream_component_id, b.ts desc, b.id desc)
+			union all
+			%[1]s) o`, unobservedNewestSQL(component, typeID, instance),
+		observerLiveSQL(instance, "n.source", "n.upstream_component_id", "n.record_id", "'component'", component, transports, key, native), key, native,
+		sourceKeySQL("n.source", "n.upstream_component_id"),
+		newestObservedSQL("component_id", component, typeID, instance, "src.source", "value #>> '{}'"))
+}
+
+// observerWalkSQL is the head of a property series' read: src, each source that
+// observed it.
+func observerWalkSQL(component, typeID, instance string) string {
 	return fmt.Sprintf(`with recursive src(source) as (
 			(select x.source from property x
 				where x.component_id = %[1]s and x.property_type_id = %[2]s and x.provenance = 'observed' and x.instance = %[3]s
@@ -807,21 +824,41 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) 
 			select nx.source from src cross join lateral (select x.source from property x
 				where x.component_id = %[1]s and x.property_type_id = %[2]s and x.provenance = 'observed' and x.instance = %[3]s
 				  and x.source > src.source
-				order by x.source limit 1) nx)
-		select coalesce(jsonb_agg(jsonb_build_array(o.source, o.value, o.observer, o.upstream_component_id) order by o.observer), '[]'::jsonb) as value from (
-			(select distinct on (b.observer, b.upstream_component_id) b.source, b.value, b.observer, b.upstream_component_id from (
-				select n.source, n.value, n.ts, n.id, %[7]s as observer, n.upstream_component_id
-				from src cross join lateral (%[8]s) n
-				where %[5]s = any(%[6]s) or %[4]s) b
-			order by b.observer, b.upstream_component_id, b.ts desc, b.id desc)
-			union all
-			select t.source, t.value, t.source, null::uuid from (select x.source, x.value #>> '{}' as value, x.provenance from property x
+				order by x.source limit 1) nx)`, component, typeID, instance)
+}
+
+// unobservedNewestSQL is a property series' newest row when that is not an
+// observed one.
+func unobservedNewestSQL(component, typeID, instance string) string {
+	return fmt.Sprintf(`select t.source, t.value, t.source as observer, null::uuid as upstream_component_id from (select x.source, x.value #>> '{}' as value, x.provenance from property x
 				where x.component_id = %[1]s and x.property_type_id = %[2]s and x.instance = %[3]s
 				order by x.ts desc, x.id desc limit 1) t
-			where t.provenance <> 'observed') o`, component, typeID, instance,
+			where t.provenance <> 'observed'`, component, typeID, instance)
+}
+
+// propertyNewestSQL is seriesNewestSQL on the property lane for one series
+// ($1 component, $2 type id, $3 instance), told from each source's newest row
+// alone, with whether that was not enough. A source's newest row whose link
+// stands is the newest there is of it. One that came through an ended link may
+// hide what another record of the service still reports, which takes
+// seriesNewestSQL to find. That is rare, and its size costs a millisecond to plan
+// each time it is asked, on the path every evaluation takes.
+func propertyNewestSQL() string {
+	const component, typeID, instance, key = "$1::uuid", "$2::uuid", "$3", `(select k.name from property_type k where k.id = $2::uuid)`
+	transports, native := textArrayLiteral(transportNames()), textArrayLiteral(nativeKeys())
+	return observerWalkSQL(component, typeID, instance) + fmt.Sprintf(`, b as materialized (
+			select n.source, n.value, n.ts, n.id, %[4]s as observer, n.upstream_component_id, n.record_id, (%[2]s = any(%[3]s) or %[1]s) as live
+			from src cross join lateral (select x.source, x.value #>> '{}' as value, x.upstream_component_id, x.record_id, x.ts, x.id from property x
+				where x.component_id = $1::uuid and x.property_type_id = $2::uuid and x.provenance = 'observed' and x.instance = $3 and x.source = src.source
+				order by x.ts desc, x.id desc limit 1) n)
+		select coalesce(jsonb_agg(jsonb_build_array(o.source, o.value, o.observer, o.upstream_component_id) order by o.observer), '[]'::jsonb),
+			coalesce((select bool_or(not b.live and b.record_id is not null) from b), false)
+		from ((select distinct on (b.observer, b.upstream_component_id) b.source, b.value, b.observer, b.upstream_component_id from b
+				where b.live order by b.observer, b.upstream_component_id, b.ts desc, b.id desc)
+			union all
+			%[5]s) o`,
 		observerLiveSQL(instance, "n.source", "n.upstream_component_id", "n.record_id", "'component'", component, transports, key, native), key, native,
-		sourceKeySQL("n.source", "n.upstream_component_id"),
-		newestObservedSQL("component_id", component, typeID, instance, "src.source", "value #>> '{}'"))
+		sourceKeySQL("n.source", "n.upstream_component_id"), unobservedNewestSQL(component, typeID, instance))
 }
 
 // textArrayLiteral is a list of names as a SQL text array literal, for a
@@ -948,6 +985,15 @@ func newestOfSeries(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, compon
 		return nil, fmt.Errorf("storage: newest sample of %s: %w", key, err)
 	}
 	var raw []byte
+	if lane == rules.LaneProperty {
+		var short bool
+		if err := tx.QueryRow(ctx, propertyNewestSQL(), componentID, typeID, instance).Scan(&raw, &short); err != nil {
+			return nil, fmt.Errorf("storage: newest sample of %s: %w", key, err)
+		}
+		if !short {
+			return decodeObservers(componentID, instance, raw)
+		}
+	}
 	if err := tx.QueryRow(ctx, seriesNewestSQL(lane, "$1::uuid", "$2::uuid", "$3", days), componentID, typeID, instance).Scan(&raw); err != nil {
 		return nil, fmt.Errorf("storage: newest sample of %s: %w", key, err)
 	}

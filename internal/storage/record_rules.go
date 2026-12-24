@@ -248,11 +248,9 @@ func sortedUnique(ids []string) []string { return slices.Compact(slices.Sorted(s
 // holds something on at a component a record left.
 //
 // An evaluation in flight may have read the record's value before the link
-// ended and not have committed what it raised. So the read waits for every
-// evaluation and rule write in flight first: each holds a rule's row, and the
-// table lock lets none of them stand beside it. It holds nothing while it
-// waits. An evaluation that starts after it reads the link as it is now
-// (evaluateBatch).
+// ended and not have committed what it raised, so the read comes after every
+// evaluation in flight has (waitOutEvaluations). One that starts after it reads
+// the link as it is now (evaluateBatch).
 func (p *PG) heldByLeft(ctx context.Context, only string) (looked []lookedAgain, held []ruleHeld, err error) {
 	rows, err := p.pool.Query(ctx, `select m.id, coalesce(m.component_id::text, ''), coalesce(m.system_id::text, ''),
 			m.record_id is null or not exists (select 1 from service_record s join `+recordRows+` r
@@ -284,21 +282,16 @@ func (p *PG) heldByLeft(ctx context.Context, only string) (looked []lookedAgain,
 	if len(left) == 0 {
 		return looked, nil, nil
 	}
-	tx, err := p.pool.Begin(ctx)
-	if err != nil {
-		return nil, nil, fmt.Errorf("storage: begin reading what rules hold on a record that left: %w", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
 	// A system's rules are all looked at again by their mark, so there is
 	// nothing in flight to wait for.
 	if len(comps) > 0 {
-		if _, err := tx.Exec(ctx, `set local lock_timeout = '2s'; lock table component_event_rule in exclusive mode`); err != nil {
-			return nil, nil, fmt.Errorf("storage: wait for the evaluations in flight: %w", err)
+		if err := p.waitOutEvaluations(ctx); err != nil {
+			return nil, nil, err
 		}
 	}
 	// When a value was last seen from a service that says nothing here now goes
 	// with it.
-	rows, err = tx.Query(ctx, `with stamps as (delete from property_observed o where o.owner_id = any($2::uuid[]) and o.provenance = 'observed'
+	rows, err = p.pool.Query(ctx, `with stamps as (delete from property_observed o where o.owner_id = any($2::uuid[]) and o.provenance = 'observed'
 				and o.observer ~ '^[0-9a-f-]{36}/' and not exists (select 1 from property p where (p.component_id = o.component_id or p.system_id = o.system_id)
 					and p.property_type_id = o.property_type_id and p.instance = o.instance
 					and p.upstream_component_id::text = split_part(o.observer, '/', 1)))
@@ -314,7 +307,45 @@ func (p *PG) heldByLeft(ctx context.Context, only string) (looked []lookedAgain,
 	if err != nil {
 		return nil, nil, fmt.Errorf("storage: read what rules hold on a record that left: %w", err)
 	}
-	return looked, held, tx.Commit(ctx)
+	return looked, held, nil
+}
+
+// evaluationWait is how long waitOutEvaluations waits before it leaves the look
+// for a later pass.
+const evaluationWait = 2 * time.Second
+
+// errEvaluationsInFlight is a wait for evaluations that ran out. What waited
+// stays written down, and the next pass waits again.
+var errEvaluationsInFlight = errors.New("storage: an evaluation begun before a link changed has not ended")
+
+// waitOutEvaluations waits until every evaluation and every rule write in flight
+// as it is called has ended. Each holds a row of component_event_rule from its
+// first statement to its end, which shows as a lock on the table held by its
+// transaction. It takes no lock of its own, so nothing ever waits for it, an
+// evaluation that starts meanwhile least of all; and it waits only for those
+// there were, so a busy fleet cannot keep it waiting.
+func (p *PG) waitOutEvaluations(ctx context.Context) error {
+	const holding = `select coalesce(array_agg(distinct virtualtransaction), '{}') from pg_locks where locktype = 'relation' and relation = 'component_event_rule'::regclass
+		and database = (select oid from pg_database where datname = current_database()) and mode = 'RowShareLock' and granted
+		and ($1::text[] is null or virtualtransaction = any($1::text[]))`
+	var left []string
+	pause := time.Millisecond
+	for giveUp := time.Now().Add(evaluationWait); ; pause = min(2*pause, 50*time.Millisecond) {
+		if err := p.pool.QueryRow(ctx, holding, left).Scan(&left); err != nil {
+			return fmt.Errorf("storage: read the evaluations in flight: %w", err)
+		}
+		if len(left) == 0 {
+			return nil
+		}
+		if time.Now().After(giveUp) {
+			return errEvaluationsInFlight
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(pause):
+		}
+	}
 }
 
 // payDueStreaks acts, before a link ends, on every streak of its component that

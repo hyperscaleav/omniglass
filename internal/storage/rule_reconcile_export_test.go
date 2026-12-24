@@ -18,6 +18,10 @@ func ExportSeriesNewestSQL(lane string) string {
 	return seriesNewestSQL(rules.Lane(lane), "$1::uuid", "$2::uuid", "$3", "14")
 }
 
+// ExportPropertyNewestSQL is the first of the two an evaluation asks on the
+// property lane, with the same parameters.
+func ExportPropertyNewestSQL() string { return propertyNewestSQL() }
+
 // SetRulePreviewRowCap lowers the preview's row cap for a test and returns
 // the restore.
 func SetRulePreviewRowCap(n int) func() {

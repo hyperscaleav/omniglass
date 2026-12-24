@@ -265,6 +265,62 @@ func TestAnEndWaitsForTheEvaluationInFlight(t *testing.T) {
 	r.nothingHeld("codec-1", "after the end")
 }
 
+// Two records of one service say what a component is doing. A rule reads the newer,
+// and once that one's link ends, the older one's last word, which stands.
+func TestARuleReadsTheRecordStillLinked(t *testing.T) {
+	t.Parallel()
+	r := newStartRig(t)
+	r.hand("d1", "codec-1")
+	r.hand("d2", "codec-1")
+	want := func(when, value string) {
+		t.Helper()
+		got, err := storage.ExportPropertyNow(r.ctx, r.gw, "power-state", r.ids["codec-1"])
+		if err != nil || got != value {
+			t.Errorf("%s: a rule reads %q (%v), want %q", when, got, err, value)
+		}
+	}
+	r.sends("cloud", sent{"d1", "off", 1, r.hour(0)})
+	want("one record", "off")
+	r.sends("cloud", sent{"d2", "on", 1, r.hour(0).Add(time.Minute)})
+	want("a second, newer", "on")
+	r.end("d2", "codec-1")
+	want("the newer one's link ended", "off")
+	r.end("d1", "codec-1")
+	want("both ended", "")
+}
+
+// Ending a link waits for the evaluations in flight, and holds up none that
+// start after it.
+func TestAnEndThatWaitsHoldsUpNoEvaluation(t *testing.T) {
+	t.Parallel()
+	r := newStartRig(t)
+	r.offRule("off", 0)
+	r.sends("cloud", sent{"d1", "off", 1, r.hour(0)})
+	r.hand("d1", "codec-1")
+	tx, err := r.conn.Begin(r.ctx)
+	r.must(err)
+	_, err = tx.Exec(r.ctx, `select 1 from component_event_rule for share`)
+	r.must(err)
+	id := r.relationship("manages_relationship", "cloud", "d1")
+	done := make(chan error, 1)
+	go func() { done <- r.gw.EndRelationship(r.ctx, "", id, allRelScopes()) }()
+	other := connectDSN(t, r.dsn)
+	mustExec(t, other, `set lock_timeout = '300ms'`)
+	for range 10 {
+		time.Sleep(100 * time.Millisecond)
+		mustExec(t, other, `select 1 from component_event_rule for share`)
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("the end answered (%v) with an evaluation in flight: the test proves nothing", err)
+	default:
+	}
+	r.must(tx.Commit(r.ctx))
+	r.must(<-done)
+	r.looks()
+	r.nothingHeld("codec-1", "after the end")
+}
+
 // An alarm that could not be let go of when its link ended, since another write
 // held its series, is let go of by the next pass.
 func TestAnEndThatCouldNotLetGoTriesAgain(t *testing.T) {
