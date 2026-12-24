@@ -348,6 +348,17 @@ async function play(page, base, step, total, cursor, phase, redraw = async () =>
       await overlay(page, 'cursor', { ...cursor, ms: 0 });
       await page.waitForTimeout(PACE.load);
       return;
+    case 'back':
+    case 'reload':
+      // Like goto, a reload is a new document: the caption and cursor go up again.
+      at('act', ACT_TIMEOUT);
+      if (step.kind === 'back') await page.goBack({ timeout: ACT_TIMEOUT });
+      else await page.reload({ waitUntil: 'load', timeout: ACT_TIMEOUT });
+      await overlay(page, 'caption', { text: step.caption, n: step.n, total });
+      await redraw();
+      await overlay(page, 'cursor', { ...cursor, ms: 0 });
+      await page.waitForTimeout(PACE.load);
+      return;
     case 'press':
       at('act', null);
       await page.keyboard.press(step.key);

@@ -193,7 +193,7 @@ test.describe("probe", () => {
       let loadSettled = false;
       for (const step of failed ? [] : w.steps) {
         try {
-          if (step.kind === "goto") {
+          if (step.kind === "goto" || step.kind === "reload") {
             await emitVitals(page, surface, loadedBy);
             loadedBy = step.n;
             loadSettled = false;
@@ -243,6 +243,12 @@ async function replay(page: Page, step: any) {
   switch (step.kind) {
     case "goto":
       await page.goto("/web" + step.path, { waitUntil: "load", timeout: STEP_TIMEOUT });
+      return;
+    case "back":
+      await page.goBack({ timeout: STEP_TIMEOUT });
+      return;
+    case "reload":
+      await page.reload({ waitUntil: "load", timeout: STEP_TIMEOUT });
       return;
     case "press":
       await page.keyboard.press(step.key);

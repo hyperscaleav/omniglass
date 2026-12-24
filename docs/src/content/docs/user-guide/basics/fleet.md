@@ -63,7 +63,11 @@ nobody placed. Its health is on the Platform page.
 - From the keyboard, the arrows move up and down, Right opens a row and Left closes it or
   moves to its parent, `*` opens the whole branch, Enter or Space opens the side panel, and
   `+` opens the row's add menu.
-- What you have opened is remembered in this browser, so coming back lands where you left off.
+- The address keeps your view: the side panel you opened and the locations you opened. A reload,
+  **Back** or a link to someone else shows the same thing, and **Back** closes the side panel.
+  A panel you opened from inside another panel is not in the address. This browser also
+  remembers the opened locations, so coming back from the sidebar lands where you left off. Past
+  200 opened locations the address leaves them out and only this browser remembers them.
 - On a narrow window the columns give way in order, **Standard or product**, then **Type**,
   then **Detail**, so the name and its health always fit. A folded row's outer path shortens
   before the location's own name does, and at the narrowest it steps aside (hover the name for

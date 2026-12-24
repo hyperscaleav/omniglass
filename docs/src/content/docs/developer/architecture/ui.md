@@ -84,6 +84,11 @@ A **blade** is the right-hand panel a list row opens (`BladeStack`). A fleet bla
 view's own body, so there is one way to look at a thing. While a blade is open the shell behind it is
 `inert`: focus, the accessibility tree and clicks reach only the top blade.
 
+Explore's view is in its address: `?open=<uuid>` is the root blade, bound by the same
+`useDrawerAddress` the list pages use, and `?expanded=` lists the opened locations
+(`web/src/lib/explore_address.ts`). Opening a panel adds a history entry; opening a location replaces
+the current one.
+
 **A name-shaped address** (`/web/components/mic-1`) resolves to the uuid and redirects, keeping its query
 string, when it names exactly one visible entity; when it names several, the page says so and points
 to Explore rather than guess.
