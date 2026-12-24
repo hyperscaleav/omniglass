@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"os"
 	"path/filepath"
 	"strings"
@@ -482,5 +483,21 @@ func TestTheShippedDriverReadsThePlatformsAccount(t *testing.T) {
 	got, faults := fn.Interpret(driver.HTTPPayload(platformGet(t, "/api/account"), &poll.Request), time.Now())
 	if len(faults) > 0 || len(got) != 1 || got[0].Name != "account-id" || got[0].Text != "ucc-lab-account" || got[0].Identity != nil {
 		t.Errorf("account = %+v, faults %v, want the platform's account id on the platform itself", got, faults)
+	}
+}
+
+// TestTheCloudServicesAreIdentifiedByTheirAccount: a cloud service has no serial
+// number, so its driver lists its account (#4039). The platform lists its
+// devices' numbers after that, for the components it reports on.
+func TestTheCloudServicesAreIdentifiedByTheirAccount(t *testing.T) {
+	for id, want := range map[string][]string{
+		"ucc-rooms":              {"account-id", "serial-number", "mac-address"},
+		"scheduling-service-api": {"account-id"},
+		"recording-service-api":  {"account-id"},
+		"support-desk-api":       {"account-id"},
+	} {
+		if got := shippedSpec(t, id).Identity; !slices.Equal(got, want) {
+			t.Errorf("driver %s identity = %v, want %v", id, got, want)
+		}
 	}
 }
