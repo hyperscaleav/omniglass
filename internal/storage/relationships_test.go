@@ -46,7 +46,7 @@ func newRelFixture(t *testing.T) relFixture {
 
 func allRelScopes() storage.RelationshipScopes {
 	all := scope.Set{All: true}
-	return storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
+	return storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all, ComponentCommand: all}
 }
 
 func manageRoom(value, system string) storage.RelationshipSpec {
@@ -414,7 +414,7 @@ func TestAManagesRelationshipMayEndOnAComponent(t *testing.T) {
 	if _, err := f.conn.Exec(f.ctx, `delete from endpoint where component = $1`, rel.DownstreamID); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.gw.DeleteComponent(f.ctx, f.actor, "disp-1", scope.Set{All: true}, scope.Set{All: true}); err != nil {
+	if err := f.gw.DeleteComponent(f.ctx, f.actor, "disp-1", scope.Set{All: true}, scope.Set{All: true}, storage.Edits{Components: scope.Set{All: true}, Systems: scope.Set{All: true}}); err != nil {
 		t.Fatal(err)
 	}
 	if n := f.count(t, `select count(*) from relationship_history where relationship_id = $1 and change = 'deleted'

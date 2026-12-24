@@ -239,9 +239,9 @@ Every sample a record yields carries its record key on the wire. A record whose 
 nothing, and record faults collapse to one per kind per run, so a renamed id field is one fault rather
 than thousands. A log line may name its record the same way a value does. It lands once, on the
 component its record is about, and it names the managing component it came through. A line with no
-record, a record no relationship matches, or a record about a system stays on the managing component
-itself, since a system keeps no log of its own. A record no relationship matches is also listed in the
-managing component's unmatched records. The record key names a record, never an owner: only the
+record, or about a system, is the managing component's own, since a system keeps no log of its own. A line of a
+record no relationship matches shows on the managing component's Logs until one does, to anyone who may
+update that component, and the record is listed in its unmatched records. The record key names a record, never an owner: only the
 managing component's [relationships](/concepts/fleet/relationships/) say what the record is about
 ([below](#shared-api-collection-one-component-many-owners)).
 
@@ -510,8 +510,8 @@ one credential. We call it a **service**. Its data lands on the systems and comp
   goes from the service, on that record, to one system or component. A booking service's room record
   takes a [schedules relationship](/concepts/fleet/relationships/#schedules-a-booking-service-schedules-a-system)
   to a system instead. The same value on another service is another record. A person makes it, or, for
-  a manages relationship, the service's driver does
-  ([a match](/concepts/fleet/relationships/#when-a-driver-links-things-by-itself)).
+  a manages relationship, approves the one the service's driver proposes
+  ([a match](/concepts/fleet/relationships/#when-a-driver-matches-its-records)).
 - **One read per batch.** Ingest looks up every record a batch names in one read, before the batch's
   transaction starts. Inside the transaction, the landing checks that those relationships still say
   the same. If one changed, nothing from the batch lands, and the batch is looked up and landed again.
@@ -523,21 +523,23 @@ one credential. We call it a **service**. Its data lands on the systems and comp
   gathers the records, then places them once. A failed page or a reached bound faults the poll and
   lands nothing.
 - **Nothing in a payload names an owner.** A payload names a record, and only that service's own
-  relationships say where it lands. Where the driver matches records, what the payload says can make a
-  manages relationship, but only at the service's own location and below. So a compromised outpost or
-  a leaked webhook token reaches only what its own service manages or schedules, or could.
+  relationships say where it lands. Where the driver matches records, what the payload says can only propose
+  a manages relationship, which a person approves. So a compromised outpost or a leaked webhook token
+  reaches only what its own service manages or schedules.
 - **Each value lands once.** It lands on the system or component, never also on the service, and only
   for a `collected` key. It lands at the empty instance, and its `source` names the service and how
   the value came in: `<component>/<endpoint>` for a poll, `<component>/<sender>` for a push that names
-  its sender, or `<component>/push` for one that names none. A value that names no record lands on the service as before.
+  its sender, or `<component>/push` for one that names none. It also stores the record it came from
+  ([who reported a value, and what it is about](/concepts/fleet/relationships/#who-reported-a-value-and-what-it-is-about)). A value that names no record lands on the service.
 - **The owner can be a system.** What a platform says *about a system* belongs to the system. Make a
   virtual component only for a real member of it.
 - **Unmatched records are kept**, never dropped and never put on the service by mistake. A record with
-  no relationship waits in the service's **unmatched records**
-  (`GET /components/{name}/unmatched`, `component:update` on the service, since only someone who can
-  match a record needs the list): one row per key and value, with a count, when it was first and last
-  heard, and the relationship type that would match it. A service keeps at most 1024, and lets go of one it has not heard
-  for seven days. Make the relationship and the next value naming the record lands, with no restart.
+  no relationship keeps all its values, with their history, about nothing but itself, and waits in the service's
+  **unmatched records**
+  (`GET /components/{name}/unmatched`, shown to someone who may update the service, with `component:update`
+  on it; making a link takes [more than that](/concepts/access/identity-access/#who-decides-a-link)): one row per key and value, with a count, when it was first and last
+  heard, and the relationship type that would match it. A service lists at most 1024, and lets go of one it has not heard
+  for seven days. Make the relationship and the values the record sent since it starts show on what it names, with no restart.
 
 Treat a vendor's own status as an input to a system's health, not the health: corroborate a reported
 "offline" before marking the system down ([health](/concepts/health-and-alarms/health/)). A
@@ -558,7 +560,7 @@ system as `system["<key>"]`.
 />
 
 You cannot make one relationship at a location that covers every system below it. That is on purpose:
-it would let someone place a service's values without update on the service (ADR-1282, point 8).
+it would let someone place a service's values without rights on the service (ADR-1282, point 8).
 
 ## Storage
 
@@ -599,4 +601,4 @@ the list is on [transports](/concepts/collection/transports/). The physical layo
 
 - **Fixed transforms.** A spec cannot compute with an expression, guard a function or share functions across drivers. Tracked in [#1331](https://github.com/hyperscaleav/omniglass/issues/1331).
 - **No cadence cascade.** A poll's interval is its driver spec's and every endpoint shares one report window, so an operator cannot override a cadence per entity. Tracked in [#1373](https://github.com/hyperscaleav/omniglass/issues/1373).
-- **No new components or systems from a record.** A driver's match links a record to a component or system that is already there. A record of something nobody added waits in the service's unmatched records, and nothing proposes adding it. Tracked in [#1395](https://github.com/hyperscaleav/omniglass/issues/1395).
+- **No new components or systems from a record.** A driver's match proposes linking a record to a component or system that is already there. A record of something nobody added waits in the service's unmatched records, and nothing proposes adding it. Tracked in [#1395](https://github.com/hyperscaleav/omniglass/issues/1395).

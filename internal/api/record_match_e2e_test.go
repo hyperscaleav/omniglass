@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"slices"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
 // TestARecordsMatchOverTheAPI drives what a person reads of a driver's match
@@ -49,12 +51,15 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 	must(err)
 
 	type matchView struct {
-		Outcome         string                  `json:"outcome"`
-		Line            string                  `json:"line"`
-		Found           int                     `json:"found"`
-		Candidates      []struct{ Name string } `json:"candidates"`
-		DiffersFromLink bool                    `json:"differs_from_link"`
-		Reason          string                  `json:"reason"`
+		Outcome         string                        `json:"outcome"`
+		Line            string                        `json:"line"`
+		Found           int                           `json:"found"`
+		Candidates      []struct{ Name string }       `json:"candidates"`
+		DiffersFromLink bool                          `json:"differs_from_link"`
+		MatchedOn       struct{ Field, Value string } `json:"matched_on"`
+		AlsoOn          []string                      `json:"also_on"`
+		AlsoOnCount     int                           `json:"also_on_count"`
+		Waiting         bool                          `json:"waiting"`
 	}
 	var r struct {
 		Records []struct {
@@ -70,7 +75,7 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 	if len(r.Records) != 1 || r.Records[0].Match == nil {
 		t.Fatalf("unmatched reads %+v", r)
 	}
-	if m := r.Records[0].Match; m.Outcome != "several" || m.Reason != "More than one component has serial number SN1" || len(m.Candidates) != 2 || m.Line != line {
+	if m := r.Records[0].Match; m.Outcome != "several" || m.MatchedOn.Field != "Serial number" || m.MatchedOn.Value != "SN1" || !m.Waiting || len(m.Candidates) != 2 || m.Line != line {
 		t.Errorf("the owner reads %+v", *m)
 	}
 	if s := r.Records[0].Says; len(s) != 2 || s[0].Value != "Acme" || s[1].Label != "Serial number" {
@@ -106,10 +111,17 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 		t.Errorf("an approver who reads one panel reads %s", body)
 	}
 
-	// One panel changes, and the record links.
+	// One panel changes, and the record fits the other alone: it waits, and
+	// links once approved.
 	_, err = f.gw.SetProperty(f.ctx, "", "component", entityID(t, f.c, f.owner, "/components", "panel-2"), "serial-number", "", json.RawMessage(`"SN2"`), scope.Set{All: true}, scope.Set{All: true})
 	must(err)
 	_, err = f.gw.MatchRecords(f.ctx)
+	must(err)
+	mustJSON(t, f.c.do(f.owner, http.MethodGet, "/components/cloud/unmatched", nil, http.StatusOK), &r)
+	if m := r.Records[0].Match; m == nil || m.Outcome != "matched" || m.MatchedOn.Value != "SN1" || !m.Waiting || m.Line != line {
+		t.Errorf("a first match reads %+v", m)
+	}
+	_, err = storagetest.MatchAndApprove(f.ctx, f.gw)
 	must(err)
 	var l struct {
 		Relationships []struct {
@@ -118,8 +130,7 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 		} `json:"relationships"`
 	}
 	mustJSON(t, f.c.do(f.owner, http.MethodGet, "/components/panel-1/relationships", nil, http.StatusOK), &l)
-	if len(l.Relationships) != 1 || l.Relationships[0].By != "match" || l.Relationships[0].Match == nil ||
-		l.Relationships[0].Match.Line != line || l.Relationships[0].Match.DiffersFromLink {
+	if len(l.Relationships) != 1 || l.Relationships[0].By != "proposal" || l.Relationships[0].Match != nil {
 		t.Errorf("the link reads %+v", l.Relationships)
 	}
 
@@ -143,7 +154,7 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 	must(err)
 	mustJSON(t, f.c.do(f.owner, http.MethodGet, "/components/cloud/unmatched", nil, http.StatusOK), &r)
 	if len(r.Records) != 1 || r.Records[0].Match == nil || r.Records[0].Match.Outcome != "shared" ||
-		r.Records[0].Match.Reason != "Something else this service reports has serial number SN1 too, so neither links by itself" {
+		r.Records[0].Match.MatchedOn.Value != "SN1" || !slices.Equal(r.Records[0].Match.AlsoOn, []string{"d1"}) || r.Records[0].Match.AlsoOnCount != 1 {
 		t.Fatalf("the second record reads %+v", r.Records)
 	}
 	if outcomes := specOutcomes(t); !slices.Contains(outcomes, "shared") {
@@ -215,4 +226,98 @@ func TestMovingAComponentUnderAMatchingServiceTakesUpdate(t *testing.T) {
 	f.c.do(f.owner, http.MethodPost, "/components/panel-1:move", map[string]any{"location": "north"}, http.StatusOK)
 	// And the mover may move it out again.
 	f.c.do(mover, http.MethodPost, "/components/panel-1:move", map[string]any{"location": "east"}, http.StatusOK)
+}
+
+// A line a service reported about a record nothing links is on no component's
+// page yet. It shows on the service's own Logs, its source among the sources to
+// pick from, only to someone who may update the service, as the rest of what
+// the record sent does (#3820).
+func TestAnUnlinkedRecordsLinesShowToWhoMayUpdateTheService(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newRelationshipE2E(t)
+	matchingPlatform(f)
+	f.component("cloud", "platform")
+	cloud := entityID(t, f.c, f.owner, "/components", "cloud")
+	now := time.Now()
+	key := storage.IdentityKey{Key: "ucc-device-id", Value: "d1"}
+	if _, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: "l1", Writer: storage.PushWriter(),
+		LogLines:  []storage.LogLineWrite{{OwnerKind: "component", OwnerID: cloud, Source: "platform-feed", Message: "the platform's own", TS: now}},
+		Unmatched: []storage.UnmatchedRecordWrite{{ManagedByID: cloud, Key: key.Key, Value: key.Value, Count: 1, FirstAt: now, LastAt: now}},
+		Fanned: &storage.FannedRows{Writer: storage.FanoutWriter(cloud), LogLines: []storage.LogLineWrite{
+			{OwnerKind: "record", UpstreamID: cloud, Source: "device-feed", Message: "the secret of d1", TS: now, Record: &storage.RecordRef{IdentityKey: key}}}}}); err != nil {
+		t.Fatal(err)
+	}
+	reads := func(tok string) string {
+		return string(f.c.do(tok, http.MethodGet, "/components/cloud/logs", nil, http.StatusOK))
+	}
+	viewer := f.user("lines-viewer", grant{role: "viewer", scopeKind: "component", scopeID: cloud})
+	editor := f.user("lines-editor", grant{role: "component-editor", scopeKind: "component", scopeID: cloud})
+	for who, c := range map[string]struct {
+		tok string
+		all bool
+	}{"a viewer": {viewer, false}, "an editor": {editor, true}, "the owner": {f.owner, true}} {
+		body := reads(c.tok)
+		if !strings.Contains(body, "the platform's own") {
+			t.Errorf("%s does not read the service's own line: %s", who, body)
+		}
+		if strings.Contains(body, "the secret of d1") != c.all || strings.Contains(body, "device-feed") != c.all {
+			t.Errorf("%s reads %s, want the unlinked record's line there: %v", who, body, c.all)
+		}
+	}
+}
+
+// Deleting a service takes history from what it reported on, so someone who may
+// not edit all of that is refused, with a count and no name, and the preview
+// says the same first (#3820).
+func TestDeletingAServiceTakesTheRightToEditWhatLosesHistory(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newRelationshipE2E(t)
+	matchingPlatform(f)
+	f.component("cloud", "platform")
+	f.component("panel-2", f.display)
+	cloud := entityID(t, f.c, f.owner, "/components", "cloud")
+	now := time.Now()
+	fan := &storage.FannedRows{Writer: storage.FanoutWriter(cloud)}
+	for i, c := range []string{"panel-1", "panel-2"} {
+		key := storage.IdentityKey{Key: "ucc-device-id", Value: fmt.Sprintf("d%d", i)}
+		id := entityID(t, f.c, f.owner, "/components", c)
+		var rel struct{ ID string }
+		mustJSON(t, f.c.do(f.owner, http.MethodPost, "/relationships", map[string]any{"type": "manages", "upstream": "cloud",
+			"downstream_kind": "component", "downstream": c, "key": key.Key, "value": key.Value}, http.StatusCreated), &rel)
+		fan.Relationships = append(fan.Relationships, rel.ID)
+		fan.LogLines = append(fan.LogLines, storage.LogLineWrite{OwnerKind: "component", OwnerID: id, UpstreamID: cloud, Source: "feed", Message: "about " + c, TS: now, Record: &storage.RecordRef{IdentityKey: key}})
+	}
+	if _, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: "h1", Writer: storage.PushWriter(), Fanned: fan}); err != nil {
+		t.Fatal(err)
+	}
+	preview := func(tok string) (p struct {
+		Lost    int `json:"components_losing_history"`
+		Refusal string
+	}) {
+		mustJSON(t, f.c.do(tok, http.MethodGet, "/components/cloud:previewDelete", nil, http.StatusOK), &p)
+		return p
+	}
+	const why = "1 component outside your access would lose history. Ask someone who can edit it."
+	admin := grant{role: "admin", scopeKind: "component", scopeID: cloud}
+	some := f.user("service-admin", admin, grant{role: "admin", scopeKind: "component", scopeID: entityID(t, f.c, f.owner, "/components", "panel-1")})
+	if p := preview(some); p.Lost != 2 || p.Refusal != why {
+		t.Errorf("the preview reads %+v, want 2 and %q", p, why)
+	}
+	body := string(f.c.do(some, http.MethodDelete, "/components/cloud", nil, http.StatusForbidden))
+	if !strings.Contains(body, why) || strings.Contains(body, "panel-2") {
+		t.Errorf("the refusal reads %s, want %q and no name", body, why)
+	}
+	if logs := string(f.c.do(f.owner, http.MethodGet, "/components/panel-2/logs", nil, http.StatusOK)); !strings.Contains(logs, "about panel-2") {
+		t.Errorf("panel-2 lost its history to a refused delete: %s", logs)
+	}
+	if p := preview(f.owner); p.Lost != 2 || p.Refusal != "" {
+		t.Errorf("the owner's preview reads %+v, want 2 and no refusal", p)
+	}
+	f.c.do(f.owner, http.MethodDelete, "/components/cloud", nil, http.StatusNoContent)
 }

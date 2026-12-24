@@ -368,8 +368,14 @@ func (UnimplementedGateway) ComponentNameTaken(context.Context, string, *string,
 func (UnimplementedGateway) DeleteBlockersOf(context.Context, string, string, func(string) scope.Set) (*DeleteBlockers, error) {
 	return &DeleteBlockers{}, nil
 }
-func (UnimplementedGateway) DeleteComponent(context.Context, string, string, scope.Set, scope.Set) error {
+func (UnimplementedGateway) DeleteComponent(context.Context, string, string, scope.Set, scope.Set, Edits) error {
 	return nil
+}
+func (UnimplementedGateway) PreviewDeleteComponent(context.Context, string, scope.Set, scope.Set, Edits) (HistoryLost, error) {
+	return HistoryLost{}, nil
+}
+func (UnimplementedGateway) PreviewDeleteOutpost(context.Context, string, scope.Set, scope.Set, Edits) (HistoryLost, error) {
+	return HistoryLost{}, nil
 }
 func (UnimplementedGateway) ListEndpoints(context.Context, scope.Set) ([]Endpoint, error) {
 	return nil, nil
@@ -440,7 +446,7 @@ func (UnimplementedGateway) UpdateCommandType(context.Context, string, string, C
 func (UnimplementedGateway) DeleteCommandType(context.Context, string, string) error {
 	return nil
 }
-func (UnimplementedGateway) IssueComponentCommand(context.Context, string, string, string, string, json.RawMessage, json.RawMessage, CommandRouteScopes) (*Command, error) {
+func (UnimplementedGateway) IssueComponentCommand(context.Context, string, string, string, string, json.RawMessage, json.RawMessage) (*Command, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) IssueCommand(context.Context, string, string, string, string, string, json.RawMessage, json.RawMessage) (*Command, error) {
@@ -539,7 +545,7 @@ func (UnimplementedGateway) CountTelemetryReceipts(context.Context, string, time
 func (UnimplementedGateway) ListClosedLoopPollTargets(context.Context) ([]ClosedLoopPollTarget, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) ListComponentLogSources(context.Context, string, HistoryRange) ([]string, error) {
+func (UnimplementedGateway) ListComponentLogSources(context.Context, string, HistoryRange, bool) ([]string, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) ListComponentLogs(context.Context, string, HistoryRange, int, LogFilter) ([]LogLine, error) {
@@ -563,7 +569,7 @@ func (UnimplementedGateway) CreateOutpost(context.Context, string, OutpostSpec, 
 func (UnimplementedGateway) UpdateOutpost(context.Context, string, string, OutpostPatch, scope.Set, scope.Set, scope.Set) (*Outpost, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) DeleteOutpost(context.Context, string, string, scope.Set, scope.Set, SecretUse) error {
+func (UnimplementedGateway) DeleteOutpost(context.Context, string, string, scope.Set, scope.Set, Edits, SecretUse) error {
 	return nil
 }
 func (UnimplementedGateway) EnsurePlatform(context.Context) error {
@@ -1459,6 +1465,10 @@ func (UnimplementedGateway) ListUnclaimedSources(context.Context) ([]UnclaimedSo
 }
 func (UnimplementedGateway) ResolveRecordOwners(context.Context, map[string][]IdentityKey) (map[string]*IdentityResolution, error) {
 	return nil, nil
+}
+func (UnimplementedGateway) SettleRecordValues(context.Context) error { return nil }
+func (UnimplementedGateway) PruneRecords(context.Context, time.Time, int) (int64, error) {
+	return 0, nil
 }
 func (UnimplementedGateway) MatchRecords(context.Context) (MatchResult, error) {
 	return MatchResult{}, nil

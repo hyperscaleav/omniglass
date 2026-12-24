@@ -206,7 +206,13 @@ func TestRowsRead(t *testing.T) {
         Rows Removed by Filter: 1
   ->  CTE Scan on up  (cost=0..1 rows=1) (actual rows=70.00 loops=1)
   ->  Index Scan using x on y  (cost=0..1 rows=1) (never executed)`
-	if got := rowsRead(plan); got != 3+97+50+100 {
+	if got := RowsRead(plan); got != 3+97+50+100 {
 		t.Errorf("rows read = %d, want 250", got)
+	}
+	// A table left out takes what its filter removed with it, and leaves the
+	// tables whose names it is part of.
+	plan = strings.ReplaceAll(plan, "on alarm a", "on public.alarm a")
+	if got := RowsRead(plan, "alarm", "comp"); got != 50+100 {
+		t.Errorf("rows read beside alarm = %d, want 150", got)
 	}
 }

@@ -1,5 +1,6 @@
 import { entityLabel } from "./entities";
 import { api } from "../api/client";
+import type { HistoryLost } from "./delete_warning";
 import type { FilterKey } from "./predicate";
 import { query } from "@solidjs/router";
 
@@ -113,6 +114,14 @@ export async function updateOutpost(name: string, body: OutpostPatch): Promise<O
   const { data, error } = await api.PATCH("/outposts/{name}", { params: { path: { name } }, body });
   if (error) throw error;
   return data as Outpost;
+}
+
+// previewDeleteOutpost is previewDeleteComponent for an outpost, whose platform
+// component goes with it.
+export async function previewDeleteOutpost(name: string): Promise<HistoryLost> {
+  const { data, error } = await api.GET("/outposts/{name}:previewDelete", { params: { path: { name } } });
+  if (error) throw error;
+  return data!;
 }
 
 export async function deleteOutpost(name: string): Promise<void> {

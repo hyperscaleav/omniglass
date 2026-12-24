@@ -238,7 +238,7 @@ func (r *resolutionRig) keepDown(t *testing.T, comp string) {
 func TestACausedAlarmWhoseRootsComponentIsDeletedIsToldOnce(t *testing.T) {
 	t.Parallel()
 	r := newResolutionRig(t)
-	if err := r.gw.DeleteComponent(r.ctx, "", "switch-1", r.all, r.all); err != nil {
+	if err := r.gw.DeleteComponent(r.ctx, "", "switch-1", r.all, r.all, storage.Edits{Components: r.all, Systems: r.all}); err != nil {
 		t.Fatal(err)
 	}
 	r.keepDown(t, "display-1")
@@ -330,7 +330,7 @@ func TestACausedAlarmWhoseRelationshipIsRemovedMovesToAnotherRoot(t *testing.T) 
 func TestACausedAlarmThatClearsAfterItsRootIsGoneTellsNobody(t *testing.T) {
 	t.Parallel()
 	r := newResolutionRig(t)
-	if err := r.gw.DeleteComponent(r.ctx, "", "switch-1", r.all, r.all); err != nil {
+	if err := r.gw.DeleteComponent(r.ctx, "", "switch-1", r.all, r.all, storage.Edits{Components: r.all, Systems: r.all}); err != nil {
 		t.Fatal(err)
 	}
 	r.probe(t, "display-1", "up")
@@ -360,7 +360,7 @@ func TestAnAlarmThatNeverHadARootIsNotToldAgainWhenARelationshipIsRemoved(t *tes
 	if err := r.gw.DeleteComponentDependency(r.ctx, "", "display-1", "path", "switch-1", r.all, r.all); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.gw.DeleteComponent(r.ctx, "", "server-1", r.all, r.all); err != nil {
+	if err := r.gw.DeleteComponent(r.ctx, "", "server-1", r.all, r.all, storage.Edits{Components: r.all, Systems: r.all}); err != nil {
 		t.Fatal(err)
 	}
 	r.keepDown(t, "display-1")

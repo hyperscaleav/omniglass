@@ -96,6 +96,9 @@ func freeFormBody(cmd *cobra.Command, inline, file string, required bool) (any, 
 // reads nothing rather than an ErrorModel as data (#2921), while the operator
 // still sees the server's message on the terminal.
 func runAPICommand(cmd *cobra.Command, method, path string, body any) error {
+	if err := warnOfHistory(cmd, method, path); err != nil {
+		return err
+	}
 	res, err := clientFromCmd(cmd).Do(cmd.Context(), method, path, body)
 	if err != nil {
 		return err

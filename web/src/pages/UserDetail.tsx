@@ -637,12 +637,13 @@ function GrantEditor(props: { user: User; editing: boolean; canGrant: boolean; c
       <GrantBuilder
         userId={props.user.id}
         current={current()}
-        roles={(roles.data ?? []).map((r) => ({ id: r.id, label: entityLabel(r), title: [r.description, `Grants: ${(r.effective_permissions ?? r.permissions).join(", ")}`].filter(Boolean).join("\n\n") }))}
+        roles={(roles.data ?? []).map((r) => ({ id: r.id, name: r.name, label: entityLabel(r), title: [r.description, `Grants: ${(r.effective_permissions ?? r.permissions).join(", ")}`].filter(Boolean).join("\n\n") }))}
         entities={entities}
         scopeName={(id) => nameOf().get(id)}
         canGrant={props.editing && props.canGrant}
         canRevoke={props.editing && props.canRevoke}
         onSave={onSave}
+        emptyText="No grants yet. This user can sign in but has no permissions."
         bind={props.onBind}
       />
       <Show when={inherited().length}>

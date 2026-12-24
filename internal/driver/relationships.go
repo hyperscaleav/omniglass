@@ -44,8 +44,8 @@ type Provide struct {
 	// Match says which component or system a record is (#3760): expressions
 	// tried in order, the first that finds anything decides. Each compares a
 	// field of the record with one of the candidate by an equals
-	// (internal/match). On a manages entry on records only: a match makes a
-	// manages relationship and nothing else, so a schedules entry has none.
+	// (internal/match). On a manages entry on records only: a match proposes
+	// a manages relationship and nothing else, so a schedules entry has none.
 	Match []string `json:"match,omitempty"`
 	// ExpectEvery is how often anything (a record or a keepalive) must arrive
 	// from a pushed service; RecordEvery how often each record must.
@@ -327,7 +327,7 @@ func (s *Spec) validateMatch(where string, p Provide, cat Catalog) error {
 		return nil
 	}
 	if p.Type != relationship.TypeManages {
-		return fmt.Errorf("driver: %s names match lines: a match makes only a manages relationship, so a %s entry has none", where, p.Type)
+		return fmt.Errorf("driver: %s names match lines: a match proposes only a manages relationship, so a %s entry has none", where, p.Type)
 	}
 	if p.Instances != "records" {
 		return fmt.Errorf("driver: %s names match lines, but it is on %q: only a record is matched", where, p.Instances)

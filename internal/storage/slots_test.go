@@ -159,7 +159,7 @@ func TestEffectiveSlotsAndAssignment(t *testing.T) {
 	if err := gw.UnassignSlot(ctx, "", "hq-huddle", "table-mic", "bar-1", all, all, all, all); err != nil {
 		t.Fatalf("unassign before delete: %v", err)
 	}
-	if err := gw.DeleteComponent(ctx, "", "bar-1", all, all); err != nil {
+	if err := gw.DeleteComponent(ctx, "", "bar-1", all, all, storage.Edits{Components: all, Systems: all}); err != nil {
 		t.Fatalf("delete an unassigned component: %v", err)
 	}
 

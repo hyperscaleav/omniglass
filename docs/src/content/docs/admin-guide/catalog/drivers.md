@@ -199,9 +199,9 @@ A page-number API: `paginate: { style: page, page_param: page, first_page: 1, si
 A record's values land on the system or component the record is **about**, never on the service that
 reported it ([shared-API
 collection](/concepts/collection/#shared-api-collection-one-component-many-owners)). A driver can say
-how to tell what a record is about, by its serial number for example, and then the records
-[link by themselves](/concepts/fleet/relationships/#when-a-driver-links-things-by-itself). When it does not, or
-the match finds none or several, you say it by making a
+how to tell what a record is about, by its serial number for example, and then Omniglass
+[proposes the link for you to approve](/concepts/fleet/relationships/#when-a-driver-matches-its-records). When it
+does not, or the match finds none, you say it by making a
 [manages relationship](/concepts/fleet/relationships/) from the service, naming the record's key and
 value (a booking service's record takes a `schedules` relationship instead, and is never matched):
 
@@ -211,11 +211,12 @@ omniglass relationship create --type manages \
   --downstream-kind system --downstream hq-huddle-room-1
 ```
 
-Until you do, the record is **unmatched**: its values land nowhere. List a service's unmatched
+Until you do, the record is **unmatched**: its values are kept, and no system or component shows them. List a service's unmatched
 records with `omniglass component unmatched list hq-meeting-1`. Each row shows the key, the value,
 how often the record was heard, the keys it carried and the relationship type that would match it. Only
-someone who may update the service can list them. Once the relationship is made, the next value
-lands. Making one needs update on both ends: the service and the system or component.
+someone who may update the service can list them. Once the relationship is made, its values show on what it
+names, [from when the relationship starts](/concepts/fleet/relationships/#who-reported-a-value-and-what-it-is-about). Making one takes [rights on both ends](/concepts/access/identity-access/#who-decides-a-link): update on the
+service and the system, or edit and command rights on both the service and the component.
 
 Only collected keys land this way. Each value lands on the system or component itself (the empty
 instance), and its source names the service and its endpoint (`hq-meeting-1/https`).

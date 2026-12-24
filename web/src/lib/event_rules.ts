@@ -374,7 +374,7 @@ export function readDuration(raw: string): string | null {
 const DECIMAL = /^-?\d+(\.\d+)?$/;
 
 export function readValue(raw: string, lane: RuleLane): { value?: string | number; error: string | null } {
-  if (raw.trim() === "") return { error: lane === "metric" ? "A number to compare against." : "The value to compare against." };
+  if (raw.trim() === "") return { error: `${lane === "metric" ? "A number" : "A value"} is required: the one to compare against.` };
   if (raw !== raw.trim()) return { error: "No leading or trailing spaces: the value is compared exactly as written." };
   if (lane === "property") return { value: raw, error: null };
   if (!DECIMAL.test(raw)) return { error: "A metric compares numbers; this is not one. Write a plain decimal, like 40 or -2.5." };
@@ -393,17 +393,17 @@ export type DraftErrors = Partial<Record<"name" | "sampleKey" | "fireValue" | "c
 export function validateDraft(d: RuleDraft, editing?: string): DraftErrors {
   const e: DraftErrors = {};
   const name = d.name.trim();
-  if (!name) e.name = "A name for the rule.";
+  if (!name) e.name = "A name is required.";
   else if (name !== editing && entityNameError(name)) e.name = entityNameError(name)!;
-  if (!d.sampleKey) e.sampleKey = "The property or metric the rule reads.";
+  if (!d.sampleKey) e.sampleKey = "Reads is required: choose a property or metric.";
   // The criteria are judged whether or not the key is chosen yet, so a submit
   // names every gap at once instead of one after another (#2432).
   const f = readValue(d.fireValue, d.lane);
   if (d.fireExpr !== null) {
-    if (!d.fireExpr.trim()) e.fireExpr = "An expression that is true when the rule fires.";
+    if (!d.fireExpr.trim()) e.fireExpr = "An expression is required: one that is true when the rule fires.";
   } else if (f.error) e.fireValue = f.error;
   if (d.clearMode === "custom" && d.clearExpr !== null) {
-    if (!d.clearExpr.trim()) e.clearExpr = "An expression that is true when it clears.";
+    if (!d.clearExpr.trim()) e.clearExpr = "An expression is required: one that is true when it clears.";
   } else if (d.clearMode === "custom") {
     const c = readValue(d.clearValue, d.lane);
     if (c.error) e.clearValue = c.error;
@@ -412,7 +412,7 @@ export function validateDraft(d: RuleDraft, editing?: string): DraftErrors {
   if (fs) e.fireSustain = fs;
   const cs = readDuration(d.clearSustain);
   if (cs) e.clearSustain = cs;
-  if (!d.fireEventType) e.fireEventType = "The event the rule writes when it fires.";
+  if (!d.fireEventType) e.fireEventType = "An event type is required: the one written when the rule fires.";
   return e;
 }
 

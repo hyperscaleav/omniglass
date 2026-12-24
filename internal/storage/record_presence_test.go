@@ -610,7 +610,7 @@ func TestDeletingAServiceClearsTheAlarmOfItsMissingRecord(t *testing.T) {
 	if _, open, _ := r.alarms("codec-1"); open != 1 {
 		t.Fatalf("before the delete, %d open alarms, want 1", open)
 	}
-	if err := r.gw.DeleteComponent(r.ctx, "", "ucc", all, all); err != nil {
+	if err := r.gw.DeleteComponent(r.ctx, "", "ucc", all, all, storage.Edits{Components: all, Systems: all}); err != nil {
 		t.Fatal(err)
 	}
 	r.sweep(r.last.Add(15 * time.Second))
@@ -678,7 +678,7 @@ func TestDeletingTheComponentOfAMissingRecordLeavesThePassWell(t *testing.T) {
 	r.subject("codec-1", "D-1")
 	r.report("D-1")
 	r.read("read-1")
-	if err := r.gw.DeleteComponent(r.ctx, "", "codec-1", all, all); err != nil {
+	if err := r.gw.DeleteComponent(r.ctx, "", "codec-1", all, all, storage.Edits{Components: all, Systems: all}); err != nil {
 		t.Fatal(err)
 	}
 	r.sweep(r.last.Add(15 * time.Second))

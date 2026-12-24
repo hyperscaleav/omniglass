@@ -75,6 +75,22 @@ describe("Groups page", () => {
     expect(screen.getAllByText("night-ops")).toHaveLength(1);
   });
 
+  it("says a group with no grants passes nothing to its members, not that a user can sign in", async () => {
+    window.history.pushState({}, "", "/?open=help-desk");
+    try {
+      await mount();
+      const b = await waitFor(() => {
+        const el = asides()[0];
+        if (!el) throw new Error("no blade yet");
+        return el as HTMLElement;
+      });
+      expect(await within(b).findByText("No grants yet. Members of this group inherit nothing from it.")).toBeTruthy();
+      expect(within(b).queryByText(/This user can sign in/)).toBeNull();
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
+  });
+
   it("opens the group a link names by its name, so a target's group link lands on the drawer", async () => {
     window.history.pushState({}, "", "/?open=help-desk");
     try {

@@ -334,7 +334,7 @@
     {
       "table": "manages_match",
       "shape": "id only",
-      "reason": "what a link made by a match stands on (#3760), keyed by the link; read through it, never addressed by name",
+      "reason": "the match line that made a link, from when a match made links by itself (#3760, #3889), keyed by the link; read through it, never addressed by name",
       "labelled": false
     },
     {
@@ -358,7 +358,7 @@
     {
       "table": "match_ended",
       "shape": "id only",
-      "reason": "a link a person ended that a match must never make again (#3760), one row per service, record and target; read by the pass, never named",
+      "reason": "a link a person ended that a match must never propose again (#3760), one row per service, record and target; read by the pass, never named",
       "labelled": false
     },
     {
@@ -590,6 +590,12 @@
       "table": "record_presence_watch",
       "shape": "id only",
       "reason": "since when a service that lists records has been unheard, and when it was last heard again (#3633), keyed by the component's uuid; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "record_value_move",
+      "shape": "id only",
+      "reason": "what a change of link still has to do to a record's stored values (#3820), a row a lane or a series; worked through and deleted, never addressed by name",
       "labelled": false
     },
     {

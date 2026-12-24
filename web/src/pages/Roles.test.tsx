@@ -138,4 +138,15 @@ describe("Roles page", () => {
     expect(screen.getByRole("combobox")).toBeTruthy();
     expect(screen.getByPlaceholderText("filter roles by name or permission")).toBeTruthy();
   });
+
+  // #3925: the list counted the wildcard strings (owner: 1) while the blade
+  // counted the permissions the role holds (owner: all of them).
+  it("counts in the list what the blade counts as Held", async () => {
+    await mount();
+    for (const role of seed) {
+      const row = screen.getByText(role.label!).closest("tr")!;
+      const count = row.querySelectorAll("td")[2];
+      expect([role.name, count.textContent]).toEqual([role.name, String(role.held!.length)]);
+    }
+  });
 });

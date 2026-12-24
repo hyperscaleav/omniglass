@@ -73,7 +73,7 @@ func seedPlanPushers(ctx context.Context, gw storage.Gateway, actorID string, ro
 		return 0, nil
 	}
 	all := scope.Set{All: true}
-	sc := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
+	sc := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all, ComponentCommand: all}
 	drivers := map[string]string{}
 	for _, p := range fleetProducts() {
 		drivers[p.Name] = p.Driver

@@ -38,7 +38,7 @@ type componentBody struct {
 	Path           string            `json:"path,omitempty" doc:"The dotted address (e.g. boi.17c.415a.$comp.display-1): derived from the component's own placement, never from a system it belongs to. Set on a GET or LIST response; empty on a create/update/move/rename/resetName response (refetch the row to see it)."`
 	PathSegments   []string          `json:"path_segments,omitempty" doc:"path split on '.', accessors included, so the round trip through the resolver stays lossless."`
 	Renders        *renderBody       `json:"renders,omitempty" doc:"Two display-only compact forms of path, dash and bare. Neither is accepted back by the resolver: stripping/compacting is lossy."`
-	Actions        []string          `json:"actions,omitempty" doc:"The scope-aware actions the caller may perform on this row (create a child, update, delete); a UI hint, the server still enforces."`
+	Actions        []string          `json:"actions,omitempty" doc:"The scope-aware actions the caller may perform on this row: create (a child), update, delete, and link (be an end of a relationship to another component, which takes update and command:issue on it); a UI hint, the server still enforces."`
 	Placement      *placementBody    `json:"placement,omitempty" doc:"Who collects this component's unpinned endpoints, and where that came from (a binding on a component, a location or the platform, else the server by default). Set on a GET; an endpoint's own pin beats it and shows on the endpoint. Empty on a list and on a write response (refetch the row to see it)."`
 	EffectiveTags  map[string]string `json:"effective_tags,omitempty" doc:"The resolved effective tags (key -> winning value) that cascade onto this component; for the Tags column. Provenance is in the effective-tags detail view."`
 }
@@ -104,6 +104,23 @@ func productIDsMatching(ctx context.Context, gw storage.Gateway, product, driver
 
 type componentOutput struct {
 	Body componentBody
+}
+
+// deletePreviewOutput is what a delete would take from other things, asked
+// before it is confirmed (#3820).
+type deletePreviewOutput struct {
+	Body struct {
+		ComponentsLosingHistory int    `json:"components_losing_history" doc:"How many other components hold history that this delete removes: values, events and log lines it reported about them, whether their relationship is live or ended. Every such component counts, also one you may not read, and none is named"`
+		SystemsLosingHistory    int    `json:"systems_losing_history" doc:"The same for systems"`
+		Refusal                 string `json:"refusal,omitempty" doc:"Why the delete would be refused: some of those components and systems are outside what the caller may edit. It counts them and names none. Absent when the delete may go ahead"`
+	}
+}
+
+func deletePreviewOf(n storage.HistoryLost) *deletePreviewOutput {
+	out := &deletePreviewOutput{}
+	out.Body.ComponentsLosingHistory, out.Body.SystemsLosingHistory = n.Components, n.Systems
+	out.Body.Refusal = n.Outside.Reason()
+	return out
 }
 
 type componentPathInput struct {
@@ -379,7 +396,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Method:      http.MethodPatch,
 		Path:        "/components/{name}",
 		Summary:     "Update a component",
-		Description: "Patches a component's label or product. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. Product is required, so it is unchanged when omitted and reclassified when named, but an explicit empty string is refused (422), not a clear. A product whose driver matches records to components and systems by itself lets the component match what is at its location and below, or the whole fleet with no location, so setting one also needs system:update over that (403). Gated by component:update; read and update scopes drive the 404 versus 403 split.",
+		Description: "Patches a component's label or product. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. Product is required, so it is unchanged when omitted and reclassified when named, but an explicit empty string is refused (422), not a clear. A product whose driver matches records to components and systems lets the component match what is at its location and below, or the whole fleet with no location, so setting one also needs system:update over that (403). Gated by component:update; read and update scopes drive the 404 versus 403 split.",
 	}, "component", "update"), func(ctx context.Context, in *updateComponentInput) (*componentOutput, error) {
 		if in.Body.Product != nil && *in.Body.Product == "" {
 			return nil, huma.Error422UnprocessableEntity("product cannot be cleared; a component must always be an instance of a product")
@@ -400,7 +417,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Method:      http.MethodPost,
 		Path:        "/components/{name}:move",
 		Summary:     "Move a component",
-		Description: "Relocates and/or re-parents a component: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a component for read and create only). A separate act from update, and a separately grantable one (component:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. Does not recompute health: a component's own health is purely its active alarms, unaffected by where it sits. A taken name at the destination is a 409. Gated by component:move; read and move scopes drive the 404 versus 403 split, for the component moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422). A service whose driver matches records to components and systems by itself matches what is at its location and below, and the whole fleet with no location, so a move that lets one match more also needs component:update and system:update over what is added (403).",
+		Description: "Relocates and/or re-parents a component: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a component for read and create only). A separate act from update, and a separately grantable one (component:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. Does not recompute health: a component's own health is purely its active alarms, unaffected by where it sits. A taken name at the destination is a 409. Gated by component:move; read and move scopes drive the 404 versus 403 split, for the component moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422). A service whose driver matches records to components and systems matches what is at its location and below, and the whole fleet with no location, so a move that lets one match more also needs component:update and system:update over what is added (403).",
 	}, "component", "move"), func(ctx context.Context, in *moveComponentInput) (*componentOutput, error) {
 		if in.Body.Location == nil && in.Body.Parent == nil {
 			return nil, huma.Error422UnprocessableEntity("move requires at least one of location or parent")
@@ -487,16 +504,30 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		return out, nil
 	})
 
+	huma.Register(api, a.gated(huma.Operation{
+		OperationID: "preview-delete-component",
+		Method:      http.MethodGet,
+		Path:        "/components/{name}:previewDelete",
+		Summary:     "Preview a component delete",
+		Description: "Says what deleting the component would take from others, and deletes nothing. A service's delete takes everything it reported, also from the pages of the components and systems it was about. Counts those that hold some of it, and says when the delete would be refused because the caller may not edit some of them. Gated by component:delete, with the delete's own 404 and 403.",
+	}, "component", "delete"), func(ctx context.Context, in *componentPathInput) (*deletePreviewOutput, error) {
+		n, err := gw.PreviewDeleteComponent(ctx, in.Name, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "delete"), a.edits(ctx))
+		if err != nil {
+			return nil, mapComponentErr(err)
+		}
+		return deletePreviewOf(n), nil
+	})
+
 	huma.Register(api, a.gated(withDeleteRefusal(api, removes(removalHard, huma.Operation{
 		OperationID:   "delete-component",
 		Method:        http.MethodDelete,
 		Path:          "/components/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a component",
-		Description:   "Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere. A slot it fills is left with the delete, and the fill is audited. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split.",
+		Description:   "Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere. A slot it fills is left with the delete, and the fill is audited. Everything it reported about other components and systems goes too, from their pages as well, whether their relationship is live or ended. What they reported themselves stays. To keep that history, end the relationships and keep the component. Ask GET /components/{name}:previewDelete how many that is. It takes component:update on each such component and system:update on each such system: with any outside the caller's scope the delete is refused (403), with a count and no names. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split.",
 	})), "component", "delete"), func(ctx context.Context, in *componentPathInput) (*struct{}, error) {
 		if err := gw.DeleteComponent(ctx, actorID(ctx), in.Name,
-			a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "delete")); err != nil {
+			a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "delete"), a.edits(ctx)); err != nil {
 			if e := a.variableInUse(ctx, gw, err); e != nil {
 				return nil, e
 			}
@@ -543,7 +574,17 @@ func (a *authenticator) matchUse(ctx context.Context) storage.MatchUse {
 	return storage.MatchUse{ComponentUpdate: a.scopeFor(ctx, "component", "update"), SystemUpdate: a.scopeFor(ctx, "system", "update")}
 }
 
+// edits is what the caller may edit, for a delete that takes history from other
+// components and systems (#3820).
+func (a *authenticator) edits(ctx context.Context) storage.Edits {
+	return storage.Edits{Components: a.scopeFor(ctx, "component", "update"), Systems: a.scopeFor(ctx, "system", "update")}
+}
+
 func mapComponentErr(err error) error {
+	var outside storage.HistoryOutsideError
+	if errors.As(err, &outside) {
+		return huma.Error403Forbidden(outside.Reason())
+	}
 	// A move that would hand an attached secret to another collector takes
 	// secret:bind over it (#3514).
 	if errors.Is(err, storage.ErrSimAddressTaken) {

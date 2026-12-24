@@ -898,12 +898,12 @@ Components that read the calendar:
     host as the room's id, landing call-started and call-ended (with the call state) and a participant's
     join and leave on the room's system, and a room issue post as a `room-issue` event. A meeting no
     related room hosts lands on no system. A room id or a component id with no relationship stays an
-    unmatched record, counted. The lab's
-    seed makes none of the platform's relationships: its driver
-    [links them](/concepts/fleet/relationships/#when-a-driver-links-things-by-itself), each component by its serial number and
-    each system by a component in it, within seconds of the first poll. Two are left wrong on purpose on a corporate
-    lab. A spare bar is on the account and no component has its serial number, and a microphone has the training
-    room's scheduling panel's serial number typed on it by mistake, so two components fit. A room a demo adds
+    unmatched record, counted. A driver only
+    [proposes a link](/concepts/fleet/relationships/#when-a-driver-matches-its-records), each component by its serial number and
+    each system by a component in it, so the lab's seed makes the links it knows are right and the lab comes up
+    linked. A corporate lab leaves one system's for you to approve, the one labelled Training Room, and two
+    records wrong on purpose. A spare bar is on the account and no component has its serial number, and a
+    microphone has that system's scheduling panel's serial number typed on it by mistake, so two components fit. A room a demo adds
     through the simulated platform's own add-a-room route, or a meeting started in a room the account has not
     seen, reads as unmatched too. What the platform knows of bookings and of
     a meeting's participants is recorded in the reference and not collected: bookings are their own
@@ -1084,6 +1084,8 @@ path and signing secret, and the simulator calls the component's own subscribe r
 (`Spec.Webhook.Subscribe`) as the service's admin would. A webhook sender family also names a provision
 route (`Spec.Webhook.Provision`), through which the simulator adds a room record for every system the service manages (a component it manages is not one),
 so a meeting platform comes to speak for each system it manages (#1747); a lab's account takes its systems and components from its world instead (#2790).
+Adding a system the service already knows changes nothing. A call the service refuses is tried again on every pull, and the outpost
+log names it once, with the service's reason, when it starts to fail, and once more when it applies.
 
 The fence is two facts an outpost cannot assert: the database carries the lab mark, and the component
 sits in `127.60.0.0/16`, which only the seed allocates. Outside a lab nothing is handed out, and a real

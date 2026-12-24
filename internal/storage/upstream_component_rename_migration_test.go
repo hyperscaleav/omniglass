@@ -150,8 +150,9 @@ func TestUpstreamRenameKeepsEveryRow(t *testing.T) {
 		select metric_type_id, owner_kind, system_id, provenance, source, null from metric_series where id = $1`, o.seriesID); err != nil {
 		t.Errorf("a series key with no upstream component beside the one that has it: %v", err)
 	}
-	if _, err := o.conn.Exec(ctx, `insert into metric_series (metric_type_id, owner_kind, system_id, provenance, source, upstream_component_id)
-		select metric_type_id, owner_kind, system_id, provenance, source, upstream_component_id from metric_series where id = $1`, o.seriesID); err == nil {
+	// The key holds the record too since #3820, which the service's one link names.
+	if _, err := o.conn.Exec(ctx, `insert into metric_series (metric_type_id, owner_kind, system_id, provenance, source, upstream_component_id, record_id)
+		select metric_type_id, owner_kind, system_id, provenance, source, upstream_component_id, record_id from metric_series where id = $1`, o.seriesID); err == nil {
 		t.Errorf("the same series key twice was accepted, want the unique series key to still hold")
 	}
 	for _, old := range []string{"source_conduit_id", "conduit_id"} {

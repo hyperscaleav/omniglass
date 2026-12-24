@@ -148,7 +148,7 @@ func TestMatchLinesAreCheckedAtSave(t *testing.T) {
 		"on a schedules entry": {func(s *driver.Spec) {
 			s.Provides[1] = driver.Provide{Type: "schedules", Instances: "records", For: "system",
 				RecordKey: &driver.RecordKey{Key: "ucc-room-id"}, Match: s.Provides[1].Match}
-		}, "a match makes only a manages relationship"},
+		}, "a match proposes only a manages relationship"},
 	} {
 		s := matchSpec()
 		c.mut(s)

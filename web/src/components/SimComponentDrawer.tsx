@@ -19,8 +19,9 @@ import { useFormActions } from "../lib/formactions";
 import { can, useMe } from "../lib/auth";
 import { describeError, fmtCount, rel } from "../lib/format";
 import { entityLabel } from "../lib/entities";
+import { historyWarning } from "../lib/delete_warning";
 import { deleteEndpoint, endpointsQuery, listEndpoints, endpointTarget, type Endpoint } from "../lib/endpoints";
-import { componentsQuery, deleteComponent, updateComponent } from "../lib/components";
+import { componentsQuery, deleteComponent, previewDeleteComponent, updateComponent } from "../lib/components";
 import {
   simulationQuery,
   componentSimQuery,
@@ -175,7 +176,7 @@ function ComponentBody(props: { id: string; onRemoved: () => void }): JSX.Elemen
       return;
     }
     const list = owned.length ? ` Its ${owned.length === 1 ? "endpoint" : "endpoints"}: ${owned.map((e) => `${e.name} (${endpointTarget(e)})`).join(", ")}.` : "";
-    if (!(await confirmDelete({ kind: "simulated component", name: label, verb: "Remove", consequence: `The component and its endpoints are deleted, and the simulator stops serving it. This cannot be undone.${list}` }))) return;
+    if (!(await confirmDelete({ kind: "simulated component", name: label, verb: "Remove", consequence: `The component and its endpoints are deleted, and the simulator stops serving it. This cannot be undone.${list}`, warning: async () => historyWarning(await previewDeleteComponent(props.id), "component") }))) return;
     setBusy(true);
     setErr(null);
     try {
