@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { listFiles, getFile, createFile, downloadFile, deleteFile, humanSize, dataUrlToBase64 } from "./files";
+import { listFiles, getFile, createFile, downloadFile, deleteFile, humanSize, dataUrlToBase64, fileNameError } from "./files";
 
 // The data layer is the unit under test; fetch is the seam we fake, so these
 // assert the request shape and the response handling without a server.
@@ -117,5 +117,23 @@ describe("dataUrlToBase64", () => {
   });
   it("returns a bare base64 string unchanged", () => {
     expect(dataUrlToBase64("aGVsbG8=")).toBe("aGVsbG8=");
+  });
+});
+
+describe("fileNameError (#3903)", () => {
+  it("passes an ordinary name, and an empty one (the file's own is used)", () => {
+    expect(fileNameError("firmware-2.1.bin")).toBeNull();
+    expect(fileNameError("")).toBeNull();
+  });
+
+  it("says what to type for a name the server refuses", () => {
+    for (const bad of ["a/b", "a\\b", ".", "..", "é".repeat(128), "00000000-0000-0000-0000-000000000000"]) {
+      expect(fileNameError(bad)).toMatch(/^Type /);
+    }
+  });
+
+  it("says accented letters count for more when they push a name past the limit", () => {
+    expect(fileNameError("é".repeat(127))).toBeNull();
+    expect(fileNameError("é".repeat(128))).toBe("Type a shorter name: at most 255 characters, and fewer with accents or symbols.");
   });
 });

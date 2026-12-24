@@ -44,8 +44,15 @@ describe("TagAdder", () => {
     expect(container.querySelector(".tag-pill")).toBeTruthy(); // chip still shown
   });
 
-  it("shows the empty state when the entity has no tags", async () => {
+  // Only the tags set here are listed, and the header can show one that comes
+  // from above, so the empty note must not claim there are none at all (#3906).
+  it("says none are set here when the entity has no tags of its own", async () => {
     const { getByText } = await mount({ bindings: [] });
-    expect(getByText(/no tags on this component/i)).toBeTruthy();
+    expect(getByText("No tags set on this component.")).toBeTruthy();
+  });
+
+  it("calls a location a place, whatever its type", async () => {
+    const { getByText } = await mount({ kind: "location", bindings: [] });
+    expect(getByText("No tags set on this place.")).toBeTruthy();
   });
 });

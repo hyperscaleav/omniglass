@@ -204,16 +204,25 @@ describe("an entity's effective rules (#3257)", () => {
     const server = await mount();
     const empty = screen.getByTestId("effective-component-calc-empty");
     expect(empty).toHaveTextContent("No calc rule applies here. Bind one to evaluate it on this component alone.");
-    fireEvent.click(within(empty).getByRole("button", { name: "Bind a calc rule here" }));
+    fireEvent.click(within(empty).getByRole("button", { name: "Bind a rule: calc rule here" }));
     await pickInPicker(screen.getByLabelText("calc rule to bind here"), "Slowest TCP");
     fireEvent.click(screen.getByRole("button", { name: "Bind here" }));
     await waitFor(() => expect(server.calls.some((c) => c.method === "POST")).toBe(true));
     expect(server.calls.find((c) => c.method === "POST")).toMatchObject({ path: "/calc-rules/local/tcp-worst/bindings", body: { component: COMP } });
   });
 
+  // A voice control user says the words they see, so the spoken name starts
+  // with them (#3937).
+  it("names each Bind a rule button with its visible words first", async () => {
+    await mount();
+    const buttons = screen.getAllByText("Bind a rule").map((t) => t.closest("button")!);
+    expect(buttons.length).toBeGreaterThan(1);
+    for (const b of buttons) expect(b.getAttribute("aria-label")).toMatch(/^Bind a rule\b/);
+  });
+
   it("offers only the catalog rules that do not already apply", async () => {
     await mount();
-    fireEvent.click(screen.getAllByRole("button", { name: "Bind an event rule here" })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Bind a rule: event rule here" })[0]);
     const input = screen.getByLabelText("event rule to bind here");
     input.focus();
     fireEvent.input(input, { target: { value: "" } });

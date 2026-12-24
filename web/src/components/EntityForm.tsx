@@ -44,6 +44,7 @@ import MoveEntity from "./MoveEntity";
 import type { PickerOption } from "./ui/Picker";
 import { Plus, RefreshCw } from "./icons";
 import { bucketPhrase, nameBucket, penIncomplete } from "../lib/namegen";
+import { entityNameError } from "../lib/names";
 import { createFieldFocus, type FormProblem } from "../lib/form_problems";
 import { labelDraftQuery, nameRefused, recoverFromMovedName, useLabelDraft } from "../lib/labeldraft";
 import { pathTo, type TreeNode } from "../lib/treeselect";
@@ -756,8 +757,11 @@ export function EntityCreateForm(props: {
     const out: FormProblem[] = [];
     if (isLocation() && !locationType().trim()) out.push({ key: "locationType", label: "Location type", message: "Choose a location type." });
     if (isComponent() && !product()) out.push({ key: "product", label: "Product", message: "Choose a product." });
+    // A typed name the server would refuse is said here, in words, and not sent.
+    const badName = entityNameError(namePen.value().trim());
+    if (badName) out.push({ key: "name", label: "Name", message: badName });
     // Not while the platform is still answering the name: nothing is missing yet.
-    if (!(labelDraft.isFetching && namePen.value().trim() === "") && penIncomplete(!!labelDraft.data?.name, namePen)) out.push({ key: "name", label: "Name", message: "Type a name, or choose what lets the platform name it." });
+    else if (!(labelDraft.isFetching && namePen.value().trim() === "") && penIncomplete(!!labelDraft.data?.name, namePen)) out.push({ key: "name", label: "Name", message: "Type a name, or choose what lets the platform name it." });
     return out;
   });
   const shown = (key: string) => (formActions.attempted() ? problems().find((x) => x.key === key)?.message : undefined);

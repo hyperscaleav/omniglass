@@ -158,10 +158,9 @@ export default function CreateIdentity(props: CreateIdentityProps): JSX.Element 
         <FieldRow
           bind="name"
           actions={<Show when={nameState() !== "unavailable"}><PenToggle pen={props.namePen} what="name" /></Show>}
+          error={props.nameError?.()}
           hint={
-            props.nameError?.()
-              ? props.nameError()
-              : nameState() === "unavailable"
+            nameState() === "unavailable"
               ? props.nameRefused()
                 ? NO_MINT[props.kind]
                 : AWAITING_MINT[props.kind]
@@ -172,8 +171,7 @@ export default function CreateIdentity(props: CreateIdentityProps): JSX.Element 
         >
           <input
             ref={(el) => props.nameRef?.(el)}
-            class={["input input-bordered join-item w-full min-w-0 font-data", { "input-locked": nameState() === "generated", "input-error": !!props.nameError?.() }]}
-            aria-invalid={!!props.nameError?.() ? "true" : "false"}
+            class={["input input-bordered join-item w-full min-w-0 font-data", { "input-locked": nameState() === "generated" }]}
             value={nameState() === "generated" ? nameText() : props.namePen.value()}
             readonly={nameState() === "generated"}
             placeholder={props.namePlaceholder}

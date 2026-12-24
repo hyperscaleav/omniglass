@@ -1,7 +1,7 @@
 import { layerStyle } from "../../lib/layers";
 import { omit, onSettled } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { Show } from "solid-js";
+import { Show, createEffect, createSignal } from "solid-js";
 import { Popover as K } from "@kobalte/core/popover";
 import { Tooltip as KT } from "@kobalte/core/tooltip";
 import { TOOLTIP_CLASS, TOOLTIP_THROUGH_CLASS } from "./Tooltip";
@@ -61,11 +61,22 @@ export default function Popover(props: PopoverProps) {
   const root = props;
   const own = props;
   const trigger = omit(props, "placement", "gutter", "open", "onOpenChange", "content", "contentClass", "contentLabel", "titleThrough", "initialFocus", "children");
+  // The title's tip closes while the panel is open, so it never lies over it
+  // (#3901). Opening or closing the panel drops the tip until the next hover or
+  // focus, whether the trigger or the caller does it.
+  const [ownOpen, setOwnOpen] = createSignal(false);
+  const [tip, setTip] = createSignal(false);
+  const isOpen = () => props.open ?? ownOpen();
+  createEffect(isOpen, () => { setTip(false); }, { defer: true });
+  const change = (o: boolean) => {
+    setOwnOpen(o);
+    props.onOpenChange?.(o);
+  };
   return (
-    <K placement={root.placement ?? "bottom-end"} gutter={root.gutter ?? 4} open={root.open} onOpenChange={root.onOpenChange}>
+    <K placement={root.placement ?? "bottom-end"} gutter={root.gutter ?? 4} open={isOpen()} onOpenChange={change}>
       <Show when={trigger.title} fallback={<K.Trigger {...trigger}>{own.children}</K.Trigger>}>
         {/* a title is a tooltip (#2486): shown on hover and keyboard focus, not the native attribute */}
-        <KT gutter={4} openDelay={150} closeDelay={own.titleThrough ? 0 : 100} ignoreSafeArea={own.titleThrough}>
+        <KT open={tip() && !isOpen()} onOpenChange={(o) => setTip(o && !isOpen())} gutter={4} openDelay={150} closeDelay={own.titleThrough ? 0 : 100} ignoreSafeArea={own.titleThrough}>
           <KT.Trigger as={K.Trigger} {...(trigger as object)} title={undefined}>{own.children}</KT.Trigger>
           <KT.Portal>
             <KT.Content class={own.titleThrough ? TOOLTIP_THROUGH_CLASS : TOOLTIP_CLASS} style={layerStyle("tooltip")}>{trigger.title}</KT.Content>

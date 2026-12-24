@@ -54,6 +54,16 @@ describe("Settings page", () => {
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   });
 
+  // On a phone the intro used to share its row with the buttons and shrink to a
+  // thin strip (#3935). jsdom cannot measure it, so this holds the classes.
+  it("stacks the intro above the buttons on a narrow screen", async () => {
+    await mount(defaultRead);
+    const row = screen.getByText(/Platform preferences resolved down/).parentElement!;
+    expect(row.contains(screen.getByRole("button", { name: /restore all defaults/i }))).toBe(true);
+    expect(row.classList.contains("flex-col")).toBe(true);
+    expect(row.classList.contains("sm:flex-row")).toBe(true);
+  });
+
   it("shows a neutral origin badge for an overridden value in read mode", async () => {
     await mount({ values: { ui: { theme: "omniglass-light" } }, sources: { "ui.theme": "platform" }, locks: {} });
     expect(await screen.findByText("Set in console")).toBeTruthy();

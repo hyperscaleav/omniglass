@@ -7641,6 +7641,38 @@ components:
       required:
         - surface
       type: object
+    FleetAboveBody:
+      additionalProperties: false
+      properties:
+        id:
+          description: The location's uuid, on a location the caller may read. Absent on one they may not, which is then its name and label and nothing else (ADR-3888)
+          type: string
+        label:
+          description: What an operator reads for it; absent when it has no label, and the name stands in
+          type: string
+        name:
+          description: Its current name
+          type: string
+      required:
+        - name
+      type: object
+    FleetComponentBody:
+      additionalProperties: false
+      properties:
+        above:
+          description: The locations above the component, outermost first and the one it sits at last, starting at the nearest one the caller may read, else at the top of the tree. One the caller may not read is its name and label alone
+          items:
+            $ref: "#/components/schemas/FleetAboveBody"
+          type:
+            - array
+            - "null"
+        component:
+          description: The component's uuid
+          type: string
+      required:
+        - component
+        - above
+      type: object
     FleetDotBody:
       additionalProperties: false
       properties:
@@ -7749,6 +7781,13 @@ components:
     FleetLocationBody:
       additionalProperties: false
       properties:
+        above:
+          description: "Given only when the caller may not read the location's parent: the locations above this one, outermost first and its parent last, starting at the nearest one the caller may read, else at the top of the tree. One the caller may not read is its name and label alone"
+          items:
+            $ref: "#/components/schemas/FleetAboveBody"
+          type:
+            - array
+            - "null"
         health:
           description: The location's recorded health, worst-wins over the systems beneath it
           type: string
@@ -7766,7 +7805,7 @@ components:
         name:
           type: string
         parent:
-          description: The uuid of this location's parent; absent on a root, and where the caller may not read the parent, so the client roots its tree at the locations it may read. The tree is flat here and assembled by the client
+          description: The uuid of this location's parent; absent on a root, and where the caller may not read the parent, where above says what is over it. The tree is flat here and assembled by the client
           type: string
       required:
         - id
@@ -7779,6 +7818,13 @@ components:
     FleetSystemBody:
       additionalProperties: false
       properties:
+        above:
+          description: "Given only when the caller may not read the system's location: the locations above the system, outermost first and the one it sits at last, starting at the nearest one the caller may read, else at the top of the tree. One the caller may not read is its name and label alone"
+          items:
+            $ref: "#/components/schemas/FleetAboveBody"
+          type:
+            - array
+            - "null"
         dots:
           description: One entry per component in this system; empty when the caller may read the system but not its components
           items:
@@ -7795,7 +7841,7 @@ components:
         label:
           type: string
         location:
-          description: The uuid of the location this system is placed at; absent when it is placed nowhere or at a location the caller may not read
+          description: The uuid of the location this system is placed at; absent when it is placed nowhere or at a location the caller may not read (above then says where it is)
           type: string
         name:
           type: string
@@ -7816,6 +7862,13 @@ components:
           format: uri
           readOnly: true
           type: string
+        components:
+          description: Each component the caller may read that sits at a location they may not and is in no system they may read, with the locations above it. Absent when there is none, as it is for a caller who may read every location
+          items:
+            $ref: "#/components/schemas/FleetComponentBody"
+          type:
+            - array
+            - "null"
         locations:
           description: "Every location the caller may read, flat: each carries its parent, and the client builds the tree. Flat rather than nested so the fleet can be gathered into bands by something other than location without a second read"
           items:
@@ -37237,7 +37290,7 @@ paths:
       x-omniglass-permission: rule:read
   /views/fleet:
     get:
-      description: "Returns every in-scope location (flat, with parent and health), every in-scope system (with location and health), and one dot per component in each system. A dot carries the component id, its health, and the primary/shared flags, not a full component row. The open_alarms count is the alarms open on the components the caller may read. Each tier is scoped on its own read permission: a caller who can read locations but not components gets locations with empty systems, and a caller with no scope gets an empty result, not an error. Gated by location:read."
+      description: "Returns every in-scope location (flat, with parent and health), every in-scope system (with location and health), and one dot per component in each system. A dot carries the component id, its health, and the primary/shared flags, not a full component row. A row whose location the caller may not read says where it is in above: every location over it, outermost first, each one the caller may not read by its name and label alone. The open_alarms count is the alarms open on the components the caller may read. Each tier is scoped on its own read permission: a caller who can read locations but not components gets locations with empty systems, and a caller with no scope gets an empty result, not an error. Gated by location:read."
       operationId: get-fleet-view
       responses:
         "200":
