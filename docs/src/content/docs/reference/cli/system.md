@@ -562,7 +562,7 @@ Clear a property on a system
 omniglass system property delete <name> <property>
 ```
 
-Removes the system's declared value, so the property falls back to the standard contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the system never set is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.
+Removes the system's declared value, so the property falls back to what was last observed, else the standard contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the system never set is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.
 
 Arguments:
   <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -581,7 +581,7 @@ List a system's properties and where each stands
 omniglass system property list <name>
 ```
 
-Every property the system has: each its standard declares, resolved to the system's own value or the contract default (is_set marks a declared value), each set directly on the system (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance and observer, naming is_instance and is_source) and drift, computed on read. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+Every property the system has: each its standard declares, resolved to the system's own value, else what was observed, else the contract default (is_set marks a declared value), each set directly on the system (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance and observer, naming is_instance and is_source) and drift, computed on read. Gated by system:read; an out-of-scope system is a non-disclosing 404.
 
 Arguments:
   <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.

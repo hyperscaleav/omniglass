@@ -231,6 +231,8 @@ export default function OmnibotPanel(props: { open: boolean; onClose: () => void
       <textarea
         ref={composer}
         aria-label="Ask omnibot"
+        // The panel holds the draft, so closing the drawer loses nothing.
+        data-draft="kept"
         class="textarea textarea-sm w-full"
         rows={2}
         placeholder="Ask omnibot about your fleet"

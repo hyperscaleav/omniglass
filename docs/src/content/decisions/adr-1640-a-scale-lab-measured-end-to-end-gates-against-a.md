@@ -49,6 +49,8 @@ refs: [1640, 1639, 1641, 1632, 1695, 1719, 1662, 1749, 1750, 1751]
      exceeds the tolerance it reads **noisy**, never pass: those runs could not have seen a regression of
      that size, and the table prints it first. Noisy does not fail. A figure better than the baseline by
      more than its tolerance reads **improved**, which never fails and asks for a refreshed baseline.
+     **Amended (#3142):** a p95 latency figure's tolerance is its percent or 0.02 ms, whichever is more
+     (`LatencyFloorMS`), since a percent of a sub-0.1 ms figure is finer than the host can measure.
      The default is three runs. With n = 3 a rank test such as Mann-Whitney cannot reach significance at
      any useful level (its smallest two-sided p for 3 against 3 is 0.1), so the spread rule stands in for
      it: it is the strictest statement three runs can support, and it errs toward not failing.

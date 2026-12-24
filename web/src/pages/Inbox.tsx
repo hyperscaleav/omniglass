@@ -9,6 +9,7 @@ import { Bell, Check, Plus, RotateCcw } from "../components/icons";
 import { can, useMe } from "../lib/auth";
 import { describeError, fmtTime, rel } from "../lib/format";
 import { INBOX_PAGE, inboxEntryHref, inboxListQuery, useInboxMarks, type InboxEntry } from "../lib/inbox";
+import Time from "../components/Time";
 import Tooltip from "../components/ui/Tooltip";
 import { useNavigate, withBase } from "../lib/base";
 
@@ -16,7 +17,7 @@ import { useNavigate, withBase } from "../lib/base";
 // signed-in person on the inbox channel, newest first. Each entry says what
 // happened (its rendered subject), on which component or system (a link to
 // that component's Timeline or that system, where the alarm sits), which transition (raised or cleared)
-// and when, and whether it has been read. One entry or all of them can be
+// and when, in the reader's own time zone, and whether it has been read. One entry or all of them can be
 // marked read; either refreshes the bell in the top bar, which shares this
 // page's cache prefix. The page reads only what the server lets the caller
 // read: their own entries, about components and systems their read scope admits now.
@@ -191,6 +192,14 @@ function InboxRow(props: { entry: InboxEntry; busy: boolean; disabled: boolean; 
         </div>
         <Show when={e().text}>
           <p class="line-clamp-2 whitespace-pre-line text-xs text-faint" data-testid="inbox-entry-text">{e().text}</p>
+        </Show>
+        <Show when={e().raised_at}>
+          {(raised) => (
+            <p class="text-xs text-faint" data-testid="inbox-entry-times">
+              Raised <Time iso={raised()} absolute />
+              <Show when={e().cleared_at}>{(cleared) => <>, cleared <Time iso={cleared()} absolute /></>}</Show>
+            </p>
+          )}
         </Show>
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted" data-testid="inbox-entry-meta">
           <Tooltip as="a" href={withBase(inboxEntryHref(e()))} class="link link-hover font-data text-base-content/80" onClick={props.onFollow} content={e().system_id ? "Open the system, where this alarm sits" : "Open the component's activity, where this alarm sits"}>

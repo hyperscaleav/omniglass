@@ -6437,13 +6437,13 @@ components:
           description: That calc rule's uuid, the stable form of source_rule
           type: string
         value:
-          description: "The effective value: the declared value, else a calc rule's calculated value, else the contract default; omitted for a property nothing declares or calculates (one only observed or told), whose standing is its reconciliation"
+          description: "The effective value: the declared value, else a calc rule's calculated value, else, for a property the contract declares, the observed value (reconciliation.is), else the contract default; omitted when there is none of these. For a property no contract declares that is only observed or told, standing is its reconciliation"
         value_id:
           description: The stored value's id when set; omitted when the property is unset
           type: string
         value_origin:
           $ref: "#/components/schemas/ValueOriginBody"
-          description: "Where the row's standing value came from (#2864): declared by an operator, calculated by a calc rule, or the contract default; absent when nothing gives the property a value, so a value only observed carries its origin on the reconciliation, not here"
+          description: "Where the row's standing value came from (#2864): declared by an operator, calculated by a calc rule, observed (the same origin as reconciliation.is_origin, on a property the contract declares), or the contract default; absent when value is absent, so an observed value no contract declares carries its origin on the reconciliation, not here"
       required:
         - property_type_name
         - property_type_id
@@ -11244,6 +11244,10 @@ components:
             - inbox
             - email
           type: string
+        cleared_at:
+          description: When the alarm was cleared, on a message about its clear; absent on one about its raise
+          format: date-time
+          type: string
         component:
           description: The alarm's component, by name; empty for a system's alarm
           type: string
@@ -11270,6 +11274,10 @@ components:
           type: string
         notification_type:
           description: The notification type that rendered it, by name
+          type: string
+        raised_at:
+          description: When the alarm was raised, to the second
+          format: date-time
           type: string
         read_at:
           description: When its recipient read it, for an inbox entry
@@ -25441,7 +25449,7 @@ paths:
       x-omniglass-permission: component:read
   /components/{name}/properties:
     get:
-      description: "Every property the component has: each its product declares, resolved to the component's own value or the contract default (is_set marks a declared value), each set directly on the component (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance and observer, naming is_instance and is_source) and drift, computed on read. Gated by component:read; an out-of-scope component is a non-disclosing 404."
+      description: "Every property the component has: each its product declares, resolved to the component's own value, else what was observed, else the contract default (is_set marks a declared value), each set directly on the component (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance and observer, naming is_instance and is_source) and drift, computed on read. Gated by component:read; an out-of-scope component is a non-disclosing 404."
       operationId: list-component-properties
       parameters:
         - description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
@@ -25469,7 +25477,7 @@ paths:
       x-omniglass-permission: component:read
   /components/{name}/properties/{property}:
     delete:
-      description: "Removes the component's declared value, so the property falls back to the product contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the component never set is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable."
+      description: "Removes the component's declared value, so the property falls back to what was last observed, else the product contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the component never set is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable."
       operationId: clear-component-property
       parameters:
         - description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
@@ -29488,7 +29496,7 @@ paths:
       x-omniglass-permission: notification_type:update
   /notification-types/{namespace}/{name}:preview:
     post:
-      description: Renders the type's subject and text (or a draft of either, sent in the body) against one real alarm, exactly as a delivery of that alarm's transition would carry them, with the facts they read. Writes nothing. The alarm is named by its component and id; without an id, the component's most recently raised alarm. A draft the sandbox refuses is a 422, one that fails to render (its output past the cap) a 422 naming it. Gated by notification_type:read; the component is resolved in the caller's component read scope, so a component outside it is a non-disclosing 404.
+      description: Renders the type's subject and text (or a draft of either, sent in the body) against one real alarm, exactly as a delivery of that alarm's transition would carry them, with the facts they read. An email of a shipped type also says when the alarm was raised and cleared, in UTC, below the text. Writes nothing. The alarm is named by its component and id; without an id, the component's most recently raised alarm. A draft the sandbox refuses is a 422, one that fails to render (its output past the cap) a 422 naming it. Gated by notification_type:read; the component is resolved in the caller's component read scope, so a component outside it is a non-disclosing 404.
       operationId: preview-notification-type
       parameters:
         - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
@@ -34198,7 +34206,7 @@ paths:
       x-omniglass-permission: system:read
   /systems/{name}/properties:
     get:
-      description: "Every property the system has: each its standard declares, resolved to the system's own value or the contract default (is_set marks a declared value), each set directly on the system (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance and observer, naming is_instance and is_source) and drift, computed on read. Gated by system:read; an out-of-scope system is a non-disclosing 404."
+      description: "Every property the system has: each its standard declares, resolved to the system's own value, else what was observed, else the contract default (is_set marks a declared value), each set directly on the system (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance and observer, naming is_instance and is_source) and drift, computed on read. Gated by system:read; an out-of-scope system is a non-disclosing 404."
       operationId: list-system-properties
       parameters:
         - description: The system's name, or a dotted address (e.g. boi.17c.$sys.av)
@@ -34226,7 +34234,7 @@ paths:
       x-omniglass-permission: system:read
   /systems/{name}/properties/{property}:
     delete:
-      description: "Removes the system's declared value, so the property falls back to the standard contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the system never set is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable."
+      description: "Removes the system's declared value, so the property falls back to what was last observed, else the standard contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the system never set is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable."
       operationId: clear-system-property
       parameters:
         - description: The system's name, or a dotted address (e.g. boi.17c.$sys.av)

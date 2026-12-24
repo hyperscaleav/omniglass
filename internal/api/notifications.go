@@ -26,6 +26,8 @@ type notificationBody struct {
 	System        string         `json:"system,omitempty" doc:"The system a system's alarm is on, by name (a system event rule's evaluation over its slots); absent for a component's alarm"`
 	SystemID      string         `json:"system_id,omitempty" doc:"That system's uuid"`
 	Transition    string         `json:"transition" enum:"raised,cleared" doc:"The alarm transition it is about"`
+	RaisedAt      *time.Time     `json:"raised_at,omitempty" doc:"When the alarm was raised, to the second"`
+	ClearedAt     *time.Time     `json:"cleared_at,omitempty" doc:"When the alarm was cleared, on a message about its clear; absent on one about its raise"`
 	ActionRule    string         `json:"action_rule" doc:"The action rule that queued it, by name (kept after the rule is deleted)"`
 	Type          string         `json:"notification_type" doc:"The notification type that rendered it, by name"`
 	Target        string         `json:"target" doc:"The target it goes to, by name: a webhook, or the group or person target it reached its recipient through"`
@@ -47,7 +49,7 @@ type notificationBody struct {
 
 func toNotificationBody(n *storage.Notification) notificationBody {
 	return notificationBody{ID: n.ID, Alarm: n.AlarmID, Component: n.ComponentName, ComponentID: n.ComponentID, System: n.SystemName, SystemID: n.SystemID,
-		Transition: n.Transition, ActionRule: n.Rule, Type: n.Type, Target: n.Target, Channel: n.Channel,
+		Transition: n.Transition, RaisedAt: n.RaisedAt, ClearedAt: n.ClearedAt, ActionRule: n.Rule, Type: n.Type, Target: n.Target, Channel: n.Channel,
 		Recipient: n.Recipient, Withheld: n.Personal && n.Recipient == "", ReadAt: n.ReadAt, Subject: n.Subject, Text: n.Text,
 		Status: n.Status, Attempts: n.Attempts, NextAttemptAt: n.NextAttemptAt, LastStatus: n.LastStatus,
 		LastError: n.LastError, SentAt: n.SentAt, CreatedAt: n.CreatedAt, RootAlarm: notificationRootOf(n)}

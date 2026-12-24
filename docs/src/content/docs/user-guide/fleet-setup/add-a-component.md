@@ -53,7 +53,7 @@ form (advanced)**.
    outpost not connected) back to **Endpoint**. Going back keeps the component and its endpoint:
    fix what was wrong and press **Save and test**, which updates the endpoint in place and runs the
    test again.
-6. **Done.** **Open the component** lands on its Overview, where the values the test read are
+6. **Done.** **Open the component** lands on its Telemetry, where the values the test read are
    already collected. If the device is not answering yet and you want to keep it anyway, **Keep it
    untested** does the same.
 

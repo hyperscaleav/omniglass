@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -151,6 +152,53 @@ func TestAnEmailReachesTheMailSimAndARetrySendsTheSameBytes(t *testing.T) {
 		if !bytes.Equal(f, sent) {
 			t.Fatalf("a retry sent different bytes:\n%s\nthen\n%s", f, sent)
 		}
+	}
+}
+
+// TestAnEmailSaysWhenTheAlarmWasRaised: an email cannot know its reader's
+// time zone, so a shipped message's email says when in a readable time that
+// names its zone, with no raw machine time (#3899). A message an operator
+// wrote is sent exactly as they wrote it.
+func TestAnEmailSaysWhenTheAlarmWasRaised(t *testing.T) {
+	t.Parallel()
+	p := newPeople(t)
+	sim, err := mailsim.Start("127.0.0.1:0", mailsim.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sim.Close()
+	p.c.do(p.owner, http.MethodPatch, "/settings/notification", map[string]any{"egress_allow": []string{"127.0.0.1"},
+		"mail_relay": sim.Addr(), "mail_security": "none", "mail_from": "Omniglass <alerts@example.com>"}, http.StatusOK)
+	p.c.do(p.owner, http.MethodPost, "/notification-types", map[string]any{"name": "mine", "subject": "mine", "text": "{{.Message}} since {{.RaisedAt}}"}, http.StatusCreated)
+	for _, n := range []string{"shipped", "mine"} {
+		p.c.do(p.owner, http.MethodPost, "/notification-targets", map[string]any{"name": n, "kind": "email",
+			"addresses": []string{n + "@example.com"}}, http.StatusCreated)
+		rule := map[string]any{"name": "mail-" + n, "on": []string{"raised"}, "targets": []string{n}}
+		if n == "mine" {
+			rule["notification_type"] = "mine"
+		}
+		p.c.do(p.owner, http.MethodPost, "/action-rules", rule, http.StatusCreated)
+	}
+	var a struct {
+		RaisedAt time.Time `json:"raised_at"`
+	}
+	if err := json.Unmarshal(p.c.do(p.owner, http.MethodPost, "/components/display-1/alarms",
+		map[string]any{"severity": "high", "message": "no video"}, http.StatusCreated), &a); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := notifier.New(p.gw, egress.Options{}).Pass(p.ctx, 100); err != nil {
+		t.Fatal(err)
+	}
+	text := map[string]string{}
+	for _, m := range sim.Messages() {
+		text[m.To[0]] = m.Text
+	}
+	raw := a.RaisedAt.UTC().Format(time.RFC3339)
+	if got, want := text["shipped@example.com"], "Raised at "+a.RaisedAt.UTC().Format("2006-01-02 15:04")+" UTC."; !strings.Contains(got, want) || strings.Contains(got, raw) {
+		t.Errorf("the shipped message's email = %q, want it to say %q and never %q", got, want, raw)
+	}
+	if got, want := text["mine@example.com"], "no video since "+raw; got != want {
+		t.Errorf("the operator's message = %q, want it as written: %q", got, want)
 	}
 }
 

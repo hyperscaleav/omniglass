@@ -90,6 +90,11 @@ going back, cancelling, leaving a page or a save the server refused part way nev
 ([ADR-3881.2](/developer/architecture/decisions/adr-3881-2/)). The server cleans up only what it
 manages itself, such as old samples past their retention and expired sessions.
 
+A side panel (a new or edit form, say) that holds something you typed and have not saved asks
+**Discard what you typed?** before Escape, a click outside or its close button closes it.
+**Keep editing** takes you back; **Discard** closes it. A panel with nothing typed closes at once,
+and so does the form's own **Cancel**.
+
 Every delete in the console asks first in the same dialog: its title names the thing (**Delete
 component "display-1"?**), its body says what goes with it, and the red button carries the verb
 (**Delete component**, **Remove simulated component**, **Withdraw slot**). Cancel holds the focus
@@ -351,7 +356,7 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
 ## Properties on the detail
 
 A component, a system, and a location each carry a **Properties** panel on their detail: one row per
-property their classifier declares, resolved to the value set here or the classifier's default.
+property their classifier declares, resolved to the value set here, else what was reported, else the classifier's default.
 Overrides are staged with the rest of the edit and committed by the same **Save**. It is one
 surface over one resolver, so the panel reads the same on all three; the full walkthrough is in the
 [Properties guide](/admin-guide/catalog/properties/#set-a-property-on-an-instance).
@@ -373,8 +378,10 @@ unexplained fact. The surfaces that show a value among others stay quiet: on a p
 metric card and an event row a small source mark sits beside the value, and hovering it, or tabbing to it,
 tells one sentence of what collection did; on a component's Telemetry list it is the **Source** in each
 row's menu. The reconciliation says it beside the observed value, and a property's detail blade and an event's open row carry
-it as the **Origin** line. A property with no current value shows no origin; where a value was only observed,
-the origin is in the reconciliation, beside it.
+it as the **Origin** line. A property with no current value shows no origin. Once something has read a
+property your product or standard declares, and nobody has set it, the row shows that reading and names
+where it came from. Where a property that no contract declares was only observed, the origin is in the
+reconciliation, beside it.
 
 | It says | When | Example |
 |---|---|---|

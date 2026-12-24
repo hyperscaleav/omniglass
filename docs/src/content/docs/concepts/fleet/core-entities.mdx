@@ -151,8 +151,9 @@ property series itself
 so an edit appends and the history is the series.
 
 One read, `EffectiveProperties(ownerKind, ownerID)`, serves every owner kind. It returns each
-contract property as `coalesce(the owner's latest declared value, the contract default)`, plus any
-value set on the owner off contract. A component with a generic product, a one-off system, or an
+contract property as `coalesce(the owner's latest declared value, a calc rule's value, what was last
+observed, the contract default)`, plus any value set on the owner off contract
+([ADR-3343](/developer/architecture/decisions/adr-3343/)). A component with a generic product, a one-off system, or an
 outpost (which has no classifier) resolves its off-contract values alone. The pairs differ only in
 five identifiers held as data, so the SQL is written once:
 
