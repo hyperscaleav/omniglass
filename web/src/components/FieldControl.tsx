@@ -25,6 +25,8 @@ export default function FieldControl(props: {
   // True when this component sets its own value (an override), false when it
   // inherits the resolved value (the type default this slice).
   isSet: boolean;
+  // What the value is when it is not set here and is not the default.
+  inheritedAs?: string;
   required?: boolean;
   // Edit wiring; without `editing` the control is a read-only scan row.
   editing?: boolean;
@@ -119,7 +121,7 @@ export default function FieldControl(props: {
             fallback={
               <div class="flex items-center gap-2">
                 <span class="font-data text-sm text-muted">{hasResolved() ? props.resolved : "unset"}</span>
-                <span class="rounded border border-base-300 px-1.5 py-px text-[10px] text-faint">{hasResolved() ? "default" : "no default"}</span>
+                <span class="rounded border border-base-300 px-1.5 py-px text-[10px] text-faint">{hasResolved() ? (props.inheritedAs ?? "default") : "no default"}</span>
               </div>
             }
           >
@@ -127,7 +129,7 @@ export default function FieldControl(props: {
               valueType={props.dataType}
               value={props.draft ?? ""}
               onInput={(v) => props.onInput?.(v)}
-              placeholder="unset"
+              placeholder={props.inheritedAs && hasResolved() ? `${props.inheritedAs}: ${props.resolved}` : "unset"}
               class={props.invalid ? "input-error" : undefined}
             />
             <Show when={props.invalid}>

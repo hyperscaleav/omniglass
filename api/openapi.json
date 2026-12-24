@@ -8549,7 +8549,7 @@
             "type": "string"
           },
           "value": {
-            "description": "The effective value: the declared value, else a calc rule's calculated value, else the contract default; omitted for a property nothing declares or calculates (one only observed or told), whose standing is its reconciliation"
+            "description": "The effective value: the declared value, else a calc rule's calculated value, else, for a property the contract declares, the observed value (reconciliation.is), else the contract default; omitted when there is none of these. For a property no contract declares that is only observed or told, standing is its reconciliation"
           },
           "value_id": {
             "description": "The stored value's id when set; omitted when the property is unset",
@@ -8557,7 +8557,7 @@
           },
           "value_origin": {
             "$ref": "#/components/schemas/ValueOriginBody",
-            "description": "Where the row's standing value came from (#2864): declared by an operator, calculated by a calc rule, or the contract default; absent when nothing gives the property a value, so a value only observed carries its origin on the reconciliation, not here"
+            "description": "Where the row's standing value came from (#2864): declared by an operator, calculated by a calc rule, observed (the same origin as reconciliation.is_origin, on a property the contract declares), or the contract default; absent when value is absent, so an observed value no contract declares carries its origin on the reconciliation, not here"
           }
         },
         "required": [
@@ -34811,7 +34811,7 @@
     },
     "/components/{name}/properties": {
       "get": {
-        "description": "Every property the component has: each its product declares, resolved to the component's own value or the contract default (is_set marks a declared value), each set directly on the component (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance and observer, naming is_instance and is_source) and drift, computed on read. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
+        "description": "Every property the component has: each its product declares, resolved to the component's own value, else what was observed, else the contract default (is_set marks a declared value), each set directly on the component (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance and observer, naming is_instance and is_source) and drift, computed on read. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
         "operationId": "list-component-properties",
         "parameters": [
           {
@@ -34854,7 +34854,7 @@
     },
     "/components/{name}/properties/{property}": {
       "delete": {
-        "description": "Removes the component's declared value, so the property falls back to the product contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the component never set is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.",
+        "description": "Removes the component's declared value, so the property falls back to what was last observed, else the product contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the component never set is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.",
         "operationId": "clear-component-property",
         "parameters": [
           {
@@ -48141,7 +48141,7 @@
     },
     "/systems/{name}/properties": {
       "get": {
-        "description": "Every property the system has: each its standard declares, resolved to the system's own value or the contract default (is_set marks a declared value), each set directly on the system (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance and observer, naming is_instance and is_source) and drift, computed on read. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+        "description": "Every property the system has: each its standard declares, resolved to the system's own value, else what was observed, else the contract default (is_set marks a declared value), each set directly on the system (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance and observer, naming is_instance and is_source) and drift, computed on read. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
         "operationId": "list-system-properties",
         "parameters": [
           {
@@ -48184,7 +48184,7 @@
     },
     "/systems/{name}/properties/{property}": {
       "delete": {
-        "description": "Removes the system's declared value, so the property falls back to the standard contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the system never set is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.",
+        "description": "Removes the system's declared value, so the property falls back to what was last observed, else the standard contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the system never set is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.",
         "operationId": "clear-system-property",
         "parameters": [
           {

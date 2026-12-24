@@ -109,16 +109,16 @@ writer's to give, so a default would stand in for it, and the save is refused na
 before that refusal lends the key no default, and the server names it in a warning at boot.
 
 Inheritance is **live, not a copy**: revise a contract default and every instance that has not
-overridden that property picks up the new value. Withdrawing a line leaves any value an instance set,
+overridden that property, and has had nothing reported for it, picks up the new value. Withdrawing a line leaves any value an instance set,
 now reading as **off contract**.
 
 ## Set a property on an instance
 
 Open a **component**, a **system**, or a **location** from its list page. The detail carries a
 **Properties** panel: one row per property its classifier declares, resolved to the value that applies
-here, the **value set on the instance** or the **contract default** when nothing is set. An override
-reads with an accent **dot on its name** and its value in the accent colour, while an inherited
-(defaulted) property stays muted. The three panels are the same surface over the same resolver; only
+here: the **value set on the instance**, else what was **reported** (by a calc rule or by the device),
+else the **contract default**. An override reads with an accent **dot on its name** and its value in the
+accent colour, while an inherited property stays muted. The three panels are the same surface over the same resolver; only
 the classifier behind them differs.
 
 Property edits are **batched with the entity's edit**, not saved per property. Click **Edit** and
@@ -127,7 +127,8 @@ value row below it. The blade's **Save changes** commits every property you touc
 rest of the detail, and **Cancel** discards them.
 
 - **The Override switch is the choice.** With the switch **off** the property inherits the resolved
-  value (the contract default), shown muted with no editable input. Flip it **on** and a type-aware
+  value (what was reported, else the contract default), shown muted with no editable input and marked
+  **reported** or **default**. Flip it **on** and a type-aware
   input appears, seeded from that value, and the row now reads as your own. **Revert is the switch
   off**: there is no separate clear. Both directions are the **owning entity's** own write
   (`component:update`, `system:update`, or `location:update`, all **operator** permissions), and
