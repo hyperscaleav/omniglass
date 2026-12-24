@@ -40,6 +40,9 @@ UPDATE public.metric_series s SET record_id = r.id
 FROM one o JOIN public.service_record r ON r.service_id = o.up AND r.key_id = o.key_id AND r.value = o.value
 WHERE s.upstream_component_id = o.up AND s.owner_id = o.down AND s.record_id IS NULL;
 
+UPDATE public.service_record r SET has_values = true
+WHERE NOT r.has_values AND EXISTS (SELECT 1 FROM public.metric_series s WHERE s.record_id = r.id);
+
 CREATE UNIQUE INDEX IF NOT EXISTS metric_series_key ON public.metric_series (owner_id, metric_type_id, instance, provenance, source,
   collector_outpost_id, upstream_component_id, record_id, record_proposal) NULLS NOT DISTINCT;
 CREATE INDEX IF NOT EXISTS metric_series_record_idx ON public.metric_series (record_id) WHERE record_id IS NOT NULL;
@@ -77,6 +80,8 @@ CREATE TABLE IF NOT EXISTS public.record_value_move (
     CHECK (lane <> 'rules' OR num_nonnulls(component_id, system_id) = 1)
 );
 CREATE INDEX IF NOT EXISTS record_value_move_rules_idx ON public.record_value_move ((coalesce(component_id, system_id))) WHERE lane = 'rules';
+-- A turn takes the next few of its lane, and must not read past the others.
+CREATE INDEX IF NOT EXISTS record_value_move_lane_idx ON public.record_value_move (lane, id);
 CREATE INDEX IF NOT EXISTS record_value_move_record_idx ON public.record_value_move (record_id, lane);
 
 -- migrate:down

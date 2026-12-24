@@ -1,5 +1,13 @@
 package storage
 
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/hyperscaleav/omniglass/internal/rules"
+)
+
 // ExportWaitRecordValues waits until every value a link covers has its
 // subject.
 func ExportWaitRecordValues(p *PG) { p.waitRecordValues(false) }
@@ -14,4 +22,25 @@ func ExportHoldRecordValues(p *PG) (release func()) {
 	}
 	set(true)
 	return func() { set(false) }
+}
+
+// ExportMoveValuesOnce moves one slice of what links left to move.
+func ExportMoveValuesOnce(ctx context.Context, p *PG) error {
+	_, err := p.moveValues(ctx, "")
+	return err
+}
+
+// ExportPropertyNow is what a rule on the property reads of the component now.
+func ExportPropertyNow(ctx context.Context, p *PG, key, componentID string) (string, error) {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	now, err := newestOfSeries(ctx, tx, rules.LaneProperty, key, componentID, "", "")
+	var out []string
+	for _, s := range now {
+		out = append(out, fmt.Sprint(s.value))
+	}
+	return strings.Join(out, ","), err
 }

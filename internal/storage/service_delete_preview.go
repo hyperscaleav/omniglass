@@ -68,15 +68,17 @@ func (e HistoryOutsideError) Reason() string {
 }
 
 // historyLostSQL reads what the links of the service $1 name, live or ended,
-// that holds a row it reported. It asks for one row of each, by the owner's own
-// index, so it costs the service's links and not their history.
+// that holds a row it reported. It asks for one row of each, so it costs the
+// service's links and not their history. Of events and log lines it asks for the
+// newest, which one index gives in order: asked for any, Postgres at times read
+// every event or line there is.
 const historyLostSQL = `with l as materialized (select distinct r.downstream_component_id as c, r.downstream_system_id as s from %s r where r.upstream_component_id = $1::uuid)
 	select coalesce(array_agg(distinct l.c::text) filter (where l.c is not null), '{}'), coalesce(array_agg(distinct l.s::text) filter (where l.s is not null), '{}') from l where
 		exists (select 1 from metric_series m where m.owner_id = coalesce(l.c, l.s) and m.upstream_component_id = $1::uuid)
 		or exists (select 1 from property_observed o where o.owner_id = coalesce(l.c, l.s) and o.observer like $1::text || '/%%')
-		or exists (select 1 from event e where e.component_id = l.c and e.upstream_component_id = $1::uuid)
-		or exists (select 1 from event e where e.system_id = l.s and e.upstream_component_id = $1::uuid)
-		or exists (select 1 from log_line g where g.component_id = l.c and g.upstream_component_id = $1::uuid)`
+		or (select e.ts from event e where e.component_id = l.c and e.upstream_component_id = $1::uuid order by e.ts desc limit 1) is not null
+		or (select e.ts from event e where e.system_id = l.s and e.upstream_component_id = $1::uuid order by e.ts desc limit 1) is not null
+		or (select g.id from log_line g where g.component_id = l.c and g.upstream_component_id = $1::uuid order by coalesce(g.received_at, g.ts) desc limit 1) is not null`
 
 // historyLost is what deleting the service would take, and how much of it is
 // outside what the caller may edit: one read for each kind the caller may edit

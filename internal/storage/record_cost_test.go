@@ -330,3 +330,93 @@ func TestQueryCostOfReadingOneComponentOfAServiceWithThousands(t *testing.T) {
 	})
 	readsNoMore(t, r, "linked as materialized")
 }
+
+// Every landing of an unmatched record lets go of records long silent that keep
+// nothing. It must not read the ones that do keep something, linked once or
+// waiting for their retention, however many there are: none of them may go.
+func TestQueryCostOfLandingBesideSilentRecords(t *testing.T) {
+	t.Parallel()
+	n := 0
+	r := querycost.Check(t, querycost.Path{
+		Name:         "land an unmatched record beside 25 silent records an item that keep their values",
+		LogEveryPlan: true,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw, id := serviceOfRecords(t, db, items*25, items*10)
+			db.Exec(t, `update manages_relationship set ended_at = now()`)
+			db.Exec(t, `update service_record set heard_at = now() - interval '20 days', has_values = true`)
+			db.Exec(t, `analyze service_record`)
+			return func() error {
+				n++
+				now := time.Now()
+				_, err := gw.LandBatch(ctx, storage.IngestBatch{BatchID: fmt.Sprint("silent-", n), Writer: storage.PushWriter(),
+					Unmatched: []storage.UnmatchedRecordWrite{{ManagedByID: id, Key: "ucc-room-id", Value: "heard", Count: 1, FirstAt: now, LastAt: now}}})
+				return err
+			}
+		},
+	})
+	readsNoMore(t, r, "with aged as")
+}
+
+// Links approved together leave as many moves to work through. Each turn takes
+// the next few of its own kind and must not read past all the others: that made
+// the work grow with the square of the links.
+func TestQueryCostOfMovingTheValuesOfManyLinks(t *testing.T) {
+	t.Parallel()
+	r := querycost.Check(t, querycost.Path{
+		Name:         "move one slice of values with 25 links an item waiting",
+		LogEveryPlan: true,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw, _ := serviceOfRecords(t, db, items*25, items*25)
+			db.Exec(t, `insert into record_value_move (lane, record_id, component_id, from_at, until_at)
+				select l.lane, r.id, c.id, case when l.lane <> 'rules' then now() - interval '1 day' end, case when l.lane <> 'rules' then now() end
+				from service_record r join component c on c.name = replace(r.value, 'R-', 'codec-')
+				cross join unnest(array['rules', 'property', 'event', 'log_line']) with ordinality l(lane, n) order by r.id, l.n`)
+			db.Exec(t, `analyze record_value_move`)
+			return func() error { return storage.ExportMoveValuesOnce(context.Background(), gw) }
+		},
+	})
+	readsNoMore(t, r, "from record_value_move m where m.lane")
+}
+
+// Counting what a delete takes asks of each linked component whether it holds
+// anything of the service's. It must not read the component's own history to
+// find that it does not.
+func TestQueryCostOfPreviewingADeleteBesideALongHistory(t *testing.T) {
+	t.Parallel()
+	r := querycost.Check(t, querycost.Path{
+		Name:         "count what loses history, a linked component keeping 25 events and lines of its own an item, and 39 with 5 lines each",
+		LogEveryPlan: true,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw, _ := serviceOfRecords(t, db, 40, 40)
+			// codec-1 is linked and holds nothing of the service's.
+			for _, table := range []string{"event", "log_line", "property_observed", "property"} {
+				db.Exec(t, `delete from `+table+` where component_id = (select id from component where name = 'codec-1')`)
+			}
+			db.Exec(t, `delete from metric using metric_series s where s.id = series_id and s.component_id = (select id from component where name = 'codec-1')`)
+			db.Exec(t, `delete from metric_series where component_id = (select id from component where name = 'codec-1')`)
+			db.Exec(t, `insert into event (ts, owner_kind, component_id, event_type_id, instance, origin, message, provenance, source)
+				select now() - n * interval '1 minute', 'component', (select id from component where name = 'codec-1'), (select id from event_type where name = 'rule-fired'), '', 'caught', 'own', 'observed', 'http' from generate_series(1, $1::int) n`, items*25)
+			db.Exec(t, `insert into log_line (ts, received_at, component_id, source, message)
+				select now() - n * interval '1 minute', now() - n * interval '1 minute', (select id from component where name = 'codec-1'), 'http', 'own' from generate_series(1, $1::int) n`, items*25)
+			// The others hold only lines, a long history of them.
+			for _, table := range []string{"event", "property_observed", "property"} {
+				db.Exec(t, `delete from `+table+` where component_id is not null and component_id <> (select id from component where name = 'codec-1')`)
+			}
+			db.Exec(t, `delete from metric`)
+			db.Exec(t, `delete from metric_series`)
+			db.Exec(t, `insert into log_line (ts, received_at, component_id, record_id, source, message, upstream_component_id)
+				select now() - n * interval '1 minute', now() - n * interval '1 minute', c.id, r.id, 'http', 'reported', r.service_id
+				from service_record r join component c on c.name = replace(r.value, 'R-', 'codec-') and c.name <> 'codec-1', generate_series(1, $1::int) n`, items*5)
+			db.Exec(t, `analyze`)
+			return func() error {
+				n, err := gw.PreviewDeleteComponent(context.Background(), "ucc", all, all, storage.Edits{Components: all, Systems: all})
+				if err == nil && n.Components != 39 {
+					return fmt.Errorf("%d components lose history, want 39", n.Components)
+				}
+				return err
+			}
+		},
+	})
+	readsNoMore(t, r, "array_agg(distinct l.c")
+}

@@ -7,8 +7,13 @@
 -- 'record').
 --
 -- No stored value moves. Properties, events and log lines stored before this
--- name no record, and stay with the component they are on. The next migration is
--- the metric lane's.
+-- name no record, and stay with the component they are on.
+--
+-- This one makes the columns and the rules on them. It reads none of property,
+-- event and log_line, so it holds each only for a moment. The next is the metric
+-- lane's, and the three after it read those tables whole, one each, to check the
+-- rows and build the indexes: reads go on meanwhile, and writes to that one table
+-- wait.
 
 ALTER TABLE public.service_record ADD COLUMN IF NOT EXISTS id uuid NOT NULL DEFAULT uuidv7();
 CREATE UNIQUE INDEX IF NOT EXISTS service_record_id_key ON public.service_record (id);
@@ -22,6 +27,13 @@ ALTER TABLE public.service_record ADD COLUMN IF NOT EXISTS unlinked_from timesta
 -- value is; one never linked goes whole once it is silent (PruneRecords). It is
 -- on the record since a link goes with the component it named.
 ALTER TABLE public.service_record ADD COLUMN IF NOT EXISTS was_linked boolean NOT NULL DEFAULT false;
+
+-- Whether anything it sent is stored. A record that keeps nothing goes after a
+-- week's silence, as each landing looks for (writeUnmatchedRecords); one that
+-- does is passed over there without being read, and goes with its values
+-- (PruneRecords) or stays.
+ALTER TABLE public.service_record ADD COLUMN IF NOT EXISTS has_values boolean NOT NULL DEFAULT false;
+CREATE INDEX IF NOT EXISTS service_record_silent_idx ON public.service_record (service_id, heard_at) WHERE NOT was_linked AND NOT has_values;
 
 -- A relationship may name a record its service never reported.
 INSERT INTO public.service_record (service_id, key_id, value, was_linked)
@@ -40,38 +52,17 @@ DECLARE
 BEGIN
   FOREACH t IN ARRAY ARRAY['property', 'event'] LOOP
     EXECUTE format('ALTER TABLE public.%I DROP CONSTRAINT IF EXISTS %I', t, t || '_owner_kind_check');
-    EXECUTE format('ALTER TABLE public.%I ADD CONSTRAINT %I CHECK (owner_kind IN (''component'', ''system'', ''location'', ''outpost'', ''record''))', t, t || '_owner_kind_check');
+    EXECUTE format('ALTER TABLE public.%I ADD CONSTRAINT %I CHECK (owner_kind IN (''component'', ''system'', ''location'', ''outpost'', ''record'')) NOT VALID', t, t || '_owner_kind_check');
     EXECUTE format('ALTER TABLE public.%I DROP CONSTRAINT IF EXISTS %I', t, t || '_owner_arc_check');
     EXECUTE format('ALTER TABLE public.%I ADD CONSTRAINT %I CHECK (
       num_nonnulls(component_id, system_id, location_id, outpost_id) = CASE owner_kind WHEN ''record'' THEN 0 ELSE 1 END
       AND CASE owner_kind WHEN ''component'' THEN component_id WHEN ''system'' THEN system_id WHEN ''location'' THEN location_id
-        WHEN ''outpost'' THEN outpost_id ELSE record_id END IS NOT NULL)', t, t || '_owner_arc_check');
+        WHEN ''outpost'' THEN outpost_id ELSE record_id END IS NOT NULL) NOT VALID', t, t || '_owner_arc_check');
   END LOOP;
 END $$;
 ALTER TABLE public.log_line ALTER COLUMN component_id DROP NOT NULL;
 ALTER TABLE public.log_line DROP CONSTRAINT IF EXISTS log_line_subject_check;
-ALTER TABLE public.log_line ADD CONSTRAINT log_line_subject_check CHECK (component_id IS NOT NULL OR record_id IS NOT NULL);
-CREATE INDEX IF NOT EXISTS property_record_series_idx ON public.property (record_id, property_type_id, instance, ts DESC, id DESC) WHERE record_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS event_record_ts_idx ON public.event (record_id, ts DESC) WHERE record_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS log_line_record_ts_idx ON public.log_line (record_id, ts DESC) WHERE record_id IS NOT NULL;
-
--- What a service reported, newest first, with what is about something (1) apart
--- from what is about a record linked to nothing (0): its reported pages read the
--- one, its own Logs page the other, and each stops at its limit however many
--- records the service reports. The statistics tell Postgres how many rows each
--- has, which it does not learn from a partial index. A component's own events
--- get an index too: its page read every event of its time before. Every index
--- here reads the whole of its table, and writes to that table wait while it is
--- built.
-DROP INDEX IF EXISTS public.event_upstream_ts_idx;
-CREATE INDEX IF NOT EXISTS event_upstream_ts_idx ON public.event (upstream_component_id, num_nonnulls(component_id, system_id), ts DESC)
-    WHERE upstream_component_id IS NOT NULL;
-DROP INDEX IF EXISTS public.log_line_upstream_arrival_idx;
-CREATE INDEX IF NOT EXISTS log_line_upstream_arrival_idx ON public.log_line (upstream_component_id, num_nonnulls(component_id), (coalesce(received_at, ts)) DESC)
-    WHERE upstream_component_id IS NOT NULL;
-CREATE STATISTICS IF NOT EXISTS public.event_subject_count ON (num_nonnulls(component_id, system_id)) FROM public.event;
-CREATE STATISTICS IF NOT EXISTS public.log_line_subject_count ON (num_nonnulls(component_id)) FROM public.log_line;
-CREATE INDEX IF NOT EXISTS event_component_ts_idx ON public.event (component_id, ts DESC) WHERE component_id IS NOT NULL;
+ALTER TABLE public.log_line ADD CONSTRAINT log_line_subject_check CHECK (component_id IS NOT NULL OR record_id IS NOT NULL) NOT VALID;
 
 -- When a property was last observed.
 ALTER TABLE public.property_observed ADD COLUMN IF NOT EXISTS record_id uuid REFERENCES public.service_record(id) ON DELETE CASCADE;
@@ -127,13 +118,6 @@ $$;
 -- migrate:down
 
 -- What a record with no subject sent has no owner before this.
-DROP INDEX IF EXISTS public.event_component_ts_idx;
-DROP STATISTICS IF EXISTS public.log_line_subject_count;
-DROP STATISTICS IF EXISTS public.event_subject_count;
-DROP INDEX IF EXISTS public.event_upstream_ts_idx;
-CREATE INDEX IF NOT EXISTS event_upstream_ts_idx ON public.event (upstream_component_id, ts DESC) WHERE upstream_component_id IS NOT NULL;
-DROP INDEX IF EXISTS public.log_line_upstream_arrival_idx;
-CREATE INDEX IF NOT EXISTS log_line_upstream_arrival_idx ON public.log_line (upstream_component_id, (coalesce(received_at, ts)) DESC) WHERE upstream_component_id IS NOT NULL;
 DELETE FROM public.property WHERE owner_kind = 'record';
 DELETE FROM public.event WHERE owner_kind = 'record';
 DELETE FROM public.log_line WHERE component_id IS NULL;
@@ -158,6 +142,8 @@ BEGIN
       AND CASE owner_kind WHEN ''component'' THEN component_id WHEN ''system'' THEN system_id WHEN ''location'' THEN location_id ELSE outpost_id END IS NOT NULL)', t, t || '_owner_arc_check');
   END LOOP;
 END $$;
+DROP INDEX IF EXISTS public.service_record_silent_idx;
+ALTER TABLE public.service_record DROP COLUMN IF EXISTS has_values;
 DROP INDEX IF EXISTS public.service_record_id_key;
 ALTER TABLE public.service_record DROP COLUMN IF EXISTS was_linked;
 ALTER TABLE public.service_record DROP COLUMN IF EXISTS unlinked_from;

@@ -80,7 +80,7 @@ func (p *PG) ResolveRecordOwners(ctx context.Context, ids map[string][]IdentityK
 			where o.upstream_component_id = c.id and o.ended_at is null) r on true
 		where c.id = any($1::uuid[])
 		union all
-		select s.service_id::text, '', u.key, s.value, 'record', s.id::text, s.proposal::text, (s.heard_at < now() - interval '1 day')::text
+		select s.service_id::text, '', u.key, s.value, 'record', s.id::text, s.proposal::text, (s.heard_at < now() - interval '1 day' or not s.has_values)::text
 		from (select distinct u.service, k.id as key_id, u.key, u.value from unnest($2::uuid[], $3::text[], $4::text[]) as u(service, key, value)
 			join property_type_in_effect() k on k.name = u.key) u
 		join service_record s on s.service_id = u.service and s.key_id = u.key_id and s.value = u.value`, services, on, keys, values)

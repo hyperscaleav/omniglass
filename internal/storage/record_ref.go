@@ -24,7 +24,8 @@ type RecordRef struct {
 	IdentityKey
 	ID       string
 	Proposal int
-	// Aging is a record last marked heard more than a day ago.
+	// Aging is a record whose row the landing writes: last marked heard more than
+	// a day ago, or not yet marked as keeping values.
 	Aging bool
 }
 
@@ -128,7 +129,7 @@ func placeRecords(ctx context.Context, bt *batchTx, groups []landGroup, held boo
 		}
 	}
 	if len(aging) > 0 {
-		if _, err := bt.Exec(ctx, `update service_record s set heard_at = now() from (
+		if _, err := bt.Exec(ctx, `update service_record s set heard_at = now(), has_values = true from (
 				select id from service_record where id = any($1::uuid[]) order by service_id, key_id, value for no key update) h
 			where s.id = h.id`, aging); err != nil {
 			return fmt.Errorf("storage: land batch: mark the records heard: %w", err)
@@ -141,8 +142,8 @@ func placeRecords(ctx context.Context, bt *batchTx, groups []landGroup, held boo
 			select distinct u.service, k.id as key_id, u.key, u.value from unnest($1::uuid[], $2::text[], $3::text[]) as u(service, key, value)
 			join property_type_in_effect() k on k.name = u.key
 		), made as (
-			insert into service_record (service_id, key_id, value, heard_at) select service, key_id, value, now() from u order by 1, 2, 3
-			on conflict (service_id, key_id, value) do update set heard_at = service_record.heard_at
+			insert into service_record (service_id, key_id, value, heard_at, has_values) select service, key_id, value, now(), true from u order by 1, 2, 3
+			on conflict (service_id, key_id, value) do update set has_values = true
 			returning id, service_id, key_id, value)
 		select m.service_id::text, u.key, u.value, m.id::text from made m join u on u.service = m.service_id and u.key_id = m.key_id and u.value = m.value`,
 		on, keys, values)
