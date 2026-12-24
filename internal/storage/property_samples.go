@@ -228,17 +228,25 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 			if provenance == "observed" {
 				prov = "'observed'"
 			}
+			// A record is about one thing at a time, so its newest row says
+			// enough: a value it already held, about the same owner. Asking for
+			// the newest about this owner would read back through all the
+			// record said while it was linked to another.
+			ofOwner, same := "owner_kind = $7 and "+col+" = u.owner", ""
+			if w.managedBy() != nil {
+				ofOwner, same = "record_id = u.record", " and latest.owner_kind = $7 and latest.owner = u.owner"
+			}
 			guard = fmt.Sprintf(`
 			where not exists (
 				select 1 from (
-					select value from property
-					where owner_kind = $7 and %s = u.owner
+					select value, owner_kind, %s as owner from property
+					where %s
 					  and property_type_id = u.type_id
 					  and instance = u.instance and provenance = %s
 					  and %s
 					order by ts desc, id desc
 					limit 1) latest
-				where latest.value = to_jsonb(u.value))`, col, prov, sameObserverSQL(w.managedBy() != nil))
+				where latest.value = to_jsonb(u.value)%s)`, col, ofOwner, prov, sameObserverSQL(w.managedBy() != nil), same)
 		}
 		sql := fmt.Sprintf(`with u as (
 				select u.ts, u.owner::uuid as owner, pt.id as type_id, u.instance, u.value, u.source, u.ord, nullif(u.record, '')::uuid as record
@@ -416,7 +424,7 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 // index on upstream_component_id answers it as a condition.
 func sameObserverSQL(managed bool) string {
 	if managed {
-		return `upstream_component_id = $12::uuid and regexp_replace(source, '^.*/', '') = regexp_replace(u.source, '^.*/', '') and record_id is not distinct from u.record`
+		return `upstream_component_id = $12::uuid and regexp_replace(source, '^.*/', '') = regexp_replace(u.source, '^.*/', '')`
 	}
 	return `upstream_component_id is null and source = u.source`
 }

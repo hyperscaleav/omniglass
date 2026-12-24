@@ -964,9 +964,9 @@ func TestQueryCostOfLandingASystemPropertyReadsOneRowOfItsSeries(t *testing.T) {
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw, id := reportedFixture(t, db, items)
-			db.Exec(t, `insert into property (ts, owner_kind, system_id, property_type_id, instance, value, provenance, source, upstream_component_id)
-				select now() - interval '1 hour' - n * interval '1 second', 'system', y.id, (select id from property_type where name = 'call-state'), '',
-					to_jsonb(case when n % 2 = 0 then 'idle' else 'ringing' end), 'observed', 'ucc/http', $2::uuid
+			db.Exec(t, `insert into property (ts, owner_kind, system_id, record_id, property_type_id, instance, value, provenance, source, upstream_component_id)
+				select now() - interval '1 hour' - n * interval '1 second', 'system', y.id, (select id from service_record where service_id = $2::uuid and value = 'R-2'),
+					(select id from property_type where name = 'call-state'), '', to_jsonb(case when n % 2 = 0 then 'idle' else 'ringing' end), 'observed', 'ucc/http', $2::uuid
 				from (select id from system where name = 'room-2') y cross join generate_series(1, $1::int) n`, items*10, id)
 			db.Exec(t, `analyze property`)
 			key := storage.IdentityKey{Key: "ucc-room-id", Value: "R-2"}
@@ -992,8 +992,8 @@ func TestQueryCostOfLandingASystemPropertyReadsOneRowOfItsSeries(t *testing.T) {
 		checked = true
 		small := r.Small.Costs[c.SQL]
 		t.Logf("the landing's rows read: %d at %d items, %d at %d\n%s", small.Read, r.Small.Items, c.Read, r.Large.Items, c.Plan)
-		if !strings.Contains(c.Plan, "property_system_series_idx") {
-			t.Errorf("the landing guard does not read the system series index\n%s", c.Plan)
+		if !strings.Contains(c.Plan, "property_record_series_idx") {
+			t.Errorf("the landing guard does not read the record's series index\n%s", c.Plan)
 		}
 		if c.Read > 2*small.Read+10 {
 			t.Errorf("the landing reads %d rows at %d items and %d at %d: it reads the series' history\n%s", small.Read, r.Small.Items, c.Read, r.Large.Items, c.Plan)

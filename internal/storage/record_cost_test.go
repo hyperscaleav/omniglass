@@ -245,3 +245,50 @@ func TestCostOfFillingInApprovedLinks(t *testing.T) {
 		}
 	}
 }
+
+// The first value of a record after its link ended is written beside a long
+// history about what it was linked to. Whether it changed anything is read from
+// the record's newest row alone.
+func TestQueryCostOfTheFirstValueAfterALinkEnds(t *testing.T) {
+	t.Parallel()
+	n := 0
+	r := querycost.Check(t, querycost.Path{
+		Name:         "land a record's value after its link ended, its history 25 changes an item",
+		LogEveryPlan: true,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw, id := serviceOfRecords(t, db, 1, 1)
+			db.Exec(t, `insert into property (ts, owner_kind, component_id, record_id, property_type_id, instance, value, provenance, source, upstream_component_id)
+				select now() - n * interval '1 minute', 'component', (select id from component where name = 'codec-1'), r.id, (select id from property_type where name = 'call-state'), '', to_jsonb(n::text), 'observed', 'ucc/http', $2::uuid
+				from service_record r, generate_series(1, $1::int) n`, items*25, id)
+			db.Exec(t, `update manages_relationship set ended_at = now()`)
+			db.Exec(t, `analyze`)
+			var ref storage.RecordRef
+			if err := db.Conn.QueryRow(ctx, `select id::text, value from service_record`).Scan(&ref.ID, &ref.Value); err != nil {
+				t.Fatal(err)
+			}
+			ref.Key = "ucc-room-id"
+			return func() error {
+				n++
+				_, err := gw.LandBatch(ctx, storage.IngestBatch{BatchID: fmt.Sprint("after-the-end-", n), Writer: storage.PushWriter(), Fanned: &storage.FannedRows{Writer: storage.FanoutWriter(id),
+					Properties: []storage.PropertySampleWrite{{OwnerKind: "record", OwnerID: ref.ID, Key: "call-state", Value: "idle", TS: time.Now().UTC().Add(-time.Hour), Source: "ucc/http", Record: &ref}}},
+					Unmatched: []storage.UnmatchedRecordWrite{{ManagedByID: id, Key: ref.Key, Value: ref.Value, Count: 1, FirstAt: time.Now(), LastAt: time.Now()}}})
+				return err
+			}
+		},
+	})
+	// The rest is the names of keys, a hundred or two of them.
+	checked := false
+	for sql, c := range r.Large.Costs {
+		if !strings.Contains(sql, "insert into property (ts") {
+			continue
+		}
+		checked = true
+		if c.Read < 0 || c.Read > 500 {
+			t.Errorf("the write read %d rows beside a history of %d, want under 500\n%s", c.Read, r.Large.Items*25, c.Plan)
+		}
+	}
+	if !checked {
+		t.Error("no write of the value ran")
+	}
+}
