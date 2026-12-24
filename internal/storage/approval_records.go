@@ -658,6 +658,12 @@ func (recordApprovals) Decide(ctx context.Context, p *PG, tx pgx.Tx, actorID str
 			return ApprovalDone{}, err
 		}
 	}
+	// A move ends the link that stands.
+	if approve && (it.kind == ApprovalLinkMove || it.kind == ApprovalRePoint) {
+		if err := lockLinkedTo(ctx, tx, it.service, recs); err != nil {
+			return ApprovalDone{}, err
+		}
+	}
 	if err := holdRecords(ctx, tx, it.service, recs...); err != nil {
 		return ApprovalDone{}, err
 	}

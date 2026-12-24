@@ -50,7 +50,8 @@ import (
 // out: FOR UPDATE, which a delete takes. So a write that touches rows a
 // component's delete takes with it waits for the delete, or the delete for it,
 // before either holds anything the other wants: a link's end and purge take both
-// ends' rows FOR KEY SHARE at step 5 (lockLink), and a delete takes the lock of
+// ends' rows FOR KEY SHARE at step 5 (lockLink), as an approval that moves a link
+// does for the link it ends (lockLinkedTo), and a delete takes the lock of
 // the component's own records (4) before its row, so no landing is half-way
 // through writing under them.
 //
@@ -80,7 +81,7 @@ import (
 //	link create             4, 6
 //	link purge              4, 5 key share, 6, 7
 //	matching pass           6
-//	approval                4, 6, 7, 8, 12, 13
+//	approval                4, 5 key share when it moves a link, 6, 7, 8, 12, 13
 //	event evaluation        8 shared, 11, 12, 13
 //
 // # What still crosses
@@ -127,4 +128,24 @@ func lockLink(ctx context.Context, tx pgx.Tx, id string) error {
 		return fmt.Errorf("storage: lock a relationship's ends: %w", err)
 	}
 	return holdRecords(ctx, tx, up, recordRef{key, value})
+}
+
+// lockLinkedTo takes what ending the links that stand on a service's records
+// needs before the records (Locking): the service's records' lock, and the rows
+// of the service and of each component those links lead to.
+func lockLinkedTo(ctx context.Context, tx pgx.Tx, service string, recs []recordRef) error {
+	if err := lockAdvisory(ctx, tx, recordServiceLock(service)); err != nil {
+		return err
+	}
+	keys, values := make([]string, len(recs)), make([]string, len(recs))
+	for i, r := range recs {
+		keys[i], values[i] = r.keyID, r.value
+	}
+	if _, err := tx.Exec(ctx, `select 1 from component where id = $1::uuid or id = any(array(
+			select r.downstream_component_id from unnest($2::uuid[], $3::text[]) as u(key_id, value)
+			join `+recordRows+` r on r.upstream_component_id = $1::uuid and r.key_id = u.key_id and r.value = u.value and r.ended_at is null))
+		order by id for key share`, service, keys, values); err != nil {
+		return fmt.Errorf("storage: lock what the records are linked to: %w", err)
+	}
+	return nil
 }

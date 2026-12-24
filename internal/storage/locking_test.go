@@ -145,6 +145,9 @@ func TestEveryWriterTakesItsLocksInOrder(t *testing.T) {
 		{"approval of a first match", []int{4, 6}, on(func() error {
 			return r.approve(r.only("codec-3 fits d2").ID, "").Err
 		})},
+		{"approval of a move", []int{4, 5, 6, 7}, on(func() error {
+			return r.approve(r.only("d2 moves to codec-2").ID, "").Err
+		})},
 		{"outpost delete", []int{3, 4}, func() error { return gw.DeleteOutpost(r.ctx, "", "edge-x", all, all, allSecrets) }},
 		{"link end", []int{4, 5, 6, 7, 8, 12}, func() error { return gw.EndRelationship(r.ctx, "", d1, allRelScopes()) }},
 		{"link purge", []int{4, 5, 6, 7}, func() error { return gw.PurgeRelationship(r.ctx, "", d1, allRelScopes()) }},
@@ -156,8 +159,14 @@ func TestEveryWriterTakesItsLocksInOrder(t *testing.T) {
 	}
 	for _, w := range writers {
 		counter.Reset()
-		// A streak that has run out, for an end to act on.
-		if w.name == "link end" {
+		switch w.name {
+		case "approval of a move":
+			r.says("codec-3", "serial-number", "SN3")
+			r.says("codec-2", "serial-number", "SN1")
+			r.match()
+			counter.Reset()
+		case "link end":
+			// A streak that has run out, for an end to act on.
 			r.day(1)
 		}
 		if err := w.write(); err != nil {
@@ -304,5 +313,27 @@ func TestALinkEndAndItsComponentsDeleteNeverWaitOnEachOther(t *testing.T) {
 	gw := patientGateway(t, r.ctx, r.dsn)
 	bothFinish(t, r.ctx, r.dsn, `select 1 from component_event_rule where name = 'off-an-hour' for update`, nil,
 		func(ctx context.Context) error { return gw.EndRelationship(ctx, "", id, allRelScopes()) },
+		func(ctx context.Context) error { return gw.DeleteComponent(ctx, "", "codec-1", all, all) })
+}
+
+// Approving a move ends the old link, which is an end like any other.
+func TestAnApprovedMoveAndTheOldComponentsDeleteNeverWaitOnEachOther(t *testing.T) {
+	t.Parallel()
+	r := newStartRig(t)
+	r.ruled()
+	r.says("codec-2", "serial-number", "SN1")
+	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
+	r.match()
+	item := r.only("d1 moves to codec-2")
+	r.day(1)
+	gw := patientGateway(t, r.ctx, r.dsn)
+	bothFinish(t, r.ctx, r.dsn, `select 1 from component_event_rule where name = 'off-an-hour' for update`, nil,
+		func(ctx context.Context) error {
+			res, err := gw.ApproveApprovals(ctx, "", []storage.ApprovalDecision{{ID: item.ID}}, allApprovalScopes())
+			if err != nil {
+				return err
+			}
+			return res[0].Err
+		},
 		func(ctx context.Context) error { return gw.DeleteComponent(ctx, "", "codec-1", all, all) })
 }
