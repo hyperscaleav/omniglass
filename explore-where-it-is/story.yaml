@@ -1,0 +1,35 @@
+title: See where a thing is, even when you can open only that thing
+description: Someone given one system sees it under every location above it.
+setup:
+  - post: /users
+    body: { username: sam, label: Sam, password: narrow-grant-1 }
+  - post: /users/sam/grants
+    body: { role: viewer, scope_kind: system, scope_id: hq-auditorium-1 }
+steps:
+  - goto: /explore
+    caption: The owner sees every location.
+  - click: { role: button, name: Expand Not placed }
+    caption: A thing with no location sits under Not placed.
+  - click: { role: button, name: Sign out }
+    caption: Now sign in as Sam, who was given one system.
+  - type: { target: '#login-username', text: sam }
+    caption: Type Sam's username.
+  - type: { target: '#login-password', text: narrow-grant-1 }
+    caption: And Sam's password.
+  - press: Enter
+    caption: Sam is in, with no locations and one system.
+  - goto: /explore
+    caption: Explore shows where that system is.
+  - wait: { selector: 'role=treeitem >> text=Headquarters' }
+    caption: Every location above it is named, up to the top, in plain text.
+    hold: 1500
+    poster: true
+  - click: { role: treeitem, name: Headquarters }
+    caption: That row opens no page. It only folds away.
+  - click: { role: treeitem, name: Headquarters }
+    caption: Click again to bring the system back.
+  - click: '[role=treeitem][aria-level="2"]'
+    caption: Sam may open the system, so it opens.
+  - wait: { role: dialog, name: Hall }
+    caption: The location beside it is still just a name.
+    hold: 1000
