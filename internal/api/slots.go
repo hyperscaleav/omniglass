@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"sort"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -770,19 +769,11 @@ func mapSlotErr(err error) error {
 	}
 	var typeShort *storage.TypeShortfall
 	if errors.As(err, &typeShort) {
-		want := append([]string(nil), typeShort.WantTypes...)
-		sort.Strings(want)
-		return huma.Error422UnprocessableEntity(fmt.Sprintf(
-			"component %q is a %s; slot %q wants a %s",
-			typeShort.Component, typeShort.ComponentType, typeShort.Slot, strings.Join(want, " or a ")))
+		return huma.Error422UnprocessableEntity(typeShort.Refusal())
 	}
 	var pinShort *storage.ProductPinShortfall
 	if errors.As(err, &pinShort) {
-		want := append([]string(nil), pinShort.WantProducts...)
-		sort.Strings(want)
-		return huma.Error422UnprocessableEntity(fmt.Sprintf(
-			"component %q is product %q; slot %q wants product %s",
-			pinShort.Component, pinShort.ComponentProduct, pinShort.Slot, strings.Join(want, " or ")))
+		return huma.Error422UnprocessableEntity(pinShort.Refusal())
 	}
 	// A double-staffing or capacity-shortfall refusal depends on OTHER rows
 	// (what else is currently assigned), so it is a 409, not a 422: the

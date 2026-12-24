@@ -500,7 +500,7 @@ describe("SlotsPanel", () => {
     const { getByText, getByLabelText, queryByText } = await mount({
       routes: {
         "PUT /systems/{name}/slots/{slot}/assignments/{component}": () =>
-          reply({ title: "Unprocessable Entity", status: 422, detail: 'component "panel-1" is a touch-panel; slot "table-mic" wants a video-bar' }, 422),
+          reply({ title: "Unprocessable Entity", status: 422, detail: "Touch Panel 1 can't fill Table microphone, which takes a Video Bar" }, 422),
       },
     });
     await pickInPicker(getByLabelText("Component to fill table-mic"), "Touch Panel 1");
@@ -509,7 +509,7 @@ describe("SlotsPanel", () => {
     // The refusal belongs to the slot that refused, and reads as the server sent it.
     const row = slotRow(getByText("Table microphone"));
     const alert = await waitFor(() => within(row).getByRole("alert"));
-    expect(alert.textContent).toBe('component "panel-1" is a touch-panel; slot "table-mic" wants a video-bar');
+    expect(alert.textContent).toBe("Touch Panel 1 can't fill Table microphone, which takes a Video Bar");
     expect(queryByText("The operation failed.")).toBeNull(); // never swallowed into a generic line
     expect(within(slotRow(getByText("Main display"))).queryByRole("alert")).toBeNull();
   });

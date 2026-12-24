@@ -150,7 +150,7 @@ func TestSystemSlotsAPI(t *testing.T) {
 	disp := storagetest.MintProduct(t, ctx, gw, "display")
 	c.do(ownerTok, http.MethodPost, "/components", map[string]any{"name": "panel-1", "product": disp.Name}, http.StatusCreated)
 	body := c.do(ownerTok, http.MethodPut, "/systems/acme-1/slots/table-mic/assignments/panel-1", nil, http.StatusUnprocessableEntity)
-	const wantDetail = `component "panel-1" is a display; slot "Table Microphone" wants a video-bar`
+	const wantDetail = `Display can't fill Table Microphone, which takes a Video Bar`
 	var problem struct {
 		Detail string `json:"detail"`
 	}
