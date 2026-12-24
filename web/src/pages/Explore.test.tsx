@@ -692,10 +692,19 @@ describe("the places above what you can open", () => {
     expect(hits.map((h) => h.querySelector("[data-label]")?.textContent)).toEqual(["Lobby AV"]);
   });
 
-  it("opens a place closed by hand to reveal a system a link names", async () => {
-    await mount(`/web/explore?node=${uuidFor("s-deep")}`, viewer, deep, false, []);
+  it("opens a place closed by hand to reveal a result in it", async () => {
+    await mount("/web/explore", viewer, deep, false, []);
     await screen.findByRole("tree");
-    await waitFor(() => expect(row("Boardroom AV").getAttribute("aria-selected")).toBe("true"));
+    fireEvent.click(rows()[0]);
+    expect(rowLabels()).not.toContain("Boardroom AV");
+    const filter = screen.getByPlaceholderText(/^filter by/);
+    fireEvent.input(filter, { target: { value: "Boardroom" } });
+    fireEvent.keyDown(filter, { key: "Enter" });
+    const hit = await waitFor(() => within(screen.getByRole("list", { name: "Matches" })).getAllByRole("listitem")[0]);
+    fireEvent.keyDown(hit, { key: "Enter" });
+    await screen.findByRole("tree");
+    expect(row("Boardroom AV").getAttribute("aria-selected")).toBe("true");
+    expect(rows()[0].getAttribute("aria-expanded")).toBe("true");
   });
 });
 
