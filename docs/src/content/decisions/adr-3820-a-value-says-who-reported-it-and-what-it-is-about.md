@@ -55,19 +55,33 @@ refs: [3820, 3624, 3739, 3760, 3778, 3889, 3773, 3840, 3879, 3987, 1282, 2865]
   11. **The upgrade moves no stored value.** A metric series is given its record where the service only ever had
       one link to that component or system. Older properties, events and log lines do not name their record, so
       purging a wrong link does not take those back.
-- **Why this one:** both designs passed the same tests. Each was run against the version before it on a fleet of
-  3,000 systems and 4,263 records. The two were compared with the version before in separate runs:
+- **Why this one:** both designs were tried first, and both passed the same tests. Each trial was run against
+  the version before it on a fleet of 3,000 systems and 4,263 records. The two were compared with the version
+  before in separate runs:
 
-  | Against the version before | Values stay on the service | Source and subject |
+  | In the trial, against the version before | Values stay on the service | Source and subject |
   | --- | --- | --- |
   | Database time to land values | +21.5% | -2.1% |
   | Database time for calculated values | +8.5% | -5.9% |
   | Server CPU | +1.8% | -4.7% |
-  | Lines added in the trial | about 4,700 | about 1,600 |
+  | Lines added | about 4,700 | about 1,600 |
 
-  With source and subject, the slowest 1% of landings took 3.9% less time, and the database wrote 1.3% more to
-  its log. The rule results were the same in every run.
-- **What it costs:** a change of link rewrites stored rows, so it takes longer the more history there is, and
+  The finished build was then run on the same fleet, three times for 600 seconds against six runs of the version
+  before. It does more than the trial did, and still costs about what the version before does:
+
+  | The finished build, against the version before | Change |
+  | --- | --- |
+  | Database time to land values | -0.6% |
+  | A typical landing | -1.1% |
+  | The slowest 1% of landings | -4.6% |
+  | Database time for calculated values | -1.0% |
+  | Database time for the rule sweep | -5.2% |
+  | Server CPU | +0.3% |
+  | Written to the database's log | +3.5% |
+
+  The rule results were the same in every run.
+- **What it costs:** the database writes a little more, since a value a service reports names its record and is
+  found by it. A change of link rewrites stored rows, so it takes longer the more history there is, and
   everything worked out from a value has to hear when its subject changes. That list is kept beside the code
   that changes one, and a test fails when a new store is on neither side of it. A link on a record whose values
   are still moving for the change before waits for them.
