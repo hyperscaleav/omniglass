@@ -426,3 +426,55 @@ func TestQueryCostOfPreviewingADeleteBesideALongHistory(t *testing.T) {
 	})
 	readsNoMore(t, r, "array_agg(distinct l.c")
 }
+
+// Reading one component, or the list of them, asks whether each manages or schedules
+// anything. A component that does neither must read no more of the link table when
+// one service holds all of the links (#3983): with no statistics yet, and with them.
+func TestQueryCostOfReadingAComponentBesideAServiceOfManyLinks(t *testing.T) {
+	t.Parallel()
+	for name, analyze := range map[string]bool{"before the first analyze": false, "after analyze": true} {
+		r := querycost.Check(t, querycost.Path{
+			Name:         "read one component and the list beside a service managing as many components, " + name,
+			LogEveryPlan: true,
+			Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+				ctx := context.Background()
+				gw, _ := serviceOfRecords(t, db, items, items)
+				db.Exec(t, `insert into component (name, product_id) select 'idle', (select id from product where name = 'generic-device')`)
+				if analyze {
+					db.Exec(t, `analyze`)
+				} else {
+					db.Exec(t, `delete from pg_statistic where starelid in ('manages_relationship'::regclass, 'schedules_relationship'::regclass)`)
+				}
+				return func() error {
+					c, err := gw.GetComponent(ctx, "idle", all)
+					if err != nil {
+						return err
+					}
+					if c.ReportsOnOthers {
+						return fmt.Errorf("idle reports on others")
+					}
+					u, err := gw.GetComponent(ctx, "ucc", all)
+					if err != nil {
+						return err
+					}
+					if !u.ReportsOnOthers {
+						return fmt.Errorf("ucc does not report on others")
+					}
+					return nil
+				}
+			},
+		})
+		readsNoMore(t, r, "reports_on_others")
+		// Rows read does not count an index read whole: the pages do.
+		for sql, large := range r.Large.Costs {
+			if !strings.Contains(sql, "reports_on_others") {
+				continue
+			}
+			few, many := r.Small.Costs[sql].Pages/max(r.Small.Costs[sql].Calls, 1), large.Pages/max(large.Calls, 1)
+			t.Logf("reads %d pages a call at %d items and %d at %d", few, r.Small.Items, many, r.Large.Items)
+			if many > few+few/10+5 {
+				t.Errorf("a component read costs %d pages at %d items and %d at %d: it must not grow", few, r.Small.Items, many, r.Large.Items)
+			}
+		}
+	}
+}
