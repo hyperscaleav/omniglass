@@ -1,7 +1,7 @@
 {
   "id": "read-platform-health",
   "title": "Read the platform's health",
-  "description": "From Home, open Platform health, read each section's one-line verdict, open a hop under lost work, open the outposts and the simulator's gaps, then open the server's panels on the Requests panel and follow the slowest route's figure onto its series on the server's platform component.",
+  "description": "From Home, open Platform health, read each section's one-line verdict, open a hop under where work is lost, open the outposts and the simulator's gaps, then open the server's panels on the Requests panel and follow the slowest route's figure onto its series on the server's platform component.",
   "steps": [
     {
       "n": 1,
@@ -24,13 +24,13 @@
     {
       "n": 4,
       "kind": "click",
-      "caption": "Open lost work. What is open is held in the address, so a reload keeps it.",
+      "caption": "Open where work is lost. What is open is held in the address, so a reload keeps it.",
       "still": "step-04.png"
     },
     {
       "n": 5,
       "kind": "wait",
-      "caption": "Lost work follows a sample from its run to the store, hop by hop. Each hop reads a loss ratio, the share it took in and did not hand on. 0% is healthy.",
+      "caption": "Where work is lost follows a sample from its run to the store, hop by hop. Each hop reads a loss ratio, the share it took in and did not hand on. 0% is healthy.",
       "still": "step-05.png"
     },
     {

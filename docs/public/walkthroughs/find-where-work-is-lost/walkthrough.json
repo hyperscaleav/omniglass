@@ -60,7 +60,7 @@
     {
       "n": 10,
       "kind": "goto",
-      "caption": "Back on Platform health, Lost work still open.",
+      "caption": "Back on Platform health, Where work is lost still open.",
       "still": "step-10.png"
     },
     {
