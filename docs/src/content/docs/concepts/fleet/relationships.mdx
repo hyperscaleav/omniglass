@@ -474,6 +474,10 @@ the count at `GET /components/{name}:previewDelete` and `GET /outposts/{name}:pr
 with no names, since some may be outside what you can read. To keep the history, end the relationships and
 keep the service.
 
+**Only a fleet-wide delete takes that history.** Some of it may sit on components and systems outside your
+scope. So if your `component:delete` covers only part of the fleet, a service that holds history on others is
+refused (403). Ask someone whose delete covers the whole fleet. A service that holds none is yours to delete.
+
 ## Making and ending a relationship
 
 `POST /relationships` makes a **manages** or a **schedules** relationship. A membership is not made

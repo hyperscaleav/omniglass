@@ -15,10 +15,14 @@ import (
 
 // Component-layer sentinel errors, mirroring the location/system sets.
 var (
-	ErrComponentNotFound       = errors.New("storage: component not found")
-	ErrComponentForbidden      = errors.New("storage: action not permitted on this component")
-	ErrComponentOccupied       = errors.New("storage: component has child components")
-	ErrComponentHasEndpoints   = errors.New("storage: component still owns endpoints")
+	ErrComponentNotFound     = errors.New("storage: component not found")
+	ErrComponentForbidden    = errors.New("storage: action not permitted on this component")
+	ErrComponentOccupied     = errors.New("storage: component has child components")
+	ErrComponentHasEndpoints = errors.New("storage: component still owns endpoints")
+	// ErrServiceHistoryForbidden refuses a scoped delete of a component that
+	// reported values, events or log lines about other components or systems:
+	// the delete would take them, and they may be outside the caller's scope.
+	ErrServiceHistoryForbidden = errors.New("storage: deleting this component takes what it reported about others, which needs a delete over the whole fleet")
 	ErrComponentExists         = errors.New("storage: component name already exists")
 	ErrParentComponentNotFound = errors.New("storage: parent component not found")
 	ErrProductNotFound         = errors.New("storage: product not found")
@@ -270,7 +274,7 @@ var componentConfig = scopedConfig[Component]{
 	// bucket, so the delete is refused instead of cascaded (#528 owns cascade).
 	// Its systems' rules read it whether it fills a slot or not (#3696), so
 	// each is marked due while its memberships still say which they are.
-	beforeDelete: func(ctx context.Context, p *PG, tx pgx.Tx, actorID string, before *Component) error {
+	beforeDelete: func(ctx context.Context, p *PG, tx pgx.Tx, actorID string, action scope.Set, before *Component) error {
 		if err := refusePlatformComponent(ctx, tx, before.ID); err != nil {
 			return err
 		}
@@ -294,6 +298,19 @@ var componentConfig = scopedConfig[Component]{
 		}
 		if _, err := tx.Exec(ctx, `select 1 from component where id = $1 for update`, before.ID); err != nil {
 			return fmt.Errorf("storage: lock component %s for delete: %w", before.ID, err)
+		}
+		// What it reported on others goes with it (#3820), and those rows may be
+		// outside the caller's scope. So a delete that does not reach the whole
+		// fleet may not take a service that holds any. Its links are steady
+		// here: a link write takes the service lock held above.
+		if !action.All {
+			lost, err := historyLost(ctx, tx, before.ID)
+			if err != nil {
+				return err
+			}
+			if lost.Components > 0 || lost.Systems > 0 {
+				return ErrServiceHistoryForbidden
+			}
 		}
 		if err := p.releaseFills(ctx, tx, actorID, "upstream_component_id", before.ID); err != nil {
 			return err

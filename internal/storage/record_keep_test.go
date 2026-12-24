@@ -223,3 +223,25 @@ func TestAnOutpostDeletePreviewCountsItsPlatformComponent(t *testing.T) {
 		t.Errorf("a component the caller may not delete: %v, want ErrComponentForbidden", err)
 	}
 }
+
+// A service's delete takes what it reported on others, so a person whose delete
+// reaches only the service may not take it: that history is on rows they may not
+// be able to see. Deleting it then needs a delete over the whole fleet. A service
+// that holds nothing on others is theirs to delete (#3820).
+func TestAScopedDeleteOfAServiceKeepsTheHistoryItHoldsOnOthers(t *testing.T) {
+	t.Parallel()
+	r := newStartRig(t)
+	scoped := scope.Set{IDs: []string{r.ids["cloud"]}}
+	r.hand("d1", "codec-1")
+	r.sends("cloud", sent{"d1", "on", 1, r.hour(0)})
+	if err := r.gw.DeleteComponent(r.ctx, "", "cloud", all, scoped); !errors.Is(err, storage.ErrServiceHistoryForbidden) {
+		t.Fatalf("a scoped delete of a service with history on codec-1: %v, want ErrServiceHistoryForbidden", err)
+	}
+	if n := r.count(`select count(*) from component where id = $1`, r.ids["cloud"]); n != 1 {
+		t.Error("the refused delete took the service")
+	}
+	r.must(r.gw.DeleteComponent(r.ctx, "", "cloud", all, all))
+
+	r.at("cloud-2", "platform", "")
+	r.must(r.gw.DeleteComponent(r.ctx, "", "cloud-2", all, scope.Set{IDs: []string{r.ids["cloud-2"]}}))
+}

@@ -31,9 +31,9 @@ const historyLostSQL = `with l as materialized (select distinct r.downstream_com
 		or exists (select 1 from event e where e.system_id = l.s and e.upstream_component_id = $1::uuid)
 		or exists (select 1 from log_line g where g.component_id = l.c and g.upstream_component_id = $1::uuid)`
 
-func (p *PG) historyLost(ctx context.Context, service string) (HistoryLost, error) {
+func historyLost(ctx context.Context, q querier, service string) (HistoryLost, error) {
 	var n HistoryLost
-	if err := p.pool.QueryRow(ctx, fmt.Sprintf(historyLostSQL, recordRows), service).Scan(&n.Components, &n.Systems); err != nil {
+	if err := q.QueryRow(ctx, fmt.Sprintf(historyLostSQL, recordRows), service).Scan(&n.Components, &n.Systems); err != nil {
 		return n, fmt.Errorf("storage: count what loses history with %s: %w", service, err)
 	}
 	return n, nil
@@ -49,7 +49,7 @@ func (p *PG) PreviewDeleteComponent(ctx context.Context, name string, read, acti
 	if err != nil {
 		return HistoryLost{}, err
 	}
-	return p.historyLost(ctx, c.ID)
+	return historyLost(ctx, p.pool, c.ID)
 }
 
 // PreviewDeleteOutpost is PreviewDeleteComponent for an outpost's delete, which
@@ -71,5 +71,5 @@ func (p *PG) PreviewDeleteOutpost(ctx context.Context, name string, read, action
 	if component == nil {
 		return HistoryLost{}, nil
 	}
-	return p.historyLost(ctx, *component)
+	return historyLost(ctx, p.pool, *component)
 }

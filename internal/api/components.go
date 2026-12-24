@@ -522,7 +522,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Path:          "/components/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a component",
-		Description:   "Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere. A slot it fills is left with the delete, and the fill is audited. Everything it reported about other components and systems goes too, from their pages as well, whether their relationship is live or ended. What they reported themselves stays. To keep that history, end the relationships and keep the component. Ask GET /components/{name}:previewDelete how many that is. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split.",
+		Description:   "Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere. A slot it fills is left with the delete, and the fill is audited. Everything it reported about other components and systems goes too, from their pages as well, whether their relationship is live or ended. What they reported themselves stays. To keep that history, end the relationships and keep the component. Ask GET /components/{name}:previewDelete how many that is. Only a caller whose component:delete covers the whole fleet may delete a component that holds such history (403 otherwise): it may be on rows outside the caller's scope. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split.",
 	})), "component", "delete"), func(ctx context.Context, in *componentPathInput) (*struct{}, error) {
 		if err := gw.DeleteComponent(ctx, actorID(ctx), in.Name,
 			a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "delete")); err != nil {
@@ -604,6 +604,8 @@ func mapComponentErr(err error) error {
 		return huma.Error403Forbidden(ErrComponentParentOutOfScope)
 	case errors.Is(err, storage.ErrComponentForbidden):
 		return huma.Error403Forbidden("forbidden")
+	case errors.Is(err, storage.ErrServiceHistoryForbidden):
+		return huma.Error403Forbidden("this component reported values, events or log lines about other components or systems, and deleting it takes them too; that needs component:delete over the whole fleet, so ask someone who has it")
 	case errors.Is(err, storage.ErrComponentOccupied):
 		return huma.Error409Conflict("component has child components")
 	case errors.Is(err, storage.ErrComponentHasEndpoints):
