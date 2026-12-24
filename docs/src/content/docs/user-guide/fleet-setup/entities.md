@@ -94,7 +94,7 @@ component "display-1"?**), its body says what goes with it, and the red button c
 when it opens, so Enter never deletes by accident; Escape and the overlay close it too.
 
 **A delete that takes history from others says so.** A service, such as a meeting platform, reports values about other
-components and systems. When you delete it, the dialog first counts those that lose history with it, and the red
+components and systems. When you delete it, the dialog first counts those you can read that lose history with it, and the red
 button waits for that count. To keep the history, cancel, and
 [end its relationships instead](/concepts/fleet/relationships/#deleting-a-service-deletes-what-it-reported). When nothing loses any, nothing is added. If your delete covers only part of the fleet, the server refuses a service that holds history on others,
 since some may be outside your scope.
