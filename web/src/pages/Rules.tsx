@@ -940,7 +940,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   // checks both hold the save.
   const exprBad = () =>
     (d.fireExpr !== null && exprOk.fire !== true) || (d.clearMode === "custom" && d.clearExpr !== null && exprOk.clear !== true);
-  const exprWords = (ok: boolean | undefined) => (ok === false ? "The expression does not compile: see the note under it." : "The expression is still being checked.");
+  const exprWords = (ok: boolean | undefined) => (ok === false ? "The expression does not compile: see the note above." : "The expression is still being checked.");
   // The draft's own errors, and the expression sides the server has not passed:
   // one record, so the submit names every gap and the fields show theirs.
   const errors = createMemo<DraftErrors>(() => {

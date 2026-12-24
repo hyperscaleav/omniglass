@@ -278,12 +278,13 @@ function GroupGrantEditor(props: { id: string; editing: boolean; canGrant: boole
     <GrantBuilder
       userId={props.id}
       current={current()}
-      roles={(roles.data ?? []).map((r) => ({ id: r.id, label: entityLabel(r), title: [r.description, `Grants: ${(r.effective_permissions ?? r.permissions).join(", ")}`].filter(Boolean).join("\n\n") }))}
+      roles={(roles.data ?? []).map((r) => ({ id: r.id, name: r.name, label: entityLabel(r), title: [r.description, `Grants: ${(r.effective_permissions ?? r.permissions).join(", ")}`].filter(Boolean).join("\n\n") }))}
       entities={entities}
       scopeName={(id) => nameOf().get(id)}
       canGrant={props.editing && props.canGrant}
       canRevoke={props.editing && props.canRevoke}
       onSave={onSave}
+      emptyText="No grants yet. Members of this group inherit nothing from it."
       bind={props.onBind}
     />
   );

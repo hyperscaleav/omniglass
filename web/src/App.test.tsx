@@ -28,7 +28,7 @@ describe("the page title is not repeated in the top bar", () => {
     const bar = screen.getByRole("banner");
     expect(within(bar).getByRole("heading", { level: 1 }).textContent).toBe("Roles");
     expect(within(bar).getByText(/Admin/)).toBeTruthy();
-    expect(within(bar).getByText(/built-in/i)).toBeTruthy();
+    expect(within(bar).getByText(/come from the seed/i)).toBeTruthy();
     expect(within(bar).getByRole("button", { name: "Search and jump" })).toBeTruthy();
   });
 

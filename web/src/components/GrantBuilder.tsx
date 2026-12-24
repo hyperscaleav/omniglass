@@ -31,14 +31,14 @@ import Tooltip from "./ui/Tooltip";
 type ScopedKind = Exclude<ScopeKind, "all" | "group">;
 const SCOPE_KINDS: ScopeKind[] = ["all", "location", "system", "component"];
 
-// A role for the picker: the id it commits, a display label, and a title tooltip
-// (the description + the permissions it grants), so an admin sees what a role
-// confers while building a grant.
-export type RolePick = { id: string; label: string; title: string };
+// A role for the picker: the id it commits, the name and label it is shown by,
+// and a title tooltip (the description + the permissions it grants), so an admin
+// sees what a role confers while building a grant. The id is never shown.
+export type RolePick = { id: string; name: string; label: string; title: string };
 
 type Stage = "role" | "kind" | "entity" | "op";
 type Suggestion =
-  | { kind: "role"; value: string; label: string; title?: string; depth?: number }
+  | { kind: "role"; value: string; name: string; label: string; title?: string; depth?: number }
   | { kind: "scope"; value: ScopeKind; label: string; depth?: number }
   | { kind: "entity"; value: string; label: string; depth: number }
   | { kind: "op"; value: ScopeOp; label: string; hint: string; depth?: number };
@@ -55,6 +55,8 @@ export default function GrantBuilder(props: {
   canGrant: boolean;
   canRevoke: boolean;
   onSave: (diff: { adds: GrantRef[]; removes: ExistingGrant[] }) => Promise<void>;
+  // What to say when there are no grants: it differs for a user and a group.
+  emptyText: string;
   // When present, the builder hides its own preview / Save row and hands its commit
   // (and revert, and dirty flag) up, so a parent (a detail blade's Save) drives the
   // grant commit as part of one edit session. `commit` rethrows on failure.
@@ -96,8 +98,8 @@ export default function GrantBuilder(props: {
     const t = text().trim().toLowerCase();
     if (stage() === "role") {
       return props.roles
-        .filter((r) => r.id.toLowerCase().includes(t) || r.label.toLowerCase().includes(t))
-        .map((r) => ({ kind: "role", value: r.id, label: r.label, title: r.title }) as Suggestion);
+        .filter((r) => r.name.toLowerCase().includes(t) || r.label.toLowerCase().includes(t))
+        .map((r) => ({ kind: "role", value: r.id, name: r.name, label: r.label, title: r.title }) as Suggestion);
     }
     if (stage() === "kind") {
       return SCOPE_KINDS.filter((k) => k.includes(t)).map((k) => ({ kind: "scope", value: k, label: k }) as Suggestion);
@@ -214,12 +216,15 @@ export default function GrantBuilder(props: {
           ? "match: at or under, under only, just this"
           : `${pendKind()}…`;
 
+  // A staged grant holds the picked role's id; a saved one already holds its name.
+  const roleName = (role: string): string => props.roles.find((r) => r.id === role)?.name ?? role;
+
   // A scoped chip shows the operator glyph so the scope is legible at a glance
   // (= just this, ≥ at or under, > under only); the all scope has no operator.
   const chipLabel = (g: GrantRef): string => {
-    if (g.scope_kind === "all") return `${g.role} @ all`;
+    if (g.scope_kind === "all") return `${roleName(g.role)} @ all`;
     const name = (g.scope_id && props.scopeName(g.scope_id)) || g.scope_id;
-    return `${g.role} @ ${TREE_OP[g.scope_op ?? "subtree"].glyph} ${g.scope_kind}:${name}`;
+    return `${roleName(g.role)} @ ${TREE_OP[g.scope_op ?? "subtree"].glyph} ${g.scope_kind}:${name}`;
   };
 
   const diff = createMemo(() => pendingDiff(props.current, draft()));
@@ -246,7 +251,7 @@ export default function GrantBuilder(props: {
       <div class="eyebrow mb-1.5">Role grants</div>
       {/* Chip row: existing grants (kept or marked for removal) then staged adds. */}
       <div class="flex flex-wrap items-center gap-1.5">
-        <For each={chipStates(props.current, draft())} fallback={<span class="text-xs text-faint">No grants yet. This user can sign in but has no permissions.</span>}>
+        <For each={chipStates(props.current, draft())} fallback={<span class="text-xs text-faint">{props.emptyText}</span>}>
           {(c) => (
             <Tooltip as="span" tabIndex={0}
               class={["inline-flex items-center gap-1 rounded-field border py-[3px] pl-2.5 pr-1 font-data text-[11px]", {
@@ -288,7 +293,7 @@ export default function GrantBuilder(props: {
           >
             <Show when={pendRole()}>
               <span class="font-data text-[11px] text-muted">
-                {pendRole()} @
+                {roleName(pendRole())} @
                 {stage() === "entity" ? ` ${pendKind()}:` : stage() === "op" ? ` ${pendKind()}:${(pendEntity() && props.scopeName(pendEntity())) || pendEntity()} ` : ""}
               </span>
             </Show>
@@ -333,8 +338,8 @@ export default function GrantBuilder(props: {
                       onMouseEnter={() => setSel(i())}
                     >
                       <span class={{ "font-data": s.kind !== "scope" && s.kind !== "op" && s.kind !== "role" }}>{s.label}</span>
-                      <Show when={s.kind === "role" && s.value !== s.label}>
-                        <span class="font-data text-[11px] text-faint">{(s as { value: string }).value}</span>
+                      <Show when={s.kind === "role" && s.name.toLowerCase() !== s.label.toLowerCase()}>
+                        <span class="font-data text-[11px] text-faint">{(s as { name: string }).name}</span>
                       </Show>
                       <Show when={stage() === "role"}>
                         <span aria-hidden="true" class="ml-auto text-xs text-faint">?</span>

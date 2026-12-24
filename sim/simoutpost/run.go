@@ -257,8 +257,12 @@ func Run(ctx context.Context, cfg Config) error {
 		if st := impairs.status(); st.Error != "" {
 			log.Warn("impairments did not apply", "error", st.Error)
 		}
-		for _, err := range subs.reconcile(components, engine.Components()) {
+		failed, recovered := subs.reconcile(components, engine.Components())
+		for _, err := range failed {
 			log.Warn("a webhook subscription did not apply", "error", err)
+		}
+		for _, what := range recovered {
+			log.Info("a webhook subscription applies again", "what", what)
 		}
 	}
 	pull()

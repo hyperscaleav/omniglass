@@ -22,18 +22,20 @@ entirely, a position in a system that a component fills (a table microphone, a m
 grant or deny the other.
 :::
 
-**Admin > Roles** (with `role:read:admin`) is the catalog of the built-in roles on the same list surface as Users
+**Admin > Roles** (with `role:read:admin`) is the catalog of roles on the same list surface as Users
 and User groups: a directory row per role (its **name**, whether it is **official**, what it inherits, and how many
-permissions it confers), ordered least to most powerful (viewer, operator, deploy, admin, owner). Open a row for
+permissions it holds, the same number its blade shows as **Held**), ordered least to most powerful (viewer, operator, deploy, admin, owner). Open a row for
 its read-only **blade**, which shows the role's permissions as a **net** view against the full set of
 capabilities the platform enforces (the **permission universe**). A `Held / Missing / All` toggle switches
 between the permissions the role **holds**, the ones it is **missing**, and the whole universe with each lit or
 dimmed, listed one per line in alphabetical order. Held is resolved the same way the role acts at runtime
 (inheritance, wildcards, and the read floor applied), so `viewer` holds only the reads it can reach (no
-`secret:read`, no admin-tier reads), `admin` holds nearly everything, `owner` holds all of it, and an
+`secret:read`, no admin-tier reads), `owner` holds all of it, `admin`
+holds every one of them today too (it is still not the superuser: it cannot make itself owner), and an
 admin-sensitive permission like `audit:read:admin` is tinted for its `:admin` tier. It is a teaching surface: it
-renders the real seeded roles against the real routed capabilities, not a static table. Today the built-in
-roles are read-only.
+renders the real seeded roles against the real routed capabilities, not a static table. Roles come from the
+seed and are read-only here. An **official** role ships with Omniglass. A role without that mark is a local one, such
+as the Telemetry pusher a lab seeds.
 
 The same matrix, rendered here from the seed itself (`make gen`) with inheritance, wildcards, and
 the read floor resolved exactly as the authorizer resolves them at runtime:
@@ -147,4 +149,4 @@ From the CLI a direct grant is `omniglass user grant create alice --role viewer 
 
 ## Limits today
 
-- **No custom roles.** The built-in roles are the only roles; an admin cannot create a role with a chosen permission set or edit one on the blade. Tracked in [#527](https://github.com/hyperscaleav/omniglass/issues/527).
+- **No custom roles.** Roles come from the seed only; an admin cannot create a role with a chosen permission set or edit one on the blade. Tracked in [#527](https://github.com/hyperscaleav/omniglass/issues/527).
