@@ -118,8 +118,9 @@ func refuseHistoryOutside(ctx context.Context, tx pgx.Tx, service string, edits 
 // PreviewDeleteComponent is what deleting the component would take from others:
 // how many components and systems hold history it reported (#3820), and how many
 // of those the caller may not edit, which has the delete refused. The counts are
-// over all of them: some may be outside the caller's read, and a warning that
-// left them out would say less is lost than is. The component resolves in read
+// over all of them, though some may be outside the caller's read, and that is
+// meant (ADR-3820, decision 9): a warning that left them out would say less is
+// lost than is. It names none. The component resolves in read
 // and must be inside action, the delete's own, as the delete checks it.
 func (p *PG) PreviewDeleteComponent(ctx context.Context, name string, read, action scope.Set, edits Edits) (HistoryLost, error) {
 	c, err := resolveScoped(ctx, p.pool, componentConfig, name, read, action)

@@ -101,7 +101,8 @@ costs.
   row's own uuid, and reads resolve the fork over the shipped row, so no foreign key or URL learns
   about it ([ADR-0095](/developer/architecture/decisions/adr-0095/)).
 - **Ownership is an exclusive arc**: an owner kind plus one typed foreign key and a CHECK that exactly
-  one is set ([core entities](/concepts/fleet/core-entities/#ownership-the-exclusive-arc)).
+  one is set ([core entities](/concepts/fleet/core-entities/#ownership-the-exclusive-arc)). The one exception is
+  a row about a record nothing is linked to, whose owner is the record ([below](#a-services-records)).
 - **Lineage lives on the derived row.** A property row carries its provenance (`observed`,
   `calculated`, `intended`, `declared`) and a CHECK enforces which lineage pointer each must carry: an
   intended value names its command while that command exists, and a calculated one its rule. When a

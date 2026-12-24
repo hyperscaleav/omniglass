@@ -43,7 +43,8 @@ refs: [3820, 3624, 3739, 3760, 3778, 3889, 3773, 3840, 3879, 3987, 1282, 2865]
      component are two sources, and one ending leaves the other's value standing.
   9. **Deleting a service deletes everything it reported,** and the console, the API and the CLI say first how
      many components and systems lose history. It is a count with no names, since some may be outside what the
-     person may read. It takes the right to edit every one of them, `component:update` or `system:update`, as
+     person may read. That a person learns how many there are outside their access is accepted: leaving them out
+     would say less is lost than is, and a refusal that gave no number would not say whom to ask. It takes the right to edit every one of them, `component:update` or `system:update`, as
      purging a link takes it on both ends. With any outside that, the delete is refused and says how many. The
      delete checks this itself, once nothing more can be reported or linked, so a link approved after the
      warning counts. Deleting an outpost already takes a right over every outpost, which only an admin of the

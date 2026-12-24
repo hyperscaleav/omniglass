@@ -96,8 +96,13 @@ asked for that. So open each platform's own page, read the **Manages** card, and
 [record it came from](/concepts/fleet/relationships/#who-reported-a-value-and-what-it-is-about), so purging a wrong
 link takes its values back. The upgrade moves no stored value and changes none. It names the record of a metric
 where the platform only ever had one link to that component or system. Older properties, events and log lines do not
-name theirs, so purging a wrong link leaves those on the component. The upgrade reads the whole of the property,
-event and log line tables to build their new indexes, so allow for that on a large database.
+name theirs, so purging a wrong link leaves those on the component.
+
+**This upgrade reads your largest tables.** It checks and indexes the property, event and log line tables, one
+after the other. Reads go on meanwhile, and nothing can be written to a table while its indexes are built. On a
+test machine it took 13 seconds in all, and at most 4 for one table, with 5 million properties, 5 million events
+and 10 million log lines. Time grows with the size of the tables. The server is stopped while it migrates, and
+your outposts keep what they collect until it is back.
 
 **Deleting a platform takes more rights than it did.** It now takes history from the components and systems the
 platform reported on, so it needs the right to edit each of them. Someone who holds less is refused, and told how
