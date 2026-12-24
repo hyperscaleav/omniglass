@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -176,7 +177,8 @@ func newLabPerfCheckCmd() *cobra.Command {
 			"only on the host the baseline was generated on; on another they read reported. A gated figure is the " +
 			"median of the runs, and fails only past its tolerance and past the runs' combined spread. Runs that spread " +
 			"past the tolerance read noisy, which does not fail. A figure better than its tolerance reads improved: " +
-			"refresh the baseline.\n\n" +
+			"refresh the baseline. A p95 latency's tolerance is its percent of the baseline or " +
+			strconv.FormatFloat(labfootprint.LatencyFloorMS, 'g', -1, 64) + " ms, whichever is more.\n\n" +
 			"Runs are invalid, and no figure is compared, when they measured another fleet, window or device set than " +
 			"the baseline's, or an outpost restarted, changed fleet or carried an impairment during the window.",
 		Args: cobra.NoArgs,
