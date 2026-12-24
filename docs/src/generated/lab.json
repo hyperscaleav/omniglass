@@ -100,7 +100,7 @@
     {
       "id": "add-a-component",
       "title": "Add a component",
-      "description": "Add a display to a system from the Simulation page, with a simulated device as its address, pick its credential, test it, and land on its collected values.",
+      "description": "Add a display, test it, and see its values.",
       "lab": [],
       "setup": []
     },
