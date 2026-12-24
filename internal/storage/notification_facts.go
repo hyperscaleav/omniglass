@@ -54,6 +54,16 @@ func factTime(t *time.Time) string {
 	return t.UTC().Format(time.RFC3339)
 }
 
+// parseFactTime reads a time factTime wrote; nil for an empty or unreadable
+// one, so one odd row never fails a list.
+func parseFactTime(s string) *time.Time {
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return nil
+	}
+	return &t
+}
+
 var alarmFactKeys = []labelKey[alarmFactRow]{
 	{Name: "Component", Summary: "The component's name.", value: func(f alarmFactRow) string { return f.component }},
 	{Name: "ComponentLabel", Summary: "How the component reads: its label, else its name.", value: func(f alarmFactRow) string {

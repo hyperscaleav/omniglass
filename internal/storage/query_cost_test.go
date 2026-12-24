@@ -1951,3 +1951,68 @@ func componentsBesideManyLinksPath(name string, analyzed bool) querycost.Path {
 		},
 	}
 }
+
+// inboxRows gives one person items delivered inbox entries about one alarm,
+// and their fleet-wide read; it returns the person's uuid.
+func inboxRows(t testing.TB, db *querycost.DB, items int, status, channel string) string {
+	t.Helper()
+	db.Exec(t, `insert into component (name, product_id) select 'panel', (select id from product limit 1)`)
+	db.Exec(t, unreachableSQL, `panel`)
+	var id string
+	if err := db.Conn.QueryRow(context.Background(), `insert into users (kind) values ('person') returning id::text`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	db.Exec(t, `insert into person (user_id, username) values ($1::uuid, 'ada')`, id)
+	db.Exec(t, `insert into notification (alarm_id, component_id, transition, rule_name, type_name, target_name, subject, text, facts,
+			status, channel, recipient_user_id, recipient_name, created_at, next_attempt_at)
+		select a.id, a.component_id, 'raised', 'r', 'alarm-raised', 't', 's', 'x',
+			jsonb_build_object('RaisedAt', '2026-12-22T14:43:43Z', 'ClearedAt', ''), $1, $2, $3::uuid, 'ada',
+			now() - n * interval '1 second', now() - n * interval '1 second'
+		from alarm a cross join generate_series(1, $4::int) n`, status, channel, id, items)
+	return id
+}
+
+// A person opens their inbox, which has grown over the years (#3899).
+func TestQueryCostOfReadingAnInbox(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "read a page of a person's inbox",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			id := inboxRows(t, db, items, storage.NotificationSent, storage.DeliveryInbox)
+			return func() error {
+				box, err := gw.ListInbox(ctx, id, storage.InboxFilter{Limit: 100}, all, all)
+				if err == nil && (box.Unread != items || box.Notifications[0].RaisedAt == nil) {
+					return fmt.Errorf("inbox = %d unread, first %+v", box.Unread, box.Notifications[0])
+				}
+				return err
+			}
+		},
+	})
+}
+
+// The delivery tick takes the next due message from a long queue (#3899).
+func TestQueryCostOfDeliveringTheNextMessage(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "deliver the next due message of a long queue",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			inboxRows(t, db, items, storage.NotificationQueued, storage.DeliveryEmail)
+			return func() error {
+				_, err := gw.DeliverNext(ctx, func(context.Context, storage.NotificationSend) storage.SendResult {
+					return storage.SendResult{OK: true, Status: 250}
+				})
+				return err
+			}
+		},
+	})
+}

@@ -113,6 +113,8 @@ type inboxWire struct {
 		Channel   string `json:"channel"`
 		Recipient string `json:"recipient"`
 		Subject   string `json:"subject"`
+		Text      string `json:"text"`
+		RaisedAt  string `json:"raised_at"`
 		ReadAt    *string
 	} `json:"notifications"`
 	Unread int `json:"unread"`
@@ -170,6 +172,11 @@ func TestAGroupIsToldInTheirInboxOnlyWhatEachCanRead(t *testing.T) {
 	}
 	if len(b.Notifications) != 1 || b.Notifications[0].Alarm != two.ID || b.Notifications[0].Channel != "inbox" {
 		t.Fatalf("bob reads display-2 alone; his inbox = %+v", b)
+	}
+	// The entry carries when its alarm was raised as a field, and its text
+	// holds no machine time (#3899).
+	if n := b.Notifications[0]; n.RaisedAt == "" || strings.Contains(n.Text, n.RaisedAt) {
+		t.Fatalf("bob's entry = %+v, want a raised_at the text does not repeat", n)
 	}
 
 	// bob cannot mark alice's display-1 entry read: it is not his.

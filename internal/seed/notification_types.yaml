@@ -6,6 +6,8 @@
 # read-only; an operator writes their own beside them. A template the sandbox
 # refuses fails the seed run naming the row. An alarm is on a component or a
 # system (#3204), and only that one's facts are filled, so each message picks.
+# Neither message writes when the alarm was raised or cleared: each channel says
+# that its own way (#3899), the inbox in the reader's time zone and an email in UTC.
 notification_types:
   - name: alarm-raised
     label: Alarm raised
@@ -15,8 +17,8 @@ notification_types:
     subject: "[{{.SeverityLabel}}] {{if .System}}{{.SystemLabel}}{{else}}{{.ComponentLabel}}{{end}}: {{.Message}}"
     text: |-
       {{if .System}}{{.SystemLabel}}{{else}}{{.ComponentLabel}}{{end}}{{if .Location}} at {{.Location}}{{end}} raised a {{.SeverityLabel}} alarm: {{.Message}}
-      Raised at {{.RaisedAt}}{{if .Rule}} by the rule {{.Rule}}{{end}}.
-      {{if .Link}}{{.Link}}{{end}}
+      {{if .Rule}}Raised by the rule {{.Rule}}.
+      {{end}}{{if .Link}}{{.Link}}{{end}}
   - name: alarm-cleared
     label: Alarm cleared
     description: >-
@@ -25,5 +27,4 @@ notification_types:
     subject: "[Cleared] {{if .System}}{{.SystemLabel}}{{else}}{{.ComponentLabel}}{{end}}: {{.Message}}"
     text: |-
       {{if .System}}{{.SystemLabel}}{{else}}{{.ComponentLabel}}{{end}}{{if .Location}} at {{.Location}}{{end}} cleared its {{.SeverityLabel}} alarm: {{.Message}}
-      Raised at {{.RaisedAt}}, cleared at {{.ClearedAt}}.
       {{if .Link}}{{.Link}}{{end}}

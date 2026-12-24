@@ -4,6 +4,7 @@ import Inbox from "./Inbox";
 import { type Me } from "../lib/auth";
 import { type Inbox as InboxRead, type InboxEntry } from "../lib/inbox";
 import { reply, serve, type Table, type Req } from "../testing/server";
+import { fmtTime } from "../lib/format";
 import { ago, freezeClock } from "../testing/clock";
 
 // The clock stands still (#3499), so every age below is exact.
@@ -76,6 +77,17 @@ describe("Inbox", () => {
     expect(within(rows[0]).getByRole("button", { name: /Mark read/ })).toBeTruthy();
     expect(within(rows[1]).queryByRole("button", { name: /Mark read/ })).toBeNull();
     expect(screen.getByTestId("inbox-unread-count").textContent).toBe("1");
+  });
+
+  it("says when the alarm was raised and cleared in the reader's own time", async () => {
+    const [raised_at, cleared_at] = [ago(3_600_000), ago(120_000)];
+    await mount({
+      all: { notifications: [entry({ id: "n-3", raised_at }), entry({ id: "n-4", transition: "cleared", raised_at, cleared_at }), entry({ id: "n-5" })], unread: 3 },
+    });
+    const [raised, cleared, none] = await screen.findAllByTestId("inbox-entry");
+    expect(within(raised).getByTestId("inbox-entry-times").textContent).toBe(`Raised ${fmtTime(raised_at)}`);
+    expect(within(cleared).getByTestId("inbox-entry-times").textContent).toBe(`Raised ${fmtTime(raised_at)}, cleared ${fmtTime(cleared_at)}`);
+    expect(within(none).queryByTestId("inbox-entry-times")).toBeNull();
   });
 
   it("names a system alarm's system and links to it", async () => {

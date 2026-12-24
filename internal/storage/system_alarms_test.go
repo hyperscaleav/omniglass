@@ -2,7 +2,6 @@ package storage_test
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 
@@ -354,8 +353,8 @@ func TestASystemAlarmsMessagesNameTheSystem(t *testing.T) {
 		if n.Subject != subject {
 			t.Errorf("%s subject = %q, want %q", n.Transition, n.Subject, subject)
 		}
-		if body := "System 101 at Hq " + verb + " High alarm: " + a.Message + "\n"; !strings.HasPrefix(n.Text, body) {
-			t.Errorf("%s text = %q, want it to start %q", n.Transition, n.Text, body)
+		if body := "System 101 at Hq " + verb + " High alarm: " + a.Message; n.Text != body {
+			t.Errorf("%s text = %q, want %q", n.Transition, n.Text, body)
 		}
 	}
 }
