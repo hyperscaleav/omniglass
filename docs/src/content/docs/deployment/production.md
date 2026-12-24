@@ -99,6 +99,11 @@ where the platform only ever had one link to that component or system. Older pro
 name theirs, so purging a wrong link leaves those on the component. The upgrade reads the whole of the property,
 event and log line tables to build their new indexes, so allow for that on a large database.
 
+**Deleting a platform takes more rights than it did.** It now takes history from the components and systems the
+platform reported on, so it needs the right to edit each of them. Someone who holds less is refused, and told how
+many are outside their access
+([what a delete takes](/concepts/fleet/relationships/#deleting-a-service-deletes-what-it-reported)).
+
 ## Sizing PostgreSQL
 
 Postgres ships with settings sized for a small machine it shares with other work, and a fleet's
