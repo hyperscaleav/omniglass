@@ -1458,6 +1458,7 @@ func approveCostPath(name, kind string) querycost.Path {
 			"from manages_relationship":                         own,
 			"property_type property_type where id":              own,
 			"from unmatched_record where upstream_component_id": own,
+			"from component where id in (select e from":         own,
 			"select exists (select $4 from":                     own,
 			"select greatest( least((select s.unlinked_from":    own,
 			"insert into service_record as s":                   own,

@@ -49,7 +49,8 @@ import (
 // and pass an update, so they matter only against the one lock that keeps them
 // out: FOR UPDATE, which a delete takes. So a write that touches rows a
 // component's delete takes with it waits for the delete, or the delete for it,
-// before either holds anything the other wants: a link's end and purge take both
+// before either holds anything the other wants: a link's end and purge, and an
+// approval that moves a link (lockLiveLinkEnds), take both
 // ends' rows FOR KEY SHARE at step 5 (lockLink), and a delete takes the lock of
 // the component's own records (4) before its row, so no landing is half-way
 // through writing under them.
@@ -80,7 +81,7 @@ import (
 //	link create             4, 6
 //	link purge              4, 5 key share, 6, 7
 //	matching pass           6
-//	approval                4, 6, 7, 8, 12, 13
+//	approval                4, 5 key share (a move), 6, 7, 8, 12, 13
 //	event evaluation        8 shared, 11, 12, 13
 //
 // # What still crosses
@@ -127,4 +128,26 @@ func lockLink(ctx context.Context, tx pgx.Tx, id string) error {
 		return fmt.Errorf("storage: lock a relationship's ends: %w", err)
 	}
 	return holdRecords(ctx, tx, up, recordRef{key, value})
+}
+
+// lockLiveLinkEnds takes what an approval that moves a link needs before the
+// records (Locking): the service's records, then the rows of the component ends
+// of every live link of recs, FOR KEY SHARE, as lockLink takes them for an end.
+// The service's lock keeps those links as they are until the approval commits.
+func lockLiveLinkEnds(ctx context.Context, tx pgx.Tx, service string, recs []recordRef) error {
+	if err := lockAdvisory(ctx, tx, recordServiceLock(service)); err != nil {
+		return err
+	}
+	keys, values := make([]string, len(recs)), make([]string, len(recs))
+	for i, r := range recs {
+		keys[i], values[i] = r.keyID, r.value
+	}
+	if _, err := tx.Exec(ctx, `select 1 from component where id in (select e from `+recordRows+` r
+			cross join lateral unnest(array[r.upstream_component_id, r.downstream_component_id]) e
+			join unnest($2::text[], $3::text[]) k(key_id, value) on k.key_id = r.key_id::text and k.value = r.value
+			where r.upstream_component_id = $1::uuid and r.ended_at is null and e is not null)
+		order by id for key share`, service, keys, values); err != nil {
+		return fmt.Errorf("storage: lock the ends of the links an approval moves: %w", err)
+	}
+	return nil
 }

@@ -306,3 +306,38 @@ func TestALinkEndAndItsComponentsDeleteNeverWaitOnEachOther(t *testing.T) {
 		func(ctx context.Context) error { return gw.EndRelationship(ctx, "", id, allRelScopes()) },
 		func(ctx context.Context) error { return gw.DeleteComponent(ctx, "", "codec-1", all, all) })
 }
+
+// An approved move ends the old link, which writes rows naming its downstream
+// component. So it takes that component's row (5) before the record (6) and
+// the link's row (7), as an end does: a delete of the component, which holds
+// its row and then waits on the link's, would otherwise wait on it in a circle.
+func TestAnApprovedMoveTakesItsLocksInOrder(t *testing.T) {
+	t.Parallel()
+	r, a := moveRig(t)
+	counter := querycount.New()
+	gw, err := storage.NewPG(r.ctx, r.dsn, storage.WithQueryTracer(counter))
+	r.must(err)
+	t.Cleanup(gw.Close)
+	plain := r.gw
+	r.gw = gw
+	counter.Reset()
+	res := r.approve(a.ID, "")
+	r.gw = plain
+	r.must(res.Err)
+	storage.ExportWaitRecordValues(gw)
+	txs, wrong := lockOrder(counter.Calls())
+	for _, x := range wrong {
+		t.Errorf("an approved move takes %s", x)
+	}
+	reached := map[int]bool{}
+	for _, tx := range txs {
+		for _, s := range tx {
+			reached[s] = true
+		}
+	}
+	for _, s := range []int{4, 5, 6, 7} {
+		if !reached[s] {
+			t.Errorf("an approved move took steps %v, want step %d among them", txs, s)
+		}
+	}
+}

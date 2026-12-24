@@ -658,6 +658,14 @@ func (recordApprovals) Decide(ctx context.Context, p *PG, tx pgx.Tx, actorID str
 			return ApprovalDone{}, err
 		}
 	}
+	// An approved move ends a live link of these records, which writes rows
+	// naming its ends: their rows before the records (Locking), as an end takes
+	// them (lockLink).
+	if approve {
+		if err := lockLiveLinkEnds(ctx, tx, it.service, recs); err != nil {
+			return ApprovalDone{}, err
+		}
+	}
 	if err := holdRecords(ctx, tx, it.service, recs...); err != nil {
 		return ApprovalDone{}, err
 	}
