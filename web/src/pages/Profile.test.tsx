@@ -230,6 +230,24 @@ describe("Profile access rows", () => {
   });
 });
 
+// #3913: the password form's values live on the page, so discarding them in the
+// drawer has to empty them there too.
+describe("Profile change password", () => {
+  it("opens empty again after what was typed is discarded", async () => {
+    await mount(false);
+    fireEvent.click(await screen.findByRole("button", { name: "Change password" }));
+    const current = () => screen.getByLabelText("Current password") as HTMLInputElement;
+    await waitFor(() => expect(current()).toBeTruthy());
+    fireEvent.focusIn(current());
+    fireEvent.input(current(), { target: { value: "hunter2hunter2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(screen.queryByLabelText("Current password")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Change password" }));
+    await waitFor(() => expect(current().value).toBe(""));
+  });
+});
+
 // The Groups row reads the caller's user record, which the server gates on
 // user:read:admin over the whole fleet. A caller without it must not ask (#3934):
 // the refusal shows as a failed request and a console error on every load.

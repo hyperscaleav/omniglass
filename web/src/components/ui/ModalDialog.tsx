@@ -98,7 +98,7 @@ export default function ModalDialog(props: ModalDialogProps) {
       <Portal>
         <Overlay class={props.overlayClass ?? OVERLAY_CLASS} style={props.style} />
         <Show when={props.frameClass} fallback={content()}>
-          <div class={props.frameClass}>{content()}</div>
+          <div class={props.frameClass} style={props.style}>{content()}</div>
         </Show>
       </Portal>
     </Root>

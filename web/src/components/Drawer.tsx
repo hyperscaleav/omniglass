@@ -1,11 +1,13 @@
-import { Show, useContext } from "solid-js";
+import { Show, createEffect, createSignal, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import ModalDialog, { DialogClose, DialogHeading } from "./ui/ModalDialog";
-import { X } from "./icons";
+import ConfirmDialog from "./ui/ConfirmDialog";
+import { Trash, X } from "./icons";
 import FormActionBar from "./FormActionBar";
 import { FormActionsContext, createFormActions } from "../lib/formactions";
 import { BladeEditContext } from "../lib/blades";
 import { layerStyle } from "../lib/layers";
+import { DrawerDraftContext, createDrawerDraft } from "../lib/drawerdraft";
 
 // Drawer: a right slide-over on Kobalte Dialog. Kobalte owns focus-trap, focus
 // restore, Esc, scroll-lock, and the ARIA wiring; this styles the shell and owns
@@ -18,6 +20,10 @@ import { layerStyle } from "../lib/layers";
 // close button (e.g. a maximize button for a detail blade). footer is a slot
 // pinned under the scrolling body for a body whose input is no form submit
 // (omnibot's composer, #1167).
+//
+// A drawer holding typed input asks before Esc, a click outside or the X throws
+// it away (#3913, lib/drawerdraft). The body's own Cancel does not ask: that
+// button says what it does.
 export default function Drawer(props: {
   open: boolean;
   onClose: () => void;
@@ -37,13 +43,32 @@ export default function Drawer(props: {
   const inBlade = useContext(BladeEditContext) !== null;
   const layer = () => (props.above || inBlade ? layerStyle("drawerOverBlade") : undefined);
   const actions = createFormActions();
+  const draft = createDrawerDraft();
+  const [asking, setAsking] = createSignal(false);
+  createEffect(() => props.open, (open) => {
+    if (!open) {
+      draft.clear();
+      setAsking(false);
+    }
+  });
+  const close = () => {
+    if (draft.dirty()) setAsking(true);
+    else props.onClose();
+  };
+  const discard = () => {
+    setAsking(false);
+    draft.clear();
+    props.onClose();
+  };
   return (
+    <>
     <ModalDialog
       open={props.open}
-      onClose={props.onClose}
+      onClose={close}
       class={["fixed inset-y-0 right-0 z-60 flex w-full flex-col border-l border-base-300 bg-base-100 shadow-2xl", { "max-w-md": !props.wide, "max-w-2xl": !!props.wide }]}
       style={layer()}
     >
+      <div ref={draft.watch} class="contents">
       <header class="flex items-center justify-between gap-3 border-b border-base-300 px-4 py-3">
         <DialogHeading class="min-w-0 flex-1 truncate text-sm font-semibold">{props.title}</DialogHeading>
         <div class="flex flex-none items-center gap-1">
@@ -53,6 +78,7 @@ export default function Drawer(props: {
           </DialogClose>
         </div>
       </header>
+      <DrawerDraftContext value={draft}>
       <FormActionsContext value={actions}>
         <div class="flex-1 overflow-auto p-5">{props.children}</div>
         <Show when={props.footer}>
@@ -60,6 +86,24 @@ export default function Drawer(props: {
         </Show>
         <FormActionBar actions={actions} />
       </FormActionsContext>
+      </DrawerDraftContext>
+      </div>
     </ModalDialog>
+    <ConfirmDialog
+      open={asking() && props.open}
+      onClose={() => setAsking(false)}
+      title="Discard what you typed?"
+      cancelLabel="Keep editing"
+      // A named cancel, so it carries no x (#3886).
+      onCancel={() => setAsking(false)}
+      confirmLabel="Discard"
+      confirmIcon={Trash}
+      tone="danger"
+      onConfirm={discard}
+      style={inBlade || props.above ? layerStyle("confirmOverDrawer") : undefined}
+    >
+      <p class="text-sm">It has not been saved.</p>
+    </ConfirmDialog>
+    </>
   );
 }
