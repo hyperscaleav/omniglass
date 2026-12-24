@@ -97,6 +97,8 @@ when it opens, so Enter never deletes by accident; Escape and the overlay close 
 components and systems. When you delete it, the dialog first counts those that lose history with it, and the red
 button waits for that count. To keep the history, cancel, and
 [end its relationships instead](/concepts/fleet/relationships/#deleting-a-service-deletes-what-it-reported). When nothing loses any, nothing is added.
+When some of them are outside what you may edit, the dialog says how many and offers no delete: ask someone who can
+edit them.
 
 A location, a system or a component cannot be deleted while something still depends on it: a
 child, an endpoint it owns, a system or component placed in it. The server

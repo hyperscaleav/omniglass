@@ -559,7 +559,7 @@ service's driver [matches its records](/concepts/fleet/relationships/#when-a-dri
 the row also says what the thing is (its make, model and serial number) and what it was matched on, such as
 **Serial number SN-4BE6B5B0E6**, with what came of it: no match, or each component that has it. Those values are kept, but no system or
 component shows them until it is matched. A row leaves the list seven
-days after it was last heard. Unmatched, and the values it keeps, show only when you may update the service. A service that reports on hundreds of
+days after it was last heard. Unmatched, the values it keeps and the log lines the service sent about those records show only when you may update the service. A service that reports on hundreds of
 things shows the first 25 of each table and a **Show more** button.
 
 When the service's driver found what a record is, the link waits for a yes from someone who may edit and

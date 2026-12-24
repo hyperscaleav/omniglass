@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
 )
@@ -188,9 +189,9 @@ type lookedAgain struct {
 // and systems whose values have finished changing hands, and says whether it
 // found any. What a rule holds on a value that left (an open alarm, a streak)
 // it lets go of, as actorID, the alarm clearing with ClearReasonLinkEnded; what
-// another value holds up stays. What it could not let go of, since another write
-// held it, and what a server that stops part way left, the next look does again:
-// a component's row goes only once all is let go of there.
+// another value holds up stays. What a server that stops part way left, and what
+// it could not let go of though a second try may (releaseMayPass), the next look
+// does again: the component's row stays until then.
 //
 // only, when set, is the one component or system to look at, at once: a rule on
 // its current values lets go before the record's older values have moved, and
@@ -204,7 +205,7 @@ func (p *PG) lookAgain(ctx context.Context, actorID, only string) (bool, error) 
 	for _, h := range held {
 		if _, err := p.releaseSeries(ctx, actorID, h, clearCause{ClearReasonLinkEnded, "the record it stood on is not about this component any more"}); err != nil {
 			slog.Warn("a rule held on a record that left could not be released", "facility", "rules", "rule", h.ruleID, "component", h.component, "error", err.Error())
-			kept[h.component] = true
+			kept[h.component] = kept[h.component] || releaseMayPass(ctx, err)
 		}
 	}
 	var ids []int64
@@ -230,6 +231,15 @@ func (p *PG) lookAgain(ctx context.Context, actorID, only string) (bool, error) 
 		}
 		return p.wakeOwners(ctx, tx, sortedUnique(comps), sortedUnique(systems))
 	})
+}
+
+// releaseMayPass is whether a release that failed may pass when it is tried again:
+// another write held its locks, or the server or the database was going away.
+// Any other failure is said and not kept: it would fail the same way on every
+// pass, and rules that look back would wait there for good.
+func releaseMayPass(ctx context.Context, err error) bool {
+	var pg *pgconn.PgError
+	return ctx.Err() != nil || isDeadlock(err) || errors.As(err, &pg) && pg.Code == "55P03" || DatabaseUnavailable(err)
 }
 
 func sortedUnique(ids []string) []string { return slices.Compact(slices.Sorted(slices.Values(ids))) }
