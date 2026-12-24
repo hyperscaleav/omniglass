@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -416,6 +417,15 @@ func (p *PG) ReconcileRelationshipTypes(ctx context.Context, types []relationshi
 // type. What else a type asks of its instance, and what it refuses, is
 // insertRecordRelationship's.
 func (p *PG) CreateRelationship(ctx context.Context, actorID string, spec RelationshipSpec, sc RelationshipScopes) (*Relationship, error) {
+	r, err := onceMoved(ctx, p, func() (*Relationship, error) { return p.createRelationship(ctx, actorID, spec, sc) })
+	if err != nil {
+		return nil, err
+	}
+	p.linked(ctx, r.ID)
+	return r, nil
+}
+
+func (p *PG) createRelationship(ctx context.Context, actorID string, spec RelationshipSpec, sc RelationshipScopes) (*Relationship, error) {
 	t, ok := relationship.ByName(spec.Type)
 	if !ok {
 		return nil, ErrRelationshipTypeUnknown
@@ -562,12 +572,23 @@ func insertRecordRelationship(ctx context.Context, tx pgx.Tx, t relationship.Typ
 	// link ended first, what it was proposed for would be offered again (#3889).
 	// Its values land on what it is linked to now, so those kept for a person
 	// to read go.
-	if _, err := tx.Exec(ctx, `with answered as (
-			update service_record set first_match = false, moved = false, proposed_since = '{}'
-			where service_id = $1 and key_id = $2 and value = $3 and (first_match or moved or proposed_since <> '{}'))
-		delete from service_record_field where service_id = $1 and key_id = $2 and value = $3 and not compared`,
+	if _, err := tx.Exec(ctx, `delete from service_record_field where service_id = $1 and key_id = $2 and value = $3 and not compared`,
 		upID, keyID, spec.Value); err != nil {
-		return "", fmt.Errorf("storage: let go of what the record was proposed for and the values kept to read: %w", err)
+		return "", fmt.Errorf("storage: let go of the values kept to read: %w", err)
+	}
+	var record string
+	var moving bool
+	if err := tx.QueryRow(ctx, `insert into service_record as s (service_id, key_id, value, was_linked) values ($1, $2, $3, true)
+		on conflict (service_id, key_id, value) do update set was_linked = true, first_match = false, moved = false, proposed_since = '{}', unlinked_from = null
+		returning s.id::text, `+valuesMovingSQL("s.id"), upID, keyID, spec.Value).Scan(&record, &moving); err != nil {
+		return "", fmt.Errorf("storage: note that the record is linked: %w", err)
+	}
+	if moving {
+		return "", &valuesMovingError{record}
+	}
+	// What it sent since the link starts is about its subject now.
+	if err := giveSubject(ctx, tx, subjectWindow{record: record, kind: spec.DownstreamKind, id: downID, start: start, until: endOfTime}); err != nil {
+		return "", err
 	}
 	return id, nil
 }
@@ -584,6 +605,11 @@ type recordRef struct{ keyID, value string }
 // taken after either, a write would hold others up behind a round of the pass, or
 // deadlock with one. Taking a record twice in one transaction is harmless.
 func holdRecords(ctx context.Context, tx pgx.Tx, upID string, recs ...recordRef) error {
+	// Before any row a landing takes: no batch of the service is part way in
+	// while its records are placed.
+	if err := lockAdvisory(ctx, tx, recordServiceLock(upID)); err != nil {
+		return err
+	}
 	for _, r := range recs {
 		if err := lockAdvisory(ctx, tx, recordLockKey(upID, r.keyID, r.value)); err != nil {
 			return err
@@ -596,7 +622,7 @@ func holdRecords(ctx context.Context, tx pgx.Tx, upID string, recs ...recordRef)
 		}
 	}
 	for _, r := range recs {
-		if _, err := tx.Exec(ctx, `select 1 from service_record where service_id = $1 and key_id = $2 and value = $3 for update`,
+		if _, err := tx.Exec(ctx, `select 1 from service_record where service_id = $1 and key_id = $2 and value = $3 for no key update`,
 			upID, r.keyID, r.value); err != nil {
 			return fmt.Errorf("storage: hold the record: %w", err)
 		}
@@ -608,13 +634,16 @@ func holdRecords(ctx context.Context, tx pgx.Tx, upID string, recs ...recordRef)
 // first proposed this same thing for it, when that is what waits, so what the
 // service reported while the proposal waited counts, and otherwise now. It is
 // never before an earlier relationship of the record, of either type, ended.
+// After a wrong link was purged it is that link's start, when that is earlier:
+// what the wrong one covered was the right one's all along.
 func linkStart(ctx context.Context, tx pgx.Tx, relType, upID, keyID, value, downID string) (time.Time, error) {
 	var at time.Time
 	if err := tx.QueryRow(ctx, `select greatest(
+			least((select s.unlinked_from from service_record s where s.service_id = $1 and s.key_id = $2 and s.value = $3),
 			coalesce((select s.proposed_since[array_position(s.candidate_ids, $4::uuid)] from service_record s
 				where $5 and s.service_id = $1 and s.key_id = $2 and s.value = $3
 				  and not exists (select 1 from approval_rejection j where j.service_id = s.service_id and j.key_id = s.key_id
-					and j.value = s.value and $4::uuid = any(j.target_ids))), now()),
+					and j.value = s.value and $4::uuid = any(j.target_ids))), now())),
 			(select max(r.ended_at) from `+recordRows+` r where r.upstream_component_id = $1 and r.key_id = $2 and r.value = $3))`,
 		upID, keyID, value, downID, relType == relationship.TypeManages).Scan(&at); err != nil {
 		return at, fmt.Errorf("storage: read when a relationship starts: %w", err)
@@ -627,31 +656,53 @@ func linkStart(ctx context.Context, tx pgx.Tx, relType, upID, keyID, value, down
 // may end it (#3889): update on one end is enough, whether or not the caller
 // can read the other. A person's or a token's end writes one audit row.
 func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc RelationshipScopes) error {
+	left, err := p.endRelationship(ctx, actorID, id, sc)
+	if err != nil {
+		return err
+	}
+	// An end moves no value, so what stood on the record's goes before it
+	// answers.
+	if _, err := p.lookAgain(ctx, actorID, left); err != nil {
+		slog.Warn("what a rule held on a record that left is let go of later", "facility", "match", "error", err.Error())
+	}
+	p.settleRecordValues()
+	return nil
+}
+
+// endRelationship is EndRelationship's transaction. It returns what the record
+// left.
+func (p *PG) endRelationship(ctx context.Context, actorID, id string, sc RelationshipScopes) (left string, err error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("storage: begin end relationship: %w", err)
+		return "", fmt.Errorf("storage: begin end relationship: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := lockLink(ctx, tx, id); err != nil {
+		return "", err
+	}
 	before, err := lockRelationshipToEnd(ctx, tx, id, sc)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if err := endLockedRelationship(ctx, tx, actorID, before, time.Time{}); err != nil {
-		return err
+	if err := p.endLockedRelationship(ctx, tx, actorID, before, time.Time{}); err != nil {
+		return "", err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("storage: commit end relationship: %w", err)
+		return "", fmt.Errorf("storage: commit end relationship: %w", err)
 	}
-	return nil
+	return before.DownstreamID, nil
 }
 
 // endLockedRelationship ends a relationship lockRelationshipToEnd holds,
 // as a person does: the row stays as history, a manages one is remembered so
 // the match never proposes it again, and one audit row says who ended it. It
 // ends now, or at the time given.
-func endLockedRelationship(ctx context.Context, tx pgx.Tx, actorID string, before *Relationship, at time.Time) error {
+func (p *PG) endLockedRelationship(ctx context.Context, tx pgx.Tx, actorID string, before *Relationship, at time.Time) error {
 	if before.EndedAt != nil {
 		return ErrRelationshipEnded
+	}
+	if err := p.payDueStreaks(ctx, tx, before); err != nil {
+		return err
 	}
 	if _, err := tx.Exec(ctx, `update `+relationshipTable(before.Type)+` set ended_at = greatest(coalesce($2::timestamptz, now()), created_at) where id = $1`, before.ID, zeroNil(at)); err != nil {
 		return fmt.Errorf("storage: end relationship: %w", err)
@@ -662,6 +713,16 @@ func endLockedRelationship(ctx context.Context, tx pgx.Tx, actorID string, befor
 	after, err := readRelationship(ctx, tx, before.Type, before.ID)
 	if err != nil {
 		return fmt.Errorf("storage: read ended relationship: %w", err)
+	}
+	record, _, err := recordOf(ctx, tx, before)
+	if err != nil {
+		return err
+	}
+	if err := endMoves(ctx, tx, record, *after.EndedAt); err != nil {
+		return err
+	}
+	if err := noteRules(ctx, tx, record, before.DownstreamKind, before.DownstreamID); err != nil {
+		return err
 	}
 	return writeAuditRes(ctx, tx, actorID, "end", "relationship", before.ID, before.audit(), after.audit())
 }
@@ -693,11 +754,22 @@ func keepEnded(ctx context.Context, tx pgx.Tx, r *Relationship) error {
 // (RelationshipInUseError). It takes both ends (lockRelationshipToPurge): it
 // removes history both sides may need.
 func (p *PG) PurgeRelationship(ctx context.Context, actorID, id string, sc RelationshipScopes) error {
+	_, err := onceMoved(ctx, p, func() (struct{}, error) { return struct{}{}, p.purgeRelationship(ctx, actorID, id, sc) })
+	if err == nil {
+		p.settleRecordValues()
+	}
+	return err
+}
+
+func (p *PG) purgeRelationship(ctx context.Context, actorID, id string, sc RelationshipScopes) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin purge relationship: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := lockLink(ctx, tx, id); err != nil {
+		return err
+	}
 	before, err := lockRelationshipToPurge(ctx, tx, id, sc)
 	if err != nil {
 		return err
@@ -718,6 +790,34 @@ func (p *PG) PurgeRelationship(ctx context.Context, actorID, id string, sc Relat
 	}
 	if len(blockers) > 0 {
 		return &RelationshipInUseError{Commands: blockers}
+	}
+	// A purged link was never true: what it made about its subject has none
+	// again.
+	record, keyID, err := recordOf(ctx, tx, before)
+	if err != nil {
+		return err
+	}
+	// Every value that came through it goes, however the device dated it,
+	// unless another link of the record names the same thing: then its time is
+	// all that tells the two apart.
+	w := subjectWindow{record: record, kind: ownerRecord, wasKind: before.DownstreamKind, was: before.DownstreamID, start: before.CreatedAt, until: *before.EndedAt}
+	var again, moving bool
+	if err := tx.QueryRow(ctx, `select `+valuesMovingSQL("nullif($6, '')::uuid")+`, exists (select 1 from `+recordRows+` r where r.upstream_component_id = $1 and r.key_id = $2 and r.value = $3
+		and coalesce(r.downstream_component_id, r.downstream_system_id) = $4::uuid and r.id <> $5::uuid)`,
+		before.UpstreamID, keyID, before.Value, before.DownstreamID, before.ID, record).Scan(&moving, &again); err != nil {
+		return fmt.Errorf("storage: read the record's other relationships: %w", err)
+	}
+	if moving {
+		return &valuesMovingError{record}
+	}
+	if !again {
+		w.start, w.until = time.Unix(0, 0).UTC(), endOfTime
+	}
+	if err := giveSubject(ctx, tx, w); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `update service_record set unlinked_from = least(unlinked_from, $2::timestamptz) where id = nullif($1, '')::uuid`, record, before.CreatedAt); err != nil {
+		return fmt.Errorf("storage: note since when the record waits: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `delete from `+relationshipTable(before.Type)+` where id = $1`, before.ID); err != nil {
 		return fmt.Errorf("storage: purge relationship: %w", err)

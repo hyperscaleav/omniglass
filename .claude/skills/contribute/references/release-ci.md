@@ -132,8 +132,8 @@ make story ID=<id> SKIP_BUILD=1  # or ./bin/omniglass lab run
 ```
 
 `make fetch-build MAIN=1` takes the image `main` last published instead, with the binary inside it;
-check out the commit it names before you record. That image's version label is `latest`, not the
-commit, so a lab runs it only when told: `./bin/omniglass lab run --image omniglass:dev-<commit>`
+check out the commit it names before you record. A `main` image published before #3970 is labelled
+`latest`, not its commit, so a lab runs it only when told: `./bin/omniglass lab run --image omniglass:dev-<commit>`
 (the fetch prints the line). `make story` passes it on its own.
 
 **Build** (plain `make`, or `make story` without `SKIP_BUILD`) when you changed the code. A fetched

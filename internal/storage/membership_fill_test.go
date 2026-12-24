@@ -139,7 +139,7 @@ func TestDeletingAFillerEndsItsFillAndNeedsNoWriteOnTheSlotsSystem(t *testing.T)
 
 	// The admin of the projector alone: no grant on room-101 at all.
 	own := scope.Set{IDs: []string{f.projector}}
-	if err := f.gw.DeleteComponent(f.ctx, "", f.projectorN, own, own); err != nil {
+	if err := f.gw.DeleteComponent(f.ctx, "", f.projectorN, own, own, storage.Edits{Components: own, Systems: own}); err != nil {
 		t.Fatalf("deleting a component that fills a slot on a system outside its scope = %v, want deleted", err)
 	}
 	ownSys := scope.Set{IDs: []string{elsewhere}}

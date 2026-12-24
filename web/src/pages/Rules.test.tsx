@@ -449,6 +449,9 @@ describe("Rules page", () => {
     const submit = screen.getByText("Create rule").closest("button") as HTMLButtonElement;
     fireEvent.click(submit);
     expect((await screen.findByTestId("form-problems")).textContent).toContain("Fires when");
+    // The field's line points at the note with the line and column, which sits above it (#3917).
+    const pointer = screen.getByText("The expression does not compile: see the note above.");
+    expect(diag.compareDocumentPosition(pointer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(reqs.some((r) => r.method === "POST" && r.url.endsWith("/event-rules"))).toBe(false);
     typeExpression(area, "value > 40");
     await screen.findByTestId("expression-ok", {}, { timeout: 2000 });
@@ -927,8 +930,10 @@ describe("the rule form, found and explained (#2432)", () => {
     expect(problems.textContent).toBe("To create the rule, fill in Name, Reads and Fires when it reads.");
     expect(within(problems).getAllByRole("button").map((b) => b.textContent)).toEqual(["Name", "Reads", "Fires when it reads"]);
     expect(document.activeElement).toBe(screen.getByLabelText("Name"));
-    // Each field says what it wants beside itself, and each name in the list goes to its field.
-    expect(screen.getByText("A name for the rule.")).toBeTruthy();
+    // Each field says it is required beside itself, and each name in the list goes to its field.
+    expect(screen.getByText("A name is required.")).toBeTruthy();
+    expect(screen.getByText("Reads is required: choose a property or metric.")).toBeTruthy();
+    expect(screen.getByText("A value is required: the one to compare against.")).toBeTruthy();
     fireEvent.click(within(problems).getByRole("button", { name: "Reads" }));
     expect(document.activeElement).toBe(screen.getByLabelText("Reads"));
     expect(writes).toHaveLength(0);

@@ -201,8 +201,9 @@ func TestEndJoinLeaveAndComponentStatus(t *testing.T) {
 	}
 }
 
-// A room is added idle, a room the account knows keeps its call, and a room that
-// reads offline cannot be added over: the state a room is added in is idle or in-call.
+// A room is added idle, and adding a room the account already knows changes
+// nothing: it keeps its call, or the offline it reads while its codec or bar is
+// unplugged (#3966).
 func TestAddingARoomKeepsItsCall(t *testing.T) {
 	f := spectest.NewFake(Spec(), Name)
 	call(t, f, "POST /api/rooms", `{"id": "hq-conf-1"}`)
@@ -211,8 +212,11 @@ func TestAddingARoomKeepsItsCall(t *testing.T) {
 		t.Errorf("added %v, kept %v", f.Read("status.rooms.hq-conf-1.state"), f.Read("status.rooms.zr-huddle-north.state"))
 	}
 	_ = f.Write("status.rooms.hq-conf-1.state", "offline")
-	if res := call(t, f, "POST /api/rooms", `{"id": "hq-conf-1"}`); res.Status != 400 || !strings.Contains(string(res.Body.([]byte)), `"value":"offline"`) {
-		t.Errorf("adding over an offline room: %d %s", res.Status, res.Body)
+	if res := call(t, f, "POST /api/rooms", `{"id": "hq-conf-1"}`); res.Status >= 300 {
+		t.Errorf("adding a known offline room: %d %s", res.Status, res.Body)
+	}
+	if got := f.Read("status.rooms.hq-conf-1.state"); got != "offline" {
+		t.Errorf("an offline room added again reads %v, want offline kept", got)
 	}
 	if res := call(t, f, "POST /api/rooms", `{"id": "a.b"}`); res.Status != 400 {
 		t.Errorf("a room id with a dot: %d", res.Status)

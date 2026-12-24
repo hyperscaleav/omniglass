@@ -14,7 +14,7 @@ import Eyebrow from "../components/Eyebrow";
 import InfoTip from "../components/InfoTip";
 import ExpressionField from "../components/ExpressionField";
 import ExpressionNotes from "../components/ExpressionNotes";
-import Picker, { PICKER_CLASS } from "../components/ui/Picker";
+import KeyPicker from "../components/KeyPicker";
 import Collapsible from "../components/ui/Collapsible";
 import AlarmTimeline, { createTimelineToggles } from "../components/AlarmTimeline";
 import { eventTypesQuery } from "../lib/event_types";
@@ -43,7 +43,7 @@ import { ownerPropertiesQuery } from "../lib/owner_properties";
 import { alarmsForRuleHref } from "../lib/alarmqueue";
 import { componentInstancesQuery } from "../lib/component_instances";
 import { nounWords, rowNoun } from "../lib/instance_groups";
-import { humanizeName, placeOf, readsKeyFromParam, readsOptions, readsValue, ruleFormPrefill, type RuleFormPrefill } from "../lib/rule_form";
+import { humanizeName, placeOf, readsKeyFromParam, readsValue, ruleFormPrefill, type RuleFormPrefill } from "../lib/rule_form";
 import { createFieldFocus, formProblems } from "../lib/form_problems";
 import { fromEventPreview } from "../lib/rule_preview";
 import RulePreview, { pointBody } from "../components/RulePreview";
@@ -940,7 +940,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   // checks both hold the save.
   const exprBad = () =>
     (d.fireExpr !== null && exprOk.fire !== true) || (d.clearMode === "custom" && d.clearExpr !== null && exprOk.clear !== true);
-  const exprWords = (ok: boolean | undefined) => (ok === false ? "The expression does not compile: see the note under it." : "The expression is still being checked.");
+  const exprWords = (ok: boolean | undefined) => (ok === false ? "The expression does not compile: see the note above." : "The expression is still being checked.");
   // The draft's own errors, and the expression sides the server has not passed:
   // one record, so the submit names every gap and the fields show theirs.
   const errors = createMemo<DraftErrors>(() => {
@@ -962,13 +962,13 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   // within its location, and two of the same name answer 409.
   const ownMetrics = useRead(effectiveMetricsQuery, () => watched() && ([watched()!.id] as const));
   const ownProperties = useRead(ownerPropertiesQuery, () => watched() && (["component", watched()!.id] as const));
-  const readsChoices = createMemo(() => {
+  const onComponent = createMemo(() => {
     const keys = [
       ...(ownMetrics.data ?? []).map((m) => readsValue("metric", m.metric_type_name)),
       ...(ownProperties.data ?? []).map((x) => readsValue("property", x.property_type_name)),
     ];
     const w = watched();
-    return readsOptions({ metrics: metrics.data ?? [], properties: properties.data ?? [], onComponent: w && keys.length ? { label: entityLabel(w), keys } : undefined });
+    return w && keys.length ? { label: entityLabel(w), keys } : undefined;
   });
   // The watched component's instances of the key (#2889): the rule may name
   // one, its criteria then wrapped in it. A rule already on an instance the
@@ -991,7 +991,6 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   };
   const readsMeta = createMemo(() => (d.lane === "metric" ? metrics.data?.find((m) => m.name === d.sampleKey) : properties.data?.find((x) => x.name === d.sampleKey)));
   const readsLabel = () => (readsMeta() ? entityLabel(readsMeta()!) : d.sampleKey);
-  const keyValue = () => (d.sampleKey ? `${d.lane}:${d.sampleKey}` : "");
   // A property's data type types its value (a bool property compares true or
   // false), which is how the builder's comparison lowers.
   const dataType = () => (d.lane === "property" ? properties.data?.find((x) => x.name === d.sampleKey)?.data_type : undefined);
@@ -1146,13 +1145,14 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
 
       <FieldRow label="Reads" info={RULE_HINTS.reads}>
         <div ref={focus.register("sampleKey")}>
-          <Picker
-            options={readsChoices()}
-            value={keyValue() || null}
-            onChange={(v) => { if (v) pickKey(v); }}
-            placeholder="Type to find a metric or property…"
-            aria-required="true"
-            class={`${PICKER_CLASS}${shown("sampleKey") ? " input-error" : ""}`}
+          <KeyPicker
+            metrics={metrics.data ?? []}
+            properties={properties.data ?? []}
+            onComponent={onComponent()}
+            sampleKey={d.sampleKey}
+            lane={d.lane}
+            onChange={(key, lane) => pickKey(readsValue(lane, key))}
+            invalid={!!shown("sampleKey")}
           />
         </div>
         {err("sampleKey")}

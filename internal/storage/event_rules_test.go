@@ -152,7 +152,7 @@ func TestEventRuleEdgeCases(t *testing.T) {
 		t.Fatal(err)
 	}
 	bindComponents(t, gw, "on-doomed", "doomed")
-	if err := gw.DeleteComponent(ctx, "", "doomed", all, all); err != nil {
+	if err := gw.DeleteComponent(ctx, "", "doomed", all, all, storage.Edits{Components: all, Systems: all}); err != nil {
 		t.Fatal(err)
 	}
 	if err := gw.DeleteMetricType(ctx, "", "doomed-metric"); err != nil {

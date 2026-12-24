@@ -116,6 +116,14 @@ func TestTheProposedSinceBackfillCommitsInBatches(t *testing.T) {
 			array[(select id from component where name = 'codec')], '2026-12-01T00:00:00Z'
 		from generate_series(1, $1::int) n`, records)
 	must(err)
+	// What each transaction updated. The rows' own stamps do not say it: a later
+	// migration that adds a column with a default writes every row again.
+	_, err = conn.Exec(ctx, `create table public.batch_size (xid xid8, n bigint);
+		create function public.note_batch() returns trigger language plpgsql as $$
+			begin insert into public.batch_size select pg_current_xact_id(), count(*) from written; return null; end $$;
+		create trigger note_batch after update on public.service_record referencing new table as written
+			for each statement execute function public.note_batch()`)
+	must(err)
 	must(migrate.Run(dsn))
 	count := func(sql string) (n int) {
 		t.Helper()
@@ -125,8 +133,7 @@ func TestTheProposedSinceBackfillCommitsInBatches(t *testing.T) {
 	if n := count(`select count(*) from service_record where proposed_since = array['2026-12-01T00:00:00Z'::timestamptz]`); n != records {
 		t.Errorf("%d records have the time their finding was made, want all %d", n, records)
 	}
-	// Each row says which transaction wrote it.
-	if n := count(`select max(n) from (select count(*) as n from service_record group by xmin) x`); n > most {
-		t.Errorf("one transaction wrote %d records, want at most %d", n, most)
+	if n := count(`select coalesce(max(n), 0) from (select sum(n)::bigint as n from public.batch_size group by xid) x`); n == 0 || n > most {
+		t.Errorf("one transaction updated %d records, want at most %d and some", n, most)
 	}
 }

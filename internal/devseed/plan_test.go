@@ -790,9 +790,11 @@ func TestThePlatformsRecordsMatchWhatTheSeedLinked(t *testing.T) {
 	if len(left) != 1 {
 		t.Fatalf("the rooms left to approve are %v, want one", left)
 	}
+	// A record the seed linked and its platform has not reported yet has a row
+	// (#3820) and nothing found for it.
 	var disagree int
 	if err := conn.QueryRow(ctx, `select count(*) from service_record s join manages_relationship r on r.upstream_component_id = s.service_id
-		and r.key_id = s.key_id and r.value = s.value where s.outcome is distinct from 'matched' or s.moved`).Scan(&disagree); err != nil {
+		and r.key_id = s.key_id and r.value = s.value where s.outcome <> 'matched' or s.moved`).Scan(&disagree); err != nil {
 		t.Fatal(err)
 	}
 	if disagree != 0 {

@@ -128,7 +128,7 @@ func (f *recordsE2E) push(tok, component string, records ...map[string]any) push
 // landed is every booking-count stored, as "<owner kind> <owner name>=value".
 func (f *recordsE2E) landed() map[string]int {
 	f.t.Helper()
-	rows, err := f.conn.Query(f.ctx, `select m.owner_kind || ' ' || coalesce(s.name, c.name) || '=' || m.value
+	rows, err := f.conn.Query(f.ctx, `select m.owner_kind || ' ' || coalesce(s.name, c.name, (select r.value from service_record r where r.id = m.record_id)) || '=' || m.value
 		from `+storagetest.MetricRows+` m join metric_type t on t.id = m.metric_type_id
 		left join system s on s.id = m.system_id left join component c on c.id = m.component_id
 		where t.name = 'booking-count'`)
@@ -174,8 +174,8 @@ func wantLanded(t *testing.T, got map[string]int, want ...string) {
 }
 
 // Each record lands on the system its relationship names, the service's own
-// value lands on the service, and a record nothing matches lands nowhere and
-// waits in the service's unmatched records. The system's page shows the value and says it
+// value lands on the service, and a record nothing matches is kept, about
+// nothing but itself (#3820), and waits in the service's unmatched records. The system's page shows the value and says it
 // was pushed.
 func TestAServicesRecordsLandOnTheSystemsItManages(t *testing.T) {
 	t.Parallel()
@@ -199,7 +199,7 @@ func TestAServicesRecordsLandOnTheSystemsItManages(t *testing.T) {
 	if r.Accepted.Metrics != 4 || r.Accepted.Properties != 1 || r.Accepted.Records != 4 || len(r.Rejected) != 1 || r.Rejected[0].Name != "no-such-key" {
 		t.Fatalf("push = %+v, want 4 metrics and 1 property in 4 records, and no-such-key rejected", r)
 	}
-	wantLanded(t, f.landed(), "component bookings=9", "system sys-a=1", "system sys-b=2")
+	wantLanded(t, f.landed(), "component bookings=9", "system sys-a=1", "system sys-b=2", "record R-3=3")
 	if got := f.unmatched("bookings"); !reflect.DeepEqual(got, map[string]bool{"R-3": true}) {
 		t.Errorf("unmatched = %v, want R-3 alone", got)
 	}
@@ -253,7 +253,7 @@ func TestABookingServicesRecordsLandOnTheRoomsItSchedules(t *testing.T) {
 	if r.Accepted.Metrics != 2 || len(r.Rejected) != 0 {
 		t.Fatalf("push = %+v, want both records' metrics taken", r)
 	}
-	wantLanded(t, f.landed(), "system sys-c=4")
+	wantLanded(t, f.landed(), "system sys-c=4", "record B-2=5")
 	if got := f.unmatched("bookings"); !reflect.DeepEqual(got, map[string]bool{"B-2": true}) {
 		t.Errorf("unmatched = %v, want B-2 alone", got)
 	}
@@ -271,7 +271,7 @@ func TestAPushTokenNeverDecidesWhereARecordLands(t *testing.T) {
 
 	// Another service's record, named exactly as that service names it.
 	f.push(tok, "bookings", record("R-9", 66))
-	wantLanded(t, f.landed())
+	wantLanded(t, f.landed(), "record R-9=66")
 	if got := f.unmatched("bookings"); !got["R-9"] {
 		t.Errorf("R-9 is not in the sender's own unmatched list: %v", got)
 	}
@@ -297,19 +297,19 @@ func TestAPushTokenNeverDecidesWhereARecordLands(t *testing.T) {
 	// Nor can the token make or end a relationship, or see one.
 	f.c.do(tok, http.MethodPost, "/relationships", manageSystemBody("bookings", "R-9", "sys-b"), http.StatusForbidden)
 	f.c.do(tok, http.MethodGet, "/components/bookings/unmatched", nil, http.StatusForbidden)
-	wantLanded(t, f.landed())
+	wantLanded(t, f.landed(), "record R-9=66")
 
 	// The answer to a matched record and to an unmatched one is the same, so
 	// a token learns nothing about what its service manages.
 	if matched, not := f.push(tok, "bookings", record("R-1", 1)), f.push(tok, "bookings", record("R-404", 1)); !reflect.DeepEqual(matched, not) {
 		t.Errorf("a matched record answers %+v and an unmatched one %+v, want the same", matched, not)
 	}
-	wantLanded(t, f.landed(), "system sys-a=1")
+	wantLanded(t, f.landed(), "system sys-a=1", "record R-9=66", "record R-404=1")
 }
 
 // A relationship routes records only while it is live: a record pushed after
-// it ends lands nowhere, and one pushed before it was made is not moved by
-// making it. The next push is what lands.
+// it ends is about nothing but itself, and one pushed before a person made it is
+// not moved by making it. The next push is what lands.
 func TestARecordLandsOnlyWhileItsRelationshipIsLive(t *testing.T) {
 	t.Parallel()
 	f := newRecordsE2E(t)
@@ -317,19 +317,19 @@ func TestARecordLandsOnlyWhileItsRelationshipIsLive(t *testing.T) {
 
 	// Pushed first, then matched: the early value stays in no system.
 	f.push(tok, "bookings", record("R-1", 1))
-	wantLanded(t, f.landed())
+	wantLanded(t, f.landed(), "record R-1=1")
 	id := f.manage("bookings", "R-1", "sys-a")
-	wantLanded(t, f.landed())
+	wantLanded(t, f.landed(), "record R-1=1")
 	if got := f.unmatched("bookings"); len(got) != 0 {
 		t.Errorf("unmatched after the relationship was made = %v, want nothing", got)
 	}
 	f.push(tok, "bookings", record("R-1", 2))
-	wantLanded(t, f.landed(), "system sys-a=2")
+	wantLanded(t, f.landed(), "record R-1=1", "system sys-a=2")
 
-	// Ended: the next push lands nowhere and waits unmatched again.
+	// Ended: the next push is the record's alone, and waits unmatched again.
 	f.c.do(f.owner, http.MethodDelete, "/relationships/"+id, nil, http.StatusNoContent)
 	f.push(tok, "bookings", record("R-1", 3))
-	wantLanded(t, f.landed(), "system sys-a=2")
+	wantLanded(t, f.landed(), "record R-1=1", "system sys-a=2", "record R-1=3")
 	if got := f.unmatched("bookings"); !got["R-1"] {
 		t.Errorf("unmatched after the end = %v, want R-1", got)
 	}
@@ -337,7 +337,7 @@ func TestARecordLandsOnlyWhileItsRelationshipIsLive(t *testing.T) {
 	// Matched to another system: only what is pushed from now on lands there.
 	f.manage("bookings", "R-1", "sys-c")
 	f.push(tok, "bookings", record("R-1", 4))
-	wantLanded(t, f.landed(), "system sys-a=2", "system sys-c=4")
+	wantLanded(t, f.landed(), "record R-1=1", "system sys-a=2", "record R-1=3", "system sys-c=4")
 }
 
 // A push owned by a system is refused, and the refusal says what to do

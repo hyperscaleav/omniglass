@@ -174,6 +174,10 @@ func (l *loop) ingestBatch(id string, now time.Time, samples []Sample) storage.I
 		ser := l.fleet.Series[s.Series]
 		var metrics *[]storage.MetricSampleWrite
 		var props *[]storage.PropertySampleWrite
+		if rec, ok := l.fleet.Records[ser.Owner]; ok && ser.Writer == WriterPush {
+			landRecord(&b, rec, ser, s.Level, now)
+			continue
+		}
 		if ser.Writer == WriterPush {
 			metrics, props = &b.Metrics, &b.Properties
 		} else {

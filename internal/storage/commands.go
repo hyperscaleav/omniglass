@@ -268,7 +268,7 @@ func (p *PG) recordIssue(ctx context.Context, tx pgx.Tx, actorID, ownerKind, own
 			metricSQL := fmt.Sprintf(`with series as (
 					insert into metric_series (metric_type_id, owner_kind, %s, instance, provenance, source)
 					values ((select id from metric_type_in_effect() metric_type where name = $3), $1, $2, $4, 'intended', 'command')
-					on conflict (owner_id, metric_type_id, instance, provenance, source, collector_outpost_id, upstream_component_id)
+					on conflict (owner_id, metric_type_id, instance, provenance, source, collector_outpost_id, upstream_component_id, record_id, record_proposal)
 						do update set source = excluded.source
 					returning id)
 				insert into metric_declared (series_id, value, event_id, command_id)

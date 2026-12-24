@@ -128,6 +128,7 @@ func newOutpostRunCmd(version string) *cobra.Command {
 					ServerURL: serverURL, Name: name, Token: token,
 					PortOffset: portOffset, Poll: poll, Impairments: impairments,
 					Pushers: pushers, World: world, ClockOffset: clockOffset,
+					PeerAddr: config.Get(simoutpost.PeerAddrEnv), PeerToken: config.Get(simoutpost.PeerTokenEnv),
 				})
 			}
 			wl, err := outpost.Run(cmd.Context(), outpostCfg)

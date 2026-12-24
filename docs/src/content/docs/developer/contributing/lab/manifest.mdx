@@ -223,7 +223,9 @@ into each site's world (`scenario.SiteWorlds`): the site's rooms with their stan
 (the largest attendance their standard's meeting knobs declare), each room's planned devices by the
 name the world gives them (`<system>-<slot>-<n>`, unique across the plan) and the simulator profile that serves them, the services with the systems each speaks for, the `calendar.meetings` knobs per standard, and a
 calendar seed taken from the scenario's name, so a room's meetings do not move when the lab is resized.
-The file is versioned (`version: 1`) and sized to the site, not the fleet.
+The file is versioned (`version: 1`) and sized to the site, not the fleet. A service that covers other
+sites brings their rooms into its world, each site marked with the outpost that serves it, so the
+[meeting platform can manage a component there](/developer/contributing/lab/scale/).
 
 The seed one-off writes the files into the lab's data volume (`world/<outpost>.json`), and each outpost
 mounts that volume read-only and finds its own file at the path in `OMNIGLASS_SIM_WORLD`, a variable the

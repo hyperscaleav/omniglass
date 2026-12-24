@@ -49,7 +49,7 @@ case "$1 $2" in
 "load "*) echo "new $FAKE_VERSION" >"$(t omniglass:dev)"; echo "new $FAKE_VERSION" >"$(t "omniglass:dev-$FAKE_VERSION")" ;;
 "tag "*) cp "$(t "$2")" "$(t "$3")" ;;
 "rmi "*|"image rm") rm -- "$(t "${@: -1}")" ;;
-"pull "*) echo "main latest" >"$(t "${@: -1}")" ;;
+"pull "*) echo "main ${FAKE_PULL_LABEL:-latest}" >"$(t "${@: -1}")" ;;
 "create "*) echo cid ;;
 "cp "*) cp "$FAKE/main-binary" "$3" ;;
 "rm "*) ;;
@@ -61,6 +61,7 @@ type fetchEnv struct {
 	t              *testing.T
 	ws, fake, path string
 	version        string
+	pullLabel      string // the version label of a pulled image
 }
 
 func newFetchEnv(t *testing.T) *fetchEnv {
@@ -136,7 +137,7 @@ func (e *fetchEnv) run(args ...string) (string, int) {
 	e.t.Helper()
 	cmd := exec.Command("bash", append([]string{"scripts/fetch-build.sh"}, args...)...)
 	cmd.Dir = e.ws
-	cmd.Env = append(os.Environ(), "PATH="+e.path, "FAKE="+e.fake, "FAKE_VERSION="+e.version)
+	cmd.Env = append(os.Environ(), "PATH="+e.path, "FAKE="+e.fake, "FAKE_VERSION="+e.version, "FAKE_PULL_LABEL="+e.pullLabel)
 	out, err := cmd.CombinedOutput()
 	if exit, ok := err.(*exec.ExitError); ok {
 		return string(out), exit.ExitCode()
@@ -237,31 +238,53 @@ func TestFetchBuildSaysWhyThereIsNoBuild(t *testing.T) {
 	}
 }
 
-func TestFetchBuildTakesMainsPublishedImage(t *testing.T) {
+// publishedMain sets up main's last published image with the given version label.
+func publishedMain(t *testing.T, label string) *fetchEnv {
+	t.Helper()
 	e := newFetchEnv(t)
-	e.version = fetchMain
+	e.version, e.pullLabel = fetchMain, label
 	e.fixture("actions/workflows/image.yml/runs?branch=main&event=push&status=success&per_page=1",
 		`{"workflow_runs":[{"head_sha":"`+fetchMain+`"}]}`)
 	e.fixture("commits/main", `{"sha":"`+fetchMain+`"}`)
 	writeFile(t, e.fake, "main-binary", "#!/bin/sh\necho omniglass version "+fetchMain+"\n")
-	out, code := e.run("main")
-	if code != 0 {
-		t.Fatalf("exit %d:\n%s", code, out)
-	}
-	// image.yml stamps the published image's version label "latest", not the
-	// commit, so the lab has to be told to run it with --image.
-	if got := e.tag("omniglass:dev-" + fetchMain); got != "main latest" {
-		t.Errorf("the private tag is %q:\n%s", got, out)
-	}
-	if !strings.Contains(out, "--image omniglass:dev-"+fetchMain) {
-		t.Errorf("the output does not say how to run it:\n%s", out)
-	}
-	marker, err := os.ReadFile(filepath.Join(e.ws, "bin/omniglass.fetched"))
-	if want := fetchMain + " " + fetchMain + " omniglass:dev-" + fetchMain; err != nil || strings.TrimSpace(string(marker)) != want {
-		t.Errorf("marker %q, %v", marker, err)
-	}
-	if _, err := os.Stat(filepath.Join(e.ws, "bin/omniglass")); err != nil {
-		t.Error(err)
+	return e
+}
+
+// An image labelled with its commit is one the lab runs as is (#3970). One
+// published before that is labelled "latest", and the lab has to be told to run
+// it with --image.
+func TestFetchBuildTakesMainsPublishedImage(t *testing.T) {
+	for name, c := range map[string]struct {
+		label string
+		named bool // the lab is told which image to run
+	}{
+		"labelled with its commit": {fetchMain, false},
+		"labelled latest":          {"latest", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := publishedMain(t, c.label)
+			out, code := e.run("main")
+			if code != 0 {
+				t.Fatalf("exit %d:\n%s", code, out)
+			}
+			if got := e.tag("omniglass:dev-" + fetchMain); got != "main "+c.label {
+				t.Errorf("the private tag is %q:\n%s", got, out)
+			}
+			if got := strings.Contains(out, "--image omniglass:dev-"+fetchMain); got != c.named {
+				t.Errorf("says to pass --image: %v, want %v:\n%s", got, c.named, out)
+			}
+			want := fetchMain + " " + fetchMain
+			if c.named {
+				want += " omniglass:dev-" + fetchMain
+			}
+			marker, err := os.ReadFile(filepath.Join(e.ws, "bin/omniglass.fetched"))
+			if err != nil || strings.TrimSpace(string(marker)) != want {
+				t.Errorf("marker %q, want %q, %v", marker, want, err)
+			}
+			if _, err := os.Stat(filepath.Join(e.ws, "bin/omniglass")); err != nil {
+				t.Error(err)
+			}
+		})
 	}
 }
 

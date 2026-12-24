@@ -872,9 +872,11 @@ Components that read the calendar:
     reboots a managed codec. A volume route takes a number from 0 to 100 and sets the
     codec's volume. A volumes list is a token-paged list of each managed component's volume
     (`device_id`, `volume`), only for components that have one. The platform does not hold these
-    values: it passes the command to the codec's own simulation in the same world and reads the volume back
-    from it. A component the platform does not list answers 404, and one it lists but cannot reach
-    answers 409. The `ucc-rooms` driver's `manages` entry for components sends a codec's `reboot` and its volume
+    values: it passes the command to the codec's own simulation and reads the volume back
+    from it. A lab with a simulator per site has the platform's simulator ask the one that serves the
+    component, over the lab's own network, so it manages the components of every site. A component the
+    platform does not list answers 404, and one it lists but cannot reach (its site's simulator does not
+    answer) answers 409. The `ucc-rooms` driver's `manages` entry for components sends a codec's `reboot` and its volume
     through these routes (see [relationships](/concepts/fleet/relationships/)), and its `volumes` poll reads
     each codec's volume back to the codec.
   - **Webhooks**, signed as every post is: a meeting's start and end at each calendar boundary, one a
@@ -1072,7 +1074,8 @@ side by side with the calendar. The meeting platform reads the same fact from th
 calendar, whichever simulator serves the component) and not from the dark component: while a source, an operator
 or a problem, has a listed component unplugged, its entry on the platform's components list reads `offline`,
 last seen when the problem began, and its room reads `offline` on the rooms list when the component is the
-room's codec or bar.
+room's codec or bar. An unplug an operator made at another site than the platform's does not read there yet
+([#4014](https://github.com/hyperscaleav/omniglass/issues/4014)).
 
 ### A simulated service posts from the start
 
@@ -1084,6 +1087,8 @@ path and signing secret, and the simulator calls the component's own subscribe r
 (`Spec.Webhook.Subscribe`) as the service's admin would. A webhook sender family also names a provision
 route (`Spec.Webhook.Provision`), through which the simulator adds a room record for every system the service manages (a component it manages is not one),
 so a meeting platform comes to speak for each system it manages (#1747); a lab's account takes its systems and components from its world instead (#2790).
+Adding a system the service already knows changes nothing. A call the service refuses is tried again on every pull, and the outpost
+log names it once, with the service's reason, when it starts to fail, and once more when it applies.
 
 The fence is two facts an outpost cannot assert: the database carries the lab mark, and the component
 sits in `127.60.0.0/16`, which only the seed allocates. Outside a lab nothing is handed out, and a real

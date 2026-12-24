@@ -18,6 +18,10 @@ func ExportSeriesNewestSQL(lane string) string {
 	return seriesNewestSQL(rules.Lane(lane), "$1::uuid", "$2::uuid", "$3", "14")
 }
 
+// ExportPropertyNewestSQL is the first of the two an evaluation asks on the
+// property lane, with the same parameters.
+func ExportPropertyNewestSQL() string { return propertyNewestSQL() }
+
 // SetRulePreviewRowCap lowers the preview's row cap for a test and returns
 // the restore.
 func SetRulePreviewRowCap(n int) func() {
@@ -69,7 +73,7 @@ func ExportRuleCandidatesSQL(lane string) string { return ruleCandidatesSQL(rule
 // ExportRuleWindowSQL is a windowed rule's window read ($1 component, $2 key,
 // $3 instance, $4 bucket seconds, $5 buckets, $6 samples a bucket), so a
 // test can EXPLAIN it.
-const ExportRuleWindowSQL = ruleWindowSQL
+var ExportRuleWindowSQL = ruleWindowSQL
 
 // ExportWindowBucketSamples is the most samples a window's bucket reads.
 const ExportWindowBucketSamples = windowBucketSamples

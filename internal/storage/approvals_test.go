@@ -367,7 +367,7 @@ func (fakeSource) List(context.Context, pgx.Tx, storage.ApprovalFilter, storage.
 		Permissions: []storage.LinkRight{{End: "upstream", Permission: "component:update"}}, CanApprove: true}}, nil
 }
 
-func (f fakeSource) Decide(_ context.Context, _ pgx.Tx, _ string, d storage.ApprovalDecision, _ bool, _ storage.ApprovalScopes) (storage.ApprovalDone, error) {
+func (f fakeSource) Decide(_ context.Context, _ *storage.PG, _ pgx.Tx, _ string, d storage.ApprovalDecision, _ bool, _ storage.ApprovalScopes) (storage.ApprovalDone, error) {
 	*f.decided = append(*f.decided, d.ID)
 	return storage.ApprovalDone{}, nil
 }

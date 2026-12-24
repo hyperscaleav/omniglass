@@ -10,7 +10,7 @@ import type { ExistingGrant } from "../lib/grantdraft";
 // handed to onSave. The staging semantics are unit-tested in lib/grantdraft; this
 // proves the wiring, including that nothing is applied until Save (stage -> preview
 // -> save).
-const roles = ["admin", "viewer", "operator"].map((id) => ({ id, label: id, title: `${id} permissions` }));
+const roles = ["admin", "viewer", "operator"].map((id) => ({ id, name: id, label: id, title: `${id} permissions` }));
 const locNodes: TreeNode[] = [
   { id: "loc-boi", value: "loc-boi", label: "boi", parentId: null, rank: 0 },
   { id: "loc-sjc", value: "loc-sjc", label: "sjc", parentId: null, rank: 0 },
@@ -21,7 +21,7 @@ const scopeName = (id: string): string | undefined => ({ "loc-boi": "boi", "loc-
 function mount(current: ExistingGrant[] = []) {
   const onSave = vi.fn().mockResolvedValue(undefined);
   const utils = render(() => (
-    <GrantBuilder userId="p1" current={current} roles={roles} entities={entities} scopeName={scopeName} canGrant canRevoke onSave={onSave} />
+    <GrantBuilder emptyText="none" userId="p1" current={current} roles={roles} entities={entities} scopeName={scopeName} canGrant canRevoke onSave={onSave} />
   ));
   return { onSave, ...utils };
 }
@@ -122,6 +122,7 @@ describe("GrantBuilder", () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
     const { getByRole, queryByLabelText } = render(() => (
       <GrantBuilder
+        emptyText="none"
         userId="p1"
         current={[]}
         roles={roles}
@@ -149,6 +150,31 @@ describe("GrantBuilder", () => {
     expect(queryByText("Save grants")).toBeTruthy();
     fireEvent.click(getByText_("Cancel", queryByText));
     expect(queryByText("Save grants")).toBeFalsy();
+  });
+
+  // A real role's id is a uuid and its name is not (#3924).
+  it("shows a role by name in the picker and the staged grant, never by id", () => {
+    const id = "01a29e34-c97b-7977-97f5-0fb2b1a7f4a1";
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const { container, getByRole, getByText, queryByLabelText } = render(() => (
+      <GrantBuilder emptyText="none" userId="p1" current={[]} roles={[{ id, name: "viewer", label: "Viewer", title: "reads" }]} entities={entities} scopeName={scopeName} canGrant canRevoke onSave={onSave} />
+    ));
+    const input = getByRole("combobox");
+    fireEvent.input(input, { target: { value: "view" } });
+    expect(getByRole("option").textContent).toContain("Viewer");
+    expect(container.textContent).not.toContain(id);
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(container.textContent).toContain("viewer @"); // the role held while the scope is picked
+    expect(container.textContent).not.toContain(id);
+
+    typeEnter(input, "all");
+    expect(queryByLabelText("Remove staged viewer @ all")).toBeTruthy();
+    expect(container.textContent).not.toContain(id);
+
+    // The id is still what is sent: a bare name can be ambiguous (ADR-0318).
+    fireEvent.click(getByText("Save grants"));
+    expect(onSave.mock.calls[0][0].adds[0].role).toBe(id);
   });
 });
 

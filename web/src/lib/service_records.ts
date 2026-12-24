@@ -16,7 +16,7 @@ import { query } from "@solidjs/router";
 // for it). A RELATIONSHIP says which system or component a record is about,
 // and the record's values land there: manages (commands can go back through
 // the service too) or schedules (a booking service's system). A record with no
-// relationship is UNMATCHED: its values land nowhere until one is made. Making
+// relationship is UNMATCHED: its values are kept, and shown nowhere, until one is made. Making
 // one takes edit and command rights on both components, or update on both ends
 // when it leads to a system, and update on either end ends it (#3889). Only
 // someone who may update the service sees its unmatched records.

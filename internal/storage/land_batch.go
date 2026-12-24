@@ -128,6 +128,30 @@ func (f *FannedRows) keyed() []keyedWrite {
 	return out
 }
 
+// subject is what a fanned row says it is about, and the record it names.
+type subject struct {
+	kind, id string
+	record   *RecordRef
+}
+
+// subjects is what each fanned row says it is about.
+func (f *FannedRows) subjects() []subject {
+	out := make([]subject, 0, len(f.Metrics)+len(f.Properties)+len(f.Events)+len(f.LogLines))
+	for _, r := range f.Metrics {
+		out = append(out, subject{r.OwnerKind, r.OwnerID, r.Record})
+	}
+	for _, r := range f.Properties {
+		out = append(out, subject{r.OwnerKind, r.OwnerID, r.Record})
+	}
+	for _, r := range f.Events {
+		out = append(out, subject{r.OwnerKind, r.OwnerID, r.Record})
+	}
+	for _, r := range f.LogLines {
+		out = append(out, subject{r.OwnerKind, r.OwnerID, r.Record})
+	}
+	return out
+}
+
 // LandBatch writes one ingest batch in ONE transaction: its receipt, then
 // every sink. It reports Landed false, writing nothing, when the batch id
 // already landed. A refused or failed row among the batch's top-level rows
@@ -266,6 +290,9 @@ func (p *PG) landBatch(ctx context.Context, b IngestBatch, isolate bool, drop ma
 		}
 		groups, err := capTableReads(ctx, bt, b.groups())
 		if err != nil {
+			return err
+		}
+		if err := placeRecords(ctx, bt, groups, b.BatchID != ""); err != nil {
 			return err
 		}
 		var selfOutpost string

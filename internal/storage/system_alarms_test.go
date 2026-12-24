@@ -2,6 +2,7 @@ package storage_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -315,5 +316,46 @@ func TestASystemAlarmIsSnoozedOnItsIdentity(t *testing.T) {
 	}
 	if told != 1 {
 		t.Fatalf("after unsnoozing, %d raised rows told, want the alarm announced again once", told)
+	}
+}
+
+// The official messages name the system on a system's alarm (#3923): the
+// inbox shows them as written, so a blank name reads "[High] : ...".
+func TestASystemAlarmsMessagesNameTheSystem(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	if _, err := f.gw.UpdateSystem(f.ctx, "", "room-101", storage.SystemPatch{Label: new("System 101")}, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.gw.CreateNotificationTarget(f.ctx, "", storage.NotificationTargetSpec{Name: "hook", Kind: storage.ChannelWebhook,
+		URL: "https://hooks.example.com/ops"}, f.all, storage.SecretUse{}, storage.PeopleUse{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.gw.CreateActionRule(f.ctx, "", storage.ActionRuleSpec{Name: "page-systems", On: []string{"raised", "cleared"},
+		When: `system != ""`, Targets: []string{"hook"}}, f.all); err != nil {
+		t.Fatal(err)
+	}
+	a := f.raise(t, "high")
+	if _, err := f.gw.ExportClearSystemAlarm(f.ctx, f.sysID, a.ID, storage.ClearReasonResolved); err != nil {
+		t.Fatal(err)
+	}
+	ns, err := f.gw.ListNotifications(f.ctx, storage.NotificationFilter{AlarmID: a.ID}, scope.Set{}, f.all, storage.RecipientView{All: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ns) != 2 {
+		t.Fatalf("notifications = %d, want one raised and one cleared", len(ns))
+	}
+	for _, n := range ns {
+		subject, verb := "[High] System 101: "+a.Message, "raised a"
+		if n.Transition == "cleared" {
+			subject, verb = "[Cleared] System 101: "+a.Message, "cleared its"
+		}
+		if n.Subject != subject {
+			t.Errorf("%s subject = %q, want %q", n.Transition, n.Subject, subject)
+		}
+		if body := "System 101 at Hq " + verb + " High alarm: " + a.Message + "\n"; !strings.HasPrefix(n.Text, body) {
+			t.Errorf("%s text = %q, want it to start %q", n.Transition, n.Text, body)
+		}
 	}
 }

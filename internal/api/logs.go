@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
@@ -133,7 +134,7 @@ func registerLogRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/logs",
 		Summary:     "List a component's recent log lines",
-		Description: "Returns the component's recent raw log lines (the ingest lane of ADR-0066, distinct from typed events), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and source, with the sources the window carries. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
+		Description: "Returns the component's recent raw log lines (the ingest lane of ADR-0066, distinct from typed events), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and source, with the sources the window carries. A service's own lines include those it reported about records nothing links yet, for a caller who may update it. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
 	}, "component", "read"), func(ctx context.Context, in *componentLogsInput) (*logsOutput, error) {
 		rng, err := historyRange(in.Since, in.Until, logHistoryWindow)
 		if err != nil {
@@ -143,7 +144,15 @@ func registerLogRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err != nil {
 			return nil, mapComponentErr(err)
 		}
-		rows, err := gw.ListComponentLogs(ctx, comp.ID, rng, logReadLimit, in.filter())
+		// What a service reported about records nothing links is for whoever
+		// may update it, here as on its unmatched list.
+		filter := in.filter()
+		if _, err := gw.GetComponent(ctx, comp.ID, a.scopeFor(ctx, "component", "update")); err == nil {
+			filter.Unlinked = true
+		} else if !errors.Is(err, storage.ErrComponentNotFound) {
+			return nil, huma.Error500InternalServerError("read logs")
+		}
+		rows, err := gw.ListComponentLogs(ctx, comp.ID, rng, logReadLimit, filter)
 		if err != nil {
 			// mapRefErr first: comp.ID is always a uuid (GetComponent above
 			// already resolved it), so ListComponentLogs's own resolve can
@@ -156,7 +165,7 @@ func registerLogRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 			}
 			return nil, huma.Error500InternalServerError("read logs")
 		}
-		sources, err := gw.ListComponentLogSources(ctx, comp.ID, rng)
+		sources, err := gw.ListComponentLogSources(ctx, comp.ID, rng, filter.Unlinked)
 		if err != nil {
 			return nil, huma.Error500InternalServerError("read log sources")
 		}

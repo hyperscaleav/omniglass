@@ -39,6 +39,7 @@ type obsRig struct {
 	ev   storage.Evaluator
 	ids  map[string]string // name -> id
 	rels map[string]string // service name -> relationship id
+	recs map[string]string // service name -> the record it is on
 	rule *storage.EventRule
 	seq  int
 }
@@ -47,7 +48,7 @@ func newObsRig(t *testing.T, evaluator string) *obsRig {
 	t.Helper()
 	f := newHealthFixture(t)
 	ctx := context.Background()
-	r := &obsRig{healthFixture: f, ctx: ctx, ids: map[string]string{}, rels: map[string]string{}}
+	r := &obsRig{healthFixture: f, ctx: ctx, ids: map[string]string{}, rels: map[string]string{}, recs: map[string]string{}}
 	for _, n := range []string{"codec-1", "ucc-a", "ucc-b"} {
 		if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: n}, f.all, f.all, f.all, f.all, f.all); err != nil {
 			t.Fatal(err)
@@ -81,7 +82,7 @@ func (r *obsRig) manage(t *testing.T, service, record string) string {
 	if err != nil {
 		t.Fatalf("%s manages codec-1: %v", service, err)
 	}
-	r.rels[service] = rel.ID
+	r.rels[service], r.recs[service] = rel.ID, record
 	return rel.ID
 }
 
@@ -98,6 +99,7 @@ func (r *obsRig) send(t *testing.T, service string, value float64) {
 	} else {
 		w.OwnerID = r.ids["codec-1"]
 		w.Source = service + "/feed"
+		w.Record = &storage.RecordRef{IdentityKey: storage.IdentityKey{Key: "ucc-room-id", Value: r.recs[service]}}
 		b.Fanned = &storage.FannedRows{Writer: storage.FanoutWriter(r.ids[service]), Relationships: []string{r.rels[service]}, Metrics: []storage.MetricSampleWrite{w}}
 	}
 	if res, err := r.ev.Land(r.ctx, b); err != nil || !res.Landed {
@@ -302,7 +304,8 @@ func TestASetThatDoesNotChangeWritesNothing(t *testing.T) {
 		ctx := storage.WithEvalAccount(r.ctx, &evalStatements{})
 		b := storage.IngestBatch{BatchID: "obs-again", Writer: storage.OutpostWriter("", "")}
 		b.Fanned = &storage.FannedRows{Writer: storage.FanoutWriter(r.ids["ucc-a"]), Relationships: []string{r.rels["ucc-a"]},
-			Metrics: []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.ids["codec-1"], Key: "participant-count", Value: 36, Source: "ucc-a/feed", TS: time.Now()}}}
+			Metrics: []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.ids["codec-1"], Key: "participant-count", Value: 36, Source: "ucc-a/feed", TS: time.Now(),
+				Record: &storage.RecordRef{IdentityKey: storage.IdentityKey{Key: "ucc-room-id", Value: "rec-a"}}}}}
 		if res, err := ev.Land(ctx, b); err != nil || !res.Landed {
 			t.Fatalf("land: %+v, %v", res, err)
 		}

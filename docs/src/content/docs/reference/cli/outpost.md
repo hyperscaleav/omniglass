@@ -63,7 +63,7 @@ Delete an outpost
 omniglass outpost delete <name>
 ```
 
-Decommissions an outpost: a hard delete that cascades its endpoints, their derived tasks, its outpost-owned tags and self-telemetry, its platform component, and its enrollment credential. Component telemetry it collected is unaffected. Requires an all-scope action. Gated by outpost:delete. Hard delete: the row is removed.
+Decommissions an outpost: a hard delete that cascades its endpoints, their derived tasks, its outpost-owned tags and self-telemetry, its platform component, and its enrollment credential. Telemetry it collected from a component's own endpoint stays. What its platform component reported about other components and systems goes, from their pages as well: ask GET /outposts/{name}:previewDelete how many that is. It takes component:update on each such component and system:update on each such system: with any outside the caller's scope the delete is refused (403), with a count and no names. Requires an all-scope action. Gated by outpost:delete. Hard delete: the row is removed.
 
 Example:
 
@@ -176,6 +176,22 @@ Example:
 
 ```sh
 omniglass outpost log list <name>
+```
+
+### `omniglass outpost previewDelete`
+
+Preview an outpost delete
+
+```
+omniglass outpost previewDelete <name>
+```
+
+Says what deleting the outpost would take from others, and deletes nothing. Its platform component goes with it, and with that everything the platform component reported about other components and systems. Counts those that hold some of it, and gives the delete's refusal when any are outside the caller's component:update or system:update scope. Requires an all-scope action, as the delete does. Gated by outpost:delete.
+
+Example:
+
+```sh
+omniglass outpost previewDelete <name>
 ```
 
 ### `omniglass outpost removeTag`

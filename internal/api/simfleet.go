@@ -646,7 +646,7 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 				for _, id := range made {
 					_ = gw.DeleteEndpoint(context.WithoutCancel(ctx), actorID(ctx), id, all, all)
 				}
-				_ = gw.DeleteComponent(context.WithoutCancel(ctx), actorID(ctx), c.ID, all, all)
+				_ = gw.DeleteComponent(context.WithoutCancel(ctx), actorID(ctx), c.ID, all, all, storage.Edits{Components: all, Systems: all})
 			}
 			if err != nil {
 				undo()

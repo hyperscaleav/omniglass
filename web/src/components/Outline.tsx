@@ -287,7 +287,7 @@ export default function Outline(props: {
                   <button
                     type="button"
                     tabindex={-1}
-                    class="grid h-4 w-4 flex-none cursor-pointer place-items-center rounded text-faint hover:text-base-content"
+                    class="og-tap grid h-4 w-4 flex-none cursor-pointer place-items-center rounded text-faint hover:text-base-content"
                     aria-label={expanderName(isOpen(), node()!.chain[node()!.chain.length - 1].label, expanderWithin((r() as { within: string }).within, node()!.chain))}
                     onClick={(e) => { e.stopPropagation(); if (r().kind === "location") props.onToggle(node()!, e.altKey); }}
                   >
