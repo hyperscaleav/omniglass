@@ -176,7 +176,7 @@ export default function Picker(props: PickerProps) {
     />
   );
   const button = () => (
-    <Trigger aria-label="Show suggestions" class="flex-none text-faint hover:text-base-content">
+    <Trigger aria-label="Show suggestions" class="og-tap flex-none text-faint hover:text-base-content">
       <ChevronDown size={15} />
     </Trigger>
   );

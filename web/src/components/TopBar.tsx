@@ -38,20 +38,23 @@ function Trail(props: { crumbs: Crumb[] }) {
   onSettled(() => {
     const node = el;
     if (!node || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => setWidth(node.clientWidth));
+    // The room for crumbs: clientWidth counts the padding that keeps the
+    // ellipsis button's tap area from being clipped (#3938).
+    const room = () => node.clientWidth - (parseFloat(getComputedStyle(node).paddingLeft) || 0) * 2;
+    const ro = new ResizeObserver(() => setWidth(room()));
     ro.observe(node);
-    setWidth(node.clientWidth);
+    setWidth(room());
     return () => ro.disconnect();
   });
   const small = createPhone(SMALL_QUERY);
   const parts = () => collapseTrail(props.crumbs, trailBudget(width()), small());
   const sep = () => <span class="flex-none text-faint">/</span>;
   return (
-    <nav ref={(node) => (el = node)} aria-label="Breadcrumb" data-testid="breadcrumb" class="flex min-w-0 items-baseline gap-1.5 overflow-hidden whitespace-nowrap text-xs text-muted">
+    <nav ref={(node) => (el = node)} aria-label="Breadcrumb" data-testid="breadcrumb" class="-m-1.5 flex min-w-0 items-baseline gap-1.5 overflow-hidden whitespace-nowrap p-1.5 text-xs text-muted">
       <For each={parts().head}>{(c, i) => <>{i() > 0 && sep()}<TrailLink crumb={c} class={parts().tail.length === 0 && i() === parts().head.length - 1 ? "min-w-0 truncate" : ""} /></>}</For>
       <Show when={parts().hidden.length > 0}>
         {parts().head.length > 0 && sep()}
-        <Popover class="btn btn-quiet btn-xs btn-square h-4 min-h-0 w-4 flex-none self-center" aria-label="Show hidden path" title="Show hidden path" placement="bottom-start" contentClass="menu z-50 w-56 rounded-box border border-base-300 bg-base-100 p-1.5 shadow-2xl focus:outline-none" content={
+        <Popover class="btn btn-quiet btn-xs btn-square og-tap h-4 min-h-0 w-4 flex-none self-center" aria-label="Show hidden path" title="Show hidden path" placement="bottom-start" contentClass="menu z-50 w-56 rounded-box border border-base-300 bg-base-100 p-1.5 shadow-2xl focus:outline-none" content={
           <ul data-testid="trail-menu" class="flex flex-col">
             <For each={parts().hidden}>{(c) => <li><TrailLink crumb={c} /></li>}</For>
           </ul>
@@ -73,14 +76,14 @@ export default function TopBar(props: { section: string; title?: string | JSX.El
       <Show when={props.onOpenNav}>
         {(open) => <Button square icon={PanelLeft} onClick={open()} title="Open navigation" label="Open navigation" class="flex-none text-faint" />}
       </Show>
-      <div data-testid="page-header" class="flex min-w-0 flex-1 flex-col justify-center overflow-hidden py-1">
+      <div data-testid="page-header" class="-mx-1.5 flex min-w-0 flex-1 flex-col justify-center overflow-hidden px-1.5 py-1">
         <div data-testid="header-line-1" class="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
           <Show when={props.kind} fallback={<Show when={props.section}>
             <span class="eyebrow flex-none text-base-content/70">{props.section.replaceAll(" · ", " / ")} /</span>
           </Show>}>
             {(k) => <span data-kind class="eyebrow hidden flex-none items-baseline gap-2 text-base-content/70 sm:flex"><TrailLink crumb={k()} /><span class="text-faint">/</span></span>}
           </Show>
-          <h1 class="min-w-[4ch] shrink truncate text-lg font-semibold leading-tight tracking-tight">{props.title}</h1>
+          <h1 class="-m-1.5 min-w-[calc(4ch+0.75rem)] shrink truncate p-1.5 text-lg font-semibold leading-tight tracking-tight">{props.title}</h1>
         </div>
         <Show when={props.trail?.length} fallback={<Show when={props.hint}>
           <p data-testid="header-line-2" class="hidden truncate text-xs text-muted lg:block">{props.hint}</p>
