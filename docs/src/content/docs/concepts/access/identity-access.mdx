@@ -508,6 +508,10 @@ link. So whoever makes a link must hold rights on **both sides** of it
 - **Missing one is a 403 that names it**, and says what you are missing it on. An end you cannot see is a 404.
 - **Ending one takes update on either end**, the service or what it links to. If you see wrong data on your
   own component, you can stop it.
+- **Deleting a service takes the right to edit all it reported on**: `component:update` on each of those
+  components and `system:update` on each of those systems, since they
+  [lose that history](/concepts/fleet/relationships/#deleting-a-service-deletes-what-it-reported). With any
+  outside your access it is a 403 that says how many, and names none.
 - **A driver's match only proposes.** What it finds waits on the service's own page and in
   [Approvals](/admin-guide/approvals/), and nothing links, lands or is sent until someone with both sides
   approves it. So editing a component, its serial number included, never links anything: it can only

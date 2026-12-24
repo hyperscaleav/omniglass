@@ -25,7 +25,8 @@ var errNotDeleted = errors.New("not deleted")
 // history with it, on stderr. A person at a terminal is asked whether to go on;
 // a script is told and goes on, as it did before. Any other command, and a
 // delete that takes nothing, passes with nothing said. A preview the server
-// refuses is left to the delete, which is refused the same way.
+// refuses, or one that says the delete would be, is left to the delete: its own
+// refusal gives the reason, and there is nothing to ask.
 func warnOfHistory(cmd *cobra.Command, method, path string) error {
 	m := takesHistory.FindStringSubmatch(path)
 	if method != http.MethodDelete || m == nil {
@@ -38,8 +39,9 @@ func warnOfHistory(cmd *cobra.Command, method, path string) error {
 	var lost struct {
 		Components int `json:"components_losing_history"`
 		Systems    int `json:"systems_losing_history"`
+		Refusal    string
 	}
-	if !res.OK() || json.Unmarshal(res.Body, &lost) != nil || lost.Components+lost.Systems == 0 {
+	if !res.OK() || json.Unmarshal(res.Body, &lost) != nil || lost.Components+lost.Systems == 0 || lost.Refusal != "" {
 		return nil
 	}
 	fmt.Fprintln(cmd.ErrOrStderr(), historyWarning(lost.Components, lost.Systems, m[1]))

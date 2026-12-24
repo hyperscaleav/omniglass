@@ -103,7 +103,7 @@ func TestDeletingTheServiceLeavesNoAlarmOfItsRecords(t *testing.T) {
 	if n := r.alarms("codec-1", "cleared_at is null"); n != 1 {
 		t.Fatalf("codec-1 has %d open alarms while linked, want 1", n)
 	}
-	r.must(r.gw.DeleteComponent(r.ctx, "", "cloud", all, all))
+	r.must(r.gw.DeleteComponent(r.ctx, "", "cloud", all, all, storage.Edits{Components: all, Systems: all}))
 	r.must(r.gw.EventTick(r.ctx))
 	if n := r.alarms("codec-1", "cleared_at is null"); n != 0 {
 		t.Errorf("codec-1 has %d open alarms once the service they stood on is gone", n)

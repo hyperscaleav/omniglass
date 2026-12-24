@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"slices"
@@ -249,7 +250,9 @@ func TestAnUnlinkedRecordsLinesShowToWhoMayUpdateTheService(t *testing.T) {
 			{OwnerKind: "record", UpstreamID: cloud, Source: "device-feed", Message: "the secret of d1", TS: now, Record: &storage.RecordRef{IdentityKey: key}}}}}); err != nil {
 		t.Fatal(err)
 	}
-	reads := func(tok string) string { return string(f.c.do(tok, http.MethodGet, "/components/cloud/logs", nil, http.StatusOK)) }
+	reads := func(tok string) string {
+		return string(f.c.do(tok, http.MethodGet, "/components/cloud/logs", nil, http.StatusOK))
+	}
 	viewer := f.user("lines-viewer", grant{role: "viewer", scopeKind: "component", scopeID: cloud})
 	editor := f.user("lines-editor", grant{role: "component-editor", scopeKind: "component", scopeID: cloud})
 	for who, c := range map[string]struct {
@@ -264,4 +267,57 @@ func TestAnUnlinkedRecordsLinesShowToWhoMayUpdateTheService(t *testing.T) {
 			t.Errorf("%s reads %s, want the unlinked record's line there: %v", who, body, c.all)
 		}
 	}
+}
+
+// Deleting a service takes history from what it reported on, so someone who may
+// not edit all of that is refused, with a count and no name, and the preview
+// says the same first (#3820).
+func TestDeletingAServiceTakesTheRightToEditWhatLosesHistory(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newRelationshipE2E(t)
+	matchingPlatform(f)
+	f.component("cloud", "platform")
+	f.component("panel-2", f.display)
+	cloud := entityID(t, f.c, f.owner, "/components", "cloud")
+	now := time.Now()
+	fan := &storage.FannedRows{Writer: storage.FanoutWriter(cloud)}
+	for i, c := range []string{"panel-1", "panel-2"} {
+		key := storage.IdentityKey{Key: "ucc-device-id", Value: fmt.Sprintf("d%d", i)}
+		id := entityID(t, f.c, f.owner, "/components", c)
+		var rel struct{ ID string }
+		mustJSON(t, f.c.do(f.owner, http.MethodPost, "/relationships", map[string]any{"type": "manages", "upstream": "cloud",
+			"downstream_kind": "component", "downstream": c, "key": key.Key, "value": key.Value}, http.StatusCreated), &rel)
+		fan.Relationships = append(fan.Relationships, rel.ID)
+		fan.LogLines = append(fan.LogLines, storage.LogLineWrite{OwnerKind: "component", OwnerID: id, UpstreamID: cloud, Source: "feed", Message: "about " + c, TS: now, Record: &storage.RecordRef{IdentityKey: key}})
+	}
+	if _, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: "h1", Writer: storage.PushWriter(), Fanned: fan}); err != nil {
+		t.Fatal(err)
+	}
+	preview := func(tok string) (p struct {
+		Lost    int `json:"components_losing_history"`
+		Refusal string
+	}) {
+		mustJSON(t, f.c.do(tok, http.MethodGet, "/components/cloud:previewDelete", nil, http.StatusOK), &p)
+		return p
+	}
+	const why = "1 component outside your access would lose history. Ask someone who can edit it."
+	admin := grant{role: "admin", scopeKind: "component", scopeID: cloud}
+	some := f.user("service-admin", admin, grant{role: "admin", scopeKind: "component", scopeID: entityID(t, f.c, f.owner, "/components", "panel-1")})
+	if p := preview(some); p.Lost != 2 || p.Refusal != why {
+		t.Errorf("the preview reads %+v, want 2 and %q", p, why)
+	}
+	body := string(f.c.do(some, http.MethodDelete, "/components/cloud", nil, http.StatusForbidden))
+	if !strings.Contains(body, why) || strings.Contains(body, "panel-2") {
+		t.Errorf("the refusal reads %s, want %q and no name", body, why)
+	}
+	if logs := string(f.c.do(f.owner, http.MethodGet, "/components/panel-2/logs", nil, http.StatusOK)); !strings.Contains(logs, "about panel-2") {
+		t.Errorf("panel-2 lost its history to a refused delete: %s", logs)
+	}
+	if p := preview(f.owner); p.Lost != 2 || p.Refusal != "" {
+		t.Errorf("the owner's preview reads %+v, want 2 and no refusal", p)
+	}
+	f.c.do(f.owner, http.MethodDelete, "/components/cloud", nil, http.StatusNoContent)
 }

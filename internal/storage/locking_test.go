@@ -155,7 +155,9 @@ func TestEveryWriterTakesItsLocksInOrder(t *testing.T) {
 			_, err := gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: "cloud", DownstreamKind: "component", Downstream: "codec-2", Key: "ucc-device-id", Value: "d1"}, allRelScopes())
 			return err
 		}},
-		{"service delete", []int{3, 4, 5}, func() error { return gw.DeleteComponent(r.ctx, "", "cloud", all, all) }},
+		{"service delete", []int{3, 4, 5}, func() error {
+			return gw.DeleteComponent(r.ctx, "", "cloud", all, all, storage.Edits{Components: all, Systems: all})
+		}},
 	}
 	for _, w := range writers {
 		counter.Reset()
@@ -299,7 +301,9 @@ func TestALandingAndAServiceDeleteNeverWaitOnEachOther(t *testing.T) {
 		func(ctx context.Context) error {
 			return landRecords(ctx, gw, r.ids["cloud"], "cloud", "both-1", []sent{{"d1", "on", 2, r.hour(0).Add(time.Second)}})
 		},
-		func(ctx context.Context) error { return gw.DeleteComponent(ctx, "", "cloud", all, all) })
+		func(ctx context.Context) error {
+			return gw.DeleteComponent(ctx, "", "cloud", all, all, storage.Edits{Components: all, Systems: all})
+		})
 }
 
 // Ending a link writes rows that name the component it linked, and deleting
@@ -313,7 +317,9 @@ func TestALinkEndAndItsComponentsDeleteNeverWaitOnEachOther(t *testing.T) {
 	gw := patientGateway(t, r.ctx, r.dsn)
 	bothFinish(t, r.ctx, r.dsn, `select 1 from component_event_rule where name = 'off-an-hour' for update`, nil,
 		func(ctx context.Context) error { return gw.EndRelationship(ctx, "", id, allRelScopes()) },
-		func(ctx context.Context) error { return gw.DeleteComponent(ctx, "", "codec-1", all, all) })
+		func(ctx context.Context) error {
+			return gw.DeleteComponent(ctx, "", "codec-1", all, all, storage.Edits{Components: all, Systems: all})
+		})
 }
 
 // Approving a move ends the old link, which is an end like any other.
@@ -335,5 +341,7 @@ func TestAnApprovedMoveAndTheOldComponentsDeleteNeverWaitOnEachOther(t *testing.
 			}
 			return res[0].Err
 		},
-		func(ctx context.Context) error { return gw.DeleteComponent(ctx, "", "codec-1", all, all) })
+		func(ctx context.Context) error {
+			return gw.DeleteComponent(ctx, "", "codec-1", all, all, storage.Edits{Components: all, Systems: all})
+		})
 }

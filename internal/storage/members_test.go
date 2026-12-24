@@ -321,7 +321,7 @@ func TestMembershipCascadesFromBothEnds(t *testing.T) {
 	if err := f.gw.AddMember(ctx, "", "room-b", "mic-b", f.all, f.all, f.all, f.all); err != nil {
 		t.Fatalf("add: %v", err)
 	}
-	if err := f.gw.DeleteComponent(ctx, "", "mic-b", f.all, f.all); err != nil {
+	if err := f.gw.DeleteComponent(ctx, "", "mic-b", f.all, f.all, storage.Edits{Components: f.all, Systems: f.all}); err != nil {
 		t.Fatalf("delete a component that only holds a membership: %v", err)
 	}
 
@@ -334,7 +334,7 @@ func TestMembershipCascadesFromBothEnds(t *testing.T) {
 	if err := f.gw.AssignSlot(ctx, "", "room-b", "mic", "dsp", f.all, f.all, f.all, f.all); err != nil {
 		t.Fatalf("assign: %v", err)
 	}
-	if err := f.gw.DeleteComponent(ctx, "", "dsp", f.all, f.all); err != nil {
+	if err := f.gw.DeleteComponent(ctx, "", "dsp", f.all, f.all, storage.Edits{Components: f.all, Systems: f.all}); err != nil {
 		t.Fatalf("delete a component staffing a slot = %v, want deleted with its fill (#3755)", err)
 	}
 }

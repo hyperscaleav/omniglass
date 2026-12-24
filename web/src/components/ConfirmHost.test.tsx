@@ -3,6 +3,7 @@ import { flush } from "solid-js";
 import { fireEvent, screen, waitFor, within } from "../testing/render";
 import { confirmAction, confirmDelete } from "../lib/confirm";
 import { historyWarning } from "../lib/delete_warning";
+import type { Warning } from "../lib/confirm_store";
 import { uuidFor } from "../lib/testids";
 
 const EP = uuidFor("icmp");
@@ -148,8 +149,8 @@ describe("a delete that costs other components their history", () => {
   const button = () => within(dialog()).getByRole("button", { name: "Delete component" }) as HTMLButtonElement;
 
   it("holds the delete until the answer is in, then warns", async () => {
-    let answerWith!: (t: string | null) => void;
-    const warning = vi.fn(() => new Promise<string | null>((r) => (answerWith = r)));
+    let answerWith!: (t: Warning | null) => void;
+    const warning = vi.fn(() => new Promise<Warning | null>((r) => (answerWith = r)));
     const answer = confirmDelete({ kind: "component", name: "ucc", warning });
     await screen.findByRole("alertdialog");
     expect(button().disabled).toBe(true);
@@ -172,6 +173,19 @@ describe("a delete that costs other components their history", () => {
     expect(dialog().textContent).not.toContain("Checking");
   });
 
+  // The server would refuse it: some of those components are outside what the
+  // person may edit. The dialog says so, and has nothing to press but Close.
+  it("offers no delete when the server would refuse it", async () => {
+    const why = "3 components and 1 system outside your access would lose history. Ask someone who can edit them.";
+    const answer = confirmDelete({ kind: "component", name: "ucc", warning: async () => historyWarning({ components_losing_history: 5, systems_losing_history: 1, refusal: why }, "component") });
+    await screen.findByRole("alertdialog");
+    expect((await within(dialog()).findByTestId("delete-warning")).textContent).toBe(why);
+    expect(within(dialog()).queryByRole("button", { name: "Delete component" })).toBeNull();
+    expect(dialog().textContent).not.toContain("This cannot be undone");
+    fireEvent.click(within(dialog().querySelector("footer")!).getByRole("button", { name: "Close" }));
+    await expect(answer).resolves.toBe(false);
+  });
+
   it("says when it could not check, and still lets the person delete", async () => {
     void confirmDelete({ kind: "component", name: "ucc", warning: () => Promise.reject({ status: 500 }) });
     await screen.findByRole("alertdialog");
@@ -180,15 +194,26 @@ describe("a delete that costs other components their history", () => {
   });
 
   it("drops a late answer to a dialog that has closed", async () => {
-    let late!: (t: string | null) => void;
-    void confirmDelete({ kind: "component", name: "ucc", warning: () => new Promise<string | null>((r) => (late = r)) });
+    let late!: (t: Warning | null) => void;
+    void confirmDelete({ kind: "component", name: "ucc", warning: () => new Promise<Warning | null>((r) => (late = r)) });
     await screen.findByRole("alertdialog");
     void confirmDelete({ kind: "tag", name: "floor-3" });
     await screen.findByRole("alertdialog", { name: 'Delete tag "floor-3"?' });
-    late("12 other components lose history if you delete this.");
+    late({ text: "12 other components lose history if you delete this." });
     await Promise.resolve();
     flush();
     expect(within(dialog()).queryByTestId("delete-warning")).toBeNull();
+  });
+
+  it("offers no delete of a component in the way that the server would refuse", async () => {
+    previewDeleteComponent.mockResolvedValue({ components_losing_history: 1, systems_losing_history: 0, refusal: "1 component outside your access would lose history. Ask someone who can edit it." });
+    const blocked = { status: 409, detail: "in the way", blockers: [{ kind: "component", id: CARD, name: "codec-card", label: "Codec card" }], blockers_hidden: 0 };
+    void confirmDelete({ kind: "location", name: "room", run: () => Promise.reject(blocked) });
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete location" }));
+    const list = await within(dialog()).findByTestId("delete-blockers");
+    fireEvent.click(within(list).getByRole("button", { name: "Delete component Codec card" }));
+    expect((await within(list).findByTestId("delete-warning")).textContent).toContain("outside your access");
+    expect(within(list).queryByRole("button", { name: "Confirm delete component Codec card" })).toBeNull();
   });
 
   it("warns for a component in the way too, before its own delete", async () => {

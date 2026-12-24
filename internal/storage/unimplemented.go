@@ -368,10 +368,10 @@ func (UnimplementedGateway) ComponentNameTaken(context.Context, string, *string,
 func (UnimplementedGateway) DeleteBlockersOf(context.Context, string, string, func(string) scope.Set) (*DeleteBlockers, error) {
 	return &DeleteBlockers{}, nil
 }
-func (UnimplementedGateway) DeleteComponent(context.Context, string, string, scope.Set, scope.Set) error {
+func (UnimplementedGateway) DeleteComponent(context.Context, string, string, scope.Set, scope.Set, Edits) error {
 	return nil
 }
-func (UnimplementedGateway) PreviewDeleteComponent(context.Context, string, scope.Set, scope.Set) (HistoryLost, error) {
+func (UnimplementedGateway) PreviewDeleteComponent(context.Context, string, scope.Set, scope.Set, Edits) (HistoryLost, error) {
 	return HistoryLost{}, nil
 }
 func (UnimplementedGateway) PreviewDeleteOutpost(context.Context, string, scope.Set, scope.Set) (HistoryLost, error) {

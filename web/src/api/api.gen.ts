@@ -5219,6 +5219,8 @@ export type DeletePreviewOutputBody = {
   readonly $schema?: string;
   /** How many other components hold history that this delete removes: values, events and log lines it reported about them, whether their relationship is live or ended. Every such component counts, also one you may not read, and none is named */
   components_losing_history: number;
+  /** Why the delete would be refused: some of those components and systems are outside what the caller may edit. It counts them and names none. Absent when the delete may go ahead */
+  refusal?: string;
   /** The same for systems */
   systems_losing_history: number;
 };
@@ -18562,7 +18564,7 @@ export const getDeleteComponentUrl = (name: string,) => {
 }
 
 /**
- * Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere. A slot it fills is left with the delete, and the fill is audited. Everything it reported about other components and systems goes too, from their pages as well, whether their relationship is live or ended. What they reported themselves stays. To keep that history, end the relationships and keep the component. Ask GET /components/{name}:previewDelete how many that is. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.
+ * Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere. A slot it fills is left with the delete, and the fill is audited. Everything it reported about other components and systems goes too, from their pages as well, whether their relationship is live or ended. What they reported themselves stays. To keep that history, end the relationships and keep the component. Ask GET /components/{name}:previewDelete how many that is. It takes component:update on each such component and system:update on each such system: with any outside the caller's scope the delete is refused (403), with a count and no names. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.
  * @summary Delete a component
  */
 export const deleteComponent = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteComponentResponse> => {
@@ -19886,7 +19888,7 @@ export const getListComponentLogsUrl = (name: string,
 }
 
 /**
- * Returns the component's recent raw log lines (the ingest lane of ADR-0066, distinct from typed events), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and source, with the sources the window carries. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+ * Returns the component's recent raw log lines (the ingest lane of ADR-0066, distinct from typed events), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and source, with the sources the window carries. A service's own lines include those it reported about records nothing links yet, for a caller who may update it. Gated by component:read; an out-of-scope component is a non-disclosing 404.
  * @summary List a component's recent log lines
  */
 export const listComponentLogs = async (name: string,
@@ -20869,7 +20871,7 @@ export const getPreviewDeleteComponentUrl = (name: string,) => {
 }
 
 /**
- * Says what deleting the component would take from others, and deletes nothing. A service's delete takes everything it reported, also from the pages of the components and systems it was about. Counts those that hold some of it. Gated by component:delete, with the delete's own 404 and 403.
+ * Says what deleting the component would take from others, and deletes nothing. A service's delete takes everything it reported, also from the pages of the components and systems it was about. Counts those that hold some of it, and says when the delete would be refused because the caller may not edit some of them. Gated by component:delete, with the delete's own 404 and 403.
  * @summary Preview a component delete
  */
 export const previewDeleteComponent = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<previewDeleteComponentResponse> => {

@@ -474,6 +474,10 @@ the count at `GET /components/{name}:previewDelete` and `GET /outposts/{name}:pr
 with no names, since some may be outside what you can read. To keep the history, end the relationships and
 keep the service.
 
+You need the right to edit everything that loses history: `component:update` on each component and
+`system:update` on each system. With any outside your access the delete is refused, and says how many. Then
+ask someone who can edit them.
+
 ## Making and ending a relationship
 
 `POST /relationships` makes a **manages** or a **schedules** relationship. A membership is not made

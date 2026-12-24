@@ -49,7 +49,7 @@ func TestOnlyWhatWasNeverLinkedAgesOutWhole(t *testing.T) {
 	r.hand("ended", "codec-2")
 	r.end("ended", "codec-2")
 	r.hand("component-gone", "codec-3")
-	r.must(r.gw.DeleteComponent(r.ctx, "", "codec-3", all, all))
+	r.must(r.gw.DeleteComponent(r.ctx, "", "codec-3", all, all, storage.Edits{Components: all, Systems: all}))
 	r.day(40)
 	r.sends("cloud", sent{"heard", "on", 2, r.hour(40)})
 	for {
@@ -158,7 +158,7 @@ func TestAServiceDeleteTakesTheHistoryItsPreviewCounts(t *testing.T) {
 	r.system("sys-1", "")
 	want := func(components, systems int, when string) {
 		t.Helper()
-		got, err := r.gw.PreviewDeleteComponent(r.ctx, "cloud", all, all)
+		got, err := r.gw.PreviewDeleteComponent(r.ctx, "cloud", all, all, storage.Edits{Components: all, Systems: all})
 		r.must(err)
 		if got != (storage.HistoryLost{Components: components, Systems: systems}) {
 			t.Errorf("%s: %+v lose history, want %d components and %d systems", when, got, components, systems)
@@ -184,7 +184,7 @@ func TestAServiceDeleteTakesTheHistoryItsPreviewCounts(t *testing.T) {
 	want(3, 1, "and a system")
 
 	r.says("codec-1", "serial-number", "SN1")
-	r.must(r.gw.DeleteComponent(r.ctx, "", "cloud", all, all))
+	r.must(r.gw.DeleteComponent(r.ctx, "", "cloud", all, all, storage.Edits{Components: all, Systems: all}))
 	for _, c := range []string{"codec-1", "codec-2", "codec-3"} {
 		if n := r.count(`select (select count(*) from metric_series where owner_id = $1 and upstream_component_id is not null) + (select count(*) from property where component_id = $1 and upstream_component_id is not null)
 			+ (select count(*) from event where component_id = $1) + (select count(*) from log_line where component_id = $1)`, r.ids[c]); n != 0 {
@@ -193,6 +193,71 @@ func TestAServiceDeleteTakesTheHistoryItsPreviewCounts(t *testing.T) {
 	}
 	if n := r.count(`select count(*) from property where component_id = $1 and upstream_component_id is null`, r.ids["codec-1"]); n == 0 {
 		t.Error("codec-1 lost what it said of itself")
+	}
+}
+
+// Deleting a service takes history from what it reported on, so it takes the right
+// to edit every one of them. The check is the delete's own: what it finds there
+// counts, whatever a preview said.
+func TestAServiceDeleteTakesTheRightToEditAllThatLosesHistory(t *testing.T) {
+	t.Parallel()
+	r := newStartRig(t)
+	r.system("sys-1", "")
+	r.hand("d1", "codec-1")
+	r.hand("d2", "codec-2")
+	_, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: "cloud", DownstreamKind: "system", Downstream: "sys-1", Key: "ucc-device-id", Value: "d5"}, allRelScopes())
+	r.must(err)
+	r.sends("cloud", sent{"d1", "on", 1, r.hour(0)}, sent{"d2", "on", 1, r.hour(0)}, sent{"d5", "on", 1, r.hour(0)}, sent{"d3", "on", 1, r.hour(0)})
+	some := func(names ...string) (s scope.Set) {
+		for _, n := range names {
+			s.IDs = append(s.IDs, r.ids[n])
+		}
+		return s
+	}
+	held := func() int {
+		return r.count(`select (select count(*) from metric_series where upstream_component_id is not null) + (select count(*) from property where upstream_component_id is not null) + (select count(*) from component where name = 'cloud')`)
+	}
+	before := held()
+	refused := func(when string, edits storage.Edits, components, systems int, words string) {
+		t.Helper()
+		want := storage.HistoryOutsideError{Components: components, Systems: systems}
+		n, err := r.gw.PreviewDeleteComponent(r.ctx, "cloud", all, some("cloud"), edits)
+		r.must(err)
+		if n.Outside != want || n.Outside.Reason() != words {
+			t.Errorf("%s: the preview says %+v, %q, want %+v, %q", when, n.Outside, n.Outside.Reason(), want, words)
+		}
+		var got storage.HistoryOutsideError
+		if err := r.gw.DeleteComponent(r.ctx, "", "cloud", all, some("cloud"), edits); !errors.As(err, &got) || got != want {
+			t.Errorf("%s: the delete answers %v, want it refused for %+v", when, err, want)
+		}
+		if n := held(); n != before {
+			t.Errorf("%s: %d rows left of %d: a refused delete took something", when, n, before)
+		}
+	}
+	refused("the service alone", storage.Edits{Components: some("cloud")}, 2, 1,
+		"2 components and 1 system outside your access would lose history. Ask someone who can edit them.")
+	refused("all but one component", storage.Edits{Components: some("cloud", "codec-1"), Systems: some("sys-1")}, 1, 0,
+		"1 component outside your access would lose history. Ask someone who can edit it.")
+	refused("all but the system", storage.Edits{Components: some("codec-1", "codec-2")}, 0, 1,
+		"1 system outside your access would lose history. Ask someone who can edit it.")
+
+	// A link approved after the preview, and before the delete.
+	edits := storage.Edits{Components: some("cloud", "codec-1", "codec-2"), Systems: some("sys-1")}
+	n, err := r.gw.PreviewDeleteComponent(r.ctx, "cloud", all, some("cloud"), edits)
+	r.must(err)
+	if n.Outside.Reason() != "" {
+		t.Fatalf("the preview refuses (%+v) someone who may edit everything", n)
+	}
+	r.hand("d3", "codec-3")
+	r.sends("cloud", sent{"d3", "off", 2, r.hour(0).Add(time.Minute)})
+	before = held()
+	refused("a component linked since the preview", edits, 1, 0,
+		"1 component outside your access would lose history. Ask someone who can edit it.")
+
+	edits.Components = some("codec-1", "codec-2", "codec-3")
+	r.must(r.gw.DeleteComponent(r.ctx, "", "cloud", all, some("cloud"), edits))
+	if n := held(); n != 0 {
+		t.Errorf("%d rows left after the delete, want none", n)
 	}
 }
 
@@ -219,7 +284,7 @@ func TestAnOutpostDeletePreviewCountsItsPlatformComponent(t *testing.T) {
 	if _, err := r.gw.PreviewDeleteOutpost(r.ctx, "edge-1", all, scope.Set{}); !errors.Is(err, storage.ErrOutpostForbidden) {
 		t.Errorf("one the caller may not delete: %v, want ErrOutpostForbidden", err)
 	}
-	if _, err := r.gw.PreviewDeleteComponent(r.ctx, "cloud", all, scope.Set{}); !errors.Is(err, storage.ErrComponentForbidden) {
+	if _, err := r.gw.PreviewDeleteComponent(r.ctx, "cloud", all, scope.Set{}, storage.Edits{Components: all, Systems: all}); !errors.Is(err, storage.ErrComponentForbidden) {
 		t.Errorf("a component the caller may not delete: %v, want ErrComponentForbidden", err)
 	}
 }

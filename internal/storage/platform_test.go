@@ -191,7 +191,7 @@ func TestPlatformComponentRefusesDelete(t *testing.T) {
 	t.Parallel()
 	gw, ctx := platformGateway(t)
 	c := platformOutpost(t, ctx, gw, "edge-d")
-	if err := gw.DeleteComponent(ctx, "", c.Name, all, all); !errors.Is(err, storage.ErrPlatformComponentReserved) {
+	if err := gw.DeleteComponent(ctx, "", c.Name, all, all, storage.Edits{Components: all, Systems: all}); !errors.Is(err, storage.ErrPlatformComponentReserved) {
 		t.Errorf("delete = %v, want ErrPlatformComponentReserved", err)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
@@ -14,46 +15,121 @@ import (
 // (#3820, ADR-3820). The person is told how many components and systems that is
 // before they delete. This is the count.
 
+// Someone may delete a service without being able to edit all it reported on. To
+// erase what a component or system shows takes the right to edit it, as purging a
+// link takes it on both ends, so a delete that would reach past what the caller
+// may edit is refused (HistoryOutsideError).
+
+// Edits is what a caller may edit: component:update and system:update.
+type Edits struct {
+	Components, Systems scope.Set
+}
+
 // HistoryLost is how many components and systems hold something a delete
-// takes: a value, an event or a log line the deleted component reported.
+// takes: a value, an event or a log line the deleted component reported. Outside
+// is how many of them the caller may not edit.
 type HistoryLost struct {
+	Components, Systems int
+	Outside             HistoryOutsideError
+}
+
+// HistoryOutsideError refuses a delete that would take history from components
+// and systems the caller may not edit. It counts them and names none: the caller
+// may not be able to read them.
+type HistoryOutsideError struct {
 	Components, Systems int
 }
 
-// historyLostSQL counts what the links of the service $1 name, live or ended,
+func (e HistoryOutsideError) Error() string { return "storage: " + e.Reason() }
+
+// Reason is the refusal in words, "" when the delete reaches nothing outside.
+func (e HistoryOutsideError) Reason() string {
+	count := func(n int, one string) string {
+		if n == 1 {
+			return "1 " + one
+		}
+		return fmt.Sprintf("%d %ss", n, one)
+	}
+	var who []string
+	if e.Components > 0 {
+		who = append(who, count(e.Components, "component"))
+	}
+	if e.Systems > 0 {
+		who = append(who, count(e.Systems, "system"))
+	}
+	if len(who) == 0 {
+		return ""
+	}
+	them := "them"
+	if e.Components+e.Systems == 1 {
+		them = "it"
+	}
+	return strings.Join(who, " and ") + " outside your access would lose history. Ask someone who can edit " + them + "."
+}
+
+// historyLostSQL reads what the links of the service $1 name, live or ended,
 // that holds a row it reported. It asks for one row of each, by the owner's own
 // index, so it costs the service's links and not their history.
 const historyLostSQL = `with l as materialized (select distinct r.downstream_component_id as c, r.downstream_system_id as s from %s r where r.upstream_component_id = $1::uuid)
-	select count(distinct l.c), count(distinct l.s) from l where
+	select coalesce(array_agg(distinct l.c::text) filter (where l.c is not null), '{}'), coalesce(array_agg(distinct l.s::text) filter (where l.s is not null), '{}') from l where
 		exists (select 1 from metric_series m where m.owner_id = coalesce(l.c, l.s) and m.upstream_component_id = $1::uuid)
 		or exists (select 1 from property_observed o where o.owner_id = coalesce(l.c, l.s) and o.observer like $1::text || '/%%')
 		or exists (select 1 from event e where e.component_id = l.c and e.upstream_component_id = $1::uuid)
 		or exists (select 1 from event e where e.system_id = l.s and e.upstream_component_id = $1::uuid)
 		or exists (select 1 from log_line g where g.component_id = l.c and g.upstream_component_id = $1::uuid)`
 
-func (p *PG) historyLost(ctx context.Context, service string) (HistoryLost, error) {
-	var n HistoryLost
-	if err := p.pool.QueryRow(ctx, fmt.Sprintf(historyLostSQL, recordRows), service).Scan(&n.Components, &n.Systems); err != nil {
-		return n, fmt.Errorf("storage: count what loses history with %s: %w", service, err)
+// historyLost is what deleting the service would take, and how much of it is
+// outside what the caller may edit: one read for each kind the caller may edit
+// only some of, however many there are.
+func historyLost(ctx context.Context, q querier, service string, edits Edits) (HistoryLost, error) {
+	var components, systems []string
+	if err := q.QueryRow(ctx, fmt.Sprintf(historyLostSQL, recordRows), service).Scan(&components, &systems); err != nil {
+		return HistoryLost{}, fmt.Errorf("storage: count what loses history with %s: %w", service, err)
 	}
-	return n, nil
+	mine, err := inScopeTreeMany(ctx, q, componentTable, components, edits.Components)
+	if err != nil {
+		return HistoryLost{}, err
+	}
+	mineToo, err := inScopeTreeMany(ctx, q, systemTable, systems, edits.Systems)
+	if err != nil {
+		return HistoryLost{}, err
+	}
+	return HistoryLost{Components: len(components), Systems: len(systems),
+		Outside: HistoryOutsideError{Components: len(components) - len(mine), Systems: len(systems) - len(mineToo)}}, nil
+}
+
+// refuseHistoryOutside refuses to delete a service that would take history from
+// what the caller may not edit. It runs in the delete's transaction, once that
+// holds the service's records (Locking), so no link and no value of the service
+// can come between the check and the delete.
+func refuseHistoryOutside(ctx context.Context, tx pgx.Tx, service string, edits Edits) error {
+	lost, err := historyLost(ctx, tx, service, edits)
+	if err != nil {
+		return err
+	}
+	if lost.Outside != (HistoryOutsideError{}) {
+		return lost.Outside
+	}
+	return nil
 }
 
 // PreviewDeleteComponent is what deleting the component would take from others:
-// how many components and systems hold history it reported (#3820). It is a
-// count over all of them: some may be outside the caller's read, and a warning
-// that left them out would say less is lost than is. The component resolves in
-// read and must be inside action, the delete's own, as the delete checks it.
-func (p *PG) PreviewDeleteComponent(ctx context.Context, name string, read, action scope.Set) (HistoryLost, error) {
+// how many components and systems hold history it reported (#3820), and how many
+// of those the caller may not edit, which has the delete refused. The counts are
+// over all of them: some may be outside the caller's read, and a warning that
+// left them out would say less is lost than is. The component resolves in read
+// and must be inside action, the delete's own, as the delete checks it.
+func (p *PG) PreviewDeleteComponent(ctx context.Context, name string, read, action scope.Set, edits Edits) (HistoryLost, error) {
 	c, err := resolveScoped(ctx, p.pool, componentConfig, name, read, action)
 	if err != nil {
 		return HistoryLost{}, err
 	}
-	return p.historyLost(ctx, c.ID)
+	return historyLost(ctx, p.pool, c.ID, edits)
 }
 
 // PreviewDeleteOutpost is PreviewDeleteComponent for an outpost's delete, which
-// takes its platform component. An outpost with none takes nothing.
+// takes its platform component. An outpost with none takes nothing. An outpost's
+// delete takes a right over every outpost there is, so nothing is outside it.
 func (p *PG) PreviewDeleteOutpost(ctx context.Context, name string, read, action scope.Set) (HistoryLost, error) {
 	if err := RejectAddressForm("outpost", name); err != nil {
 		return HistoryLost{}, err
@@ -71,5 +147,6 @@ func (p *PG) PreviewDeleteOutpost(ctx context.Context, name string, read, action
 	if component == nil {
 		return HistoryLost{}, nil
 	}
-	return p.historyLost(ctx, *component)
+	everything := scope.Set{All: true}
+	return historyLost(ctx, p.pool, *component, Edits{Components: everything, Systems: everything})
 }

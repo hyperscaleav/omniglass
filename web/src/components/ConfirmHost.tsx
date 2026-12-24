@@ -5,7 +5,7 @@ import type { DeleteBlocker } from "../api/api.gen";
 import ConfirmDialog from "./ui/ConfirmDialog";
 import Button from "./Button";
 import { Trash } from "./icons";
-import { blockerHref, claimConfirmHost, pendingConfirm, refusalOf } from "../lib/confirm_store";
+import { type Warning, blockerHref, claimConfirmHost, pendingConfirm, refusalOf } from "../lib/confirm_store";
 import { describeError } from "../lib/format";
 import { deleteComponent, previewDeleteComponent } from "../lib/components";
 import { WARNING_UNKNOWN, historyWarning } from "../lib/delete_warning";
@@ -50,22 +50,22 @@ export function removeBlocker(b: Pick<DeleteBlocker, "kind" | "id">): Promise<vo
 // until the answer is in. A failed ask says so rather than nothing. ask
 // starts over, so a late answer to an earlier question is dropped.
 function createWarning() {
-  const [text, setText] = createSignal<string | null>(null);
+  const [said, setSaid] = createSignal<Warning | null>(null);
   const [asking, setAsking] = createSignal(false);
   let turn = 0;
-  const ask = (question?: () => Promise<string | null>) => {
+  const ask = (question?: () => Promise<Warning | null>) => {
     const mine = ++turn;
-    setText(null);
+    setSaid(null);
     setAsking(!!question);
     if (!question) return;
-    const answered = (t: string | null) => {
+    const answered = (w: Warning | null) => {
       if (mine !== turn) return;
-      setText(t);
+      setSaid(w);
       setAsking(false);
     };
     question().then(answered, () => answered(WARNING_UNKNOWN));
   };
-  return { text, asking, ask };
+  return { text: () => said()?.text ?? null, refused: () => said()?.refused === true, asking, ask };
 }
 
 // WarningNote is that warning as the dialog shows it: nothing at all when there
@@ -148,11 +148,12 @@ export default function ConfirmHost(props: { navigate?: (href: string) => void }
       onConfirm={() => void act()}
       busy={busy()}
       disabled={warning.asking()}
+      withheld={warning.refused()}
       // A refusal that names its blockers reads as the list below, the
       // server's sentence its lede; any other failure is the rail's alert.
       error={refused() ? null : error()}
     >
-      <Show when={pendingConfirm()?.body}>
+      <Show when={!warning.refused() && pendingConfirm()?.body}>
         <p class="text-sm">{pendingConfirm()?.body}</p>
       </Show>
       <WarningNote text={warning.text()} asking={warning.asking()} />
@@ -238,9 +239,11 @@ function BlockerRow(props: { blocker: DeleteBlocker; follow: (e: MouseEvent, hre
           <Button size="xs" intent="quiet" onClick={keep} disabled={busy()}>
             Keep
           </Button>
-          <Button size="xs" intent="danger" loading={busy()} disabled={warning.asking()} onClick={() => void remove()} label={`Confirm delete ${props.blocker.kind} ${props.blocker.label}`}>
-            Delete {props.blocker.kind}
-          </Button>
+          <Show when={!warning.refused()}>
+            <Button size="xs" intent="danger" loading={busy()} disabled={warning.asking()} onClick={() => void remove()} label={`Confirm delete ${props.blocker.kind} ${props.blocker.label}`}>
+              Delete {props.blocker.kind}
+            </Button>
+          </Show>
         </Show>
       </div>
       <WarningNote text={warning.text()} asking={warning.asking()} />

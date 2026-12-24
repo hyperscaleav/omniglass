@@ -422,11 +422,11 @@ type Gateway interface {
 	// (changing the name) this is exactly.
 	ResetComponentName(ctx context.Context, actorID, name string, read, action scope.Set) (*Component, error)
 	ComponentNameTaken(ctx context.Context, name string, parentRef, locationRef *string, read, locationRead scope.Set) (bool, error)
-	DeleteComponent(ctx context.Context, actorID, name string, read, action scope.Set) error
+	DeleteComponent(ctx context.Context, actorID, name string, read, action scope.Set, edits Edits) error
 	// PreviewDeleteComponent and PreviewDeleteOutpost say how many components and
 	// systems hold history that goes with the delete (#3820): what a person is
 	// warned of before they confirm it. A count, never their names.
-	PreviewDeleteComponent(ctx context.Context, name string, read, action scope.Set) (HistoryLost, error)
+	PreviewDeleteComponent(ctx context.Context, name string, read, action scope.Set, edits Edits) (HistoryLost, error)
 	PreviewDeleteOutpost(ctx context.Context, name string, read, action scope.Set) (HistoryLost, error)
 	// DeleteBlockersOf names what stands in the way of a refused delete of a
 	// component, system or location (#2463): the rows the caller may read on

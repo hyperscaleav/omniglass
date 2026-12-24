@@ -85,3 +85,34 @@ func piped(t *testing.T) io.Reader {
 	_ = w.Close()
 	return r
 }
+
+// A delete that reaches past what the caller may edit is refused by the server,
+// in the server's words, with nothing asked first (#3820).
+func TestADeleteTheServerWouldRefuseAsksNothing(t *testing.T) {
+	t.Parallel()
+	const why = "3 components and 1 system outside your access would lose history. Ask someone who can edit them."
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			fmt.Fprintf(w, `{"components_losing_history":4,"systems_losing_history":1,"refusal":%q}`, why)
+			return
+		}
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(http.StatusForbidden)
+		fmt.Fprintf(w, `{"status":403,"title":"Forbidden","detail":%q}`, why)
+	}))
+	defer srv.Close()
+	root := Root("test")
+	var out, errs bytes.Buffer
+	root.SetOut(&out)
+	root.SetErr(&errs)
+	root.SetIn(strings.NewReader("y\n"))
+	root.SetArgs([]string{"component", "delete", "cloud", "--server", srv.URL, "--token", "t"})
+	err := root.Execute()
+	if err == nil {
+		t.Fatal("the refused delete passed")
+	}
+	said := errs.String() + out.String() + err.Error()
+	if !strings.Contains(said, why) || strings.Contains(said, "[y/N]") || strings.Contains(said, "if you delete this") {
+		t.Errorf("it says %q, want the refusal and no question", said)
+	}
+}

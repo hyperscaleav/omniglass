@@ -1,5 +1,6 @@
 import type { BladeDestructive } from "./blades";
 import { confirmDelete } from "./confirm";
+import type { Warning } from "./confirm_store";
 
 // The detail body's destructive action (#799, shared by both hosts since
 // #2423): Delete addresses by uuid (a duplicate name under another parent is
@@ -19,7 +20,7 @@ export function useEntityDelete(opts: {
   onDeleted: () => void;
   consequence?: string;
   // What else the delete costs, asked as the dialog opens (lib/confirm).
-  warning?: (id: string) => Promise<string | null>;
+  warning?: (id: string) => Promise<Warning | null>;
 }) {
   const destructive = (): BladeDestructive | undefined =>
     opts.actions().includes("delete")

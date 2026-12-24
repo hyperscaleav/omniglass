@@ -178,7 +178,7 @@ func TestQueryCostOfPreviewingAServiceDelete(t *testing.T) {
 				from metric_series s, generate_series(1, $1::int) n where s.record_id is not null`, items, id)
 			db.Exec(t, `analyze`)
 			return func() error {
-				n, err := gw.PreviewDeleteComponent(ctx, "ucc", all, all)
+				n, err := gw.PreviewDeleteComponent(ctx, "ucc", all, all, storage.Edits{Components: all, Systems: all})
 				if err == nil && n.Components != 40 {
 					err = fmt.Errorf("%+v lose history, want 40 components", n)
 				}
@@ -186,7 +186,7 @@ func TestQueryCostOfPreviewingAServiceDelete(t *testing.T) {
 			}
 		},
 	})
-	readsNoMore(t, r, "count(distinct l.c)")
+	readsNoMore(t, r, "array_agg(distinct l.c")
 }
 
 // The time to fill in approved links by how long their records' history is. It
