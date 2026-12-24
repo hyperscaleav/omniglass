@@ -79,9 +79,9 @@ const OWNER_COPY: Record<PropertyOwnerKind, OwnerCopy> = {
       "Nothing resolves for this component yet. A component's properties come from the product it is an instance of, plus anything set directly on it.",
     offContract: "set on this component, not declared by its product",
     self: "this component",
-    chain: "contract default › this component; the deepest set wins",
+    chain: "contract default › reported › this component; the deepest set wins",
     undeclared: "the product does not declare this property",
-    fallsBack: "The product's contract declares this property, so clearing the override falls back to its default.",
+    fallsBack: "The product's contract declares this property, so clearing the override falls back to what was last reported, else its default.",
     removes: "Nothing declares this property, so clearing it removes the value from the component.",
   },
   system: {
@@ -92,9 +92,9 @@ const OWNER_COPY: Record<PropertyOwnerKind, OwnerCopy> = {
       "Nothing resolves for this system yet. A system's properties come from the standard it conforms to, plus anything set directly on it.",
     offContract: "set on this system, not declared by its standard",
     self: "this system",
-    chain: "contract default › this system; the deepest set wins",
+    chain: "contract default › reported › this system; the deepest set wins",
     undeclared: "the standard does not declare this property",
-    fallsBack: "The standard's contract declares this property, so clearing the override falls back to its default.",
+    fallsBack: "The standard's contract declares this property, so clearing the override falls back to what was last reported, else its default.",
     removes: "Nothing declares this property, so clearing it removes the value from the system.",
   },
   location: {
@@ -175,8 +175,13 @@ export default function PropertiesPanel(
   // silently stop the owner following the contract's default.
   const overridingOf = (p: EffectiveProperty) =>
     p.required && !hasDefault(p) ? true : (p.property_type_name in overriding ? overriding[p.property_type_name] : p.is_set);
-  // The override input seeds from the resolved value (the set value or the default).
-  const draftOf = (p: EffectiveProperty) => (p.property_type_name in drafts ? drafts[p.property_type_name] : resolvedStr(p));
+  // The override input seeds from the resolved value. A forced override (a
+  // required property with no default) starts blank over a reading, so a Save
+  // never declares a value nobody typed.
+  const draftOf = (p: EffectiveProperty) => {
+    if (p.property_type_name in drafts) return drafts[p.property_type_name];
+    return p.required && !hasDefault(p) && isReported(p) ? "" : resolvedStr(p);
+  };
 
   // Leaving edit mode (Cancel, or the refetch after a committed Save) discards all
   // staged state so the rows re-seed from the effective values.
@@ -243,6 +248,7 @@ export default function PropertiesPanel(
         dataType={p().data_type as ValueType}
         resolved={resolvedStr(p())}
         isSet={p().is_set}
+        inheritedAs={isReported(p()) ? "reported" : undefined}
         required={p().required}
         editing={editable()}
         overriding={overridingOf(p())}
@@ -323,6 +329,11 @@ export default function PropertiesPanel(
   );
 }
 
+// Whether a row stands at what was last observed (#3343): a contract property
+// the owner has not set, that no calc rule writes and something has read.
+const isReported = (p: EffectiveProperty) =>
+  p.from_contract && !p.is_set && !p.source_rule_id && p.reconciliation?.is != null;
+
 // The blade id encodes the owner (kind and name) and the property name, so the
 // blade body can re-resolve the property from the id alone (blades carry only
 // { kind, id }). The property name is the catalog key, which the drill-in surfaces
@@ -396,6 +407,8 @@ function PropertyResolutionDetail(props: { kind: PropertyOwnerKind; property: Ef
   const isSet = () => p().is_set;
   const onContract = () => p().from_contract;
   const hasDefault = () => p().default_value !== null && p().default_value !== undefined;
+  const reported = () => isReported(p());
+  const fromDefault = () => !isSet() && !reported();
   return (
     <div class="flex flex-col gap-5">
       <ValueOriginLine origin={p().value_origin} />
@@ -421,11 +434,19 @@ function PropertyResolutionDetail(props: { kind: PropertyOwnerKind; property: Ef
             }
           >
             <div class="flex items-center gap-2 px-3 py-2">
-              <span class={["badge badge-sm shrink-0", { "badge-primary": !isSet(), "badge-ghost": isSet() }]}>contract default</span>
+              <span class={["badge badge-sm shrink-0", { "badge-primary": fromDefault(), "badge-ghost": !fromDefault() }]}>contract default</span>
               <span class={["min-w-0 flex-1 truncate font-data text-sm", { "text-faint line-through": isSet() }]}>
                 {hasDefault() ? displayValue(p().default_value) : "—"}
               </span>
-              <Show when={!isSet()}><span class="shrink-0 text-primary"><Check size={14} /></span></Show>
+              <Show when={fromDefault()}><span class="shrink-0 text-primary"><Check size={14} /></span></Show>
+            </div>
+          </Show>
+          {/* What was last read stands in front of the default (#3343). */}
+          <Show when={reported()}>
+            <div class="flex items-center gap-2 border-t border-base-300 px-3 py-2">
+              <span class="badge badge-primary badge-sm shrink-0">reported</span>
+              <span class="min-w-0 flex-1 truncate font-data text-sm">{displayValue(p().value)}</span>
+              <span class="shrink-0 text-primary"><Check size={14} /></span>
             </div>
           </Show>
           {/* This owner: the winner whenever it declares a value of its own. */}

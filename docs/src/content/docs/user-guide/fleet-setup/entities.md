@@ -364,8 +364,10 @@ unexplained fact. The surfaces that show a value among others stay quiet: on a p
 metric card and an event row a small source mark sits beside the value, and hovering it, or tabbing to it,
 tells one sentence of what collection did; on a component's Telemetry list it is the **Source** in each
 row's menu. The reconciliation says it beside the observed value, and a property's detail blade and an event's open row carry
-it as the **Origin** line. A property with no current value shows no origin; where a value was only observed,
-the origin is in the reconciliation, beside it.
+it as the **Origin** line. A property with no current value shows no origin. Once something has read a
+property your product or standard declares, and nobody has set it, the row shows that reading and names
+where it came from. Where a property that no contract declares was only observed, the origin is in the
+reconciliation, beside it.
 
 | It says | When | Example |
 |---|---|---|
