@@ -1,0 +1,26 @@
+title: Headings that name what is under them
+description: Headings that asked a question or explained now name their content.
+ready:
+  goto: /components/hq-mr75-1-touch-control-1
+  wait: { selector: '[data-testid=leaf-identity]', timeout: 60000 }
+steps:
+  - goto: /components/hq-mr75-1-touch-control-1
+    caption: This card was titled What it is. Now it says Identity.
+  - goto: /platform
+    caption: On Platform health, Where work is lost is now Lost work.
+  - goto: /platform/capacity
+    caption: On Capacity, the What if button is now Sizing.
+  - click: { role: button, name: Sizing }
+    caption: The panel it opens has the same name.
+  - press: Escape
+    caption: Close it.
+  - wait: { selector: '[data-testid=roles]', timeout: 10000 }
+    caption: This table shared that name. Now it says Hardware.
+  - goto: /approvals
+    caption: Approvals used to count 2 / 1 picked.
+  - click: 'tbody input[type=checkbox] >> nth=0'
+    caption: Pick one.
+  - wait: { text: 1 of 2 picked, timeout: 10000 }
+    caption: Now it says 1 of 2 picked.
+    poster: true
+    hold: 800
