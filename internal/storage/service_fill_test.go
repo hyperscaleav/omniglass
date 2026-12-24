@@ -445,3 +445,187 @@ func TestASlotNamesAServiceItsReaderCannotOpen(t *testing.T) {
 		}
 	}
 }
+
+// settles evaluates every system due, as the server's tick does.
+func (r *fillRig) settles() {
+	r.t.Helper()
+	_, err := r.gw.CalcTick(r.ctx)
+	r.must(err)
+}
+
+// reads is a system's health and what it is impacted by, as "outage by ucc".
+func (r *fillRig) reads(system string) string {
+	r.t.Helper()
+	rep, err := r.gw.SystemHealth(r.ctx, system, storage.HealthRange{}, all, all)
+	r.must(err)
+	if rep.Cause == "impacted" {
+		return rep.Verdict + " by " + rep.RootComponentName
+	}
+	return rep.Verdict
+}
+
+// A platform that goes down marks the systems it fills a slot of, and no
+// other, in that one write, without computing any system's health there. Their
+// rules then read them impacted by it, under its one alarm, and they recover
+// when it does. A second platform in the slot covers for it.
+func TestAPlatformOutageReachesTheSystemsItFills(t *testing.T) {
+	t.Parallel()
+	r := newFillRig(t)
+	for _, s := range []string{"one", "two", "covered", "linked", "apart"} {
+		r.system(s, "")
+	}
+	for _, s := range []string{"one", "two", "covered"} {
+		r.slot(s, "meetings", 0, "ucc-service")
+	}
+	for i, s := range []string{"one", "two", "covered", "linked"} {
+		r.manage("ucc", "R"+string(rune('1'+i)), s)
+	}
+	r.manage("ucc-b", "B1", "covered")
+	r.settles()
+	alarm, err := r.gw.RaiseAlarm(r.ctx, "", "ucc", storage.AlarmSpec{Severity: "high", Message: "down", DedupKey: "down"})
+	r.must(err)
+	due := `select coalesce(string_agg(distinct s.name, ' ' order by s.name), '') from system_event_rule_due d join system s on s.id = d.system_id`
+	var marked string
+	r.must(r.conn.QueryRow(r.ctx, due).Scan(&marked))
+	if marked != "covered one two" {
+		t.Errorf("the alarm marked %q, want the systems it fills", marked)
+	}
+	r.settles()
+	for s, want := range map[string]string{"one": "outage by ucc", "two": "outage by ucc", "covered": "healthy", "linked": "healthy", "apart": "healthy"} {
+		if got := r.reads(s); got != want {
+			t.Errorf("%s reads %q while the platform is down, want %q", s, got, want)
+		}
+	}
+	if n := r.count(`select count(*) from alarm where system_id is not null and cleared_at is null and root_alarm_id is distinct from $1::uuid and severity <> 'warning'`, alarm.ID); n != 0 {
+		t.Errorf("%d system alarms stand on their own, want each under the platform's", n)
+	}
+	r.must(r.gw.ClearAlarm(r.ctx, "", "ucc", alarm.ID))
+	r.settles()
+	for _, s := range []string{"one", "two"} {
+		if got := r.reads(s); got != "healthy" {
+			t.Errorf("%s reads %q once the platform is back", s, got)
+		}
+	}
+}
+
+// Taking a platform that is down out of a slot, or ending its link, ends what
+// its outage did to the system: the slot is empty, which is a warning.
+func TestAPlatformThatLeavesTakesItsOutageWithIt(t *testing.T) {
+	t.Parallel()
+	for name, leave := range map[string]func(*fillRig, *storage.Relationship){
+		"taken out": func(r *fillRig, _ *storage.Relationship) {
+			r.must(r.gw.UnassignSlot(r.ctx, "", "briefing", "meetings", "ucc", all, all, all, all))
+		},
+		"its link ended": func(r *fillRig, l *storage.Relationship) {
+			r.must(r.gw.EndRelationship(r.ctx, "", l.ID, allRelScopes()))
+		},
+		"deleted": func(r *fillRig, _ *storage.Relationship) {
+			r.must(r.gw.DeleteComponent(r.ctx, "", "ucc", all, all, storage.Edits{Components: all, Systems: all}))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newFillRig(t)
+			r.system("briefing", "")
+			r.slot("briefing", "meetings", 0, "ucc-service")
+			link := r.manage("ucc", "R1", "briefing")
+			_, err := r.gw.RaiseAlarm(r.ctx, "", "ucc", storage.AlarmSpec{Severity: "high", Message: "down", DedupKey: "down"})
+			r.must(err)
+			r.settles()
+			if got := r.reads("briefing"); got != "outage by ucc" {
+				t.Fatalf("briefing reads %q, want outage by ucc", got)
+			}
+			leave(r, link)
+			r.settles()
+			if got := r.reads("briefing"); got != "healthy" {
+				t.Errorf("briefing reads %q, want healthy", got)
+			}
+			if n := r.count(`select count(*) from alarm a join system_event_rule e on e.id = a.system_event_rule_id where a.cleared_at is null and e.name = 'system-incomplete' and a.system_id = $1`, r.ids["briefing"]); n != 1 {
+				t.Errorf("%d warnings that the slot is empty, want 1", n)
+			}
+		})
+	}
+}
+
+// A system's rule never reads a platform's own values as if the platform sat in
+// the system: they say how the platform is. What a component in the same slot
+// says, it reads.
+func TestARuleReadsNoValueOfAServiceInASlot(t *testing.T) {
+	t.Parallel()
+	r := newFillRig(t)
+	r.system("served", "")
+	r.system("staffed", "")
+	for _, s := range []string{"served", "staffed"} {
+		r.slot(s, "source", 0, "ucc-service", "generic-device")
+	}
+	r.manage("ucc", "R1", "served")
+	r.must(r.gw.AssignSlot(r.ctx, "", "staffed", "source", "codec-1", all, all, all, all))
+	for _, s := range []string{"served", "staffed"} {
+		_, err := r.gw.CreateSystemEventRule(r.ctx, "", storage.SystemEventRuleSpec{ComponentRead: all, SystemRead: all, SystemUpdate: all, VariableRead: all, Name: s + "-off", BindSystem: s,
+			FireCriteria: new(`slot.source["power-state"] == "off"`), FireEventType: new("rule-fired"), Severity: new("high"), Message: new("off")}, all)
+		r.must(err)
+	}
+	r.says("ucc", "power-state", "off")
+	r.says("codec-1", "power-state", "off")
+	r.settles()
+	for s, want := range map[string]int{"served": 0, "staffed": 1} {
+		if n := r.count(`select count(*) from alarm where system_id = $1 and message = 'off'`, r.ids[s]); n != want {
+			t.Errorf("%s has %d alarms from the value, want %d", s, n, want)
+		}
+	}
+}
+
+// Filling a slot gives nobody a reach they did not have: what each kind of
+// grant admits is the same before and after, for the platform and the system,
+// and a person with the system alone still can't open the platform.
+func TestAFilledSlotWidensNoGrant(t *testing.T) {
+	t.Parallel()
+	r := newFillRig(t)
+	r.location("hq", "")
+	r.room("briefing", "R1")
+	r.system("annex", "hq")
+	r.slot("briefing", "meetings", 0, "ucc-service")
+	r.slot("annex", "meetings", 0, "ucc-service")
+	grants := map[string]scope.Set{
+		"the platform":            {IDs: []string{r.ids["ucc"]}},
+		"the system":              {IDs: []string{r.ids["briefing"]}},
+		"the system alone":        {SelfIDs: []string{r.ids["briefing"]}},
+		"the location":            {LocationIDs: []string{r.ids["hq"]}},
+		"a component in a system": {IDs: []string{r.ids["briefing-bar"]}},
+	}
+	var ids []string
+	for _, id := range r.ids {
+		ids = append(ids, id)
+	}
+	reach := func() map[string]string {
+		out := map[string]string{}
+		for name, set := range grants {
+			for _, kind := range []string{"component", "system"} {
+				got, err := r.gw.InScopeIDs(r.ctx, kind, ids, set)
+				r.must(err)
+				var names []string
+				for n, id := range r.ids {
+					if got[id] {
+						names = append(names, n)
+					}
+				}
+				slices.Sort(names)
+				out[name+" / "+kind] = strings.Join(names, " ")
+			}
+		}
+		return out
+	}
+	before := reach()
+	r.manage("ucc", "R1", "briefing")
+	r.manage("ucc", "R2", "annex")
+	r.wantSlots("linked", "briefing", "meetings: ucc")
+	r.wantSlots("linked", "annex", "meetings: ucc")
+	for grant, now := range reach() {
+		if now != before[grant] {
+			t.Errorf("a grant on %s admits %q, and admitted %q before the slot was filled", grant, now, before[grant])
+		}
+	}
+	if members, err := r.gw.ListMembers(r.ctx, "briefing", all, all); err != nil || len(members) != 1 {
+		t.Errorf("briefing has members %+v (%v), want its one component", members, err)
+	}
+}
