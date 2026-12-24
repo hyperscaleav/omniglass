@@ -124,6 +124,20 @@ func TestComponentGlanceSaysWhichComponentItIs(t *testing.T) {
 		t.Errorf("a platform the reader may not open is a name alone: %+v", o)
 	}
 
+	// The endpoint says the driver that reads it, to the same reader, so a page
+	// needs no list of every endpoint to name it.
+	var reach struct {
+		Endpoints []struct {
+			Driver string `json:"driver"`
+		} `json:"endpoints"`
+	}
+	if err := json.Unmarshal(r.c.do(reader, http.MethodGet, "/components/"+box+"/reachability", nil, http.StatusOK), &reach); err != nil {
+		t.Fatal(err)
+	}
+	if len(reach.Endpoints) != 1 || reach.Endpoints[0].Driver != "box-web" {
+		t.Errorf("the endpoint's driver = %+v, want box-web", reach.Endpoints)
+	}
+
 	// Someone typed another serial number: both show.
 	if _, err := r.gw.SetProperty(r.ctx, "", "component", "box", "serial-number", "", json.RawMessage(`"SN-TYPED"`), all, all); err != nil {
 		t.Fatal(err)

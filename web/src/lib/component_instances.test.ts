@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { api } from "../api/client";
-import { removeInstance, instanceTableKeys, levelsOf, missingWords, sparkLimit, sparkLines } from "./component_instances";
+import { removeInstance, levelsOf, missingWords, sparkLimit, sparkLines } from "./component_instances";
 
 describe("component instances", () => {
   // The architect's ruling of 2026-11-30 on #2910: the row leaves the list
@@ -41,10 +41,6 @@ describe("component instances", () => {
     expect(sparkLimit(4, "metric")).toBe(520);
     expect(sparkLimit(2, "property")).toBe(500);
     expect(sparkLimit(48, "metric")).toBe(2000);
-  });
-
-  it("names the keys drawn as tables", () => {
-    expect([...instanceTableKeys([{ key: "outlet-state", table: true } as never, { key: "fan-speed", static: true } as never, { key: "icmp-rtt-avg" } as never])]).toEqual(["outlet-state", "fan-speed"]);
   });
 });
 

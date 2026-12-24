@@ -14120,6 +14120,9 @@ components:
             - server
             - none
           type: string
+        driver:
+          description: The driver that reads this endpoint, by name; absent when none does, as on a probe
+          type: string
         endpoint:
           description: The endpoint's derived name (its transport)
           type: string

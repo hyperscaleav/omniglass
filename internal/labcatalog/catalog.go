@@ -42,6 +42,8 @@ type Vendor struct {
 	Label   string `yaml:"label"`
 	Kind    string `yaml:"kind"`
 	Website string `yaml:"website"`
+	// SupportPhone is the number a component's page shows beside the vendor (#4039).
+	SupportPhone string `yaml:"support_phone"`
 }
 
 // PropertyType is one lab property type as property_types.yaml declares it:

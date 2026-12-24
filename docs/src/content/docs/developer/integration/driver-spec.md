@@ -601,7 +601,7 @@ provides:
 The shortest `expect_every` counts when a driver declares more than one. Both times are durations, such as
 `90s` or `2m`. An `expect_every` under `30s` is refused: the server checks every 15 seconds, so it cannot
 time a shorter quiet. A driver with no transport may not declare inputs, a session, a ladder, a
-collector, stars or a `health_check`: each of those needs an endpoint, and the save says which to drop.
+collector, stars, an identity or a `health_check`: each of those needs an endpoint, and the save says which to drop.
 
 **A service that pushes only on change** leaves `expect_every` out and names a health check instead, at
 the top of the spec. It is one of the driver's own polls, and `every` repeats that poll's schedule, so
@@ -792,3 +792,48 @@ view reads `omniglass component glance <name>` (`GET /views/components/{name}/gl
 `omniglass system glance <name>` (`GET /views/systems/{name}/glance`) answer an owner's starred
 keys, each with its lane and the producing driver's fastest poll that emits it, and the rows that
 hold them; the system read adds each member's. They need the owner's read alone, not `driver:read`.
+
+## Identity
+
+Someone calling a vendor needs to say exactly which device they are calling about. A codec has a serial
+number, a server has a hostname, a cloud service has an account. Only the driver knows which, so the driver
+says: `identity` is an ordered list of the keys that tell one component from every other one like it. The
+first lines of the component's page show their values, on every tab
+([which component it is](/user-guide/basics/fleet/#which-component-it-is)).
+
+```yaml
+version: 1
+transport: http
+stars: [power-state, video-input]
+identity: [serial-number, mac-address]
+polls:
+  - name: about
+    schedule: { every: 5m }
+    request: { path: /api/about }
+    emits:
+      - { name: serial-number, extract: { jsonpath: serial } }
+      - { name: mac-address, extract: { jsonpath: mac } }
+```
+
+The list follows the same rules as [stars](#stars): each key is one the spec emits, without its instance, a
+metric or a property and never an event, and listed once. A key cannot be in both lists, because the page
+would show it twice. A save that breaks a rule is refused, and the refusal names the key.
+
+List what does not change while it is the same component, best first. A serial number does not change. A
+firmware version does, so leave it out: it is on Telemetry with everything else.
+
+**Which values show, and in what order.** The keys of the component's own drivers come first, in the order each
+driver lists them. With two drivers, the driver names set the order. Then come the keys of the services that
+report on the component. So a platform's driver can list `mac-address`, and the MAC address shows on every codec
+the platform reports on. Each key shows once, and only when it has a value. A
+[default](/admin-guide/catalog/products/) from the product is not a value here, since it is the same on every
+component of that product. A key with one value per port or outlet does not show either, unless the component
+also reports one for itself.
+
+**When the lists give nothing,** because there is no driver, no list, or no value yet, the serial number and then
+the MAC address show, if the component has them.
+
+`omniglass component glance <name>` (`GET /views/components/{name}/glance`) returns the values as `identity`,
+beside the starred ones. Each has its `key`, `value` and `value_origin`, which says where the value came
+from. When someone typed a value and a different one is reported, `reported` has the other one. The driver read
+lists the keys as `identity`, resolved the way `stars` is.

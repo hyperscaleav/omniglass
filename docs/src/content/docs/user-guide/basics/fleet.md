@@ -365,16 +365,37 @@ have (**from its system**). A component with no location reads **None**. A locat
 not open is named as plain text, with no link and nothing else about it. The title does not repeat the system.
 Then the component card: the health and since when
 (a component has no recorded transitions, so since-when is what took it down: the worst active
-alarm and its age), its product, and its four tabs: **Overview**, **Telemetry**, **Timeline** and
+alarm and its age), [which component it is](#which-component-it-is), and its four tabs: **Overview**, **Telemetry**, **Timeline** and
 **Configure**.
 
 Overview opens with **Alarms** when the component has any open (severity, message, age, and whether
 anyone has acknowledged it; a cleared alarm is history, not a state). With none open the box is not
-there. Then **at a glance** (below), **what it is** (product, vendor, driver, and every
-property the contract resolved to a value: model, serial, firmware, the RMA facts), and how it
-is collected (below). The systems it is in sit in the System card above the component card. Each section's explainer is on its label's
+there. Then **at a glance** (below), its **Lifecycle** dates when it has any, and how it
+is collected: each endpoint with its address and the driver that reads it. The systems it is in sit in the System card above the component card. Each section's explainer is on its label's
 tooltip. Every value the component holds is on Telemetry, and its charts are metric lines on the
 Timeline; Overview repeats only the starred ones.
+
+### Which component it is
+
+When a device fails, the first thing the vendor asks for is its serial number. So the first lines of a
+component's card say exactly which one it is, and they stay there on every tab:
+
+- the **Product**, which opens its page in the catalog;
+- the **Vendor**, with its support phone when the catalog has one;
+- the values that tell this component from every other one like it: a serial number and a MAC address for a
+  codec, an account ID for a cloud service.
+
+The [driver](/developer/integration/driver-spec/#identity) decides which values those are, and in what
+order. When a service also reports on the component, the values its driver lists come after the component's
+own, and one that came in through the service says so: **through UCC Platform**. When no driver lists any, or
+nothing it lists has a value yet, the lines show the serial number and the MAC address, whether someone typed
+them or the component reports them.
+
+Sometimes the serial number someone typed is not the one on the box. Then both show: the typed one, and under
+it **reported** with the one the component reports. One of them is wrong, so check the label on the device
+before you call.
+
+Everything else a component says about itself, such as its firmware version, is on **Telemetry**.
 
 ### At a glance
 

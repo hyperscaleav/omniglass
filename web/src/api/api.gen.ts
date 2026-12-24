@@ -10891,6 +10891,8 @@ export type ReachEndpointBody = {
   authenticated?: ReachReadingBody;
   /** Who probes this endpoint: its outpost, the server (an endpoint with no outpost while server collection is on, or one pinned to the server), or none (no outpost and server collection is off). Absent on a push endpoint, which nothing probes */
   collected_by?: ReachEndpointBodyCollectedBy;
+  /** The driver that reads this endpoint, by name; absent when none does, as on a probe */
+  driver?: string;
   /** The endpoint's derived name (its transport) */
   endpoint: string;
   /**

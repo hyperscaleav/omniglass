@@ -4623,6 +4623,9 @@
    "stars": [
     "mute",
     "audio-level"
+   ],
+   "identity": [
+    "serial-number"
    ]
   },
   {
@@ -4635,6 +4638,9 @@
     "mute",
     "audio-level",
     "battery-charge"
+   ],
+   "identity": [
+    "serial-number"
    ]
   },
   {
@@ -4646,6 +4652,9 @@
    "stars": [
     "video-input",
     "signal-state"
+   ],
+   "identity": [
+    "serial-number"
    ]
   },
   {
@@ -4657,6 +4666,9 @@
    "stars": [
     "link-state",
     "signal-state"
+   ],
+   "identity": [
+    "serial-number"
    ]
   },
   {
@@ -4670,6 +4682,9 @@
     "video-input",
     "shutter-state",
     "light-source-hours"
+   ],
+   "identity": [
+    "serial-number"
    ]
   },
   {
@@ -4681,6 +4696,9 @@
    "stars": [
     "power-state",
     "video-input"
+   ],
+   "identity": [
+    "serial-number"
    ]
   },
   {
@@ -4693,6 +4711,9 @@
     "power-state",
     "protect-state",
     "temperature"
+   ],
+   "identity": [
+    "serial-number"
    ]
   },
   {
@@ -4705,6 +4726,10 @@
     "mute",
     "audio-level",
     "active-channel-count"
+   ],
+   "identity": [
+    "serial-number",
+    "mac-address"
    ]
   },
   {
@@ -4717,6 +4742,9 @@
     "outlet-state",
     "current",
     "voltage"
+   ],
+   "identity": [
+    "serial-number"
    ]
   },
   {
@@ -4729,6 +4757,9 @@
     "link-state",
     "poe-power-budget-ratio",
     "cpu-utilization"
+   ],
+   "identity": [
+    "serial-number"
    ]
   },
   {
@@ -4740,6 +4771,9 @@
    "commands": 1,
    "stars": [
     "firmware-version"
+   ],
+   "identity": [
+    "serial-number"
    ]
   },
   {
@@ -4755,6 +4789,10 @@
     "power-state",
     "content-sharing-state",
     "participant-count"
+   ],
+   "identity": [
+    "serial-number",
+    "mac-address"
    ]
   },
   {
@@ -4768,6 +4806,9 @@
     "call-state",
     "participant-count",
     "peripheral-count"
+   ],
+   "identity": [
+    "serial-number"
    ]
   },
   {
@@ -4779,6 +4820,9 @@
    "stars": [
     "tracking-state",
     "camera-preset"
+   ],
+   "identity": [
+    "serial-number"
    ]
   },
   {
@@ -4791,6 +4835,9 @@
     "power-state",
     "lamp-state",
     "camera-source"
+   ],
+   "identity": [
+    "serial-number"
    ]
   },
   {
@@ -4818,6 +4865,9 @@
    "stars": [
     "video-input",
     "scene-state"
+   ],
+   "identity": [
+    "serial-number"
    ]
   },
   {
@@ -4843,6 +4893,9 @@
    "listeners": 1,
    "stars": [
     "booking-state"
+   ],
+   "identity": [
+    "serial-number"
    ]
   },
   {
@@ -4901,6 +4954,9 @@
    "polls": 2,
    "stars": [
     "occupancy-state"
+   ],
+   "identity": [
+    "serial-number"
    ]
   },
   {
@@ -4923,6 +4979,9 @@
    "stars": [
     "playback-state",
     "content-name"
+   ],
+   "identity": [
+    "serial-number"
    ]
   },
   {
@@ -4936,6 +4995,9 @@
     "service-state",
     "active-recording-count",
     "queue-depth"
+   ],
+   "identity": [
+    "account-id"
    ]
   },
   {
@@ -4948,6 +5010,9 @@
     "recording-state",
     "storage-utilization",
     "scheduled-recording-count"
+   ],
+   "identity": [
+    "serial-number"
    ]
   },
   {
@@ -4960,6 +5025,9 @@
     "service-state",
     "login-state",
     "cpu-utilization"
+   ],
+   "identity": [
+    "serial-number"
    ]
   },
   {
@@ -4972,6 +5040,9 @@
     "power-state",
     "transmit-channel",
     "audio-level"
+   ],
+   "identity": [
+    "serial-number"
    ]
   },
   {
@@ -4983,6 +5054,9 @@
    "stars": [
     "firmware-version",
     "uptime"
+   ],
+   "identity": [
+    "serial-number"
    ]
   },
   {
@@ -4995,6 +5069,9 @@
    "stars": [
     "model-number",
     "uptime"
+   ],
+   "identity": [
+    "serial-number"
    ]
   },
   {
@@ -5016,6 +5093,9 @@
    "stars": [
     "booking-state",
     "booking-count"
+   ],
+   "identity": [
+    "account-id"
    ]
   },
   {
@@ -5031,6 +5111,9 @@
    "polls": 1,
    "stars": [
     "service-state"
+   ],
+   "identity": [
+    "account-id"
    ]
   },
   {
@@ -5044,6 +5127,11 @@
     "room-status",
     "call-state",
     "platform-health"
+   ],
+   "identity": [
+    "account-id",
+    "serial-number",
+    "mac-address"
    ]
   }
  ],

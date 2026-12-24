@@ -14,6 +14,7 @@ import SystemsStrip, { type StripSystem } from "./SystemsStrip";
 import HealthBadge from "./HealthBadge";
 import ImpactedBy from "./ImpactedBy";
 import CascadeSource from "./CascadeSource";
+import ComponentIdentity from "./ComponentIdentity";
 import { placementSource } from "../lib/placement";
 import Eyebrow from "./Eyebrow";
 import AlarmsBox from "./AlarmsBox";
@@ -27,10 +28,9 @@ import ReachLadder from "./ReachLadder";
 import SessionPill from "./SessionPill";
 import SessionNotice from "./SessionNotice";
 import PollTest from "./PollTest";
-import { CalcRuleLink } from "./RuleLink";
 import TelemetryTab from "./TelemetryTab";
 import EffectiveRules from "./EffectiveRules";
-import { COMPONENT_INSTANCES_PREFIX, componentInstancesQuery, removeInstance, instanceTableKeys } from "../lib/component_instances";
+import { COMPONENT_INSTANCES_PREFIX, removeInstance } from "../lib/component_instances";
 import { useBlades } from "../lib/blades";
 import { createLeaveGuard } from "../lib/leave_guard";
 import { configureTab, createTabState, type DetailHost } from "../lib/tabstate";
@@ -56,9 +56,10 @@ import { CursorProvider } from "../lib/cursor";
 import { DEFAULT_RANGE, useHostTimeRange, type TimeRange } from "../lib/time_range";
 import { outpostQuery } from "../lib/outposts";
 import { productsQuery } from "../lib/products";
+import { vendorsQuery } from "../lib/vendors";
 import { endpointsQuery } from "../lib/endpoints";
 import { propertiesQuery } from "../lib/properties";
-import { LEAF_OUTPOST_POLL_MS, LEAF_POLL_MS, collectionState, dotHealth, identityRows, runningDriverIds, runningDrivers, leafAlarmSince, membershipRows, probeRows } from "../lib/component_leaf";
+import { LEAF_OUTPOST_POLL_MS, LEAF_POLL_MS, collectionState, dotHealth, runningDriverIds, leafAlarmSince, membershipRows, probeRows } from "../lib/component_leaf";
 import { componentGlanceQuery, starredOf } from "../lib/glance";
 import { entityLabel } from "../lib/entities";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
@@ -81,7 +82,7 @@ import { useNavigate } from "../lib/base";
 // A component is a piece of a system. Its location is a card of context (its
 // own, or its system's standing in for one it does not have, and the card says
 // which); then the component itself: health, since-when (what took it down),
-// and its four tabs (#3093). Overview reads its alarms, what it is, the systems it
+// and its four tabs (#3093). Overview reads its alarms, the systems it
 // serves and the slot it fills in each, and collection in context: the one
 // place an outpost appears to an operator, because the distinction that matters
 // is stated here plainly (a healthy outpost with a stale sample means the
@@ -161,9 +162,9 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   const propertyTypes = useRead(propertiesQuery, () => can(me.data, "property", "read") && ([] as const));
   const component = createMemo<FleetComponent | undefined>(() => (components.data ?? []).find((c) => c.id === id()));
   // The endpoints list is the cache the commands panel and the endpoint blade
-  // also read; the Driver row reads which drivers this component runs.
-  const endpointsQ = useRead(endpointsQuery, () => !!component() && ([] as const));
-  const drivers = createMemo(() => runningDrivers(endpointsQ.data ?? [], component()?.id ?? id()));
+  // also read. It lists the whole fleet's, so only Telemetry, which reads which
+  // drivers this component runs, asks for it.
+  const endpointsQ = useRead(endpointsQuery, () => leafTab() === "telemetry" && !!component() && ([] as const));
   const driverIds = createMemo(() => runningDriverIds(endpointsQ.data ?? [], component()?.id ?? id()));
   // At a glance (#3069): the starred values the component holds, picked by
   // the server from each value's provenance; polled with the values beside it.
@@ -196,12 +197,8 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   // upstream outage behind it. Read only while something pulls it down.
   const causeQ = useRead(componentHealthQuery, () => activeAlarms().some((a) => a.caused) && ([component()?.id ?? id()] as const), { refetchInterval: LEAF_POLL_MS, retry: false });
   const componentHealth = createMemo(() => alarmsQ.data?.health ?? (view.data ? dotHealth(view.data, component()?.id ?? "") : null));
-  // A key read as a table, or declared with static instances (#2889), is
-  // listed by its instances on Telemetry, so What it is leaves it out.
-  const instancesQ = useRead(componentInstancesQuery, () => !!component() && ([id()] as const), { refetchInterval: LEAF_POLL_MS });
   // Its ports (#3808), on the same poll, so a port going down shows.
   const portsQ = useRead(portsQuery, () => !!component() && ([id()] as const), { refetchInterval: LEAF_POLL_MS });
-  const instanceKeys = createMemo(() => instanceTableKeys(instancesQ.data));
   const canUpdate = () => can(me.data, "component", "update") && (Array.isArray(component()?.actions) ? component()!.actions!.includes("update") : true);
   // What waits for an approver on its records (#3889), on the same poll. Only a
   // component that reports on others has any: one that manages or schedules
@@ -221,7 +218,6 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
       keyPrefix(componentGlanceQuery, id()),
     ]);
   };
-  const identity = createMemo(() => identityRows(propsQ.data ?? []).filter((r) => !instanceKeys().has(r.name)));
   const lifecycle = createMemo(() => lifecycleRows(propsQ.data ?? [], metricsQ.data ?? []));
   // A probe's up or down is a property, not a metric (#1595, #1729): it rides
   // the reachability read, so Telemetry lists it beside the timings it explains.
@@ -229,6 +225,9 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   const probes = createMemo(() => probeRows(reach.data?.endpoints ?? [], probeLabels()));
 
   const product = createMemo(() => (products.data ?? []).find((p) => p.name === component()?.product));
+  // The vendor's own label and support phone; the product names the vendor alone.
+  const vendors = useRead(vendorsQuery, () => !!product()?.vendor_id && can(me.data, "vendor", "read") && ([] as const));
+  const vendor = createMemo(() => (vendors.data ?? []).find((v) => v.id === product()?.vendor_id));
   const rows = createMemo(() => (view.data && memberships.data ? membershipRows(memberships.data, view.data) : []));
   // The outpost behind each endpoint, read one by one: a component has an outpost
   // or two, the fleet has many, and only these are on the card.
@@ -338,6 +337,9 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
               <SimFaultChipFor componentId={component()?.id ?? id()} name={component()?.name} />
               <span class="text-faint">·</span>
               <span class="font-data text-xs text-muted">{component()?.name}</span>
+              {/* Which component this is (#4039), on every tab: off the glance
+                  read the page already makes, so it costs no request. */}
+              <ComponentIdentity productName={component()?.product} product={product()} loading={products.isPending} vendor={vendor()} values={glanceQ.data?.identity ?? []} />
             </div>
             <TabRail
               tabs={leafTabs()}
@@ -412,80 +414,21 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                   onTimeline={() => tabState.select("timeline")}
                   range={range()}
                 />
-                <div class="grid grid-cols-1 gap-3 @3xl:grid-cols-2 @3xl:[&>:last-child:nth-child(odd)]:col-span-2">
-              <section data-testid="leaf-identity" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
-                <Eyebrow label="What it is" />
-                {/* Rows align on their first baseline (#1379): a
-                    monospace driver or model number
-                    beside the card's text label. */}
-                <dl class="mt-2 grid grid-cols-[6rem_1fr] items-baseline gap-x-3 gap-y-1">
-                  <dt class="text-faint">Product</dt>
-                  <dd class="flex flex-wrap items-baseline gap-x-2">
-                    <span>{product() ? entityLabel(product()!) : (component()?.product ?? "no product")}</span>
-                    <Show when={product() && entityLabel(product()!) !== product()!.name}>
-                      <span class="font-mono text-xs text-faint">{product()!.name}</span>
-                    </Show>
-                  </dd>
-                  <Show when={product()?.vendor}>
-                    <dt class="text-faint">Vendor</dt>
-                    <dd>{product()!.vendor}</dd>
-                  </Show>
-                  {/* What runs: the drivers its endpoints were attached with
-                      (#2901). The product's driver is only a suggestion, shown
-                      as one while nothing is attached. */}
-                  <Show
-                    when={drivers().length > 0}
-                    fallback={
-                      <Show when={product()?.driver}>
-                        <dt class="text-faint">Driver</dt>
-                        <dd class="flex flex-wrap items-baseline gap-x-2 font-mono text-xs">
-                          <span>{product()!.driver}</span>
-                          {/* Said only once the endpoints list has answered: a
-                              reader who cannot list endpoints, or a read still
-                              in flight, has not learned that none is attached. */}
-                          <Show when={endpointsQ.isSuccess}>
-                            <span class="font-sans text-faint">suggested by the product, none attached</span>
-                          </Show>
-                        </dd>
-                      </Show>
-                    }
-                  >
-                    <dt class="text-faint">Driver</dt>
-                    <dd class="font-mono text-xs">{drivers().join(", ")}</dd>
-                  </Show>
-                  {/* The resolved properties with a value: serial, firmware,
-                      model, whatever the contract answered. The RMA facts. */}
-                  <For each={identity()}>
-                    {(row) => (
-                      <>
-                        <dt class="text-faint">{row.label}</dt>
-                        <dd class="flex items-baseline gap-1.5 font-mono text-xs">
-                          <span>{String(row.value)}</span>
-                          <Show when={row.sourceRuleId}>
-                            <CalcRuleLink name={row.sourceRule!} id={row.sourceRuleId!} />
-                          </Show>
-                        </dd>
-                      </>
-                    )}
-                  </For>
-                </dl>
-              </section>
-                  <Show when={lifecycle().length > 0}>
-                    <section data-testid="leaf-lifecycle" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
-                      <Eyebrow label="Lifecycle" hint="Install, warranty, support and end-of-life dates, and what replacing it costs. Set on the product, overridden here where this one differs." />
-                      <dl class="mt-2 grid grid-cols-[8rem_1fr] items-baseline gap-x-3 gap-y-1">
-                        <For each={lifecycle()}>
-                          {(row) => (
-                            <>
-                              <dt class="text-faint">{row.label}</dt>
-                              <dd class="font-mono text-xs" data-lifecycle={row.name}>{row.text}</dd>
-                            </>
-                          )}
-                        </For>
-                      </dl>
-                    </section>
-                  </Show>
-                </div>
+                <Show when={lifecycle().length > 0}>
+                  <section data-testid="leaf-lifecycle" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
+                    <Eyebrow label="Lifecycle" hint="Install, warranty, support and end-of-life dates, and what replacing it costs. Set on the product, overridden here where this one differs." />
+                    <dl class="mt-2 grid grid-cols-[8rem_1fr] items-baseline gap-x-3 gap-y-1">
+                      <For each={lifecycle()}>
+                        {(row) => (
+                          <>
+                            <dt class="text-faint">{row.label}</dt>
+                            <dd class="font-mono text-xs" data-lifecycle={row.name}>{row.text}</dd>
+                          </>
+                        )}
+                      </For>
+                    </dl>
+                  </section>
+                </Show>
             <section data-testid="leaf-collection" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
               <Eyebrow label="Collection" hint="How this component is read: each endpoint, the outpost collecting it, and the ladder it climbs bottom up (a ping, informational only; the transport answering, the gate; then the login). A held session's state sits beside it. A stale sample under a healthy outpost points at the component or the path, not at collection." />
               <Show when={reach.data && (reach.data.endpoints ?? []).length > 0} fallback={<p class="text-muted">No endpoint declared yet, so nothing collects from this component.</p>}>
@@ -529,6 +472,13 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                                 </Show>
                                 <Show when={lastSeenAt(iface())}>
                                   {(ts) => <span class="text-faint">{iface().webhook ? "last heard" : "last seen"} {ageWords(ts(), pageNow())}</span>}
+                                </Show>
+                                {/* Where it is, and the driver that reads it. */}
+                                <Show when={iface().address}>
+                                  <span class="font-data text-muted">{iface().address}</span>
+                                </Show>
+                                <Show when={iface().driver}>
+                                  <span class="font-data text-muted">{iface().driver}</span>
                                 </Show>
                                 <span data-testid={`collection-${iface().endpoint}`} class={`rounded border px-1.5 py-0.5 ${state().kind === "outpost-upgrade" ? "badge-soft badge-error border-transparent" : "border-base-content/20"}`}>
                                   {

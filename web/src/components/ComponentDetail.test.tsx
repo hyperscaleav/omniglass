@@ -71,6 +71,8 @@ type World = {
 };
 
 const noGlance = { keys: [], properties: [], metrics: [], instances: [] };
+// What its driver says identifies it, as the glance read answers it (#4039).
+const serialNumber = { key: "serial-number", label: "Serial Number", lane: "property", value: "SN-1183", value_origin: { kind: "polled", label: "", summary: "" } };
 
 function world(w: World = {}): Table {
   return {
@@ -78,7 +80,8 @@ function world(w: World = {}): Table {
     "/severity-levels": { severity_levels: SEEDED_LEVELS },
     "/views/fleet": w.view ?? view,
     "/components": { components: [{ id: CID, name: "videobar-1", label: "Video Bar 1", location_id: uuidFor("cd-room"), product: "kestrel-vroom", actions: w.actions ?? ["update", "delete"], ...w.component }] },
-    "/products": { products: [{ id: uuidFor("cd-p"), name: "kestrel-vroom", label: "Kestrel VRoom", vendor: "kestrel", driver: "kestrel-http" }] },
+    "/products": { products: [{ id: uuidFor("cd-p"), name: "kestrel-vroom", label: "Kestrel VRoom", vendor: "kestrel", vendor_id: uuidFor("cd-v"), driver: "kestrel-http" }] },
+    "/vendors": { vendors: [{ id: uuidFor("cd-v"), name: "kestrel", label: "Kestrel", support_phone: "+1 303 555 0104" }] },
     "/locations": { locations: [] },
     "/location-types": { location_types: [] },
     "/tags": { tags: [] },
@@ -100,7 +103,7 @@ function world(w: World = {}): Table {
     "/components/{name}/reported/values": { component: "x", values: null, total: 0 },
     "/components/{name}/reported/events": { component: "x", events: null },
     "/components/{name}/reported/logs": { component: "x", logs: null },
-    "/views/components/{name}/glance": w.glance ?? noGlance,
+    "/views/components/{name}/glance": { ...noGlance, identity: [serialNumber], ...(w.glance as object) },
     "/endpoints": { endpoints: w.endpoints ?? [] },
     "/drivers": { drivers: [] },
     "/outposts": { outposts: [] },
@@ -234,7 +237,7 @@ describe("one body in two hosts", () => {
     // The blade has no breadcrumb, so its location card also says where the location sits.
     for (const tab of Object.keys(inBlade)) inBlade[tab] = inBlade[tab].filter((t) => t !== "location-path");
     expect(inBlade).toEqual(onPage);
-    expect(onPage.Overview).toEqual(expect.arrayContaining(["leaf-header", "tab-rail", "alarms-box", "leaf-identity", "leaf-collection"]));
+    expect(onPage.Overview).toEqual(expect.arrayContaining(["leaf-header", "component-identity", "tab-rail", "alarms-box", "leaf-collection"]));
     // #3093: no Vitals and no metrics grid on Overview; every value is on
     // Telemetry, the charts and Activity's lists on the Timeline.
     expect(onPage.Overview).not.toContain("leaf-vitals");
@@ -279,7 +282,7 @@ describe("the Alarms box", () => {
   it("draws no section at all with no active alarms", async () => {
     await mountPage(undefined, alarms([alarm({ active: false, cleared_at: iso(60) })]));
     const page = await screen.findByTestId("component-detail");
-    expect(within(page).getByTestId("leaf-identity")).toBeTruthy();
+    expect(within(page).getByTestId("component-identity")).toBeTruthy();
     expect(within(page).queryByText(/alarm/i)).toBeNull();
     expect(sections(page).filter((t) => t.startsWith("alarms-box"))).toEqual([]);
   });
@@ -576,12 +579,8 @@ describe("a key's instances", () => {
     return screen.findByRole("menu");
   };
 
-  it("lists the key by its instances on Telemetry, and not among what it is", async () => {
-    await mountPage(`/web/components/${CID}`, seeded([">"]));
-    const identity = await screen.findByTestId("leaf-identity");
-    expect(within(identity).queryByText("Outlet State")).toBeNull();
-    expect(within(identity).getByText("Serial Number")).toBeTruthy();
-    fireEvent.click(screen.getByRole("tab", { name: "Telemetry" }));
+  it("lists the key by its instances on Telemetry, once", async () => {
+    await mountPage(`/web/components/${CID}?tab=telemetry`, seeded([">"]));
     const row = await screen.findByTestId("key-row-outlet-state");
     expect((await within(row).findAllByTestId(/^chip-face-/)).map((c) => c.textContent)).toEqual(["1on", "3off"]);
     // Listed once: by its instances, never again as the component's own value.
@@ -704,7 +703,7 @@ describe("which keys are listed by their instances", () => {
     ];
     const withPower = { instances: [power], metrics };
     await mountPage(`/web/components/${CID}`, withPower);
-    await screen.findByTestId("leaf-identity");
+    await screen.findByTestId("leaf-collection");
     expect(screen.queryByTestId("metrics-grid")).toBeNull();
     cleanup();
     await mountPage(`/web/components/${CID}?tab=timeline`, withPower);
@@ -731,37 +730,53 @@ describe("which keys are listed by their instances", () => {
 
 // The Driver row (#2901) names what the component actually runs: the drivers
 // its endpoints were attached with, not the one its product merely suggests.
-describe("the identity card's Driver row", () => {
-  const attached = (driver: string, component_id = CID) => ({ id: uuidFor(`cd-e-${driver}`), name: "http", transport: "http", component: "videobar-1", component_id, driver });
-  const driverRow = async () => {
-    const card = await screen.findByTestId("leaf-identity");
-    return within(card).getByText("Driver").nextElementSibling as HTMLElement;
-  };
+// Which component this is (#4039): the card's second line, above the tabs, so
+// it is there whichever tab is open.
+describe("what the component is", () => {
+  const line = () => [...screen.getByTestId("component-identity").querySelectorAll("dt")].map((dt) => `${dt.textContent}: ${dt.nextElementSibling!.textContent}`);
+  const all = ["Product: Kestrel VRoom", "Vendor: Kestrel+1 303 555 0104", "Serial Number: SN-1183"];
 
-  it("shows the driver the endpoint runs, not the product's", async () => {
-    await mountPage(`/web/components/${CID}`, { endpoints: [attached("kestrel-web")] });
-    await waitFor(async () => expect((await driverRow()).textContent).toContain("kestrel-web"));
-    expect((await driverRow()).textContent).not.toContain("kestrel-http");
+  it("reads its product, vendor and serial number on every tab, on the page and in a blade", async () => {
+    const { server } = await mountPage();
+    for (const tab of ["Overview", "Telemetry", "Timeline", "Configure"]) {
+      fireEvent.click(screen.getByRole("tab", { name: tab }));
+      await server.settle();
+      expect(line(), tab).toEqual(all);
+    }
+    cleanup();
+    await mountBlade("/web/explore");
+    await screen.findByTestId("component-identity");
+    expect(line()).toEqual(all);
   });
 
-  it("ignores another component's endpoint", async () => {
-    await mountPage(`/web/components/${CID}`, { endpoints: [attached("other-driver", uuidFor("cd-other"))] });
-    expect((await driverRow()).textContent).not.toContain("other-driver");
+  // The line rides the glance read; the card it replaced read the fleet's whole
+  // endpoint list and every table instance, on every tab.
+  it("asks for nothing of its own but the vendor's phone, once", async () => {
+    const { server } = await mountPage();
+    const asked = server.calls.map((c) => c.path);
+    expect(asked.filter((p) => p === `/views/components/${CID}/glance`)).toHaveLength(1);
+    expect(asked.filter((p) => p === "/vendors")).toHaveLength(1);
+    expect(asked).not.toContain("/endpoints");
+    expect(asked).not.toContain(`/components/${CID}/instances`);
   });
 
-  it("does not claim none is attached when the endpoints list was refused", async () => {
-    const { server } = await mountPage(`/web/components/${CID}`, { over: { "/endpoints": () => reply({ title: "Forbidden", status: 403 }, 403) } });
-    const row = await driverRow();
-    expect(server.callsTo("GET", "/endpoints")).not.toHaveLength(0);
-    expect(row.textContent).toContain("kestrel-http");
-    expect(row.textContent).not.toContain("none attached");
+  it("reads the same line to someone who may only read, with what they may not open as a name", async () => {
+    await mountPage(undefined, { me: { ...me, permissions: ["*:read"] }, actions: ["read"] });
+    expect(line()).toEqual(all);
+    cleanup();
+    const { server } = await mountPage(undefined, { me: { ...me, permissions: ["component:read"] }, actions: ["read"], over: { "/products": () => reply({ title: "Forbidden", status: 403 }, 403) } });
+    expect(line()).toEqual(["Product: kestrel-vroom", "Serial Number: SN-1183"]);
+    expect(server.callsTo("GET", "/vendors")).toEqual([]);
   });
 
-  it("offers the product's driver as a suggestion when none is attached", async () => {
-    await mountPage();
-    const row = await driverRow();
-    expect(row.textContent).toContain("kestrel-http");
-    expect(row.textContent).toContain("suggested");
+  it("says each endpoint's address and driver on Collection, and leaves states to At a glance and Telemetry", async () => {
+    const reach = { component: "videobar-1", endpoints: [{ endpoint: "https", transport: "https", address: "10.4.12.7:443", driver: "kestrel-web", outpost: "edge-1", last_seen: iso(4), reachability: { value: "up", ts: iso(4) }, layers: [], history: [] }] };
+    await mountPage(undefined, { reach, properties: [{ property_type_name: "video-input", label: "Video Input", is_set: false, from_contract: false, reconciliation: { is: "hdmi2", drift: false } }] });
+    const row = await screen.findByTestId("leaf-collection");
+    expect(within(row).getByText("10.4.12.7:443")).toBeTruthy();
+    expect(within(row).getByText("kestrel-web")).toBeTruthy();
+    expect(screen.queryByText("Video Input")).toBeNull();
+    expect(screen.queryByText("What it is")).toBeNull();
   });
 });
 
@@ -842,7 +857,7 @@ describe("the component's glance", () => {
     expect(within(glance).getByText("At a glance")).toBeTruthy();
     const order = sections(document.body);
     expect(order.indexOf("alarms-box")).toBeLessThan(order.indexOf("at-a-glance"));
-    expect(order.indexOf("at-a-glance")).toBeLessThan(order.indexOf("leaf-identity"));
+    expect(order.indexOf("at-a-glance")).toBeLessThan(order.indexOf("leaf-collection"));
   });
 
   it("renders the same section in a blade", async () => {
@@ -865,7 +880,7 @@ describe("the component's glance", () => {
     expect((await screen.findByTestId("at-a-glance")).querySelectorAll("[data-testid^=key-row-]")).toHaveLength(2);
     cleanup();
     await mountPage(`/web/components/${CID}`, glancing([]));
-    await screen.findByTestId("leaf-identity");
+    await screen.findByTestId("leaf-collection");
     expect(screen.queryByTestId("at-a-glance")).toBeNull();
   });
 
@@ -988,17 +1003,17 @@ describe("what waits for approval on a service", () => {
     kind: "first_match", subject: { kind: "record", name: "dev-9", key: "ucc-device-id" }, matched_on: { field: "Serial number", value: "SN9", components: [] },
     choices: [{ kind: "component", id: uuidFor("cd-codec"), name: "codec-1" }], found: 1, can_approve: true, permission: "component:update", proposed_at: iso(60) };
 
-  it("is the first card on Overview, above What it is and the alarms", async () => {
+  it("is the first card on Overview, above the alarms", async () => {
     await mountPage(undefined, { component: { reports_on_others: true }, over: { "/approvals": { approvals: [waits] } } });
     const list = await screen.findByTestId("approvals-list");
     expect(list.previousElementSibling).toBeNull();
-    expect(list.compareDocumentPosition(screen.getByTestId("leaf-identity")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(list.compareDocumentPosition(screen.getByTestId("alarms-box")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getAllByTestId("approvals-list")).toHaveLength(1);
   });
 
   it("is not there when nothing waits", async () => {
     await mountPage(undefined, { component: { reports_on_others: true } });
-    await screen.findByTestId("leaf-identity");
+    await screen.findByTestId("leaf-collection");
     expect(screen.queryByTestId("approvals-list")).toBeNull();
   });
 
