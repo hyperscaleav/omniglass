@@ -80,6 +80,23 @@ export function displayValue(value: unknown): string {
   return String(value);
 }
 
+// valueError says in plain words what to type when a new value will not parse
+// as its value_type, or null when it will. The create form asks before it sends,
+// so a bad value is named on its field and never posted (#3903).
+export function valueError(valueType: ValueType, text: string): string | null {
+  const n = Number(text);
+  const number = text.trim() !== "" && Number.isFinite(n);
+  if (valueType === "int") return number && Number.isInteger(n) ? null : "Type a whole number, like 30.";
+  if (valueType === "float") return number ? null : "Type a number, like 1.5.";
+  if (valueType !== "json") return null;
+  try {
+    JSON.parse(text);
+    return null;
+  } catch {
+    return 'That is not valid JSON. Type something like {"key": "value"}, [1, 2], 5 or "text".';
+  }
+}
+
 // parseInput turns a text input back into the typed value the API expects for a
 // value_type: an int/float to a number, a bool to true/false, json parsed, a
 // string left as text. A number or json that will not parse throws, so the caller

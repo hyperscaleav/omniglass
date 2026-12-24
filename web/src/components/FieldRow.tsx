@@ -20,6 +20,14 @@ type FieldRowBase = {
   docHref?: string;
   // A hint rendered under the control (optional; distinct from the tooltip).
   hint?: string;
+  // What is wrong with what was typed, in plain words and saying what to type.
+  // While it is set the control is marked (aria-invalid and its daisyUI error
+  // class) and described by the message, so a form marks a bad field the same
+  // way everywhere (#3903).
+  error?: string;
+  // The field's root, for a form that moves the focus to a failing field
+  // (createFieldFocus finds the control inside).
+  rootRef?: (el: HTMLDivElement) => void;
   // The name of the row this field's value comes from, when it comes from
   // somewhere that is not this row; empty (or absent) marks nothing. It is a
   // STRING rather than an element on purpose: an element in a prop compiles to
@@ -58,6 +66,14 @@ export type FieldRowProps =
   | (FieldRowBase & { label: string; bind?: never })
   | (FieldRowBase & { bind: IdentityBinding; label?: never });
 
+// The daisyUI class that draws a control as wrong, by what the control is.
+function errorClassOf(el: Element): string | null {
+  if (el instanceof HTMLSelectElement) return "select-error";
+  if (el instanceof HTMLTextAreaElement) return "textarea-error";
+  if (!(el instanceof HTMLInputElement) || el.type === "checkbox") return null;
+  return el.type === "file" ? "file-input-error" : "input-error";
+}
+
 export default function FieldRow(p: FieldRowProps): JSX.Element {
   const label = () => (p.bind ? IDENTITY_LABELS[p.bind] : p.label!);
   const id = createUniqueId();
@@ -79,8 +95,26 @@ export default function FieldRow(p: FieldRowProps): JSX.Element {
   createRenderEffect(control, (c) => {
     if (c && !c.id) c.id = id;
   });
+  const errorId = `${id}-error`;
+  createRenderEffect(
+    () => [control(), !!p.error] as const,
+    ([c, bad]) => {
+      if (!c) return;
+      const errorClass = errorClassOf(c);
+      if (bad) {
+        if (errorClass) c.classList.add(errorClass);
+        c.setAttribute("aria-invalid", "true");
+        c.setAttribute("aria-describedby", errorId);
+      } else if (c.getAttribute("aria-describedby") === errorId) {
+        // Only take back what this effect put there: a control may mark itself.
+        if (errorClass) c.classList.remove(errorClass);
+        c.removeAttribute("aria-invalid");
+        c.removeAttribute("aria-describedby");
+      }
+    },
+  );
   return (
-    <div class={["flex flex-col", { "gap-1": !p.eyebrow, "gap-1.5": !!p.eyebrow }]}>
+    <div ref={p.rootRef} class={["flex flex-col", { "gap-1": !p.eyebrow, "gap-1.5": !!p.eyebrow }]}>
       <span class="flex items-center gap-1.5">
         <label
           id={labelId}
@@ -107,6 +141,7 @@ export default function FieldRow(p: FieldRowProps): JSX.Element {
           {p.actions}
         </div>
       </Show>
+      <Show when={p.error}><p id={errorId} class="text-xs text-error">{p.error}</p></Show>
       <Show when={p.hint}><span class="text-[11px] text-faint">{p.hint}</span></Show>
     </div>
   );

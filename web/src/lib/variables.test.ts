@@ -6,6 +6,7 @@ import {
   deleteVariable,
   displayValue,
   parseInput,
+  valueError,
 } from "./variables";
 import { uuidFor } from "./testids";
 
@@ -91,5 +92,21 @@ describe("variable value helpers", () => {
   it("throws on an unparseable number or json", () => {
     expect(() => parseInput("int", "nope")).toThrow();
     expect(() => parseInput("json", "{bad")).toThrow();
+  });
+});
+
+describe("valueError (#3903)", () => {
+  it("passes what parseInput can send", () => {
+    for (const [type, text] of [["string", ""], ["bool", "false"], ["int", "30"], ["float", "1.5"], ["json", "[1]"], ["json", '"a"']] as const) {
+      expect(valueError(type, text)).toBeNull();
+    }
+  });
+
+  it("says what to type for what will not parse", () => {
+    expect(valueError("int", "")).toMatch(/whole number/);
+    expect(valueError("int", "1.5")).toMatch(/whole number/);
+    expect(valueError("float", "x")).toMatch(/a number/);
+    expect(valueError("json", "{bad")).toMatch(/not valid JSON/);
+    expect(valueError("json", "")).toMatch(/not valid JSON/);
   });
 });
