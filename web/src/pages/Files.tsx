@@ -217,6 +217,7 @@ export default function Files() {
 function FileForm(props: { form: FormState<FileNode>; close: () => void; ctx: ListCtx<FileNode> }): JSX.Element {
   const me = useMe();
   const [name, setName] = createSignal("");
+  const [typedName, setTypedName] = createSignal(false); // the Name is the person's own
   const [contentType, setContentType] = createSignal("");
   const [content, setContent] = createSignal<string | null>(null); // base64
   const [pickedName, setPickedName] = createSignal<string | null>(null);
@@ -246,11 +247,12 @@ function FileForm(props: { form: FormState<FileNode>; close: () => void; ctx: Li
     if (!f) {
       setContent(null);
       setPickedName(null);
+      if (!typedName()) setName("");
       return;
     }
     setPickedName(f.name);
-    // Default the name from the filename only when the operator has not typed one.
-    setName((cur) => (cur.trim() ? cur : f.name));
+    // The name follows the picked file, unless the person typed one (#3904).
+    if (!typedName()) setName(f.name);
     setContentType(f.type || "application/octet-stream");
     const reader = new FileReader();
     reader.onload = () => {
@@ -299,7 +301,7 @@ function FileForm(props: { form: FormState<FileNode>; close: () => void; ctx: Li
           <input type="file" class="file-input file-input-bordered w-full" onChange={(e) => onPick(e.currentTarget)} />
         </FieldRow>
         <FieldRow bind="name" hint="A label for the file; defaults to the uploaded filename.">
-          <input class="input input-bordered w-full font-data" value={name()} placeholder="firmware-2.1.bin" onInput={(e) => setName(e.currentTarget.value)} />
+          <input class="input input-bordered w-full font-data" value={name()} placeholder="firmware-2.1.bin" onInput={(e) => { setName(e.currentTarget.value); setTypedName(e.currentTarget.value.trim() !== ""); }} />
         </FieldRow>
         <FieldRow label="Content type" hint="The MIME type used to serve the file.">
           <input class="input input-bordered w-full font-data" value={contentType()} placeholder="application/octet-stream" onInput={(e) => setContentType(e.currentTarget.value)} />
