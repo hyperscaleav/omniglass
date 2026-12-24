@@ -342,7 +342,7 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
 ## Properties on the detail
 
 A component, a system, and a location each carry a **Properties** panel on their detail: one row per
-property their classifier declares, resolved to the value set here or the classifier's default.
+property their classifier declares, resolved to the value set here, else what was reported, else the classifier's default.
 Overrides are staged with the rest of the edit and committed by the same **Save**. It is one
 surface over one resolver, so the panel reads the same on all three; the full walkthrough is in the
 [Properties guide](/admin-guide/catalog/properties/#set-a-property-on-an-instance).
