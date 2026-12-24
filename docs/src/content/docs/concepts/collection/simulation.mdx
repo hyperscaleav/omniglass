@@ -1084,6 +1084,8 @@ path and signing secret, and the simulator calls the component's own subscribe r
 (`Spec.Webhook.Subscribe`) as the service's admin would. A webhook sender family also names a provision
 route (`Spec.Webhook.Provision`), through which the simulator adds a room record for every system the service manages (a component it manages is not one),
 so a meeting platform comes to speak for each system it manages (#1747); a lab's account takes its systems and components from its world instead (#2790).
+Adding a system the service already knows changes nothing. A call the service refuses is tried again on every pull, and the outpost
+log names it once, with the service's reason, when it starts to fail, and once more when it applies.
 
 The fence is two facts an outpost cannot assert: the database carries the lab mark, and the component
 sits in `127.60.0.0/16`, which only the seed allocates. Outside a lab nothing is handed out, and a real
