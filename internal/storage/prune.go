@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -86,6 +87,9 @@ func pruneSamplesSQL(lane, arc string, typed bool) string {
 	if arc != "component" {
 		types += ` and c.component_id is null`
 	}
+	if arc == ownerRecord {
+		types += ` and c.owner_kind = 'record'`
+	}
 	return fmt.Sprintf(`
 		delete from %[1]s where id = any(array(
 			select c.id from %[1]s c
@@ -143,7 +147,7 @@ func (p *PG) pruneSamples(ctx context.Context, lane, typeID string, days int, be
 		return 0, err
 	}
 	var total int64
-	for _, arc := range sampleArcs {
+	for _, arc := range append(slices.Clone(sampleArcs), ownerRecord) {
 		if total >= int64(limit) {
 			break
 		}

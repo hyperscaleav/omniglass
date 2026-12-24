@@ -41,6 +41,38 @@ client in `client.ts` ([ADR-1619](https://docs.omniglass.hyperscaleav.com/develo
 TypeScript error in the SPA. The cobra
 CLI is generated the same way. `make gen` regenerates all of it; a non-empty diff fails the slice.
 
+## Words on screen
+
+**Name it. State it. Stop.** People scan the console while something is broken. Every word they read
+that is not a name or a value slows them down, and explaining what they can already see talks down to
+them. Most defects of this kind come from trying to be helpful.
+
+| Where | Write | Not |
+|---|---|---|
+| Column heading | Matched on | Why it waits |
+| Table cell | Serial number SN4 | Same serial number, SN4. It links only if you approve. |
+| Time | Proposed: 12s ago | Waiting: 12s ago |
+| Card title | Systems | Systems it serves |
+| Nothing to show | no card, no space | A box that says there is nothing yet |
+| Something you can't open | its name, as plain text | Hidden from you |
+| Result | 2 approved. | Both are linked now, and values will start to appear. |
+
+- **A heading names its content**, in a noun or two. It is not a question and does not start with Why,
+  How or What.
+- **A cell is a value.** No full sentence, no reason, no advice. If two facts matter, the second goes on
+  its own line under the first.
+- **Nothing repeats down a column.** If every row would say it, say it once above the list, or in the
+  hint, or not at all.
+- **An empty list page is the one place that says so.** It is the whole page, so it says in one line
+  what goes there and offers the create action. A card or a section with nothing in it is not drawn.
+- **An explanation goes in the `(i)` hint**, one or two short sentences, or in the docs.
+- **Full sentences are for** an error and how to fix it, a confirmation before something that can't be
+  undone, and text a person or a device wrote (a message, a description).
+- **The API and the CLI use the same words** as the console, so a field is `matched_on`, not `reason`.
+
+Teaching (the learning-tool doctrine) happens in hints, learning surfaces and docs, not in the flow of
+an operator page.
+
 ## Core UI contracts
 
 - **One list shell: `ListShell` with `FlatList` / `TreeList` bodies.** Every list page
@@ -124,7 +156,7 @@ CLI is generated the same way. `make gen` regenerates all of it; a non-empty dif
   the time (`Last observed`) shows it.
 - **A filter bar's placeholder is lower case** ("filter by name, type…"), pinned by
   `filter-placeholder-guard.test.ts`.
-- **An empty list that has a create action teaches.** `FlatList`'s `empty` takes a function that
+- **An empty list that has a create action says what goes there.** `FlatList`'s `empty` takes a function that
   receives the create action when the viewer may create, so an empty directory says what the thing
   is for and offers it (user groups, as the Inbox and Subscriptions do) instead of a bare line.
 - **A list's sort and open work from the keyboard.** `FlatList`'s sort and open are keyboard operable from the primitive: a sortable header renders its label in a `<button>` and the `<th>` carries `aria-sort`, and an openable row ends in a button named `Open <name>` (`rowLabel`, else the entity noun and the row address), which also gives a scrolling table its focus stop.

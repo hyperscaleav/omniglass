@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"sort"
@@ -30,7 +31,7 @@ func newRelayedRig(t *testing.T) *relayedRig {
 	}
 	if _, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: "meetings-cloud",
 		DownstreamKind: "component", Downstream: "codec-2", Key: "ucc-room-id", Value: "zr-2"},
-		storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}); err != nil {
+		storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all, ComponentCommand: all}); err != nil {
 		t.Fatal(err)
 	}
 	r.manager, r.codec = r.componentID(t, "meetings-cloud"), r.componentID(t, "codec-2")
@@ -185,8 +186,8 @@ func TestAManagersReportedReadsNeedViewOnBothEndsOverHTTP(t *testing.T) {
 	}
 	if _, err := r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: "boardroom-1", Writer: storage.PushWriter(), Fanned: &storage.FannedRows{
 		Writer: storage.FanoutWriter(r.manager), Relationships: []string{rel},
-		Metrics:    []storage.MetricSampleWrite{{OwnerKind: "system", OwnerID: sysID, Key: "participant-count", Value: 7, Source: "meetings-cloud/http"}},
-		Properties: []storage.PropertySampleWrite{{OwnerKind: "system", OwnerID: sysID, Key: "call-state", Value: "active", Source: "meetings-cloud/http"}}}}); err != nil {
+		Metrics:    []storage.MetricSampleWrite{{OwnerKind: "system", OwnerID: sysID, Key: "participant-count", Value: 7, Source: "meetings-cloud/http", Record: linkedRecord(t, r.ctx, conn, rel)}},
+		Properties: []storage.PropertySampleWrite{{OwnerKind: "system", OwnerID: sysID, Key: "call-state", Value: "active", Source: "meetings-cloud/http", Record: linkedRecord(t, r.ctx, conn, rel)}}}}); err != nil {
 		t.Fatal(err)
 	}
 	same := func(who string, got, want []string) {
@@ -324,7 +325,7 @@ func TestTwoEndpointsOfOneManagerAreTwoRowsEachWithItsOwnValueOverHTTP(t *testin
 	all := scope.Set{All: true}
 	if _, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: "meetings-cloud",
 		DownstreamKind: "system", Downstream: "boardroom", Key: "ucc-room-id", Value: "zr-9"},
-		storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}); err != nil {
+		storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all, ComponentCommand: all}); err != nil {
 		t.Fatal(err)
 	}
 	conn, err := pgx.Connect(r.ctx, r.dsn)
@@ -342,7 +343,7 @@ func TestTwoEndpointsOfOneManagerAreTwoRowsEachWithItsOwnValueOverHTTP(t *testin
 	for i, ep := range []struct{ source, value string }{{"meetings-cloud/https", "idle"}, {"meetings-cloud/webhook", "active"}} {
 		if _, err := r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: "two-endpoints-" + ep.value, Writer: storage.PushWriter(), Fanned: &storage.FannedRows{
 			Writer: storage.FanoutWriter(r.manager), Relationships: []string{rel},
-			Properties: []storage.PropertySampleWrite{{OwnerKind: "system", OwnerID: sysID, Key: "call-state", Value: ep.value, Source: ep.source, TS: time.Now().UTC().Add(time.Duration(i-5) * time.Minute)}}}}); err != nil {
+			Properties: []storage.PropertySampleWrite{{OwnerKind: "system", OwnerID: sysID, Key: "call-state", Value: ep.value, Source: ep.source, TS: time.Now().UTC().Add(time.Duration(i-5) * time.Minute), Record: linkedRecord(t, r.ctx, conn, rel)}}}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -500,4 +501,15 @@ func TestTheViewsEventLaneSaysScheduledByForAScheduledOccurrenceOverHTTP(t *test
 	if e.ManagedBy != nil || e.ScheduledBy == nil || *e.ScheduledBy != (upRef{Name: "bookings-cloud", ID: booking, Label: "Booking Calendar"}) {
 		t.Errorf("event = managed_by %+v, scheduled_by %+v, want scheduled_by bookings-cloud and no managed_by", e.ManagedBy, e.ScheduledBy)
 	}
+}
+
+// linkedRecord is the record a manages relationship is on, as the ingest names it
+// on each value it lands.
+func linkedRecord(t *testing.T, ctx context.Context, conn *pgx.Conn, relationship string) *storage.RecordRef {
+	t.Helper()
+	ref := &storage.RecordRef{}
+	if err := conn.QueryRow(ctx, `select t.name, r.value from manages_relationship r join property_type t on t.id = r.key_id where r.id = $1::uuid`, relationship).Scan(&ref.Key, &ref.Value); err != nil {
+		t.Fatal(err)
+	}
+	return ref
 }

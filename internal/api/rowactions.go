@@ -13,6 +13,12 @@ import (
 // construction.
 var treeActions = []string{"create", "update", "delete"}
 
+// actionLink is on a component's row when a relationship to another component may
+// have this one as an end (#3889): the caller may update it and issue commands to
+// it, each by its own scope, as the write checks (storage's link_rights.go). A
+// system takes no commands, so its update says the same.
+const actionLink = "link"
+
 // rowActions computes, for a page of tree-entity rows, which of create/update/
 // delete the caller may perform on each, using the SAME per-action scope the
 // gateway enforces. One InScopeIDs query per action answers the whole page, so
@@ -30,6 +36,18 @@ func (a *authenticator) rowActions(ctx context.Context, gw storage.Gateway, reso
 			if inScope[id] {
 				perID[id] = append(perID[id], action)
 			}
+		}
+	}
+	if resource != "component" {
+		return perID, nil
+	}
+	commands, err := gw.InScopeIDs(ctx, resource, ids, a.scopeFor(ctx, "command", "issue"))
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		if commands[id] && slices.Contains(perID[id], "update") {
+			perID[id] = append(perID[id], actionLink)
 		}
 	}
 	return perID, nil

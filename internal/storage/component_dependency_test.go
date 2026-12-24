@@ -322,7 +322,7 @@ func TestComponentDependencyWriteRules(t *testing.T) {
 		t.Errorf("audit verbs = %v, want four creates then one delete", audits)
 	}
 
-	if err := f.gw.DeleteComponent(ctx, "", "card-w", all, all); err != nil {
+	if err := f.gw.DeleteComponent(ctx, "", "card-w", all, all, storage.Edits{Components: all, Systems: all}); err != nil {
 		t.Fatalf("delete card: %v", err)
 	}
 	list, err = f.gw.ListComponentDependencies(ctx, "chassis-w", all)

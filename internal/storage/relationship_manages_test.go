@@ -268,7 +268,7 @@ func TestAManagesRelationshipGoesWithEitherEndAndKeepsHistory(t *testing.T) {
 		t.Errorf("after the purge: history %v and %d audit rows, want none and three", got, audits(purged.ID))
 	}
 	for _, c := range []struct{ name, id, rel string }{{"codec-a", byDown.ID, "ucc-cloud:codec-a"}, {"processor", byUp.ID, "processor:codec-b"}} {
-		if err := f.gw.DeleteComponent(f.ctx, f.actor, c.name, all, all); err != nil {
+		if err := f.gw.DeleteComponent(f.ctx, f.actor, c.name, all, all, storage.Edits{Components: all, Systems: all}); err != nil {
 			t.Fatalf("delete %s: %v", c.name, err)
 		}
 		if got := f.relHistory(t, c.id); !slices.Equal(got, []string{"manages:created:" + c.rel, "manages:deleted:" + c.rel}) {

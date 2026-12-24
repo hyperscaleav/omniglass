@@ -4,6 +4,7 @@ import { createSignal } from "solid-js";
 import { fireEvent, flush, render, screen, within } from "../testing/render";
 import FlatTable from "./FlatTable";
 import { NAME_MIN_W } from "./TreeList";
+import { tableProblems } from "../testing/cellwords";
 
 // FlatTable (#3093): the table FlatList draws, as a primitive another list
 // (the Telemetry tab) consumes without the list shell: aligned columns,
@@ -92,5 +93,15 @@ describe("FlatTable", () => {
     render(() => <FlatTable columns={columns} rows={[]} showHead={false} fallback={<tr><td>nothing</td></tr>} />);
     expect(screen.getByText("nothing")).toBeInTheDocument();
     expect(screen.queryByRole("columnheader")).toBeNull();
+  });
+
+  // The test build fails a cell that reads as a sentence (test-setup.ts, "Words
+  // on screen"); a column of text a person wrote says so with freeText.
+  it("lets a freeText column hold a sentence a person wrote", () => {
+    const cols = [columns[0], { key: "m", label: "Message", freeText: true, cell: (r: R) => <span>{r.head}</span> }];
+    render(() => <FlatTable label="Notes" columns={cols} rows={[{ id: "a", v: 1, head: "The projector lamp is nearly spent." }]} />);
+    const cell = screen.getByText("The projector lamp is nearly spent.").closest("td")!;
+    expect(cell).toHaveAttribute("data-free-text");
+    expect(tableProblems(screen.getByRole("table", { name: "Notes" }))).toEqual([]);
   });
 });

@@ -352,7 +352,7 @@ func TestADeletedOwnersSamplesReadAsNothing(t *testing.T) {
 	f.row("metric", "component", now.Add(-48*time.Hour), "observed", 1)
 	f.row("metric", "component", now.Add(-time.Hour), "observed", 2)
 	all := scope.Set{All: true}
-	if err := f.gw.DeleteComponent(context.Background(), "", "prune-c1", all, all); err != nil {
+	if err := f.gw.DeleteComponent(context.Background(), "", "prune-c1", all, all, storage.Edits{Components: all, Systems: all}); err != nil {
 		t.Fatal(err)
 	}
 	var series, hidden, orphans int

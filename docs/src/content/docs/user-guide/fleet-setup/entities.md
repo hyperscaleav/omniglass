@@ -71,7 +71,9 @@ available, with no need to enter edit mode: a red **Delete** for a group (a user
 **Disable / Enable** and the stronger steps sit in the kebab), each behind a confirm. Secondary actions like **Impersonate** fold into a
 **⋯** menu. A blade you may not write keeps its buttons in place, **greyed**, with the
 reason on hover (or on keyboard focus), except an **official** catalog row, whose footer shows one "Official, read-only"
-note ("Official: ships with Omniglass and updates with it." on hover) in place of both buttons. A missing permission greys **just that
+note ("Official: ships with Omniglass and updates with it." on hover) in place of both buttons. Component types and
+location types are different: Edit stays live on an official row and saves your own version, and the note reads
+"Official, edits save as your own version". A missing permission greys **just that
 button** and names the permission that would unlock it (`Requires <resource>:update` on Edit,
 `Requires <resource>:delete` on Delete), so a verb you do hold stays live beside the one you lack.
 A blade with no actions at all (a role) shows no bar.
@@ -97,6 +99,13 @@ Every delete in the console asks first in the same dialog: its title names the t
 component "display-1"?**), its body says what goes with it, and the red button carries the verb
 (**Delete component**, **Remove simulated component**, **Withdraw slot**). Cancel holds the focus
 when it opens, so Enter never deletes by accident; Escape and the overlay close it too.
+
+**A delete that takes history from others says so.** A service, such as a meeting platform, reports values about other
+components and systems. When you delete it, the dialog first counts those that lose history with it, and the red
+button waits for that count. To keep the history, cancel, and
+[end its relationships instead](/concepts/fleet/relationships/#deleting-a-service-deletes-what-it-reported). When nothing loses any, nothing is added.
+When some of them are outside what you may edit, the dialog says how many and offers no delete: ask someone who can
+edit them.
 
 A location, a system or a component cannot be deleted while something still depends on it: a
 child, an endpoint it owns, a system or component placed in it. The server

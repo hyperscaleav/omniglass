@@ -237,7 +237,8 @@ func (p *PG) preloadArcs(ctx context.Context, bt *batchTx, groups []landGroup, o
 // the whole batch however many groups and services it carries. The ingest
 // worked out where each record goes before this transaction began, so it is
 // read again here: every relationship that placed a row must still be live on
-// its service and lead to that row's owner (read by its id), and no record
+// its service and lead from the record the row names to that row's owner (read
+// by its id), and no record
 // held as unmatched may have a live relationship now. Anything else is stale,
 // not refused (ErrFanoutStale): refusing would drop the service's own rows and
 // every other owner's, and keeping a placed record as unmatched would lose its
@@ -253,23 +254,30 @@ func fanGroups(ctx context.Context, bt *batchTx, groups []landGroup) error {
 			ids = append(ids, g.Fanned.Relationships...)
 		}
 	}
-	type route struct{ upstream, owner string }
+	type route struct {
+		upstream, owner string
+		record          IdentityKey
+	}
 	live := make(map[string]route, len(ids))
 	if len(ids) > 0 {
-		rows, err := bt.Query(ctx, `select id::text, upstream_component_id::text,
+		rows, err := bt.Query(ctx, `select r.id::text, r.upstream_component_id::text,
 				case when downstream_system_id is not null then 'system' else 'component' end,
-				coalesce(downstream_component_id, downstream_system_id)::text
-			from `+recordRows+` r where id = any($1::uuid[]) and ended_at is null`, ids)
+				coalesce(downstream_component_id, downstream_system_id)::text,
+				coalesce(t.name, ''), r.value
+			from `+recordRows+` r left join property_type t on t.id = r.key_id
+			where r.id = any($1::uuid[]) and r.ended_at is null`, ids)
 		if err != nil {
 			return fmt.Errorf("storage: read the batch's relationships: %w", err)
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var id, upstream, kind, owner string
-			if err := rows.Scan(&id, &upstream, &kind, &owner); err != nil {
+			var id, kind, owner string
+			var r route
+			if err := rows.Scan(&id, &r.upstream, &kind, &owner, &r.record.Key, &r.record.Value); err != nil {
 				return fmt.Errorf("storage: read the batch's relationships: %w", err)
 			}
-			live[id] = route{upstream: upstream, owner: fanEvalKey(kind, owner)}
+			r.owner = fanEvalKey(kind, owner)
+			live[id] = r
 		}
 		if err := rows.Err(); err != nil {
 			return fmt.Errorf("storage: read the batch's relationships: %w", err)
@@ -280,22 +288,36 @@ func fanGroups(ctx context.Context, bt *batchTx, groups []landGroup) error {
 			continue
 		}
 		f := *g.Fanned
-		owners := make(map[string]bool, len(f.Relationships))
+		type placed struct {
+			owner  string
+			record IdentityKey
+		}
+		owners, about := make(map[string]bool, len(f.Relationships)), make(map[placed]bool, len(f.Relationships))
 		for _, id := range f.Relationships {
 			r, ok := live[id]
 			if !ok || r.upstream != f.Writer.Component {
 				return fmt.Errorf("%w: relationship %s", ErrFanoutStale, id)
 			}
-			owners[r.owner] = true
+			owners[r.owner], about[placed{r.owner, r.record}] = true, true
 		}
 		f.Writer.fanOwners = owners
-		for _, r := range f.keyed() {
-			if !owners[fanEvalKey(r.ownerKind, r.owner)] {
-				return fmt.Errorf("%w: %s/%s", ErrFanoutStale, r.ownerKind, r.owner)
+		// A row is about what its own record's link names, or about no more
+		// than the record: that one's row was read by its service
+		// (ResolveRecordOwners, placeRecords), and that it is still unplaced
+		// is unmatchedStillUnplaced's.
+		for _, r := range f.subjects() {
+			own := fanEvalKey(r.kind, r.id)
+			switch {
+			case r.record == nil:
+				return fmt.Errorf("%w: a row on %s/%s names no record", ErrFanoutStale, r.kind, r.id)
+			case r.kind == ownerRecord && r.id == r.record.ID:
+				owners[own] = true
+			case !about[placed{own, r.record.IdentityKey}]:
+				return fmt.Errorf("%w: %s/%s", ErrFanoutStale, r.kind, r.id)
 			}
 		}
 		for _, l := range f.LogLines {
-			if l.UpstreamID != f.Writer.Component || !owners[fanEvalKey("component", l.OwnerID)] {
+			if l.UpstreamID != f.Writer.Component {
 				return fmt.Errorf("%w: log line on component/%s", ErrFanoutStale, l.OwnerID)
 			}
 		}
@@ -410,10 +432,10 @@ func (p *PG) admitGroup(ctx context.Context, tx pgx.Tx, g landGroup) error {
 		fannedLines = g.Fanned.LogLines
 	}
 	for _, ln := range slices.Concat(g.LogLines, fannedLines) {
-		if ln.OwnerKind != "component" {
+		if ln.OwnerKind != "component" && ln.OwnerKind != ownerRecord {
 			return fmt.Errorf("storage: log line %s: log_line is component-owned (#589), refusing owner_kind %q (an outpost's self-logs land in outpost_log)", ln.OwnerID, ln.OwnerKind)
 		}
-		if _, err := p.ownerArcValue(ctx, tx, "component", ln.OwnerID); err != nil {
+		if _, err := p.ownerArcValue(ctx, tx, ln.OwnerKind, ln.OwnerID); err != nil {
 			return fmt.Errorf("storage: log line %s: %w", ln.OwnerID, err)
 		}
 	}

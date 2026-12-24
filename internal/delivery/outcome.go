@@ -36,11 +36,10 @@ const (
 	// stored, but it is accounted for, not lost: nothing is left to hold it.
 	// A group for a task that still exists on another outpost stays Orphaned.
 	TaskGone Outcome = "task-gone"
-	// Unmatched is a sample that names a record with no observation
-	// relationship. It is not stored, but it is accounted for, not lost: the
-	// operator has not said what the record is about, and the service's
-	// unmatched records show it, as setup left to do rather than data the hop
-	// dropped.
+	// Unmatched was a sample that named a record with no relationship, which
+	// an older release did not store. Nothing produces it now: such a sample is
+	// kept under its record, and counts Stored (#3820). It stays so a ledger an
+	// older release wrote still reads.
 	Unmatched Outcome = "unmatched"
 	// Unidentified is an identified sample with no managing component, nothing
 	// resolved, or no valid identity.

@@ -85,7 +85,7 @@ func TestSimlistCarriesAWebhookSubscriptionToTheSimulatorAlone(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, err := gw.CreateRelationship(ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: "ucc-sim",
-			DownstreamKind: "system", Downstream: sys, Key: "ucc-room-id", Value: room, By: "seed"}, storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}); err != nil {
+			DownstreamKind: "system", Downstream: sys, Key: "ucc-room-id", Value: room, By: "seed"}, storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all, ComponentCommand: all}); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -33,7 +33,8 @@ Treat every change as portfolio-quality and externally visible.
    release notes carry what shipped. [.claude/skills/contribute/references/docs-with-everything.md](.claude/skills/contribute/references/docs-with-everything.md).
 4. **Functional and pedagogical.** Omniglass is both a tool and a learning tool. Operator
    surfaces should also teach the concept they operate on, interactively, against real or
-   simulated data. [.claude/skills/contribute/references/learning-tool.md](.claude/skills/contribute/references/learning-tool.md).
+   simulated data. The teaching lives in hints, docs and learning surfaces, never as prose in the
+   flow of an operator page (see words on screen, under House style). [.claude/skills/contribute/references/learning-tool.md](.claude/skills/contribute/references/learning-tool.md).
 5. **Primitive first.** Build the reusable primitive, then consume it. Do not inline a
    one-off where a primitive belongs (the expression engine, the `ViewResult` contract, the
    Storage Gateway, the cascade, the timer). [.claude/skills/contribute/references/primitive-first.md](.claude/skills/contribute/references/primitive-first.md).
@@ -144,9 +145,13 @@ on close), and never set Priority or the iteration: those are the architect's al
 - **Plain words, everywhere (don't be a jerk to the reader).** Everything we write is read by a
   person: docs, code comments, commit messages, PR and issue titles and bodies, feature
   definitions, video titles and captions, error messages. Write at about a 6th-grade reading
-  level: short sentences, common words, one idea at a time. Explain what a thing does and why it
-  matters before how it works. No points for being clever: no wordplay, no jargon a newcomer would
+  level: short sentences, common words, one idea at a time. In docs, PRs and issues, explain what a
+  thing does and why it matters before how it works. No points for being clever: no wordplay, no jargon a newcomer would
   have to look up, no showing off. Docs pages follow the fuller rules in `/write-docs`.
+- **Words on screen: name it, state it, stop.** The console does not explain itself in the flow. A
+  heading names what is under it, a table cell is a value, and no sentence repeats down a column. An
+  explanation goes in the `(i)` hint, once, or in the docs. Examples:
+  [words on screen](.claude/skills/assess-ui/references/design-system.md#words-on-screen).
 - No em dashes in written artifacts; use commas, colons, periods, or parentheses.
 - Head-noun-last naming (`<qualifier>_<genus>`); match the [glossary](docs/src/content/docs/reference/glossary.md).
 - Docs labels (#3145): a section is a directory and a group a subdirectory, labelled by its name in

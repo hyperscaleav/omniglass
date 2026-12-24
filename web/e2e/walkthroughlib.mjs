@@ -22,6 +22,8 @@
 //       caption: ...                                # click (a tooltip opens)
 //     - type: { target: '#login-username', text: dev }
 //     - select: { target: '#product', value: generic-display }
+//                                                  # a <select>, or a searchable
+//                                                  # picker (the option naming it)
 //     - press: Escape
 //     - wait: { text: Hits, timeout: 10000 }        # a visible result: text, a
 //       caption: ...                                # selector, or a role and name

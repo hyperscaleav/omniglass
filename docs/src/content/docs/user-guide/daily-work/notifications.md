@@ -14,9 +14,9 @@ disappears from your inbox ([alarms and actions](/concepts/health-and-alarms/ala
 ## Your inbox
 
 The bell in the top bar counts what you have not read, and opens **Inbox**: newest first, each entry
-the alarm's rendered message, its component, and the rule that told you. **Mark read** marks one,
+the alarm's rendered message, its component or system, and the rule that told you. **Mark read** marks one,
 **Mark all read** the rest, and **Unread only** filters to what is left. Opening an entry's component
-marks it read too.
+or system marks it read too.
 
 ::screenshot{#notifications-inbox}
 

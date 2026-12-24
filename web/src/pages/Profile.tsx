@@ -12,7 +12,7 @@ import { useFormActions } from "../lib/formactions";
 import SessionsList from "../components/SessionsList";
 import SelfIdentityLinks from "../components/SelfIdentityLinks";
 import { passwordError, isPasswordPolicyMessage, tokenTtlError } from "../lib/validate";
-import { can, useMe, useUpdateProfile, useChangePassword, setMyAvatar, removeMyAvatar, myAvatarQuery } from "../lib/auth";
+import { can, canFleet, useMe, useUpdateProfile, useChangePassword, setMyAvatar, removeMyAvatar, myAvatarQuery } from "../lib/auth";
 import { useSessions, useRevokeSession, useRevokeAllSelfSessions, createSelfToken, type Session } from "../lib/sessions";
 import { Bell, Check, Copy, Key, LogOut, Plus, Save, Trash } from "../components/icons";
 import { kindLabel, myGroupsQuery } from "../lib/users";
@@ -39,9 +39,14 @@ function AccessRow(p: { label: string; value: JSX.Element }) {
 
 export default function Profile() {
   const me = useMe();
-  // The caller's own groups, read from their user record; a caller who may not read
-  // it simply gets no Groups row rather than a wrong "none".
-  const groups = useRead(myGroupsQuery, () => !!me.data?.user.id && ([me.data!.user.id] as const), { retry: false });
+  // The caller's own groups, read from their user record. The server gates that read
+  // on user:read:admin over the whole fleet, so a caller without it is not sent to
+  // ask (#3934) and gets no Groups row rather than a wrong "none".
+  const groups = useRead(
+    myGroupsQuery,
+    () => canFleet(me.data, "user", "read", "admin") && ([me.data!.user.id] as const),
+    { retry: false },
+  );
   // The server reports a session that can change nothing (the guest login on a
   // public lab), so the page offers none of its self-service writes.
   const readOnly = () => !!me.data?.read_only;

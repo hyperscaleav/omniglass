@@ -11,11 +11,10 @@ import (
 )
 
 // A service's unmatched records (#1282, ADR-1282 point 7, #3633): what it
-// reported that no relationship names. Only someone who could match a record
-// sees them (ADR-3624 decision 9): matching one is making a relationship on
-// it, which costs update on the service (the type's upstream permission). So
-// the list is gated by component:update on the service. The downstream is not
-// chosen yet, so its update is checked when the relationship is made.
+// reported that no relationship names. Only someone who may update the service
+// sees them (ADR-3624 decision 9), so the list is gated by component:update on
+// it. Matching one is making a relationship on it, which takes more: what it
+// takes on each end is checked when the relationship is made (#3889).
 
 type unmatchedRecordsInput struct {
 	Name string `path:"name" example:"hq.$comp.ucc-platform" doc:"The service's name, or a dotted address (e.g. hq.$comp.ucc-platform)"`
@@ -31,7 +30,7 @@ type unmatchedRecordBody struct {
 	KeysCarried      []string          `json:"keys_carried" doc:"The metrics, properties and events its samples carried, which a relationship would land on its system or component"`
 	Says             []recordFieldBody `json:"says" doc:"What the service says the thing is, its make and model first: the properties its driver matches by, its manufacturer and its model number"`
 	Match            *recordMatchBody  `json:"match,omitempty" doc:"Why the driver's match did not link it; absent when its driver does not match records of this key, or it has not been looked at yet"`
-	Values           []recordValueBody `json:"values" doc:"The latest value of each metric and property its samples sent, with no history: what it is and how it is doing before it links. Its events and logs are not kept"`
+	Values           []recordValueBody `json:"values" doc:"The latest value of each metric and property its samples sent: what it is and how it is doing before it links. Its older values, events and log lines are kept too, and show on what it is linked to once it is"`
 }
 
 type recordValueBody struct {
@@ -57,7 +56,7 @@ func registerUnmatchedRecordRoutes(api huma.API, a *authenticator, gw storage.Ga
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/unmatched",
 		Summary:     "List the records a service reported that no relationship names",
-		Description: "A service reports records about other systems and components. A record's values land on the system or component its relationship (manages or schedules) names. A record with no relationship lands on nothing and is kept here, one row per key and value, with how many samples named it, when it was first and last heard, what its samples carried, what the service says the thing is, the latest value of each metric and property it sent, and, when the service's driver matches records to components and systems by itself, why this one did not match. A component or system it found that the caller cannot read is counted, never named. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making a relationship for a record (POST /relationships) takes it off this list, and its next values land. Only someone who can match a record sees the list, its values included: gated by component:update on the service, the write a match costs there. A service outside the caller's read is a non-disclosing 404, and one it reads but cannot update a 403.",
+		Description: "A service reports records about other systems and components. A record's values land on the system or component its relationship (manages or schedules) names. A record with no relationship is about none of them yet: its values are kept, and it is listed here, one row per key and value, with how many samples named it, when it was first and last heard, what its samples carried, what the service says the thing is, the latest value of each metric and property it sent, and, when the service's driver matches records to components and systems, what it found for this one: one that fits waits in GET /approvals. A component or system it found that the caller cannot read is counted, never named. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making a relationship for a record (POST /relationships) takes it off this list, and the values it sent since the relationship starts show on what it names. Only someone who may update the service sees the list, its values included: gated by component:update on it. Making a relationship takes more, on both of its ends: POST /relationships says what. A service outside the caller's read is a non-disclosing 404, and one it reads but cannot update a 403.",
 	}, "component", "update"), func(ctx context.Context, in *unmatchedRecordsInput) (*unmatchedRecordsOutput, error) {
 		read := a.scopeFor(ctx, "component", "read")
 		comp, err := gw.GetComponent(ctx, in.Name, read)
@@ -66,7 +65,7 @@ func registerUnmatchedRecordRoutes(api huma.API, a *authenticator, gw storage.Ga
 		}
 		update := a.scopeFor(ctx, "component", "update")
 		if _, err := gw.GetComponent(ctx, in.Name, update); errors.Is(err, storage.ErrComponentNotFound) {
-			return nil, huma.Error403Forbidden("only someone who can match a record sees a service's unmatched records: this needs component:update on " + comp.Name)
+			return nil, huma.Error403Forbidden("only someone who may update a service sees its unmatched records: this needs component:update on " + comp.Name)
 		} else if err != nil {
 			return nil, mapComponentErr(err)
 		}

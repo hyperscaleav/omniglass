@@ -323,9 +323,9 @@ describe("LocationTypes page", async () => {
     await current.settle();
     fireEvent.click(within(blade).getByLabelText("Edit"));
     expect(within(blade).queryByText("Restore default")).toBeNull();
-    // Delete is present but greyed with the official sentence: a shipped row is
-    // never deleted, and while it is pristine there is nothing to discard either.
-    expect(within(blade).getByTestId("footer-note").textContent).toBe("Official, read-only");
+    // No Delete: a shipped row is never deleted, and while it is pristine there
+    // is nothing to discard. Edit is live, so the note says where it goes (#3918).
+    expect(within(blade).getByTestId("footer-note").textContent).toBe("Official, edits save as your own version");
     expect(within(blade).queryByText("Delete")).toBeNull();
 
     // The forked one offers Restore in the same slot a custom row puts Delete.

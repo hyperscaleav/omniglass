@@ -187,7 +187,7 @@ terms:
     audience: admin
   - word: unmatched record
     plural: unmatched records
-    definition: A record a service reported that has no relationship yet, so its values land nowhere until an operator says which system or component it is about. The console lists it under Unmatched.
+    definition: A record a service reported that has no relationship yet, so its values are kept but shown nowhere until an operator says which system or component it is about. The console lists it under Unmatched.
     audience: admin
     schema: UnmatchedRecordBody
     retired:
@@ -201,7 +201,7 @@ terms:
         replacement: unmatched record
   - word: approval
     plural: approvals
-    definition: A change that waits for someone who may approve it to say yes or no, such as a record the driver's match found two or more candidates for, or a link the match says belongs to something else.
+    definition: A change that waits for someone who may approve it to say yes or no, such as the component or system a driver's match found for a service's record, or a link the match says belongs to something else.
     audience: admin
     collection: approvals
     schema: ApprovalBody

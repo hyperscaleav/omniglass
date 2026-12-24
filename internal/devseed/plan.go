@@ -452,6 +452,13 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 	if err := seedMistypedSerial(ctx, gw, actorID, rows, compIDs, created); err != nil {
 		return res, err
 	}
+	// With no endpoints no service reports a record, so a link would only read
+	// as never reported.
+	if opts.Endpoints {
+		if err := seedPlatformLinks(ctx, gw, actorID, rows, compIDs, created, sysIDs); err != nil {
+			return res, err
+		}
+	}
 	run.done("services")
 	// The scene's names are the plan's: each component by its world name.
 	byName := make(map[string]string, len(compIDs))

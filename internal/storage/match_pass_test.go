@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
 // A service's records link to components and systems by its driver's match
@@ -150,6 +150,25 @@ func (r *matchRig) match() storage.MatchResult {
 	return res
 }
 
+// matchAndApprove is storagetest.MatchAndApprove: how a test gets a record
+// linked.
+func (r *matchRig) matchAndApprove() storage.MatchResult {
+	r.t.Helper()
+	res, err := storagetest.MatchAndApprove(r.ctx, r.gw)
+	r.must(err)
+	return res
+}
+
+// olderMatch turns a record's live link into one a match made by itself, as an
+// install from before #3889 holds.
+func (r *matchRig) olderMatch(service, value string) {
+	r.t.Helper()
+	_, err := r.conn.Exec(r.ctx, `with r as (update manages_relationship set by = 'match' where id = $1 returning id)
+		insert into manages_match (relationship_id, line) select id, 'record["serial-number"] == component["serial-number"]' from r`,
+		r.relationship("manages_relationship", service, value))
+	r.must(err)
+}
+
 // link is what a service's record is linked to, as "name by how", or empty.
 func (r *matchRig) link(service, value string) string {
 	r.t.Helper()
@@ -195,7 +214,8 @@ func (r *matchRig) relationship(table, service, value string) string {
 }
 
 // One component in scope with the record's serial number links on its own,
-// leaves the unmatched list, says which line did it, and writes no audit row.
+// waits for approval, and leaves the unmatched list once approved. Proposing
+// it writes no audit row.
 func TestARecordLinksToTheOneComponentItsDriverMatches(t *testing.T) {
 	t.Parallel()
 	r := newMatchRig(t)
@@ -207,20 +227,21 @@ func TestARecordLinksToTheOneComponentItsDriverMatches(t *testing.T) {
 	r.says("codec-2", "serial-number", "SN2")
 	audits := r.count(`select count(*) from audit_log`)
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	if res := r.match(); res.Linked != 1 {
-		t.Fatalf("linked %d records, want one", res.Linked)
-	}
-	r.wantLink("one match", "cloud", "d1", "codec-1 by match")
-	if n := r.count(`select count(*) from unmatched_record`); n != 0 {
-		t.Errorf("%d records still unmatched", n)
-	}
-	if n := r.count(`select count(*) from manages_match where line like 'record["serial-number"]%' and proof_relationship_id is null`); n != 1 {
-		t.Errorf("%d links name the serial number line, want one", n)
+	if res := r.match(); res.Proposed != 1 {
+		t.Fatalf("proposed %d records, want one", res.Proposed)
 	}
 	if n := r.count(`select count(*) from audit_log`); n != audits {
 		t.Errorf("a match wrote %d audit rows", n-audits)
 	}
-	if res := r.match(); res.Looked != 0 {
+	r.matchAndApprove()
+	r.wantLink("one match", "cloud", "d1", "codec-1 by proposal")
+	if n := r.count(`select count(*) from unmatched_record`); n != 0 {
+		t.Errorf("%d records still unmatched", n)
+	}
+	if n := r.count(`select count(*) from service_record where line like 'record["serial-number"]%'`); n != 1 {
+		t.Errorf("%d records name the serial number line, want one", n)
+	}
+	if res := r.matchAndApprove(); res.Looked != 0 {
 		t.Errorf("a pass with nothing changed looked at %d records", res.Looked)
 	}
 }
@@ -233,12 +254,12 @@ func TestATypedValueMatchesAndANameNeverDoes(t *testing.T) {
 	r.at("cloud", "platform", "")
 	r.at("codec", "", "")
 	r.hears("cloud", "ucc-device-id", "codec", "serial-number=SN1")
-	r.match()
+	r.matchAndApprove()
 	r.wantLink("the same name", "cloud", "codec", "")
 	r.wantFound("the same name", "cloud", "codec", storage.MatchNone, 0)
 	r.typed("codec", "serial-number", "SN1")
-	r.match()
-	r.wantLink("once typed", "cloud", "codec", "codec by match")
+	r.matchAndApprove()
+	r.wantLink("once typed", "cloud", "codec", "codec by proposal")
 }
 
 // A line whose field the record does not say is skipped and the next one is
@@ -255,11 +276,11 @@ func TestAnEmptyFieldSkipsItsLine(t *testing.T) {
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=", "mac-address=02:00:00:00:00:01")
 	r.hears("cloud", "ucc-device-id", "d2", "manufacturer=Acme")
 	r.hears("cloud", "ucc-device-id", "d3", "serial-number=SN9", "mac-address=02:00:00:00:00:02")
-	r.match()
-	r.wantLink("no serial number", "cloud", "d1", "codec by match")
+	r.matchAndApprove()
+	r.wantLink("no serial number", "cloud", "d1", "codec by proposal")
 	r.wantLink("nothing to compare", "cloud", "d2", "")
 	r.wantFound("nothing to compare", "cloud", "d2", storage.MatchNoField, 0)
-	r.wantLink("a serial number nothing has", "cloud", "d3", "codec-2 by match")
+	r.wantLink("a serial number nothing has", "cloud", "d3", "codec-2 by proposal")
 }
 
 // Two components with the value are never guessed between. The record stays
@@ -275,15 +296,15 @@ func TestTwoCandidatesNeverLink(t *testing.T) {
 	// The next line would find one: two on an earlier line still settle it.
 	r.says("codec-2", "mac-address", "02:00:00:00:00:02")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1", "mac-address=02:00:00:00:00:02")
-	r.match()
+	r.matchAndApprove()
 	r.wantLink("two have it", "cloud", "d1", "")
 	r.wantFound("two have it", "cloud", "d1", storage.MatchSeveral, 2)
 	if n := r.count(`select count(*) from unmatched_record where value = 'd1'`); n != 1 {
 		t.Errorf("the record is unmatched on %d rows, want one", n)
 	}
 	r.says("codec-2", "serial-number", "SN2")
-	r.match()
-	r.wantLink("once one changed", "cloud", "d1", "codec-1 by match")
+	r.matchAndApprove()
+	r.wantLink("once one changed", "cloud", "d1", "codec-1 by proposal")
 }
 
 // The match scope: what is at the service's location or below it, and
@@ -311,25 +332,25 @@ func TestARecordNeverLandsOutsideItsServicesLocation(t *testing.T) {
 	all3("north-cloud")
 	all3("b1-cloud")
 	all3("fleet-cloud")
-	r.match()
+	r.matchAndApprove()
 	want := func(when, svc string, links ...string) {
 		t.Helper()
 		for i, c := range []string{"below", "outside", "nowhere"} {
 			r.wantLink(when, svc, c, links[i])
 		}
 	}
-	want("at north", "north-cloud", "below by match", "", "")
-	want("at a building", "b1-cloud", "below by match", "", "")
-	want("with no location", "fleet-cloud", "below by match", "outside by match", "nowhere by match")
+	want("at north", "north-cloud", "below by proposal", "", "")
+	want("at a building", "b1-cloud", "below by proposal", "", "")
+	want("with no location", "fleet-cloud", "below by proposal", "outside by proposal", "nowhere by proposal")
 	r.wantFound("outside the scope", "north-cloud", "outside", storage.MatchNone, 0)
 
 	// The component moves in, and the record links.
 	north := "north"
 	_, err := r.gw.MoveComponent(r.ctx, "", "outside", storage.ComponentMove{LocationName: &north, Match: anyMatch}, all, all, all)
 	r.must(err)
-	r.match()
-	want("after it moved in", "north-cloud", "below by match", "outside by match", "")
-	want("a building does not reach its campus", "b1-cloud", "below by match", "", "")
+	r.matchAndApprove()
+	want("after it moved in", "north-cloud", "below by proposal", "outside by proposal", "")
+	want("a building does not reach its campus", "b1-cloud", "below by proposal", "", "")
 }
 
 // Whatever a record says, its service's scope holds: fields that name the
@@ -354,7 +375,7 @@ func TestNoFieldARecordClaimsWidensTheScope(t *testing.T) {
 	}
 	r.hears("cloud", "ucc-device-id", r.ids["target"], "serial-number=SN1")
 	r.hears("cloud", "ucc-room-id", "r1")
-	r.match()
+	r.matchAndApprove()
 	if n := r.count(`select count(*) from manages_relationship`); n != 0 {
 		t.Fatalf("%d records landed outside the service's location", n)
 	}
@@ -362,7 +383,7 @@ func TestNoFieldARecordClaimsWidensTheScope(t *testing.T) {
 	r.at("inside", "", "north")
 	r.must(r.gw.AddMember(r.ctx, "", "target-room", "inside", all, all, all, all))
 	r.says("inside", "ucc-room-id", "r1")
-	r.match()
+	r.matchAndApprove()
 	r.wantLink("a system outside", "cloud", "r1", "")
 }
 
@@ -387,17 +408,18 @@ func TestAServiceInsideAnotherNeverReachesTheWholeFleetByAccident(t *testing.T) 
 		r.hears(svc, "ucc-device-id", "d1", "serial-number=SN1")
 		r.hears(svc, "ucc-device-id", "d2", "serial-number=SN2")
 	}
-	r.match()
-	r.wantLink("its rack's location", "racked", "d1", "in-north by match")
+	r.matchAndApprove()
+	r.wantLink("its rack's location", "racked", "d1", "in-north by proposal")
 	r.wantLink("outside its rack's location", "racked", "d2", "")
 	r.wantLink("no location above it", "lost", "d1", "")
 	r.wantFound("no location above it", "lost", "d1", storage.MatchNoLocation, 0)
+	r.wantMatch("no location above it", "lost", "d1", "no_location:")
 	// Its rack gets a location, so it has a scope.
 	north := "north"
 	_, err := r.gw.MoveComponent(r.ctx, "", "adrift", storage.ComponentMove{LocationName: &north, Match: anyMatch}, all, all, all)
 	r.must(err)
-	r.match()
-	r.wantLink("once its rack is placed", "lost", "d1", "in-north by match")
+	r.matchAndApprove()
+	r.wantLink("once its rack is placed", "lost", "d1", "in-north by proposal")
 }
 
 // A component that says one serial number while a person typed another is not
@@ -411,14 +433,14 @@ func TestAComponentThatSaysTwoValuesNeverLinks(t *testing.T) {
 	r.typed("codec", "serial-number", "SN2")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
 	r.hears("cloud", "ucc-device-id", "d2", "serial-number=SN2")
-	r.match()
+	r.matchAndApprove()
 	r.wantLink("the reported one", "cloud", "d1", "")
 	r.wantLink("the typed one", "cloud", "d2", "")
 	r.wantFound("the reported one", "cloud", "d1", storage.MatchDisagrees, 1)
 	r.wantFound("the typed one", "cloud", "d2", storage.MatchDisagrees, 1)
 	r.typed("codec", "serial-number", "SN1")
-	r.match()
-	r.wantLink("once they agree", "cloud", "d1", "codec by match")
+	r.matchAndApprove()
+	r.wantLink("once they agree", "cloud", "d1", "codec by proposal")
 	r.wantFound("once they agree", "cloud", "d2", storage.MatchNone, 0)
 }
 
@@ -437,22 +459,18 @@ func TestASystemMatchesThroughItsMembers(t *testing.T) {
 	r.hears("cloud", "ucc-room-id", "r1")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN-codec", "ucc-room-id=r1")
 	r.hears("cloud", "ucc-device-id", "d2", "serial-number=SN-panel", "ucc-room-id=r1")
-	r.match()
-	r.wantLink("two of its components say it", "cloud", "r1", "auditorium by match")
-	if n := r.count(`select count(*) from manages_relationship r join manages_match m on m.relationship_id = r.id join manages_relationship p on p.id = m.proof_relationship_id
-		where r.value = 'r1' and p.downstream_component_id is not null`); n != 1 {
-		t.Errorf("the system's link names its proof on %d rows, want one", n)
-	}
+	r.matchAndApprove()
+	r.wantLink("two of its components say it", "cloud", "r1", "auditorium by proposal")
 	// A component in two systems cannot say which of them the room is.
 	r.hears("cloud", "ucc-room-id", "r2")
 	r.hears("cloud", "ucc-device-id", "d3", "serial-number=SN-shared", "ucc-room-id=r2")
-	r.match()
+	r.matchAndApprove()
 	r.wantLink("a component in two systems", "cloud", "r2", "")
 	r.wantFound("a component in two systems", "cloud", "r2", storage.MatchSeveral, 2)
 	// It leaves one of them, and the room is clear.
 	r.must(r.gw.RemoveMember(r.ctx, "", "auditorium", "shared", all, all, all, all))
-	r.match()
-	r.wantLink("once it is in one", "cloud", "r2", "lobby by match")
+	r.matchAndApprove()
+	r.wantLink("once it is in one", "cloud", "r2", "lobby by proposal")
 }
 
 // A link a person made is never moved, whatever the match finds; what it
@@ -468,7 +486,7 @@ func TestAMatchNeverTouchesALinkMadeByHand(t *testing.T) {
 		Downstream: "codec-2", Key: "ucc-device-id", Value: "d1"}, allRelScopes())
 	r.must(err)
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	r.match()
+	r.matchAndApprove()
 	r.wantLink("the match finds another", "cloud", "d1", "codec-2 by hand")
 	r.wantFound("the match finds another", "cloud", "d1", storage.MatchMatched, 1)
 	if n := r.count(`select count(*) from manages_relationship`); n != 1 {
@@ -476,7 +494,7 @@ func TestAMatchNeverTouchesALinkMadeByHand(t *testing.T) {
 	}
 }
 
-// A link a match made stays when the match would say otherwise: moving it is
+// A link from a match stays when the match would say otherwise: moving it is
 // a person's to decide.
 func TestAMatchLinkStaysWhenTheMatchDisagrees(t *testing.T) {
 	t.Parallel()
@@ -486,12 +504,12 @@ func TestAMatchLinkStaysWhenTheMatchDisagrees(t *testing.T) {
 	r.at("codec-2", "", "")
 	r.says("codec-1", "serial-number", "SN1")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	r.match()
+	r.matchAndApprove()
 	link := r.relationship("manages_relationship", "cloud", "d1")
 	r.says("codec-1", "serial-number", "SN9")
 	r.says("codec-2", "serial-number", "SN1")
-	r.match()
-	r.wantLink("the serial number moved", "cloud", "d1", "codec-1 by match")
+	r.matchAndApprove()
+	r.wantLink("the serial number moved", "cloud", "d1", "codec-1 by proposal")
 	if again := r.relationship("manages_relationship", "cloud", "d1"); again != link {
 		t.Errorf("the link was made again")
 	}
@@ -501,8 +519,8 @@ func TestAMatchLinkStaysWhenTheMatchDisagrees(t *testing.T) {
 	}
 }
 
-// Once a person ends a match link, the same record never matches the same
-// thing again; another one still may.
+// Once a person ends a link, the same record is never proposed for the same
+// thing again; another one still may be.
 func TestAPersonsEndIsNotUndoneByTheMatch(t *testing.T) {
 	t.Parallel()
 	r := newMatchRig(t)
@@ -511,16 +529,16 @@ func TestAPersonsEndIsNotUndoneByTheMatch(t *testing.T) {
 	r.at("codec-2", "", "")
 	r.says("codec-1", "serial-number", "SN1")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	r.match()
+	r.matchAndApprove()
 	r.must(r.gw.EndRelationship(r.ctx, "", r.relationship("manages_relationship", "cloud", "d1"), allRelScopes()))
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	r.match()
+	r.matchAndApprove()
 	r.wantLink("after a person ended it", "cloud", "d1", "")
 	r.wantFound("after a person ended it", "cloud", "d1", storage.MatchUnlinked, 1)
 	// Another component with the value is the only one left to match.
 	r.says("codec-2", "serial-number", "SN1")
-	r.match()
-	r.wantLink("another has it", "cloud", "d1", "codec-2 by match")
+	r.matchAndApprove()
+	r.wantLink("another has it", "cloud", "d1", "codec-2 by proposal")
 }
 
 // A value that came in through a link never proves that link, so a wrong
@@ -533,25 +551,26 @@ func TestALinkIsNeverItsOwnProof(t *testing.T) {
 	r.at("codec", "", "")
 	r.typed("codec", "serial-number", "SN1")
 	r.hears("cloud-a", "ucc-device-id", "a1", "serial-number=SN1", "mac-address=02:00:00:00:00:01")
-	r.match()
+	r.matchAndApprove()
 	r.hears("cloud-b", "ucc-device-id", "b1", "mac-address=02:00:00:00:00:01", "serial-number=SN1")
-	r.match()
-	r.wantLink("by its own serial number", "cloud-a", "a1", "codec by match")
-	r.wantLink("by its own serial number", "cloud-b", "b1", "codec by match")
+	r.matchAndApprove()
+	r.wantLink("by its own serial number", "cloud-a", "a1", "codec by proposal")
+	r.wantLink("by its own serial number", "cloud-b", "b1", "codec by proposal")
 	// The codec no longer says it. Each service still says so of it, and
 	// neither link may stand on the other.
 	_, err := r.conn.Exec(r.ctx, `delete from match_value`)
 	r.must(err)
-	r.match()
+	r.matchAndApprove()
 	r.wantFound("with only its own value left", "cloud-a", "a1", storage.MatchMatched, 1)
 	r.must(r.gw.EndRelationship(r.ctx, "", r.relationship("manages_relationship", "cloud-b", "b1"), allRelScopes()))
-	r.match()
+	r.matchAndApprove()
 	r.wantFound("with only its own value left", "cloud-a", "a1", storage.MatchNone, 0)
 }
 
-// A link proven by another service's value says so, and is no proof once
-// that link ends.
-func TestAProofEndsWithItsLink(t *testing.T) {
+// What one service says of a linked component can match another service's
+// record, and counts only while that link is live. A link already approved stands
+// when what it matched by is gone.
+func TestAnotherServicesValueCountsWhileItsLinkIsLive(t *testing.T) {
 	t.Parallel()
 	r := newMatchRig(t)
 	for _, s := range []string{"cloud-a", "cloud-b", "cloud-c"} {
@@ -561,20 +580,17 @@ func TestAProofEndsWithItsLink(t *testing.T) {
 	r.typed("codec", "serial-number", "SN1")
 	mac := "mac-address=02:00:00:00:00:01"
 	r.hears("cloud-a", "ucc-device-id", "a1", "serial-number=SN1", mac)
-	r.match()
-	r.hears("cloud-b", "ucc-device-id", "b1", mac) // proven by a1
-	r.match()
-	r.wantLink("by what cloud-a says", "cloud-b", "b1", "codec by match")
-	if n := r.count(`select count(*) from manages_relationship r join manages_match m on m.relationship_id = r.id where r.value = 'b1' and m.proof_relationship_id = $1`,
-		r.relationship("manages_relationship", "cloud-a", "a1")); n != 1 {
-		t.Fatalf("b1 names a1 as its proof on %d rows, want one", n)
+	r.matchAndApprove()
+	r.hears("cloud-b", "ucc-device-id", "b1", mac)
+	r.matchAndApprove()
+	r.wantLink("by what cloud-a says", "cloud-b", "b1", "codec by proposal")
+	for _, s := range [][2]string{{"cloud-a", "a1"}, {"cloud-b", "b1"}} {
+		r.wantLink("before the end", s[0], s[1], "codec by proposal")
 	}
 	r.must(r.gw.EndRelationship(r.ctx, "", r.relationship("manages_relationship", "cloud-a", "a1"), allRelScopes()))
-	// Only b1 says the address now, and b1 stood on a1.
-	r.hears("cloud-c", "ucc-device-id", "c1", mac)
-	r.match()
-	r.wantLink("no sound proof left", "cloud-c", "c1", "")
-	r.wantLink("b1 stays", "cloud-b", "b1", "codec by match")
+	r.matchAndApprove()
+	r.wantLink("what it matched by is gone", "cloud-b", "b1", "codec by proposal")
+	r.wantFound("what it matched by is gone", "cloud-b", "b1", storage.MatchNone, 0)
 }
 
 // Landing a record that says what it said before writes nothing and marks
@@ -586,7 +602,7 @@ func TestAnUnchangedRecordWritesNothing(t *testing.T) {
 	r.at("codec", "", "")
 	r.says("codec", "serial-number", "SN1")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1", "manufacturer=Acme")
-	r.match()
+	r.matchAndApprove()
 	before := r.count(`select (select sum(xmin::text::bigint) from service_record) + (select sum(xmin::text::bigint) from service_record_field)`)
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1", "manufacturer=Acme")
 	r.says("codec", "serial-number", "SN1")
@@ -626,8 +642,8 @@ func TestADriverMatchesValuesFromBeforeItWasSaved(t *testing.T) {
 	r.product("platform", matchingSpec)
 	r.at("cloud", "platform", "")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	r.match()
-	r.wantLink("a value from before", "cloud", "d1", "codec by match")
+	r.matchAndApprove()
+	r.wantLink("a value from before", "cloud", "d1", "codec by proposal")
 }
 
 // A line that asks more than one thing holds only when all of it does.
@@ -645,8 +661,8 @@ func TestTheWholeLineHolds(t *testing.T) {
 	}
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1", "manufacturer=Acme")
 	r.hears("cloud", "ucc-device-id", "d2", "serial-number=SN1", "manufacturer=Nobody")
-	r.match()
-	r.wantLink("serial number and make", "cloud", "d1", "codec-1 by match")
+	r.matchAndApprove()
+	r.wantLink("serial number and make", "cloud", "d1", "codec-1 by proposal")
 	r.wantLink("the make is another", "cloud", "d2", "")
 }
 
@@ -659,8 +675,8 @@ var managingSpec = strings.Replace(strings.Replace(strings.Replace(matchingSpec,
 	`"record_key": {"key": "ucc-device-id"}, "operations": {"reboot": {"command": "device-reboot", "record": "$instance"}}, "match": [`, 1),
 	`"polls"`, `"session": {}, "polls"`, 1)
 
-// A match makes one manages relationship and nothing else (#3760): the same
-// row lands the device's values and carries its commands, and no schedules row
+// An approved match makes one manages relationship and nothing else (#3760): the
+// same row lands the device's values and carries its commands, and no schedules row
 // is made. A person who ends it writes one audit row, and it does not come back.
 func TestOneMatchMakesOneManagesRelationship(t *testing.T) {
 	t.Parallel()
@@ -670,8 +686,8 @@ func TestOneMatchMakesOneManagesRelationship(t *testing.T) {
 	r.at("codec", "", "")
 	r.says("codec", "serial-number", "SN1")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	r.match()
-	live := `select count(*) from manages_relationship where by = 'match' and value = 'd1' and upstream_instance = 'd1' and ended_at is null`
+	r.matchAndApprove()
+	live := `select count(*) from manages_relationship where by = 'proposal' and value = 'd1' and upstream_instance = 'd1' and ended_at is null`
 	if n := r.count(live); n != 1 {
 		t.Fatalf("%d manages relationships, want one", n)
 	}
@@ -684,18 +700,15 @@ func TestOneMatchMakesOneManagesRelationship(t *testing.T) {
 		t.Errorf("ending it wrote %d audit rows, want one", n)
 	}
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	r.match()
+	r.matchAndApprove()
 	if n := r.count(live); n != 0 {
 		t.Errorf("%d manages relationships after a person ended the match", n)
-	}
-	if relationship.Audited(relationship.ByMatch) {
-		t.Error("a match would be audited")
 	}
 }
 
 // A match never closes a loop of managing components (#3760): a component that
-// already manages the service, here by hand, is not made managed by it, as a
-// person would be refused (409).
+// already manages the service, here by hand, is not proposed, as a person would
+// be refused it (409).
 func TestAMatchNeverClosesALoopOfManagingComponents(t *testing.T) {
 	t.Parallel()
 	r := newMatchRig(t)
@@ -706,12 +719,12 @@ func TestAMatchNeverClosesALoopOfManagingComponents(t *testing.T) {
 		Downstream: "cloud", Key: "ucc-device-id", Value: "the-cloud"}, allRelScopes())
 	r.must(err)
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	r.match()
+	r.matchAndApprove()
 	r.wantLink("a component that manages the service", "cloud", "d1", "")
 	r.wantFound("a component that manages the service", "cloud", "d1", storage.MatchLoop, 1)
-	r.wantReason("a component that manages the service", "cloud", "d1", "The component with serial number SN1 already manages this service, so this service does not manage it back")
-	// Once the loop is gone, the match looks again and links it.
+	r.wantMatch("a component that manages the service", "cloud", "d1", "loop: Serial number SN1")
+	// Once the loop is gone, the match looks again and proposes it.
 	r.must(r.gw.EndRelationship(r.ctx, "", r.relationship("manages_relationship", "codec", "the-cloud"), allRelScopes()))
-	r.match()
-	r.wantLink("after the loop is gone", "cloud", "d1", "codec by match")
+	r.matchAndApprove()
+	r.wantLink("after the loop is gone", "cloud", "d1", "codec by proposal")
 }

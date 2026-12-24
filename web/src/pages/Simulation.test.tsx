@@ -110,6 +110,7 @@ function stubFetch(answers: Record<string, unknown> = {}) {
     "/system-types": { system_types: systemTypes },
     "POST /systems:renderLabel": { name: "room-system-1", ordinal: 1, label: "Room system", rule: "system" },
     "/simulation/standards/{standard}:plan": notFound(),
+    "/components/{name}:previewDelete": { components_losing_history: 0, systems_losing_history: 0 },
     "/components/{name}/simulation": componentSim,
     "/components/{name}/impairment": { unplugged: false, latency_ms: 0, jitter_ms: 0, loss_pct: 0, rate_kbit: 0 },
   };

@@ -7,6 +7,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
 )
 
@@ -53,14 +54,14 @@ func TestTwoRecordsWithOneSerialNumberNeverLandOnItsComponent(t *testing.T) {
 				&ogv1.PropertySample{Name: "software-version", ValueJson: `"` + rec + `"`, Identity: id})
 		}
 		f.deliver(t, collection.APITelemetrySubject, ev, "")
-		_, err := f.gw.MatchRecords(f.ctx)
+		_, err := storagetest.MatchAndApprove(f.ctx, f.gw)
 		must(err)
 		if got := f.count(t, versions, ids["codec"]); got != 0 {
 			t.Fatalf("poll %d: %d software versions landed on the component, want none", n, got)
 		}
 	}
-	if got := f.count(t, `select count(*) from manages_relationship where ended_at is null and by = 'match'`); got != 0 {
-		t.Errorf("%d links, want none", got)
+	if got := f.count(t, `select count(*) from manages_relationship where ended_at is null and by = 'proposal'`); got != 0 {
+		t.Errorf("%d proposals approved, want none", got)
 	}
 }
 

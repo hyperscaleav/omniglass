@@ -397,8 +397,14 @@ async function play(page, base, step, total, cursor, phase, redraw = async () =>
     await page.waitForTimeout(PACE.aside);
     at('act', ACT_TIMEOUT + step.text.length * PACE.key);
     await el.pressSequentially(step.text, { delay: PACE.key, timeout: ACT_TIMEOUT + step.text.length * PACE.key });
-  } else {
+  } else if (await el.evaluate((n) => n.tagName === 'SELECT')) {
     await el.selectOption(step.value, { timeout: ACT_TIMEOUT });
+  } else {
+    // A searchable picker (#3914): type the value, then take the option whose
+    // second line names it ("key" or "key · unit").
+    await el.fill(step.value, { timeout: ACT_TIMEOUT });
+    const named = page.getByText(new RegExp(`^${step.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( · .*)?$`));
+    await page.getByRole('option').filter({ has: named }).click({ timeout: ACT_TIMEOUT });
   }
   await overlay(page, 'ring', null);
 }

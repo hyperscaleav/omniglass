@@ -10,6 +10,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
 )
 
@@ -47,7 +48,7 @@ func TestTheFanOutGathersComparedFields(t *testing.T) {
 			prop(dev, "serial-number", `"part"`, "cam-1"),
 			prop(&ogv1.Identity{Key: "ucc-device-id", Value: "d2"}, "serial-number", `7`, ""),
 			prop(room("r1"), "call-state", `"idle"`, ""),
-		}}, "svc", "cloud", "", map[storage.IdentityKey]storage.IdentityOwner{{Key: "ucc-device-id", Value: "d1"}: {Kind: "component", ID: "c", RelationshipID: "r"}},
+		}}, "svc", "cloud", "", map[storage.IdentityKey]storage.IdentityOwner{{Key: "ucc-device-id", Value: "d1"}: {Kind: "component", ID: "c", RelationshipID: "r"}}, nil,
 		reg, time.Now(), nil)
 	got := map[string]map[string]string{}
 	for _, r := range p.records {
@@ -129,7 +130,7 @@ func TestAPushLandsOnlyOnWhatMatchesInItsServicesLocation(t *testing.T) {
 		f.deliver(t, collection.APITelemetrySubject, ev, "")
 	}
 	push()
-	_, err = f.gw.MatchRecords(f.ctx)
+	_, err = storagetest.MatchAndApprove(f.ctx, f.gw)
 	must(err)
 	push()
 	landed := `select count(*) from property p join property_type t on t.id = p.property_type_id

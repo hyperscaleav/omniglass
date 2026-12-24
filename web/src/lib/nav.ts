@@ -121,12 +121,12 @@ export const navItems: NavItem[] = [
     label: "Admin", icon: Icons.Settings,
     children: [
       { label: "Users", path: "/users", live: true, perm: "user:read:admin", hint: "People and machine users: status, grants, and tokens." },
-      { label: "Roles", path: "/roles", live: true, perm: "role:read:admin", hint: "The built-in roles: what each permission bundle grants, and how they inherit." },
+      { label: "Roles", path: "/roles", live: true, perm: "role:read:admin", hint: "What each role grants and inherits. Roles come from the seed: you cannot add or edit one here." },
       { label: "User groups", path: "/user-groups", live: true, perm: "user_group:read:admin", hint: "User groups: membership and the grants members inherit." },
       { label: "Audit", path: "/audit", live: true, perm: "audit:read:admin", hint: "The audit trail of every privileged action and sign-in." },
-      // The approvals inbox (#3761): what waits for someone who may approve it. Its items are about
-      // services' records, which only someone who may update the service sees.
-      { label: "Approvals", path: "/approvals", live: true, perm: "component:update", hint: "Changes that wait for someone who may approve them: records the driver's match cannot decide on its own." },
+      // The approvals inbox (#3761): what waits for someone who may approve it. Its items are
+      // about services' records. Someone who may update either side of a proposed link sees it.
+      { label: "Approvals", path: "/approvals", live: true, perm: "component:update", hint: "Changes that wait for someone who may approve them: what the driver's match found for a service's records." },
       // Outposts and Platform health (#1644) are administration: enrolling an outpost
       // is an admin's job, and whether Omniglass itself is well is read off the
       // platform components every outpost and server already has. Both sit here

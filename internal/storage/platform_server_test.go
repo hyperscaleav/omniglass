@@ -118,7 +118,7 @@ func TestServerComponentIsReserved(t *testing.T) {
 	if _, err := gw.RenameComponent(ctx, "", c.Name, "taken-over", all, all, false); !errors.Is(err, storage.ErrPlatformComponentReserved) {
 		t.Errorf("rename = %v, want ErrPlatformComponentReserved", err)
 	}
-	if err := gw.DeleteComponent(ctx, "", c.Name, all, all); !errors.Is(err, storage.ErrPlatformComponentReserved) {
+	if err := gw.DeleteComponent(ctx, "", c.Name, all, all, storage.Edits{Components: all, Systems: all}); !errors.Is(err, storage.ErrPlatformComponentReserved) {
 		t.Errorf("delete = %v, want ErrPlatformComponentReserved", err)
 	}
 	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "hung", ParentName: &c.Name}, all, all, all, all, all); !errors.Is(err, storage.ErrPlatformComponentReserved) {

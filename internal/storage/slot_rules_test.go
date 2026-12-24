@@ -328,7 +328,7 @@ func TestDeletingAComponentInNoSlotWakesItsSystem(t *testing.T) {
 	if got, want := f.shipped(t, "room-101"), "component-outage[/rack-fan]"; got != want {
 		t.Fatalf("shipped alarms = %q, want %q", got, want)
 	}
-	if err := f.gw.DeleteComponent(f.ctx, "", "rack-fan", f.all, f.all); err != nil {
+	if err := f.gw.DeleteComponent(f.ctx, "", "rack-fan", f.all, f.all, storage.Edits{Components: f.all, Systems: f.all}); err != nil {
 		t.Fatal(err)
 	}
 	f.sweep(t)

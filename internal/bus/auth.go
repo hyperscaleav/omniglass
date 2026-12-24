@@ -50,6 +50,8 @@ type Store interface {
 	// MatchRecords links each record a service reports to what its driver's
 	// match lines say it is (#3760), over what changed since it last ran.
 	MatchRecords(ctx context.Context) (storage.MatchResult, error)
+	SettleRecordValues(ctx context.Context) error
+	PruneRecords(ctx context.Context, before time.Time, limit int) (int64, error)
 	RecordPlatformMetrics(ctx context.Context, rows []storage.PlatformMetric) error
 	// StampRuleSweep, MarkServerSeen, ReleaseRuleSweep and ServerSweepAges are
 	// the rule sweep age's shared-database half (#1986): this server's

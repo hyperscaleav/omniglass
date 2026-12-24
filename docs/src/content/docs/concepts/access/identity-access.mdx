@@ -483,20 +483,72 @@ scope by:
   ([ADR-0034](/developer/architecture/decisions/adr-0034/),
   [settings](/concepts/values/settings/)).
 
-### Placing a service that links things by itself
+### Placing a service that matches its records
 
 A service whose driver [matches its records](/concepts/fleet/relationships/#a-service-only-matches-where-it-is)
-links them to components and systems at its own location and below. So where the service sits decides where
-its values can land, and whom it can be asked to send commands for. A write that gives it more to match takes
+proposes links to components and systems at its own location and below. So where the service sits decides what
+it can propose. A write that gives it more to match takes
 `component:update` and `system:update` over everything it newly reaches, on top of the write's own permission.
 That is making it, moving it, or giving a component its product. It is also moving a location or a system under
 its location, and adding or changing a driver's match lines or giving a product such a driver. Without it the
-write is refused (403), and the reason names what is missing. Admin and Owner hold update over the whole fleet,
-so for them this asks nothing more.
+write is refused (403), and the reason names what is missing. It asks nothing more of
+someone who holds both permissions over the whole fleet.
 
-A match gives no one a right they did not have. Sending a command through a service still takes
-`command:issue` on the component and on the service
-([commands](/concepts/telemetry/commands/#sent-through-another-component)).
+### Who decides a link
+
+A service's records land on the components and systems they are linked to, and commands follow the same
+link. So whoever makes a link must hold rights on **both sides** of it
+([ADR-3889](/developer/architecture/decisions/adr-3889/)):
+
+- **A link to a component takes edit and command rights on both ends**: `component:update` and
+  `command:issue` on the service, and the same two on the component. This is so whether you make it by hand or
+  decide a proposal, yes or no.
+- **A link to a system takes update on both ends**: `component:update` on the service and `system:update` on
+  the system. A system takes no commands itself.
+- **Missing one is a 403 that names it**, and says what you are missing it on. An end you cannot see is a 404.
+- **Ending one takes update on either end**, the service or what it links to. If you see wrong data on your
+  own component, you can stop it.
+- **Deleting a service takes the right to edit all it reported on**: `component:update` on each of those
+  components and `system:update` on each of those systems, since they
+  [lose that history](/concepts/fleet/relationships/#deleting-a-service-deletes-what-it-reported). With any
+  outside your access it is a 403 that says how many, and names none.
+- **A driver's match only proposes.** What it finds waits on the service's own page and in
+  [Approvals](/admin-guide/approvals/), and nothing links, lands or is sent until someone with both sides
+  approves it. So editing a component, its serial number included, never links anything: it can only
+  add a proposal.
+
+Why the command right too? Say you may edit a platform but not command it. If editing were enough, you could
+link the platform's record of the boardroom display to a spare component of your own. Then you could reboot
+your spare, and the platform would reboot the boardroom display. Asking for `command:issue` on the platform closes
+that door: a new link never lets anyone command something they could not command before.
+
+**Links from before this rule stand.** A link made by an older version took edit rights and no command
+right, and it keeps working. Commands go through it too, for anyone who may command the component. After you
+upgrade, look over the links on each platform's own page and end any you do not want
+([after an upgrade](/deployment/production/#upgrades-and-rollback)).
+
+The [roles page](/admin-guide/access/roles/#roles) shows which roles hold each of these permissions.
+
+### A command sent through a managing component
+
+Some components take their commands through another component that manages them: a display a cloud
+display platform controls, or a codec a meeting platform controls. Access to those commands goes
+with the component, not the platform. A person with `command:issue` on one display can reboot it through
+the platform with no grant on the platform at all
+([ADR-3889](/developer/architecture/decisions/adr-3889/),
+[commands](/concepts/telemetry/commands/#sent-through-another-component)).
+
+This is how you hand an integrator the service work for one system without handing over the platform.
+They gain nothing else there:
+
+- They cannot read the platform, its other components, its endpoints or its secrets. Each is the same
+  404 a missing one gets.
+- A command to another display the platform manages needs a grant on that display.
+- The command they sent names the platform, as plain text and with nothing else of it
+  ([ADR-3869](/developer/architecture/decisions/adr-3869/)). When the platform cannot pass a command on,
+  the refusal names it the same way.
+
+The audit row of each command names the person, the component and the platform it went through.
 
 ### Coverage grows with the surface, by test
 
