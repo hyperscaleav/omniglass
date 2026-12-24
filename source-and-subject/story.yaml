@@ -1,0 +1,43 @@
+# #3820: a value says who reported it and what it is about. The meeting platform
+# reports on a touch control nobody linked. It goes offline and comes back off
+# camera, and that shows on its page once an admin approves the link.
+title: What a platform reported before it was linked is kept, and shows once it is
+description: A meeting platform reports on a touch control nobody has linked yet. An admin approves the link, and the touch control's page shows what the platform reported while it waited.
+setup:
+  - until: { get: '/approvals?upstream=hq-meeting-1&kind=first_match', contains: 'hq-training-room-1-touch-control-1', timeout: 120000 }
+  - pause: 40
+  - put: /components/hq-training-room-1-touch-control-1/impairment
+    body: { unplugged: true }
+  - until: { get: /components/hq-meeting-1/unmatched, contains: offline, timeout: 180000 }
+  - pause: 40
+  - put: /components/hq-training-room-1-touch-control-1/impairment
+    body: { unplugged: false }
+  - pause: 90
+steps:
+  - goto: /components/hq-training-room-1-touch-control-1?tab=telemetry&range=1h
+    caption: A touch control. A meeting platform reports on it too, but nobody has linked the two, so the page shows only what it sent itself.
+  - goto: /components/hq-meeting-1
+    caption: The platform's own page. Its link to the touch control waits for an admin.
+  - click: '[data-testid^=approval-first_match]:has-text("Touch Control") input[type=checkbox]'
+    caption: Pick it. The platform saw it go offline and come back while this waited.
+  - click: '[data-testid=approvals-list] button:has-text("Approve")'
+    caption: Approve the link.
+  - wait: { selector: '[data-testid=approvals-said]', timeout: 15000 }
+    caption: The two are linked.
+  - goto: /components/hq-training-room-1-touch-control-1?tab=telemetry&range=1h
+    caption: Back on the touch control, the values the platform reported are here.
+  - click: '[data-value] >> text=Platform State >> nth=0'
+    caption: Open Platform State, which only the platform reports.
+  - wait: { selector: 'td:has-text("offline") >> nth=0', timeout: 20000 }
+    caption: Its history starts when the link was first proposed. The time it was offline shows, though that was before the approval.
+    hold: 2500
+    poster: true
+  - goto: /components/hq-meeting-1?tab=configure
+    caption: The platform keeps what it reported, so deleting it would take that history away.
+  - click: '[data-testid="tab-rail"] >> role=button[name="More actions"]'
+    caption: Open its actions.
+  - click: 'role=button[name="Delete"s]'
+    caption: Ask to delete it.
+  - wait: { selector: '[data-testid=delete-warning]', timeout: 10000 }
+    caption: Before anything is deleted, the console says how many components and systems lose history.
+    hold: 2000
