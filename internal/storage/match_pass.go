@@ -296,6 +296,14 @@ type matchRecord struct {
 	sharedWith int
 }
 
+// asksOwnID reports whether a field a line reads on a candidate is the record's
+// own ID, such as a room's ID on a platform. Each service gives its own, and two
+// platforms of one product may call one room by two IDs, or two rooms by one. So
+// such a value that came through a link counts only when the record's own service
+// sent it. What a candidate says of itself, or a person typed on it, counts as
+// it does for any field.
+func (r *matchRecord) asksOwnID(field string) bool { return field == r.key }
+
 // matchCandidate is one component or system the record's value was found on.
 // torn is a candidate that also says another value, and ended one a person took
 // this record off.
@@ -552,7 +560,7 @@ const inMatchScopeSQL = `svc_place as materialized (
 // reports, for each record, a lookup that found more than it kept. A value
 // the candidate says of itself, or a person typed on it, counts before one a
 // service sent, and a value that came through the record's own link counts for
-// nothing.
+// nothing. The record's own ID counts only from its own service (asksOwnID).
 //
 // The statement works on the questions alone and the records take their
 // answers here, so no step of it joins every record to every answer.
@@ -563,22 +571,22 @@ func lookupCandidates(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int
 	}
 	type question struct {
 		service, kind, cand, says string
-		members                   bool
+		members, ownID            bool
 	}
 	asked := map[question]int{}
 	of := make([]int, len(asks))
 	var services, kinds, cands, says []string
-	var members []bool
+	var members, ownIDs []bool
 	var most []int32
 	for i, r := range asks {
 		l := r.lines[n]
-		q := question{r.service, l.Kind, l.Lookup.Candidate, r.fields[l.Lookup.Record], l.Members}
+		q := question{r.service, l.Kind, l.Lookup.Candidate, r.fields[l.Lookup.Record], l.Members, r.asksOwnID(l.Lookup.Candidate)}
 		k, ok := asked[q]
 		if !ok {
 			k = len(services)
 			asked[q] = k
 			services, kinds, cands, says = append(services, q.service), append(kinds, q.kind), append(cands, q.cand), append(says, q.says)
-			members, most = append(members, q.members), append(most, 0)
+			members, ownIDs, most = append(members, q.members), append(ownIDs, q.ownID), append(most, 0)
 		}
 		of[i] = k
 		// A record a person took off some candidates counts that many more.
@@ -586,19 +594,20 @@ func lookupCandidates(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int
 	}
 	rows, err := tx.Query(ctx, `
 		with recursive q as materialized (
-			select u.qn, u.service, u.kind, u.members, t.id as cand, u.says, u.most
-			from unnest($1::uuid[], $2::text[], $3::bool[], $4::text[], $5::text[], $6::int[])
-				with ordinality as u(service, kind, members, cand, says, most, qn)
+			select u.qn, u.service, u.kind, u.members, u.own_id, t.id as cand, u.says, u.most
+			from unnest($1::uuid[], $2::text[], $3::bool[], $4::text[], $5::text[], $6::int[], $7::bool[])
+				with ordinality as u(service, kind, members, cand, says, most, own_id, qn)
 			join property_type_in_effect() t on t.name = u.cand
 		), hits as materialized (
-			select q.qn, q.most, q.service, q.kind, q.members, q.cand, q.says, v.component_id, v.system_id, null::uuid as rel
+			select q.qn, q.most, q.service, q.own_id, q.kind, q.members, q.cand, q.says, v.component_id, v.system_id, null::uuid as rel
 			from q join match_value v on v.value = q.says and v.key_id = q.cand
 			where (v.component_id is not null) = (q.kind = 'component' or q.members)
 			union all
-			select q.qn, q.most, q.service, q.kind, q.members, q.cand, q.says, r.downstream_component_id, r.downstream_system_id, r.id
+			select q.qn, q.most, q.service, q.own_id, q.kind, q.members, q.cand, q.says, r.downstream_component_id, r.downstream_system_id, r.id
 			from q cross join lateral (
 				select f.service_id, f.key_id, f.value from service_record_field f
-				where f.said_value = q.says and f.field_key_id = q.cand and f.compared offset 0) f
+				where f.said_value = q.says and f.field_key_id = q.cand and f.compared
+					and (not q.own_id or f.service_id = q.service) offset 0) f
 			cross join lateral (
 				select r.id, r.downstream_component_id, r.downstream_system_id from manages_relationship r
 				where r.upstream_component_id = f.service_id and r.key_id = f.key_id and r.value = f.value and r.ended_at is null offset 0) r
@@ -607,12 +616,12 @@ func lookupCandidates(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int
 				and v.key_id = q.cand and v.value is not null)
 		), aimed as materialized (
 			-- owner is what carries the value: the candidate, or a member of it.
-			select h.qn, h.most, h.service, h.cand, h.says, h.rel, coalesce(h.component_id, h.system_id) as owner, h.component_id as component, null::uuid as system
+			select h.qn, h.most, h.service, h.own_id, h.cand, h.says, h.rel, coalesce(h.component_id, h.system_id) as owner, h.component_id as component, null::uuid as system
 			from hits h where h.kind = 'component'
 			union all
-			select h.qn, h.most, h.service, h.cand, h.says, h.rel, h.system_id, null, h.system_id from hits h where h.kind = 'system' and not h.members
+			select h.qn, h.most, h.service, h.own_id, h.cand, h.says, h.rel, h.system_id, null, h.system_id from hits h where h.kind = 'system' and not h.members
 			union all
-			select h.qn, h.most, h.service, h.cand, h.says, h.rel, h.component_id, null, m.downstream_system_id
+			select h.qn, h.most, h.service, h.own_id, h.cand, h.says, h.rel, h.component_id, null, m.downstream_system_id
 			from hits h join membership_relationship m on m.upstream_component_id = h.component_id where h.members
 		), `+inMatchScopeSQL+`, ranked as materialized (
 			select s.*, coalesce(s.component, s.system) as target, dense_rank() over (partition by s.qn order by coalesce(s.component, s.system)) as k
@@ -626,13 +635,13 @@ func lookupCandidates(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int
 			case when k.rel is null then '{}'::text[] else array(select r.id::text from manages_relationship r
 				join service_record_field f on f.service_id = r.upstream_component_id and f.key_id = r.key_id and f.value = r.value
 					and f.field_key_id = k.cand and f.compared
-				where r.ended_at is null and f.said_value <> k.says
+				where r.ended_at is null and f.said_value <> k.says and (not k.own_id or r.upstream_component_id = k.service)
 				  and (r.downstream_component_id = k.owner or r.downstream_system_id = k.owner)) end,
 			false
 		from ranked k where k.k <= k.most
 		union all
 		select qn, '', '', false, '{}', true from ranked group by qn having max(k) > max(most)`,
-		services, kinds, members, cands, says, most)
+		services, kinds, members, cands, says, most, ownIDs)
 	if err != nil {
 		return nil, nil, fmt.Errorf("storage: look up what records match: %w", err)
 	}
@@ -736,7 +745,8 @@ func endedTargets(ctx context.Context, tx pgx.Tx, recs []*matchRecord) ([]map[st
 // lookup, on the few candidates the lookup found.
 func holdWholeLine(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int, hits [][]matchCandidate) ([][]matchCandidate, error) {
 	var at []int64
-	var links, cands, kinds, keys []string
+	var links, cands, kinds, keys, services []string
+	var ownIDs []bool
 	for i, r := range asks {
 		l := r.lines[n]
 		if l.Whole {
@@ -745,6 +755,7 @@ func holdWholeLine(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int, h
 		for _, c := range hits[i] {
 			for _, k := range l.CandidateKeys {
 				at, links, cands, kinds, keys = append(at, int64(i)), append(links, r.link), append(cands, c.id), append(kinds, l.Kind), append(keys, k)
+				services, ownIDs = append(services, r.service), append(ownIDs, r.asksOwnID(k))
 			}
 		}
 	}
@@ -753,31 +764,32 @@ func holdWholeLine(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int, h
 	}
 	rows, err := tx.Query(ctx, `
 		with recursive want as materialized (
-			select u.n, nullif(u.link, '')::uuid as link, u.cand, u.cand as owner, false as member, t.id as key_id, t.name
-			from unnest($1::bigint[], $2::text[], $3::uuid[], $5::text[]) as u(n, link, cand, key) join property_type_in_effect() t on t.name = u.key
+			select u.n, nullif(u.link, '')::uuid as link, u.service, u.own_id, u.cand, u.cand as owner, false as member, t.id as key_id, t.name
+			from unnest($1::bigint[], $2::text[], $3::uuid[], $5::text[], $6::uuid[], $7::bool[]) as u(n, link, cand, key, service, own_id) join property_type_in_effect() t on t.name = u.key
 			union all
-			select u.n, nullif(u.link, '')::uuid, u.cand, m.upstream_component_id, true, t.id, t.name
-			from unnest($1::bigint[], $2::text[], $3::uuid[], $4::text[], $5::text[]) as u(n, link, cand, kind, key) join property_type_in_effect() t on t.name = u.key
+			select u.n, nullif(u.link, '')::uuid, u.service, u.own_id, u.cand, m.upstream_component_id, true, t.id, t.name
+			from unnest($1::bigint[], $2::text[], $3::uuid[], $4::text[], $5::text[], $6::uuid[], $7::bool[]) as u(n, link, cand, kind, key, service, own_id) join property_type_in_effect() t on t.name = u.key
 			join membership_relationship m on m.downstream_system_id = u.cand and m.upstream_component_id is not null where u.kind = 'system'
 		), hits as materialized (
 			select w.*, v.value as says, null::uuid as rel from want w join match_value v on v.owner_id = w.owner and v.key_id = w.key_id where v.value is not null
 			union all
 			select w.*, r.said_value, r.id from want w
 			cross join lateral (
-				select r.id, f.said_value from manages_relationship r
+				select r.id, r.upstream_component_id as service, f.said_value from manages_relationship r
 				join service_record_field f on f.service_id = r.upstream_component_id and f.key_id = r.key_id and f.value = r.value and f.field_key_id = w.key_id and f.compared
 				where r.downstream_component_id = w.owner and r.ended_at is null
 				union all
-				select r.id, f.said_value from manages_relationship r
+				select r.id, r.upstream_component_id as service, f.said_value from manages_relationship r
 				join service_record_field f on f.service_id = r.upstream_component_id and f.key_id = r.key_id and f.value = r.value and f.field_key_id = w.key_id and f.compared
 				where r.downstream_system_id = w.owner and r.ended_at is null
 				offset 0) r
-			where not exists (select 1 from match_value v where v.owner_id = w.owner and v.key_id = w.key_id and v.value is not null)
+			where (not w.own_id or r.service = w.service)
+			  and not exists (select 1 from match_value v where v.owner_id = w.owner and v.key_id = w.key_id and v.value is not null)
 		)
 		select h.n, h.cand::text, h.owner::text, h.member, h.name, min(h.says)
 		from hits h
 		where h.rel is null or h.link is null or h.rel <> h.link
-		group by h.n, h.cand, h.owner, h.member, h.name having count(distinct h.says) = 1`, at, links, cands, kinds, keys)
+		group by h.n, h.cand, h.owner, h.member, h.name having count(distinct h.says) = 1`, at, links, cands, kinds, keys, services, ownIDs)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read what a match line asks of its candidates: %w", err)
 	}

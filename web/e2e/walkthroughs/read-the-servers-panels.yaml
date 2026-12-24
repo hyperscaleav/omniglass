@@ -1,0 +1,28 @@
+# The server's panels on Platform health (#1644): Requests, Ingest, Queues and
+# Retention, each key's last hour beside its current figure. A key's name teaches
+# it in a tooltip and leads onto its series on the server's platform component,
+# the ordinary component detail, where each figure has its history.
+#
+# The Requests panel fills after the server's first report window (60 s by
+# default), so the script is ready only once it has: that wait is off camera,
+# and the recording never spends its budget on a lab that has just come up.
+title: Read the server's panels
+description: Open the server's panels on Platform health, read a key's name and follow the slowest route's figure to its series.
+ready:
+  goto: /platform?open=server-server
+  wait: { selector: '[data-testid=server-panel-requests] tr[data-testid=panel-row-http-request-duration-max] button[aria-expanded]', timeout: 150000 }
+steps:
+  - goto: /platform
+    caption: Platform health.
+  - click: '[data-testid=section-server-server] button[aria-expanded]'
+    caption: Open the server. Requests ranks the slowest routes.
+  - hover: '[data-testid=server-panel-requests] button[aria-label="HTTP Request Time (max)"] >> nth=0'
+    caption: Rest on a key's name to read what it measures.
+  - wait: { role: link, name: Open its series on }
+    caption: Its series is one link away.
+  - click: { role: link, name: Open its series on }
+    caption: Follow it.
+  - wait: { selector: '[data-testid=key-row-http-request-duration-max]' }
+    caption: The same detail as any component, with history.
+    poster: true
+    hold: 500

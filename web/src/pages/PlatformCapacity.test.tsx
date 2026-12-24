@@ -15,8 +15,8 @@ vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
 
 // The Capacity page (#3281): each measured queue as actual beside forecast
 // utilization, the bottleneck, the ceiling or its floor, the lists that are
-// only there when something is on them, and the what-if. The fake server answers the
-// read, the what-if and the refusal.
+// only there when something is on them, and the sizing. The fake server answers the
+// read, the sizing and the refusal.
 const viewer: Me = { user: { id: "v", kind: "person" }, permissions: ["*:read"], grants: [] };
 
 const live: Capacity = {
@@ -55,13 +55,13 @@ let current!: ReturnType<typeof serve>;
 
 // openWhatIf opens the dialog and waits for the system types it offers.
 async function openWhatIf() {
-  fireEvent.click(screen.getByRole("button", { name: "What if" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sizing" }));
   const dialog = await screen.findByRole("dialog");
   await current.settle();
   return dialog;
 }
 
-// body is the read (null for a refusal); size is what the what-if answers.
+// body is the read (null for a refusal); size is what the sizing answers.
 async function mount(body: Capacity | null, size?: Capacity) {
   const server = serve({
     "/auth/me": viewer,
@@ -132,6 +132,9 @@ describe("PlatformCapacity page", () => {
       expect(within(row(name)).queryByTestId("forecast")).toBeNull();
     }
     expect(screen.queryByTestId("ceiling-reference")).toBeNull();
+    // The role table is Hardware, so Sizing names only the button and its panel.
+    expect(within(screen.getByTestId("roles")).getByText("Hardware")).toBeInTheDocument();
+    expect(screen.getAllByText("Sizing")).toHaveLength(1);
     const database = within(screen.getAllByTestId("role").find((r) => r.dataset.role === "database")!);
     expect(database.getByTestId("role-not-proven")).toHaveTextContent("Not proven");
     expect(screen.getByTestId("plan")).toHaveTextContent(`Database cores are ${why}.`);
@@ -150,7 +153,7 @@ describe("PlatformCapacity page", () => {
     expect(screen.getByTestId("plan")).not.toHaveTextContent("0 cores");
   });
 
-  it("shows the same reason in the what-if result (#3613)", async () => {
+  it("shows the same reason in the sizing result (#3613)", async () => {
     await mount(live, live);
     const dialog = await openWhatIf();
     fireEvent.change(within(dialog).getByLabelText("System type"), { target: { value: "meeting" } });
@@ -206,9 +209,9 @@ describe("PlatformCapacity page", () => {
     expect(document.body.textContent).not.toMatch(/component_event/);
   });
 
-  it("puts What if with the queues, with no band of its own above the cards", async () => {
+  it("puts Sizing with the queues, with no band of its own above the cards", async () => {
     await mount(live);
-    expect(within(screen.getByTestId("queues")).getByRole("button", { name: "What if" })).toBeInTheDocument();
+    expect(within(screen.getByTestId("queues")).getByRole("button", { name: "Sizing" })).toBeInTheDocument();
   });
 
   it("below the utilization floor says there is not enough load, with the labelled reference", async () => {
@@ -256,7 +259,7 @@ describe("PlatformCapacity page", () => {
     expect(card).toHaveTextContent("server:ram:driver_task/https/30s");
   });
 
-  it("submits the what-if body and renders the result in the same queue layout", async () => {
+  it("submits the sizing body and renders the result in the same queue layout", async () => {
     const result: Capacity = {
       ...live,
       queues: [{ queue: "ingest", bottleneck: true, calibrated: true, forecast_utilization: 0.9, headroom: 0.1, scale_action: "scale_out", target_measured: false, max_measured: false, full_at_least: false, late_at_least: false, backlog_growing: false }],
@@ -282,7 +285,7 @@ describe("PlatformCapacity page", () => {
     expect(fake.callsTo("POST", SIZE).map((c) => c.body)).toEqual([{ systems_by_type: { meeting: 230 }, basis: "install" }]);
     // The result names the load per system it was sized at.
     expect(within(out).getByTestId("whatif-basis")).toHaveTextContent("Sized at this install's load per system.");
-    // No actual in a what-if: the queue draws one bar.
+    // No actual in a sizing: the queue draws one bar.
     expect(within(out).queryByTestId("actual")).toBeNull();
   });
 
@@ -413,7 +416,7 @@ describe("PlatformCapacity page", () => {
     expect(within(dialog).getByLabelText("System type")).toHaveValue("meeting");
   });
 
-  it("names the missing field and sends nothing when the what-if is incomplete", async () => {
+  it("names the missing field and sends nothing when the sizing is incomplete", async () => {
     const server = await mount(live);
     const dialog = await openWhatIf();
     fireEvent.click(within(dialog).getByRole("button", { name: "Size it" }));

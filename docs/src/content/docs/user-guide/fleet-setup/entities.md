@@ -385,16 +385,16 @@ reconciliation, beside it.
 
 | It says | When | Example |
 |---|---|---|
-| **declared** | an operator set the value; nothing observed it | *Declared by an operator, not observed.* |
+| **declared** | an operator set the value; nothing observed it | *Declared by an operator.* |
 | **contract default** | nothing has reported it yet, so the classifier's default stands in | |
 | **by calc rule *name*** | a [calc rule](/admin-guide/automation/calc-rules/) derived it, linked to the rule | *Calculated by calc rule room-occupancy.* |
 | ***driver*, poll *name*** | a driver's poll read it over the component's own endpoint | *Read by ucc-rooms' rooms poll over https.* |
 | ***driver*, listener *name*** | a driver's listener heard it (a webhook or a held session) | *Heard by ucc-webhook's meeting-started listener over webhook.* |
-| ***driver*, poll *name*, managed by *component*** | a [service](/concepts/collection/#shared-api-collection-one-component-many-owners)'s poll read it, and the service manages this one | *Read by ucc-rooms' rooms poll. Managed by Meeting Platform, which reports on this as one of its records.* |
-| ***driver*, poll *name*, scheduled by *component*** | a booking service's poll read it, and the service schedules this system | *Read by scheduling-service-api's rooms poll. Scheduled by Booking Calendar, which reports on this as one of its records.* |
+| ***driver*, poll *name*, managed by *component*** | a [service](/concepts/collection/#shared-api-collection-one-component-many-owners)'s poll read it, and the service manages this one | *Read by ucc-rooms' rooms poll. Managed by Meeting Platform.* |
+| ***driver*, poll *name*, scheduled by *component*** | a booking service's poll read it, and the service schedules this system | *Read by scheduling-service-api's rooms poll. Scheduled by Booking Calendar.* |
 | **pushed by *sender*** | a sender wrote it to the push API | |
-| **seeded by the training scene** | a demo scene wrote it; no device observed it | *Seeded by the training scene, not observed by a device.* |
-| **outpost, *endpoint*** | the outpost itself reported it (a probe, a failed collection), not a driver's function | *Reported by the outpost itself over https, not by a driver's function.* |
+| **seeded by the training scene** | a demo scene wrote it; no device observed it | *Seeded by the training scene.* |
+| **outpost, *endpoint*** | the outpost itself reported it (a probe, a failed collection), not a driver's function | *Reported by the outpost itself over https.* |
 
 A booking count on a system names the booking service it came through, because the system
 has no endpoint of its own: the service's one poll read every record, and each record's values landed on
@@ -437,7 +437,7 @@ driver gives none. The remove's confirm and the alarm rule's field use the same 
 declare the same noun read one set of instances, matched by id; two nouns never merge. Last observed
 is when a complete read of the table last saw the row (for a value no table reads, when a number was
 last sampled). Live instances come first, in the order you count them (outlet 2 before outlet 10).
-The keys then leave **What it is** and the Timeline's **Metrics** charts, so they are read only on
+The keys then leave **Identity** and the Timeline's **Metrics** charts, so they are read only on
 Telemetry: one value for the whole component would be a single port's or outlet's, standing in for
 all of them. A probe's reading per endpoint (the round trip to each of a component's endpoints) is
 not a table: Telemetry lists it by endpoint the same way, as are the platform's own per-route

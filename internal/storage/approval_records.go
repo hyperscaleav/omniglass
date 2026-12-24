@@ -441,7 +441,8 @@ func describeWaitingRecords(ctx context.Context, q querier, ws []waitingRecord, 
 
 // fillMatchedOn names, on each item for a system found through a component in
 // it, the components that carry the value (#3889): those whose own value it is,
-// or whose live link's record says it, as the match reads them. One statement
+// or whose live link's record says it, as the match reads them: a room's own ID
+// counts only from the platform that gave it (asksOwnID). One statement
 // reads them all, and none when no item needs it. A system the caller may not
 // read names none, since that would tell them what is in it. The choices to pick
 // from for an ambiguous match say what they are themselves.
@@ -451,7 +452,8 @@ func fillMatchedOn(ctx context.Context, q querier, items []Approval, ws []waitin
 		at[a.ID] = i
 	}
 	var ns []int32
-	var systems, fields, says []string
+	var systems, fields, says, services []string
+	var ownIDs []bool
 	for i, w := range ws {
 		n, listed := at[w.id()]
 		if _, readable := things[w.target]; !listed || !readable || w.targetKind != relationship.KindSystem {
@@ -462,14 +464,15 @@ func fillMatchedOn(ctx context.Context, q querier, items []Approval, ws []waitin
 			continue
 		}
 		ns, systems, fields, says = append(ns, int32(n)), append(systems, w.target), append(fields, l.Lookup.Candidate), append(says, found[i].MatchedOn.Value)
+		services, ownIDs = append(services, w.service), append(ownIDs, (&matchRecord{key: w.key}).asksOwnID(l.Lookup.Candidate))
 	}
 	if len(ns) == 0 {
 		return nil
 	}
-	cf := newNamedReadFilter(componentTable, components, 5, "carrier")
+	cf := newNamedReadFilter(componentTable, components, 7, "carrier")
 	rows, err := q.Query(ctx, cf.With+`
 		select a.n, c.id::text, c.name, coalesce(c.label, '')
-		from unnest($1::int[], $2::uuid[], $3::text[], $4::text[]) as a(n, system_id, field, says)
+		from unnest($1::int[], $2::uuid[], $3::text[], $4::text[], $5::uuid[], $6::bool[]) as a(n, system_id, field, says, service, own_id)
 		join property_type_in_effect() t on t.name = a.field
 		join membership_relationship m on m.downstream_system_id = a.system_id
 		join component c on c.id = m.upstream_component_id
@@ -477,8 +480,9 @@ func fillMatchedOn(ctx context.Context, q querier, items []Approval, ws []waitin
 			exists (select 1 from match_value v where v.component_id = c.id and v.key_id = t.id and v.value = a.says)
 			or exists (select 1 from manages_relationship r join service_record_field f
 				on f.service_id = r.upstream_component_id and f.key_id = r.key_id and f.value = r.value
-				where r.downstream_component_id = c.id and r.ended_at is null and f.field_key_id = t.id and f.compared and f.said_value = a.says))
-		order by a.n, c.name, c.id`, append([]any{ns, systems, fields, says}, cf.Args...)...)
+				where r.downstream_component_id = c.id and r.ended_at is null and f.field_key_id = t.id and f.compared and f.said_value = a.says
+					and (not a.own_id or f.service_id = a.service)))
+		order by a.n, c.name, c.id`, append([]any{ns, systems, fields, says, services, ownIDs}, cf.Args...)...)
 	if err != nil {
 		return fmt.Errorf("storage: read the components a system matched on: %w", err)
 	}

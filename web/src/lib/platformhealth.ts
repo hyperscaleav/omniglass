@@ -236,7 +236,7 @@ export function sortDevices(devices: PlatformSimDevice[] | null | undefined): Pl
   return [...(devices ?? [])].sort((a, b) => rank(a) - rank(b) || (a.component || a.component_id).localeCompare(b.component || b.component_id));
 }
 
-// Where work is lost (#1646). Every figure is a loss ratio: the share of what a
+// Lost work (#1646). Every figure is a loss ratio: the share of what a
 // hop took in that it did not hand on, 0 is healthy. The page holds no hop
 // list: the hops are the view's, in the order an item crosses them.
 

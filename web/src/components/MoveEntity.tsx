@@ -147,7 +147,7 @@ export default function MoveEntity(props: {
       >
         <div class="flex flex-col gap-2 rounded-box border border-base-300 p-3">
           <span class="eyebrow">Move to...</span>
-          <SegmentedControl label="What to move to" options={modes()} value={mode()} onChange={pickMode} />
+          <SegmentedControl label="Destination kind" options={modes()} value={mode()} onChange={pickMode} />
           <Picker
             aria-label="Destination"
             placeholder={mode() === "place" ? "Choose a location" : mode() === "system" ? "Choose a system" : props.kind === "component" ? "Choose a component" : "Choose a system"}

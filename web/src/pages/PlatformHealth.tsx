@@ -128,7 +128,7 @@ export default function PlatformHealth() {
             </Show>
             <Show when={v().pipeline}>
               {(p) => (
-                <PlatformSection testid="section-pipeline" label="Where work is lost" summary={pipelineSummary(p())} open={isOpen("pipeline")} onOpenChange={(o) => setOpen("pipeline", o)}>
+                <PlatformSection testid="section-pipeline" label="Lost work" summary={pipelineSummary(p())} open={isOpen("pipeline")} onOpenChange={(o) => setOpen("pipeline", o)}>
                   <PipelineFlow pipeline={p()} bare />
                 </PlatformSection>
               )}

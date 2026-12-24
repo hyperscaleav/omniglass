@@ -728,3 +728,100 @@ func TestAMatchNeverClosesALoopOfManagingComponents(t *testing.T) {
 	r.matchAndApprove()
 	r.wantLink("after the loop is gone", "cloud", "d1", "codec by proposal")
 }
+
+// twoPlatforms is two platforms of one product, each on its own account, and
+// two rooms with a codec each.
+func twoPlatforms(t *testing.T, spec string) *matchRig {
+	t.Helper()
+	r := &matchRig{heardRig: newHeardRig(t)}
+	r.product("platform", spec)
+	r.at("cloud-a", "platform", "")
+	r.at("cloud-b", "platform", "")
+	for _, n := range []string{"1", "2"} {
+		r.at("codec-"+n, "", "")
+		r.says("codec-"+n, "serial-number", "SN"+n)
+		r.system("room-"+n, "", "codec-"+n)
+	}
+	return r
+}
+
+// A codec moves from one platform to another of the same product, and each
+// calls its room by an ID of its own. Each platform's room matches by the ID
+// that platform gave.
+func TestTwoPlatformsMayCallOneRoomByTheirOwnIDs(t *testing.T) {
+	t.Parallel()
+	r := twoPlatforms(t, matchingSpec)
+	r.hears("cloud-a", "ucc-device-id", "a1", "serial-number=SN1", "ucc-room-id=old-1")
+	r.hears("cloud-b", "ucc-device-id", "b1", "serial-number=SN1", "ucc-room-id=new-1")
+	r.matchAndApprove()
+	r.wantLink("the codec on both", "cloud-a", "a1", "codec-1 by proposal")
+	r.wantLink("the codec on both", "cloud-b", "b1", "codec-1 by proposal")
+	r.hears("cloud-a", "ucc-room-id", "old-1")
+	r.hears("cloud-b", "ucc-room-id", "new-1")
+	r.match()
+	r.wantFound("the room on the old platform", "cloud-a", "old-1", storage.MatchMatched, 1)
+	r.wantFound("the room on the new platform", "cloud-b", "new-1", storage.MatchMatched, 1)
+	r.matchAndApprove()
+	r.wantLink("the room on the old platform", "cloud-a", "old-1", "room-1 by proposal")
+	r.wantLink("the room on the new platform", "cloud-b", "new-1", "room-1 by proposal")
+}
+
+// Two platforms of one product give two rooms the same ID. Neither platform's
+// ID is a reason to propose the other's room.
+func TestARoomIDCountsOnlyFromThePlatformThatGaveIt(t *testing.T) {
+	t.Parallel()
+	r := twoPlatforms(t, matchingSpec)
+	r.hears("cloud-a", "ucc-device-id", "a1", "serial-number=SN1", "ucc-room-id=r1")
+	r.matchAndApprove()
+	r.hears("cloud-a", "ucc-room-id", "r1")
+	r.hears("cloud-b", "ucc-room-id", "r1")
+	r.match()
+	r.wantFound("its own platform", "cloud-a", "r1", storage.MatchMatched, 1)
+	r.wantFound("before the other lists its codec", "cloud-b", "r1", storage.MatchNone, 0)
+	r.hears("cloud-b", "ucc-device-id", "b2", "serial-number=SN2", "ucc-room-id=r1")
+	r.matchAndApprove()
+	r.wantLink("each platform's own room", "cloud-a", "r1", "room-1 by proposal")
+	r.wantLink("each platform's own room", "cloud-b", "r1", "room-2 by proposal")
+}
+
+// Two codecs of one room, each on a platform of its own that gives the room the
+// same ID. Each platform's proposal names the codec that platform lists.
+func TestAProposalNamesTheComponentItsOwnPlatformLists(t *testing.T) {
+	t.Parallel()
+	r := twoPlatforms(t, matchingSpec)
+	r.must(r.gw.AddMember(r.ctx, "", "room-1", "codec-2", all, all, all, all))
+	r.must(r.gw.RemoveMember(r.ctx, "", "room-2", "codec-2", all, all, all, all))
+	r.hears("cloud-a", "ucc-device-id", "a1", "serial-number=SN1", "ucc-room-id=r1")
+	r.hears("cloud-b", "ucc-device-id", "b2", "serial-number=SN2", "ucc-room-id=r1")
+	r.matchAndApprove()
+	r.hears("cloud-a", "ucc-room-id", "r1")
+	r.hears("cloud-b", "ucc-room-id", "r1")
+	r.match()
+	want := map[string]string{"cloud-a": "codec-1", "cloud-b": "codec-2"}
+	items := r.approvals(storage.ApprovalFilter{}, allApprovalScopes())
+	if len(items) != len(want) {
+		t.Fatalf("%d proposals wait, want one from each platform: %+v", len(items), items)
+	}
+	for _, a := range items {
+		if !on(a, "UCC room id", "r1", want[a.Upstream.Name]) {
+			t.Errorf("the room of %s matched on %+v, want %s alone", a.Upstream.Name, a.MatchedOn, want[a.Upstream.Name])
+		}
+	}
+}
+
+// The same holds for a line that asks more than the room's ID.
+func TestAWholeLineReadsARoomIDFromItsOwnPlatform(t *testing.T) {
+	t.Parallel()
+	member := `#[\"ucc-room-id\"] == record[\"ucc-room-id\"]`
+	spec := strings.Replace(matchingSpec, member, member+` && #[\"serial-number\"] != \"\"`, 1)
+	if spec == matchingSpec {
+		t.Fatal("the line asks for nothing more")
+	}
+	r := twoPlatforms(t, spec)
+	r.hears("cloud-a", "ucc-device-id", "a1", "serial-number=SN1", "ucc-room-id=old-1")
+	r.hears("cloud-b", "ucc-device-id", "b1", "serial-number=SN1", "ucc-room-id=new-1")
+	r.matchAndApprove()
+	r.hears("cloud-b", "ucc-room-id", "new-1")
+	r.matchAndApprove()
+	r.wantLink("the room on the new platform", "cloud-b", "new-1", "room-1 by proposal")
+}

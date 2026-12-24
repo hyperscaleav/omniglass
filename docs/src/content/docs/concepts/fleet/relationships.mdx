@@ -129,6 +129,9 @@ The lab's UCC platform has two lines for a codec or a panel, and one for a syste
   values flip between the two on every report. When one of them goes, the other is tried again.
   If one of the two is linked and the other is not, as when a service gives a device a new ID, a
   **re-point** waits in Approvals: approving it moves the link to the new record.
+- **A platform's ID counts only from that platform.** Two platforms of one product can call one system by two
+  IDs, or two systems by the same one. So when a platform's record is matched by its own ID, such as a room's
+  ID, what another platform says about a component does not count.
 - **A match never closes a loop.** If the component it finds already manages the service, through any
   chain, nothing is proposed and the record says so. Once that chain is gone, it is tried again.
 - **A value many things share costs no more.** When hundreds of records and components all say `N/A`, the

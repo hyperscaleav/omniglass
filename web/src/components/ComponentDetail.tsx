@@ -197,7 +197,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   const causeQ = useRead(componentHealthQuery, () => activeAlarms().some((a) => a.caused) && ([component()?.id ?? id()] as const), { refetchInterval: LEAF_POLL_MS, retry: false });
   const componentHealth = createMemo(() => alarmsQ.data?.health ?? (view.data ? dotHealth(view.data, component()?.id ?? "") : null));
   // A key read as a table, or declared with static instances (#2889), is
-  // listed by its instances on Telemetry, so What it is leaves it out.
+  // listed by its instances on Telemetry, so Identity leaves it out.
   const instancesQ = useRead(componentInstancesQuery, () => !!component() && ([id()] as const), { refetchInterval: LEAF_POLL_MS });
   // Its ports (#3808), on the same poll, so a port going down shows.
   const portsQ = useRead(portsQuery, () => !!component() && ([id()] as const), { refetchInterval: LEAF_POLL_MS });
@@ -414,7 +414,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 />
                 <div class="grid grid-cols-1 gap-3 @3xl:grid-cols-2 @3xl:[&>:last-child:nth-child(odd)]:col-span-2">
               <section data-testid="leaf-identity" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
-                <Eyebrow label="What it is" />
+                <Eyebrow label="Identity" />
                 {/* Rows align on their first baseline (#1379): a
                     monospace driver or model number
                     beside the card's text label. */}

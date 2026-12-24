@@ -268,12 +268,12 @@ export default function ApprovalList(props: {
         <section class="card overflow-hidden border border-base-300 bg-base-200 p-0" data-testid="approvals-list">
           <div class="flex flex-wrap items-center gap-2 border-b border-base-300 px-4 py-2.5 text-xs text-muted">
             <Eyebrow label={props.title ?? "Waiting"} hint={props.hint} />
-            <span class="font-data tnum" data-testid="approvals-count">{props.rows.length >= LIST_MOST ? `${LIST_MOST}+` : props.rows.length}</span>
-            <Show when={selected().length > 0}>
-              <span class="text-faint">/</span>
-              <span class="font-data tnum">{selected().length}</span>
-              <span>picked</span>
-            </Show>
+            <span class="font-data tnum" data-testid="approvals-count">
+              {(() => {
+                const total = props.rows.length >= LIST_MOST ? `${LIST_MOST}+` : `${props.rows.length}`;
+                return selected().length > 0 ? `${selected().length} of ${total} picked` : total;
+              })()}
+            </span>
             <span class="flex-1" />
             <Button
               intent="action"

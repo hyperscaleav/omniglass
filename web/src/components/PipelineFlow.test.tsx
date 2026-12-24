@@ -5,7 +5,7 @@ import PipelineFlow from "./PipelineFlow";
 import type { PlatformPipeline, PlatformPipelineHop } from "../lib/platformhealth";
 import { uuidFor } from "../lib/testids";
 
-// Where work is lost (#1646): the hops the view returns, in its order, each a
+// Lost work (#1646): the hops the view returns, in its order, each a
 // focusable button carrying in, out and the loss ratio for the chosen kind;
 // selecting one opens its explainer (keys, catalog descriptions, the class
 // that records it, and each component's share linking to its series).

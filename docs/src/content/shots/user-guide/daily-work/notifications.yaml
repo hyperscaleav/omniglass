@@ -21,7 +21,7 @@ screenshots:
     # capture. Nothing on it moves, so nothing is masked: the empty state's text and its
     # Subscribe to alarms button are gated, where the populated shot above gates the list (#2292).
     as: viewer
-    alt: "The inbox of a person nothing has been told to: Your inbox is empty, what reaches it (a group notification or your own subscription), and the Subscribe to alarms button."
+    alt: "The inbox of a person nothing has been told to: Your inbox is empty, its sources (a group notification or your own subscription), and the Subscribe to alarms button."
   - id: notifications-subscribe
     path: /web/profile/subscriptions
     steps:
