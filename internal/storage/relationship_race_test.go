@@ -69,8 +69,7 @@ func TestNoValueIsLostOrDoubledWhileItsRelationshipChanges(t *testing.T) {
 		mustExec(t, f.conn, sql)
 	}
 	// Each sender sends at least this many, and goes on until the batches have
-	// met the changes both ways, or a minute has passed: on a busy host the
-	// first ones can all miss the few milliseconds a relationship lives.
+	// met the changes both ways, or a minute has passed.
 	const senders, each = 4, 40
 	var sent, onSystem, kept atomic.Int64
 	giveUp := time.Now().Add(time.Minute)
@@ -79,6 +78,24 @@ func TestNoValueIsLostOrDoubledWhileItsRelationshipChanges(t *testing.T) {
 	changes.Add(1)
 	var changeErr error
 	var last string
+	// Every other change comes after a few milliseconds, whatever is in flight.
+	// The ones between wait until a value landed on what stands now. On a busy
+	// host a batch can take longer than those milliseconds from reading the
+	// relationship to landing, and is then rightly sent round again each time.
+	// A relationship that stays up and is still not met in a minute fails below.
+	meet := func(i int, count *atomic.Int64) {
+		time.Sleep(5 * time.Millisecond)
+		if i%4 > 1 {
+			return
+		}
+		for was := count.Load(); count.Load() == was; time.Sleep(time.Millisecond) {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+		}
+	}
 	go func() {
 		defer changes.Done()
 		for i := 0; ; i++ {
@@ -89,7 +106,7 @@ func TestNoValueIsLostOrDoubledWhileItsRelationshipChanges(t *testing.T) {
 				return
 			}
 			last = r.ID
-			time.Sleep(5 * time.Millisecond)
+			meet(i, &onSystem)
 			if err := f.gw.EndRelationship(context.Background(), f.actor, last, allRelScopes()); err != nil {
 				changeErr = err
 				return
@@ -97,8 +114,9 @@ func TestNoValueIsLostOrDoubledWhileItsRelationshipChanges(t *testing.T) {
 			select {
 			case <-stop:
 				return
-			case <-time.After(5 * time.Millisecond):
+			default:
 			}
+			meet(i, &kept)
 		}
 	}()
 	var senderWG sync.WaitGroup
