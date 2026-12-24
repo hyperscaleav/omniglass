@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent } from "../testing/render";
+import { render, screen, cleanup, fireEvent, waitFor } from "../testing/render";
 import Files from "./Files";
 import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
@@ -22,7 +22,7 @@ async function mount() {
     <Files />
   ));
   await server.settle();
-  return r;
+  return Object.assign(r, { server });
 }
 
 // The Files list wears the Page header, one date format, and the open chevron
@@ -42,6 +42,40 @@ describe("Files list chrome (#2447)", () => {
   it("gives each row the open chevron", async () => {
     await mount();
     expect(screen.getAllByTestId("row-chevron")).toHaveLength(1);
+  });
+});
+
+// An upload the server would refuse is named on its field, in plain words, and
+// nothing is sent (#3903).
+describe("New file refuses a bad upload in plain words (#3903)", () => {
+  async function openCreate() {
+    const view = await mount();
+    fireEvent.click(screen.getByRole("button", { name: /new file/i }));
+    await view.server.settle();
+    return view;
+  }
+  const picker = () => screen.getByLabelText("File") as HTMLInputElement;
+
+  it("marks an empty file as soon as it is picked and posts nothing", async () => {
+    const { server } = await openCreate();
+    fireEvent.change(picker(), { target: { files: [new File([], "empty.txt")] } });
+    expect(await screen.findByText("That file is empty. Choose a file that has something in it.")).toBeInTheDocument();
+    expect(picker()).toHaveAttribute("aria-invalid", "true");
+    fireEvent.click(screen.getByRole("button", { name: /upload file/i }));
+    await server.settle();
+    expect(server.callsTo("POST", "/files")).toHaveLength(0);
+  });
+
+  it("marks a name with a slash and posts nothing", async () => {
+    const { server } = await openCreate();
+    fireEvent.change(picker(), { target: { files: [new File(["x"], "a.txt")] } });
+    fireEvent.input(screen.getByLabelText("Name"), { target: { value: "a/b.txt" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: /upload file/i })).not.toBeDisabled());
+    fireEvent.click(screen.getByRole("button", { name: /upload file/i }));
+    await server.settle();
+    expect(screen.getByLabelText("Name")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText(/without \/ or \\/, { selector: "p" })).toBeInTheDocument();
+    expect(server.callsTo("POST", "/files")).toHaveLength(0);
   });
 });
 

@@ -13,6 +13,8 @@ import { secretTypesQuery } from "../lib/secret_types";
 import { componentsQuery } from "../lib/components";
 import { useMe, platformTierGap, platformAuthorityHint } from "../lib/auth";
 import { describeError } from "../lib/format";
+import { entityNameError } from "../lib/names";
+import { createFieldFocus, type FormProblem } from "../lib/form_problems";
 import { bindSelectValue } from "../lib/selectvalue";
 
 const OWNER_KINDS: OwnerKind[] = ["platform", "location", "component"];
@@ -73,7 +75,24 @@ export default function CreateSecretForm(p: { onCreated: (s: Secret) => void; ty
     }
   });
 
-  useFormActions().bind({
+  const actions = useFormActions();
+  const focus = createFieldFocus();
+  // What the server would refuse, found before anything is sent (#3903). A field
+  // the operator never filled is the server's "missing field".
+  const problems = createMemo<FormProblem[]>(() => {
+    const out: FormProblem[] = [];
+    const badName = entityNameError(name().trim());
+    if (badName) out.push({ key: "name", label: "Name", message: badName });
+    for (const f of operatorFields()) {
+      if (fields()[f.name] === undefined) out.push({ key: `field:${f.name}`, label: f.name, message: `Type the ${f.name.replaceAll("_", " ")}.` });
+    }
+    return out;
+  });
+  const shown = (key: string) => (actions.attempted() ? problems().find((x) => x.key === key)?.message : undefined);
+  actions.bind({
+    problems,
+    problemsAction: "create the secret",
+    focusField: (k) => focus.focus(k),
     submitLabel: "Create secret",
     submitIcon: Plus,
     submit: () => void submit(),
@@ -103,14 +122,14 @@ export default function CreateSecretForm(p: { onCreated: (s: Secret) => void; ty
   }
 
   return (
-    <form class="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+    <form class="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); actions.trigger(); }}>
       <Show when={formErr()}>
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{formErr()}</span></div>
       </Show>
       <FieldRow bind="label" hint="What an operator reads in lists. Optional: a secret with none reads as its name.">
         <input class="input input-bordered w-full" value={display()} placeholder="Polling community" onInput={(e) => setDisplay(e.currentTarget.value)} />
       </FieldRow>
-      <FieldRow bind="name" hint={nameDerived() ? "Derived from the label. Edit to set your own." : "What the cascade resolves by; unique per owner."}>
+      <FieldRow bind="name" error={shown("name")} rootRef={focus.register("name")} hint={nameDerived() ? "Derived from the label. Edit to set your own." : "What the cascade resolves by; unique per owner."}>
         <input class="input input-bordered w-full font-data" value={name()} placeholder="poll-community" onInput={(e) => setName(e.currentTarget.value)} />
       </FieldRow>
       <FieldRow label="Type">
@@ -152,7 +171,7 @@ export default function CreateSecretForm(p: { onCreated: (s: Secret) => void; ty
           <span class="eyebrow">Fields</span>
           <For each={operatorFields()}>
             {(f) => (
-              <FieldRow label={f.name} hint={f.secret ? "Encrypted at rest." : undefined}>
+              <FieldRow label={f.name} error={shown(`field:${f.name}`)} rootRef={focus.register(`field:${f.name}`)} hint={f.secret ? "Encrypted at rest." : undefined}>
                 <input
                   class="input input-bordered w-full font-data"
                   type={f.secret ? "password" : "text"}

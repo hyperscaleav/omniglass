@@ -25,11 +25,14 @@ import {
   deleteVariable,
   displayValue,
   parseInput,
+  valueError,
 } from "../lib/variables";
 import { systemsQuery } from "../lib/systems";
 import { componentsQuery } from "../lib/components";
 import { useMe, can, canAtPlatform, platformTierGap, platformAuthorityHint } from "../lib/auth";
 import { describeError } from "../lib/format";
+import { entityNameError } from "../lib/names";
+import { createFieldFocus, type FormProblem } from "../lib/form_problems";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
 import { confirmDelete } from "../lib/confirm";
 
@@ -299,7 +302,22 @@ function CreateVariableForm(p: { onCreated: (v: Variable) => void }): JSX.Elemen
     }
   });
 
-  useFormActions().bind({
+  const actions = useFormActions();
+  const focus = createFieldFocus();
+  // What the server would refuse, found before anything is sent (#3903).
+  const problems = createMemo<FormProblem[]>(() => {
+    const out: FormProblem[] = [];
+    const badName = entityNameError(name().trim());
+    if (badName) out.push({ key: "name", label: "Name", message: badName });
+    const badValue = valueError(valueType(), value());
+    if (badValue) out.push({ key: "value", label: "Value", message: badValue });
+    return out;
+  });
+  const shown = (key: string) => (actions.attempted() ? problems().find((x) => x.key === key)?.message : undefined);
+  actions.bind({
+    problems,
+    problemsAction: "create the variable",
+    focusField: (k) => focus.focus(k),
     submitLabel: "Create variable",
     submitIcon: Plus,
     submit: () => void submit(),
@@ -310,14 +328,6 @@ function CreateVariableForm(p: { onCreated: (v: Variable) => void }): JSX.Elemen
   async function submit() {
     setBusy(true);
     setFormErr(null);
-    let parsed: unknown;
-    try {
-      parsed = parseInput(valueType(), value());
-    } catch (er) {
-      setFormErr(describeError(er));
-      setBusy(false);
-      return;
-    }
     try {
       const created = await createVariable({
         name: name().trim(),
@@ -325,7 +335,7 @@ function CreateVariableForm(p: { onCreated: (v: Variable) => void }): JSX.Elemen
         value_type: valueType(),
         owner_kind: ownerKind(),
         owner: ownerKind() === "platform" ? undefined : owner() || undefined,
-        value: parsed,
+        value: parseInput(valueType(), value()),
       });
       await revalidated(variablesQuery.key);
       p.onCreated(created);
@@ -337,14 +347,14 @@ function CreateVariableForm(p: { onCreated: (v: Variable) => void }): JSX.Elemen
   }
 
   return (
-    <form class="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+    <form class="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); actions.trigger(); }}>
       <Show when={formErr()}>
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{formErr()}</span></div>
       </Show>
       <FieldRow bind="label" hint="What an operator reads in lists. Optional: a variable with none reads as its name.">
         <input class="input input-bordered w-full" value={display()} placeholder="Poll Interval" onInput={(e) => setDisplay(e.currentTarget.value)} />
       </FieldRow>
-      <FieldRow bind="name" hint={nameDerived() ? "Derived from the label. Edit to set your own." : "What the cascade resolves by; unique per owner."}>
+      <FieldRow bind="name" error={shown("name")} rootRef={focus.register("name")} hint={nameDerived() ? "Derived from the label. Edit to set your own." : "What the cascade resolves by; unique per owner."}>
         <input class="input input-bordered w-full font-data" value={name()} placeholder="poll-interval" onInput={(e) => setName(e.currentTarget.value)} />
       </FieldRow>
       <div class="grid grid-cols-2 gap-3">
@@ -377,7 +387,7 @@ function CreateVariableForm(p: { onCreated: (v: Variable) => void }): JSX.Elemen
           <TreeSelect items={ownerTree()} value={owner()} onChange={setOwner} rootLabel="Choose…" />
         </FieldRow>
       </Show>
-      <FieldRow label="Value" hint={valueType() === "json" ? "A JSON object, array, or scalar." : valueType() === "bool" ? "true or false." : undefined}>
+      <FieldRow label="Value" error={shown("value")} rootRef={focus.register("value")} hint={valueType() === "json" ? "A JSON object, array, or scalar." : valueType() === "bool" ? "true or false." : undefined}>
         <ValueInput valueType={valueType()} value={value()} onInput={setValue} />
       </FieldRow>
     </form>

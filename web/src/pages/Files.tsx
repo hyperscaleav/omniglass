@@ -18,7 +18,9 @@ import {
   deleteFile,
   humanSize,
   dataUrlToBase64,
+  fileNameError,
 } from "../lib/files";
+import { createFieldFocus, type FormProblem } from "../lib/form_problems";
 import { useMe, can } from "../lib/auth";
 import { describeError } from "../lib/format";
 import Time from "../components/Time";
@@ -228,11 +230,28 @@ function FileForm(props: { form: FormState<FileNode>; close: () => void; ctx: Li
   // toggle otherwise so the operator is not offered a choice the server rejects.
   const canSetSensitive = () => can(me.data, "file", "create", "admin");
 
+  // What the server would refuse, found before anything is sent (#3903). An empty
+  // file is a wrong pick rather than a gap, so its field says so at once.
+  const focus = createFieldFocus();
+  const [pickedEmpty, setPickedEmpty] = createSignal(false);
+  const emptyError = () => (pickedEmpty() ? "That file is empty. Choose a file that has something in it." : undefined);
+  const problems = createMemo<FormProblem[]>(() => {
+    const out: FormProblem[] = [];
+    if (emptyError()) out.push({ key: "file", label: "File", message: emptyError()! });
+    const badName = fileNameError(name().trim() || pickedName() || "");
+    if (badName) out.push({ key: "name", label: "Name", message: badName });
+    return out;
+  });
+  const actions = useFormActions();
+
   // Bound by the create body, not here: a file has no edit path, so the shell must
   // not draw an Upload bar over the cannot-be-edited note. The binding mounts and
   // unmounts with the form it belongs to.
   const UploadAction = () => {
-    useFormActions().bind({
+    actions.bind({
+      problems,
+      problemsAction: "upload the file",
+      focusField: (k) => focus.focus(k),
       submitLabel: "Upload file",
       submitIcon: Plus,
       submit: () => void submit(),
@@ -247,10 +266,12 @@ function FileForm(props: { form: FormState<FileNode>; close: () => void; ctx: Li
     if (!f) {
       setContent(null);
       setPickedName(null);
+      setPickedEmpty(false);
       if (!typedName()) setName("");
       return;
     }
     setPickedName(f.name);
+    setPickedEmpty(f.size === 0);
     // The name follows the picked file, unless the person typed one (#3904).
     if (!typedName()) setName(f.name);
     setContentType(f.type || "application/octet-stream");
@@ -292,15 +313,15 @@ function FileForm(props: { form: FormState<FileNode>; close: () => void; ctx: Li
       when={props.form.mode === "create"}
       fallback={<p class="text-sm text-faint">Files cannot be edited. Delete and re-upload to replace one.</p>}
     >
-      <form class="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+      <form class="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); actions.trigger(); }}>
         <UploadAction />
         <Show when={formErr()}>
           <div role="alert" class="alert alert-error alert-soft text-sm"><span>{formErr()}</span></div>
         </Show>
-        <FieldRow label="File" hint="The bytes to store. Identical bytes are deduplicated to one blob.">
+        <FieldRow label="File" error={emptyError()} rootRef={focus.register("file")} hint="The bytes to store. Identical bytes are deduplicated to one blob.">
           <input type="file" class="file-input file-input-bordered w-full" onChange={(e) => onPick(e.currentTarget)} />
         </FieldRow>
-        <FieldRow bind="name" hint="A label for the file; defaults to the uploaded filename.">
+        <FieldRow bind="name" error={actions.attempted() ? problems().find((x) => x.key === "name")?.message : undefined} rootRef={focus.register("name")} hint="A label for the file; defaults to the uploaded filename.">
           <input class="input input-bordered w-full font-data" value={name()} placeholder="firmware-2.1.bin" onInput={(e) => { setName(e.currentTarget.value); setTypedName(e.currentTarget.value.trim() !== ""); }} />
         </FieldRow>
         <FieldRow label="Content type" hint="The MIME type used to serve the file.">
