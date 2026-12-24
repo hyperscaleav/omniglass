@@ -96,7 +96,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **standard window** | A named span of time resolved at the database clock, such as last_30d, month or previous(week), that a fold or a windowed read takes its span from. |  |  |  |
 | **system calc rule** | A calc rule that derives a value on each system it is bound to, from its members' values or the system's own. | `/system-calc-rules` | `rule` |  |
 | **system event rule** | A rule that evaluates a system as a whole, its components and slots together, and fires on the system when its criteria hold, opening the system's alarm if it carries a severity. | `/system-event-rules` | `rule` |  |
-| **system slot** | A position in a system a component fills, such as a main display or a table microphone, with its quorum, how many working components it needs. A service, such as a meeting platform, fills one through its link to the system. |  |  | system role |
+| **system slot** | A position in a system a component fills, such as a main display or a table microphone, with its quorum, how many working components it needs. |  |  | system role |
 | **system type** | What a system is for, such as meeting, teaching or signage, never the space it sits in. | `/system-types` | `system_type` |  |
 | **table read** | A driver poll that reads a whole list from an endpoint, such as a power unit's outlets or a switch's ports, so each row becomes an instance and a row it stops reporting goes missing. |  |  |  |
 | **task** | An outpost's unit of collection, a poll it runs or a listener it holds on one endpoint. | `/tasks` | `task` |  |
