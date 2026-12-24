@@ -84,7 +84,7 @@ var Subsystems = []Cluster{
 		// booking service scheduling a system), when each managed record was
 		// last reported, the records no relationship names (#3633), and the
 		// history every relationship write leaves.
-		"relationship_type", "manages_relationship", "manages_relationship_live", "schedules_relationship", "membership_relationship", "unmatched_record", "relationship_history",
+		"relationship_type", "manages_relationship", "manages_relationship_live", "schedules_relationship", "membership_relationship", "unmatched_record", "record_value_move", "relationship_history",
 		// The port type catalog (#3808): what a component's port can be and
 		// the protocols it may carry. A port itself is a row of a table read.
 		"port_type",

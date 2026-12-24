@@ -98,7 +98,16 @@ type Config struct {
 	// action rule, for the run that shows the evaluators' figures without
 	// them.
 	Actions bool
-	Stream  StreamConfig
+	// Records is the share of the components with collected keys that a
+	// platform service reports as its records instead of themselves (0 to
+	// 1): the records fleet, which measures what a record's values cost to
+	// land and evaluate (records.go). Zero is the fleet with no records.
+	Records float64
+	// Unlinked is the share of those records nothing is linked to: their
+	// values land with no subject and no rule evaluates them, so the digest is
+	// its own.
+	Unlinked float64
+	Stream   StreamConfig
 	// CapacitySteps, when set, runs the capacity mode: the fleet sizes to step
 	// through, ascending, each run on the wall clock until a size does not
 	// hold one tick (Systems is then the first step's).
@@ -279,6 +288,11 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		return runCapacity(ctx, cfg, rep, db, admin, names)
 	}
 	fleetDB := fleetDBFor(cfg.Systems, cfg.fleet())
+	if cfg.Records > 0 {
+		// The records fleet is the same fleet with a service and its
+		// relationships added, kept apart so a reused fleet stays without.
+		fleetDB += "_records"
+	}
 	if err := ensureDatabase(ctx, admin, fleetDB, ""); err != nil {
 		return Report{}, err
 	}
@@ -299,6 +313,13 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	fleet, err := discoverFor(ctx, fleetDSN, cfg)
 	if err != nil {
 		return Report{}, err
+	}
+	if cfg.Records > 0 {
+		if err := seedRecords(ctx, fleetDSN, fleet, cfg.Records, cfg.Unlinked); err != nil {
+			return Report{}, err
+		}
+		rep.Fleet.Records = len(fleet.Records)
+		cfg.logf("fleet: %d components reported as records by %s", len(fleet.Records), recordServiceName)
 	}
 	// The hold every fault and recovery needs, from the rules driven.
 	cfg.Stream.FaultHold = faultHold(fleet.LongestSustain, cfg.CalcEvery, cfg.SweepEvery, cfg.Stream.Cadence)

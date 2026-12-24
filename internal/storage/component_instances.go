@@ -139,7 +139,7 @@ func instancePerspectivesSQL(lane, metricLane string) string {
 	}
 	return walk + `
 		select ` + value + `, x.ts, x.instance, ` + sourceRendered("x") + `,
-		       ` + liveInstanceSQL("x.instance", "x.source", "x.upstream_component_id", "$1", "$2::uuid", "$4", "$3", "$5") + `,
+		       ` + liveInstanceSQL("x.instance", "x.source", "x.upstream_component_id", "x.record_id", "$1", "$2::uuid", "$4", "$3", "$5") + `,
 		       exists (select 1 from endpoint e where e.component = $2::uuid and e.name = x.instance),
 		       coalesce(t.presence, ''), coalesce(t.endpoint_name, ''), coalesce(t.function_name, ''), t.last_observed_at, t.missing_since
 		from ` + from + ` x

@@ -196,7 +196,8 @@ func (e *batchEvaluator) evaluateAll(ctx context.Context, marks []seriesMark, o 
 }
 
 // newestOf reads the newest stored sample of every series in marks: one
-// statement per lane. Only the provenances a landing marks are read (observed,
+// statement per lane. A sample a service reported counts only while the link it
+// came through stands (linkStandsSQL). Only the provenances a landing marks are read (observed,
 // and a calc rule's calculated output), as the calc reads take them: an
 // operator's declared or intended value is not a reading, even when it is the
 // newest row under the series' source.
@@ -222,16 +223,17 @@ func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []series
 				from unnest($1::uuid[], $2::text[], $3::text[], $4::text[]) as k(c, key, inst, src)
 				join metric_type_in_effect() t on t.name = k.key
 				join metric_series s on s.owner_id = k.c and s.owner_kind = 'component' and s.metric_type_id = t.id and s.instance = k.inst and s.source = k.src
-					and s.provenance in ('observed', 'calculated')
+					and s.provenance in ('observed', 'calculated') and ` + linkStandsSQL("s.upstream_component_id", "s.record_id", "'component'", "s.owner_id") + `
 				cross join lateral (` + metricNewestSQL("s.id", days) + `) n
 				order by s.owner_id, t.name, s.instance, s.source, n.ts desc`
 		} else {
-			sql = `select distinct on (s.component_id, t.name, s.instance, s.source) s.component_id::text, t.name, s.instance, s.source, s.ts, s.value #>> '{}', coalesce(s.upstream_component_id::text, '')
+			sql = `select k.c::text, t.name, k.inst, k.src, s.ts, s.value #>> '{}', coalesce(s.upstream_component_id::text, '')
 				from unnest($1::uuid[], $2::text[], $3::text[], $4::text[]) as k(c, key, inst, src)
 				join property_type_in_effect() t on t.name = k.key
-				join property s on s.component_id = k.c and s.property_type_id = t.id and s.instance = k.inst and s.source = k.src
-					and s.provenance in ('observed', 'calculated')
-				order by s.component_id, t.name, s.instance, s.source, s.ts desc, s.id desc`
+				cross join lateral (select p.ts, p.value, p.upstream_component_id from property p
+					where p.component_id = k.c and p.property_type_id = t.id and p.instance = k.inst and p.source = k.src
+						and p.provenance in ('observed', 'calculated') and ` + linkStandsSQL("p.upstream_component_id", "p.record_id", "'component'", "p.component_id") + `
+					order by p.ts desc, p.id desc limit 1) s`
 		}
 		rows, err := tx.Query(ctx, sql, comps, keys, insts, srcs)
 		if err != nil {
@@ -265,14 +267,15 @@ func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []series
 	return out, nil
 }
 
-// due is the marks whose newest sample is newer than the last one evaluated.
+// due is the marks whose newest sample is newer than the last one evaluated, or
+// was woken to be evaluated whatever was before (Wake.Unparked).
 func (e *batchEvaluator) due(marks []seriesMark, newest map[seriesMark]newestSample) []seriesMark {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	var out []seriesMark
 	for _, m := range marks {
 		n, ok := newest[m]
-		if ok && n.ts.After(e.evaluated[m]) {
+		if ok && (n.unparked || n.ts.After(e.evaluated[m])) {
 			out = append(out, m)
 		}
 	}
@@ -340,39 +343,13 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 		}
 		maps.Copy(newest, got)
 	}
-	todo := e.due(marks, newest)
-	// A carried sample is checked against its series' newest in the database,
-	// the batch's one statement a lane in place of one per sample: one a later
-	// landing has passed is history and decides nothing, and the series is
-	// evaluated on its newest stored sample in its place. The newer sample
-	// cannot be left to a mark of its own: a landing whose value did not change
-	// writes no mark and sends no wake (dueMarkOnChangeSQL), so this evaluation
-	// may be the only one the series gets (#3476).
-	var carriedTodo []seriesMark
-	for _, m := range todo {
-		if _, ok := o.carried[m]; ok {
-			carriedTodo = append(carriedTodo, m)
-		}
-	}
-	passed := map[seriesMark]bool{}
-	if len(carriedTodo) > 0 {
-		got, err := e.newestOf(ctx, tx, carriedTodo)
-		if err != nil {
+	if h := e.p.batchHook; h != nil {
+		if err := h("read"); err != nil {
 			return err
 		}
-		for _, m := range carriedTodo {
-			if g, ok := got[m]; ok {
-				if g.ts.After(newest[m].ts) {
-					newest[m], passed[m] = g, true
-				} else {
-					// The wake's sample stands; its observer is the series'.
-					c := newest[m]
-					c.managedBy = g.managedBy
-					newest[m] = c
-				}
-			}
-		}
 	}
+	todo := e.due(marks, newest)
+	passed, waited := map[seriesMark]bool{}, map[seriesMark]bool{}
 	spend := map[seriesMark]time.Time{}
 	for _, m := range marks {
 		if ts, ok := o.spend[m]; ok {
@@ -400,7 +377,15 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 			if err := ev.prepare(jctx, tx, todo, writes); err != nil {
 				return err
 			}
+			gone, err := e.checkNewest(ctx, tx, todo, o.carried, newest, passed)
+			if err != nil {
+				return err
+			}
 			for _, m := range todo {
+				if gone[m] {
+					continue
+				}
+				ev.waited = false
 				n := newest[m]
 				// Each sample the landing carried for the series is evaluated in
 				// order, against the streak the one before it left, as an
@@ -429,6 +414,7 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 					}
 					settled[m] = steps > 0 && !pending
 				}
+				waited[m] = ev.waited
 			}
 			if err := e.p.flushComponentTransitions(hctx, tx, tb); err != nil {
 				return err
@@ -451,12 +437,66 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 		return err
 	}
 	for _, m := range todo {
+		// One a rule waits on is evaluated again on the same sample.
+		if waited[m] {
+			e.oprint.forget(m)
+			continue
+		}
 		e.noteEvaluated(m, newest[m].ts)
 		if o.prints && e.oprint != nil {
 			e.oprint.remember(m, sampleText(newest[m].value)+o.suffix[m], settled[m])
 		}
 	}
 	return nil
+}
+
+// checkNewest reads again, under the series' locks, the newest sample of each
+// series to evaluate that a wake carried or a service reported.
+//
+// A carried sample a later landing has passed is history and decides nothing:
+// the series is evaluated on its newest stored sample in its place (passed).
+// The newer sample cannot be left to a mark of its own: a landing whose value
+// did not change writes no mark and sends no wake (dueMarkOnChangeSQL), so this
+// evaluation may be the only one the series gets (#3476).
+//
+// A sample a service reported counts only while its link stands (newestOf).
+// One with no newest now lost its link after it was read, and is not evaluated:
+// what it raised would stand on a record that is no longer about the component
+// (#3820). Under the locks this read sees every end that has let go of what the
+// record held (heldByLeft).
+func (e *batchEvaluator) checkNewest(ctx context.Context, tx pgx.Tx, todo []seriesMark, carried, newest map[seriesMark]newestSample, passed map[seriesMark]bool) (gone map[seriesMark]bool, err error) {
+	var ask []seriesMark
+	for _, m := range todo {
+		if _, ok := carried[m]; ok || newest[m].managedBy != "" {
+			ask = append(ask, m)
+		}
+	}
+	if len(ask) == 0 {
+		return nil, nil
+	}
+	got, err := e.newestOf(ctx, tx, ask)
+	if err != nil {
+		return nil, err
+	}
+	gone = map[seriesMark]bool{}
+	for _, m := range ask {
+		g, ok := got[m]
+		switch {
+		case !ok:
+			gone[m] = true
+		case g.ts.After(newest[m].ts), g.ts.Before(newest[m].ts.Add(-time.Millisecond)):
+			// A later landing passed it, or its link ended and another record
+			// still says something older. The database keeps a time to the
+			// microsecond.
+			newest[m], passed[m] = g, true
+		default:
+			// The sample stands; its observer is the series'.
+			c := newest[m]
+			c.managedBy = g.managedBy
+			newest[m] = c
+		}
+	}
+	return gone, nil
 }
 
 // evaluateOne evaluates one marked series in a transaction of its own, the
@@ -505,6 +545,19 @@ func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evalua
 			return err
 		}
 	}
+	if newest[m].managedBy != "" {
+		if err := ev.lockMarkSeries(ctx, tx, []seriesMark{m}); err != nil {
+			return err
+		}
+		if gone, err := e.checkNewest(ctx, tx, []seriesMark{m}, nil, newest, map[seriesMark]bool{}); err != nil {
+			return err
+		} else if gone[m] {
+			if err := spend(); err != nil {
+				return err
+			}
+			return tx.Commit(ctx)
+		}
+	}
 	n := newest[m]
 	// The series is decided on the newest sample read above, as a batch decides
 	// its series, with no second look for a newer one: a sample landing since
@@ -536,7 +589,9 @@ func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evalua
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
-	e.noteEvaluated(m, n.ts)
+	if !ev.waited {
+		e.noteEvaluated(m, n.ts)
+	}
 	return nil
 }
 
@@ -1279,6 +1334,11 @@ func (e *batchEvaluator) computeRule(ctx context.Context, tx pgx.Tx, t calcTier,
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	for _, s := range states {
+		if !reached[s.owner] {
+			prints[s.owner] = "" // nothing was written, so it is computed again
+		}
+	}
 	if err := e.p.writeCalcOutputs(pctx, tx, t, states, reached, plan.days); err != nil {
 		return nil, nil, nil, err
 	}
@@ -1334,7 +1394,7 @@ func recordCalcStates(ctx context.Context, tx pgx.Tx, t calcTier, r CalcRule, st
 			$10::timestamptz[], $11::timestamptz[], $12::timestamptz[], $13::timestamptz[], $14::timestamptz[], $15::timestamptz[], $16::text[])
 			as k(o, ver, v, m, st, sk, e, nm, wd, ws, we, cf, ct, ic, ip)
 		join `+string(t.ownerTable)+` o on o.id = k.o
-		where `+t.boundSQL("$1::uuid", "o")+`
+		where `+t.boundSQL("$1::uuid", "o")+calcMayLookBackSQL(r)+`
 		on conflict on constraint `+t.state+`_key do update set computed_at = excluded.computed_at, rule_version = excluded.rule_version,
 			value = excluded.value, missing = excluded.missing, stale = excluded.stale, skipped = excluded.skipped, error = excluded.error,
 			no_members_since = case when excluded.no_members_since is not null then coalesce(`+t.state+`.no_members_since, excluded.no_members_since) end,

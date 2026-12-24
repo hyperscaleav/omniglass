@@ -101,7 +101,8 @@ costs.
   row's own uuid, and reads resolve the fork over the shipped row, so no foreign key or URL learns
   about it ([ADR-0095](/developer/architecture/decisions/adr-0095/)).
 - **Ownership is an exclusive arc**: an owner kind plus one typed foreign key and a CHECK that exactly
-  one is set ([core entities](/concepts/fleet/core-entities/#ownership-the-exclusive-arc)).
+  one is set ([core entities](/concepts/fleet/core-entities/#ownership-the-exclusive-arc)). The one exception is
+  a row about a record nothing is linked to, whose owner is the record ([below](#a-services-records)).
 - **Lineage lives on the derived row.** A property row carries its provenance (`observed`,
   `calculated`, `intended`, `declared`) and a CHECK enforces which lineage pointer each must carry: an
   intended value names its command while that command exists, and a calculated one its rule. When a
@@ -275,6 +276,49 @@ with its reason.
 
 The blocks are written beside the raw rows, which no pass drops.
 
+## A service's records
+
+A service reports values about things it knows by its own ids. Each is a **record** (`service_record`), and a
+relationship says which component or system it is
+([who reported a value, and what it is about](/concepts/fleet/relationships/#who-reported-a-value-and-what-it-is-about),
+[ADR-3820](/developer/architecture/decisions/adr-3820/)). A row a service reports holds both ends, on `metric_series`,
+`property`, `event` and `log_line`:
+
+- **Its source:** `upstream_component_id`, the service, and `record_id`, the record it named.
+- **Its subject:** the owner arc, as on any row. With no live relationship the owner is the record itself:
+  `owner_kind` is `record`, the arc is empty, and no read or rule of a component or system finds the row. A log
+  line has no owner kind: its `component_id` is empty.
+
+A landing works out each record's subject from the live relationships, and reads them again in its own transaction,
+holding the service's records with a shared lock. If one changed, the batch lands nothing and is worked out
+afresh. The record's id is a uuid, so a service's own ids are in no index a landing uses.
+
+**A change of subject is one `UPDATE` where it can be.** A metric series is one row however many samples it has, so
+making or purging a relationship moves whole series in its own transaction. A record's series starts afresh each
+time what the match proposes for it changes, so an approval, which starts at a proposal, moves next to no samples.
+Only samples on the wrong side of the start are carried, in `record_value_move`, up to 10,000 a transaction. Property,
+event and log line rows follow, up to 5,000 a transaction. Each server fills in what its own writes left, and the
+matching pass picks up what a stopped server did not finish.
+
+A `rules` row in the same table marks a component or system whose rows are still moving. Every query that reads a
+rule's window, a value's age, or keeps a calc window's or fold's outcome asks for it in the same statement, so
+waiting costs no statement of its own. The row goes in the transaction that marks every rule there due.
+
+**What is worked out from a value hears about the change:** trends, blocks, kept fold hours, time in state, stamps,
+rule marks, streaks and alarms. The list is in `record_subject.go`, beside the code that changes a subject, and
+`TestEveryStoreOfAValueIsAccountedFor` fails on a table that is on neither side of it.
+
+**A service's pages each read one index.** What a service reported about something and what it reported about a
+record linked to nothing are two ranges of one index, on `event` and on `log_line`, newest first. So its own
+pages and its reported pages stop at their limit, however many records it reports.
+
+## Lock order
+
+Two writes that take two locks in opposite orders each wait on what the other holds, and Postgres ends one of them.
+So every write takes its locks in one order, and `internal/storage/locking.go` is the one place that says which,
+and which writes take what. A new lock goes on that list first. `TestEveryWriterTakesItsLocksInOrder` reads the
+statements each writer sends and holds them to it.
+
 ## Ingest lands a batch in one transaction
 
 An outpost sends one batch a tick, a group per task, as a request. The landing lands every lane of it
@@ -299,11 +343,12 @@ writes each lane as set inserts
 A value only Postgres refuses (an overflow, a CHECK) sends the batch through an isolate pass, one
 savepoint per group, to find the group to drop; the batch then lands without it.
 
-A batch takes its locks in one order. After the receipt it takes the **instance-cap lock** of every
+A batch takes its locks in [one order](#lock-order). With the receipt it takes the records of each service it
+reports for, shared. Then it takes the **instance-cap lock** of every
 component its complete table reads land on (an advisory lock keyed on the component's id, sorted, in
 one statement), because the [instance cap](/concepts/telemetry/properties/) counts what a component holds
 and admits new rows in one compare-then-act; two outposts landing on one component at once would
-otherwise each see room. Only a landing takes it, and before any other, so its holder never waits on
+otherwise each see room. Only a landing takes it, and only the records before it, so its holder never waits on
 a lock whose holder waits on it. Then come the calc marks, then the property series'
 transition locks, and the due marks last: they are written in the batch's own transaction just before
 it commits, in one sorted order. The landing takes no event rule rows and evaluates no rule: the holder's pipeline
@@ -344,6 +389,10 @@ months and a fold carries that value into its span. On the metric lane the floor
 window. A log line has no floor; an event that named one as its source keeps itself and drops the
 link.
 
+**A record nobody linked goes whole** (`PruneRecords`, the `record` lane): once its service has not reported it for the
+longer of the metric and property windows, everything it sent goes, the last value and its events too. A record a
+relationship ever named (`service_record.was_linked`) is kept as any component's rows are.
+
 A prune is bounded so a backlog never holds the database: each statement deletes at most 5,000 rows
 in its own short transaction, and a pass spends at most 40 chunks a lane. Before the chunks, a metric
 day wholly past every window that reaches it, and past the trend's compacted mark, is detached
@@ -357,7 +406,7 @@ system, written as the process, so no outpost, push or operator can write them (
 [collection](/developer/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself)):
 
 - **`retention-deleted-count`** and **`retention-behind`** per lane the pass pruned, the instance the
-  lane's name (`metric`, `property`, `metric_trend`, `property_state_trend`, `calc_fold_hour`, `metric/<type>`, `log_line/info`). A lane that
+  lane's name (`metric`, `property`, `metric_trend`, `property_state_trend`, `calc_fold_hour`, `record`, `metric/<type>`, `log_line/info`). A lane that
   drops out of a pass while flagged is written 0, so its alarm clears.
 - **`retention-behind`** for the trend, block and time-in-state compactions, and **`retention-window-days`**.
 - **`retention-pass-duration`**, **`retention-pass-failure-count`**, and the partitions the pass

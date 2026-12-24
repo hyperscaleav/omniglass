@@ -146,9 +146,10 @@ const unparkedAtSQL = `case when component_event_due.marked_at = 'infinity' then
 // it (spendDue, lockDue); the next landing on the series finds it, marks the
 // series whatever its value, and makes the mark an ordinary one. Its ts is
 // -infinity, so any sample that lands spends it. A property series needs none:
-// a property sample is always marked.
+// a property sample is always marked. Two records of one service on the
+// component are two series of one source, and one mark.
 var parkReleasedSQL = `insert into component_event_due (component_id, lane, key, instance, source, ts, marked_at, eval_key)
-		select ms.owner_id, '` + string(rules.LaneMetric) + `', $3, ms.instance, ms.source, '-infinity', 'infinity', ` +
+		select distinct on (ms.source collate "C") ms.owner_id, '` + string(rules.LaneMetric) + `', $3, ms.instance, ms.source, '-infinity'::timestamptz, 'infinity'::timestamptz, ` +
 	evalKeySQL("'component'", "ms.owner_id", "null::uuid", "null::uuid") + `
 		from metric_series ms
 		where ms.owner_kind = 'component' and ms.owner_id = $1::uuid and ms.instance = $2

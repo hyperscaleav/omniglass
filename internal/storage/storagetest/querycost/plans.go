@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -87,19 +88,24 @@ func slowestPlans(log string) map[string]string {
 }
 
 var (
-	tableScan = regexp.MustCompile(`(Seq Scan|Index Scan|Index Only Scan|Bitmap Heap Scan|Tid Scan).* on .*\(actual .*?rows=([0-9.]+) loops=(\d+)\)`)
+	tableScan = regexp.MustCompile(`(?:Seq Scan|Index Scan|Index Only Scan|Bitmap Heap Scan|Tid Scan).*? on (?:\w+\.)?(\w+).*\(actual .*?rows=([0-9.]+) loops=(\d+)\)`)
 	planNode  = regexp.MustCompile(`\(actual .*?\)|\(never executed\)`)
 	removed   = regexp.MustCompile(`Rows Removed by (?:Filter|Index Recheck): (\d+)`)
 )
 
-// rowsRead is how many table rows a plan's scans read: the rows each returned
-// and the rows its filter threw away, over all its loops.
-func rowsRead(plan string) int64 {
+// RowsRead is how many table rows a plan's scans read: the rows each returned
+// and the rows its filter threw away, over all its loops. Scans of the tables
+// named in except are left out: a small table of a fixed size is read whole or by
+// its index as its pages happen to fall, and says nothing of what grows.
+func RowsRead(plan string, except ...string) int64 {
 	total, loops := 0.0, 0.0
 	for _, line := range strings.Split(plan, "\n") {
 		if m := tableScan.FindStringSubmatch(line); m != nil {
 			rows, _ := strconv.ParseFloat(m[2], 64)
 			loops, _ = strconv.ParseFloat(m[3], 64)
+			if slices.Contains(except, m[1]) {
+				loops = 0
+			}
 			total += rows * loops
 			continue
 		}

@@ -593,6 +593,12 @@
       "labelled": false
     },
     {
+      "table": "record_value_move",
+      "shape": "id only",
+      "reason": "what a change of link still has to do to a record's stored values (#3820), a row a lane or a series; worked through and deleted, never addressed by name",
+      "labelled": false
+    },
+    {
       "table": "relationship_history",
       "shape": "id only",
       "reason": "one write to a relationship, both ends' names copied at the write (#3632); read through its relationship, never addressed on its own",

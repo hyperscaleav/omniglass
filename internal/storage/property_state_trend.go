@@ -282,7 +282,7 @@ func (p *PG) foldStateHour(ctx context.Context, h time.Time, first bool) error {
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 	series := `select owner_kind, coalesce(component_id, system_id, location_id, outpost_id) as owner_id, property_type_id, instance
-			from property where ts >= $1 and ts < $1 + interval '1 hour' and provenance in ('observed', 'calculated')
+			from property where ts >= $1 and ts < $1 + interval '1 hour' and provenance in ('observed', 'calculated') and owner_kind <> 'record'
 		union
 		select owner_kind, owner_id, property_type_id, instance
 			from property_state_trend_end where ended_at >= $1 and ended_at < $1 + interval '1 hour'`
@@ -290,7 +290,7 @@ func (p *PG) foldStateHour(ctx context.Context, h time.Time, first bool) error {
 		series += `
 		union
 		select owner_kind, coalesce(component_id, system_id, location_id, outpost_id), property_type_id, instance
-			from property where ts < $1 and provenance in ('observed', 'calculated')`
+			from property where ts < $1 and provenance in ('observed', 'calculated') and owner_kind <> 'record'`
 	}
 	ser := `select k.owner_kind, k.owner_id, k.property_type_id, k.instance, $1::timestamptz as lo, $1 + interval '1 hour' as hi
 		from (` + series + `) k`

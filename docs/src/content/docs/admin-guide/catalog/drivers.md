@@ -211,11 +211,11 @@ omniglass relationship create --type manages \
   --downstream-kind system --downstream hq-huddle-room-1
 ```
 
-Until you do, the record is **unmatched**: its values land nowhere. List a service's unmatched
+Until you do, the record is **unmatched**: its values are kept, and no system or component shows them. List a service's unmatched
 records with `omniglass component unmatched list hq-meeting-1`. Each row shows the key, the value,
 how often the record was heard, the keys it carried and the relationship type that would match it. Only
-someone who may update the service can list them. Once the relationship is made, the next value
-lands. Making one takes [rights on both ends](/concepts/access/identity-access/#who-decides-a-link): update on the
+someone who may update the service can list them. Once the relationship is made, its values show on what it
+names, [from when the relationship starts](/concepts/fleet/relationships/#who-reported-a-value-and-what-it-is-about). Making one takes [rights on both ends](/concepts/access/identity-access/#who-decides-a-link): update on the
 service and the system, or edit and command rights on both the service and the component.
 
 Only collected keys land this way. Each value lands on the system or component itself (the empty

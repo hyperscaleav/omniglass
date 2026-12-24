@@ -124,10 +124,8 @@ func newOmnibotCmd(version string) *cobra.Command {
 // or input a caller set in its place. Piped or redirected stdin has no one to
 // ask, so every ask is declined.
 func confirmerFor(cmd *cobra.Command, con *console) assistant.Confirmer {
-	if f, ok := cmd.InOrStdin().(*os.File); ok {
-		if st, err := f.Stat(); err != nil || st.Mode()&os.ModeCharDevice == 0 {
-			return nil
-		}
+	if !asksAPerson(cmd.InOrStdin()) {
+		return nil
 	}
 	return terminalConfirmer(con)
 }

@@ -48,6 +48,8 @@ refs: [2865, 2790, 1282, 2877, 3063]
 - **Amended (#3633):** a binding is now a manages relationship, and the unbound inbox is now the
   service's unmatched records. A record lands on the owner the relationship names, and a meeting no
   room hosts is counted in the platform's unmatched records, quietly.
+- **Amended (#3820):** what the platform says of an unmatched record is kept with its history
+  ([ADR-3820](/developer/architecture/decisions/adr-3820/)).
 - **Context:** #2865 asked for what a real account reports (room status, health, issues, each
   peripheral's state, device model, address and app version), read against the vendor's published
   reference rather than from memory. Reading it showed the places our earlier shape (#2790) had

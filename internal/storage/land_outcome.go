@@ -37,18 +37,21 @@ func insertReceipt(ctx context.Context, tx pgx.Tx, b IngestBatch) (first bool, e
 			outpostLoss = &n
 		}
 	}
-	err = tx.QueryRow(ctx, insertReceiptSQL, b.BatchID, outpost, boot, seq, minted, resolved, ledger, outpostLoss).Scan(&first)
+	err = tx.QueryRow(ctx, insertReceiptSQL, b.BatchID, outpost, boot, seq, minted, resolved, ledger, outpostLoss, lockKeysOf(b.recordServices())).Scan(&first)
 	if err != nil {
 		return false, fmt.Errorf("storage: land batch %s: receipt: %w", b.BatchID, err)
 	}
 	return first, nil
 }
 
-// insertReceiptSQL is insertReceipt's statement. Only a landing leaves
+// insertReceiptSQL is insertReceipt's statement. It first takes the lock of
+// each service whose records the batch names (recordServiceLock), so those are
+// held before any statement reads where a record goes. Only a landing leaves
 // deliveries at 1 (an insert, or the replace of a Term receipt), so that is
 // the first flag; a redelivery counts on.
 const insertReceiptSQL = `insert into telemetry_receipt as r (batch_id, outpost, boot, seq, minted, resolved, ledger, outpost_loss)
-	values ($1, $2, $3, $4, $5, $6, $7::bigint[], $8::jsonb)
+	select $1, $2, $3::text, $4::bigint, $5::timestamptz, $6::bigint, $7::bigint[], $8::jsonb
+	from (select count(pg_advisory_xact_lock_shared(hashtextextended(k, 0))) as n from unnest($9::text[]) k) held where held.n >= 0
 	on conflict (batch_id) do update set
 		deliveries = case when r.termed then 1 else r.deliveries + 1 end,
 		outpost = case when r.termed then excluded.outpost else r.outpost end,

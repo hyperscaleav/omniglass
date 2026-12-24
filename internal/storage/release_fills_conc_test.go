@@ -79,7 +79,9 @@ func TestFillerDeleteSurvivesAnUnassignThatEndedItsFill(t *testing.T) {
 	}
 
 	done := make(chan error, 1)
-	go func() { done <- gw.DeleteComponent(ctx, "", "fill-dsp", all, all) }()
+	go func() {
+		done <- gw.DeleteComponent(ctx, "", "fill-dsp", all, all, storage.Edits{Components: all, Systems: all})
+	}()
 
 	blocked := false
 	for range 400 {
@@ -174,7 +176,9 @@ func TestComponentDeleteSeesAFillThatLandsWhileItRuns(t *testing.T) {
 	}
 
 	done := make(chan error, 1)
-	go func() { done <- gw.DeleteComponent(ctx, "", "race-dsp", all, all) }()
+	go func() {
+		done <- gw.DeleteComponent(ctx, "", "race-dsp", all, all, storage.Edits{Components: all, Systems: all})
+	}()
 
 	blocked := false
 	for range 400 {
@@ -278,7 +282,9 @@ func TestComponentDeleteSeesAFillMadeOnAnExistingMembership(t *testing.T) {
 	}
 
 	done := make(chan error, 1)
-	go func() { done <- gw.DeleteComponent(ctx, "", "member-dsp", all, all) }()
+	go func() {
+		done <- gw.DeleteComponent(ctx, "", "member-dsp", all, all, storage.Edits{Components: all, Systems: all})
+	}()
 
 	blocked := false
 	for range 400 {
@@ -380,7 +386,9 @@ func TestComponentDeleteTakesSlotLocksBeforeMemberLocks(t *testing.T) {
 	}
 
 	done := make(chan error, 1)
-	go func() { done <- gw.DeleteComponent(ctx, "", "order-dsp", all, all) }()
+	go func() {
+		done <- gw.DeleteComponent(ctx, "", "order-dsp", all, all, storage.Edits{Components: all, Systems: all})
+	}()
 	waitForWaiters(t, ctx, tx, 1, nil)
 
 	merr := storage.ExportLockMemberWrite(ctx, tx, componentID)
@@ -522,7 +530,9 @@ func TestComponentDeleteDoesNotWaitForANewSlotUnderTheLabelLock(t *testing.T) {
 		t.Fatalf("member lock: %v", err)
 	}
 	done := make(chan error, 1)
-	go func() { done <- gw.DeleteComponent(ctx, "", "busy-dsp", all, all) }()
+	go func() {
+		done <- gw.DeleteComponent(ctx, "", "busy-dsp", all, all, storage.Edits{Components: all, Systems: all})
+	}()
 	waitForWaiters(t, ctx, mk, 1, nil)
 
 	// Meanwhile the new fill lands, and another assign holds its slot.

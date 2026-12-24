@@ -705,7 +705,7 @@ func TestADeletedManagerLeavesTheCommand(t *testing.T) {
 	r.pull(t, "outpost-a")
 	r.exec(t, `delete from endpoint where component = $1`, r.ucc)
 	all := scope.Set{All: true}
-	if err := r.gw.DeleteComponent(r.ctx, r.actor, "ucc-cloud", all, all); err != nil {
+	if err := r.gw.DeleteComponent(r.ctx, r.actor, "ucc-cloud", all, all, storage.Edits{Components: all, Systems: all}); err != nil {
 		t.Fatal(err)
 	}
 	rec := r.command(t, cmd.ID)

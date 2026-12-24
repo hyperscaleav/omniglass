@@ -79,6 +79,11 @@ Three things are never removed, however old:
   reading; one past its window shows no reading within retention);
 - the value a command set out to write, which its history reads back.
 
+The second has one exception. A cloud service can report on things nobody linked to a component or a system.
+Once it has not reported one of them for the longer of the metric and property windows, everything it said of
+that thing goes: values, events and log lines
+([unmatched records](/concepts/fleet/relationships/#who-reported-a-value-and-what-it-is-about)).
+
 A change to a window takes effect at the next pass.
 
 A metric or property type can keep its own window, overriding its lane's: keep a busy probe metric
@@ -96,7 +101,8 @@ floor above (its latest value per series is never removed); a metric type keeps 
 its window and none past it, so a series no longer measured shows no reading within retention. See
 [storage](/developer/architecture/storage/#retention-what-is-kept-and-for-how-long) for how it works.
 
-Events, closed alarms, and the audit log are kept indefinitely: none has a retention window of its own.
+Events, closed alarms, and the audit log are kept indefinitely, but for the events of a thing nobody linked,
+above: none has a retention window of its own.
 
 ## How often an endpoint reports on itself
 
@@ -174,4 +180,4 @@ access. The setting is empty by default. It is a platform setting, changed with 
   forecasts are hidden until they pass their accuracy check, so they neither warn nor count against
   `max_utilization`
   ([#3612](https://github.com/hyperscaleav/omniglass/issues/3612)). `max_systems` is unchanged.
-- **Events, closed alarms and the audit log are never pruned.** Each is kept indefinitely; there is no window for events, closed alarms or the audit log. Tracked in [#1159](https://github.com/hyperscaleav/omniglass/issues/1159), [#1339](https://github.com/hyperscaleav/omniglass/issues/1339), and [#1340](https://github.com/hyperscaleav/omniglass/issues/1340).
+- **Events, closed alarms and the audit log have no retention window.** Each is kept indefinitely, but for the events of a thing nobody linked, which go with it, as above. Tracked in [#1159](https://github.com/hyperscaleav/omniglass/issues/1159), [#1339](https://github.com/hyperscaleav/omniglass/issues/1339), and [#1340](https://github.com/hyperscaleav/omniglass/issues/1340).
