@@ -78,6 +78,9 @@ describe("ComponentIdentity", () => {
       expect(v.className).toContain("wrap-anywhere");
       expect(v.className).not.toContain("truncate");
     }
+    // A long one has two columns to wrap in.
+    expect(screen.getByTestId("identity-id-0").className).toContain("col-span-2");
+    expect(screen.getByTestId("identity-id-1").className).not.toContain("col-span-2");
   });
 
   it("takes no space with nothing to say", () => {

@@ -16,7 +16,8 @@ import type { Vendor } from "../lib/vendors";
 // glance read answers them. A value stands alone: where it came from is its hint.
 // Where there is room, a pair is a label over its value and the pairs fill
 // columns, so a long list wraps into lines that stay aligned; where there is not,
-// each is a line, the label beside the value. A long value wraps and is never cut.
+// each is a line, the label beside the value. A long value takes two columns and
+// wraps; it is never cut.
 // A pair with nothing to say is not drawn.
 export default function ComponentIdentity(props: {
   // The component's product by name, and the catalog's row for it when the
@@ -31,7 +32,7 @@ export default function ComponentIdentity(props: {
     <Show when={props.productName || props.values.length > 0}>
       <dl
         data-testid="component-identity"
-        class="grid w-full min-w-0 grid-cols-1 gap-y-1 @2xl:grid-cols-[repeat(auto-fit,minmax(7rem,max-content))] @2xl:gap-x-8 @2xl:gap-y-2"
+        class="grid w-full min-w-0 grid-cols-1 gap-y-1 @2xl:grid-cols-[repeat(auto-fit,minmax(8.5rem,max-content))] @2xl:gap-x-8 @2xl:gap-y-2"
       >
         <Show when={props.product?.vendor}>
           {(name) => (
@@ -57,7 +58,7 @@ export default function ComponentIdentity(props: {
         </Show>
         <For each={props.values} keyed={(v) => v.key}>
           {(v) => (
-            <Pair name={v().key} label={entityLabel({ name: v().key, label: v().label })}>
+            <Pair name={v().key} label={entityLabel({ name: v().key, label: v().label })} wide={valueWords(v().value, v().unit).length > COLUMN_CHARS}>
               <Value value={v()} />
             </Pair>
           )}
@@ -67,9 +68,12 @@ export default function ComponentIdentity(props: {
   );
 }
 
-function Pair(props: { name: string; label: string; children: JSX.Element }): JSX.Element {
+// The characters a column holds on one line: a MAC address and a little more.
+const COLUMN_CHARS = 20;
+
+function Pair(props: { name: string; label: string; wide?: boolean; children: JSX.Element }): JSX.Element {
   return (
-    <div data-testid={`identity-${props.name}`} class="grid min-w-0 grid-cols-[7rem_minmax(0,1fr)] items-baseline gap-x-3 @2xl:block">
+    <div data-testid={`identity-${props.name}`} class={`grid min-w-0 grid-cols-[7rem_minmax(0,1fr)] items-baseline gap-x-3 @2xl:block ${props.wide ? "@2xl:col-span-2" : ""}`}>
       <dt class="text-xs leading-5 text-faint">{props.label}</dt>
       <dd class="min-w-0 leading-5">{props.children}</dd>
     </div>
@@ -88,7 +92,7 @@ function Value(props: { value: IdentityValueBody }): JSX.Element {
       tap
       tabIndex={0}
       data-testid="identity-value"
-      class={`wrap-anywhere font-data text-xs focus-visible:ring-1 focus-visible:ring-primary/60 ${differs() ? "text-warning" : ""}`}
+      class={`wrap-anywhere rounded-sm font-data text-xs focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/60 ${differs() ? "text-warning" : ""}`}
       contentClass="max-w-80 rounded-box border border-base-300 bg-base-100 px-2.5 py-1.5 text-xs leading-snug text-base-content shadow-lg"
       content={
         differs() ? (
@@ -106,10 +110,14 @@ function Value(props: { value: IdentityValueBody }): JSX.Element {
         )
       }
     >
-      {words(props.value.value)}
-      <Show when={differs()}>
-        <span role="img" aria-label={`Differs from the reported ${words(props.value.reported)}`} class="ml-1 inline-flex align-[-2px]">
-          <TriangleAlert size={12} />
+      <Show when={differs()} fallback={words(props.value.value)}>
+        {/* The mark stays with the last few characters, never on a line of its own. */}
+        {words(props.value.value).slice(0, -8)}
+        <span class="whitespace-nowrap">
+          {words(props.value.value).slice(-8)}
+          <span role="img" aria-label={`Differs from the reported ${words(props.value.reported)}`} class="ml-1 inline-flex align-[-2px]">
+            <TriangleAlert size={12} />
+          </span>
         </span>
       </Show>
     </Tooltip>
