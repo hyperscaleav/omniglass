@@ -226,6 +226,13 @@ func (p *PG) lookAgain(ctx context.Context, actorID, only string) (bool, error) 
 	}
 	// The wait ends with the marks: an evaluation sees both or neither.
 	return true, p.sampleWrite(ctx, "have rules look again", func(ctx context.Context, tx pgx.Tx) error {
+		// A delete of one of them takes its row and then these (Locking).
+		if _, err := tx.Exec(ctx, `select 1 from component where id = any($1::uuid[]) order by id for key share`, comps); err != nil {
+			return fmt.Errorf("storage: hold the components the rules look at again: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `select 1 from system where id = any($1::uuid[]) order by id for key share`, systems); err != nil {
+			return fmt.Errorf("storage: hold the systems the rules look at again: %w", err)
+		}
 		if _, err := tx.Exec(ctx, `delete from record_value_move where id = any($1::bigint[])`, ids); err != nil {
 			return fmt.Errorf("storage: end a wait for values: %w", err)
 		}

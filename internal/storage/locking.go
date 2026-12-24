@@ -63,7 +63,9 @@ import (
 //   - The read of what rules hold on a record that left (heldByLeft) waits for
 //     the evaluations and rule writes in flight as it starts, and takes no lock
 //     for it, so nothing waits on it (waitOutEvaluations).
-//   - The last step (lookAgain) takes 9, then 11.
+//   - The last step (lookAgain) takes 5 key share, for the components and then the
+//     systems it looks at, then the rows of record_value_move it is done with,
+//     then 9 and 11.
 //
 // Moving the stored values (SettleRecordValues) takes the rows of
 // record_value_move it works on, by id, then the block fold lock, then the rows

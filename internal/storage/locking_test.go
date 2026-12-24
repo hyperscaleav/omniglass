@@ -322,6 +322,22 @@ func TestALinkEndAndItsComponentsDeleteNeverWaitOnEachOther(t *testing.T) {
 		})
 }
 
+// Once an end has committed, the rules look again at the component: the row that
+// asks for it goes and marks that name the component come. Deleting the component
+// takes that same row.
+func TestALookAgainAndItsComponentsDeleteNeverWaitOnEachOther(t *testing.T) {
+	t.Parallel()
+	r := newStartRig(t)
+	r.ruled()
+	id := r.relationship("manages_relationship", "cloud", "d1")
+	gw := patientGateway(t, r.ctx, r.dsn)
+	bothFinish(t, r.ctx, r.dsn, `lock table component_calc_rule_pending in share mode`, nil,
+		func(ctx context.Context) error { return gw.EndRelationship(ctx, "", id, allRelScopes()) },
+		func(ctx context.Context) error {
+			return gw.DeleteComponent(ctx, "", "codec-1", all, all, storage.Edits{Components: all, Systems: all})
+		})
+}
+
 // Approving a move ends the old link, which is an end like any other.
 func TestAnApprovedMoveAndTheOldComponentsDeleteNeverWaitOnEachOther(t *testing.T) {
 	t.Parallel()
