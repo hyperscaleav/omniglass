@@ -42,6 +42,9 @@ an alarm on a system, raised by a system event rule
 - A **system that fills a slot** (one that holds systems) is working and healthy the same
   way, by its own alarms. The parent counts the child's alarms, never its health, so health never moves
   health. A system in no slot moves nothing above it.
+- A **service that fills a slot**, such as a meeting platform, is working and healthy the same way, by its own
+  alarms. It fills the slot [through its link](/concepts/fleet/relationships/#how-a-service-fills-a-slot) and is
+  no member of the system.
 - A fault reaches its system's health only through an alarm on the system. Three shipped rules pass
   component alarms up. The system takes the worst of its open alarms; a location takes the worst across
   its subtree.
@@ -197,7 +200,8 @@ unchanged: a cause never moves a value, so an outage is an outage whoever caused
 - **A system** is impacted when every open alarm holding it at its health is caused by a
   root **outside** the system. Outside means not on the system, not on a member of it (in a slot or
   not, so a PDU in the system that fills no slot is inside), not on a child system of it at any depth, and not
-  on a member of one of those. For now, a system that fills one of this system's slots but is not its
+  on a member of one of those. A service that fills a slot is not a member, so its outage is from outside.
+  For now, a system that fills one of this system's slots but is not its
   child still counts as outside. That changes when system parents are replaced by membership
   ([#3780](https://github.com/hyperscaleav/omniglass/issues/3780)). A system alarm is caused by an outside root only when every
   component alarm behind it has an outside root; otherwise it names the earliest inside root. So a display
@@ -240,6 +244,7 @@ health commit together or not at all:
 | raise or clear an alarm; change a severity level's health effect | a component's or a system's own health can flip, and a member's change marks its systems for the shipped rules |
 | an upstream outage explains an open alarm, or a caused alarm is promoted | a component's cause, and its owners', can flip |
 | assign or unassign a component | a slot reaches or falls below its quorum |
+| make or end a service's link to a system | the slot it fills reaches or falls below its quorum |
 | declare or withdraw a slot | a system gains or loses a slot it can be short of |
 | change a slot's quorum, or one system's override of it | the same staffing crosses a different line |
 | create a system | its opening health starts its history |
@@ -346,12 +351,14 @@ an alarm on it that means outage or degraded raises an alarm on the system
 The explanation names only what its reader may open. Every component it names, among the members and in
 a slot's assigned components, the ones down and their alarms, is one the caller's component read scope
 admits. A system in a slot is named by the caller's system read scope the same way. The health, the reason and each slot's counts are the system's own, counted over every one
-assigned, so they are the same for everyone who may read the system. A reader who cannot open the
+assigned, so they are the same for everyone who may read the system. A service in a slot is the exception: it is
+listed apart, under the slot's `services`, by its name, label and health for every reader, with its id only for
+one who may read it. A reader who cannot open the
 component at fault sees the slot short with no name in `down`, and its `hidden` count says how many of those assigned the
 reader may not open: a number, never a name or an id, so the console draws those occupants as "N not
 visible to you" rather than as empty (#3021, #3033; the rule a
-location's explanation follows for the systems beneath it). The one exception is the root that caused
-the system's health: `root_alarm` names that component by name and label alone, with no id, so the
+location's explanation follows for the systems beneath it). The root that caused
+the system's health is named to every reader too: `root_alarm` names that component by name and label alone, with no id, so the
 reader sees what is hurting the system
 ([ADR-3869](/developer/architecture/decisions/adr-3869/)).
 

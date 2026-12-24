@@ -95,8 +95,8 @@ commands out, so [a person decides it](/concepts/access/identity-access/#who-dec
 An approved match makes the manages relationship, marked `by: proposal`. It starts when the match first
 proposed it, so what the service reported while you were deciding shows too. Commands go through the same relationship, when the driver says how. A match proposes only manages
 relationships: a booking service's records are never matched, so a person makes its schedules relationships
-(or the lab seed does). An approved match to a system makes only the relationship; it never puts the service
-in one of the system's slots.
+(or the lab seed does). When the system has a slot that asks for this service, approving also
+[puts the service in it](#how-a-service-fills-a-slot).
 
 ### Setting up a platform
 
@@ -293,6 +293,44 @@ system, so a fill cannot outlive the membership it hangs on. Deleting a componen
 fills a slot ends its fills in the same step, and each ended fill is audited. The admin of the one
 deleted does not need any right on the system that holds the slot ([ADR-0051](/developer/architecture/decisions/adr-0051/), amended).
 
+### How a service fills a slot
+
+An auditorium that streams its lectures needs a meeting platform as much as it needs a display. So a slot can
+ask for the platform too, by the [kind of service](/concepts/fleet/core-entities/#catalog-reference-data-component_type)
+it accepts, and the system then shows when the platform is missing or down.
+
+A platform does not sit in the systems it serves, though, and one platform may serve thousands. So a service
+is never a member of a system. It fills a slot through its **manages relationship** to that system: the link
+that says which of its records is this one.
+
+**Making the link fills the slot**, when exactly one open slot on the system asks for this service. That is so
+when a person makes the link, when someone approves a match, and when a seed makes it. A slot asks for a service
+when it accepts the service's component type, or one above it, or pins its product. A slot that accepts any type asks for
+nothing, so a link never fills one. When no slot fits, or several do, only the link is made. For several, you
+pick the slot on the system's page.
+
+After that the slot follows the link:
+
+- **A slot added later is filled too.** When a standard or a system gains a slot that asks for the service, or a
+  system moves to a standard that has one, the links already there fill it. When more fit than the slot has
+  room for, the oldest links go in.
+- **Ending the link empties the slot.** So does an approved move to another system, which can fill a slot
+  there. When the service only gives the same system a new ID, the service stays in its slot.
+- **Taking the service out of the slot leaves the link.** Its values still arrive.
+- **Deleting the service empties every slot it filled.** The delete dialog says how many systems that leaves
+  with an empty slot.
+
+To put a service in a slot by hand, assign it like any component. It needs a link to the system first:
+
+```
+Meeting Platform can't fill Meeting service: it has no record linked to this system. Link one first
+```
+
+**A service in a slot gives nobody more access.** Someone who can read the system sees the service's name and
+health there, and nothing else of it. A system rule reads its alarms, never its values, since those are
+about every system the service looks after
+([ADR-3756](/developer/architecture/decisions/adr-3756/)).
+
 ## A service that sends its own records
 
 Some services are never polled. A booking service sends what it knows to Omniglass with
@@ -471,8 +509,8 @@ A service's delete takes everything it reported, from its own page and from the 
 systems it was about. What they reported themselves stays. An outpost's delete does the same for its platform
 component.
 
-So you are told first. The delete dialog says how many components and systems lose history, and
-`omniglass component delete` and `omniglass outpost delete` say it before they ask you to go on. The API gives
+So you are told first. The delete dialog says how many components and systems lose history, and how many
+systems are left with an empty slot. `omniglass component delete` and `omniglass outpost delete` say the same before they ask you to go on. The API gives
 the count at `GET /components/{name}:previewDelete` and `GET /outposts/{name}:previewDelete`. It is a count,
 with no names, since some may be outside what you can read. To keep the history, end the relationships and
 keep the service.
@@ -689,8 +727,10 @@ and the roots they sit under, are the alarm's roots. A root is **outside**
 the system when it is not on the system, not on a member of it (in a slot or not), not on a system
 inside it at any depth, and not on a member of one of those. A system whose holding alarms are all
 rooted outside reads `impacted`; any root inside makes it `own`
-([health](/concepts/health-and-alarms/health/#health-carries-its-cause)). The members and the slots they
-fill come from membership relationships. Which systems are inside a system still comes from system
+([health](/concepts/health-and-alarms/health/#health-carries-its-cause)). A service that fills a slot is
+outside the system, since it is not a member. So when a meeting platform goes down, a system that needs it reads
+`impacted`. The members and the slots they
+fill come from membership relationships, and a service's slot from its manages relationship. Which systems are inside a system still comes from system
 parents.
 
 ### Which services reported the values behind an alarm
@@ -703,7 +743,8 @@ what the rule acted on.
   reported itself adds nothing, so a firing held only by its own values has an empty list. A value
   that sits inside the range where the rule holds, without firing it, is not listed.
 - **A system rule** lists every service behind any value its evaluation read: the system's own values
-  that a service reported, and the values of the components in its slots.
+  that a service reported, and the values of the components in its slots. A service that fills a slot
+  itself is read by its alarms alone, so its own values never count here.
 - **The list changes only when it differs.** A new service joins at the next evaluation that reads its
   value. A service leaves when its value stops counting, or when its relationship ends. The
   sweep checks relationships on each tick, so an ended relationship drops off within one sweep
@@ -816,7 +857,8 @@ generated from them.
   notes={{
     slot_id: 'The slot it fills',
     system_id: 'The system the slot is on',
-    membership_relationship_id: 'The membership of the component or system that fills it',
+    membership_relationship_id: 'The membership of the component or system that fills it; empty for a service',
+    manages_relationship_id: 'The link of the service that fills it; exactly one of the two is set',
     position: 'Its position within the slot',
   }}
 />
@@ -909,9 +951,10 @@ generated from them.
 - **A system's missing record raises no alarm of its own.** The server writes `listed-by-service` on the
   system, but the shipped rule watches components only
   ([#3748](https://github.com/hyperscaleav/omniglass/issues/3748)).
-- **A service's relationship to a system does not fill a slot yet.** A slot can ask for a
-  [kind of service](/concepts/fleet/core-entities/#catalog-reference-data-component_type), and a person can
-  assign one to it, which makes the service a member of the system. Filling the slot through the
-  relationship instead comes with
-  [#3756](https://github.com/hyperscaleav/omniglass/issues/3756). A booking service's slot comes with
-  the bookings work ([#3062](https://github.com/hyperscaleav/omniglass/issues/3062)).
+- **A booking service cannot fill a slot yet.** It schedules a system and does not manage it, and only a
+  manages relationship fills a slot. Its slot comes with the bookings work
+  ([#3062](https://github.com/hyperscaleav/omniglass/issues/3062)).
+- **A service in a slot counts like any component there.** So when a meeting platform goes down, every system
+  whose slot needs it reads as down, even where the people in it can carry on without the platform. A rule
+  of its own for services comes with [#3756](https://github.com/hyperscaleav/omniglass/issues/3756). Until then, a
+  quorum of 0 on the slot keeps the platform's trouble off the system.

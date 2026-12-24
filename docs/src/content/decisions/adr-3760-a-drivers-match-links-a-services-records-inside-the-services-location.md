@@ -3,7 +3,7 @@ title: "A driver's match links a service's records, inside the service's locatio
 date: 2026-12-17
 status: "Accepted"
 summary: "The driver says how a record is told from another, by comparing values and never names. Exactly one component or system that fits is proposed, and a person with rights on both ends approves it ([ADR-3889](/developer/architecture/decisions/adr-3889/) ended linking by itself); two or more never link, and neither are two records that fit one thing. It looks only at the service's location and below, which the query enforces, and every change that widens that takes update on all it adds. A person's link is never touched, and a link a person ended is never made again."
-refs: [3760, 3624, 3639, 3761, 3087, 1395, 1282, 3294, 3062, 4038]
+refs: [3760, 3756, 3624, 3639, 3761, 3087, 1395, 1282, 3294, 3062, 4038]
 ---
 
 - **Date:** 2026-12-17 | **Status:** Accepted | **Pages:** [relationships](/concepts/fleet/relationships/#when-a-driver-matches-its-records), [the driver spec](/developer/integration/driver-spec/#a-driver-that-matches-its-records), [identity and access](/concepts/access/identity-access/#placing-a-service-that-matches-its-records), [collection](/concepts/collection/#shared-api-collection-one-component-many-owners), [workers](/developer/architecture/workers/), [time](/developer/architecture/time/)
@@ -59,7 +59,9 @@ refs: [3760, 3624, 3639, 3761, 3087, 1395, 1282, 3294, 3062, 4038]
      (**Amended (#3889):** it now takes `command:issue` on the component it is for alone). A match
      never makes a `schedules` relationship: a booking service's rooms are related by a person (or the lab
      seed) until bookings come ([#3062](https://github.com/hyperscaleav/omniglass/issues/3062)). A match to a
-     system makes only the relationship, never a slot fill. A match that would close a loop of managing
+     system makes only the relationship, never a slot fill. (**Amended (#3756):** approving it also fills the one
+     open slot of the system that asks for this service, on that same relationship,
+     [ADR-3756](/developer/architecture/decisions/adr-3756/).) A match that would close a loop of managing
      components is not made, as a person would be refused.
   9. **It runs after the landing**, every 5 seconds, over what changed. So a landing never waits on it.
      It writes no audit row, since no person did it; the relationship's history has it. A round that fails is

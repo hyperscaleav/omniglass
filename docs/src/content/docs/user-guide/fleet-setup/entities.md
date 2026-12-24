@@ -103,7 +103,8 @@ when it opens, so Enter never deletes by accident; Escape and the overlay close 
 **A delete that takes history from others says so.** A service, such as a meeting platform, reports values about other
 components and systems. When you delete it, the dialog first counts those that lose history with it, and the red
 button waits for that count. To keep the history, cancel, and
-[end its relationships instead](/concepts/fleet/relationships/#deleting-a-service-deletes-what-it-reported). When nothing loses any, nothing is added.
+[end its relationships instead](/concepts/fleet/relationships/#deleting-a-service-deletes-what-it-reported). The dialog
+also says how many systems are left with an empty slot. When it does neither, nothing is added.
 When some of them are outside what you may edit, the dialog says how many and offers no delete: ask someone who can
 edit them.
 
@@ -498,6 +499,10 @@ Each row is one slot with **where it came from**, **who fills it**, and **how ma
   The list opens as you type, and searches each component's label, name and location. Each entry shows
   the name and location under the label, so two components with the same label can be told apart. A
   component already in another slot of this system is greyed, and says which.
+- **A service fills a slot through its link.** A meeting platform goes in by itself when its record is linked to the
+  system ([how](/concepts/fleet/relationships/#how-a-service-fills-a-slot)). You can assign one by hand
+  too, once it has such a link. It does not become a member of the system. If you may not open the platform,
+  you still see its name and health in the slot, as plain text.
 - **Deleting a component that fills a slot takes it out.** The delete ends its fills in the same step,
   each one audited, and the slot goes back to understaffed. You do not need any right on the system that
   holds the slot.
