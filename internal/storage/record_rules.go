@@ -337,8 +337,8 @@ func (p *PG) waitOutEvaluations(ctx context.Context) error {
 		and ($1::text[] is null or virtualtransaction = any($1::text[]))`
 	var left []string
 	pause, budget := time.Millisecond, evaluationWait
-	if p.evaluationWait > 0 {
-		budget = p.evaluationWait
+	if d := time.Duration(p.evaluationWait.Load()); d > 0 {
+		budget = d
 	}
 	for giveUp := time.Now().Add(budget); ; pause = min(2*pause, 50*time.Millisecond) {
 		if err := p.pool.QueryRow(ctx, holding, left).Scan(&left); err != nil {

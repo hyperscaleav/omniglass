@@ -15,7 +15,7 @@ func ExportWaitRecordValues(p *PG) { p.waitRecordValues(false) }
 
 // ExportEvaluationWait sets how long this gateway waits out the evaluations in
 // flight before it leaves a look for a later pass.
-func ExportEvaluationWait(p *PG, d time.Duration) { p.evaluationWait = d }
+func ExportEvaluationWait(p *PG, d time.Duration) { p.evaluationWait.Store(int64(d)) }
 
 // ExportHoldRecordValues keeps the filling in from starting until the function
 // it returns is called.
