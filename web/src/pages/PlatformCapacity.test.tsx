@@ -132,6 +132,9 @@ describe("PlatformCapacity page", () => {
       expect(within(row(name)).queryByTestId("forecast")).toBeNull();
     }
     expect(screen.queryByTestId("ceiling-reference")).toBeNull();
+    // The role table is Hardware, so Sizing names only the button and its panel.
+    expect(within(screen.getByTestId("roles")).getByText("Hardware")).toBeInTheDocument();
+    expect(screen.getAllByText("Sizing")).toHaveLength(1);
     const database = within(screen.getAllByTestId("role").find((r) => r.dataset.role === "database")!);
     expect(database.getByTestId("role-not-proven")).toHaveTextContent("Not proven");
     expect(screen.getByTestId("plan")).toHaveTextContent(`Database cores are ${why}.`);

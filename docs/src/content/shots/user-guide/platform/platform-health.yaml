@@ -115,5 +115,6 @@ screenshots:
       - "[data-testid=server-panels-server] .grid"
 walkthroughs:
   - id: read-platform-health
+  - id: read-the-servers-panels
   - id: find-where-work-is-lost
   - id: watch-an-impaired-device

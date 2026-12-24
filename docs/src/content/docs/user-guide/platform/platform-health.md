@@ -401,16 +401,18 @@ state, start and end, its gaps with their ratios and readings, its protocols and
 
 ## Walkthroughs
 
-From Home, open the tile and read the header and each section's one-line reading, open where work is
-lost and read each hop as a loss ratio and the outpost hop's explainer, open the outposts and the
-simulator's gaps, then open the server's panels on the Requests panel and follow the slowest route's
-figure from its tooltip onto its series on the server's platform component.
+From Home, open the tile and read each section's one line, open lost work and read each hop as a loss
+ratio, then open the outposts and the simulator's gaps.
 
 ::walkthrough{#read-platform-health}
 
-Read lost work at 0, open a hop's explainer, break a simulated panel, watch the outage
-land on the panel (it reads down and its polls are held) while the outpost hop stays at 0, and follow
-the outpost's row in the outpost hop to its delivery series.
+Open the server's panels on the Requests panel and follow the slowest route's figure from its tooltip
+onto its series on the server's platform component.
+
+::walkthrough{#read-the-servers-panels}
+
+Read lost work at 0, open a hop's explainer, break a simulated panel, and watch the outage land on the
+panel (it reads down and its polls are held) while every hop stays at 0.
 
 ::walkthrough{#find-where-work-is-lost}
 

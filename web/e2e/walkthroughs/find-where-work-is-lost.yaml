@@ -9,48 +9,40 @@
 # is on the panel reading down, not on a poll failure count: once the probe
 # reads the panel unreachable its polls are held, never run, so a failure
 # lands only when a poll happened to be in flight as it went dark, which is
-# chance. Last it follows the headquarters outpost's row in the outpost hop to its
-# component, where each delivery series lives.
+# chance.
 #
 # The figures are a report window's (collection.report_seconds); a
 # walkthrough lab's seed sets it to 10s, so the ready wait, off camera,
 # allows for that first window to land.
-title: Find where work is lost
-description: Read the platform's pipeline hop by hop at 0, open a hop's explainer, break a simulated panel and watch the outage land on the panel while the outpost hop stays at 0, then follow a component's row to its delivery series.
+title: Find lost work
+description: Read the pipeline at 0, break a simulated panel, and see that the outage lands on the panel, not in the pipeline.
 ready:
   goto: /platform?open=pipeline
   wait: { selector: '[data-testid=pipeline]:has([data-testid=pipeline-hop-outpost] [data-testid=hop-loss]:text-is("0%")):has([data-testid=pipeline-hop-ingest] [data-testid=hop-loss]:text-is("0%"))', timeout: 30000 }
 steps:
   - goto: /platform?open=pipeline
-    caption: Platform health draws the path a sample takes from its run to the store. Each hop shows what it took in, what it handed on, and the share it lost; 0% is healthy.
+    caption: Each hop shows what it took in, handed on and lost.
     hold: 500
   - click: '[data-testid=pipeline-hop-ingest]'
-    caption: Open the ingest hop. It says what counts as lost there and the keys it is read from, one series per kind, so one rule reads every hop.
+    caption: Open a hop to see what counts as lost there.
     hold: 500
   - goto: /components/hq-mr86-1-touch-control-1
-    caption: The Hubble room's touch panel is simulated, so it can be broken on purpose.
+    caption: This panel is simulated, so it can be broken.
   - click: { role: button, name: Open simulation }
     caption: Open its simulation.
   - click: { role: tab, name: Impairments }
-    caption: Impairments are set on their own tab.
+    caption: Impairments have their own tab.
   - click: '#sim-unplugged'
-    caption: Unplug it. It goes dark, so nothing can reach it.
+    caption: Unplug it.
   - click: { role: button, name: Save impairment }
-    caption: Save. The simulator applies it on its next pull.
+    caption: Save it.
   - press: Escape
     caption: Close the simulation.
   - wait: { selector: 'li:has([data-testid=collection-tcp]:text-is("component reports down"))', timeout: 30000 }
-    caption: The outage lands on the panel's own component. It reads down, and its polls are held, not run.
+    caption: The panel reads down, and its polls are held.
   - goto: /platform?open=pipeline
-    caption: Back on Platform health, Lost work still open.
+    caption: Back on Platform health, Lost work is still open.
   - wait: { selector: '[data-testid=pipeline]:has([data-testid=pipeline-hop-outpost] [data-testid=hop-loss]:text-is("0%")):has([data-testid=pipeline-hop-ingest] [data-testid=hop-loss]:text-is("0%"))' }
-    caption: Every hop still reads 0%. A device that did not answer is not work the platform dropped. A hop that does lose a share is tinted, so it stands out.
+    caption: Every hop still reads 0%. A silent device is not lost work.
     poster: true
-    hold: 500
-  - click: '[data-testid=pipeline-hop-outpost]'
-    caption: Open the outpost hop. Each outpost's own share is a row, one per site.
-  - click: '[data-testid=pipeline-hop-detail] [data-testid=pipeline-component-edge-hq] a'
-    caption: Follow the headquarters outpost's row to its platform component.
-  - wait: { selector: '[data-testid=key-row-delivery-loss-ratio]' }
-    caption: The outpost's delivery series live on its component, one per kind, like any other metric.
     hold: 500

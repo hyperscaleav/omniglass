@@ -1,74 +1,62 @@
 {
   "id": "trust-a-changed-host-key",
   "title": "Trust a changed host key",
-  "description": "A touch panel was reimaged, so it presents a new ssh host key and the outpost refused it. Read both keys, learn why a key changes, trust the new one, and watch the session come up.",
+  "description": "A reimaged panel shows a new ssh host key, so the outpost refused it. Read both keys and trust the new one.",
   "steps": [
     {
       "n": 1,
       "kind": "goto",
-      "caption": "This location's system. An outpost collects its touch panel over the panel's ssh console.",
+      "caption": "The outpost refused the panel's ssh key.",
       "still": "step-01.png"
     },
     {
       "n": 2,
-      "kind": "click",
-      "caption": "Open the touch panel.",
+      "kind": "wait",
+      "caption": "It names the pinned key and the offered key.",
       "still": "step-02.png"
     },
     {
       "n": 3,
       "kind": "click",
-      "caption": "Expand it to the component's view, where collection is read.",
+      "caption": "Trusting a key needs a confirm.",
       "still": "step-03.png"
     },
     {
       "n": 4,
       "kind": "wait",
-      "caption": "The host key changed, so the outpost refused before logging in. It names the key pinned and the key offered.",
+      "caption": "The confirm shows both keys and the reasons.",
       "still": "step-04.png"
     },
     {
       "n": 5,
-      "kind": "click",
-      "caption": "Trusting a key decides who the outpost will talk to, so it confirms first.",
+      "kind": "press",
+      "caption": "Each reason explains itself on focus.",
       "still": "step-05.png"
     },
     {
       "n": 6,
       "kind": "wait",
-      "caption": "The confirm shows both keys again, and why a key changes.",
+      "caption": "Only a man in the middle is unsafe.",
       "still": "step-06.png"
     },
     {
       "n": 7,
-      "kind": "press",
-      "caption": "Each cause teaches itself on hover or focus.",
+      "kind": "click",
+      "caption": "This panel was reimaged, so trust it.",
       "still": "step-07.png"
     },
     {
       "n": 8,
       "kind": "wait",
-      "caption": "A reinstall or a swap is safe to trust. A change nobody can explain may be something answering in its place.",
+      "caption": "The session comes up on the new key.",
       "still": "step-08.png"
-    },
-    {
-      "n": 9,
-      "kind": "click",
-      "caption": "This panel was reimaged, so trust it. The offered key becomes the pin; the audit log records both keys and who.",
-      "still": "step-09.png"
-    },
-    {
-      "n": 10,
-      "kind": "wait",
-      "caption": "The outpost redials onto the new pin at its next check-in, and the session reads up.",
-      "still": "step-10.png"
     }
   ],
-  "poster": "step-10.png",
+  "poster": "step-08.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 37.4,
-    "bytes": 665045,
-    "previewBytes": 518124
+    "seconds": 37.5,
+    "bytes": 583116,
+    "previewBytes": 484088
   }
 }

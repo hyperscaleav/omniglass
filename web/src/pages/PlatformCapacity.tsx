@@ -353,7 +353,7 @@ function Roles(props: { body: Capacity }) {
   const gaps = () => plan()?.gaps ?? [];
   const disk = () => (props.body.roles ?? []).map(diskNote).find((n) => n);
   return (
-    <Card testid="roles" label="Sizing" hint="What each role needs to run the forecast load under each queue's target. Cores are an estimate today: the CPU the load takes over 70%. A server's cores are each server's.">
+    <Card testid="roles" label="Hardware" hint="What each role needs to run the forecast load under each queue's target. Cores are an estimate today: the CPU the load takes over 70%. A server's cores are each server's.">
       <Show when={plan()}>
         {(p) => <p class="text-sm" data-testid="plan">{planText(p())}</p>}
       </Show>
