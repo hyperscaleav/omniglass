@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CATALOG_GROUPS, OFFICIAL_LOCK, entryActive, entryCount, entryHref, catalogLock, catalogOrigin, visibleGroups } from "./catalog";
+import { CATALOG_GROUPS, FORKABLE_LOCK, OFFICIAL_LOCK, entryActive, entryCount, entryHref, catalogLock, catalogOrigin, visibleGroups } from "./catalog";
 import { type Me } from "./auth";
 import { routeTokens } from "./nav";
 
@@ -135,9 +135,9 @@ describe("catalogLock", () => {
   // row is forked, where the page puts Restore in that slot.
   it("opens Edit on a shipped row for a fork-adopting catalog, judged on update", () => {
     expect(catalogLock({ official: true }, owner, "component_type", { forkable: true }))
-      .toEqual({ edit: null, delete: OFFICIAL_LOCK });
+      .toEqual({ edit: null, delete: FORKABLE_LOCK });
     expect(catalogLock({ official: true }, viewer, "component_type", { forkable: true }))
-      .toEqual({ edit: "Requires component_type:update", delete: OFFICIAL_LOCK });
+      .toEqual({ edit: "Requires component_type:update", delete: FORKABLE_LOCK });
   });
 
   it("unlocks the destructive slot on a forked shipped row, for Restore", () => {

@@ -71,7 +71,9 @@ available, with no need to enter edit mode: a red **Delete** for a group (a user
 **Disable / Enable** and the stronger steps sit in the kebab), each behind a confirm. Secondary actions like **Impersonate** fold into a
 **⋯** menu. A blade you may not write keeps its buttons in place, **greyed**, with the
 reason on hover (or on keyboard focus), except an **official** catalog row, whose footer shows one "Official, read-only"
-note ("Official: ships with Omniglass and updates with it." on hover) in place of both buttons. A missing permission greys **just that
+note ("Official: ships with Omniglass and updates with it." on hover) in place of both buttons. Component types and
+location types are different: Edit stays live on an official row and saves your own version, and the note reads
+"Official, edits save as your own version". A missing permission greys **just that
 button** and names the permission that would unlock it (`Requires <resource>:update` on Edit,
 `Requires <resource>:delete` on Delete), so a verb you do hold stays live beside the one you lack.
 A blade with no actions at all (a role) shows no bar.
