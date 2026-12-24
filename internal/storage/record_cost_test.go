@@ -60,8 +60,13 @@ func serviceOfRecords(t testing.TB, db *querycost.DB, items, linked int) (*stora
 	return gw, id
 }
 
+// keyNames are the tables of the keys there are. They hold the same hundred or so
+// rows at any number of items, and Postgres reads them whole or by an index as
+// their pages happen to fall: 4 pages in one test database and 5 in the next.
+var keyNames = []string{"property_type", "metric_type", "event_type", "reserved_key"}
+
 // readsNoMore fails when a statement of the path that match picks reads more rows
-// at many items than at few.
+// at many items than at few, the names of keys left out.
 func readsNoMore(t *testing.T, r querycost.Report, match string) {
 	t.Helper()
 	found := false
@@ -71,12 +76,13 @@ func readsNoMore(t *testing.T, r querycost.Report, match string) {
 		}
 		found = true
 		small := r.Small.Costs[sql]
-		t.Logf("reads %d rows at %d items and %d at %d: %.90s", small.Read, r.Small.Items, large.Read, r.Large.Items, sql)
 		if small.Read < 0 || large.Read < 0 {
 			t.Errorf("no plan was logged for %.90s", sql)
 		}
-		if large.Read > small.Read+small.Read/10+5 {
-			t.Errorf("it reads %d rows at %d items and %d at %d: it must not grow\n%s\n%s", small.Read, r.Small.Items, large.Read, r.Large.Items, sql, large.Plan)
+		few, many := querycost.RowsRead(small.Plan, keyNames...), querycost.RowsRead(large.Plan, keyNames...)
+		t.Logf("reads %d rows at %d items and %d at %d: %.90s", few, r.Small.Items, many, r.Large.Items, sql)
+		if many > few+few/10+5 {
+			t.Errorf("it reads %d rows at %d items and %d at %d: it must not grow\n%s\n%s", few, r.Small.Items, many, r.Large.Items, sql, large.Plan)
 		}
 	}
 	if !found {
