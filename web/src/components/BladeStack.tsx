@@ -4,7 +4,7 @@ import { Dynamic, Portal } from "@solidjs/web";
 import { Ban, ChevronLeft, MoreHorizontal, Pencil, RotateCcw, Save, Trash, X } from "./icons";
 import Button from "./Button";
 import PanelFooter from "./PanelFooter";
-import { OFFICIAL_LOCK } from "../lib/catalog";
+import { OFFICIAL_NOTES } from "../lib/catalog";
 import SaveError from "./SaveError";
 import { type BladeController, type BladeDef, BladeEditContext, createEditSlot } from "../lib/blades";
 
@@ -199,7 +199,7 @@ export default function BladeStack(props: {
                             <Show
                               when={!lockAll() && edit.destructive()}
                               fallback={
-                                <Show when={lockAll() ?? (deleteLock() === OFFICIAL_LOCK ? deleteLock() : null)}>
+                                <Show when={lockAll() ?? (OFFICIAL_NOTES.has(deleteLock() ?? "") ? deleteLock() : null)}>
                                   {(reason) => <FooterNote reason={reason()} />}
                                 </Show>
                               }
@@ -218,7 +218,7 @@ export default function BladeStack(props: {
                         >
                           {(reason) => (
                             <Show
-                              when={reason() !== OFFICIAL_LOCK}
+                              when={!OFFICIAL_NOTES.has(reason())}
                               fallback={<FooterNote reason={reason()} />}
                             >
                               <span class="tooltip tooltip-right" data-tip={reason()} aria-label={reason()} tabindex={0}>
@@ -291,13 +291,13 @@ export default function BladeStack(props: {
 }
 
 // FooterNote is the footer's one word for a locked row: a single quiet note at
-// the left in place of a pair of greyed buttons that can never be used. The
-// official sentence reads "Official, read-only"; any other reason (a read-only
-// kind says why in its own words) reads as itself. The full reason rides the
-// tooltip and the accessible name, on a focusable wrapper like the buttons it
-// replaces, so the keyboard path to the reason survives.
+// the left in place of a greyed button that can never be used. A shipped row's
+// sentence reads as its short note (OFFICIAL_NOTES); any other reason reads as
+// itself. The full reason rides the tooltip and the accessible name, on a
+// focusable wrapper like the buttons it replaces, so the keyboard path to the
+// reason survives.
 function FooterNote(props: { reason: string }): JSX.Element {
-  const text = () => (props.reason === OFFICIAL_LOCK ? "Official, read-only" : props.reason);
+  const text = () => OFFICIAL_NOTES.get(props.reason) ?? props.reason;
   return (
     <span
       class="tooltip tooltip-right text-sm text-muted"

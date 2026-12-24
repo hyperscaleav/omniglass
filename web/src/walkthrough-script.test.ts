@@ -82,7 +82,7 @@ describe("walkthrough script validation", () => {
 
   it("rejects an unknown kind, naming the step", () => {
     expect(bad({ title: "T", steps: [{ press: "Enter", caption: "a" }, { drag: "#x", caption: "b" }] })).toContain(
-      'w.yaml: step 2 has no kind: one of goto, click, hover, type, select, press, wait, cli (unknown kind or key "drag")',
+      'w.yaml: step 2 has no kind: one of goto, click, hover, type, select, press, back, reload, wait, cli (unknown kind or key "drag")',
     );
   });
 
@@ -142,6 +142,13 @@ describe("walkthrough script validation", () => {
     }
     expect(ok([{ goto: "/a", caption: "a" }]).steps).toHaveLength(1);
     expect(ok([{ press: "Escape", caption: "a" }, { wait: { role: "table" }, caption: "b" }]).steps).toHaveLength(2);
+  });
+
+  it("takes back and reload, the browser's own two moves (#3893)", () => {
+    const w = ok([{ back: true, caption: "a" }, { reload: true, caption: "b" }, { wait: { role: "table" }, caption: "c" }]);
+    expect(w.steps.map((s) => s.kind)).toEqual(["back", "reload", "wait"]);
+    expect(bad({ title: "T", steps: [{ back: "yes", caption: "a" }, { wait: { role: "table" }, caption: "b" }] })).toBe("w.yaml: step 1 (back) is true");
+    expect(bad({ title: "T", steps: [{ goto: "/a", caption: "a" }, { reload: true, caption: "b" }] })).toContain("step 2 (reload) is the last step");
   });
 
   it("names the file on a YAML syntax error", () => {

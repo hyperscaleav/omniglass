@@ -1,5 +1,6 @@
-import { For, Show, createSignal, onSettled } from "solid-js";
+import { For, Show, createMemo, createSignal, onSettled } from "solid-js";
 import type { JSX } from "@solidjs/web";
+import { useSearchParams } from "@solidjs/router";
 import Page from "../components/Page";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import Button from "../components/Button";
@@ -8,13 +9,15 @@ import { type AuditEvent, AUDIT_PAGE, AUDIT_LOADING_ROWS, auditFilterKeysWith, l
 import { diffFields, humanizeField, isTimestamp, type DiffRow } from "../lib/auditdiff";
 import Time from "../components/Time";
 import Tooltip from "../components/ui/Tooltip";
+import { type Chip, parseChips } from "../lib/predicate";
 
 // Audit: the read-only audit trail, now a config over the shared FlatList (the flat
 // sibling of the inventory TreeList, both wearing ListShell's chrome). Every
 // privileged mutation and auth event, newest first, with the accountable actor
 // and, for an impersonated action, the identity assumed. Gated by audit:read
 // (admin and owner), so a viewer never sees it. Filtering is client-side over the
-// loaded rows; "Load older" pages backward through the server `before` cursor.
+// loaded rows, and the chips are the address's ?chips=, so a reload or a pasted
+// link keeps them; "Load older" pages backward through the server `before` cursor.
 
 // Colour a verb so the trail scans at a glance: destructive red, additive
 // green, mutating amber, auth blue. Every arm returns the same badge-soft
@@ -228,6 +231,10 @@ export default function Audit() {
   // The retired resource names the server resolves, so the filter does too.
   const [retired, setRetired] = createSignal<Record<string, string[]>>({});
 
+  const [params, setParams] = useSearchParams();
+  const chips = createMemo<Chip[]>(() => parseChips(Array.isArray(params.chips) ? params.chips[0] : params.chips));
+  const setChips = (next: Chip[]) => setParams({ chips: next.length ? JSON.stringify(next) : undefined }, { replace: true });
+
   // load fetches one page, newest first; with a `before` cursor it pages backward
   // and appends. A short page means there is nothing older left.
   async function load(before?: string) {
@@ -270,7 +277,9 @@ export default function Audit() {
           fill: true,
           error,
           filterKeys: () => auditFilterKeysWith(retired()),
-          filterPlaceholder: "filter by who, action, resource, id, channel, client",
+          filterPlaceholder: "filter by any word, or who, action, resource, id, channel, client",
+          chips,
+          onChips: setChips,
           columns,
           empty: "No events yet.",
           detail: (e) => ({

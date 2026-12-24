@@ -1,6 +1,7 @@
 import { api } from "../api/client";
 import { ListAuditLogChannel } from "../api/api.gen";
 import type { FilterKey } from "./predicate";
+import { fmtTime, rel } from "./format";
 
 // The audit data layer: a thin typed wrapper over the generated client for the
 // read-only audit trail. Gated by audit:read (admin and owner), so a viewer never
@@ -130,19 +131,32 @@ const uniqSorted = (xs: string[]): string[] => [...new Set(xs.filter(Boolean))].
 // took its catalog's name reads as one list.
 export const resourceKind = (e: AuditEvent): string => e.current_resource || e.resource;
 
+// shownTexts is what the trail's columns print for a row, one text each, so a
+// plain word searches all of them and never a run of two. The time reads both
+// ways it is shown: the age in the cell, and the date and instant on hover.
+export const shownTexts = (e: AuditEvent): string[] => [
+  rel(e.ts), fmtTime(e.ts), e.ts,
+  accountableLabel(e), e.real_actor ? `as ${actorLabel(e)}` : "", e.agent ? `agent ${e.agent}` : "",
+  e.channel ?? "", e.channel ? (e.client ?? "") : "",
+  e.verb,
+  e.resource, resourceKind(e),
+  resourceLabel(e), e.resource_id ?? "",
+];
+
 // auditFilterKeys are the faceted-search fields for the audit trail, consumed by
 // the shared FilterBar exactly as the inventory list views do: who (the acting
 // user), action (the verb), resource (the kind, by its current name), id (the resource id), and
 // how it arrived: channel (direct or mcp), the client an MCP caller declared,
 // and the agent that acted.
-// Matching is client-side over the loaded rows via lib/predicate. `who` is the
-// substring default so a bare term searches the actor. Time is navigated by
+// Matching is client-side over the loaded rows via lib/predicate. `any` is first
+// and takes a plain word, so a bare term searches every column. Time is navigated by
 // load-older + newest-first, not a facet (the predicate compares gt/lt
 // numerically, so an ISO-timestamp facet needs a date-aware operator first).
 // retired maps each retired resource name to the names it matches now, as GET
 // /audit-log sends it (retired_resources): the server's own resolution, so a
 // chip typed with an old name filters as its resource filter does.
 export const auditFilterKeysWith = (retired: Record<string, string[]>): FilterKey<AuditEvent>[] => [
+  { key: "any", type: "string", hint: "substring", plain: true, get: shownTexts },
   // `who` matches the accountable actor and, for an impersonated row, the assumed
   // identity too, so a search finds either the impersonator or their target.
   { key: "who", type: "string", hint: "substring", get: (e) => (e.real_actor ? `${accountableLabel(e)} ${actorLabel(e)}` : accountableLabel(e)), values: (rows) => uniqSorted(rows.map(accountableLabel)) },

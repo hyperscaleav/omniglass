@@ -22,7 +22,13 @@
 //       caption: ...                                # click (a tooltip opens)
 //     - type: { target: '#login-username', text: dev }
 //     - select: { target: '#product', value: generic-display }
+//                                                  # a <select>, or a searchable
+//                                                  # picker (the option naming it)
 //     - press: Escape
+//     - back: true                                  # the browser's Back button
+//       caption: ...
+//     - reload: true                                # reload the page
+//       caption: ...
 //     - wait: { text: Hits, timeout: 10000 }        # a visible result: text, a
 //       caption: ...                                # selector, or a role and name
 //     - cli: { run: omniglass system list, shows: hq-mr65-1 }
@@ -36,7 +42,8 @@
 // end on one. It is how a story shows the CLI and the
 // console in one video.
 //
-// A script may not end on an action (click, hover, type, select, press): its last step
+// A script may not end on an action (click, hover, type, select, press, back, reload):
+// its last step
 // is a wait for the result the action should produce, or nothing proves it.
 //
 // An optional `setup` makes what the scene needs that the walkthrough does not
@@ -92,7 +99,7 @@
 import { load } from 'js-yaml';
 import { PREVIEW } from './walkthroughcore.mjs';
 
-/** @typedef {'goto' | 'click' | 'hover' | 'type' | 'select' | 'press' | 'wait' | 'cli'} Kind */
+/** @typedef {'goto' | 'click' | 'hover' | 'type' | 'select' | 'press' | 'back' | 'reload' | 'wait' | 'cli'} Kind */
 /**
  * A selector string, an accessible role and name, or (wait only) text or a
  * selector. `exact` applies to a name or text match only.
@@ -129,12 +136,12 @@ import { PREVIEW } from './walkthroughcore.mjs';
  */
 
 /** @type {Kind[]} */
-export const KINDS = ['goto', 'click', 'hover', 'type', 'select', 'press', 'wait', 'cli'];
+export const KINDS = ['goto', 'click', 'hover', 'type', 'select', 'press', 'back', 'reload', 'wait', 'cli'];
 // The most output lines a cli step shows.
 export const MAX_CLI_LINES = 24;
 // The kinds that do something; a script may not end on one.
 /** @type {string[]} */
-const ACTIONS = ['click', 'hover', 'type', 'select', 'press'];
+const ACTIONS = ['click', 'hover', 'type', 'select', 'press', 'back', 'reload'];
 /** @type {string[]} */
 const KIND_NAMES = KINDS;
 
@@ -335,6 +342,10 @@ function validateStep(raw, n) {
           problems.push(`${where}: modifiers is a list of ${MODIFIERS.join(', ')}`);
         } else step.modifiers = m;
       }
+      break;
+    case 'back':
+    case 'reload':
+      if (v !== true) problems.push(`${where} is true`);
       break;
     case 'press':
       if (!isStr(v)) problems.push(`${where} must name a key (Enter, Escape, Tab, ...)`);
@@ -695,6 +706,10 @@ function describePhase(step, { name, timeoutMs }) {
       return 'could not take its still';
     case 'act':
       switch (step.kind) {
+        case 'back':
+          return `${waited} to go back`;
+        case 'reload':
+          return `${waited} to reload`;
         case 'press':
           return `could not press the key ${step.key}`;
         case 'type':

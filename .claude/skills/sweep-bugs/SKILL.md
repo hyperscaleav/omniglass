@@ -70,6 +70,9 @@ Each builder's brief carries:
   `gh pr create`; set the issue In Review with `scripts/board.sh`;
 - **stop and report** instead of guessing when the fix needs a design choice the issue does
   not settle, or when it would delete or rewrite something it did not create;
+- for a PR that closes several issues, a line near the top of the body saying the sweep
+  grouped them on purpose, with a `Closes #N` for each: the reviewer otherwise reads each
+  issue's out-of-scope line and flags the others' fixes as unrelated;
 - the cloud build notes below.
 
 Cloud build notes:
@@ -81,13 +84,22 @@ Cloud build notes:
   that builds the image takes it, #3962).
 - `shot.mjs` needs `pnpm install` in `web/` and a browser (the drive-console skill's Get a
   browser section). Pass the sign-in steps, or the capture is the sign-in page.
+- A cloud session can push branches but not the PR's evidence ref, so `make story-publish`
+  fails there. The builder records the story, pushes it on its own branch
+  `claude/story-pr-<n>` (`git add -f web/e2e/stories/<id>.yaml web/e2e/stories/out/<id>/`),
+  writes `story: none (pending: ...)` in the body meanwhile, and reports the branch and story
+  id. The coordinator publishes it (section 4).
 
 ## 4. Verify before calling a PR ready
 
 A builder's "it passes" or "looks right" is not evidence. For each PR, before telling the
 architect it is ready:
 
-- read every screenshot and the story's stills yourself;
+- read every screenshot and the story's stills yourself. For a story a cloud builder pushed on
+  `claude/story-pr-<n>`, read its stills there, then publish it from a machine that can push
+  the evidence ref: check out the story yaml and its `out/<id>/` from that branch and run
+  `bash web/e2e/story.sh publish <n> <id>`, then drop the body's `story: none (pending ...)`
+  line;
 - rerun the regression test, and the package tests it touches, on the PR head;
 - confirm [`/ship-slice`](../ship-slice/SKILL.md) ran and its review is the body, with `Closes #N` only for issues it
   really fixes;

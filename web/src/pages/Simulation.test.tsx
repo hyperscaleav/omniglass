@@ -481,6 +481,41 @@ describe("the simulated component drawer", () => {
     expect(calls.find((c) => c.method === "PUT")!.body).toEqual({ ...saved, faults: [] });
   });
 
+  // #3913: a drawer asks before it throws typing away, but not once it saved.
+  it("does not ask to discard an impairment it has saved", async () => {
+    const saved = { unplugged: false, latency_ms: 120, jitter_ms: 0, loss_pct: 0, rate_kbit: 0 };
+    stubFetch({ [`PUT /components/${DISPLAY}/impairment`]: saved });
+    const onClose = vi.fn();
+    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={onClose} />);
+    await openTab("Impairments");
+    const latency = await screen.findByLabelText("Latency (ms)");
+    fireEvent.focusIn(latency);
+    fireEvent.input(latency, { target: { value: "120" } });
+    const save = screen.getByRole("button", { name: "Save impairment" }) as HTMLButtonElement;
+    await waitFor(() => expect(save.disabled).toBe(false));
+    fireEvent.click(save);
+    await waitFor(() => expect(save.disabled).toBe(true));
+    await server.settle();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("still asks about an unsaved impairment after a switch to another tab", async () => {
+    stubFetch();
+    const onClose = vi.fn();
+    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={onClose} />);
+    await openTab("Impairments");
+    const latency = await screen.findByLabelText("Latency (ms)");
+    fireEvent.focusIn(latency);
+    fireEvent.input(latency, { target: { value: "500" } });
+    await openTab("Info");
+    await waitFor(() => expect(latency.isConnected).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(await screen.findByRole("alertdialog", { name: "Discard what you typed?" })).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   // #3175: a component whose family declares faults offers them under Faults
   // inside, each a toggle with its summary, an input pick where it takes one,
   // and Save sends the faults planted with the rest of the impairment.

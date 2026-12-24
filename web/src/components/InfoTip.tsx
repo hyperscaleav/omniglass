@@ -65,13 +65,13 @@ export default function InfoTip(props: { text: string; label?: string; href?: st
           closeDelay={props.href ? 350 : 100}
           content={content()}
           aria-label={props.label ? `More about ${props.label}` : "More information"}
-          class="inline-flex text-faint transition-colors hover:text-base-content/70 focus-visible:text-primary focus:outline-none"
+          class="og-tap inline-flex text-faint transition-colors hover:text-base-content/70 focus-visible:text-primary focus:outline-none"
         >
           <Info size={13} />
         </Tooltip>
       }
     >
-      <Tooltip placement={props.placement ?? "bottom"} closeDelay={props.href ? 350 : 100} content={content()} aria-label={props.label} class={props.class}>
+      <Tooltip placement={props.placement ?? "bottom"} closeDelay={props.href ? 350 : 100} content={content()} aria-label={props.label} class={props.class ? `og-tap ${props.class}` : "og-tap"}>
         {trigger()}
       </Tooltip>
     </Show>

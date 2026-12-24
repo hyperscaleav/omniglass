@@ -266,6 +266,20 @@
   .btn-ok     { @apply btn-ghost; }
 }
 
+/* The tap area of a small icon control (#3938): the icon stays as drawn and an
+   unseen box around it takes the tap, at least 24 by 24 pixels. A control that
+   is already that big keeps its own size. Button (square) and InfoTip carry it;
+   a hand-written icon button adds the class itself. In the components layer, so
+   a layout utility (absolute, fixed) still wins over the position here. The
+   z-index keeps the area above a positioned neighbor (daisyUI's table) and
+   under the sticky heads and bars. An ancestor that clips (truncate,
+   overflow-hidden) cuts the area off: give it padding and the same negative
+   margin, as the top bar does. */
+@layer components {
+  .og-tap { position: relative; }
+  .og-tap::after { content: ""; position: absolute; inset: min(0px, calc(50% - 12px)); z-index: 1; }
+}
+
 /* The ghost intents carry their emphasis through `text-error/warning/success`, but
    daisyUI's own `.btn` color sits in the later `daisyui` layer and would override a
    layered utility, so the destructive Delete/Revoke and the Disable/Enable state

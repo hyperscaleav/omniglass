@@ -68,8 +68,10 @@ describe("Page header from the nav metadata", () => {
     expect(pageHeader()).toBeUndefined();
   });
 
-  it("the Roles hint says roles are built in", () => {
-    expect(navByPath["/roles"].hint).toMatch(/built-in/i);
+  // #3933: the catalog lists local roles too, so the hint must not call them built in.
+  it("the Roles hint says where roles come from without calling them all built in", () => {
+    expect(navByPath["/roles"].hint).not.toMatch(/built.in/i);
+    expect(navByPath["/roles"].hint).toMatch(/come from the seed/);
   });
 
   for (const path of ["/alarms", "/outposts", "/variables", "/secrets", "/users", "/roles", "/user-groups", "/audit", "/files"]) {

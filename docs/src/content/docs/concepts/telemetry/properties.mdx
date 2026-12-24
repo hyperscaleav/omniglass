@@ -318,7 +318,7 @@ property series:
 - **An identical re-set writes nothing.**
 
 The [effective read](/concepts/fleet/core-entities/#declared-properties-the-classifier-contracts-and-the-declared-rows)
-coalesces the classifier's contract default in when the series says nothing.
+coalesces the classifier's contract default in when nothing is declared, calculated or observed.
 
 ## Who writes a key: the writer class
 
@@ -428,7 +428,10 @@ seconds: every regular bucket of the window, oldest first.
 
 An owner's **properties read** (`GET /{components,systems,locations}/{name}/properties`) carries the
 reconciliation on each row
-([ADR-1297](/developer/architecture/decisions/adr-1297/)):
+([ADR-1297](/developer/architecture/decisions/adr-1297/)). On a property the contract declares and
+nobody has set, the row's own `value` and `value_origin` are the observed ones once something has read
+it, so the contract default stands only until then
+([ADR-3343](/developer/architecture/decisions/adr-3343/)):
 
 - **want**: the current declared value, else the contract default; null when nothing declares one.
 - **told**: the newest intended value on any instance a command named.

@@ -518,6 +518,12 @@ usage, which gate only on the host the baseline was generated on:
 
 <PerfGateFigures />
 
+A p95 latency figure also has a **floor**, shown in its rule. Its allowed move is the percent of the
+baseline or the floor, whichever is more. The floor is for tiny figures: 20 % of a 0.05 ms endpoint p95 is
+0.01 ms, and runs of the same build land that far apart from timer noise alone. Where the rules below say
+tolerance, they mean this allowed move, so the floor also decides when a figure reads noisy or improved,
+and when a baseline is refused.
+
 How to read the verdict table it prints, one row a figure:
 
 - **pass**: inside its tolerance, or past it by no more than the baseline's spread plus the fresh runs'

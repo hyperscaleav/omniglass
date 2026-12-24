@@ -30,6 +30,11 @@ simulator in its own process for that site's components. Every simulated compone
 own loopback address, so a site looks like many devices rather than many ports on one address. The
 lab is up once every site's outpost is collecting from every component (the planted faults aside).
 
+The meeting platform is one account, served by the simulator at headquarters, and it manages the
+components of every site. To reboot a component at another site, or read or set its volume, that
+simulator asks the site's own. The simulators answer each other on the lab's network only, with a token
+the lab makes at each start. No port is published.
+
 Not everything a real fleet hears is collected. The scenario also declares each site's **outside
 actors**, the services that report to the server on their own, and the simulator beside the site's
 outpost runs them:

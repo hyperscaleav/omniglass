@@ -107,6 +107,11 @@ an operator page.
   whether the row is absent or out of scope. A blade drilled over the root keeps its own stack and
   is not in the URL, and the param composes with the page's filter, sort and `?edit=1`. Every
   link into a drawer from another surface is `drawerHref(kind, address)`, never a hand-built string.
+- **A Drawer never drops typing without asking** (#3913). `Drawer` itself watches what is typed
+  into it and asks before Escape, a click outside or the X closes it; a form registers nothing. A
+  search box does not count. Text its owner keeps is marked `data-draft="kept"`, and a body whose
+  draft the drawer cannot read off the page (a tabbed panel, one that saves and stays open) says so
+  with `useDrawerDraft().holds()`.
 - **A name you cannot open is plain text** ([ADR-3869](../../../../docs/src/content/decisions/adr-3869-a-reader-sees-the-name-of-everything-a-thing-points-at.md)).
   Whoever may read a component or a system sees the name of everything it points at (its systems, its
   location) and of everything that touched it (an alarm's cause, a value's source, what sent a command).
@@ -497,6 +502,7 @@ same keys and focus, and the library underneath is swappable in one directory.
 | A floating panel from a button | `Popover` | the column menu, Snooze, Add under |
 | A row's actions behind one button | `Menu` | grouped items under eyebrow headings, an optional heading naming the target, an item may carry a detail swapped into the same panel with Back; portalled, focus returns to the trigger |
 | Help on hover or focus | `Tooltip` | `InfoTip` is the (i) built on it; never inside a `<label>`. Never the native `title` attribute: it never shows on keyboard focus (a guard test bars it). `Button` and `Popover` take a `title` prop and render the tooltip; a truncated value is `Truncate` |
+| A small icon that is tapped | the `og-tap` class | A tap area of at least 24 by 24 pixels around the drawn icon (#3938). A square `Button` and `InfoTip` carry it; a hand-written icon button adds it |
 | A short fixed list with drawn options | `Select` | `TreeSelect` is built on it |
 | Choose from a long list by typing | `Picker` | single or `multiple`; `detail` tells two same-named rows apart; `onCreate` adds the create row; works inside a `Drawer` |
 | Find by typing, results from the server | `Search` | grouped rows the caller already filtered; the palette's field. The list renders inside its dialog (never portalled out of it); the first row is the default and Enter takes it |

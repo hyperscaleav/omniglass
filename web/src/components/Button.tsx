@@ -66,7 +66,7 @@ export default function Button(props: {
   const size = () => props.size ?? "sm";
   const iconPx = () => (size() === "xs" ? 14 : size() === "md" ? 16 : 15);
   const cls = () =>
-    ["btn", INTENT_CLASS[intent()], SIZE_CLASS[size()], props.square ? "btn-square" : "gap-1.5", props.class]
+    ["btn", INTENT_CLASS[intent()], SIZE_CLASS[size()], props.square ? "btn-square" : "gap-1.5", props.square && "og-tap", props.class]
       .filter(Boolean)
       .join(" ");
   const Icon = () => props.icon;
