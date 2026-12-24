@@ -12,6 +12,7 @@ import KVStacked from "../components/KVStacked";
 import CatalogRef, { KeyRef } from "../components/CatalogRef";
 import Eyebrow from "../components/Eyebrow";
 import InfoTip from "../components/InfoTip";
+import KeyPicker from "../components/KeyPicker";
 import ExpressionField from "../components/ExpressionField";
 import ExpressionNotes from "../components/ExpressionNotes";
 import Button from "../components/Button";
@@ -748,12 +749,8 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
     const x = d.inputs[i];
     return touched() || (x && x.aliasEdited && x.key) ? m : undefined;
   };
-  const byLabel = (a: { label?: string; name: string }, b: { label?: string; name: string }) => entityLabel(a).localeCompare(entityLabel(b));
-  const keyOptions = createMemo(() => ({
-    properties: [...(properties.data ?? [])].filter((x) => x.name !== "health").sort(byLabel),
-    metrics: [...(metrics.data ?? [])].sort(byLabel),
-  }));
-
+  // The properties a calc rule may name: `health` is never a plain key.
+  const plainProperties = createMemo(() => (properties.data ?? []).filter((x) => x.name !== "health"));
   useFormActions().bind({
     submitLabel: p.mode === "create" ? "Create rule" : "Save rule",
     submitIcon: p.mode === "create" ? Plus : Save,
@@ -798,23 +795,6 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
     setTimeout(() => (document.querySelector(`[aria-label="Input ${n} key"]`) as HTMLElement | null)?.focus(), 0);
   }
 
-  const KeySelect = (q: { value: string; label: string; onChange: (v: string) => void; invalid?: boolean }) => (
-    <select
-      aria-label={q.label}
-      ref={bindSelectValue(() => q.value, () => keyOptions())}
-      class={["select select-bordered w-full", { "select-error": !!q.invalid }]}
-      onChange={(e) => q.onChange(e.currentTarget.value)}
-    >
-      <option value="" disabled>Choose a property or metric…</option>
-      <optgroup label="Metrics">
-        <For each={keyOptions().metrics}>{(m) => <option value={m.name}>{entityLabel(m)} ({m.name})</option>}</For>
-      </optgroup>
-      <optgroup label="Properties">
-        <For each={keyOptions().properties}>{(x) => <option value={x.name}>{entityLabel(x)} ({x.name})</option>}</For>
-      </optgroup>
-    </select>
-  );
-
   const sys = () => d.ownerKind === "system";
   return (
     <form class="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
@@ -850,50 +830,59 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
 
       <section class="flex flex-col gap-2" aria-label="Inputs">
         <Eyebrow label="Reads" hint={CALC_HINTS.inputs} />
-        <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,4rem)_minmax(0,8.5rem)_auto] items-center gap-x-2 gap-y-1">
-          <span class="text-[11px] text-faint">Key</span>
-          <span class="inline-flex items-center gap-1 text-[11px] text-faint">Instance <InfoTip label="instance" text={CALC_HINTS.instance} /></span>
-          <span class="text-[11px] text-faint">Alias in the expression</span>
-          <span />
-          <For keyed={false} each={d.inputs}>
-            {(x, i) => {
-              const errId = `calc-input-${i}-err`;
-              return (
-                <>
-                  <KeySelect label={`Input ${i + 1} key`} value={x().key} onChange={(v) => setD((s) => { s.inputs = withInputKey(d.inputs, i, v); })} invalid={!!inputErr(i) && !x().key} />
-                  <input
-                    aria-label={`Input ${i + 1} instance`}
-                    class="input input-bordered w-full font-data text-[13px]"
-                    placeholder="all"
-                    spellcheck={false}
-                    autocomplete="off"
-                    value={x().instance ?? ""}
-                    onInput={(e) => setD((s) => { Object.assign(s.inputs[i], { instance: e.currentTarget.value }); })}
+        {/* The key has a row of its own: its field needs the drawer's width to
+            show what to type and the key chosen (#3915). */}
+        <For keyed={false} each={d.inputs}>
+          {(x, i) => {
+            const errId = `calc-input-${i}-err`;
+            return (
+              <div class="grid grid-cols-[minmax(0,6rem)_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1">
+                <div class="col-span-3 flex flex-col gap-1">
+                  <span class="text-[11px] text-faint">Key</span>
+                  <KeyPicker
+                    aria-label={`Input ${i + 1} key`}
+                    metrics={metrics.data ?? []}
+                    properties={plainProperties()}
+                    sampleKey={x().key}
+                    onChange={(v) => setD((s) => { s.inputs = withInputKey(d.inputs, i, v); })}
+                    invalid={!!inputErr(i) && !x().key}
                   />
-                  <input
-                    aria-label={`Input ${i + 1} alias`}
-                    aria-invalid={inputErr(i) ? "true" : undefined}
-                    aria-describedby={inputErr(i) ? errId : undefined}
-                    class={["input input-bordered w-full font-data text-[13px]", { "input-error": !!inputErr(i) && !!x().key }]}
-                    placeholder="t"
-                    spellcheck={false}
-                    autocomplete="off"
-                    value={x().alias}
-                    onInput={(e) => setD((s) => { Object.assign(s.inputs[i], { alias: e.currentTarget.value, aliasEdited: true }); })}
-                  />
-                  <span class="flex w-6 justify-center">
-                    <Show when={d.inputs.length > 1}>
-                      <Button intent="quiet" size="xs" square icon={X} label={`Remove input ${i + 1}`} onClick={() => setD((s) => { s.inputs = d.inputs.filter((_, j) => j !== i); })} />
-                    </Show>
-                  </span>
-                  <Show when={inputErr(i)}>
-                    {(m) => <p id={errId} class="col-span-4 -mt-0.5 text-[11px] text-error">{m()}</p>}
+                </div>
+                <span class="inline-flex items-center gap-1 text-[11px] text-faint">Instance <Show when={i === 0}><InfoTip label="instance" text={CALC_HINTS.instance} /></Show></span>
+                <span class="text-[11px] text-faint">Alias in the expression</span>
+                <span />
+                <input
+                  aria-label={`Input ${i + 1} instance`}
+                  class="input input-bordered w-full font-data text-[13px]"
+                  placeholder="all"
+                  spellcheck={false}
+                  autocomplete="off"
+                  value={x().instance ?? ""}
+                  onInput={(e) => setD((s) => { Object.assign(s.inputs[i], { instance: e.currentTarget.value }); })}
+                />
+                <input
+                  aria-label={`Input ${i + 1} alias`}
+                  aria-invalid={inputErr(i) ? "true" : undefined}
+                  aria-describedby={inputErr(i) ? errId : undefined}
+                  class={["input input-bordered w-full font-data text-[13px]", { "input-error": !!inputErr(i) && !!x().key }]}
+                  placeholder="t"
+                  spellcheck={false}
+                  autocomplete="off"
+                  value={x().alias}
+                  onInput={(e) => setD((s) => { Object.assign(s.inputs[i], { alias: e.currentTarget.value, aliasEdited: true }); })}
+                />
+                <span class="flex w-6 justify-center">
+                  <Show when={d.inputs.length > 1}>
+                    <Button intent="quiet" size="xs" square icon={X} label={`Remove input ${i + 1}`} onClick={() => setD((s) => { s.inputs = d.inputs.filter((_, j) => j !== i); })} />
                   </Show>
-                </>
-              );
-            }}
-          </For>
-        </div>
+                </span>
+                <Show when={inputErr(i)}>
+                  {(m) => <p id={errId} class="col-span-3 -mt-0.5 text-[11px] text-error">{m()}</p>}
+                </Show>
+              </div>
+            );
+          }}
+        </For>
         <Button intent="quiet" size="xs" class="w-fit" icon={Plus} onClick={() => setD((s) => { s.inputs = [...d.inputs, { alias: "", key: "", aliasEdited: false }]; })}>
           Add an input
         </Button>
@@ -918,7 +907,14 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
       </FieldRow>
 
       <FieldRow label="Writes" info={CALC_HINTS.output}>
-        <KeySelect label="Writes" value={d.outputKey} onChange={(v) => setD((s) => { s.outputKey = v; })} invalid={!!shown(errors().outputKey)} />
+        <KeyPicker
+          aria-label="Writes"
+          metrics={metrics.data ?? []}
+          properties={plainProperties()}
+          sampleKey={d.outputKey}
+          onChange={(v) => setD((s) => { s.outputKey = v; })}
+          invalid={!!shown(errors().outputKey)}
+        />
         <Show when={shown(errors().outputKey)}>{(m) => <p class="text-[11px] text-error">{m()}</p>}</Show>
         <Show
           when={creating()}
