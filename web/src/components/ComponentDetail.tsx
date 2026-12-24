@@ -162,8 +162,8 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   const propertyTypes = useRead(propertiesQuery, () => can(me.data, "property", "read") && ([] as const));
   const component = createMemo<FleetComponent | undefined>(() => (components.data ?? []).find((c) => c.id === id()));
   // The endpoints list is the cache the commands panel and the endpoint blade
-  // also read. It lists the whole fleet's, so only Telemetry, which reads which
-  // drivers this component runs, asks for it.
+  // also read. The body asks for it on Telemetry alone, which reads which
+  // drivers this component runs.
   const endpointsQ = useRead(endpointsQuery, () => leafTab() === "telemetry" && !!component() && ([] as const));
   const driverIds = createMemo(() => runningDriverIds(endpointsQ.data ?? [], component()?.id ?? id()));
   // At a glance (#3069): the starred values the component holds, picked by
@@ -335,7 +335,6 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 {(sc) => <span data-testid="since-line" class="tabular-nums text-base-content/70">since {fmtTime(sc().ts)} · {durationText(sc().ms)}</span>}
               </Show>
               <SimFaultChipFor componentId={component()?.id ?? id()} name={component()?.name} />
-              <span class="text-faint">·</span>
               <span class="font-data text-xs text-muted">{component()?.name}</span>
               {/* Which component this is (#4039), on every tab: off the glance
                   read the page already makes, so it costs no request. */}

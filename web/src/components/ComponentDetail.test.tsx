@@ -749,8 +749,8 @@ describe("what the component is", () => {
     expect(line()).toEqual(all);
   });
 
-  // The line rides the glance read; the card it replaced read the fleet's whole
-  // endpoint list and every table instance, on every tab.
+  // The line rides the glance read; the card it replaced also polled every
+  // table instance, on every tab.
   it("asks for nothing of its own but the vendor's phone, once", async () => {
     const { server } = await mountPage();
     const asked = server.calls.map((c) => c.path);

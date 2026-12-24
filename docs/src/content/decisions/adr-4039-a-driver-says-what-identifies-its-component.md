@@ -20,8 +20,8 @@ refs: [4039, 3069, 3624, 4036]
   4. **A typed value never hides a reported one.** When they differ, the read returns both and the page shows both.
   5. **It is one read.** The component glance view returns `identity` beside the stars, from the same rows, so
      the lines cost no request of their own on any tab.
-  6. **An endpoint says its address and driver on Collection**, so the page no longer reads the whole fleet's
-     endpoint list to name a driver.
+  6. **An endpoint says its address and driver on Collection.** The reachability read returns the driver's name,
+     so a reader who may not list endpoints sees it too.
 - **Rejected:** a flag on the property type, since a MAC address identifies a codec and not a switch with one per
   port. A list on the product, since whoever adds a product would have to know which keys its driver emits. The
   keys a driver matches records on, since a match may use a room's ID, which names no one device.
