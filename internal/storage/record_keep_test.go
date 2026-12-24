@@ -158,7 +158,7 @@ func TestAServiceDeleteTakesTheHistoryItsPreviewCounts(t *testing.T) {
 	r.system("sys-1", "")
 	want := func(components, systems int, when string) {
 		t.Helper()
-		got, err := r.gw.PreviewDeleteComponent(r.ctx, "cloud", all, all)
+		got, err := r.gw.PreviewDeleteComponent(r.ctx, "cloud", all, all, all)
 		r.must(err)
 		if got != (storage.HistoryLost{Components: components, Systems: systems}) {
 			t.Errorf("%s: %+v lose history, want %d components and %d systems", when, got, components, systems)
@@ -182,6 +182,17 @@ func TestAServiceDeleteTakesTheHistoryItsPreviewCounts(t *testing.T) {
 	r.must(err)
 	r.sends("cloud", sent{"d5", "on", 1, r.hour(0)})
 	want(3, 1, "and a system")
+	// One who reads and deletes only some of the fleet is told only of what they
+	// read: the delete is theirs to make only when nothing loses history.
+	narrow := scope.Set{SelfIDs: []string{r.ids["cloud"], r.ids["codec-1"]}}
+	got, err := r.gw.PreviewDeleteComponent(r.ctx, "cloud", narrow, scope.Set{}, narrow)
+	r.must(err)
+	if got != (storage.HistoryLost{Components: 1}) {
+		t.Errorf("one who reads cloud, codec-1 and no system: %+v lose history, want codec-1 alone", got)
+	}
+	if got, err = r.gw.PreviewDeleteComponent(r.ctx, "cloud", all, all, narrow); err != nil || got != (storage.HistoryLost{Components: 3, Systems: 1}) {
+		t.Errorf("one who reads all of it: %+v (%v), want 3 components and 1 system", got, err)
+	}
 
 	r.says("codec-1", "serial-number", "SN1")
 	r.must(r.gw.DeleteComponent(r.ctx, "", "cloud", all, all))
@@ -207,19 +218,19 @@ func TestAnOutpostDeletePreviewCountsItsPlatformComponent(t *testing.T) {
 	_, err = r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: "edge-1", DownstreamKind: "component", Downstream: "codec-1", Key: "ucc-device-id", Value: "d1"}, allRelScopes())
 	r.must(err)
 	for _, want := range []int{0, 1} {
-		got, err := r.gw.PreviewDeleteOutpost(r.ctx, "edge-1", all, all)
+		got, err := r.gw.PreviewDeleteOutpost(r.ctx, "edge-1", all, all, all, all)
 		if err != nil || got.Components != want || got.Systems != 0 {
 			t.Errorf("deleting edge-1: %+v (%v), want %d components", got, err, want)
 		}
 		r.sends("edge-1", sent{"d1", "on", 1, r.hour(0)})
 	}
-	if _, err := r.gw.PreviewDeleteOutpost(r.ctx, "edge-gone", all, all); !errors.Is(err, storage.ErrOutpostNotFound) {
+	if _, err := r.gw.PreviewDeleteOutpost(r.ctx, "edge-gone", all, all, all, all); !errors.Is(err, storage.ErrOutpostNotFound) {
 		t.Errorf("no such outpost: %v, want ErrOutpostNotFound", err)
 	}
-	if _, err := r.gw.PreviewDeleteOutpost(r.ctx, "edge-1", all, scope.Set{}); !errors.Is(err, storage.ErrOutpostForbidden) {
+	if _, err := r.gw.PreviewDeleteOutpost(r.ctx, "edge-1", all, all, all, scope.Set{}); !errors.Is(err, storage.ErrOutpostForbidden) {
 		t.Errorf("one the caller may not delete: %v, want ErrOutpostForbidden", err)
 	}
-	if _, err := r.gw.PreviewDeleteComponent(r.ctx, "cloud", all, scope.Set{}); !errors.Is(err, storage.ErrComponentForbidden) {
+	if _, err := r.gw.PreviewDeleteComponent(r.ctx, "cloud", all, all, scope.Set{}); !errors.Is(err, storage.ErrComponentForbidden) {
 		t.Errorf("a component the caller may not delete: %v, want ErrComponentForbidden", err)
 	}
 }

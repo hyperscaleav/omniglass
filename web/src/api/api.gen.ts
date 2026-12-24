@@ -5217,9 +5217,9 @@ export type DeleteBlocker = {
 export type DeletePreviewOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** How many other components hold history that this delete removes: values, events and log lines it reported about them, whether their relationship is live or ended. Every such component counts, also one you may not read, and none is named */
+  /** How many other components hold history that this delete removes: values, events and log lines it reported about them, whether their relationship is live or ended. It counts only those you may read, and names none: one who reads the whole fleet is told of every one */
   components_losing_history: number;
-  /** The same for systems */
+  /** The same for systems, of those you may read (system:read) */
   systems_losing_history: number;
 };
 
@@ -20869,7 +20869,7 @@ export const getPreviewDeleteComponentUrl = (name: string,) => {
 }
 
 /**
- * Says what deleting the component would take from others, and deletes nothing. A service's delete takes everything it reported, also from the pages of the components and systems it was about. Counts those that hold some of it. Gated by component:delete, with the delete's own 404 and 403.
+ * Says what deleting the component would take from others, and deletes nothing. A service's delete takes everything it reported, also from the pages of the components and systems it was about. Counts those you may read that hold some of it. Gated by component:delete, with the delete's own 404 and 403.
  * @summary Preview a component delete
  */
 export const previewDeleteComponent = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<previewDeleteComponentResponse> => {
@@ -26499,7 +26499,7 @@ export const getPreviewDeleteOutpostUrl = (name: string,) => {
 }
 
 /**
- * Says what deleting the outpost would take from others, and deletes nothing. Its platform component goes with it, and with that everything the platform component reported about other components and systems. Counts those that hold some of it. Requires an all-scope action, as the delete does. Gated by outpost:delete.
+ * Says what deleting the outpost would take from others, and deletes nothing. Its platform component goes with it, and with that everything the platform component reported about other components and systems. Counts those you may read that hold some of it. Requires an all-scope action, as the delete does. Gated by outpost:delete.
  * @summary Preview an outpost delete
  */
 export const previewDeleteOutpost = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<previewDeleteOutpostResponse> => {

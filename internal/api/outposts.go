@@ -292,9 +292,9 @@ func registerOutpostRoutes(api huma.API, a *authenticator, gw storage.Gateway, n
 		Method:      http.MethodGet,
 		Path:        "/outposts/{name}:previewDelete",
 		Summary:     "Preview an outpost delete",
-		Description: "Says what deleting the outpost would take from others, and deletes nothing. Its platform component goes with it, and with that everything the platform component reported about other components and systems. Counts those that hold some of it. Requires an all-scope action, as the delete does. Gated by outpost:delete.",
+		Description: "Says what deleting the outpost would take from others, and deletes nothing. Its platform component goes with it, and with that everything the platform component reported about other components and systems. Counts those you may read that hold some of it. Requires an all-scope action, as the delete does. Gated by outpost:delete.",
 	}, "outpost", "delete"), func(ctx context.Context, in *outpostPathInput) (*deletePreviewOutput, error) {
-		n, err := gw.PreviewDeleteOutpost(ctx, in.Name, a.scopeFor(ctx, "outpost", "read"), a.scopeFor(ctx, "outpost", "delete"))
+		n, err := gw.PreviewDeleteOutpost(ctx, in.Name, a.scopeFor(ctx, "outpost", "read"), a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "outpost", "delete"))
 		if err != nil {
 			return nil, mapOutpostErr(err)
 		}

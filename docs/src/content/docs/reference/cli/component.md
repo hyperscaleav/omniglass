@@ -993,7 +993,7 @@ Preview a component delete
 omniglass component previewDelete <name>
 ```
 
-Says what deleting the component would take from others, and deletes nothing. A service's delete takes everything it reported, also from the pages of the components and systems it was about. Counts those that hold some of it. Gated by component:delete, with the delete's own 404 and 403.
+Says what deleting the component would take from others, and deletes nothing. A service's delete takes everything it reported, also from the pages of the components and systems it was about. Counts those you may read that hold some of it. Gated by component:delete, with the delete's own 404 and 403.
 
 Arguments:
   <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.

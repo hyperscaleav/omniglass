@@ -2493,6 +2493,12 @@
       "type": "integer",
       "nullable": false,
       "default": "0"
+     },
+     {
+      "name": "sent_value",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
      }
     ],
     "checks": [

@@ -166,11 +166,12 @@ func TestQueryCostOfLinkingARecordWithALongHistory(t *testing.T) {
 }
 
 // The count shown before a service's delete asks for one row of each thing it
-// linked, never for its history.
+// linked, never for its history, nor for the history of one it reported nothing
+// on.
 func TestQueryCostOfPreviewingAServiceDelete(t *testing.T) {
 	t.Parallel()
 	r := querycost.Check(t, querycost.Path{
-		Name:         "count who loses history with a service of 40 records, 25 changes an item each",
+		Name:         "count who loses history with a service of 40 records, a change, event and line an item each, beside 10 it reported nothing on",
 		LogEveryPlan: true,
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
@@ -178,9 +179,25 @@ func TestQueryCostOfPreviewingAServiceDelete(t *testing.T) {
 			db.Exec(t, `insert into property (ts, owner_kind, component_id, record_id, property_type_id, instance, value, provenance, source, upstream_component_id)
 				select now() - n * interval '1 minute', 'component', s.component_id, s.record_id, (select id from property_type where name = 'call-state'), '', to_jsonb(n::text), 'observed', 'ucc/http', $2::uuid
 				from metric_series s, generate_series(1, $1::int) n where s.record_id is not null`, items, id)
+			db.Exec(t, `insert into event (ts, owner_kind, component_id, record_id, event_type_id, instance, origin, message, provenance, source, upstream_component_id)
+				select now() - n * interval '1 minute', 'component', s.component_id, s.record_id, (select id from event_type where name = 'rule-fired'), '', 'caught', 'reported', 'observed', 'ucc/http', $2::uuid
+				from metric_series s, generate_series(1, $1::int) n where s.record_id is not null`, items, id)
+			db.Exec(t, `insert into log_line (ts, received_at, component_id, record_id, source, message, upstream_component_id)
+				select now() - n * interval '1 minute', now() - n * interval '1 minute', s.component_id, s.record_id, 'http', 'reported', $2::uuid
+				from metric_series s, generate_series(1, $1::int) n where s.record_id is not null`, items, id)
+			// And ten links to components it reported nothing on, each with 25
+			// events and log lines an item of its own.
+			db.Exec(t, `insert into component (name, product_id) select 'quiet-' || n, (select id from product where name = 'generic-device') from generate_series(1, 10) n`)
+			db.Exec(t, `insert into manages_relationship (upstream_component_id, key_id, value, upstream_instance, downstream_component_id, by)
+				select $1::uuid, (select id from property_type where name = 'ucc-room-id'), c.name, c.name, c.id, 'seed' from component c where c.name like 'quiet-%'`, id)
+			db.Exec(t, `insert into event (ts, owner_kind, component_id, event_type_id, instance, origin, message, provenance, source)
+				select now() - n * interval '1 second', 'component', c.id, (select id from event_type where name = 'rule-fired'), '', 'caught', 'own', 'observed', 'http'
+				from component c, generate_series(1, $1::int) n where c.name like 'quiet-%'`, items*25)
+			db.Exec(t, `insert into log_line (ts, received_at, component_id, source, message)
+				select now() - n * interval '1 second', now() - n * interval '1 second', c.id, 'http', 'own' from component c, generate_series(1, $1::int) n where c.name like 'quiet-%'`, items*25)
 			db.Exec(t, `analyze`)
 			return func() error {
-				n, err := gw.PreviewDeleteComponent(ctx, "ucc", all, all)
+				n, err := gw.PreviewDeleteComponent(ctx, "ucc", all, all, all)
 				if err == nil && n.Components != 40 {
 					err = fmt.Errorf("%+v lose history, want 40 components", n)
 				}
@@ -188,7 +205,7 @@ func TestQueryCostOfPreviewingAServiceDelete(t *testing.T) {
 			}
 		},
 	})
-	readsNoMore(t, r, "count(distinct l.c)")
+	readsNoMore(t, r, "array_agg(distinct l.c::text)")
 }
 
 // The time to fill in approved links by how long their records' history is. It

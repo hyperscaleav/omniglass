@@ -110,8 +110,8 @@ type componentOutput struct {
 // before it is confirmed (#3820).
 type deletePreviewOutput struct {
 	Body struct {
-		ComponentsLosingHistory int `json:"components_losing_history" doc:"How many other components hold history that this delete removes: values, events and log lines it reported about them, whether their relationship is live or ended. Every such component counts, also one you may not read, and none is named"`
-		SystemsLosingHistory    int `json:"systems_losing_history" doc:"The same for systems"`
+		ComponentsLosingHistory int `json:"components_losing_history" doc:"How many other components hold history that this delete removes: values, events and log lines it reported about them, whether their relationship is live or ended. It counts only those you may read, and names none: one who reads the whole fleet is told of every one"`
+		SystemsLosingHistory    int `json:"systems_losing_history" doc:"The same for systems, of those you may read (system:read)"`
 	}
 }
 
@@ -507,9 +507,9 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Method:      http.MethodGet,
 		Path:        "/components/{name}:previewDelete",
 		Summary:     "Preview a component delete",
-		Description: "Says what deleting the component would take from others, and deletes nothing. A service's delete takes everything it reported, also from the pages of the components and systems it was about. Counts those that hold some of it. Gated by component:delete, with the delete's own 404 and 403.",
+		Description: "Says what deleting the component would take from others, and deletes nothing. A service's delete takes everything it reported, also from the pages of the components and systems it was about. Counts those you may read that hold some of it. Gated by component:delete, with the delete's own 404 and 403.",
 	}, "component", "delete"), func(ctx context.Context, in *componentPathInput) (*deletePreviewOutput, error) {
-		n, err := gw.PreviewDeleteComponent(ctx, in.Name, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "delete"))
+		n, err := gw.PreviewDeleteComponent(ctx, in.Name, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "component", "delete"))
 		if err != nil {
 			return nil, mapComponentErr(err)
 		}

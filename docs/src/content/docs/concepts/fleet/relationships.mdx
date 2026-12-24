@@ -471,8 +471,8 @@ component.
 So you are told first. The delete dialog says how many components and systems lose history, and
 `omniglass component delete` and `omniglass outpost delete` say it before they ask you to go on. The API gives
 the count at `GET /components/{name}:previewDelete` and `GET /outposts/{name}:previewDelete`. It is a count,
-with no names, since some may be outside what you can read. To keep the history, end the relationships and
-keep the service.
+with no names, of those you can read: one outside your `component:read` or `system:read` is not counted. To
+keep the history, end the relationships and keep the service.
 
 **Only a fleet-wide delete takes that history.** Some of it may sit on components and systems outside your
 scope. So if your `component:delete` covers only part of the fleet, a service that holds history on others is

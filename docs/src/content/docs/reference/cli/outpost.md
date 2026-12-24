@@ -186,7 +186,7 @@ Preview an outpost delete
 omniglass outpost previewDelete <name>
 ```
 
-Says what deleting the outpost would take from others, and deletes nothing. Its platform component goes with it, and with that everything the platform component reported about other components and systems. Counts those that hold some of it. Requires an all-scope action, as the delete does. Gated by outpost:delete.
+Says what deleting the outpost would take from others, and deletes nothing. Its platform component goes with it, and with that everything the platform component reported about other components and systems. Counts those you may read that hold some of it. Requires an all-scope action, as the delete does. Gated by outpost:delete.
 
 Example:
 
