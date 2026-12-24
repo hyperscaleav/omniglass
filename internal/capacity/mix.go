@@ -1,6 +1,6 @@
 package capacity
 
-// AtFleetMix fills what a what-if leaves empty from the live fleet, so a
+// AtFleetMix fills what a sizing leaves empty from the live fleet, so a
 // form that says "Same as now" means it: the volumes the request names, with
 // the fleet's load per system for the rest.
 //

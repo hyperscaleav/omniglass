@@ -1,6 +1,6 @@
 ---
 title: Platform health
-description: "Platform health: whether Omniglass itself is well, from the build it runs and how long it has been up to where work is lost hop by hop, each server's request timing, ingest lag, queue depths and retention, and whether each outpost is checking in, keeping its schedule and draining its command queue."
+description: "Platform health: whether Omniglass itself is well, from the build it runs and how long it has been up to the work it loses, hop by hop, each server's request timing, ingest lag, queue depths and retention, and whether each outpost is checking in, keeping its schedule and draining its command queue."
 sidebar:
   order: 501
 ---
@@ -24,7 +24,7 @@ Under the header the page is four sections, each folded to one line: its name, a
 number that matters. The first screen therefore answers whether the platform is well and, if not,
 where, with nothing opened:
 
-- **Where work is lost**: the end to end loss over the last hour, and the hop it is worst at when
+- **Lost work**: the end to end loss over the last hour, and the hop it is worst at when
   there is any, or `0% lost end to end`.
 - **Server**: the server's health, and its open alarms with the panels they flag (`1 open alarm,
   Ingest flagged`), or `no open alarms`. Each server has its own section.
@@ -55,9 +55,9 @@ windowed figure no one writes goes unreported after two report windows, however 
 - **Up for** is how long the server has been running: the page's read time minus the start time
   its boot wrote. A restart moves the start time forward.
 
-## Where work is lost
+## Lost work
 
-Open **Where work is lost** to see it draw the path a collected item takes from the run that
+Open **Lost work** to see it draw the path a collected item takes from the run that
 produced it to the store, one hop at a time, in the order an item crosses them:
 
 - **Outpost**: the outpost's spool, from a run's output to a server's ack. An item is out when a server
@@ -185,7 +185,7 @@ the figures on every other page can be; **Ingest Lag (max)** beside it is the ol
 sample's time is the outpost's clock, so an outpost whose clock is skewed reads as lag. Then the batches
 and samples landed in the window. The server hop's delivery (the items of each kind it took in,
 handed on and lost, as a loss ratio where 0 is healthy) lands on its platform component every window
-and is read as the Ingest hop under [where work is lost](#where-work-is-lost). An oldest sample more than 30 seconds behind for two minutes raises the seeded Ingest lag high alarm,
+and is read as the Ingest hop under [lost work](#lost-work). An oldest sample more than 30 seconds behind for two minutes raises the seeded Ingest lag high alarm,
 which turns this panel amber.
 
 Below them, the push lane's front door. Every push and webhook post waits for the server's
@@ -248,7 +248,7 @@ The columns are the platform keys, grouped:
   until one is served, an outpost never served its first worklist included: it heartbeats and reports
   while it waits, so it reads refused rather than down. Two minutes at 100% raises the seeded **Worklist stale** warning on the outpost's
   platform component, cleared by the first pull served.
-- **Loss**: **Outpost Loss** is the outpost's own share of [where work is lost](#where-work-is-lost): the
+- **Loss**: **Outpost Loss** is the outpost's own share of [lost work](#lost-work): the
   end to end over the last hour of the hops its own component records (the outpost hop), every
   kind summed. 0% is healthy; an outpost whose hops took nothing in reads **not reported**. Its series
   are on the outpost's platform component, one per kind.
@@ -278,7 +278,7 @@ Home tile reads the same.
 The platform components belong to no location, so only a fleet-wide (all-scope) read reaches them.
 If your component read is scoped to part of the fleet, the page still lists every outpost with its
 pill, and one line says the platform figures need a fleet-wide read: the figures are left out, not
-shown as zero, and the server panels are left out whole. Where work is lost is left out with them,
+shown as zero, and the server panels are left out whole. Lost work is left out with them,
 and the Loss column reads not reported. Without a fleet-wide system read the Platform health reads
 `-`.
 
@@ -401,16 +401,18 @@ state, start and end, its gaps with their ratios and readings, its protocols and
 
 ## Walkthroughs
 
-From Home, open the tile and read the header and each section's one-line reading, open where work is
-lost and read each hop as a loss ratio and the outpost hop's explainer, open the outposts and the
-simulator's gaps, then open the server's panels on the Requests panel and follow the slowest route's
-figure from its tooltip onto its series on the server's platform component.
+From Home, open the tile and read each section's one line, open lost work and read each hop as a loss
+ratio, then open the outposts and the simulator's gaps.
 
 ::walkthrough{#read-platform-health}
 
-Read where work is lost at 0, open a hop's explainer, break a simulated panel, watch the outage
-land on the panel (it reads down and its polls are held) while the outpost hop stays at 0, and follow
-the outpost's row in the outpost hop to its delivery series.
+Open the server's panels on the Requests panel and follow the slowest route's figure from its tooltip
+onto its series on the server's platform component.
+
+::walkthrough{#read-the-servers-panels}
+
+Read lost work at 0, open a hop's explainer, break a simulated panel, and watch the outage land on the
+panel (it reads down and its polls are held) while every hop stays at 0.
 
 ::walkthrough{#find-where-work-is-lost}
 

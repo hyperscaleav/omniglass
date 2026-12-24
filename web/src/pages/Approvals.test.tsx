@@ -239,7 +239,10 @@ describe("Approvals", () => {
       },
     });
     await screen.findByTestId("approval-re_point-R-9");
+    expect(screen.getByTestId("approvals-count").textContent).toBe("3");
     fireEvent.click(screen.getByRole("checkbox", { name: "Pick every item" }));
+    // The count reads the rows picked out of the rows shown, as the filter count does.
+    await waitFor(() => expect(screen.getByTestId("approvals-count").textContent).toBe("2 of 3 picked"));
     // The ambiguous one still needs a choice, so one of the two picked approves.
     await waitFor(() => expect(screen.getByRole("button", { name: /^Approve/ }).textContent).toContain("Approve 1"));
     fireEvent.click(screen.getByRole("button", { name: /^Reject 2/ }));

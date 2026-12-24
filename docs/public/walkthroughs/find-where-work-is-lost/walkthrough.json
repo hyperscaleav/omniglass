@@ -1,24 +1,24 @@
 {
   "id": "find-where-work-is-lost",
-  "title": "Find where work is lost",
-  "description": "Read the platform's pipeline hop by hop at 0, open a hop's explainer, break a simulated panel and watch the outage land on the panel while the outpost hop stays at 0, then follow a component's row to its delivery series.",
+  "title": "Find lost work",
+  "description": "Read the pipeline at 0, break a simulated panel, and see that the outage lands on the panel, not in the pipeline.",
   "steps": [
     {
       "n": 1,
       "kind": "goto",
-      "caption": "Platform health draws the path a sample takes from its run to the store. Each hop shows what it took in, what it handed on, and the share it lost; 0% is healthy.",
+      "caption": "Each hop shows what it took in, handed on and lost.",
       "still": "step-01.png"
     },
     {
       "n": 2,
       "kind": "click",
-      "caption": "Open the ingest hop. It says what counts as lost there and the keys it is read from, one series per kind, so one rule reads every hop.",
+      "caption": "Open a hop to see what counts as lost there.",
       "still": "step-02.png"
     },
     {
       "n": 3,
       "kind": "goto",
-      "caption": "The Hubble room's touch panel is simulated, so it can be broken on purpose.",
+      "caption": "This panel is simulated, so it can be broken.",
       "still": "step-03.png"
     },
     {
@@ -30,19 +30,19 @@
     {
       "n": 5,
       "kind": "click",
-      "caption": "Impairments are set on their own tab.",
+      "caption": "Impairments have their own tab.",
       "still": "step-05.png"
     },
     {
       "n": 6,
       "kind": "click",
-      "caption": "Unplug it. It goes dark, so nothing can reach it.",
+      "caption": "Unplug it.",
       "still": "step-06.png"
     },
     {
       "n": 7,
       "kind": "click",
-      "caption": "Save. The simulator applies it on its next pull.",
+      "caption": "Save it.",
       "still": "step-07.png"
     },
     {
@@ -54,45 +54,27 @@
     {
       "n": 9,
       "kind": "wait",
-      "caption": "The outage lands on the panel's own component. It reads down, and its polls are held, not run.",
+      "caption": "The panel reads down, and its polls are held.",
       "still": "step-09.png"
     },
     {
       "n": 10,
       "kind": "goto",
-      "caption": "Back on Platform health, Where work is lost still open.",
+      "caption": "Back on Platform health, Lost work is still open.",
       "still": "step-10.png"
     },
     {
       "n": 11,
       "kind": "wait",
-      "caption": "Every hop still reads 0%. A device that did not answer is not work the platform dropped. A hop that does lose a share is tinted, so it stands out.",
+      "caption": "Every hop still reads 0%. A silent device is not lost work.",
       "still": "step-11.png"
-    },
-    {
-      "n": 12,
-      "kind": "click",
-      "caption": "Open the outpost hop. Each outpost's own share is a row, one per site.",
-      "still": "step-12.png"
-    },
-    {
-      "n": 13,
-      "kind": "click",
-      "caption": "Follow the headquarters outpost's row to its platform component.",
-      "still": "step-13.png"
-    },
-    {
-      "n": 14,
-      "kind": "wait",
-      "caption": "The outpost's delivery series live on its component, one per kind, like any other metric.",
-      "still": "step-14.png"
     }
   ],
   "poster": "step-11.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 53.3,
-    "bytes": 831500,
-    "previewBytes": 680000
+    "seconds": 55.2,
+    "bytes": 703991,
+    "previewBytes": 561618
   }
 }

@@ -85,7 +85,7 @@ export default function OAuthConsent() {
                       </fieldset>
 
                       <div class="text-sm text-base-content/70">
-                        <p class="mb-1 font-semibold text-base-content">What the client gets</p>
+                        <p class="mb-1 font-semibold text-base-content">Access granted</p>
                         <ul class="list-disc space-y-1 pl-5">
                           <li>An agent token for MCP only: it may do what the roles you choose allow and you are allowed, checked again on every call.</li>
                           <li>Its actions are audited as {c().client_name}, acting for you.</li>

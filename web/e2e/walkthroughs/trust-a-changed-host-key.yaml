@@ -5,32 +5,26 @@
 # internal/lab/scenario/scenes/training.yaml, sim_endpoints). The
 # simulated panel mints its own key when the simulator starts, so the outpost
 # refuses the connection before logging in and the session reads rejected,
-# class host-key, naming both keys. Trust this key confirms, teaching why a key
+# class host-key, naming both keys. Trust this key confirms, teaching the reasons a key
 # changes, then makes the offered key the pin; the outpost redials onto it at its
 # next check-in (2s on the lab) and the session reads up.
 title: Trust a changed host key
-description: A touch panel was reimaged, so it presents a new ssh host key and the outpost refused it. Read both keys, learn why a key changes, trust the new one, and watch the session come up.
+description: A reimaged panel shows a new ssh host key, so the outpost refused it. Read both keys and trust the new one.
 steps:
-  - goto: /locations/hq-tower-9-01
-    caption: This location's system. An outpost collects its touch panel over the panel's ssh console.
-  - click: 'button:has([data-label]:text-is("Touch Control"))'
-    caption: Open the touch panel.
-  - click: 'aside[data-blade] button[aria-label=Expand]'
-    caption: Expand it to the component's view, where collection is read.
+  - goto: /components/hq-mr75-1-touch-control-1
+    caption: The outpost refused the panel's ssh key.
   - wait: { selector: '[data-testid=pinned-key-notice]' }
-    caption: The host key changed, so the outpost refused before logging in. It names the key pinned and the key offered.
-    hold: 1500
+    caption: It names the pinned key and the offered key.
   - click: { role: button, name: Trust this key }
-    caption: Trusting a key decides who the outpost will talk to, so it confirms first.
+    caption: Trusting a key needs a confirm.
   - wait: { role: alertdialog }
-    caption: The confirm shows both keys again, and why a key changes.
+    caption: The confirm shows both keys and the reasons.
   - press: Shift+Tab
-    caption: Each cause teaches itself on hover or focus.
+    caption: Each reason explains itself on focus.
   - wait: { selector: 'button[aria-label="Man in the middle"][data-expanded]' }
-    caption: A reinstall or a swap is safe to trust. A change nobody can explain may be something answering in its place.
-    hold: 1500
+    caption: Only a man in the middle is unsafe.
   - click: '[role=alertdialog] button:has-text("Trust this key")'
-    caption: This panel was reimaged, so trust it. The offered key becomes the pin; the audit log records both keys and who.
+    caption: This panel was reimaged, so trust it.
   - wait: { selector: 'li:has([data-testid=collection-ssh]):has([data-testid=session-pill][data-state=up])', timeout: 20000 }
-    caption: The outpost redials onto the new pin at its next check-in, and the session reads up.
+    caption: The session comes up on the new key.
     poster: true

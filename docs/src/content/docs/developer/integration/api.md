@@ -55,7 +55,7 @@ the scope your grants reach, so a token sees exactly what its user does.
   or setting a product's driver answers with `capacity_warnings` when it takes a queue to its scale
   threshold (its measured target, or with none 80 percent of its forecast), and lands anyway. Only a configured
   [plan limit](/admin-guide/values/settings/#the-plan-limit) refuses, with a `409`. Read the live
-  figures at `GET /platform/capacity` and ask what if at `POST /platform/capacity:size`; see
+  figures at `GET /platform/capacity` and size a deployment at `POST /platform/capacity:size`; see
   [capacity](/concepts/platform/capacity/).
 - **Writes** are audited, and long-running work returns an action you read back rather than holding the
   request open.

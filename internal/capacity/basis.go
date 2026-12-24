@@ -1,6 +1,6 @@
 package capacity
 
-// Basis is the load per system a what-if sizes at: this install's own, or
+// Basis is the load per system a sizing uses: this install's own, or
 // the evaluation bench's corporate fleet's. A lab or an install with busy
 // systems can run many times the bench's load per system, so a size names
 // which it read.
@@ -29,7 +29,7 @@ func (b Basis) Label() string {
 	return BasisInstallLabel
 }
 
-// AtBenchRate fills what a what-if leaves empty from the bench's corporate
+// AtBenchRate fills what a sizing leaves empty from the bench's corporate
 // fleet instead of this install: its evaluations a second per system, and,
 // with no polls named, one poll per system every ProductionPollSeconds that
 // lands the bench's samples a second per system. ok is false when the cost

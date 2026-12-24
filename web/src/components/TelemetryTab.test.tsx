@@ -391,7 +391,7 @@ describe("TelemetryTab", () => {
     const menu = await openMenu(await screen.findByTestId("key-row-probe:snmp:icmp-reachable"));
     expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent?.replace(/\W+$/, ""))).toEqual(["Source", "History", "Alarm on this"]);
     await choose(menu, /^Source/);
-    expect((await screen.findByTestId("menu-source-detail")).textContent).toBe("Reported by the outpost itself over snmp, not by a driver's function.");
+    expect((await screen.findByTestId("menu-source-detail")).textContent).toBe("Reported by the outpost itself over snmp.");
     cleanup();
     await mount();
     await choose(await openMenu(await screen.findByTestId("key-row-probe:snmp:icmp-reachable")), /History/);

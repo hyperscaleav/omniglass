@@ -2510,7 +2510,7 @@ export type CapacityBody = {
   estimated: string[] | null;
   /** The rule evaluations a second the forecast counts: what the evaluation pipeline runs once it skips the rules whose inputs did not change, not the samples that land */
   evaluations_per_second: number;
-  /** Where the evaluation rate came from: measured on this install (its pipeline's own evaluations, scaled to the tasks' cadence), projected from this install's rate per system (a what-if for a fleet other than this install's), the bench's rate per system (no rate of its own yet), or upper bound, every sample counted (no rate known at all) */
+  /** Where the evaluation rate came from: measured on this install (its pipeline's own evaluations, scaled to the tasks' cadence), projected from this install's rate per system (a sizing for a fleet other than this install's), the bench's rate per system (no rate of its own yet), or upper bound, every sample counted (no rate known at all) */
   evaluations_per_second_label: string;
   /**
      * Queues whose backlog is growing now: not keeping up on this machine, whatever the forecast says
@@ -10187,7 +10187,7 @@ export type PlatformViewOutputBody = {
      * @nullable
      */
   outposts: PlatformOutpostBody[] | null;
-  /** Where work is lost: each hop's in, out and loss per kind, newest window and last hour, and the end to end. Absent without a fleet-wide component read */
+  /** Lost work: each hop's in, out and loss per kind, newest window and last hour, and the end to end. Absent without a fleet-wide component read */
   pipeline?: PlatformPipelineBody;
   /** The server's clock when the view was read: uptime and the liveness pill are both judged against it, so they read one clock */
   read_at: string;
@@ -26955,7 +26955,7 @@ export const getSizePlatformCapacityUrl = () => {
 }
 
 /**
- * The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A figure left out is the live fleet's: with no polls, the polls the fleet runs now, scaled to the systems asked for; with no standards, drivers or calc rules per system, the fleet's. With basis bench, the polls and evaluations left out are the evaluation bench's corporate fleet's per system instead, and the answer names its basis. Only then does it read the fleet; it writes nothing. Gated by platform:read, fleet-wide.
+ * Sizes a deployment: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A figure left out is the live fleet's: with no polls, the polls the fleet runs now, scaled to the systems asked for; with no standards, drivers or calc rules per system, the fleet's. With basis bench, the polls and evaluations left out are the evaluation bench's corporate fleet's per system instead, and the answer names its basis. Only then does it read the fleet; it writes nothing. Gated by platform:read, fleet-wide.
  * @summary Size a deployment for volumes you name
  */
 export const sizePlatformCapacity = async (capacitySizeInputBody: NonReadonly<CapacitySizeInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<sizePlatformCapacityResponse> => {

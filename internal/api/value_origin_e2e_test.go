@@ -268,7 +268,7 @@ func TestAScheduledValueSaysScheduledBy(t *testing.T) {
 	if m.Label != "origin-rooms, poll rooms, scheduled by Booking Calendar" {
 		t.Errorf("label %q", m.Label)
 	}
-	if want := "Read by origin-rooms' rooms poll. Scheduled by Booking Calendar, which reports on this as one of its records."; m.Summary != want {
+	if want := "Read by origin-rooms' rooms poll. Scheduled by Booking Calendar."; m.Summary != want {
 		t.Errorf("summary %q, want %q", m.Summary, want)
 	}
 	p := r.props(t, r.owner, "/systems/huddle/properties")["call-state"]
@@ -286,7 +286,7 @@ func TestDeclaredPropertySaysDeclared(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := r.props(t, r.owner, "/components/room-pc/properties")["video-input"].Origin
-	if o == nil || o.Kind != "declared" || o.Driver != "" || o.Label != "declared" || o.Summary != "Declared by an operator, not observed." {
+	if o == nil || o.Kind != "declared" || o.Driver != "" || o.Label != "declared" || o.Summary != "Declared by an operator." {
 		t.Fatalf("declared origin = %+v", o)
 	}
 }

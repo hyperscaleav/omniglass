@@ -42,7 +42,7 @@ export function CreateModeChoice(props: { mode: CreateMode; onChange: (m: Create
   return (
     <div class="flex items-center gap-2" data-testid="create-mode">
       <SegmentedControl
-        label="How to start"
+        label="Start from"
         value={props.mode}
         onChange={(v) => props.onChange(v as CreateMode)}
         options={[
@@ -86,7 +86,7 @@ export default function TemplateCreate(props: { onDone: (href: string) => void; 
         {(t) => (
           <>
             <section class="flex flex-col gap-2 rounded-box border border-base-300 bg-base-200 p-3" data-testid="template-create-preview">
-              <Eyebrow label="What it creates" hint="Read from the template itself." />
+              <Eyebrow label="Contents" hint="Read from the template itself." />
               <Show when={t.description}><p class="text-sm text-base-content/70">{t.description}</p></Show>
               <TemplatePreview template={t} />
             </section>

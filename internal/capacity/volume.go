@@ -2,7 +2,7 @@ package capacity
 
 // Volume is what a deployment is asked to carry: the counts the forecast
 // multiplies by unit costs. It is an input, read from the running install or
-// typed into the what-if form; it carries no cost.
+// typed into the sizing form; it carries no cost.
 type Volume struct {
 	// SystemsByType counts systems by system type key. A system is an
 	// integrated whole of any kind (AV, security, fire); no type is special.

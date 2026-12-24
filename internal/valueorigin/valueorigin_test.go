@@ -78,7 +78,7 @@ func TestTheUpstreamIsNamedByItsLabel(t *testing.T) {
 	if got, want := o.Label(), "ucc-rooms, poll rooms, managed by UCC Platform"; got != want {
 		t.Errorf("label = %q, want %q", got, want)
 	}
-	if got, want := o.Summary(), "Read by ucc-rooms' rooms poll. Managed by UCC Platform, which reports on this as one of its records."; got != want {
+	if got, want := o.Summary(), "Read by ucc-rooms' rooms poll. Managed by UCC Platform."; got != want {
 		t.Errorf("summary = %q, want %q", got, want)
 	}
 }
@@ -96,14 +96,14 @@ func TestAScheduledValueSaysScheduledBy(t *testing.T) {
 	if got, want := o.Label(), "ucc-rooms, poll rooms, scheduled by Booking Calendar"; got != want {
 		t.Errorf("label = %q, want %q", got, want)
 	}
-	if got, want := o.Summary(), "Read by ucc-rooms' rooms poll. Scheduled by Booking Calendar, which reports on this as one of its records."; got != want {
+	if got, want := o.Summary(), "Read by ucc-rooms' rooms poll. Scheduled by Booking Calendar."; got != want {
 		t.Errorf("summary = %q, want %q", got, want)
 	}
 	r := o.Restrict()
 	if got, want := r.Label(), "scheduled by Booking Calendar"; got != want {
 		t.Errorf("restricted label = %q, want %q", got, want)
 	}
-	if got, want := r.Summary(), "Scheduled by Booking Calendar, a component outside your scope."; got != want {
+	if got, want := r.Summary(), "Scheduled by Booking Calendar."; got != want {
 		t.Errorf("restricted summary = %q, want %q", got, want)
 	}
 }
@@ -146,7 +146,7 @@ func TestProbeAndPlatformKeys(t *testing.T) {
 	if got, want := o.Label(), "outpost, https"; got != want {
 		t.Errorf("label = %q, want %q", got, want)
 	}
-	if got, want := o.Summary(), "Reported by the outpost itself over https, not by a driver's function."; got != want {
+	if got, want := o.Summary(), "Reported by the outpost itself over https."; got != want {
 		t.Errorf("summary = %q, want %q", got, want)
 	}
 	if p := lookup(t).Observed("health", "", "", writerclass.Platform); p.Kind != valueorigin.KindPlatform {
@@ -155,7 +155,7 @@ func TestProbeAndPlatformKeys(t *testing.T) {
 }
 
 func TestDeclaredDefaultCalculatedDerived(t *testing.T) {
-	if got := valueorigin.Declared().Summary(); got != "Declared by an operator, not observed." {
+	if got := valueorigin.Declared().Summary(); got != "Declared by an operator." {
 		t.Errorf("declared: %q", got)
 	}
 	if valueorigin.Declared().Label() != "declared" {
@@ -182,7 +182,7 @@ func TestRestrictKeepsOnlyTheUpstreamsName(t *testing.T) {
 	if got, want := o.Label(), "managed by Meeting Platform"; got != want {
 		t.Errorf("label = %q", got)
 	}
-	if s := o.Summary(); strings.Contains(s, "ucc-rooms") || s != "Managed by Meeting Platform, a component outside your scope." {
+	if s := o.Summary(); strings.Contains(s, "ucc-rooms") || s != "Managed by Meeting Platform." {
 		t.Errorf("summary leaks or omits: %q", s)
 	}
 }
@@ -254,7 +254,7 @@ func TestSeededSourcesReadAsTheScene(t *testing.T) {
 		if got, want := o.Label(), "seeded by the training scene"; got != want {
 			t.Errorf("%s label = %q, want %q", src, got, want)
 		}
-		if got, want := o.Summary(), "Seeded by the training scene, not observed by a device."; got != want {
+		if got, want := o.Summary(), "Seeded by the training scene."; got != want {
 			t.Errorf("%s summary = %q, want %q", src, got, want)
 		}
 		if strings.Contains(o.Label()+o.Summary(), "devseed") {
@@ -374,17 +374,17 @@ func TestAPushedValueNamesTheComponentByLabelInBothSentences(t *testing.T) {
 // it has one, and by its name when it has none (#3739).
 func TestOriginNamesTheManagingComponentByLabel(t *testing.T) {
 	o := lookup(t).Observed("participant-count", "Meeting Platform/https", "", writerclass.Collected)
-	if got := o.Summary(); got != "Read by ucc-rooms' rooms poll. Managed by Meeting Platform, which reports on this as one of its records." {
+	if got := o.Summary(); got != "Read by ucc-rooms' rooms poll. Managed by Meeting Platform." {
 		t.Errorf("without a label: %q", got)
 	}
 	o = labelled(t, "UCC Platform").Observed("participant-count", "Meeting Platform/https", "", writerclass.Collected)
-	if got := o.Summary(); got != "Read by ucc-rooms' rooms poll. Managed by UCC Platform, which reports on this as one of its records." {
+	if got := o.Summary(); got != "Read by ucc-rooms' rooms poll. Managed by UCC Platform." {
 		t.Errorf("with a label: %q", got)
 	}
 	if got := o.Label(); !strings.HasSuffix(got, "managed by UCC Platform") {
 		t.Errorf("label = %q, want it to end with managed by UCC Platform", got)
 	}
-	if got := o.Restrict().Summary(); got != "Managed by UCC Platform, a component outside your scope." {
+	if got := o.Restrict().Summary(); got != "Managed by UCC Platform." {
 		t.Errorf("restricted: %q", got)
 	}
 }

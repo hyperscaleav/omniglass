@@ -158,7 +158,7 @@ export function TrustKeyButton(props: {
               <PinnedKeyNotice refusal={s()} />
               <div class="flex flex-col gap-2">
                 <Eyebrow
-                  label="Why a key changes"
+                  label="Reasons"
                   hint="Trust the offered key only when you know which of these happened. Trusting makes it the pin and the outpost redials onto it once; the audit log records both keys and who trusted."
                 />
                 <div class="flex flex-wrap gap-1.5">

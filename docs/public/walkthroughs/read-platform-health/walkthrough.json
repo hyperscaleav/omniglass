@@ -1,12 +1,12 @@
 {
   "id": "read-platform-health",
   "title": "Read the platform's health",
-  "description": "From Home, open Platform health, read each section's one-line verdict, open a hop under where work is lost, open the outposts and the simulator's gaps, then open the server's panels on the Requests panel and follow the slowest route's figure onto its series on the server's platform component.",
+  "description": "From Home, open Platform health and read each section's one line, lost work, the outposts and the simulator's gaps.",
   "steps": [
     {
       "n": 1,
       "kind": "goto",
-      "caption": "Home's Platform tile carries the platform's verdict and how many outposts are not up.",
+      "caption": "Home's Platform tile shows the platform's health.",
       "still": "step-01.png"
     },
     {
@@ -18,93 +18,51 @@
     {
       "n": 3,
       "kind": "wait",
-      "caption": "The build, its uptime and the platform's health, each read from the platform's own components. Every section below is folded to one line, its health and the one number that matters.",
+      "caption": "Each section is one line, its health and one number.",
       "still": "step-03.png"
     },
     {
       "n": 4,
       "kind": "click",
-      "caption": "Open where work is lost. What is open is held in the address, so a reload keeps it.",
+      "caption": "Open Lost work.",
       "still": "step-04.png"
     },
     {
       "n": 5,
       "kind": "wait",
-      "caption": "Where work is lost follows a sample from its run to the store, hop by hop. Each hop reads a loss ratio, the share it took in and did not hand on. 0% is healthy.",
+      "caption": "Each hop reads a loss ratio. 0% is healthy.",
       "still": "step-05.png"
     },
     {
       "n": 6,
       "kind": "click",
-      "caption": "Open the outpost hop to read what counts as lost there.",
+      "caption": "Open the outposts.",
       "still": "step-06.png"
     },
     {
       "n": 7,
       "kind": "wait",
-      "caption": "The keys the hop is read from, and each outpost's own share of it. The same three keys read every hop.",
+      "caption": "One row per outpost. A figure never reported reads not reported.",
       "still": "step-07.png"
     },
     {
       "n": 8,
       "kind": "click",
-      "caption": "Open the outposts.",
+      "caption": "Open the simulator.",
       "still": "step-08.png"
     },
     {
       "n": 9,
       "kind": "wait",
-      "caption": "One row per outpost. A figure the outpost never reported reads not reported, never 0.",
+      "caption": "Each gap is a loss ratio too. 0 is healthy.",
       "still": "step-09.png"
-    },
-    {
-      "n": 10,
-      "kind": "click",
-      "caption": "Open the simulator's section.",
-      "still": "step-10.png"
-    },
-    {
-      "n": 11,
-      "kind": "wait",
-      "caption": "With a simulator connected, each gap is what the devices saw against what the platform collected, a loss ratio where 0 is healthy.",
-      "still": "step-11.png"
-    },
-    {
-      "n": 12,
-      "kind": "click",
-      "caption": "Open the server's panels. Requests ranks the slowest routes of the newest report window, highest first.",
-      "still": "step-12.png"
-    },
-    {
-      "n": 13,
-      "kind": "hover",
-      "caption": "A key's name teaches it. Rest on it to read what it measures.",
-      "still": "step-13.png"
-    },
-    {
-      "n": 14,
-      "kind": "wait",
-      "caption": "The figure is a series on the server's platform component, one link away.",
-      "still": "step-14.png"
-    },
-    {
-      "n": 15,
-      "kind": "click",
-      "caption": "Follow it.",
-      "still": "step-15.png"
-    },
-    {
-      "n": 16,
-      "kind": "wait",
-      "caption": "The server's platform component, the same detail as any device. Its request timing is a series like any other metric.",
-      "still": "step-16.png"
     }
   ],
-  "poster": "step-16.png",
+  "poster": "step-09.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 56.9,
-    "bytes": 1132215,
-    "previewBytes": 818680
+    "seconds": 43.9,
+    "bytes": 496517,
+    "previewBytes": 437422
   }
 }

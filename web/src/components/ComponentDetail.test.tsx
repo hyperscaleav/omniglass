@@ -943,7 +943,7 @@ describe("the component's outpost", () => {
     await server.settle();
     expect(within(panel).getByTestId("placement-phrase").textContent).toBe("outpost-a");
     // It sits in the Placement group, after where the component sits.
-    expect(panel.parentElement!.textContent).toMatch(/Placement.*Where it sits/s);
+    expect(panel.parentElement!.textContent).toMatch(/Placement.*Location/s);
     fireEvent.change(within(panel).getByLabelText("Outpost"), { target: { value: "outpost-b" } });
     fireEvent.click(within(panel).getByRole("button", { name: "Set outpost" }));
     await server.settle();

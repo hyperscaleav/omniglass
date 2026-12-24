@@ -662,6 +662,9 @@ The lines are tried in order, and the first that finds anything settles it. What
 - **Quote the line.** In YAML, a `#` after a space starts a comment, so an unquoted `any(members, #[...])` is cut short.
 - **A value lands once it is linked.** In the example, each device's record also says its room's ID (the platform's own words), so once a
   codec is linked it holds that ID, and the system can be matched through it.
+- **A record's own ID is this service's.** When a line compares the record's key, as `ucc-room-id` does in the
+  example, a component's value counts when this service gave it, or when the component or a person says it.
+  One that another service gave does not count.
 - **Only a `manages` entry has lines.** A match proposes a manages relationship and nothing else, so a
   `schedules` entry with `match` is refused at save: a booking service's records are related by a person.
 

@@ -175,7 +175,7 @@ describe("TimelineOverlay as the one home", () => {
     expect(item.textContent).toContain("the reply carried on, the intended value");
     expect(within(item).queryByTestId("command-detail")).toBeNull();
     fireEvent.click(within(item).getByRole("button", { name: "Details of power command 7" }));
-    expect(within(item).getByRole("group", { name: "How it settled" })).toBeTruthy();
+    expect(within(item).getByRole("group", { name: "Result" })).toBeTruthy();
     // Its permalink is the Timeline's, never the retired Activity tab.
     const link = within(item).getByRole("link", { name: "Link to this command" });
     expect(link.getAttribute("href")).toBe("/components/disp?tab=timeline&command=7");

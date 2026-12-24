@@ -177,7 +177,7 @@ func TestCapacityViewServesTheQueuesAndWhatItCannotSay(t *testing.T) {
 	}
 }
 
-// TestCapacitySizeIsPure: a what-if that names every figure answers from the
+// TestCapacitySizeIsPure: a sizing that names every figure answers from the
 // body alone. It reads nothing from the database through the capacity read,
 // and two calls with the same body answer the same.
 func TestCapacitySizeIsPure(t *testing.T) {
@@ -225,11 +225,11 @@ func TestCapacitySizeIsPure(t *testing.T) {
 	}
 	for _, q := range a.Queues {
 		if q.ActualUtilization != nil {
-			t.Errorf("%s has an actual in a what-if", q.Queue)
+			t.Errorf("%s has an actual in a sizing", q.Queue)
 		}
 	}
 	if n := gw.reads.Load(); n != 0 {
-		t.Errorf("the what-if made %d capacity reads, want 0", n)
+		t.Errorf("the sizing made %d capacity reads, want 0", n)
 	}
 	c.do(r.owner, http.MethodGet, "/platform/capacity", nil, http.StatusOK)
 	if n := gw.reads.Load(); n != 1 {
@@ -406,7 +406,7 @@ func assertEvaluationForecastHidden(t *testing.T, w capacityWire) {
 	}
 }
 
-// TestCapacitySizeLeftEmptyUsesTheFleetMix: a what-if that names only systems
+// TestCapacitySizeLeftEmptyUsesTheFleetMix: a sizing that names only systems
 // sizes them at the live fleet's load per system, so "Same as now" is true:
 // the polls the fleet runs now, scaled to the systems asked for. Sizing 500
 // systems is not zero, and 1,000 is twice 500.
@@ -443,7 +443,7 @@ func TestCapacitySizeLeftEmptyUsesTheFleetMix(t *testing.T) {
 	}
 }
 
-// TestCapacitySizeAtTheBenchsLoadPerSystem: a what-if sized with basis bench
+// TestCapacitySizeAtTheBenchsLoadPerSystem: a sizing at basis bench
 // reads the evaluation bench's corporate load per system, not this install's,
 // and says so; left out, the basis is this install's. The bench's evaluations
 // a second for 500 systems are 500 times its rate per system.
@@ -542,7 +542,7 @@ func TestCapacityViewPutsAGrowingBacklogFirst(t *testing.T) {
 }
 
 // TestCapacityWhatIfLabelsAnotherFleetsRateProjected: the live view says the
-// evaluation rate was measured on this install. A what-if for a fleet other
+// evaluation rate was measured on this install. A sizing for a fleet other
 // than the install's scales that measured rate per system, so it says
 // projected, not measured (#3617).
 func TestCapacityWhatIfLabelsAnotherFleetsRateProjected(t *testing.T) {
@@ -577,6 +577,6 @@ func TestCapacityWhatIfLabelsAnotherFleetsRateProjected(t *testing.T) {
 		t.Fatal(err)
 	}
 	if w.EvaluationsPerSecondLabel != capacity.ProjectedLabel {
-		t.Errorf("what-if for 500 systems label = %q, want %q", w.EvaluationsPerSecondLabel, capacity.ProjectedLabel)
+		t.Errorf("sizing for 500 systems label = %q, want %q", w.EvaluationsPerSecondLabel, capacity.ProjectedLabel)
 	}
 }
