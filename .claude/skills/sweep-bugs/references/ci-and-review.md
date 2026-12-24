@@ -20,6 +20,23 @@ Rerunning agent-review's failed jobs reviews with the context it had before: the
 the body as they were. After you change the issue or the body, push a new head (merge `main`
 in, never an empty commit) to get a review that reads the new text.
 
+## A review held for a red lint stays red on rerun
+
+When agent-review's plan runs while lint is red (most often a body still waiting for its
+story), it fails with "no review while lint failed". Rerunning the run's failed jobs fails the
+same way, even after a newer lint run passes: only the final job reruns, on the plan's old
+answer. A body edit does not help either, since the review starts only on a push, a label or
+a manual run. Once every check is green, rerun the plan job itself
+(`gh api -X POST repos/<owner>/<repo>/actions/jobs/<plan job id>/rerun`), as the workflow's
+own header says, or add the `review:deep` label.
+
+## A grouped PR reads as scope creep
+
+The reviewer checks each change against the issues the PR closes, and a sweep issue's
+out-of-scope line usually says the other findings have their own issues. On a PR that closes
+several sweep issues, it flags the other issues' fixes as unrelated, then withdraws once told
+the grouping was approved. Say so near the top of the body so the finding never comes up.
+
 ## Write the ruling into the issue
 
 When the architect picks an option that differs from the issue's acceptance criteria, edit the
