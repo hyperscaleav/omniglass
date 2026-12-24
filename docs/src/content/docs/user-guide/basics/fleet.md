@@ -678,7 +678,10 @@ its outpost, never the whole fleet, and stops while the browser tab is hidden.
 
 The page shows only what you can read. Without system read access you see the location
 tree with no contents; with no fleet access at all you see an empty page, not an error.
-An out-of-scope root is absent.
+
+The one thing you see past your scope is where your things are. A location you may not open, above
+something you can, shows as its name in plain text and nothing else, as [Explore](#explore) describes.
+A location with nothing of yours beneath it does not show at all.
 
 ## Limits today
 
