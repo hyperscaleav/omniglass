@@ -113,6 +113,16 @@ describe("calc rules", () => {
     expect(validateCalcDraft({ ...ok, name: "Old_Name" }, "Old_Name").name).toBeUndefined();
   });
 
+  it("says an empty required field is required", () => {
+    const e = validateCalcDraft(emptyCalcDraft());
+    for (const k of ["name", "reduce", "outputKey"] as const) expect(e[k], k).toMatch(/ is required/);
+    expect(e.input?.[0]).toMatch(/ is required/);
+    const bare = { ...emptyCalcDraft(), inputs: [] };
+    expect(validateCalcDraft(bare).inputs).toMatch(/ is required/);
+    const noAlias = { ...emptyCalcDraft(), inputs: [{ alias: "", key: "in-call", aliasEdited: true }] };
+    expect(validateCalcDraft(noAlias).input?.[0]).toMatch(/ is required/);
+  });
+
   it("sends a create body, an edit's changes only, and a preview candidate", () => {
     const d = draftFromCalcRule(rule);
     expect(d.inputs).toEqual([{ alias: "t", key: "room-temperature", aliasEdited: true }]);
