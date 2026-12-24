@@ -1,8 +1,7 @@
 import type { DeletePreviewOutputBody } from "../api/api.gen";
 
 // What a delete takes from other components and systems, as the server counts it
-// (#3820). It names none of them, since some may be outside what the reader may
-// see.
+// (#3820): of those the reader may see, none of them named.
 export type HistoryLost = Pick<DeletePreviewOutputBody, "components_losing_history" | "systems_losing_history">;
 
 const count = (n: number, one: string) => (n === 1 ? `1 ${one}` : `${n} ${one}s`);
