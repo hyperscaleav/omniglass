@@ -188,8 +188,9 @@ type lookedAgain struct {
 // and systems whose values have finished changing hands, and says whether it
 // found any. What a rule holds on a value that left (an open alarm, a streak)
 // it lets go of, as actorID, the alarm clearing with ClearReasonLinkEnded; what
-// another value holds up stays. A server that stops part way leaves the rows,
-// and the next look does it all again.
+// another value holds up stays. What it could not let go of, since another write
+// held it, and what a server that stops part way left, the next look does again:
+// a component's row goes only once all is let go of there.
 //
 // only, when set, is the one component or system to look at, at once: a rule on
 // its current values lets go before the record's older values have moved, and
@@ -199,15 +200,17 @@ func (p *PG) lookAgain(ctx context.Context, actorID, only string) (bool, error) 
 	if err != nil || len(looked) == 0 {
 		return false, err
 	}
+	kept := map[string]bool{}
 	for _, h := range held {
 		if _, err := p.releaseSeries(ctx, actorID, h, clearCause{ClearReasonLinkEnded, "the record it stood on is not about this component any more"}); err != nil {
 			slog.Warn("a rule held on a record that left could not be released", "facility", "rules", "rule", h.ruleID, "component", h.component, "error", err.Error())
+			kept[h.component] = true
 		}
 	}
 	var ids []int64
 	var comps, systems []string
 	for _, l := range looked {
-		if l.moving {
+		if l.moving || kept[l.component] {
 			continue
 		}
 		ids = append(ids, l.id)

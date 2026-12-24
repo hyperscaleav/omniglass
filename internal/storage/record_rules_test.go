@@ -265,6 +265,35 @@ func TestAnEndWaitsForTheEvaluationInFlight(t *testing.T) {
 	r.nothingHeld("codec-1", "after the end")
 }
 
+// An alarm that could not be let go of when its link ended, since another write
+// held its series, is let go of by the next pass.
+func TestAnEndThatCouldNotLetGoTriesAgain(t *testing.T) {
+	t.Parallel()
+	r := newStartRig(t)
+	r.offRule("off", 0)
+	r.sends("cloud", sent{"d1", "off", 1, r.hour(0)})
+	r.hand("d1", "codec-1")
+	r.looks()
+	r.ticks()
+	if n := r.alarms("codec-1", "cleared_at is null"); n != 1 {
+		t.Fatalf("codec-1 has %d open alarms, want the one the end is to clear", n)
+	}
+	var rule string
+	r.must(r.conn.QueryRow(r.ctx, `select id::text from component_event_rule where name = 'off'`).Scan(&rule))
+	tx, err := r.conn.Begin(r.ctx)
+	r.must(err)
+	defer func() { _ = tx.Rollback(r.ctx) }()
+	r.must(storage.ExportLockRuleSeries(r.ctx, tx, rule, r.ids["codec-1"], ""))
+	r.must(r.gw.EndRelationship(r.ctx, "", r.relationship("manages_relationship", "cloud", "d1"), allRelScopes()))
+	storage.ExportWaitRecordValues(r.gw)
+	r.must(tx.Rollback(r.ctx))
+	if n := r.alarms("codec-1", "cleared_at is null"); n != 1 {
+		t.Fatal("the alarm cleared while its series was held: the test proves nothing")
+	}
+	r.must(r.gw.SettleRecordValues(r.ctx))
+	r.nothingHeld("codec-1", "after the next pass")
+}
+
 // A streak that ran out just before an end raises its alarm, as the sweep would
 // have, and the end then clears it with its reason. One not yet run out raises
 // nothing.
