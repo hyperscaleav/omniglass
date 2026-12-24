@@ -313,21 +313,49 @@ func eventOwners(args []any, comps, syss []string) (string, []any) {
 	return "(" + parts[0] + " or " + parts[1] + ")", args
 }
 
+// aboutSomethingSQL keeps a service's rows (alias, its subject columns) to those
+// about a component or system: one range, newest first, of the table's upstream
+// index (event_upstream_ts_idx, log_line_upstream_arrival_idx), so a page stops
+// at its limit however many records the service reports.
+func aboutSomethingSQL(alias, subject string) string {
+	return alias + ".upstream_component_id is not null and num_nonnulls(" + subject + ") = 1"
+}
+
+// everLinkedSQL is whether the managing component ($1) has had a manages or
+// schedules relationship to the component or the system (SQL expressions, one of
+// them null). A reader who may view
+// everything is asked this of each row of the page (offset 0 keeps it from
+// becoming a join), not of everything the component manages.
+func everLinkedSQL(component, system string) string {
+	return `(exists (select 1 from ` + recordRows + ` r where r.upstream_component_id = $1::uuid and r.downstream_component_id = ` + component + ` offset 0)
+			or exists (select 1 from ` + recordRows + ` r where r.upstream_component_id = $1::uuid and r.downstream_system_id = ` + system + ` offset 0))`
+}
+
 // ReportedEvents lists the events the managing component reported on the components and
 // systems it manages or schedules inside rng, newest first. It reads the managing component's own
 // events through event_upstream_ts_idx and keeps those on an owner the
 // reader may view.
 func (p *PG) ReportedEvents(ctx context.Context, managerID string, rng HistoryRange, limit int, compRead, sysRead scope.Set, only ...ReportedOwner) (ReportedEvents, error) {
-	owners, err := reportedOwnersOf(ctx, p.pool, managerID, compRead, sysRead, only...)
-	if err != nil {
-		return ReportedEvents{}, err
-	}
 	var out ReportedEvents
-	if len(owners.components)+len(owners.systems) == 0 || limit <= 0 {
+	if limit <= 0 {
 		return out, nil
 	}
 	bound, args := rng.predicate("e.ts", managerID, limit+1)
-	cond, args := eventOwners(args, owners.components, owners.systems)
+	_, narrowed := onlyOwner(only)
+	cond := aboutSomethingSQL("e", "e.component_id, e.system_id") + " and " + everLinkedSQL("e.component_id", "e.system_id")
+	if narrowed || !compRead.All || !sysRead.All {
+		owners, err := reportedOwnersOf(ctx, p.pool, managerID, compRead, sysRead, only...)
+		if err != nil {
+			return ReportedEvents{}, err
+		}
+		if len(owners.components)+len(owners.systems) == 0 {
+			return out, nil
+		}
+		// One thing's events are found by the thing instead.
+		if cond, args = eventOwners(args, owners.components, owners.systems); !narrowed {
+			cond = aboutSomethingSQL("e", "e.component_id, e.system_id") + " and " + cond
+		}
+	}
 	rows, err := p.pool.Query(ctx, fmt.Sprintf(`
 		select e.id, e.ts, et.name, e.instance, e.message, e.attributes, e.owner_kind, coalesce(e.component_id, e.system_id)::text,
 			`+ownerNameSQL("coalesce(e.component_id, e.system_id)")+`
@@ -370,27 +398,38 @@ func (p *PG) ReportedLogs(ctx context.Context, managerID string, rng HistoryRang
 	if one, narrowed := onlyOwner(only); narrowed && one.Kind == "system" {
 		return ReportedLogs{}, nil
 	}
-	owners, err := reportedOwnersOf(ctx, p.pool, managerID, compRead, scope.Set{}, only...)
-	if err != nil {
-		return ReportedLogs{}, err
-	}
 	var out ReportedLogs
 	bound, args := rng.predicate(logArrival, managerID, limit+1)
 	cond, args, err := filter.where(args)
 	if err != nil {
 		return out, err
 	}
-	if len(owners.components) == 0 || limit <= 0 {
+	if limit <= 0 {
 		return out, nil
 	}
-	args = append(args, owners.components)
+	_, narrowed := onlyOwner(only)
+	about := aboutSomethingSQL("log_line", "log_line.component_id") + " and " + everLinkedSQL("log_line.component_id", "null::uuid")
+	if narrowed || !compRead.All {
+		owners, err := reportedOwnersOf(ctx, p.pool, managerID, compRead, scope.Set{}, only...)
+		if err != nil {
+			return ReportedLogs{}, err
+		}
+		if len(owners.components) == 0 {
+			return out, nil
+		}
+		args = append(args, owners.components)
+		about = fmt.Sprintf("log_line.component_id = any($%d::uuid[])", len(args))
+		if !narrowed {
+			about = aboutSomethingSQL("log_line", "log_line.component_id") + " and " + about
+		}
+	}
 	rows, err := p.pool.Query(ctx, fmt.Sprintf(`
 		select log_line.id, ts, `+ownerNameSQL("log_line.component_id")+`, log_line.component_id::text, instance, source,
 			coalesce(severity, ''), coalesce(facility, ''), message, attributes, labels, coalesce(correlation_id, ''), received_at, %s
 		from log_line
-		where log_line.upstream_component_id = $1::uuid and log_line.component_id = any($%d::uuid[]) and %s%s
+		where log_line.upstream_component_id = $1::uuid and %s and %s%s
 		order by %s desc, log_line.id desc
-		limit $2`, logUpstreamCols, len(args), bound, cond, logArrival), args...)
+		limit $2`, logUpstreamCols, about, bound, cond, logArrival), args...)
 	if err != nil {
 		return out, fmt.Errorf("storage: read the lines %s reported: %w", managerID, err)
 	}

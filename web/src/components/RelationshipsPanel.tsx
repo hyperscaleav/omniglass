@@ -318,7 +318,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
       ? ` The driver's match will not link it to ${entityLabel({ label: row.rel.downstream_label, name: row.rel.downstream })} again.`
       : "";
     const body =
-      `Values already there stay. New ones land nowhere until you match it again, from Unmatched on ${upstream}'s page.` +
+      `Values already there stay. New ones are kept, but do not show there until you match it again, from Unmatched on ${upstream}'s page.` +
       (row.rel.type === "manages" ? " Commands can no longer be sent through it, and what was already sent stays in the history." : "") +
       matched;
     if (!(await confirmAction({ title: `End "${sentence(row, details().get(endKey(row)))}"?`, body, confirmLabel: "End", tone: "danger" }))) return;
@@ -781,7 +781,7 @@ function TypeCard(props: {
     ...(described()
       ? [{
           key: "what",
-          label: "What it is",
+          label: "Description",
           headClass: "w-56",
           cellClass: "text-xs text-base-content/70",
           cell: (u: UnmatchedRecord) => <For each={whatItIs(u)}>{(line) => <Truncate text={line} />}</For>,

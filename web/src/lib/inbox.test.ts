@@ -27,4 +27,8 @@ describe("inboxEntryHref", () => {
   it("leads to the component's Activity, by uuid", () => {
     expect(inboxEntryHref({ component_id: "c-1" })).toBe("/components/c-1?tab=timeline");
   });
+
+  it("leads a system alarm to its system", () => {
+    expect(inboxEntryHref({ component_id: "", system_id: "s-1" })).toBe("/systems/s-1");
+  });
 });

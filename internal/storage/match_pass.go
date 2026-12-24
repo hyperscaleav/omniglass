@@ -968,7 +968,7 @@ func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) error {
 	if _, err := tx.Exec(ctx, `
 		select 1 from (select * from unnest($1::uuid[], $2::uuid[], $3::text[]) as u(service, key_id, value) order by 1, 2, 3) u
 		cross join lateral (select from service_record m
-			where m.service_id = u.service and m.key_id = u.key_id and m.value = u.value for update) m`,
+			where m.service_id = u.service and m.key_id = u.key_id and m.value = u.value for no key update) m`,
 		services, keyIDs, values); err != nil {
 		return fmt.Errorf("storage: hold the records the pass writes: %w", err)
 	}
@@ -1017,6 +1017,10 @@ func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) error {
 			decided_at = case when s.outcome is distinct from v.outcome or s.candidate_ids is distinct from v.cands::uuid[]
 				then now() else s.decided_at end,
 			-- A candidate offered before keeps its time; a new one starts now.
+			-- What an unlinked record is offered changed: its metric series start
+			-- afresh, so a link that starts here takes them whole.
+			proposal = s.proposal + case when v.link = '' and v.offers and f.fresh
+				and exists (select 1 from unnest(v.cands::uuid[]) c(id) where s.proposed_since[array_position(s.candidate_ids, c.id)] is null) then 1 else 0 end,
 			proposed_since = case when v.offers and f.fresh then array(
 				select coalesce(s.proposed_since[array_position(s.candidate_ids, c.id)], now())
 				from unnest(v.cands::uuid[]) with ordinality as c(id, n) order by c.n) else '{}' end

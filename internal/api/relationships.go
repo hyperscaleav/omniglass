@@ -313,7 +313,7 @@ func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		Path:          "/relationships/{id}:purge",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Purge an ended relationship",
-		Description:   "Removes an ended relationship and its whole history, for one that was never true (made by mistake). An audit row records who purged it. A live relationship is a 409: end it with DELETE first. One that a command not settled yet was sent through is a 409 naming the command. Gated by component:update or system:update, and it needs update on both ends, since it removes history either side may need.",
+		Description:   "Removes an ended relationship and its whole history, for one that was never true (made by mistake). The values that came through it leave the system or component and go back to the record, for the right relationship to show. Alarms already closed stay. An audit row records who purged it. A live relationship is a 409: end it with DELETE first. One that a command not settled yet was sent through is a 409 naming the command. Gated by component:update or system:update, and it needs update on both ends, since it removes history either side may need.",
 	}), []string{"component", "update"}, []string{"system", "update"}), func(ctx context.Context, in *relationshipIDInput) (*struct{}, error) {
 		if err := gw.PurgeRelationship(ctx, actorID(ctx), in.ID, relationshipScopes(ctx, a)); err != nil {
 			return nil, mapRelationshipErr(err)

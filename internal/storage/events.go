@@ -34,6 +34,8 @@ type EventWrite struct {
 	Attributes []byte
 	Source     string
 	TS         time.Time
+	// Record is read as MetricSampleWrite's.
+	Record *RecordRef
 }
 
 // Event is a stored occurrence row (read side).
@@ -155,13 +157,14 @@ func (p *PG) writeEventSets(ctx context.Context, tx pgx.Tx, sets []eventSet) err
 	// fails the statement as a data exception (IsRefusedWrite).
 	attrs := make([]*string, len(evs))
 	sources := make([]string, len(evs))
-	namespaces := make([]string, len(evs))
+	namespaces, records := make([]string, len(evs)), make([]string, len(evs))
 	for i, ev := range evs {
+		records[i] = ev.Record.id()
 		at := ev.TS
 		if at.IsZero() {
 			at = time.Now().UTC()
 		}
-		if ts[i], err = clock.cap(ctx, ev.Key, at); err != nil {
+		if ts[i], err = clock.cap(ctx, ev.Key, ev.Record, at); err != nil {
 			return err
 		}
 		if len(ev.Attributes) > 0 {
@@ -179,19 +182,19 @@ func (p *PG) writeEventSets(ctx context.Context, tx pgx.Tx, sets []eventSet) err
 	// order by construction, not by trusting the sequence to follow the
 	// insert's row order.
 	rows, err := tx.Query(ctx, `with u as (
-			select * from unnest($1::timestamptz[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[], $11::text[])
-				with ordinality as u(ts, kind, owner, key, instance, origin, message, attrs, source, ns, ord)
+			select * from unnest($1::timestamptz[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[], $11::text[], $12::text[])
+				with ordinality as u(ts, kind, owner, key, instance, origin, message, attrs, source, ns, record, ord)
 		), a as (
 			select u.ord, nextval(pg_get_serial_sequence('event', 'id')) as id from u
 		), ins as (
-			insert into event (id, ts, owner_kind, component_id, system_id, location_id, outpost_id, event_type_id, instance, origin, message, attributes, provenance, source, upstream_component_id)
+			insert into event (id, ts, owner_kind, component_id, system_id, location_id, outpost_id, event_type_id, instance, origin, message, attributes, provenance, source, upstream_component_id, record_id)
 			overriding system value
 			select a.id, u.ts, u.kind,
 				case when u.kind = 'component' then u.owner::uuid end,
 				case when u.kind = 'system' then u.owner::uuid end,
 				case when u.kind = 'location' then u.owner::uuid end,
 				case when u.kind = 'outpost' then u.owner::uuid end,
-				coalesce(et.id, qt.id), u.instance, u.origin, u.message, u.attrs::jsonb, 'observed', u.source, $10::uuid
+				coalesce(et.id, qt.id), u.instance, u.origin, u.message, u.attrs::jsonb, 'observed', u.source, $10::uuid, nullif(u.record, '')::uuid
 			from u
 			join a on a.ord = u.ord
 			left join event_type_in_effect() et on et.name = u.key and u.ns = ''
@@ -199,7 +202,7 @@ func (p *PG) writeEventSets(ctx context.Context, tx pgx.Tx, sets []eventSet) err
 			returning id
 		)
 		select a.id from a join ins on ins.id = a.id order by a.ord`,
-		ts, kinds, arcs, keys, instances, origins, messages, attrs, sources, w.managedBy(), namespaces)
+		ts, kinds, arcs, keys, instances, origins, messages, attrs, sources, w.managedBy(), namespaces, records)
 	var ids []int64
 	if err == nil {
 		ids, err = pgx.CollectRows(rows, pgx.RowTo[int64])

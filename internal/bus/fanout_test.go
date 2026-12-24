@@ -47,8 +47,8 @@ func TestSplitIdentified(t *testing.T) {
 // ADR-2865; empty for the owner's own value),
 // naming its service and endpoint in source, admitted only for a collected
 // key, with the id of each relationship that placed one; two records about
-// one system share its rows. A record no relationship names lands on nothing
-// and is counted as unmatched, dated by the server's clock and naming only
+// one system share its rows. A record no relationship names lands about itself
+// (#3820) and is listed as unmatched, dated by the server's clock and naming only
 // catalog keys; one that is no valid record is dropped whole.
 func TestPlanFanOut(t *testing.T) {
 	t0 := time.Date(2026, 10, 29, 9, 0, 0, 0, time.UTC)
@@ -70,10 +70,14 @@ func TestPlanFanOut(t *testing.T) {
 		{Key: "ucc-room-id", Value: "zr-a2"}: {Kind: "system", ID: "sys-a", RelationshipID: "rel-a2"},
 		{Key: "ucc-room-id", Value: "zr-b"}:  {Kind: "system", ID: "sys-b", RelationshipID: "rel-b"}, // named by no sample
 	}
-	p := planFanOut(fanned, "observer-1", "meetings-cloud", "webhook", owners, fanCatalog(), t0.Add(time.Hour), nil)
+	p := planFanOut(fanned, "observer-1", "meetings-cloud", "webhook", owners, nil, fanCatalog(), t0.Add(time.Hour), nil)
 
-	if len(p.rows.Metrics) != 1 || len(p.rows.Events) != 1 || len(p.rows.Properties) != 0 {
-		t.Fatalf("rows = %+v, want zr-a's metric and event only", p.rows)
+	if len(p.rows.Metrics) != 2 || len(p.rows.Events) != 1 || len(p.rows.Properties) != 1 {
+		t.Fatalf("rows = %+v, want zr-a's metric and event, and zr-x's metric and property", p.rows)
+	}
+	if x, s := p.rows.Metrics[1], p.rows.Properties[0]; x.OwnerKind != "record" || x.Value != 2 || !x.TS.Equal(t0) || x.Record == nil || x.Record.Value != "zr-x" ||
+		s.OwnerKind != "record" || s.Record != x.Record {
+		t.Errorf("zr-x's rows = %+v and %+v, want both about the record zr-x, linked to nothing", x, s)
 	}
 	m := p.rows.Metrics[0]
 	if m.OwnerKind != "system" || m.OwnerID != "sys-a" || m.Instance != "cam-1" || m.Source != "meetings-cloud/webhook" || m.Value != 3 {

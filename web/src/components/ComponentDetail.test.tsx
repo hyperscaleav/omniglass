@@ -123,6 +123,7 @@ function world(w: World = {}): Table {
     "/calc-rules": { calc_rules: [] },
     "/dependency-proposals": { proposals: [] },
     "/components/{name}:listTags": { tags: [] },
+    "/components/{name}:previewDelete": { components_losing_history: 0, systems_losing_history: 0 },
     "/components/{name}/effective-tags": { tags: [] },
     "/components/{name}/effective-variables": { variables: [] },
     "/components/{name}/effective-secrets": { secrets: [] },
@@ -506,10 +507,29 @@ describe("Delete, by the host's way out", () => {
     fireEvent.click(await within(blade).findByRole("tab", { name: "Configure" }));
     await clickDelete(blade);
     const ask = await screen.findByRole("alertdialog");
-    fireEvent.click(within(ask).getByRole("button", { name: "Delete component" }));
+    const go = within(ask).getByRole("button", { name: "Delete component" }) as HTMLButtonElement;
+    await waitFor(() => expect(go.disabled).toBe(false));
+    fireEvent.click(go);
     expect((await within(ask).findByRole("alert")).textContent).toContain("system slot it staffs");
     expect(r.server.callsTo("DELETE", `/components/${CID}`)).toHaveLength(1);
     expect(r.controller().stack().length).toBe(1);
+  });
+
+  // A service keeps what it reported about other components, so its delete
+  // takes their history (#3820). Asked when the dialog opens, never by the page.
+  it("warns how many components lose history, asked only when the dialog opens", async () => {
+    const r = await mountBlade("/web/explore", { over: { "/components/{name}:previewDelete": { components_losing_history: 7, systems_losing_history: 0 } } });
+    const blade = await screen.findByRole("dialog");
+    fireEvent.click(await within(blade).findByRole("tab", { name: "Configure" }));
+    // Every read the open tab starts has answered before this looks, so one
+    // that asked for the preview would be here.
+    await r.server.settle();
+    expect(r.server.callsTo("GET", `/components/${CID}:previewDelete`)).toHaveLength(0);
+    await clickDelete(blade);
+    const ask = await screen.findByRole("alertdialog");
+    expect((await within(ask).findByTestId("delete-warning")).textContent).toContain("7 other components lose history if you delete this.");
+    expect(r.server.callsTo("GET", `/components/${CID}:previewDelete`)).toHaveLength(1);
+    expect(r.server.callsTo("DELETE", `/components/${CID}`)).toHaveLength(0);
   });
 
   it("on the page, leaves for Explore", async () => {

@@ -8,6 +8,10 @@ import type { DeleteBlocker, DeleteRefusal } from "../api/api.gen";
 
 export type ConfirmTone = "danger" | "action";
 
+// Warning is what is said before the act. refused is an act the server would
+// not do: the dialog then says why and offers no confirm button.
+export type Warning = { text: string; refused?: boolean };
+
 export type ConfirmRequest = {
   // The dialog's heading: a question that names the thing.
   title: string;
@@ -16,6 +20,10 @@ export type ConfirmRequest = {
   // The confirm button's label: the verb ("Delete", "Revoke", "Discard").
   confirmLabel: string;
   tone?: ConfirmTone;
+  // What else the act costs, asked of the server once, as the dialog opens
+  // (#3820), or null for nothing to say. The confirm button waits for the
+  // answer, so nobody confirms before the warning shows.
+  warning?: () => Promise<Warning | null>;
   // The act, run inside the dialog. Resolves the request true on success;
   // a throw keeps the dialog open with the error (and any blockers) shown.
   run?: () => Promise<unknown>;

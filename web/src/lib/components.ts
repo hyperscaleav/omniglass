@@ -1,4 +1,5 @@
 import { api } from "../api/client";
+import type { HistoryLost } from "./delete_warning";
 import { nameCheckOf, type NameCheck } from "./namecheck";
 import { query } from "@solidjs/router";
 
@@ -178,6 +179,14 @@ export type { NameCheck } from "./namecheck";
 export async function checkComponentRename(name: string, to: string): Promise<NameCheck> {
   const { error } = await api.POST("/components/{name}:rename", { params: { path: { name } }, body: { name: to, validate_only: true } });
   return nameCheckOf(error, to);
+}
+
+// previewDeleteComponent is how many components and systems lose history when
+// this one is deleted (#3820): a count, naming none.
+export async function previewDeleteComponent(name: string): Promise<HistoryLost> {
+  const { data, error } = await api.GET("/components/{name}:previewDelete", { params: { path: { name } } });
+  if (error) throw error;
+  return data!;
 }
 
 export async function deleteComponent(name: string): Promise<void> {

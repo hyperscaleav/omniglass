@@ -621,7 +621,9 @@ func TestAVariableWriteAndDeletingItsOwnerNeverDeadlock(t *testing.T) {
 	}()
 	waitFor(1, "the variable write")
 	deleted := make(chan error, 1)
-	go func() { deleted <- r.f.gw.DeleteComponent(r.ctx, "", "w-1", r.f.all, r.f.all) }()
+	go func() {
+		deleted <- r.f.gw.DeleteComponent(r.ctx, "", "w-1", r.f.all, r.f.all, storage.Edits{Components: r.f.all, Systems: r.f.all})
+	}()
 	waitFor(2, "the delete")
 	if _, err := blocker.Exec(r.ctx, `select 1`); err != nil {
 		t.Fatal(err)
@@ -742,7 +744,7 @@ func TestDeletingTheOwnerOfAVariablesLastRowIsRefused(t *testing.T) {
 	// w-1's ping endpoint goes first: a component owning endpoints is not
 	// deleted, and the delete is what this exercises.
 	mustExec(t, r.f.conn, `delete from endpoint where component = (select id from component where name = 'w-1')`)
-	err := r.f.gw.DeleteComponent(r.ctx, "", "w-1", r.f.all, r.f.all)
+	err := r.f.gw.DeleteComponent(r.ctx, "", "w-1", r.f.all, r.f.all, storage.Edits{Components: r.f.all, Systems: r.f.all})
 	if !errors.Is(err, storage.ErrVariableInUse) {
 		t.Fatalf("deleting the owner of w-limit's last row: err = %v, want ErrVariableInUse", err)
 	}

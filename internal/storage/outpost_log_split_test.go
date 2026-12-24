@@ -47,8 +47,13 @@ func TestLogLineIsComponentOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("probe log_line.component_id: %v", err)
 	}
-	if nullable != "NO" {
-		t.Error("log_line.component_id is nullable; the single owner of a component-only table is mandatory")
+	// Empty only on a line a service reported about a record linked to nothing
+	// (#3820): the line names the record instead.
+	if _, err := conn.Exec(ctx, `insert into log_line (ts, message) values (now(), 'nobody')`); err == nil || !strings.Contains(err.Error(), "log_line_subject_check") {
+		t.Errorf("a log line about nothing: %v, want it refused by log_line_subject_check", err)
+	}
+	if nullable != "YES" {
+		t.Error("log_line.component_id is not nullable, so a line about an unlinked record has nowhere to land")
 	}
 	for _, con := range []string{"log_line_owner_arc_check", "log_line_owner_kind_check"} {
 		if constraintExists(t, conn, con) {

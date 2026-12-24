@@ -289,7 +289,7 @@ func (p *PG) UpdateOutpost(ctx context.Context, actorID, name string, patch Outp
 // unknown name is ErrOutpostNotFound. Audited before the row is gone; the actor is
 // the deleter (unaffected by the cascade) and audit_log.resource_id is plain
 // text, not a foreign key, so the deleted outpost's user id survives there.
-func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, action scope.Set, use SecretUse) error {
+func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, action scope.Set, edits Edits, use SecretUse) error {
 	if err := RejectAddressForm("outpost", name); err != nil {
 		return err
 	}
@@ -312,6 +312,16 @@ func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, acti
 		return ErrOutpostNotFound
 	} else if err != nil {
 		return fmt.Errorf("storage: delete outpost lookup %q: %w", name, err)
+	}
+	if componentID != nil {
+		if err := lockAdvisory(ctx, tx, recordServiceLock(*componentID)); err != nil {
+			return err
+		}
+		// What its platform component reported about others goes too, so the
+		// delete takes the right to edit each of them, as a component's does.
+		if err := refuseHistoryOutside(ctx, tx, *componentID, edits); err != nil {
+			return err
+		}
 	}
 	// The before image carries the name. Keying on the user id is right (a rename
 	// must not orphan the row), but without the image the row is unresolvable: the
@@ -357,6 +367,9 @@ func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, acti
 	// Its platform component goes with it (#1625), once the outpost row that
 	// names it is gone.
 	if componentID != nil {
+		if err := noteServiceGone(ctx, tx, *componentID); err != nil {
+			return err
+		}
 		c, err := scanComponent(tx.QueryRow(ctx, `delete from component where id = $1 returning `+componentCols, *componentID))
 		if err != nil {
 			return fmt.Errorf("storage: delete outpost %q's platform component: %w", name, err)
@@ -368,6 +381,7 @@ func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, acti
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("storage: commit delete outpost: %w", err)
 	}
+	p.settleRecordValues()
 	return nil
 }
 

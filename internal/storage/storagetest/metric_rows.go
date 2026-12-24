@@ -20,12 +20,12 @@ import (
 // source_rule_version, source_rule_id, event_id, command_id, upstream_component_id).
 const MetricRows = `(select m.id, m.ts, s.owner_kind, s.component_id, s.system_id, s.location_id, s.outpost_id,
 		s.metric_type_id, s.instance, m.value, s.provenance, s.source, m.source_rule, m.source_rule_version,
-		m.source_rule_id, null::bigint as event_id, null::bigint as command_id, s.upstream_component_id
+		m.source_rule_id, null::bigint as event_id, null::bigint as command_id, s.upstream_component_id, s.record_id
 	from metric m join metric_series s on s.id = m.series_id
 	union all
 	select d.id, d.ts, s.owner_kind, s.component_id, s.system_id, s.location_id, s.outpost_id,
 		s.metric_type_id, s.instance, d.value, s.provenance, s.source, null, null, null, d.event_id, d.command_id,
-		s.upstream_component_id
+		s.upstream_component_id, s.record_id
 	from metric_declared d join metric_series s on s.id = d.series_id)`
 
 // wideMetricCols is every column of the wide shape a planted row may name,

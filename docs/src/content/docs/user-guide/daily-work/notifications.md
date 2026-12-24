@@ -14,9 +14,9 @@ disappears from your inbox ([alarms and actions](/concepts/health-and-alarms/ala
 ## Your inbox
 
 The bell in the top bar counts what you have not read, and opens **Inbox**: newest first, each entry
-the alarm's rendered message, its component, and the rule that told you. **Mark read** marks one,
+the alarm's rendered message, its component or system, and the rule that told you. **Mark read** marks one,
 **Mark all read** the rest, and **Unread only** filters to what is left. Opening an entry's component
-marks it read too.
+or system marks it read too.
 
 Each entry also says when the alarm was raised, and when it was cleared if the entry is about that,
 in your own time zone. An entry from before this was added may still hold a UTC time in its message as

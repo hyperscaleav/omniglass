@@ -123,7 +123,7 @@ func TestADeletedComponentCostsOnlyItsOwnWebhookCounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := gw.DeleteComponent(ctx, "", gone.Name, all, all); err != nil {
+	if err := gw.DeleteComponent(ctx, "", gone.Name, all, all, storage.Edits{Components: all, Systems: all}); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
 	five := 5

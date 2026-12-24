@@ -60,7 +60,7 @@ func latestObservedPerInstanceSQL(lane, value, col string) string {
 	}
 	return walk + `
 		select x.value, x.ts, x.provenance, x.instance, ` + sourceRendered("x") + stamp + `, coalesce(x.upstream_component_id::text, '') from ` + newest + ` x
-		where ` + liveInstanceSQL("x.instance", "x.source", "x.upstream_component_id", "$1", "$2", "$4", "$3", "$5") + `
+		where ` + liveInstanceSQL("x.instance", "x.source", "x.upstream_component_id", "x.record_id", "$1", "$2", "$4", "$3", "$5") + `
 		order by x.ts desc, x.id desc`
 }
 
@@ -85,16 +85,40 @@ func observedPerspectivesSQL(lane, value, col string) (walk, newest string) {
 					  and x.provenance = 'observed' and (x.source, x.instance) > (inst.source, inst.instance)
 					order by x.source, x.instance limit 1) nx)`, lane, col)
 	newest = fmt.Sprintf(`(
-			select distinct on (i.instance, n.upstream_component_id, %[4]s) n.value, n.ts, n.id, n.provenance, i.instance, i.source, n.upstream_component_id
-			from inst i,
-				lateral (select %[2]s as value, ts, provenance, id, upstream_component_id from %[1]s
-					where owner_kind = $1 and %[3]s = $2 and %[1]s_type_id = (select k.id from %[1]s_type_in_effect() k where k.name = $3)
-					  and instance = i.instance and source = i.source and provenance = 'observed'
-					order by ts desc, id desc limit 1) n
+			select distinct on (i.instance, n.upstream_component_id, %[1]s) n.value, n.ts, n.id, n.provenance, i.instance, i.source, n.upstream_component_id, n.record_id
+			from inst i cross join lateral (%[2]s) n
 			where n.value is not null
-			order by i.instance, n.upstream_component_id, %[4]s, n.ts desc, n.id desc)`, lane, value, col,
-		sourceKeySQL("i.source", "n.upstream_component_id"))
+			order by i.instance, n.upstream_component_id, %[1]s, n.ts desc, n.id desc)`, sourceKeySQL("i.source", "n.upstream_component_id"),
+		newestObservedSQL(col, "$2", "(select k.id from property_type_in_effect() k where k.name = $3)", "i.instance", "i.source", value))
 	return walk, newest
+}
+
+// newestObservedSQL is the newest observed property row of one observer (a
+// source) at one instance of a key on an owner, as (value, ts, id, provenance,
+// source, upstream_component_id, record_id). Where the observer is a service it
+// is the newest of each record the service is still linked to the owner by,
+// since an ended link's last value would hide what another still reports; with
+// none left it is the newest there is, for the reader to call not live. Each row
+// is an index probe. col is the owner's column, and value the column expression
+// read as value; the rest are SQL expressions.
+func newestObservedSQL(col, owner, typeID, instance, source, value string) string {
+	from := `from property where ` + col + ` = ` + owner + ` and property_type_id = ` + typeID + ` and instance = ` + instance + `
+			and source = ` + source + ` and provenance = 'observed'`
+	// The owner's own column, which its index serves: a coalesce of the two
+	// would read every link the service has.
+	linkedTo := "false"
+	switch col {
+	case "component_id", "system_id":
+		linkedTo = "r.downstream_" + col + " = " + owner
+	}
+	const cols, newest = `, ts, id, provenance, source, upstream_component_id, record_id `, ` order by ts desc, id desc limit 1`
+	return `with top as materialized (select ` + value + ` as value` + cols + from + newest + `),
+			linked as materialized (select n.* from top cross join lateral (select sr.id from ` + recordRows + ` r
+					join service_record sr on sr.service_id = r.upstream_component_id and sr.key_id = r.key_id and sr.value = r.value
+					where top.record_id is not null and r.ended_at is null and r.upstream_component_id = top.upstream_component_id
+						and ` + linkedTo + `) l
+				cross join lateral (select ` + value + ` as value` + cols + from + ` and record_id = l.id` + newest + `) n)
+			select * from linked union all select * from top where not exists (select 1 from linked)`
 }
 
 // latestObservedMetricPerInstanceSQL is latestObservedPerInstanceSQL on the
@@ -105,7 +129,7 @@ func observedPerspectivesSQL(lane, value, col string) (walk, newest string) {
 // lane's days.
 func latestObservedMetricPerInstanceSQL(lane string) string {
 	return `select x.value, x.ts, x.provenance, x.instance, ` + sourceRendered("x") + `, coalesce(x.upstream_component_id::text, '') from ` +
-		observedMetricPerspectivesSQL(lane, liveInstanceSQL("s.instance", "s.source", "s.upstream_component_id", "$1", "$2::uuid", "$4", "$3", "$5")) + ` x
+		observedMetricPerspectivesSQL(lane, liveInstanceSQL("s.instance", "s.source", "s.upstream_component_id", "s.record_id", "$1", "$2::uuid", "$4", "$3", "$5")) + ` x
 	order by x.ts desc, x.id desc`
 }
 
@@ -117,11 +141,13 @@ func latestObservedMetricPerInstanceSQL(lane string) string {
 // instancePerspectivesSQL). lane is the metric lane's days.
 func observedMetricPerspectivesSQL(lane, where string) string {
 	return `(
-		select distinct on (s.instance, s.upstream_component_id, ` + sourceKeySQL("s.source", "s.upstream_component_id") + `) n.value, n.ts, n.id, s.provenance, s.instance, s.source, s.upstream_component_id
+		select distinct on (s.instance, s.upstream_component_id, ` + sourceKeySQL("s.source", "s.upstream_component_id") + `) n.value, n.ts, n.id, s.provenance, s.instance, s.source, s.upstream_component_id, s.record_id
 		from metric_series s cross join lateral (` + metricNewestSQL("s.id", lane) + `) n
 		where ` + metricSeriesWhere("s", "$1", "$2::uuid", "(select k.id from metric_type_in_effect() k where k.name = $3)") + `
 		  and s.provenance = 'observed' and ` + where + `
-		order by s.instance, s.upstream_component_id, ` + sourceKeySQL("s.source", "s.upstream_component_id") + `, n.ts desc, n.id desc)`
+		-- Of two records of one service, the one still linked comes first.
+		order by s.instance, s.upstream_component_id, ` + sourceKeySQL("s.source", "s.upstream_component_id") + `,
+			` + linkStandsSQL("s.upstream_component_id", "s.record_id", "$1", "$2::uuid") + ` desc, n.ts desc, n.id desc)`
 }
 
 // sourceKeySQL is a row's source as two rows of one perspective compare it
@@ -141,11 +167,11 @@ func sourceKeySQL(source, managedBy string) string {
 // no reader can draw the line elsewhere. It is live when its observer is
 // (observerLiveSQL) and its instance is (instanceLiveSQL). Each argument is a
 // SQL expression: the instance, the source, the row's managing component
-// (upstream_component_id), the owner kind, the owner's arc (its uuid), the
+// (upstream_component_id) and the record it named (record_id), the owner kind, the owner's arc (its uuid), the
 // transport names as a text array (transportNames), the key's name, and the
 // native probe keys as a text array (probekeys.Native).
-func liveInstanceSQL(instance, source, managedBy, ownerKind, arc, transports, key, native string) string {
-	return "(" + observerLiveSQL(instance, source, managedBy, ownerKind, arc, transports, key, native) +
+func liveInstanceSQL(instance, source, managedBy, record, ownerKind, arc, transports, key, native string) string {
+	return "(" + observerLiveSQL(instance, source, managedBy, record, ownerKind, arc, transports, key, native) +
 		" and " + instanceLiveSQL(instance, ownerKind, arc, transports, key, native) + ")"
 }
 
@@ -153,9 +179,9 @@ func liveInstanceSQL(instance, source, managedBy, ownerKind, arc, transports, ke
 // (ADR-2877 point 6), still reports the key at the row's instance. A row a
 // service reported (ADR-1282) names `<component>/<endpoint>`, an endpoint the
 // service holds and the owner does not, so it is live while that endpoint
-// exists, its driver still emits the key, and the service has a live
-// manages relationship to the owner. Once that ends nothing more reaches
-// the owner, so its last value is frozen.
+// exists, its driver still emits the key, and the link it came through stands
+// (linkStandsSQL). Once that ends nothing more reaches the owner, so its last
+// value is frozen.
 // A record a service pushed (#3633) names no transport after the slash, as a
 // push sender's own name does not, so no endpoint need be there: it is live
 // while the service's relationship to the owner is.
@@ -167,21 +193,35 @@ func liveInstanceSQL(instance, source, managedBy, ownerKind, arc, transports, ke
 // reading is frozen, since nothing prunes a series' latest row. Age cannot
 // tell it apart, because a property is transition-only and a live, unchanged
 // value carries an old ts.
-func observerLiveSQL(instance, source, managedBy, ownerKind, arc, transports, key, native string) string {
+func observerLiveSQL(instance, source, managedBy, record, ownerKind, arc, transports, key, native string) string {
 	return fmt.Sprintf(`(case when %[2]s is not null then
 			(not (regexp_replace(%[1]s, '^.*/', '') = any(%[5]s::text[]))
 				or exists (select 1 from endpoint e
 					where e.component = %[2]s and e.name = regexp_replace(%[1]s, '^.*/', '')
 					  and %[8]s))
-			and exists (select 1 from `+recordRows+` r
-				where r.ended_at is null and r.upstream_component_id = %[2]s
-					and ((%[3]s = 'component' and r.downstream_component_id = %[4]s)
-						or (%[3]s = 'system' and r.downstream_system_id = %[4]s)))
+			and %[9]s
 		else %[1]s = '' or not (%[1]s = any(%[5]s::text[]))
 			or exists (select 1 from endpoint e
 				where %[3]s = 'component' and e.component = %[4]s and e.name = %[1]s
 				  and %[8]s)
-		end)`, source, managedBy, ownerKind, arc, transports, key, native, endpointEmitsSQL("e", key, instance, native))
+		end)`, source, managedBy, ownerKind, arc, transports, key, native, endpointEmitsSQL("e", key, instance, native),
+		linkStandsSQL(managedBy, record, ownerKind, arc))
+}
+
+// linkStandsSQL is whether the link a value came through still stands: a live
+// relationship from the service that reported it to its owner, for the record
+// it names. Two records of one service about one component are two links, and
+// one ending leaves the other's values standing. A value stored before values
+// named their record (#3820) stands while any link of the service to the owner
+// does. A value no service reported stands. Each argument is an SQL expression:
+// the value's managing component and record, the owner's kind and its uuid.
+func linkStandsSQL(managedBy, record, ownerKind, arc string) string {
+	return fmt.Sprintf(`(%[1]s is null or exists (select 1 from `+recordRows+` r
+				where r.ended_at is null and r.upstream_component_id = %[1]s
+					and ((%[3]s = 'component' and r.downstream_component_id = %[4]s)
+						or (%[3]s = 'system' and r.downstream_system_id = %[4]s))
+					and (%[2]s is null or exists (select 1 from service_record sr
+						where sr.id = %[2]s and sr.key_id = r.key_id and sr.value = r.value))))`, managedBy, record, ownerKind, arc)
 }
 
 // instanceLiveSQL is whether an observed row's instance still names a value

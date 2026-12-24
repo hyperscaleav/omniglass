@@ -66,7 +66,7 @@ Wait
 Type "# It names each post's room: relate the huddle's room to the huddle system, where its calls land"
 Enter
 Wait
-Type `omniglass relationship create --type observation --upstream "$ucc" --key ucc-room-id --value zr-huddle-north --downstream-kind system --downstream "$huddle" | jq -c '{upstream_verb, downstream, key, value}'`
+Type `omniglass relationship create --type manages --upstream "$ucc" --key ucc-room-id --value zr-huddle-north --downstream-kind system --downstream "$huddle" | jq -c '{upstream_verb, downstream, key, value}'`
 Enter
 Wait
 Hide
