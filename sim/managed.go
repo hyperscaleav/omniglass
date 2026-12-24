@@ -12,8 +12,31 @@ import (
 // reaches a component through the world it lists (Rooms.Manage), and the
 // component's family says what each request does to its state
 // (spec.ManagedFace), so neither knows the other's state paths. A component
-// this simulator does not serve cannot be reached: the world may list it,
-// but another simulator holds it.
+// another simulator serves (a lab runs one per site) is reached through that
+// one, which the world names (#3984, SetRemoteManaged).
+
+// RemoteManaged is the component of that name as the simulator beside the
+// named outpost serves it, false when that simulator cannot be asked or does
+// not serve it.
+type RemoteManaged func(outpost, component string) (spec.Managed, bool)
+
+// SetRemoteManaged sets how the engine's platforms reach a component another
+// simulator serves. Without one they reach only their own.
+func (e *Engine) SetRemoteManaged(f RemoteManaged) {
+	e.seamMu.Lock()
+	e.remote = f
+	e.seamMu.Unlock()
+}
+
+// Managed is the component of that name this engine serves, as a platform can
+// act on it: what a simulator answers another with.
+func (e *Engine) Managed(hostname string) (spec.Managed, bool) {
+	c := e.byHostname(hostname)
+	if c == nil || c.managed == nil {
+		return nil, false
+	}
+	return managedComponent{c}, true
+}
 
 // Manage is the listed component with this id, as the platform that lists it
 // can act on it.
@@ -26,7 +49,13 @@ func (r goRooms) Manage(id string) (spec.Managed, bool) {
 			continue
 		}
 		peer := r.d.peerSrc(l.Name)
-		if peer == nil || peer.managed == nil {
+		if peer == nil {
+			if l.Outpost == "" || r.d.remoteSrc == nil {
+				return nil, false
+			}
+			return r.d.remoteSrc(l.Outpost, l.Name)
+		}
+		if peer.managed == nil {
 			return nil, false
 		}
 		return managedComponent{peer}, true

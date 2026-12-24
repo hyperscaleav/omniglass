@@ -26,7 +26,7 @@ func refusal(status int, message string) spec.HTTPResponse {
 
 // managedBy is the component the request names, or the refusal that says why
 // there is none: the platform lists no such id (404), or lists it and cannot
-// reach it (409), as when another simulator holds it.
+// reach it (409), as when the simulator that serves it does not answer.
 func managedBy(d spec.Component, r spec.HTTPRequest) (spec.Managed, spec.HTTPResponse, bool) {
 	id := r.Params["id"]
 	rooms := spec.RoomsOf(d)

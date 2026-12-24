@@ -32,6 +32,7 @@ type Engine struct {
 	reqPub     RequestPublisher
 	diffPub    DiffPublisher
 	hit        func(Hit)
+	remote     RemoteManaged
 	sessionPub SessionEventPublisher
 	// obs counts what every component's faces were sent and how each request
 	// settled, kept by component id so a rebuilt component counts on.
@@ -694,6 +695,18 @@ func (e *Engine) SetHitReporter(f func(Hit)) {
 	e.seamMu.Unlock()
 }
 
+// remoteManaged asks the seam SetRemoteManaged set, so one set after a
+// component starts serving reaches it.
+func (e *Engine) remoteManaged(outpost, component string) (spec.Managed, bool) {
+	e.seamMu.RLock()
+	f := e.remote
+	e.seamMu.RUnlock()
+	if f == nil {
+		return nil, false
+	}
+	return f(outpost, component)
+}
+
 // installSeams points a component's observer fields at adapters that read the
 // engine's current seams, so a seam set after a component starts serving reaches
 // it without writing fields its listeners are reading.
@@ -704,6 +717,7 @@ func (e *Engine) installSeams(dev *Component) {
 	dev.productSrc = e.productIdentity
 	dev.addrSrc = e.hostAddrs
 	dev.peerSrc = e.byHostname
+	dev.remoteSrc = e.remoteManaged
 	dev.memo = &e.rooms
 	dev.observe = e.obs.component(dev.ComponentID, dev.Hostname)
 	dev.Logger = func(l RequestLog) {

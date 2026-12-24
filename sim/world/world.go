@@ -86,7 +86,11 @@ type Site struct {
 	// TimeZone is the IANA zone the site's calendar is read in (#3219): the
 	// scenario's, or the site's own when it overrides it. Empty is UTC.
 	TimeZone string `json:"time_zone,omitempty"`
-	Rooms    []Room `json:"rooms"`
+	// Outpost is the outpost whose simulator serves this site's components,
+	// where that is not the simulator holding this world (#3984). Empty for a
+	// site this simulator serves itself.
+	Outpost string `json:"outpost,omitempty"`
+	Rooms   []Room `json:"rooms"`
 }
 
 // Room is a place with a system built to a standard, and the components planned
@@ -359,6 +363,8 @@ type Listing struct {
 	Slot                 string
 	System               string
 	Site, Building, Room string
+	// Outpost is the site's (Site.Outpost).
+	Outpost string
 }
 
 // Listed is the components the named service lists, in id order: every component
@@ -391,7 +397,7 @@ func (w *World) Listed(service string) []Listing {
 					continue
 				}
 				out = append(out, Listing{ID: d.ID, Name: d.Name, Type: d.Platform, Firmware: d.Firmware, Product: d.Product,
-					Profile: d.Profile, Slot: d.Slot, System: r.System, Site: s.Name, Building: r.Building, Room: r.Name})
+					Profile: d.Profile, Slot: d.Slot, System: r.System, Site: s.Name, Building: r.Building, Room: r.Name, Outpost: s.Outpost})
 			}
 		}
 	}
