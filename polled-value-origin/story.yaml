@@ -1,0 +1,33 @@
+title: A value a poll read says so
+description: A display's model number names the poll that read it, on the page and in the API.
+setup:
+  - post: /components
+    body: { name: history-demo-display, label: History demo display, product: boreal-edge-55, location: hq-tower-12-01 }
+  - post: /endpoints
+    body: { component: history-demo-display, driver: boreal-edge-web, outpost: edge-hq, inputs: { host: 127.60.0.250, login: sim-boreal-login } }
+  - pause: 10
+steps:
+  - goto: /components/history-demo-display?tab=configure
+    caption: This display has an endpoint, so a poll can read it.
+  - cli:
+      run: |-
+        omniglass endpoint poll run history-demo-display/http identity | grep -A1 -E '"name": "(model|serial)-number"'
+      shows: model-number
+    caption: Run its identity poll. It reads the model number and serial number.
+  - goto: /components/history-demo-display?tab=telemetry
+    caption: The Telemetry tab lists both as read values, not defaults.
+  - wait: { text: "SN-" }
+    caption: The serial number has no default. It is what the poll read.
+  - click: { role: tab, name: Configure }
+    caption: Now open the Configure tab.
+  - click: '[data-property="model-number"] >> nth=-1 >> role=button[name="Show resolution"]'
+    caption: Open the model number.
+  - wait: { text: "identity poll over http" }
+    caption: Origin names the poll. The reported row wins over the contract default.
+    hold: 2000
+    poster: true
+  - cli:
+      run: |-
+        omniglass component property list history-demo-display | grep -A20 '"property_type_name": "model-number"' | grep -m2 -E '"(value|summary)"'
+      shows: identity poll
+    caption: The API and command line say the same.
