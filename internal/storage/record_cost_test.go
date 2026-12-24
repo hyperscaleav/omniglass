@@ -285,3 +285,57 @@ func TestQueryCostOfALandingBesideQuietRecordsWithValues(t *testing.T) {
 	})
 	readsNoMore(t, r, "with aged as")
 }
+
+// One slice of the values links left to move reads only its own lane's moves:
+// however many moves of another lane wait in the queue (every approved link's
+// rules move stays to the end), the read of the next slice stops inside its lane
+// (#3820). There are ten records an item, each with a log line move, and five
+// rules moves: an index that does not lead with the lane is skipped through
+// once for each record, so the pages read are what is held.
+func TestQueryCostOfASliceOfValuesBesideOtherLanesMoves(t *testing.T) {
+	t.Parallel()
+	r := querycost.Check(t, querycost.Path{
+		Name:         "move one slice of a record's events beside the rules and log line moves of many links",
+		LogEveryPlan: true,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw, _ := serviceOfRecords(t, db, items*10, items*10)
+			release := storage.ExportHoldRecordValues(gw)
+			t.Cleanup(release)
+			db.Exec(t, `insert into record_value_move (lane, component_id) select 'rules', c.id from component c, generate_series(1, 5) n
+				where c.name like 'codec-%' order by n, c.name`)
+			// And every record's log lines wait, behind the one record's events.
+			db.Exec(t, `insert into record_value_move (lane, record_id, component_id, from_at, until_at)
+				select 'log_line', r.id, c.id, now() - interval '1 day', now() from service_record r join component c on c.name = replace(r.value, 'R-', 'codec-')`)
+			db.Exec(t, `insert into record_value_move (lane, record_id, component_id, from_at, until_at)
+				select 'event', r.id, c.id, now() - interval '1 day', now() from service_record r join component c on c.name = 'codec-1' where r.value = 'R-1'`)
+			db.Exec(t, `analyze`)
+			return func() error {
+				more, err := storage.ExportMoveRecordValues(ctx, gw)
+				if err == nil && !more {
+					err = fmt.Errorf("found no move to take")
+				}
+				return err
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var left, rules int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) filter (where lane = 'event'), count(*) filter (where lane <> 'event') from record_value_move`).Scan(&left, &rules); err != nil {
+				t.Fatal(err)
+			}
+			if left != 0 || rules != items*60 {
+				t.Errorf("%d event moves and %d others left, want none and %d", left, rules, items*60)
+			}
+		},
+	})
+	readsNoMore(t, r, "from record_value_move m where m.lane")
+	for sql, large := range r.Large.Costs {
+		if !strings.Contains(sql, "from record_value_move m where m.lane") {
+			continue
+		}
+		small := r.Small.Costs[sql]
+		if large.Pages/max(large.Calls, 1) > small.Pages/max(small.Calls, 1)+2 {
+			t.Errorf("it reads %d pages at %d items and %d at %d: it must not grow\n%s\n%s", small.Pages, r.Small.Items, large.Pages, r.Large.Items, sql, large.Plan)
+		}
+	}
+}
