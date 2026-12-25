@@ -12,10 +12,9 @@ screenshots:
       - action: wait
         selector: "[data-testid=alarm-detail] ol li"
     # The panel says how long ago the alarm was raised and each line of its
-    # timeline happened, and behind it the system's since line and its Alarms
-    # box, all count from the capture's own clock.
+    # timeline happened, and behind it the system's Alarms box, all count from
+    # the capture's own clock.
     mask:
-      - "[data-testid=since-line] >> xpath=ancestor::div[1]"
       - "[data-testid=alarms-box]"
       - "[data-testid=alarm-detail]"
   - id: alarm-queue

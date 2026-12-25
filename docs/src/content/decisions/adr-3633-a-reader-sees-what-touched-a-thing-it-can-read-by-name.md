@@ -20,6 +20,8 @@ refs: [3633, 3764, 3040, 3100]
   3. **Plain text in the console.** The console names the thing by its label, or its name when it has no
      label, as it names a value's origin. A root with no id reads as "an alarm on Main PDU" and links
      nowhere; a health header reads "impacted by Main PDU" with no link.
+     nowhere. **Amended (2026-12-25, #4050):** the cause no longer shows in a health header. The Alarms
+     card names it on the alarm's row, "caused by Main PDU", as plain text with no link.
   4. **What stays hidden.** The reader cannot open the outside thing or read any of its other data. A list of
      relationships leaves out each one whose other end the reader cannot read, and says nothing of it: no
      name and no count ([ADR-3624](/developer/architecture/decisions/adr-3624/) decision 9). A slot's

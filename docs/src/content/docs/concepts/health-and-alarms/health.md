@@ -213,8 +213,8 @@ unchanged: a cause never moves a value, so an outage is an outage whoever caused
 The reads carry it: `cause` and `root_alarm` on the health explanation and on each transition. A reader
 whose `component:read` admits the root's component gets it in full; any other reader gets the
 component's name and label alone, with no id
-([ADR-3869](/developer/architecture/decisions/adr-3869/)). The console reads **Outage · impacted by
-switch-1**, linked when the reader can open switch-1 and plain text when not.
+([ADR-3869](/developer/architecture/decisions/adr-3869/)). The console's header states the health only. **Alarms** names the root on each alarm's row, **caused
+by switch-1**, as plain text, and the alarm's side panel links switch-1 when the reader can open it.
 
 The stored shape is what service levels read ([#2607](#where-health-goes-next)), with no second
 record: **experienced availability** is the share of a window an owner read `healthy`; **attributable

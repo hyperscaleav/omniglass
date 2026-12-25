@@ -74,6 +74,10 @@ export default function AlarmRows<T extends RowAlarm>(props: {
   // Taller rows with a hairline between, for a page that is all alarms.
   roomy?: boolean;
   onOpen: (alarm: T) => void;
+  // Name the cause on a row whose cause is not listed with it (#4050), as plain
+  // text: the cause's component, its label where it has one. A page whose
+  // header used to say "caused by" says it here.
+  causeName?: boolean;
   // The snooze menu's surface key (a createUniqueId the list owns).
   surface: string;
 }): JSX.Element {
@@ -83,6 +87,8 @@ export default function AlarmRows<T extends RowAlarm>(props: {
   // What has cleared says nothing about how bad an open cause is now.
   const worse = (g: CauseGroup<T>): string | undefined =>
     g.caused.filter((c) => g.alarm.clearedAt || !c.clearedAt).map((c) => c.severity).reduce<string | undefined>((w, s) => (scale().rank(s) > scale().rank(w ?? g.alarm.severity) ? s : w), undefined);
+
+  const causeOf = (a: T): string => (props.causeName && a.caused ? (a.root ? a.root.component_label || a.root.component || "another alarm" : "an upstream outage") : "");
 
   const Row = (p: { a: T; group?: CauseGroup<T>; under?: boolean; last?: boolean }) => {
     const open = () => !!p.group && props.folds.isOpen(p.a.id);
@@ -115,6 +121,13 @@ export default function AlarmRows<T extends RowAlarm>(props: {
             {p.a.message}<AlarmInstance instance={p.a.instance} />
           </Tooltip>
           <SnoozedBadge short class="hidden @2xl:inline-flex" alarm={wire()} />
+          <Show when={!p.under && causeOf(p.a)}>
+            {(name) => (
+              <span data-testid="alarm-cause" class={`col-span-2 col-start-2 ${p.group && p.group.caused.length > 0 ? "row-start-4" : "row-start-3"} min-w-0 truncate pt-1 text-xs text-muted @2xl:col-auto @2xl:row-auto @2xl:shrink-0 @2xl:pt-0`}>
+                caused by {name()}
+              </span>
+            )}
+          </Show>
           <Show when={p.group && p.group.caused.length > 0 && p.group}>
             {(g) => (
               <span class="col-span-2 col-start-2 row-start-3 inline-flex items-center gap-1.5 justify-self-start pt-1 @2xl:col-auto @2xl:row-auto @2xl:shrink-0 @2xl:pt-0" onClick={(e) => e.stopPropagation()}>

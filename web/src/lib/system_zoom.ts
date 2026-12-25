@@ -345,6 +345,7 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
   }
   // The system's own open alarms (#3200), a standard rule's evaluation over its
   // slots together: on the system, about the slots it names.
+  const slotLabels = new Map((health.slots ?? []).map((r) => [r.name, entityLabel(r)] as const));
   for (const a of health.alarms ?? []) {
     rows.push({
       id: a.id,
@@ -353,7 +354,8 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
       instance: a.instance ?? "",
       component: "",
       componentId: null,
-      slotLabel: "",
+      // The slots it is about, by label, once each (#4050).
+      slotLabel: [...new Set((a.slots ?? []).map((x) => (x.slot ? slotLabels.get(x.slot) ?? x.slot : "")).filter(Boolean))].join(", "),
       where: "on the system",
       outsideSlot: false,
       raisedAt: a.raised_at,
