@@ -12,6 +12,8 @@ import MemberRows, { hasSystems } from "./MemberRows";
 import OutsideSlotNotice from "./OutsideSlotNotice";
 import AddComponentLink from "./AddComponentLink";
 import AlarmsBox from "./AlarmsBox";
+import Tooltip from "./ui/Tooltip";
+import { slotWorth } from "../lib/alarm_on";
 import AtAGlance from "./AtAGlance";
 import { orderMembers, starredOf, systemGlanceLive } from "../lib/glance";
 import SystemEmpty from "./SystemEmpty";
@@ -173,20 +175,28 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
   // What an alarm is on: this system, or the component or child system it names,
   // which opens over the page. On a narrow row the name is too small to aim at,
   // and the panel the row opens has it.
+  // The component by its label, as the Components list names it, with its name
+  // in the hint; the name where it has no label. The slot follows only where the
+  // label does not already say it (#4050).
+  const labelOf = (a: AlarmRow) => {
+    const c = a.componentId ? (comps.data ?? []).find((x) => x.id === a.componentId) : (systemsList.data ?? []).find((x) => x.id === a.systemId);
+    return c ? entityLabel({ name: c.name, label: c.label }) : a.component;
+  };
+  const nameOf = (a: AlarmRow) => (a.componentId ? (comps.data ?? []).find((x) => x.id === a.componentId)?.name : undefined) ?? a.component;
   const alarmOn = (a: AlarmRow) => (
     <>
       <Show when={a.owner !== "system"} fallback="This system">
-        <Show when={a.componentId ?? a.systemId} fallback={a.component}>
+        <Show when={a.componentId ?? a.systemId} fallback={labelOf(a)}>
           {(on) => (
-            <button type="button" class="pointer-events-none max-w-full cursor-pointer truncate align-bottom hover:underline @lg:pointer-events-auto"
-              onClick={(e) => { e.stopPropagation(); openMember(on(), a.owner === "child" ? "system" : "component"); }}>
-              {a.component}
-            </button>
+            <Tooltip type="button" content={nameOf(a)} class="pointer-events-none max-w-full cursor-pointer truncate align-bottom hover:underline @lg:pointer-events-auto"
+              onClick={(e: MouseEvent) => { e.stopPropagation(); openMember(on(), a.owner === "child" ? "system" : "component"); }}>
+              {labelOf(a)}
+            </Tooltip>
           )}
         </Show>
       </Show>
       {/* The slot it is about, by its label: a short fact, never a sentence. */}
-      <Show when={a.slotLabel}>{" · "}{a.slotLabel}</Show>
+      <Show when={slotWorth(labelOf(a), a.slotLabel)}>{(slot) => <>{" · "}{slot()}</>}</Show>
     </>
   );
   const mapDecl = createMemo(() => {

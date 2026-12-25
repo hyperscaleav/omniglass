@@ -70,7 +70,7 @@ const noGlance = { keys: [], properties: [], metrics: [], instances: [], members
 
 // What the API answers for this system and its place. A test that wants the page
 // to read something else passes it here (or sets a route on the server later).
-function world(over: { actions?: string[]; health?: unknown; slots?: unknown[]; fleet?: unknown; systems?: unknown[]; locations?: unknown[]; standards?: unknown[]; glance?: unknown; members?: unknown[]; rules?: unknown[]; relationships?: unknown; me?: Me } = {}): Table {
+function world(over: { actions?: string[]; components?: unknown[]; health?: unknown; slots?: unknown[]; fleet?: unknown; systems?: unknown[]; locations?: unknown[]; standards?: unknown[]; glance?: unknown; members?: unknown[]; rules?: unknown[]; relationships?: unknown; me?: Me } = {}): Table {
   return {
     "/auth/me": over.me ?? me,
     "/severity-levels": { severity_levels: SEEDED_LEVELS },
@@ -89,7 +89,7 @@ function world(over: { actions?: string[]; health?: unknown; slots?: unknown[]; 
     "/systems/{name}/system-event-rules": { system_event_rules: over.rules ?? [] },
     "/systems/{name}/relationships": over.relationships ?? { system: "boardroom", relationships: [], hidden: 0 },
     "/systems": { systems: over.systems ?? [{ id: SID, name: "boardroom", label: "Boardroom", standard: "huddle-room", location_id: room, actions: over.actions ?? ["update", "delete", "rename"] }] },
-    "/components": { components: [{ id: MIC, name: "mic-1", label: "", actions: [] }] },
+    "/components": { components: over.components ?? [{ id: MIC, name: "mic-1", label: "", actions: [] }] },
     "/component-types": { component_types: [] },
     "/system-types": { system_types: [] },
     "/locations": { locations: over.locations ?? [{ id: room, name: "boardroom-a", label: "Boardroom A", location_type: "room", actions: ["update"] }] },
@@ -851,6 +851,38 @@ describe("the Alarms box holds the system's own alarms", () => {
 // At a glance (#3163, #3069): the system's own starred values and each
 // member's, from the one system glance view: the server picks them from each
 // value's provenance, so the page reads no endpoint list and no driver catalog.
+// What an alarm row says it is on (#4050): the component's label, its name in
+// the hint, and the slot only where the label does not already say it.
+describe("the Alarms card's on cell", () => {
+  const cell = async (components: unknown[]) => {
+    await mountPage(undefined, world({ components }));
+    const box = await screen.findByTestId("alarms-box");
+    return within(box.querySelector<HTMLElement>("[data-alarm=al-1]")!).getByTestId("alarm-on");
+  };
+
+  it("names the component by its label, then the slot", async () => {
+    expect(await cell([{ id: MIC, name: "hq-mic-1", label: "Wall Mic", actions: [] }])).toHaveTextContent(/^Wall Mic · Room Microphone$/);
+  });
+
+  it("falls back to the name when the component has no label", async () => {
+    expect(await cell([{ id: MIC, name: "mic-1", label: "", actions: [] }])).toHaveTextContent(/^mic-1 · Room Microphone$/);
+  });
+
+  it("leaves the slot out when the label says it, or says it with a number", async () => {
+    expect(await cell([{ id: MIC, name: "hq-mic-1", label: "Room Microphone", actions: [] }])).toHaveTextContent(/^Room Microphone$/);
+    cleanup();
+    expect(await cell([{ id: MIC, name: "hq-mic-1", label: "Room Microphone 2", actions: [] }])).toHaveTextContent(/^Room Microphone 2$/);
+  });
+
+  it("keeps the component's name for the hint", async () => {
+    const on = await cell([{ id: MIC, name: "hq-mic-1", label: "Wall Mic", actions: [] }]);
+    // jsdom hover is unreliable: a Tab keydown, then the focus (the kobalte skill).
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    on.querySelector("button")!.focus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("hq-mic-1");
+  });
+});
+
 describe("a system's At a glance", () => {
   const mute = { property_type_name: "mute", label: "Mute", value: "on", is_set: false, from_contract: true, observed_at: ago(0) };
   const callState = { property_type_name: "call-state", label: "Call State", value: "active", is_set: false, from_contract: false, observed_at: ago(0) };
@@ -1085,7 +1117,7 @@ describe("a system's recorded health on its page (#3645)", () => {
     const row = strip.querySelector<HTMLElement>("[data-alarm=al-kid]")!;
     fireEvent.click(within(row).getByRole("button", { name: /^Acknowledge/ }));
     await waitFor(() => expect(server.callsTo("POST", `/systems/${HALF}/alarms/al-kid:acknowledge`)).toHaveLength(1));
-    fireEvent.click(within(strip).getByRole("button", { name: "half-a" }));
+    fireEvent.click(within(strip).getByRole("button", { name: "Half A" }));
     expect((await screen.findByRole("dialog")).getAttribute("aria-labelledby")).toBe(`blade-title-system-${HALF}`);
   });
 
