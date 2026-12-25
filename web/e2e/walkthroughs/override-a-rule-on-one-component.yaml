@@ -4,20 +4,20 @@
 # reads overridden here, and every other display of the product keeps the
 # rule's own severity.
 title: Override a rule on one component
-description: Open a display's rules, raise one rule's severity on that display alone, and see the field marked overridden here while the rest still inherit.
+description: Raise one rule's severity on one display, and leave every other display as it was.
 steps:
   - goto: /components/hq-classroom-1-class-display-1?tab=configure
-    caption: The classroom's main display. Its Configure tab lists the rules that apply to it, and how each reaches it.
+    caption: The Configure tab of a classroom's main display lists its rules.
   - click: { role: button, name: Show how display-powered-off applies here }
-    caption: Display powered off reaches it through its product. Open it to see each field as it applies here.
+    caption: This one comes through its product. Open it.
   - click: { role: button, name: Override Severity for display-powered-off }
-    caption: Every field is inherited from the rule. Override the severity on this display alone.
+    caption: Override the severity here.
   - select: { target: { role: combobox, name: Severity for display-powered-off }, value: high }
-    caption: This one is the classroom's only screen, so it matters more here. Raise it to high.
+    caption: It is the classroom's only screen, so raise it to high.
   - click: { role: button, name: Save Severity for display-powered-off }
-    caption: Save it. The override lands on this display's own binding; the product's other displays are untouched.
+    caption: Save it. The other displays keep theirs.
   - wait: { selector: '[data-testid="rule-fields-display-powered-off"] [data-field=severity][data-origin=overridden]', timeout: 15000 }
-    caption: Severity reads overridden here, and the rest still inherit from the rule. Inherit hands it back.
+    caption: Severity reads overridden here. Inherit undoes it.
     poster: true
   - wait: { selector: '[data-testid="binding-component:hq-classroom-1-class-display-1"]', timeout: 15000 }
-    caption: The rule's bindings now name this display beside its products, with what it overrides.
+    caption: The rule now names this display too.
