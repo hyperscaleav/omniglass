@@ -1,18 +1,18 @@
 {
   "id": "add-a-dependency",
-  "title": "Add and remove a dependency",
-  "description": "Try a dependency that would close a loop and read why it is refused, then add a real one and remove it again.",
+  "title": "Add and remove a relationship",
+  "description": "Read why a loop is refused, then add a real relationship and remove it again.",
   "steps": [
     {
       "n": 1,
       "kind": "goto",
-      "caption": "This power device feeds everything under Downstream.",
+      "caption": "This device powers seven components.",
       "still": "step-01.png"
     },
     {
       "n": 2,
       "kind": "click",
-      "caption": "Add something it depends on.",
+      "caption": "Add something it relies on.",
       "still": "step-02.png"
     },
     {
@@ -24,13 +24,13 @@
     {
       "n": 4,
       "kind": "select",
-      "caption": "Try the video bar, which it already powers.",
+      "caption": "Try power from the video bar, which it powers.",
       "still": "step-04.png"
     },
     {
       "n": 5,
       "kind": "type",
-      "caption": "A power dependency names an outlet.",
+      "caption": "Power names an outlet.",
       "still": "step-05.png"
     },
     {
@@ -48,13 +48,13 @@
     {
       "n": 8,
       "kind": "select",
-      "caption": "Pick the network switch instead.",
+      "caption": "Choose path through instead.",
       "still": "step-08.png"
     },
     {
       "n": 9,
       "kind": "select",
-      "caption": "It is reached through the switch.",
+      "caption": "Pick the network switch.",
       "still": "step-09.png"
     },
     {
@@ -66,7 +66,7 @@
     {
       "n": 11,
       "kind": "wait",
-      "caption": "The switch is under Upstream, with its health.",
+      "caption": "What it relies on comes first.",
       "still": "step-11.png"
     },
     {
@@ -91,8 +91,8 @@
   "poster": "step-11.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 59.5,
-    "bytes": 791721,
-    "previewBytes": 791512
+    "seconds": 54.6,
+    "bytes": 778595,
+    "previewBytes": 820768
   }
 }

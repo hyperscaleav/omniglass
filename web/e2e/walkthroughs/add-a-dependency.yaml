@@ -7,16 +7,16 @@
 # place; the network switch is then a real one, added and removed again. The
 # picker lists the whole fleet, so it is filtered to the room's system by name.
 title: Add and remove a relationship
-description: Try a relationship that would close a loop and read why it is refused, then add a real one and remove it again.
+description: Read why a loop is refused, then add a real relationship and remove it again.
 steps:
   - goto: /components/hq-divisible-conference-1-power-1?tab=relationships
-    caption: This power device gives power to seven components.
+    caption: This device powers seven components.
   - click: { role: button, name: Add relationship }
     caption: Add something it relies on.
   - type: { target: 'input[aria-label="Filter components"]', text: hq-divisible-conference-1 }
     caption: Filter the list to one system.
   - select: { target: 'select[aria-label="Component"]', value: 'Video Bar' }
-    caption: Try power from the video bar, which it already powers.
+    caption: Try power from the video bar, which it powers.
   - type: { target: 'input[aria-label="Outlet"]', text: '1' }
     caption: Power names an outlet.
   - click: { role: button, name: Add relationship }
@@ -24,13 +24,13 @@ steps:
   - wait: { selector: '[data-testid=relationship-form] [role=alert]:has-text("cycle")' }
     caption: The server refuses a loop, and says why.
   - select: { target: 'select[aria-label="Relationship"]', value: path }
-    caption: It is reached through the network, so choose that.
+    caption: Choose path through instead.
   - select: { target: 'select[aria-label="Component"]', value: 'Network Switch' }
     caption: Pick the network switch.
   - click: { role: button, name: Add relationship }
     caption: Add it.
   - wait: { selector: '[data-testid^="dep-up-path"]:has-text("Network Switch")' }
-    caption: The switch is first, since this device relies on it.
+    caption: What it relies on comes first.
     poster: true
   - click: { role: button, name: 'Remove Network Switch as path upstream' }
     caption: Remove it again.
