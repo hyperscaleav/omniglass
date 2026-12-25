@@ -95,8 +95,8 @@ export default function AlarmRows<T extends RowAlarm>(props: {
     const cleared = () => !!p.a.clearedAt;
     // A system's alarm names its members, except under its cause, the row above.
     // The name stays whole while the message beside it is cut. On a narrow row it
-    // moves to the line below, where there is room for it. "caused by" says the
-    // same name better, where the row has it.
+    // has the last line to itself. "caused by" says the same name better, where the
+    // row has it.
     const members = () => (p.under || p.a.instance || p.a.members === causeOf(p.a) ? undefined : p.a.members || undefined);
     const wire = () => ({ id: p.a.id, message: p.a.message, acknowledged: p.a.acknowledged, acknowledged_by: p.a.acknowledgedBy, acknowledged_at: p.a.acknowledgedAt ?? undefined, snoozed_until: p.a.snoozedUntil ?? undefined, snoozed_by: p.a.snoozedBy });
     return (
@@ -127,6 +127,13 @@ export default function AlarmRows<T extends RowAlarm>(props: {
               {(m) => <><span class="min-w-0 truncate">{p.a.message}</span><span data-testid="alarm-members" class="hidden max-w-48 shrink-0 truncate font-data text-muted @2xl:inline">&nbsp;on {m()}</span></>}
             </Show>
           </Tooltip>
+          <Show when={members()}>
+            {(m) => (
+              <span data-testid="alarm-members-below" class="col-span-2 col-start-2 min-w-0 truncate pt-1 text-xs text-muted @2xl:hidden" style={{ "grid-row-start": 3 + (p.group && p.group.caused.length > 0 ? 1 : 0) + (causeOf(p.a) ? 1 : 0) }}>
+                on {m()}
+              </span>
+            )}
+          </Show>
           <SnoozedBadge short class="hidden @2xl:inline-flex" alarm={wire()} />
           <Show when={!p.under && causeOf(p.a)}>
             {(name) => (
@@ -155,7 +162,7 @@ export default function AlarmRows<T extends RowAlarm>(props: {
         </div>
 
         <Show when={props.on}>
-          {(on) => <span data-testid="alarm-on" class="col-span-2 col-start-2 row-start-2 min-w-0 truncate font-data text-[11px] text-faint @2xl:col-auto @2xl:row-auto @2xl:text-xs @2xl:text-base-content/80">{on()(p.a)}<Show when={members()}>{(m) => <span class="@2xl:hidden"> · {m()}</span>}</Show></span>}
+          {(on) => <span data-testid="alarm-on" class="col-span-2 col-start-2 row-start-2 min-w-0 truncate font-data text-[11px] text-faint @2xl:col-auto @2xl:row-auto @2xl:text-xs @2xl:text-base-content/80">{on()(p.a)}</span>}
         </Show>
         <Show when={props.place}>
           {(place) => <span data-testid="alarm-place" class="hidden min-w-0 truncate font-data text-xs text-muted @4xl:block">{place()(p.a)}</span>}

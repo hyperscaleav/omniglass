@@ -46,11 +46,11 @@ describe("AlarmRows", () => {
       row("system", { message: "A component this system needs is down", members: "Main Display", ...causedBy("dead") }),
     ]);
     expect(within(rowOf("dropped")).getByTestId("alarm-message").textContent).toBe("A service this system needs no longer lists it\u00a0on UCC Platform");
-    // A narrow row has room for the name on the line below.
-    expect(within(rowOf("dropped")).getByTestId("alarm-on").textContent).toBe("dropped-1 · UCC Platform");
+    // A narrow row has room for the name on a line of its own.
+    expect(within(rowOf("dropped")).getByTestId("alarm-members-below").textContent).toBe("on UCC Platform");
     await fireEvent.click(screen.getByRole("button", { name: /caused 1 alarm/ }));
     expect(within(rowOf("system")).getByTestId("alarm-message").textContent).toBe("A component this system needs is down");
-    expect(within(rowOf("system")).getByTestId("alarm-on").textContent).toBe("system-1");
+    expect(within(rowOf("system")).queryByTestId("alarm-members-below")).toBeNull();
   });
 
   it("says what is wrong, what it is on and how old it is, on one line with its two buttons", async () => {
@@ -159,7 +159,7 @@ describe("AlarmRows", () => {
     await mount([down], me(OPERATOR), true);
     expect(within(rowOf("down")).getByTestId("alarm-message").textContent).toBe("A service this system needs is down");
     expect(within(rowOf("down")).getByTestId("alarm-cause")).toHaveTextContent(/^caused by UCC Platform$/);
-    expect(within(rowOf("down")).getByTestId("alarm-on").textContent).toBe("down-1");
+    expect(within(rowOf("down")).queryByTestId("alarm-members-below")).toBeNull();
     cleanup();
     await mount([down]);
     expect(within(rowOf("down")).getByTestId("alarm-members").textContent).toContain("UCC Platform");
