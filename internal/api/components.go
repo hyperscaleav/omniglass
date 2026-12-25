@@ -112,7 +112,7 @@ type deletePreviewOutput struct {
 	Body struct {
 		ComponentsLosingHistory int    `json:"components_losing_history" doc:"How many other components hold history that this delete removes: values, events and log lines it reported about them, whether their relationship is live or ended. Every such component counts, also one you may not read, and none is named"`
 		SystemsLosingHistory    int    `json:"systems_losing_history" doc:"The same for systems"`
-		SystemsWithEmptySlot    int    `json:"systems_with_empty_slot" doc:"How many systems have a slot left empty: the component is a service that fills it through its link to the system, and nothing else is in it. Every such system counts, also one you may not read, and none is named"`
+		SystemsWithEmptySlot    int    `json:"systems_with_empty_slot" doc:"How many systems will have an empty slot: the component is a service that fills it through its link to the system, and nothing else is in it. Every such system counts, also one you may not read, and none is named"`
 		Refusal                 string `json:"refusal,omitempty" doc:"Why the delete would be refused: some of those components and systems are outside what the caller may edit. It counts them and names none. Absent when the delete may go ahead"`
 	}
 }

@@ -88,11 +88,7 @@ func historyWarning(components, systems, emptySlots int, kind string) string {
 	if systems > 0 {
 		who = append(who, count(systems, "system"))
 	}
-	have := "have"
-	if emptySlots == 1 {
-		have = "has"
-	}
-	empty := fmt.Sprintf("%s %s a slot left empty", count(emptySlots, "system"), have)
+	empty := count(emptySlots, "system") + " will have an empty slot"
 	if len(who) == 0 {
 		return empty + " if you delete this."
 	}

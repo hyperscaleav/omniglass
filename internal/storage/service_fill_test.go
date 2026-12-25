@@ -396,7 +396,7 @@ func TestDeletingAServiceEmptiesItsSlots(t *testing.T) {
 	lost, err := r.gw.PreviewDeleteComponent(r.ctx, "ucc", all, all, edits)
 	r.must(err)
 	if lost.EmptySlots != 2 {
-		t.Errorf("the preview says %d systems have a slot left empty, want 2", lost.EmptySlots)
+		t.Errorf("the preview says %d systems will have an empty slot, want 2", lost.EmptySlots)
 	}
 	before := r.audits("delete", "slot_fill")
 	r.must(r.gw.DeleteComponent(r.ctx, "", "ucc", all, all, edits))

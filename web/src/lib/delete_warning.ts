@@ -17,7 +17,7 @@ export function historyWarning(lost: HistoryLost, kind: "component" | "outpost")
   const { components_losing_history: components, systems_losing_history: systems, systems_with_empty_slot: empty } = lost;
   const who = [components && count(components, "other component"), systems && count(systems, "system")].filter(Boolean);
   // A service that fills a slot on each system it serves leaves them (#3756).
-  const emptied = empty ? `${count(empty, "system")} ${empty === 1 ? "has" : "have"} a slot left empty` : "";
+  const emptied = empty ? `${count(empty, "system")} will have an empty slot` : "";
   if (who.length === 0) return emptied ? { text: `${emptied} if you delete this.` } : null;
   const text =
     `${who.join(" and ")} ${components + systems === 1 ? "loses" : "lose"} history if you delete this. ` +

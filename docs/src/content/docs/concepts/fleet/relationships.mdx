@@ -317,8 +317,8 @@ After that the slot follows the link:
 - **Ending the link empties the slot.** So does an approved move to another system, which can fill a slot
   there. When the service only gives the same system a new ID, the service stays in its slot.
 - **Taking the service out of the slot leaves the link.** Its values still arrive.
-- **Deleting the service empties every slot it filled.** The delete dialog says how many systems that leaves
-  with an empty slot.
+- **Deleting the service empties every slot it filled.** The delete dialog says how many systems will have
+  an empty slot.
 
 To put a service in a slot by hand, assign it like any component. It needs a link to the system first:
 
@@ -510,7 +510,7 @@ systems it was about. What they reported themselves stays. An outpost's delete d
 component.
 
 So you are told first. The delete dialog says how many components and systems lose history, and how many
-systems are left with an empty slot. `omniglass component delete` and `omniglass outpost delete` say the same before they ask you to go on. The API gives
+systems will have an empty slot. `omniglass component delete` and `omniglass outpost delete` say the same before they ask you to go on. The API gives
 the count at `GET /components/{name}:previewDelete` and `GET /outposts/{name}:previewDelete`. It is a count,
 with no names, since some may be outside what you can read. To keep the history, end the relationships and
 keep the service.

@@ -104,7 +104,7 @@ when it opens, so Enter never deletes by accident; Escape and the overlay close 
 components and systems. When you delete it, the dialog first counts those that lose history with it, and the red
 button waits for that count. To keep the history, cancel, and
 [end its relationships instead](/concepts/fleet/relationships/#deleting-a-service-deletes-what-it-reported). The dialog
-also says how many systems are left with an empty slot. When it does neither, nothing is added.
+also says how many systems will have an empty slot. When it does neither, nothing is added.
 When some of them are outside what you may edit, the dialog says how many and offers no delete: ask someone who can
 edit them.
 
