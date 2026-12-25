@@ -72,27 +72,33 @@
     {
       "n": 12,
       "kind": "click",
-      "caption": "Remove it again.",
+      "caption": "Open it to see what it means.",
       "still": "step-12.png"
     },
     {
       "n": 13,
       "kind": "click",
-      "caption": "Confirm.",
+      "caption": "Remove it again.",
       "still": "step-13.png"
     },
     {
       "n": 14,
+      "kind": "click",
+      "caption": "Confirm.",
+      "still": "step-14.png"
+    },
+    {
+      "n": 15,
       "kind": "wait",
       "caption": "The rest is as it was.",
-      "still": "step-14.png"
+      "still": "step-15.png"
     }
   ],
   "poster": "step-11.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 54.6,
-    "bytes": 778595,
-    "previewBytes": 820768
+    "seconds": 57.7,
+    "bytes": 904690,
+    "previewBytes": 779252
   }
 }
