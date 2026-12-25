@@ -22,7 +22,7 @@ func TestThePlatformFleetGoesDownAndComesBack(t *testing.T) {
 	defer cancel()
 	cfg := DefaultConfig()
 	cfg.Systems, cfg.SimSeconds, cfg.DrainLimit, cfg.Platform = 20, 40, 30, true
-	cfg.SweepEvery, cfg.sustainCap = 1, time.Second
+	cfg.SweepEvery, cfg.sustainCap, cfg.platformWait = 1, time.Second, time.Minute
 	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
 	cfg.Candidates = []string{storage.EvaluatorNames()[0], kickedCandidate}
 	cfg.Now, cfg.Log = time.Now(), testLog{t}

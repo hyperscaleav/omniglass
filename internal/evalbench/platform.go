@@ -176,8 +176,9 @@ func platformTimes(window int) (down, up time.Duration) {
 
 // runPlatform takes the platform down and brings it back, while it edits one
 // system after another, and returns what it timed. from is the measured
-// window's start.
-func runPlatform(ctx context.Context, dsn string, from time.Time, window int) (*PlatformOutage, error) {
+// window's start, and wait is how much longer than its turn each change may take
+// to reach every system (Config.platformWait).
+func runPlatform(ctx context.Context, dsn string, from time.Time, window int, wait time.Duration) (*PlatformOutage, error) {
 	// A gateway of its own: its statements are a person's and an outpost's, and
 	// count in none of the evaluators' figures.
 	gw, err := storage.NewPG(ctx, dsn, secretOption())
@@ -284,7 +285,7 @@ func runPlatform(ctx context.Context, dsn string, from time.Time, window int) (*
 	}); err != nil {
 		return nil, fmt.Errorf("evalbench: take the platform down: %w", err)
 	}
-	if err := follow(&out.Down, from.Add(upAt), func(n int) int { return n }); err != nil {
+	if err := follow(&out.Down, from.Add(upAt+wait), func(n int) int { return n }); err != nil {
 		return nil, err
 	}
 	if err := until(from.Add(upAt), &during); err != nil {
@@ -294,7 +295,7 @@ func runPlatform(ctx context.Context, dsn string, from time.Time, window int) (*
 		return nil, fmt.Errorf("evalbench: bring the platform back: %w", err)
 	}
 	// It has as long to come back as it was down.
-	if err := follow(&out.Up, from.Add(upAt+upAt-downAt), func(n int) int { return len(systems) - n }); err != nil {
+	if err := follow(&out.Up, from.Add(upAt+upAt-downAt+wait), func(n int) int { return len(systems) - n }); err != nil {
 		return nil, err
 	}
 	out.EditsBefore, out.EditsDuring = Summarize(before), Summarize(during)
