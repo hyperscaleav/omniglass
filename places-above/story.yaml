@@ -1,0 +1,35 @@
+title: See where your system is
+description: A person given one system reads every location above it, by name, and still cannot open them.
+setup:
+  - post: /users
+    body: { username: kai, label: Kai, password: narrow-pass-1 }
+  - post: /users/kai/grants
+    body: { role: viewer, scope_kind: system, scope_id: hq-auditorium-1 }
+  - until: { get: /alarms, contains: component-outage, timeout: 180000 }
+steps:
+  - goto: /
+    caption: The owner sees the whole fleet
+  - click: { role: button, name: Sign out }
+    caption: The owner signs out
+  - type: { target: '#login-username', text: kai }
+    caption: Kai was given one system and nothing else
+  - type: { target: '#login-password', text: narrow-pass-1 }
+    caption: Kai signs in
+  - press: Enter
+    caption: Kai signs in
+  - wait: { selector: 'a[href$="/alarms"]' }
+    caption: This is all of Kai's fleet
+  - click: { role: link, name: Alarms }
+    caption: Open Alarms
+  - click: '[data-testid="alarm-message"] >> nth=0'
+    caption: Open the alarm on Kai's system
+  - wait: { selector: '[data-testid="alarm-location"]' }
+    caption: Location now names the site, building, floor and hall, top to bottom
+  - click: { role: link, name: hq-auditorium-1 }
+    caption: Go to the system itself
+  - wait: { selector: '[data-testid="location-card"]' }
+    caption: The path at the top and the Location card name the same locations
+  - goto: /locations/hq-tower-1-01
+    caption: Try to open the hall by its address
+  - wait: { text: "No location answers this address" }
+    caption: Kai may know its name, but still cannot open it
