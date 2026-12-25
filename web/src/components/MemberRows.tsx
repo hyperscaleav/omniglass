@@ -2,6 +2,7 @@ import { For, Show } from "solid-js";
 import { Dynamic } from "@solidjs/web";
 import { HealthGlyph, NARROW_HIDDEN, OUTLINE_FRAME, ROOMY_ONLY, WIDE_ONLY } from "./Outline";
 import { LayoutDashboard, resolveIcon } from "./icons";
+import SubjectIcon from "./SubjectIcon";
 import type { MemberGroup, MemberRow } from "../lib/detail";
 import Tooltip from "./ui/Tooltip";
 import Freshness from "./Freshness";
@@ -48,7 +49,7 @@ function Cells(props: { row: MemberRow; depth: number }) {
   return (
     <>
       <span class="flex min-w-0 items-center gap-2 pr-4" style={{ "padding-left": `${props.depth * 22}px` }}>
-        <span class="flex-none text-faint"><Dynamic component={r().kind === "system" ? LayoutDashboard : resolveIcon(r().icon)} size={16} /></span>
+        <span class="flex-none">{r().kind === "system" ? <SubjectIcon kind="system" size={16} /> : <span class="text-faint"><Dynamic component={resolveIcon(r().icon)} size={16} /></span>}</span>
         <span data-label class="min-w-[4rem] truncate font-data">{r().label}</span>
         {/* The chip gives way first, so the name stays readable beside it: it
             shrinks before the name does (a flex-none chip once squeezed the name
