@@ -11,7 +11,6 @@ import DetailGate from "./DetailGate";
 import OutlineWorkspace from "./OutlineWorkspace";
 import SystemSummary from "./SystemSummary";
 import HealthBadge from "./HealthBadge";
-import ImpactedBy from "./ImpactedBy";
 import PlacementLine from "./PlacementLine";
 import { resolveIcon } from "./icons";
 import { useBlades } from "../lib/blades";
@@ -22,12 +21,10 @@ import { ancestors, childrenIndex, fleetViewQuery, locationIndex } from "../lib/
 import { deleteLocation, locationsQuery } from "../lib/locations";
 import { locationTypesQuery } from "../lib/location_types";
 import { locationHealthQuery } from "../lib/health";
-import { sinceOf } from "../lib/system_zoom";
 import { contentsOf, systemsAtLocation } from "../lib/detail";
 import { entityLabel } from "../lib/entities";
 import { useMe } from "../lib/auth";
-import { describeError, fmtTime } from "../lib/format";
-import { durationText } from "../lib/timeline";
+import { describeError } from "../lib/format";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
 
 // LocationDetail (#635, reoriented in #872, one body for both hosts since
@@ -108,10 +105,6 @@ export default function LocationDetail(props: { id: string; host: DetailHost }) 
               <span data-testid="location-path" class="text-muted">{path()}</span>
             </Show>
             <HealthBadge health={health.data?.health ?? location()?.health ?? undefined} size="sm" />
-            <ImpactedBy health={health.data} />
-            <Show when={health.data && sinceOf(health.data, Date.now())}>
-              {(sc) => <span data-testid="since-line" class="tabular-nums text-base-content/70">since {fmtTime(sc().ts)} · {durationText(sc().ms)}</span>}
-            </Show>
             <Show when={Object.keys(tags()).length > 0}><TagPills tags={tags()} wrap /></Show>
           </div>
           <TabRail tabs={tabs()} state={tabState} guard={leave} endRef={setRailEnd} />

@@ -553,11 +553,13 @@ describe("a device nothing has collected from (#1454)", () => {
 });
 
 describe("the leaf's dispatch facts (#786)", () => {
-  it("the header wears the component's health and since-when from the worst active alarm", async () => {
+  it("the header wears the component's health and no since-when: the alarm's age is its row's", async () => {
     await mount();
     const header = screen.getByTestId("leaf-header");
     expect(within(header).getByText("outage")).toBeTruthy();
-    expect(within(header).getByText(/since/)).toBeTruthy();
+    expect(within(header).queryByTestId("since-line")).toBeNull();
+    expect(within(header).queryByTestId("impacted-by")).toBeNull();
+    expect(within(header).queryByText(/since/)).toBeNull();
   });
 
   it("renders the active alarms with severity, message and ack state, and never the cleared history", async () => {

@@ -64,6 +64,11 @@ them. Most defects of this kind come from trying to be helpful.
   its own line under the first.
 - **Nothing repeats down a column.** If every row would say it, say it once above the list, or in the
   hint, or not at all.
+- **A header states health and facts; a reason goes in Alarms.** A system's, location's or
+  component's header holds the health badge and facts (a standard, a count, a type). It never holds a
+  sentence about what is wrong, what caused it, or since when. That is an alarm, and the Alarms card
+  below says it, one row each, with the slot's label and the cause's name as short facts.
+- **No card is titled with its page's own name.** A page's first card needs no second title.
 - **An empty list page is the one place that says so.** It is the whole page, so it says in one line
   what goes there and offers the create action. A card or a section with nothing in it is not drawn.
 - **An explanation goes in the `(i)` hint**, one or two short sentences, or in the docs.

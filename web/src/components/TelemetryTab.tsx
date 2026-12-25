@@ -142,6 +142,8 @@ export type TelemetryTabProps = {
   // right end (where that card opens the member).
   glanceLabel?: string;
   glanceRight?: JSX.Element;
+  // The card takes no eyebrow of its own (#4050).
+  glanceUntitled?: boolean;
   // A card hosted off its own component's page (a system's member card)
   // follows the host's topic for its trends instead of its own, so a page of
   // many cards stays one topic on the stream, under the watch's topic cap.
@@ -391,7 +393,9 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
     return (
       <Show when={entries().length > 0}>
         <section data-testid="at-a-glance" class="flex min-w-0 flex-col gap-1 rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
-          <Eyebrow label={props.glanceLabel ?? "At a glance"} hint={glanceHint(ofSystem())} right={props.glanceRight} />
+          <Show when={!props.glanceUntitled}>
+            <Eyebrow label={props.glanceLabel ?? "At a glance"} hint={glanceHint(ofSystem())} right={props.glanceRight} />
+          </Show>
           {tableView()}
           {drawerView()}
         </section>
