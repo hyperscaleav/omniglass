@@ -458,7 +458,7 @@ export default function RelationshipsPanel(props: {
               <EndPanel
                 end={end()}
                 subject={{ kind: props.kind, id: props.id }}
-                icon={iconOf(end().other)}
+                iconOf={iconOf}
                 range={props.range ?? DEFAULT_RANGE}
                 now={now()}
                 closing={panel.closing()}
@@ -491,8 +491,8 @@ export default function RelationshipsPanel(props: {
               />
             )}
           </Show>
-          <Show when={openRow()?.unmatched}>
-            {(u) => <UnmatchedRecordPanel component={props.id} record={u()} icon={iconOf({ kind: openRow()?.kind })} now={now()} closing={panel.closing()} onClose={panel.close} onLinked={refresh} />}
+          <Show when={openRow()?.unmatched && openRow()}>
+            {(r) => <UnmatchedRecordPanel component={props.id} record={r().unmatched!} title={r().label} icon={iconOf({ kind: r().kind })} now={now()} closing={panel.closing()} onClose={panel.close} onLinked={refresh} />}
           </Show>
           <ConfirmDialog
             open={!!removing()}

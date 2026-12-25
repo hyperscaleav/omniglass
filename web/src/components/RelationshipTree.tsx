@@ -242,10 +242,12 @@ function TreeLine(props: {
   const r = () => l().row;
   const label = () => (r() ?? l().node!).label;
   const under = () => l().node?.children ?? [];
+  // In a side panel the name and what needs a look have the room, before the count.
+  const marked = () => (l().node?.pending.length ?? 0) + (l().node?.unhealthy.length ?? 0) > 0;
   const pending = () => r()?.state === "pending";
   // What is under a system is where the system is.
   const where = () => (l().depth > 0 ? "" : (r()?.where ?? l().node!.where));
-  const second = () => [props.cols.relationship && r() ? joinedWords(r()!) : "", where()].filter(Boolean).join(" · ");
+  const how = () => (props.cols.relationship && r()?.verb ? joinedWords(r()!) : "");
   const picked = () => pending() && props.tree.d.picked(r()!);
   return (
     <div
@@ -289,16 +291,21 @@ function TreeLine(props: {
           <Show when={r()} fallback={<SubjectIcon kind="system" size={16} />}>{(row) => <>{props.tree.iconOf({ kind: row().kind, id: row().other?.id })}</>}</Show>
         </span>
         <span class="flex min-w-0 flex-col">
-          <span class={["flex min-w-0 items-center gap-2", { "@max-[40rem]:flex-col @max-[40rem]:items-start @max-[40rem]:gap-0.5": choosing(r()) }]}>
+          <span class={["flex min-w-0 items-center gap-2 @max-[40rem]:flex-wrap @max-[40rem]:gap-y-0.5", { "@max-[40rem]:flex-col @max-[40rem]:items-start @max-[40rem]:gap-0.5": choosing(r()) }]}>
             <Show when={choosing(r())} fallback={<span class={["truncate text-sm", { "font-semibold": under().length > 0 && !!r(), "text-muted": !r() }]}>{label()}</span>}>
               <Choice tree={props.tree} row={r()!} />
             </Show>
             <Show when={r()}>{(row) => <>{props.tree.marks(row())}</>}</Show>
-            <Show when={under().length > 0}><span class={`flex-none text-xs text-faint ${NOT_PHONE}`}>{under().length} {under().length === 1 ? "component" : "components"}</span></Show>
+            <Show when={under().length > 0}><span class={`flex-none text-xs text-faint ${marked() ? ON_PAGE : NOT_PHONE}`}>{under().length} {under().length === 1 ? "component" : "components"}</span></Show>
             <Inside of={l().node?.pending} word="pending" />
             <Show when={!props.open}><Inside of={l().node?.unhealthy} word="not healthy" /></Show>
           </span>
-          <Show when={second()}><span data-testid="under" class="hidden min-w-0 @max-[40rem]:block"><Truncate start class="text-xs text-muted" text={second()} /></span></Show>
+          <Show when={how() || where()}>
+            <span data-testid="under" class="hidden min-w-0 items-center text-xs text-muted @max-[40rem]:flex">
+              <Show when={how()}><span class="flex-none whitespace-pre">{how()}{where() ? " · " : ""}</span></Show>
+              <Show when={where()}><Truncate start class="min-w-0" text={where()} /></Show>
+            </span>
+          </Show>
         </span>
       </span>
       <Show when={props.cols.location}>

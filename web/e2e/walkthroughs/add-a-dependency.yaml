@@ -32,7 +32,9 @@ steps:
   - wait: { selector: '[data-testid^="dep-up-path"]:has-text("Network Switch")' }
     caption: What it relies on comes first.
     poster: true
-  - click: { role: button, name: 'Remove Network Switch as path upstream' }
+  - click: '[data-testid^="dep-up-path"]'
+    caption: Open it to see what it means.
+  - click: { role: button, name: 'Remove Network Switch' }
     caption: Remove it again.
   - click: '[role=alertdialog] button:has-text("Remove")'
     caption: Confirm.

@@ -29,6 +29,8 @@ const matchVerb = (type: string) => capital(type.replace(/s$/, ""));
 export default function UnmatchedRecordPanel(props: {
   component: string;
   record: UnmatchedRecord;
+  // What its row reads by.
+  title: string;
   icon?: JSX.Element;
   now: number;
   closing: boolean;
@@ -146,6 +148,7 @@ export default function UnmatchedRecordPanel(props: {
   return (
     <UnmatchedPanel
       record={u()}
+      title={props.title}
       icon={props.icon}
       now={props.now}
       closing={props.closing}

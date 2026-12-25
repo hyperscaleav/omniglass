@@ -101,13 +101,13 @@ in one of the system's slots.
 ### Setting up a platform
 
 Add the service and give it its endpoint, or let it push. As its records arrive, the match runs, and the
-service's **Relationships** tab lists what it found first, under **Waiting for approval**, with what matched. The tab
-shows how many wait, so you see it from any other.
-Pick the ones that are right, or all of them, and approve in one go. Several hundred at once is fine: the
+service's **Relationships** tab lists what it found first, each row with the status **pending**. The tab says how
+many there are, so you see it from any other.
+Tick the ones that are right, or all of them, and approve in one go. Several hundred at once is fine: the
 page sends them in parts and says how far it got.
 
 Components usually come first. Once a component is linked, the system it is in can be found through it, so a
-second, shorter list follows a few seconds later. What turns up later waits in the same place, and in
+second, shorter list follows a few seconds later. What turns up later is pending in the same place, and in
 [Approvals](/admin-guide/approvals/) with every other service's.
 
 ### How a match is found
@@ -122,14 +122,14 @@ The lab's UCC platform has two lines for a codec or a panel, and one for a syste
 - **The lines are tried in order.** The first one that finds anything settles it. A line is skipped when
   the service does not say the value it needs.
 - **One fits: it is proposed**, as a **first match**. Two or more fit: a person has to pick one, since a
-  guess could put one codec's values on another. Both wait in [Approvals](/admin-guide/approvals/).
-  None fits: it waits in Unmatched. It is tried again when something changes: what
+  guess could put one codec's values on another. Both are pending in [Approvals](/admin-guide/approvals/).
+  None fits: the record is unmatched. It is tried again when something changes: what
   the service says, what a component says, who is in a system, or where the service is.
 - **Two of the service's records cannot share one thing.** If two records say the serial number of one
-  codec, neither is proposed, and each waits in Unmatched naming the other. Linking both would make the codec's
+  codec, neither is proposed, and each is unmatched and names the other. Linking both would make the codec's
   values flip between the two on every report. When one of them goes, the other is tried again.
   If one of the two is linked and the other is not, as when a service gives a device a new ID, a
-  **re-point** waits in Approvals: approving it moves the link to the new record.
+  **re-point** is pending in Approvals: approving it moves the link to the new record.
 - **A platform's ID counts only from that platform.** Two platforms of one product can call one system by two
   IDs, or two systems by the same one. So when a platform's record is matched by its own ID, such as a room's
   ID, what another platform says about a component does not count.
@@ -144,7 +144,7 @@ The lab's UCC platform has two lines for a codec or a panel, and one for a syste
   component cannot be the reason that same link is right.
 - **Finding a match writes no audit row.** Approving or rejecting one does.
 
-**An approved link starts when it was proposed, not when it was approved.** A proposal can wait for days, and
+**An approved link starts when it was proposed, not when it was approved.** A proposal can be pending for days, and
 the match was already right on the first of them. So the link's `created_at` is the time the match first found
 that same thing for the record, and the audit row keeps the time of the approval.
 
@@ -159,14 +159,14 @@ that same thing for the record, and the audit row keeps the time of the approval
 - **A link you make by hand starts when you make it.** If the match was already proposing that same link, it
   starts when that was proposed.
 
-A proposal that was already waiting when you upgraded keeps the time the match found it.
+A proposal that was already pending when you upgraded keeps the time the match found it.
 
 **A link stands once it is made.** Changing a value later never moves or ends it, and neither does the
 person who made it leaving. A changed value can only add something to Approvals:
 
 - **A link move**, when the match now finds one other thing for the record. Approving it ends the old link,
   which stays in the history, and makes the new one. When the match finds nothing, or several things, the
-  link stays and nothing waits.
+  link stays and nothing is pending.
 - **A re-point**, when the component now says what another record of the same service says.
 
 Rejecting a proposal hides it until the match finds something different. When a person ends a link, whoever
@@ -525,58 +525,80 @@ an end, since every component is a member of some system: `?type=membership` wit
 read both of its ends. One whose other end is outside your read is left out, and the list says nothing
 about it: no name and no count.
 
-## The Relationships card
+## The Relationships tab
 
-A component's **Relationships** tab lists what it is joined to in one card, whatever joins them: what manages or
-schedules it, what it manages or schedules, and what it needs or is needed for by power, host, path or signal
-([dependencies](/concepts/fleet/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits)).
-A system's page has the same card for what manages or schedules the system. The card shows only when it has
-rows. What the page relies on comes first, then the rest, by name in each.
+Every component's page and every system's page has a **Relationships** tab. It is one list of what the thing is
+joined to, and of what it could be:
 
-When the page is joined to both, the card has a tab for each: **Systems (n)** and **Components (n)**. The number
-is how many rows the list has, whatever the search keeps, and the counts on the Overview are the same numbers.
-From six rows on, the card has a search. It looks in each name, label, every step of the location, the record and
-the words of the relationship. A table starts with 25 rows, and **Show more** adds more.
+- **What is linked**: what manages or schedules it, what it manages or schedules, and, for a component, what it
+  needs or is needed for by power, host, path or signal
+  ([dependencies](/concepts/fleet/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits)).
+- **What is pending**: a link that someone has to approve. A driver's match proposes some, and what a network
+  switch sees on its ports proposes others. The tab says how many there are, as in **Relationships (3)**.
+- **What is unmatched**: a record this component reports that is linked to nothing. See
+  [Unmatched records](#unmatched).
+
+The list is a tree, like Explore's. What is pending comes first, then what is unmatched. After them comes what this
+component relies on, and then each system with the components of it that are linked here folded under it. A
+component in no system comes last. A system's row says how many components it holds, such as **3 components**. That
+counts the ones linked here, not all the system has. While it is folded it also says **1 pending** or
+**2 not healthy** when some of them are. The list starts with 50 rows, and **Show 50 more** adds more.
 
 Each row is **one thing, joined in one way**. A thing joined in two ways has two rows. A column shows only when some
 row has something for it:
 
-- **Name**: the thing's label (its name when it has none).
+- **Name**: the thing's label (its name when it has none). When every row is joined in the same way, the heading
+  says how, as in **Manages** on a platform.
 - **Location**: the whole path to it, the same trail the page's header shows, from the top down:
   **Headquarters / Tower / Floor 12 / Auditorium**. A component's path ends with the system it is in. When
   the path is too long for the column, the front is cut and the end stays, so the system stays in sight. Hover
-  to read all of it. It sorts by the whole path. Only if two things have the same name and the same location
-  does the row add the component's name, so no two rows read alike.
+  to read all of it. A component folded under its system leaves it out, since it is where the system is.
 - **Relationship**: how the two are joined, in the type's own words from this page's side: **managed by** on a
   codec, **manages** on the platform, **scheduled by** on a system. A dependency reads the same way, with its
   outlet, port or role after it: **power from, outlet 1**, **path for, port ge3**, **signal from, media**.
 - **Record**: the ID the managing component knows the thing by, such as `dev-42`. A thing known by two
   records shows both, and is still one row.
-- **Comes through**: what the relationship passes on, from the type's behaviors: **Values and commands**
-  for manages, **Values** for schedules. The API gives it as `comes_through`.
-- **Health**: how the other one is doing.
+- **Status**: **pending**, **unmatched**, or how the linked thing is doing: healthy, degraded or outage. **unknown**
+  is a thing nothing has reported on yet. It is blank when you may not see that thing's health. Hover to read what a
+  match compared, or what comes through the link.
 
-A managed relationship whose other end you cannot read is not in the card, and nothing says it was left out: no
+On a phone the location and the relationship are on a second line, and the record is in the side panel.
+
+**To find something**, type in the filter over the list, the same one Explore has. Pick a field to narrow by:
+**status**, **kind** (system or component), **relationship**, **location** or **record**. A plain word looks at
+everything the row says. A filtered list is flat, so each row says where it is. The filter is in the address, so you
+can share it. The numbers on a component's Overview open the tab with the filter set, and each number is how many
+rows you then see.
+
+**To approve or reject**, tick the pending rows, then use the buttons that show over the list. A row that matches
+several things needs a choice first: open **2 matches** and pick one. A row you may not decide has no tick box. Open
+it to read what you are missing.
+
+A managed relationship whose other end you cannot read is not in the list, and nothing says it was left out: no
 name and no count.
 
-A managed row says nothing about time while all is well. It shows a mark beside its name only when something is
+A linked row says nothing about time while all is well. It shows a mark beside its name only when something is
 off, and it shows the worst state among its relationships. A schedules row keeps no time of its own, so
 it shows only the first two:
 
 - **missing 5m** (in the warning tone): the service stopped listing it five minutes ago.
 - **not reported yet**: the service has never reported it.
 - A clock and an age, such as **2m** (in the warning tone): the service itself has gone quiet, so nobody
-  can tell. The service's own page says this once, above the table, and not on every row.
+  can tell. The service's own page says this once, above the list, and not on every row.
+- **match differs**: the driver's match now finds something else for this record. Nothing moves or ends the link by
+  itself. When there is something to move it to, a pending row says so, and its side panel says where the link is now.
 
 ### The side panel
 
-Click anywhere on a managed or scheduled row, or move to its name with the keyboard and press Enter or Space, to open a side
-panel with everything the managing component reports on that thing. The panel is the same from both ends:
-open the codec's row on the platform's page, or the platform's row on the codec's page, and it shows what
-the platform reports on that codec. The open panel is in the address (`?related=`), so Back closes it. A
-link to a thing that is no longer related opens nothing and is dropped from the address.
+Click a row, or move to it with the arrow keys and press Enter, to open its side panel. The open panel is in the
+address (`?related=`), so Back closes it. A link to something that is no longer there opens nothing and is dropped
+from the address.
 
-The panel has, in this order:
+What the panel has depends on the row.
+
+**A managed or scheduled thing** shows everything the managing component reports on it. The panel is the same from
+both ends: open the codec's row on the platform's page, or the platform's row on the codec's page, and it shows what
+the platform reports on that codec. It has, in this order:
 
 1. The thing's name with its nearest location or system, its whole path under it, a link to its own page,
    and one line such as **Managed by UCC Platform**.
@@ -595,62 +617,59 @@ A part with nothing in it takes no space. When nothing has been reported yet, th
 line. A reader who may not view what the managing component reports sees that said in plain words. A read
 that fails for any other reason shows an error with **Retry**, never "Nothing reported yet".
 
-### Unmatched records
+**A pending row** shows what would be linked, what the match compared, and since when, with **Approve** and
+**Reject** at the foot. **A dependency** says what happens when one of the two goes down, with **Remove** at the foot
+on the page of the component that relies on the other.
 
-The **Unmatched** card, last on the Relationships tab, lists everything the managing component reports on that is not matched yet, with the
-record, the kind of ID, how many times it was heard, when it was last heard and which values it sent. The
-record shows here because it is all Omniglass knows about the thing. Kept for seven days after last
-heard. Unmatched shows only to someone who may update the managing component (`component:update`), in the
-console, the API and the CLI. An unmatched row
-opens its own side panel, with its record, how many times it was heard, when it was first and last heard,
+### Unmatched
+
+An unmatched row is a record the managing component reports that is linked to nothing. It reads by what the service
+says the thing is, such as its model, or by the record's ID when the service says nothing. It is here because the
+record is all Omniglass knows about the thing. It is kept for seven days after it was last heard. Unmatched records
+show only to someone who may update the managing component (`component:update`), in the console, the API and the CLI.
+
+Its side panel has the record, how many times it was heard, when it was first and last heard,
 and **Manage** (or **Schedule**). Under them is **Values it carried**: each value the service sent, with
 its latest value and when it was last observed (to within a minute), in the same table as **Values**
 above. What its driver compares, such as the serial number, is in the table too. The table shows the latest of
 each. A name the service sent that is not a value, such as an event, is listed
 beneath.
 
-When its driver has match lines, each unmatched row also says **what it is** (its make and model, serial
-number and so on, as the service says them) and what it was **matched on**: the field and value the match
+When its driver has match lines, the panel also says **what it is** (its make and model, serial
+number and so on, as the service says them) and what was **compared**: the field and value the match
 looked up, such as "Serial number SN1", with what came of it under that.
 
 | Under the value | What it means |
 |---|---|
 | no match | No component or system has it |
-| also on dev-8 | Another of the service's records is on the same thing. If that one is linked, a re-point waits. If not, neither is proposed until a person matches one, or one of them goes. One linked to something you cannot see is counted, not named |
+| also on dev-8 | Another of the service's records is on the same thing. If that one is linked, a re-point is pending. If not, neither is proposed until a person matches one, or one of them goes. One linked to something you cannot see is counted, not named |
 | two values on Codec 1 | The component has this value and another one, so it is not proposed |
 | Codec 1 manages this service | Linking them would close a loop |
 | link ended by a person | The match does not propose that link again |
 | rejected | A person rejected it in Approvals |
 | not reported | The service did not say any of the fields the driver compares |
 
-A record shows in one place. While it waits for a person, it is under **Waiting for approval** at the top of the
-tab, and it is not listed or counted under **Unmatched** too. Someone who cannot see the waiting item still finds
-the record under Unmatched, with a link to [Approvals](/admin-guide/approvals/). The API's list of unmatched records has both,
-with the same facts in each record's `match`. A service can report on hundreds of things, so each table starts with 25 rows
-and has its own **Show more** button.
-
-Point at the name of a thing an older version's match linked and the tip says so, and on which
-value. When the match now says something else of a link that stands, such as another component, the
-value and what it matches now show under the name. Nothing moves or ends the link: a person decides, in
-[Approvals](/admin-guide/approvals/).
+A record shows once. While it is pending it is not listed or counted as unmatched too. Someone who cannot see the
+pending item still finds the record as unmatched, with a link to [Approvals](/admin-guide/approvals/). The API's list
+of unmatched records has both, with the same facts in each record's `match`.
 
 You can make and end relationships from the side panel, with the permissions the API asks for
 ([rights on both ends](#making-and-ending-a-relationship) to make one, and update on either end to end one):
 
 - **Manage** in an unmatched record's panel opens a picker. It offers the systems you may update, and the
   components you may update and command. Choose the one it is and confirm. The picker makes the type the record names: a booking service's record says
-  **Schedule** and offers systems only, since a schedules relationship points at a system. The row moves
-  into its Systems or Components table.
+  **Schedule** and offers systems only, since a schedules relationship points at a system. The row is then
+  linked, and folds under its system.
 - **End** in a row's panel ends one relationship after a confirm. Values it already has stay, and the
-  record goes back under Unmatched when it is next heard. Ending a manages relationship also stops
+  record is unmatched when it is next heard. Ending a manages relationship also stops
   commands going through it.
 
 Once you end a relationship, the match does not propose the same two again.
 
 When the server says no, the panel says why in plain words: **Not allowed** (a permission you lack), **Not found** (it is gone, or outside what you can see) or **Not a valid relationship** (the rules
-refuse it). The API and the CLI (`omniglass relationship create` and `delete`) do the same. A relationship
-is made from the managing component's Unmatched card; one for a record that is not unmatched is made with
-the CLI or the API.
+refuse it). The API and the CLI (`omniglass relationship create` and `delete`) do the same. In the console a manages or
+schedules relationship is made from the managing component's unmatched record; one for a record that is not unmatched
+is made with the CLI or the API.
 
 ## Relationships in a driver
 
@@ -745,7 +764,7 @@ is about. The managing component's own page shows it too, so you can read it fro
   the managing component (`component:read`) sees the name and label and no id, so there is no link.
 - **What a managing component reported on others.** Its page lists the newest value of each thing it
   reported, and its events and log lines, each named and linked to the component or system it landed
-  on, by its label with its address beside it, as the Relationships card names a row (the API sends `owner`
+  on, by its label with its address beside it, as the Relationships tab names a row (the API sends `owner`
   and `owner_label`). The Telemetry tab holds the values, systems and components apart as the card keeps
   them, the rows of one thing together under it, in the table the Telemetry tab uses (a value read per
   row is one folded line), each with **Last observed** (`observed_at`, the same field the owner's own
@@ -840,7 +859,7 @@ generated from them.
     said_value: 'What the service said for it',
     found: 'How many components or systems fit',
     candidate_ids: 'Which ones',
-    first_match: 'Whether the record has no link and one thing fits it, so it waits in Approvals',
+    first_match: 'Whether the record has no link and one thing fits it, so it is pending in Approvals',
     proposed_since: 'Since when the match has proposed each candidate, in the same order; empty while it proposes nothing',
   }}
 />

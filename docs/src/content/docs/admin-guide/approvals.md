@@ -1,15 +1,15 @@
 ---
 title: Approvals
-description: "The inbox of changes that wait for a person: what a driver's match found for a service's records, approved or rejected several at a time."
+description: "The list of changes a person has to approve: what a driver's match found for a service's records, approved or rejected several at a time."
 sidebar:
   order: 150
 ---
 
 Some changes should not happen by themselves. When a driver's match finds which component a service's
 record is, linking the two brings values in and lets commands out, so a person decides it. Each proposal
-goes in **Admin > Approvals** and waits for someone to say yes or no.
+goes in **Admin > Approvals** and is **pending** until someone says yes or no.
 
-## What waits
+## What is pending
 
 Each row is one item. **Kind** and **Record** say what changes. **Matched on** is the field the match
 compared and its value, such as "Serial number SN4". **Links to** is what approving links the record to, and
@@ -52,7 +52,7 @@ hold each of these permissions.
 also see an item that proposes a component or system you may update, when you can read the service. The row
 says what you are missing and on what, such as "Missing command:issue on UCC Platform", and it cannot be picked.
 Give that line to whoever hands out access, or ask someone who holds both
-sides to decide it. On a service's own page, what you are missing on the service itself is said once, above the list.
+sides to decide it. On a service's own page, what you are missing on the service itself is said once, under the filter.
 
 **Rejecting takes the same rights as approving.** For an ambiguous match, both take rights on the service and on
 at least one of the things to choose from.
@@ -64,7 +64,7 @@ picked. The API says the same in `can_approve`, and what you lack in `missing`.
 ## Find and decide
 
 - **Filter by kind** with the buttons at the top, **by service** with its picker (it shows when more than one
-  service has something waiting), or **by location** with the location picker. A location
+  service has something pending), or **by location** with the location picker. A location
   keeps the items whose choices or current link sit there or below it. All three are in the address, so a
   filtered view can be shared as a link.
 - **Pick several rows** with their checkboxes (or every one you may approve, from the header), then **Approve** or
@@ -79,23 +79,24 @@ Approving makes the relationship the item proposes, marked `by: proposal`. It st
 taking a few days to decide loses nothing. For a move, the old link ends at that same time. From then on it is pinned
 like a link made by hand: the match never moves or ends it. Rejecting hides the item until the match
 finds something different for that record, so the same question is not asked twice. A rejection answers only what the match found when you rejected it: if the match later changes its mind and
-then comes back to the same answer, the item waits again.
+then comes back to the same answer, the item is pending again.
 
 Every approve and every reject writes a row in the [audit trail](/admin-guide/access/audit/), in the
 same step as the change: who decided, what kind of item it was, the relationship it made and when that starts.
 
-**To set up one platform, use its own page.** A service's **Relationships** tab lists what waits on it first, under
-**Waiting for approval**, and the tab shows how many. They are the same rows and buttons, for that service alone. Pick every item from the header and approve in
+**To set up one platform, use its own page.** A service's **Relationships** tab lists what is pending first, and
+the tab says how many. They are the same items, for that service alone. Tick every one from the header and approve in
 one go. More than 500 are sent in parts, and the page says how far it got. See
-[setting up a platform](/concepts/fleet/relationships/#setting-up-a-platform).
+[setting up a platform](/concepts/fleet/relationships/#setting-up-a-platform). The page of the component or the
+system the link would go to lists the item too.
 
-A record that waits is only here and under **Waiting for approval**. It joins the service's **Unmatched** list when you
-reject it, or when nothing waits on it any more.
+A pending record is not also shown as **unmatched**. It is unmatched again when you reject it, or when nothing is
+pending for it any more.
 
 ## The API and the CLI
 
 - `GET /approvals` lists the items (`omniglass approval list`), with `kind`, `upstream` (the
-  service) and `location` to filter. `matched_on` has the `field`, the `value` and the `components` that
+  service), `component` or `system` (either end of the link) and `location` to filter. `matched_on` has the `field`, the `value` and the `components` that
   carry it, `proposed_at` is since when the match has found it, `permissions` is what approving or rejecting takes on
   each end, and `missing` is what you lack of that.
 - `POST /approvals:approve` approves up to 500 at once (`omniglass approval approve`). An ambiguous
@@ -105,13 +106,13 @@ reject it, or when nothing waits on it any more.
 - `POST /approvals:reject` rejects up to 500 at once (`omniglass approval reject`).
 
 Each answer says, for each item, whether it was approved, rejected or refused, and why. An item that
-changed since you read it is refused, so read the list again to see what waits now.
+changed since you read it is refused, so read the list again to see what is pending now.
 
 ## Limits today
 
 - **Only the driver's match puts items here.** Proposed connections come with
   [#3752](https://github.com/hyperscaleav/omniglass/issues/3752). The proposals a switch makes from what
-  it discovers stay under **Proposed** on the Relationships tab of the component and of the switch for now.
+  it discovers are pending rows on the Relationships tab of the component and of the switch, and not here yet.
 - **The list shows the newest 1,000 items.** Decide some and the rest come up. The kind filter and
   the location filter both look through every item before the list keeps the newest 1,000.
 - **The match stops counting at 21.** A record that fits more than 20 things names the first 20 it found

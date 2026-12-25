@@ -561,6 +561,8 @@ describe("RelationshipsPanel", () => {
       // The managing component is a link in the panel, beside the thing this page is.
       await openPanel(q, managed);
       expect(screen.getByTestId("related-manager").getAttribute("href")).toBe(`/components/${PLATFORM}?tab=relationships`);
+      // Its title is the system's, so its icon is too, and not the managing component's.
+      expect(screen.getByRole("dialog").querySelector("[data-subject]")?.getAttribute("data-subject")).toBe("system");
     });
 
     it("names the managing component by its label when it has one", async () => {
@@ -669,6 +671,9 @@ describe("RelationshipsPanel", () => {
         const q = await mount({ rels: bound, unmatched: inbox(codec9) });
         expect(cells(q.getByTestId("unmatched-ucc-device-id-dev-9"))[0]).toBe("Acme Kit 5");
         const panel = await openUnmatched(q, "dev-9", "ucc-device-id");
+        // Its title is what its row reads by. The ID is under it.
+        expect(flat(screen.getByRole("dialog").querySelector("h2")!)).toBe("Acme Kit 5");
+        expect(flat(panel)).toContain("IDdev-9");
         expect(lines(panel)).toEqual(["Serial number SN1", "Codec 1 and more"]);
         expect(within(within(panel).getByTestId("matched-on")).getByRole("link", { name: "Codec 1" }).getAttribute("href")).toBe(`/components/${CODEC}`);
         expect(within(panel).getByText("SN1").className).toContain("whitespace-nowrap");

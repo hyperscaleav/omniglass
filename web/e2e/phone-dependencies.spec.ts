@@ -1,21 +1,21 @@
-import { test, expect, devices } from "@playwright/test";
+import { test, expect, devices, type Locator } from "@playwright/test";
 
-// On a phone the Relationships card keeps its heading and its Add relationship
-// button inside it, with the form open too (#3668); on a desktop the button is on
-// the heading's line.
+// On a phone the Relationships tab keeps its filter, its Add relationship button and
+// the form inside it, and how two things are joined is in sight (#3668, #4036); on a
+// desktop the button is on the filter's line.
 // Measured in a real browser (jsdom has no layout). Skips without the e2e login
 // (make test-e2e).
 const USER = process.env.OG_E2E_USER;
 const PASSWORD = process.env.OG_E2E_PASSWORD;
 
-test.describe("a component's Relationships card", () => {
+test.describe("a component's Relationships tab", () => {
   test.skip(!USER || !PASSWORD, "set OG_E2E_USER/OG_E2E_PASSWORD (run via `make test-e2e`)");
 
   for (const view of [
     { name: "a phone", context: { ...devices["iPhone 13"] }, oneLine: false },
     { name: "a desktop", context: { viewport: { width: 1280, height: 900 } }, oneLine: true },
   ]) {
-    test(`keeps its heading and button inside the card on ${view.name}`, async ({ browser }) => {
+    test(`keeps its filter and button inside it on ${view.name}`, async ({ browser }) => {
       const ctx = await browser.newContext(view.context);
       const page = await ctx.newPage();
       await page.goto("/web/login");
@@ -27,7 +27,7 @@ test.describe("a component's Relationships card", () => {
       const made = await page.request.post("/api/v1/components", { data: { name: `e2e-dep-${Date.now()}`, product: "generic-device" } });
       expect(made.ok()).toBeTruthy();
       const id = (await made.json()).id as string;
-      // With something it relies on, the tab draws the card (#4036).
+      // With something it relies on, the tab has a list to filter (#4036).
       const up = await page.request.post("/api/v1/components", { data: { name: `e2e-dep-up-${Date.now()}`, product: "generic-device" } });
       expect(up.ok()).toBeTruthy();
       expect((await page.request.post(`/api/v1/components/${id}/dependencies`, { data: { upstream: (await up.json()).id, kind: "path" } })).ok()).toBeTruthy();
@@ -36,29 +36,30 @@ test.describe("a component's Relationships card", () => {
       const add = page.getByRole("button", { name: "Add relationship" });
       await expect(add).toBeVisible();
       const card = page.getByTestId("relationships");
-      const heading = card.getByText("Relationships", { exact: true });
-      const inside = async () => {
+      const filter = card.getByRole("combobox").first();
+      const inside = async (...els: Locator[]) => {
         const box = (await card.boundingBox())!;
-        for (const el of [heading, add]) {
+        for (const el of els) {
           const b = (await el.boundingBox())!;
           expect(b.x).toBeGreaterThanOrEqual(box.x);
           expect(b.x + b.width).toBeLessThanOrEqual(box.x + box.width + 0.5);
         }
       };
-      await inside();
-      // How the two are joined is in sight without scrolling the table.
-      const how = (await card.getByText("path through", { exact: true }).boundingBox())!;
+      await inside(filter, add);
+      // How the two are joined is in sight without scrolling sideways.
+      const how = (await card.getByText("path through", { exact: true }).filter({ visible: true }).boundingBox())!;
       const box = (await card.boundingBox())!;
       expect(how.x + how.width).toBeLessThanOrEqual(box.x + box.width);
       if (view.oneLine) {
-        const h = (await heading.boundingBox())!;
+        const h = (await filter.boundingBox())!;
         const b = (await add.boundingBox())!;
         expect(Math.abs(h.y + h.height / 2 - (b.y + b.height / 2))).toBeLessThan(4);
       }
-      // With the form open the same heading stands over it.
+      // The form opens in the same place, as wide as the rest.
       await add.click();
-      await expect(page.getByTestId("relationship-form")).toBeVisible();
-      await inside();
+      const form = page.getByTestId("relationship-form");
+      await expect(form).toBeVisible();
+      await inside(form);
       await ctx.close();
     });
   }

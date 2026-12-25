@@ -70,8 +70,8 @@ export type RelatedActions = {
 export function EndPanel(props: {
   end: PanelEnd;
   subject: { kind: SubjectKind; id: string };
-  // The icon of the thing at the other end, as its row has it.
-  icon?: JSX.Element;
+  // The icon of a thing, as its row has it.
+  iconOf?: (thing: { kind: SubjectKind; id: string }) => JSX.Element;
   range: TimeRange;
   actions: RelatedActions;
   now: number;
@@ -109,7 +109,7 @@ export function EndPanel(props: {
       open={!props.closing}
       wide
       onClose={props.onClose}
-      title={<span class="flex min-w-0 items-center gap-2">{props.icon}<SystemName label={who().thing.label} address={address(who().thing.kind, who().thing.id)} /></span>}
+      title={<span class="flex min-w-0 items-center gap-2">{props.iconOf?.(owner())}<SystemName label={who().thing.label} address={address(who().thing.kind, who().thing.id)} /></span>}
       headerExtra={
         <a
           class="link link-hover inline-flex items-center gap-1 text-sm"
@@ -247,7 +247,7 @@ function Rail(props: { end: PanelEnd; actions: RelatedActions }): JSX.Element {
 // each value's name, its latest value and when it was last observed (#3760). A
 // name that is not a value (an event) is listed below it, since no value is
 // kept for it.
-export function UnmatchedPanel(props: { record: UnmatchedRecord; icon?: JSX.Element; now: number; relate: JSX.Element; closing?: boolean; onClose: () => void }): JSX.Element {
+export function UnmatchedPanel(props: { record: UnmatchedRecord; title: string; icon?: JSX.Element; now: number; relate: JSX.Element; closing?: boolean; onClose: () => void }): JSX.Element {
   const u = () => props.record;
   const values = () => u().values ?? [];
   const others = () => {
@@ -284,7 +284,7 @@ export function UnmatchedPanel(props: { record: UnmatchedRecord; icon?: JSX.Elem
     },
   ];
   return (
-    <Drawer open={!props.closing} wide onClose={props.onClose} title={<span class="flex min-w-0 items-center gap-2">{props.icon}<span class="truncate font-data text-sm">{u().value}</span></span>}>
+    <Drawer open={!props.closing} wide onClose={props.onClose} title={<span class="flex min-w-0 items-center gap-2">{props.icon}<span class="truncate">{props.title}</span></span>}>
       <div data-testid="related-panel" class="flex flex-col gap-4 text-sm">
         <p class="text-base-content/80">Not matched to a system or component yet. Its values are kept, and show there once it is matched.</p>
         <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-xs">

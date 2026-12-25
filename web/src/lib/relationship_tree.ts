@@ -3,7 +3,7 @@ import type { Dependencies, Proposal } from "./dependencies";
 import { DEPENDENCY_WORDS, joinRows, joinedOn, joinedWords, type Joined } from "./joined";
 import { buildPredicate, type Chip, type FilterKey } from "./predicate";
 import type { Relationship, SubjectKind } from "./relationships";
-import { recordRowKey, whatItIs, type UnmatchedRecord } from "./service_records";
+import { whatItIs, type UnmatchedRecord } from "./service_records";
 
 // What a Relationships tab lists (#4036): everything a component or a system is joined
 // to, or could be. A row is one thing, in one state: linked, pending (someone has to
@@ -78,7 +78,7 @@ function proposalRow(p: Proposal, id: string): GridRow {
 
 const unmatchedRow = (u: UnmatchedRecord): GridRow => ({
   ...BARE,
-  key: `unmatched:${recordRowKey(u.key, u.value)}`,
+  key: `unmatched:${u.key}:${u.value}`,
   state: "unmatched",
   // A booking service's calendar is only ever about a system.
   kind: u.relationship_type === "schedules" ? "system" : u.downstream_kind,
