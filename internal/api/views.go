@@ -35,7 +35,7 @@ type fleetDotBody struct {
 	Shared    bool   `json:"shared" doc:"True when the component belongs to more than one system, which is what earns it a ring"`
 }
 
-// fleetAboveBody is one location above a row of the fleet view. One the caller
+// fleetAboveBody is one location above a row that says where it is. One the caller
 // may not read is a name-only reference (NameRef): its name, its label and no id.
 type fleetAboveBody struct {
 	NameRef

@@ -70,6 +70,7 @@ type alarmBody struct {
 	// The fleet queue's context (#2333): present on GET /alarms only.
 	Location     string                  `json:"location,omitempty" doc:"The name of the location the alarm's component sits in (its plane root's location); absent when the component is unplaced or the caller may not read that location (location:read), and on every read but the fleet queue"`
 	LocationPath string                  `json:"location_path,omitempty" doc:"That location's dotted ancestor path, root first (for example boi.17c)"`
+	Above        []fleetAboveBody        `json:"above,omitempty" doc:"Every location above the alarm, outermost first and the one its component (or its system) sits at last. One the caller may not read is its name and label alone, with no id, and location, location_path and location_id are then absent (ADR-3888). Absent when it is placed nowhere, and when the location is that of a component or a system the caller may not read; only on the fleet queue"`
 	Systems      []string                `json:"systems,omitempty" doc:"The names of the systems the alarm's component is a member of; only on the fleet queue"`
 	LocationID   string                  `json:"location_id,omitempty" doc:"That location's uuid, the stable form of location; only on the fleet queue"`
 	SystemIDs    []string                `json:"system_ids,omitempty" doc:"Those systems' uuids, in the same order as systems; only on the fleet queue"`
@@ -470,7 +471,7 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/alarms",
 		Summary:     "List the fleet's alarms",
-		Description: "What is wrong now across every component the caller may read, and every system's own alarm (a system event rule's, naming its slots) in the caller's system:read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to, each only where the caller may read it. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read or system:read, and each row by its own tier: a component's alarm is listed within the caller's component scope, a system's own alarm within their system scope, so an out-of-scope alarm is never named.",
+		Description: "What is wrong now across every component the caller may read, and every system's own alarm (a system event rule's, naming its slots) in the caller's system:read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location, every location above it (above) and the systems it belongs to: a system only where the caller may read it, and a location they may not read by its name and label alone. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read or system:read, and each row by its own tier: a component's alarm is listed within the caller's component scope, a system's own alarm within their system scope, so an out-of-scope alarm is never named.",
 	}, []string{"component", "read"}, []string{"system", "read"}), func(ctx context.Context, in *listFleetAlarmsInput) (*listFleetAlarmsOutput, error) {
 		limit := in.Limit
 		if limit <= 0 {
@@ -492,20 +493,38 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		}
 		out := &listFleetAlarmsOutput{}
 		out.Body.NextPageToken = next
-		locRefs := make([]relatedRef, len(alarms))
+		var at []string
 		for i := range alarms {
-			locRefs[i] = relatedRef{"location", &alarms[i].LocationID}
+			if alarms[i].LocationID != "" {
+				at = append(at, alarms[i].LocationID)
+			}
 		}
-		rel, err := a.relatedReadsFor(ctx, gw, locRefs)
+		above, err := a.locationsAbove(ctx, gw, at)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("read fleet alarms")
+		}
+		// Whose location it is matters only where the caller may not open it.
+		var from []relatedRef
+		for i := range alarms {
+			if al := &alarms[i]; al.LocationID != "" && !mayOpen(above[al.LocationID]) {
+				from = append(from, relatedRef{al.LocationFrom.Kind, &al.LocationFrom.ID})
+			}
+		}
+		rel, err := a.relatedReadsFor(ctx, gw, from)
 		if err != nil {
 			return nil, huma.Error500InternalServerError("read fleet alarms")
 		}
 		out.Body.Alarms = make([]alarmBody, 0, len(alarms))
 		for i := range alarms {
 			b := toAlarmBody(&alarms[i])
-			// The component's location only where the caller may open it (#3040).
-			if b.LocationID != "" && !rel.admits("location", &b.LocationID) {
+			b.Above = above[b.LocationID]
+			// A location the caller may not open is named by above alone, and only
+			// when it is where a row they may read sits (#3040, ADR-3888).
+			if b.LocationID != "" && !mayOpen(b.Above) {
 				b.Location, b.LocationPath, b.LocationID = "", "", ""
+				if from := &alarms[i].LocationFrom; !rel.admits(from.Kind, &from.ID) {
+					b.Above = nil
+				}
 			}
 			out.Body.Alarms = append(out.Body.Alarms, b)
 		}

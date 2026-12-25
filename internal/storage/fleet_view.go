@@ -247,9 +247,7 @@ func (p *PG) fleetComponentsOutOfSight(ctx context.Context, locRead, sysRead, co
 
 // fleetPlacesAbove fills Above on every row of the view whose location (or, for a
 // location, whose parent) is not in the view, which holds every location the
-// caller may read. One statement walks up from all of them at once and reads each
-// location above once, however many rows sit under it: its name, its label and
-// its parent, and no other column.
+// caller may read, in one walk (locationsAbove).
 func (p *PG) fleetPlacesAbove(ctx context.Context, view *FleetView) error {
 	readable := make(map[string]bool, len(view.Locations))
 	for i := range view.Locations {
@@ -273,39 +271,12 @@ func (p *PG) fleetPlacesAbove(ctx context.Context, view *FleetView) error {
 	if len(from) == 0 {
 		return nil
 	}
-	// union, not union all: a location reached from two rows is one row here, and
-	// a corrupted parent loop ends.
-	rows, err := p.pool.Query(ctx, `
-		with recursive up(id, parent_id, name, label) as (
-			select id, parent_id, name, coalesce(label, '') from location where id = any($1::uuid[])
-			union
-			select l.id, l.parent_id, l.name, coalesce(l.label, '') from location l join up on l.id = up.parent_id
-		)
-		select id::text, parent_id::text, name, label from up`, distinctIDs(from))
+	places, err := p.locationsAbove(ctx, from)
 	if err != nil {
-		return fmt.Errorf("storage: fleet places above: %w", err)
-	}
-	defer rows.Close()
-	type place struct {
-		FleetAbove
-		parent *string
-	}
-	places := map[string]place{}
-	for rows.Next() {
-		var l place
-		if err := rows.Scan(&l.ID, &l.parent, &l.Name, &l.Label); err != nil {
-			return fmt.Errorf("storage: scan a fleet place above: %w", err)
-		}
-		places[l.ID] = l
-	}
-	if err := rows.Err(); err != nil {
 		return err
 	}
 	above := func(at *string) []FleetAbove {
-		return placesAbove(at, readable, func(id string) (FleetAbove, *string, bool) {
-			l, ok := places[id]
-			return l.FleetAbove, l.parent, ok
-		})
+		return placesAbove(at, readable, true, places)
 	}
 	for i := range view.Locations {
 		if l := &view.Locations[i]; hidden(l.ParentID) {
@@ -323,27 +294,93 @@ func (p *PG) fleetPlacesAbove(ctx context.Context, view *FleetView) error {
 	return nil
 }
 
-// placesAbove is the run of locations from the nearest readable one above at (or
-// the top of the tree) down to at itself, outermost first. A location not in
-// readable gives up its id here, so none leaves the gateway.
-func placesAbove(at *string, readable map[string]bool, place func(id string) (l FleetAbove, parent *string, ok bool)) []FleetAbove {
+// placeAbove is one location of a walk up the tree: how it reads, and the
+// location above it (nil at the top).
+type placeAbove struct {
+	FleetAbove
+	parent *string
+}
+
+// locationsAbove walks up from all of ids at once and reads each location on the
+// way once, however many rows sit under it: its name, its label and its parent,
+// and no other column.
+func (p *PG) locationsAbove(ctx context.Context, ids []string) (map[string]placeAbove, error) {
+	// union, not union all: a location reached from two rows is one row here, and
+	// a corrupted parent loop ends.
+	rows, err := p.pool.Query(ctx, `
+		with recursive up(id, parent_id, name, label) as (
+			select id, parent_id, name, coalesce(label, '') from location where id = any($1::uuid[])
+			union
+			select l.id, l.parent_id, l.name, coalesce(l.label, '') from location l join up on l.id = up.parent_id
+		)
+		select id::text, parent_id::text, name, label from up`, distinctIDs(ids))
+	if err != nil {
+		return nil, fmt.Errorf("storage: locations above: %w", err)
+	}
+	defer rows.Close()
+	places := map[string]placeAbove{}
+	for rows.Next() {
+		var l placeAbove
+		if err := rows.Scan(&l.ID, &l.parent, &l.Name, &l.Label); err != nil {
+			return nil, fmt.Errorf("storage: scan a location above: %w", err)
+		}
+		places[l.ID] = l
+	}
+	return places, rows.Err()
+}
+
+// LocationPaths answers the whole run of locations down to each of ids,
+// outermost first and the location itself last, for a row that says where it is
+// (ADR-3888). read is the caller's location read: a location outside it is its
+// name and label with no ID. It is one walk and one scope check for the whole
+// page, and an id of no location gets no entry.
+func (p *PG) LocationPaths(ctx context.Context, ids []string, read scope.Set) (map[string][]FleetAbove, error) {
+	out := make(map[string][]FleetAbove, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	places, err := p.locationsAbove(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	seen := make([]string, 0, len(places))
+	for id := range places {
+		seen = append(seen, id)
+	}
+	readable, err := p.InScopeIDs(ctx, "location", seen, read)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		if _, ok := places[id]; ok && out[id] == nil {
+			out[id] = placesAbove(&id, readable, false, places)
+		}
+	}
+	return out, nil
+}
+
+// placesAbove is the run of locations down to at itself, outermost first, from
+// the top of the tree, or with toReadable from the nearest readable one above
+// at. A location not in readable gives up its id here, so none leaves the
+// gateway.
+func placesAbove(at *string, readable map[string]bool, toReadable bool, places map[string]placeAbove) []FleetAbove {
 	var out []FleetAbove
 	seen := map[string]bool{}
 	for at != nil && !seen[*at] {
 		id := *at
 		seen[id] = true
-		l, parent, ok := place(id)
+		l, ok := places[id]
 		if !ok {
 			break
 		}
 		if !readable[id] {
 			l.ID = ""
 		}
-		out = append(out, l)
-		if readable[id] {
+		out = append(out, l.FleetAbove)
+		if toReadable && readable[id] {
 			break
 		}
-		at = parent
+		at = l.parent
 	}
 	slices.Reverse(out)
 	return out

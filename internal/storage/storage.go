@@ -1472,6 +1472,12 @@ type Gateway interface {
 	// not its components sees the shape of their fleet with no contents.
 	FleetProjection(ctx context.Context, locRead, sysRead, compRead scope.Set) (*FleetView, error)
 
+	// LocationPaths answers every location above and including each of ids,
+	// outermost first, for a row that says where it is (ADR-3888). One outside
+	// read is its name and label with no ID. Two statements at most, however
+	// many ids.
+	LocationPaths(ctx context.Context, ids []string, read scope.Set) (map[string][]FleetAbove, error)
+
 	// SearchFleet is the read behind the command palette's name search (#2444):
 	// the locations, systems and components whose name or label holds text, at
 	// most limit of each kind (capped at SearchMaxLimit), each kind through its

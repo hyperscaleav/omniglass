@@ -688,6 +688,15 @@ export const AlarmBodyRaisedByRuleKind = {
   system_event_rule: 'system_event_rule',
 } as const;
 
+export type FleetAboveBody = {
+  /** The location's uuid, on a location the caller may read. Absent on one they may not, which is then its name and label and nothing else (ADR-3888) */
+  id?: string;
+  /** What an operator reads for it; absent when it has no label, and the name stands in */
+  label?: string;
+  /** Its current name */
+  name: string;
+};
+
 export type UpstreamComponentBody = {
   /** The managing component's uuid, the stable form of name, so a link survives a rename; left out when the caller may not read the managing component (component:read), who then sees its name and label alone, as plain text (ADR-3869) */
   id?: string;
@@ -733,6 +742,11 @@ export type AlarmSlotBody = {
 export type AlarmBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /**
+     * Every location above the alarm, outermost first and the one its component (or its system) sits at last. One the caller may not read is its name and label alone, with no id, and location, location_path and location_id are then absent (ADR-3888). Absent when it is placed nowhere, and when the location is that of a component or a system the caller may not read; only on the fleet queue
+     * @nullable
+     */
+  above?: FleetAboveBody[] | null;
   /** Whether anybody has recorded seeing this alarm; says nothing about whether it is still raised */
   acknowledged: boolean;
   /** When a human first recorded seeing this alarm; null while nobody has. Independent of cleared_at */
@@ -1482,6 +1496,11 @@ export type ComponentBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
+     * Given only with location_withheld: every location above the component, outermost first and the one it sits at last. One the caller may not read is its name and label alone, with no id (ADR-3888)
+     * @nullable
+     */
+  above?: FleetAboveBody[] | null;
+  /**
      * The scope-aware actions the caller may perform on this row: create (a child), update, delete, and link (be an end of a relationship to another component, which takes update and command:issue on it); a UI hint, the server still enforces.
      * @nullable
      */
@@ -1498,7 +1517,7 @@ export type ComponentBody = {
   location_id?: string;
   /** The location's label; absent when it has none */
   location_label?: string;
-  /** True when the component is placed at a location the caller may not read (location:read): location and location_label name it, and location_id is absent */
+  /** True when the component is placed at a location the caller may not read (location:read): location and location_label name it, above names every location over it, and location_id is absent */
   location_withheld?: boolean;
   name: string;
   /** Whether the platform picked this name (a server-side generator) rather than an operator typing it. */
@@ -6450,15 +6469,6 @@ export type FireSimInputBody = {
   surface: string;
 };
 
-export type FleetAboveBody = {
-  /** The location's uuid, on a location the caller may read. Absent on one they may not, which is then its name and label and nothing else (ADR-3888) */
-  id?: string;
-  /** What an operator reads for it; absent when it has no label, and the name stands in */
-  label?: string;
-  /** Its current name */
-  name: string;
-};
-
 export type FleetComponentBody = {
   /**
      * The locations above the component, outermost first and the one it sits at last, starting at the nearest one the caller may read, else at the top of the tree. One the caller may not read is its name and label alone
@@ -7983,6 +7993,11 @@ export type OutpostBodyEffectiveTags = {[key: string]: string};
 export type OutpostBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /**
+     * Every location above the outpost, outermost first and the one it sits in last. One the caller may not read is its name and label alone, with no id (ADR-3888). Absent when the outpost has no location
+     * @nullable
+     */
+  above?: FleetAboveBody[] | null;
   description?: string;
   /** The resolved effective tags (key -> winning value) on this outpost: its direct bindings plus propagating platform tags. For the Tags column and the blade pills. */
   effective_tags?: OutpostBodyEffectiveTags;
@@ -7994,7 +8009,7 @@ export type OutpostBody = {
   last_orphaned_at?: string;
   /** The location the outpost sits in (descriptive placement, not scope) */
   location?: string;
-  /** The location's id; the stable form of location */
+  /** The location's id; the stable form of location. Absent where the caller may not read the location (location:read) */
   location_id?: string;
   name: string;
   /** How many of this outpost's telemetry batches the server dropped because their task is not placed on this outpost (moved to another outpost, or unknown): the confinement fence, counted rather than silent. A rising count means the outpost is collecting for a task it no longer holds */
@@ -15562,7 +15577,7 @@ export const getListAlarmsUrl = (params?: ListAlarmsParams,) => {
 }
 
 /**
- * What is wrong now across every component the caller may read, and every system's own alarm (a system event rule's, naming its slots) in the caller's system:read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to, each only where the caller may read it. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read or system:read, and each row by its own tier: a component's alarm is listed within the caller's component scope, a system's own alarm within their system scope, so an out-of-scope alarm is never named.
+ * What is wrong now across every component the caller may read, and every system's own alarm (a system event rule's, naming its slots) in the caller's system:read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location, every location above it (above) and the systems it belongs to: a system only where the caller may read it, and a location they may not read by its name and label alone. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read or system:read, and each row by its own tier: a component's alarm is listed within the caller's component scope, a system's own alarm within their system scope, so an out-of-scope alarm is never named.
  * @summary List the fleet's alarms
  */
 export const listAlarms = async (params?: ListAlarmsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listAlarmsResponse> => {

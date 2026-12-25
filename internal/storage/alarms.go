@@ -114,6 +114,10 @@ type Alarm struct {
 	// LocationID is that location's uuid, so a console link addresses it.
 	LocationID   string
 	LocationPath []string
+	// LocationFrom is the row that location is the location of: the component
+	// itself or the one it sits in, else a system. Whoever may read that row is
+	// told where it is, even at a location they may not open (ADR-3888).
+	LocationFrom AlarmPlace
 	Systems      []string
 	// SystemIDs are those systems' uuids, parallel to Systems, so a console link
 	// addresses the one system rather than a name two locations may share.
@@ -933,6 +937,13 @@ func (p *PG) ListFleetAlarms(ctx context.Context, read, systemRead scope.Set, fi
 	return out, next, nil
 }
 
+// AlarmPlace names the row an alarm's location comes from: its tier (component or
+// system) and its id.
+type AlarmPlace struct {
+	Kind string
+	ID   string
+}
+
 // attachAlarmLocations fills each alarm's LocationName and LocationPath from
 // its component's address: the location chain of its plane root, which is the
 // address segments before the component accessor. One batched walk for the
@@ -951,13 +962,14 @@ func (p *PG) attachAlarmLocations(ctx context.Context, alarms []Alarm) error {
 	if err != nil {
 		return err
 	}
-	locIDs, err := planeRootLocationIDs(ctx, p.pool, componentTable, ids)
+	roots, err := planeRoots(ctx, p.pool, componentTable, ids)
 	if err != nil {
 		return err
 	}
 	for i := range alarms {
-		if id := locIDs[alarms[i].ComponentID]; id != nil {
-			alarms[i].LocationID = *id
+		if r := roots[alarms[i].ComponentID]; r.LocationID != nil {
+			alarms[i].LocationID = *r.LocationID
+			alarms[i].LocationFrom = AlarmPlace{Kind: "component", ID: r.ID}
 		}
 		segs := paths[alarms[i].ComponentID]
 		var loc []string
@@ -996,7 +1008,7 @@ func (p *PG) attachSystemLocations(ctx context.Context, alarms []Alarm) error {
 	if err != nil {
 		return err
 	}
-	locIDs, err := planeRootLocationIDs(ctx, p.pool, systemTable, sysIDs)
+	roots, err := planeRoots(ctx, p.pool, systemTable, sysIDs)
 	if err != nil {
 		return err
 	}
@@ -1017,8 +1029,9 @@ func (p *PG) attachSystemLocations(ctx context.Context, alarms []Alarm) error {
 			}
 			alarms[i].LocationPath = loc
 			alarms[i].LocationName = loc[len(loc)-1]
-			if lid := locIDs[id]; lid != nil {
-				alarms[i].LocationID = *lid
+			if r := roots[id]; r.LocationID != nil {
+				alarms[i].LocationID = *r.LocationID
+				alarms[i].LocationFrom = AlarmPlace{Kind: "system", ID: r.ID}
 			}
 			break
 		}

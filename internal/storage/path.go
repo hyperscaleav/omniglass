@@ -414,15 +414,35 @@ func ancestorNamesBatch(ctx context.Context, q querier, tbl scopeTable, ids []st
 	return out, rows.Err()
 }
 
-// planeRootLocationIDs is planeRootLocationID for a whole page: the same
-// walk to the row with no parent, seeded with every id at once, returning
-// each id's plane root's own location_id (nil for an unplaced root). The
-// DISTINCT ON picks each origin's deepest row, which is the single-row
-// query's `order by depth desc limit 1` applied per origin. An id with no
-// row in tbl gets no entry, where the single-row version returns pgx's
-// no-rows error.
+// planeRoot is the top row of a row's own tree, and the location it sits at (nil
+// for an unplaced one).
+type planeRoot struct {
+	ID         string
+	LocationID *string
+}
+
+// planeRootLocationIDs is planeRoots, each id's plane root's own location_id
+// alone.
 func planeRootLocationIDs(ctx context.Context, q querier, tbl scopeTable, ids []string) (map[string]*string, error) {
-	out := make(map[string]*string)
+	roots, err := planeRoots(ctx, q, tbl, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]*string, len(roots))
+	for id, r := range roots {
+		out[id] = r.LocationID
+	}
+	return out, nil
+}
+
+// planeRoots is planeRootLocationID for a whole page: the same walk to the row
+// with no parent, seeded with every id at once, returning each id's plane root
+// and that root's own location_id. The DISTINCT ON picks each origin's deepest
+// row, which is the single-row query's `order by depth desc limit 1` applied per
+// origin. An id with no row in tbl gets no entry, where the single-row version
+// returns pgx's no-rows error.
+func planeRoots(ctx context.Context, q querier, tbl scopeTable, ids []string) (map[string]planeRoot, error) {
+	out := make(map[string]planeRoot)
 	seeds := distinctIDs(ids)
 	if len(seeds) == 0 {
 		return out, nil
@@ -434,18 +454,18 @@ func planeRootLocationIDs(ctx context.Context, q querier, tbl scopeTable, ids []
 			select anc.origin, t.id, t.parent_id, t.location_id, anc.depth + 1
 			from `+string(tbl)+` t join anc on t.id = anc.parent_id
 		) cycle id set is_cycle using path
-		select distinct on (origin) origin, location_id from anc order by origin, depth desc`, seeds)
+		select distinct on (origin) origin, id::text, location_id from anc order by origin, depth desc`, seeds)
 	if err != nil {
 		return nil, fmt.Errorf("storage: resolve %s plane-root locations for %d ids: %w", tbl, len(seeds), err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var origin string
-		var locID *string
-		if err := rows.Scan(&origin, &locID); err != nil {
+		var root planeRoot
+		if err := rows.Scan(&origin, &root.ID, &root.LocationID); err != nil {
 			return nil, fmt.Errorf("storage: scan %s plane-root location: %w", tbl, err)
 		}
-		out[origin] = locID
+		out[origin] = root
 	}
 	return out, rows.Err()
 }

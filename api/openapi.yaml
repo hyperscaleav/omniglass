@@ -541,6 +541,13 @@ components:
           format: uri
           readOnly: true
           type: string
+        above:
+          description: Every location above the alarm, outermost first and the one its component (or its system) sits at last. One the caller may not read is its name and label alone, with no id, and location, location_path and location_id are then absent (ADR-3888). Absent when it is placed nowhere, and when the location is that of a component or a system the caller may not read; only on the fleet queue
+          items:
+            $ref: "#/components/schemas/FleetAboveBody"
+          type:
+            - array
+            - "null"
         acknowledged:
           description: Whether anybody has recorded seeing this alarm; says nothing about whether it is still raised
           type: boolean
@@ -3343,6 +3350,13 @@ components:
           format: uri
           readOnly: true
           type: string
+        above:
+          description: "Given only with location_withheld: every location above the component, outermost first and the one it sits at last. One the caller may not read is its name and label alone, with no id (ADR-3888)"
+          items:
+            $ref: "#/components/schemas/FleetAboveBody"
+          type:
+            - array
+            - "null"
         actions:
           description: "The scope-aware actions the caller may perform on this row: create (a child), update, delete, and link (be an end of a relationship to another component, which takes update and command:issue on it); a UI hint, the server still enforces."
           items:
@@ -3372,7 +3386,7 @@ components:
           description: The location's label; absent when it has none
           type: string
         location_withheld:
-          description: "True when the component is placed at a location the caller may not read (location:read): location and location_label name it, and location_id is absent"
+          description: "True when the component is placed at a location the caller may not read (location:read): location and location_label name it, above names every location over it, and location_id is absent"
           type: boolean
         name:
           type: string
@@ -11709,6 +11723,13 @@ components:
           format: uri
           readOnly: true
           type: string
+        above:
+          description: Every location above the outpost, outermost first and the one it sits in last. One the caller may not read is its name and label alone, with no id (ADR-3888). Absent when the outpost has no location
+          items:
+            $ref: "#/components/schemas/FleetAboveBody"
+          type:
+            - array
+            - "null"
         description:
           type: string
         effective_tags:
@@ -11734,7 +11755,7 @@ components:
           description: The location the outpost sits in (descriptive placement, not scope)
           type: string
         location_id:
-          description: The location's id; the stable form of location
+          description: The location's id; the stable form of location. Absent where the caller may not read the location (location:read)
           type: string
         name:
           type: string
@@ -21968,7 +21989,7 @@ paths:
       x-omniglass-permission: notification:subscribe
   /alarms:
     get:
-      description: "What is wrong now across every component the caller may read, and every system's own alarm (a system event rule's, naming its slots) in the caller's system:read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to, each only where the caller may read it. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read or system:read, and each row by its own tier: a component's alarm is listed within the caller's component scope, a system's own alarm within their system scope, so an out-of-scope alarm is never named."
+      description: "What is wrong now across every component the caller may read, and every system's own alarm (a system event rule's, naming its slots) in the caller's system:read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location, every location above it (above) and the systems it belongs to: a system only where the caller may read it, and a location they may not read by its name and label alone. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read or system:read, and each row by its own tier: a component's alarm is listed within the caller's component scope, a system's own alarm within their system scope, so an out-of-scope alarm is never named."
       operationId: list-alarms
       parameters:
         - description: "Which alarms: active (still raised, the default), cleared (a cleared alarm is history, with when it cleared), or all"

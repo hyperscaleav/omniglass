@@ -19,7 +19,8 @@ type outpostBody struct {
 	Label            string            `json:"label,omitempty"`
 	Description      string            `json:"description,omitempty"`
 	Location         *string           `json:"location,omitempty" doc:"The location the outpost sits in (descriptive placement, not scope)"`
-	LocationID       *string           `json:"location_id,omitempty" doc:"The location's id; the stable form of location"`
+	LocationID       *string           `json:"location_id,omitempty" doc:"The location's id; the stable form of location. Absent where the caller may not read the location (location:read)"`
+	Above            []fleetAboveBody  `json:"above,omitempty" doc:"Every location above the outpost, outermost first and the one it sits in last. One the caller may not read is its name and label alone, with no id (ADR-3888). Absent when the outpost has no location"`
 	Enrolled         bool              `json:"enrolled"`
 	LastHeartbeatAt  *time.Time        `json:"last_heartbeat_at,omitempty"`
 	EnrolledAt       *time.Time        `json:"enrolled_at,omitempty"`
@@ -54,6 +55,36 @@ func toOutpostBody(n *storage.Outpost, server string) outpostBody {
 		Enrolled: n.Enrolled, LastHeartbeatAt: n.LastHeartbeatAt, EnrolledAt: n.EnrolledAt,
 		OrphanedBatches: n.OrphanedBatches, LastOrphanedAt: n.LastOrphanedAt,
 	}
+}
+
+// placeOutposts says where each outpost sits: the locations above it, and its
+// location's id only where the caller may open that location.
+func (a *authenticator) placeOutposts(ctx context.Context, gw storage.Gateway, bodies ...*outpostBody) error {
+	var at []string
+	for _, b := range bodies {
+		if b.LocationID != nil {
+			at = append(at, *b.LocationID)
+		}
+	}
+	above, err := a.locationsAbove(ctx, gw, at)
+	if err != nil {
+		return err
+	}
+	for _, b := range bodies {
+		if b.LocationID == nil {
+			continue
+		}
+		if b.Above = above[*b.LocationID]; !mayOpen(b.Above) {
+			b.LocationID = nil
+		}
+	}
+	return nil
+}
+
+// outpostOut is the single-row response of every outpost route.
+func (a *authenticator) outpostOut(ctx context.Context, gw storage.Gateway, n *storage.Outpost, version string) (*outpostOutput, error) {
+	out := &outpostOutput{Body: toOutpostBody(n, version)}
+	return out, a.placeOutposts(ctx, gw, &out.Body)
 }
 
 type listOutpostsOutput struct {
@@ -192,7 +223,11 @@ func registerOutpostRoutes(api huma.API, a *authenticator, gw storage.Gateway, n
 			b.EffectiveTags = effTags[outposts[i].UserID]
 			out.Body.Outposts = append(out.Body.Outposts, b)
 		}
-		return out, nil
+		rows := make([]*outpostBody, len(out.Body.Outposts))
+		for i := range out.Body.Outposts {
+			rows[i] = &out.Body.Outposts[i]
+		}
+		return out, a.placeOutposts(ctx, gw, rows...)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -207,13 +242,16 @@ func registerOutpostRoutes(api huma.API, a *authenticator, gw storage.Gateway, n
 		if err != nil {
 			return nil, mapOutpostErr(err)
 		}
-		b := toOutpostBody(n, version)
+		out, err := a.outpostOut(ctx, gw, n, version)
+		if err != nil {
+			return nil, err
+		}
 		effTags, err := gw.EffectiveTags(ctx, "outpost", []string{n.UserID})
 		if err != nil {
 			return nil, huma.Error500InternalServerError("get outpost")
 		}
-		b.EffectiveTags = effTags[n.UserID]
-		return &outpostOutput{Body: b}, nil
+		out.Body.EffectiveTags = effTags[n.UserID]
+		return out, nil
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -268,7 +306,7 @@ func registerOutpostRoutes(api huma.API, a *authenticator, gw storage.Gateway, n
 		if err != nil {
 			return nil, mapOutpostErr(err)
 		}
-		return &outpostOutput{Body: toOutpostBody(n, version)}, nil
+		return a.outpostOut(ctx, gw, n, version)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -284,7 +322,7 @@ func registerOutpostRoutes(api huma.API, a *authenticator, gw storage.Gateway, n
 		if err != nil {
 			return nil, mapOutpostErr(err)
 		}
-		return &outpostOutput{Body: toOutpostBody(n, version)}, nil
+		return a.outpostOut(ctx, gw, n, version)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
