@@ -118,8 +118,9 @@ Before the architect queues anything, try the ready PRs together: in a throwaway
 today's `main`, merge each PR's head one after another, skip and note any that conflicts, then
 build and run the web suite on the result. Do it again if `main` takes a large change before they
 are queued. It finds the PRs that will drop out of the queue, and any that break only together.
-Give the architect two lists: the ones that go in together, in any order, and the ones to
-approve after you have merged `main` into them.
+Give the architect the order to queue them in: first the ones that merged together, in the order
+you merged them, then each one you skipped, with the PR it waits for. Once that PR lands, merge
+`main` into the skipped one and say it is ready to approve.
 
 Tell the architect which PRs are ready (review says Ship on the current head, checks green,
 no open advisory) and watch the queue. Never merge, enqueue or approve. When a queued PR drops
