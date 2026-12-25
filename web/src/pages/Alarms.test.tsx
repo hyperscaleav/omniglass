@@ -399,7 +399,7 @@ describe("Alarms page, a system's alarm", () => {
   it("links the row to its system and says it is a system, never /components//", async () => {
     await mount(me(OPERATOR), "/", rows);
     await screen.findByText("no picture on the display");
-    const row = rowOf("no picture on the display");
+    const row = rowOf("no picture on the display on proj-1");
     expect(within(row).getByRole("link", { name: "boardroom" })).toHaveAttribute("href", `/systems/${uuidFor("boardroom")}`);
     expect(within(row).getByTestId("alarm-place")).toHaveTextContent(/^system$/);
     for (const a of document.querySelectorAll("a")) expect(a.getAttribute("href") ?? "").not.toContain("/components//");
@@ -408,14 +408,14 @@ describe("Alarms page, a system's alarm", () => {
   it("marks a system alarm and a component alarm with different, labelled icons (#3745)", async () => {
     await mount(me(OPERATOR), "/", rows);
     await screen.findByText("no picture on the display");
-    expect(within(rowOf("no picture on the display")).getByRole("img", { name: "System" })).toBeInTheDocument();
+    expect(within(rowOf("no picture on the display on proj-1")).getByRole("img", { name: "System" })).toBeInTheDocument();
     expect(within(rowOf("fan slow")).getByRole("img", { name: "Component" })).toBeInTheDocument();
   });
 
   it("opens a system rule on Event rules, its tier in the address (#3329)", async () => {
     await mount(me(OPERATOR), "/", rows);
     await screen.findByText("no picture on the display");
-    expect(within(await openPanel("no picture on the display")).getByRole("link", { name: "no-picture" })).toHaveAttribute("href", `/event-rules?open=${encodeURIComponent(`system:${uuidFor("no-picture")}`)}`);
+    expect(within(await openPanel("no picture on the display on proj-1")).getByRole("link", { name: "no-picture" })).toHaveAttribute("href", `/event-rules?open=${encodeURIComponent(`system:${uuidFor("no-picture")}`)}`);
   });
 
   it("acknowledges and snoozes a system's alarm on the system's routes", async () => {
@@ -429,10 +429,10 @@ describe("Alarms page, a system's alarm", () => {
   it("opens its drawer on the system, with its slots and no component history read", async () => {
     await mount(me(OPERATOR), "/", [sysAlarm]);
     await screen.findByText("no picture on the display");
-    const drawer = await openPanel("no picture on the display");
+    const drawer = await openPanel("no picture on the display on proj-1");
     expect(within(drawer).getByRole("heading", { name: "no picture on the display" })).toBeInTheDocument();
     expect(within(drawer).getByText("Slots")).toBeInTheDocument();
-    expect(within(drawer).getByText("display (proj-1), source")).toBeInTheDocument();
+    expect(within(drawer).getByText("Slots").parentElement).toHaveTextContent(/^Slotsdisplay \(proj-1\)source$/);
     expect(within(drawer).getByText("Raised by system rule")).toBeInTheDocument();
     expect(calls().some((c) => c.url.pathname.includes("/components//"))).toBe(false);
   });

@@ -114,9 +114,18 @@ describe("an alarm in the side panel", () => {
     expect(value("System")).toBe("boardroom");
     expect(value("Slots")).toContain("display");
     expect(screen.getByTestId("alarm-root").textContent).toMatch(/^No route to host on bar-1$/);
-    expect(screen.getByRole("link", { name: "bar-1" }).getAttribute("href")).toBe(`/components/${CID}`);
+    expect(screen.getAllByRole("link", { name: "bar-1" }).map((l) => l.getAttribute("href"))).toEqual([`/components/${CID}`, `/components/${CID}`]);
     expect(screen.getByTestId("alarm-no-effect")).toBeTruthy();
     expect(server.calls.some((c) => c.path.includes("/components/"))).toBe(false);
+  });
+
+  it("names what fills each slot by its label, linked only when the reader may open it", async () => {
+    const slots = [{ slot: "meetings", component: "ucc-1", component_label: "UCC Platform" }, { slot: "display", component: "bar-1", component_label: "Main Bar", component_id: CID }, { slot: "zone", system: "zone-a", system_id: SID }, { slot: "spare" }];
+    await mount({ ...onSystem, slots } as Alarm);
+    expect(value("Slots")).toBe("meetings (UCC Platform)display (Main Bar)zone (zone-a)spare");
+    expect(screen.queryByRole("link", { name: "UCC Platform" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Main Bar" }).getAttribute("href")).toBe(`/components/${CID}`);
+    expect(screen.getByRole("link", { name: "zone-a" }).getAttribute("href")).toBe(`/systems/${SID}`);
   });
 
   it("names a cause the reader may not open as plain text, with no link", async () => {

@@ -464,7 +464,7 @@ describe("alarmRows, the system's own alarms", () => {
   it("lists them with their rule and slots, owned by the system and with no component", () => {
     const rows = alarmRows({ ...health, alarms: [sysAlarm({})] } as never, SEEDED_LEVELS);
     const row = rows.find((r) => r.id === "sa-1");
-    expect(row).toMatchObject({ owner: "system", componentId: null, rule: "no-picture", slots: "display (proj-1), source", where: "on the system" });
+    expect(row).toMatchObject({ owner: "system", componentId: null, rule: "no-picture", slots: "display (proj-1), source", members: "proj-1", where: "on the system" });
   });
   it("carries what caused each alarm, for the box to fold it", () => {
     const root = sysAlarm({ id: "sa-root", message: "Routing mismatch", severity: "warning", raised_by_rule: "routing" });

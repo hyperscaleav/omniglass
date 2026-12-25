@@ -22,7 +22,7 @@ import type { AlarmRoot } from "./caused";
 import type { EffectiveSlotBody, FleetHealthOutputBody, HealthSlotBody, HealthSlotServiceBody } from "../api/api.gen";
 import type { FleetView } from "./fleet";
 import { entityLabel } from "./entities";
-import { slotNameWords, slotWords, sortAlarms } from "./alarms";
+import { memberWords, slotNameWords, slotWords, sortAlarms } from "./alarms";
 import { holdsSystems } from "./child_slots";
 import { severityScale, type SeverityLevel, type SeverityScale } from "./severity";
 
@@ -256,6 +256,7 @@ export type AlarmRow = {
   // alarm the slots it is about, each with the member evaluated there.
   rule: string;
   slots: string;
+  members?: string;
   // The slots by name alone, what the strip shows; slots carries the members
   // too, for its tooltip.
   slotNames: string;
@@ -385,6 +386,7 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
       owner: "system",
       rule: a.raised_by_rule ?? "",
       slots: slotWords(a.slots),
+      members: memberWords(a.slots),
       slotNames: slotNameWords(a.slots),
     });
   }

@@ -63,6 +63,8 @@ func TestAServiceThatDropsASystemDegradesThatSystemAlone(t *testing.T) {
 	t.Parallel()
 	const dropped, outage = "not-listed-by-needed-service[meetings/ucc]", "service-outage[meetings/ucc]"
 	r := newFillRig(t)
+	_, err := r.gw.UpdateComponent(r.ctx, "", "ucc", storage.ComponentPatch{Label: new("UCC Platform")}, all, all)
+	r.must(err)
 	r.served("kept", "dropped")
 	r.settles()
 	r.want("at first", "dropped", "healthy", "")
@@ -81,6 +83,17 @@ func TestAServiceThatDropsASystemDegradesThatSystemAlone(t *testing.T) {
 	}
 	if rep.Cause != "own" || !strings.HasSuffix(rep.Reason, "A service this system needs no longer lists it") {
 		t.Errorf("it reads %q, caused by %q", rep.Reason, rep.Cause)
+	}
+
+	// The alarm names the platform, also to someone who can read the system alone,
+	// who gets no id to open it by.
+	if a := rep.Alarms; len(a) != 1 || len(a[0].Slots) != 1 || a[0].Slots[0].ComponentLabel != "UCC Platform" || a[0].Slots[0].ComponentID != r.ids["ucc"] {
+		t.Errorf("its alarms are %+v, want one that names the platform", a)
+	}
+	rep, err = r.gw.SystemHealth(r.ctx, "dropped", storage.HealthRange{}, all, scope.Set{})
+	r.must(err)
+	if a := rep.Alarms; len(a) != 1 || len(a[0].Slots) != 1 || a[0].Slots[0].ComponentLabel != "UCC Platform" || a[0].Slots[0].ComponentID != "" {
+		t.Errorf("without access to the platform its alarms are %+v, want its name and no id", a)
 	}
 
 	alarm := r.down("ucc")
@@ -279,6 +292,40 @@ func TestActingOnAServicesAlarmPublishesTheSystemsItFills(t *testing.T) {
 		slices.Sort(got)
 		if !slices.Equal(got, want) {
 			t.Errorf("%s named %v, want %v", what, got, want)
+		}
+	}
+}
+
+// A message about a system's alarm names the service behind it, by its label, and
+// never a component: a person who is told may not be allowed to see that one.
+func TestAMessageNamesTheServiceBehindASystemsAlarm(t *testing.T) {
+	t.Parallel()
+	r := newFillRig(t)
+	_, err := r.gw.UpdateComponent(r.ctx, "", "ucc", storage.ComponentPatch{Label: new("UCC Platform")}, all, all)
+	r.must(err)
+	_, err = r.gw.CreateNotificationTarget(r.ctx, "", storage.NotificationTargetSpec{Name: "ops-chat", Kind: storage.ChannelWebhook, URL: "https://hooks.example.com/x"}, all, storage.SecretUse{}, storage.PeopleUse{})
+	r.must(err)
+	_, err = r.gw.CreateActionRule(r.ctx, "", storage.ActionRuleSpec{Name: "tell", On: []string{"raised"}, When: `system != ""`, Targets: []string{"ops-chat"}}, all)
+	r.must(err)
+	r.served("dropped")
+	r.at("panel", "", "")
+	r.system("dark", "", "panel")
+	r.slot("dark", "display", 0)
+	r.must(r.gw.AssignSlot(r.ctx, "", "dark", "display", "panel", all, all, all, all))
+	r.settles()
+	r.lists("ucc")
+	_, _, err = r.gw.ExportRaiseSystemAlarm(r.ctx, r.ids["dark"], storage.SystemAlarmSpec{Severity: "high", Message: "No picture", DedupKey: "standard-rule:test",
+		Slots: []storage.AlarmSlot{{Slot: "display", ComponentID: r.ids["panel"]}}})
+	r.must(err)
+	r.settles()
+	for system, want := range map[string]string{
+		"dropped": "[Average] dropped: A service this system needs no longer lists it on UCC Platform",
+		"dark":    "[High] dark: No picture",
+	} {
+		var got string
+		r.must(r.conn.QueryRow(r.ctx, `select coalesce(string_agg(n.subject, ' | ' order by n.subject), '') from notification n join alarm a on a.id = n.alarm_id where a.system_id = $1`, r.ids[system]).Scan(&got))
+		if got != want {
+			t.Errorf("the message about %s is %q, want %q", system, got, want)
 		}
 	}
 }

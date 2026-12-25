@@ -836,7 +836,7 @@ describe("the Alarms box holds the system's own alarms", () => {
     const rule = await within(panel).findByRole("link", { name: "no-picture" });
     expect(rule.getAttribute("href")).toMatch(/\/event-rules\?open=system%3A/);
     expect(within(panel).getByText("Raised by system rule")).toBeTruthy();
-    expect(within(panel).getByText(/^display \(proj-1\), source/)).toBeTruthy();
+    expect(within(panel).getByText("Slots").parentElement).toHaveTextContent(/^Slotsdisplay \(proj-1\)source$/);
     expect(within(panel).getByTestId("alarm-root")).toHaveTextContent(/^Routing mismatch$/);
   });
 

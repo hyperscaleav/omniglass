@@ -39,6 +39,17 @@ const ids = () => screen.getAllByTestId("alarm-row").map((r) => r.getAttribute("
 const rowOf = (id: string) => document.querySelector<HTMLElement>(`[data-alarm="${id}"]`)!;
 
 describe("AlarmRows", () => {
+  it("names what a system's alarm is about, except under its cause, which is named right above", async () => {
+    await mount([
+      row("dropped", { message: "A service this system needs no longer lists it", members: "UCC Platform" }),
+      row("dead", { severity: "high" }),
+      row("system", { message: "A component this system needs is down", members: "Main Display", ...causedBy("dead") }),
+    ]);
+    expect(within(rowOf("dropped")).getByTestId("alarm-message").textContent).toBe("A service this system needs no longer lists it on UCC Platform");
+    await fireEvent.click(screen.getByRole("button", { name: /caused 1 alarm/ }));
+    expect(within(rowOf("system")).getByTestId("alarm-message").textContent).toBe("A component this system needs is down");
+  });
+
   it("says what is wrong, what it is on and how old it is, on one line with its two buttons", async () => {
     await mount([row("codec", { severity: "high", message: "No signal", instance: "http" })]);
     const r = rowOf("codec");

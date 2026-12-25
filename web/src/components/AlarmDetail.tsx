@@ -2,7 +2,7 @@ import { entityLabel } from "../lib/entities";
 import { For, Show, createMemo } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import type { UpstreamComponentBody } from "../api/api.gen";
-import { componentAlarmsLive, isSystemAlarm, slotWords, systemAlarmsLive, type Alarm } from "../lib/alarms";
+import { componentAlarmsLive, isSystemAlarm, slotMember, systemAlarmsLive, type Alarm, type AlarmSlot } from "../lib/alarms";
 import { withBase } from "../lib/base";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { drawerHref } from "../lib/drawer_address";
@@ -57,6 +57,26 @@ const upstreams = (list: UpstreamComponentBody[] | null | undefined, testid: str
   </span>
 );
 
+// slotsOf is each slot a system's alarm names and what is in it, linked when the
+// reader may open it. A member in no slot says so.
+const slotsOf = (list: AlarmSlot[] | null | undefined): JSX.Element => (
+  <span class="flex flex-wrap gap-x-3 gap-y-1 font-data text-xs">
+    <For each={list ?? []}>
+      {(s) => {
+        const member = slotMember(s);
+        const href = s.component_id ? `/components/${s.component_id}` : s.system_id ? `/systems/${s.system_id}` : undefined;
+        return (
+          <span>
+            <Show when={s.slot} fallback={<Show when={member} fallback="not in a slot"><Name href={href}>{member}</Name> (not in a slot)</Show>}>
+              {s.slot}<Show when={member}> (<Name href={href}>{member}</Name>)</Show>
+            </Show>
+          </span>
+        );
+      }}
+    </For>
+  </span>
+);
+
 export default function AlarmDetail(props: {
   alarm: Alarm;
   // Its slot in the system whose page it was opened from ("Main Display, below
@@ -105,7 +125,7 @@ export default function AlarmDetail(props: {
           fallback={<div class="col-span-2"><KVStacked label="Component" value={<Name href={a().component_id ? `/components/${a().component_id}` : undefined}>{a().component}</Name>} /></div>}
         >
           <div class="col-span-2"><KVStacked label="System" value={<Name href={a().system_id ? `/systems/${a().system_id}` : undefined}>{a().system}</Name>} /></div>
-          <Show when={(a().slots ?? []).length > 0}><KVStacked label="Slots" value={<span class="font-data text-xs">{slotWords(a().slots)}</span>} /></Show>
+          <Show when={(a().slots ?? []).length > 0}><KVStacked label="Slots" value={slotsOf(a().slots)} /></Show>
         </Show>
         <Show when={(a().managed_by ?? []).length > 0}>
           <div class="col-span-2">

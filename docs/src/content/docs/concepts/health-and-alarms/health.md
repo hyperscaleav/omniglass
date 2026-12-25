@@ -80,6 +80,8 @@ still show slides and be heard. So it degrades the system, where a dead projecto
 system is no use without its platform, raise `service-outage` to High on its standard, and the displays' rules stay as
 they were. A platform that is down reaches every system it serves, and each reads as impacted by it, under the one
 alarm. A platform that works but drops one system degrades that system alone, and the trouble reads as the system's own.
+Either way the alarm on the system names
+the platform, in the system's **Alarms** card and in the message people get.
 One cause never raises both rules: nobody can say whom a platform that is down still lists. A service
 that is only degraded moves no system
 ([ADR-3756](/developer/architecture/decisions/adr-3756/)).

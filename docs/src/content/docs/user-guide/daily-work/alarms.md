@@ -221,14 +221,15 @@ already wrong. The full list, with the values each cause reads, is in
 A [system event rule](/admin-guide/catalog/standards/#system-event-rules) evaluates a system as a whole,
 and the alarm it opens is **the system's**, not a component's. Its line in the queue names the system, with
 **system** where a component's alarm names the system it is in. Its side panel names the faults behind it
-with their slots, for example **projection (proj-1), control-system (cp-1)** (a member you may not read leaves its slot named and the
-member unnamed). It names only the faults that raise it, so a dead spare in another slot is not named. The rule that raised it is named and linked to **Event rules**, which lists both
+with their slots, for example **projection (Main Projector)** and **control-system (Room Controller)**, each a link where you may
+open it. A component you may not read is left out and its slot still named; a service, such as a meeting platform, is always named. It names only the faults that raise it, so a dead spare in another slot is not named. The rule that raised it is named and linked to **Event rules**, which lists both
 tiers: a component event rule, or a system event rule (**Raised by system rule** in the side panel), its
 blade open where its bindings and a preview sit. **Acknowledge** and **Snooze** act on the system's
 alarm; there is no omnibot or command button on it, since it has no component, and its panel shows the
 system and the slots in place of a component timeline.
 
-On the system's page the same alarm is in the **Alarms** box, on **This system**. When something in the
+On the system's page the same alarm is in the **Alarms** box, on **This system**. The line ends with what the alarm is
+about: **A service this system needs is down on UCC Platform**. The message people are sent names the service too. When something in the
 system caused it, it is folded under its cause like any other: a routing mismatch and the no-picture alarm
 it explains read as **Routing mismatch**, **caused 1 alarm**.
 

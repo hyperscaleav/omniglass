@@ -42,8 +42,9 @@ its identity is `(system, dedup_key)`, and it names the faults behind it, each a
 system, with its slot when it has one. It is read by whoever reads its system (`system:read`, on the
 system's alarm list, its health report and the fleet queue), each member named only where the reader's
 `component:read` (`system:read` for a child system) admits it, so a reader with the system but not the
-projector sees the slot `projection`, never the projector. Action rules route it like any alarm: its facts name `System`, `SystemLabel` and the
-`Slots`, the component facts read empty, and a person is told only when their system read admits
+projector sees the slot `projection`, never the projector. A service is the exception: it is always named, with no id where the
+reader may not open it ([ADR-3869](/developer/architecture/decisions/adr-3869/)). Action rules route it like any alarm: its facts name `System`, `SystemLabel`, the
+`Slots` and the `Services` it is about, and the shipped messages say which service. The component facts read empty, and a person is told only when their system read admits
 the system. A system's alarm is acknowledged and snoozed on its system
 (`POST /systems/{name}/alarms/{id}:acknowledge`, `:snooze`, `:unsnooze`), under `alarm:acknowledge` and
 `alarm:snooze` resolved on the system tier, and moves its system's health directly by its level ([health](/concepts/health-and-alarms/health/#a-systems-health-comes-from-its-alarms),

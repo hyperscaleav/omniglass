@@ -27,7 +27,8 @@ refs: [3756, 3624, 3755, 3760, 3869, 3889, 3062]
      none of them says anything of this one. What a record says of the system lands on the system itself.
   8. **The slot names it to every reader of the system**, by name, label and health, with its id only for someone
      who may read it. A person whose system is down because of a platform must be able to see that
-     ([ADR-3869](/developer/architecture/decisions/adr-3869/)). No grant reaches further because of a fill.
+     ([ADR-3869](/developer/architecture/decisions/adr-3869/)). The system's alarm names it too, in the same way, and so does
+     the message about that alarm. No grant reaches further because of a fill.
   9. **Two shipped rules say what it means, both at Average.** `service-outage`: a service this system needs is down.
      `not-listed-by-needed-service`: it works, but no longer lists this system. They are two facts, and a person does
      something different about each: wait for the platform or call its vendor, or put the system back on the platform's

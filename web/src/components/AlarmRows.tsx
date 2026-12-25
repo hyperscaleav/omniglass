@@ -87,6 +87,8 @@ export default function AlarmRows<T extends RowAlarm>(props: {
   const Row = (p: { a: T; group?: CauseGroup<T>; under?: boolean; last?: boolean }) => {
     const open = () => !!p.group && props.folds.isOpen(p.a.id);
     const cleared = () => !!p.a.clearedAt;
+    // A system's alarm names its members, except under its cause, the row above.
+    const about = () => p.a.instance || (p.under ? undefined : p.a.members);
     const wire = () => ({ id: p.a.id, message: p.a.message, acknowledged: p.a.acknowledged, acknowledged_by: p.a.acknowledgedBy, acknowledged_at: p.a.acknowledgedAt ?? undefined, snoozed_until: p.a.snoozedUntil ?? undefined, snoozed_by: p.a.snoozedBy });
     return (
       <div
@@ -111,8 +113,8 @@ export default function AlarmRows<T extends RowAlarm>(props: {
         <div class={["contents @2xl:flex @2xl:min-w-0 @2xl:items-center @2xl:gap-3", { "@2xl:pl-[52px]": !!p.under }]}>
           <SeverityBadge name={p.a.severity} size="xs" even class="@2xl:badge-sm" />
           {/* The row's keyboard stop: Enter clicks it, and the click reaches the row. */}
-          <Tooltip type="button" data-testid="alarm-message" class="min-w-0 cursor-pointer truncate text-left" content={<>{p.a.message}<AlarmInstance instance={p.a.instance} /></>}>
-            {p.a.message}<AlarmInstance instance={p.a.instance} />
+          <Tooltip type="button" data-testid="alarm-message" class="min-w-0 cursor-pointer truncate text-left" content={<>{p.a.message}<AlarmInstance instance={about()} /></>}>
+            {p.a.message}<AlarmInstance instance={about()} />
           </Tooltip>
           <SnoozedBadge short class="hidden @2xl:inline-flex" alarm={wire()} />
           <Show when={p.group && p.group.caused.length > 0 && p.group}>

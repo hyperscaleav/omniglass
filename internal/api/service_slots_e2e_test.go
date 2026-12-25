@@ -213,6 +213,38 @@ func TestAPlatformFillsASlotByItsLinkAPI(t *testing.T) {
 		t.Errorf("room-a has members %+v, want its panel alone", members.Members)
 	}
 
+	// Once the platform no longer lists the room, the room's alarm names it, on
+	// every read of the alarm, in the same way.
+	_, err = f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: "rooms-2", Groups: []storage.IngestGroup{{
+		Writer: storage.OutpostWriter(platform, "ep"), RecordRead: &storage.RecordReadWrite{Key: "ucc-room-id", Values: []string{}}}}})
+	must(err)
+	_, err = f.gw.CalcTick(f.ctx)
+	must(err)
+	for _, path := range []string{"/systems/room-a/health", "/systems/room-a/alarms", "/alarms"} {
+		for who, id := range map[string]string{f.owner: platform, inRoom: ""} {
+			var w struct {
+				Alarms []struct {
+					Slots []struct {
+						Component string `json:"component"`
+						Label     string `json:"component_label"`
+						ID        string `json:"component_id"`
+					} `json:"slots"`
+				} `json:"alarms"`
+			}
+			body := f.c.do(who, http.MethodGet, path, nil, http.StatusOK)
+			must(json.Unmarshal(body, &w))
+			found := false
+			for _, a := range w.Alarms {
+				for _, s := range a.Slots {
+					found = found || s.Component == "platform" && s.Label == "UCC Platform" && s.ID == id
+				}
+			}
+			if !found || id == "" && strings.Contains(string(body), platform) {
+				t.Errorf("%s (platform readable: %v) = %s, want an alarm that names UCC Platform", path, id != "", body)
+			}
+		}
+	}
+
 	var preview struct {
 		Empty int `json:"systems_with_empty_slot"`
 	}

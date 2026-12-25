@@ -725,10 +725,13 @@ components:
       additionalProperties: false
       properties:
         component:
-          description: The component in it the rule evaluated, by name; absent when the member is a child system or the caller may not read it
+          description: The component in it the rule evaluated, by name; absent when the member is a child system or the caller may not read it. A service the caller may not read is still named, by component and component_label alone (ADR-3869)
           type: string
         component_id:
-          description: That component's uuid; absent when the member is a child system
+          description: That component's uuid; absent when the member is a child system, and for a service the caller may not read
+          type: string
+        component_label:
+          description: That component's current label; absent when it has none
           type: string
         slot:
           description: The slot, by name; empty when the alarm names a member that fills no slot
@@ -738,6 +741,9 @@ components:
           type: string
         system_id:
           description: That child system's uuid; absent when the member is a component
+          type: string
+        system_label:
+          description: That child system's current label; absent when it has none
           type: string
       required:
         - slot
@@ -29442,7 +29448,7 @@ paths:
       summary: List notification types
       x-omniglass-permission: notification_type:read
     post:
-      description: Registers an operator notification type (official=false). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link, System, SystemLabel, Slots; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422, and is never stored. A taken name is a 409. Audited. Gated by notification_type:create.
+      description: Registers an operator notification type (official=false). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link, System, SystemLabel, Slots, Services; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422, and is never stored. A taken name is a 409. Audited. Gated by notification_type:create.
       operationId: create-notification-type
       requestBody:
         content:
@@ -29570,7 +29576,7 @@ paths:
       summary: Get a notification type
       x-omniglass-permission: notification_type:read
     patch:
-      description: Patches an operator type's label, description, subject or text (an absent field is unchanged). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link, System, SystemLabel, Slots; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422. An official type is read-only (409). The name moves only through :rename. Audited. Gated by notification_type:update.
+      description: Patches an operator type's label, description, subject or text (an absent field is unchanged). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link, System, SystemLabel, Slots, Services; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422. An official type is read-only (409). The name moves only through :rename. Audited. Gated by notification_type:update.
       operationId: update-notification-type
       parameters:
         - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
