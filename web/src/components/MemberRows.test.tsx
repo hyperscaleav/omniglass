@@ -47,7 +47,8 @@ describe("MemberRows", () => {
   });
 
   it("draws a service the reader can't open as text, with nothing to press (#3756)", () => {
-    render(() => <MemberRows rows={[row({ id: "", name: "ucc", label: "UCC Platform", slot: "Meeting service", noSlot: false, service: true, health: "outage" })]} groups={[]} onOpen={() => {}} />);
+    const noId = ""; // the server gives none for one the reader can't open
+    render(() => <MemberRows rows={[row({ id: noId, name: "ucc", label: "UCC Platform", slot: "Meeting service", noSlot: false, service: true, health: "outage" })]} groups={[]} onOpen={() => {}} />);
     expect(screen.getByText("UCC Platform")).toBeTruthy();
     expect(screen.getByText("Meeting service")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();

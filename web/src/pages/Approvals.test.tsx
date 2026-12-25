@@ -276,10 +276,13 @@ describe("Approvals", () => {
   it("names the slot of the system approving fills, and of a choice once it is chosen (#3756)", async () => {
     const room = (n: string, slot?: { name: string; label: string }) => ({ kind: "system" as const, id: uuidFor(n), name: n, label: n.toUpperCase(), slot });
     const meetings = { name: "meetings", label: "Meeting service" };
+    // An item's id is the server's own text, not a row's uuid.
+    const waits = (kind: "first_match" | "ambiguous_match", record: string, ...choices: ReturnType<typeof room>[]) =>
+      item({ id: `${kind}~${record}`, kind, subject: { kind: "record", name: record, key: "ucc-room-id" }, choices, found: choices.length });
     await mount({ list: () => [
-      item({ id: "first_match~8", kind: "first_match", subject: { kind: "record", name: "R-1", key: "ucc-room-id" }, choices: [room("east", meetings)], found: 1 }),
-      item({ id: "first_match~9", kind: "first_match", subject: { kind: "record", name: "R-2", key: "ucc-room-id" }, choices: [room("north")], found: 1 }),
-      item({ id: "ambiguous_match~10", subject: { kind: "record", name: "R-3", key: "ucc-room-id" }, choices: [room("west", meetings), room("south")] }),
+      waits("first_match", "R-1", room("east", meetings)),
+      waits("first_match", "R-2", room("north")),
+      waits("ambiguous_match", "R-3", room("west", meetings), room("south")),
     ] });
     expect(within(await screen.findByTestId("approval-first_match-R-1")).getByTestId("approval-slot").textContent).toBe("Slot: Meeting service");
     expect(within(screen.getByTestId("approval-first_match-R-2")).queryByTestId("approval-slot")).toBeNull();
