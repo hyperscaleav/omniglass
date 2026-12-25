@@ -12,7 +12,8 @@ import { fleetViewQuery } from "../lib/fleet";
 import { entityLabel } from "../lib/entities";
 import { systemAddress, systemOwnName } from "../lib/system_name";
 import SystemName from "../components/SystemName";
-import { systemCrumbs, systemsAtLocation } from "../lib/detail";
+import { systemsAtLocation } from "../lib/detail";
+import { placeCrumbs, systemTrail } from "../lib/places";
 import { describeError } from "../lib/format";
 
 // The system's detail page (#636, reoriented in #872): the page is the
@@ -58,7 +59,7 @@ export default function SystemZoom() {
   const address = () => (sole() && system() ? (systemAddress(system()!, location()) ?? systemOwnName(system()!, location())) : undefined);
   const title = () => (system() ? (address() ? <SystemName label={entityLabel(system()!)} address={address()} /> : entityLabel(system()!)) : "System");
 
-  const crumbs = createMemo(() => [{ key: "explore", label: "Explore", href: `/explore?node=${encodeURIComponent(id())}` }, ...(view.data ? systemCrumbs(view.data, id()) : []).map((c) => ({ key: c.id, label: c.label, href: `/locations/${c.id}` }))]);
+  const crumbs = createMemo(() => [{ key: "explore", label: "Explore", href: `/explore?node=${encodeURIComponent(id())}` }, ...placeCrumbs(view.data ? systemTrail(view.data, id()) : [])]);
 
   // A miss is judged only once the fleet view is current: the create
   // handoff lands here while the cached view predates the new row.

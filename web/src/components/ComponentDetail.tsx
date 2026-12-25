@@ -66,6 +66,7 @@ import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { systemSlotsQuery, SYSTEM_SLOTS_PREFIX } from "../lib/system_slots";
 import { SYSTEM_HEALTH_PREFIX, systemHealthsQuery, componentHealthQuery } from "../lib/health";
 import { slotsOf } from "../lib/detail";
+import { componentPlaces } from "../lib/places";
 import { can, useMe } from "../lib/auth";
 import { describeError, fmtTime } from "../lib/format";
 import { useNavigate } from "../lib/base";
@@ -269,20 +270,16 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
       primary: r.primary,
     })),
   );
-  // Its own location, or (when it has none) its primary system's standing in.
-  // A location this reader may not open is still its own: it is named, and
-  // nothing stands in for it (#3869).
+  // Its own location, or (when it has none) its primary system's standing in
+  // (lib/places).
+  const places = createMemo(() => componentPlaces(view.data, component(), primary()?.systemId));
   const systemLocation = createMemo(() => {
     const sid = primary()?.systemId;
     if (!sid || component()?.location_withheld) return null;
     return (view.data?.systems ?? []).find((s) => s.id === sid)?.location ?? null;
   });
   const locationId = () => component()?.location_id ?? systemLocation();
-  const plainLocation = () => {
-    const c = component();
-    return c?.location_withheld && c.location ? entityLabel({ name: c.location, label: c.location_label }) : undefined;
-  };
-  const provenance = () => (component()?.location_id ? "set here" : systemLocation() ? "from its system" : undefined);
+  const provenance = () => (component()?.location_id ? "set here" : places().length > 0 && !component()?.location_withheld ? "from its system" : undefined);
 
   // Delete leaves by the host's own way out. A blade is page-level, so it may
   // sit over a system workspace whose slot cards and health read their own
@@ -320,7 +317,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
             strip says where the location sits. A plain click on a system
             opens it over this view. */}
         <SystemsStrip systems={stripSystems()} refused={stripRefused()} loading={view.isPending || memberships.isPending} onOpen={(id) => blades.push({ kind: "system", id })} />
-        <LocationCard locationId={locationId() ?? undefined} plainName={plainLocation()} showName provenance={provenance()} path={props.host === "blade"} />
+        <LocationCard places={places()} locationId={locationId() ?? undefined} showName provenance={provenance()} path={props.host === "blade"} />
           <section data-testid="component-card" class="card overflow-hidden border border-base-300 bg-base-200 p-0">
             {/* State, age, identity: the header every detail view opens with.
                 A component has no transitions read, so since-when is what

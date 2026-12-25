@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { componentCrumbs, contentsOf, glanceMembers, landingFor, memberModel, slotsOf, systemCrumbs, systemsAtLocation } from "./detail";
+import { contentsOf, glanceMembers, landingFor, memberModel, slotsOf, systemsAtLocation } from "./detail";
 import { type FleetView } from "./fleet";
 import { uuidFor } from "./testids";
 
 // The detail view's model (#872): systems are the unit Omniglass monitors,
 // locations are folders and metadata, components are the pieces of systems. One
 // view per system, its location as context; a location holding one system lands on
-// it; the path names each location once.
+// it.
 
 const loc = (h: string, label: string, parent = "") => ({
   id: uuidFor(h), name: h, label, location_type: "room", location_type_id: uuidFor("t-room"), parent: parent ? uuidFor(parent) : undefined, health: "healthy",
@@ -37,39 +37,6 @@ describe("where a location lands", () => {
 
   it("lists the systems at a location by label", () => {
     expect(systemsAtLocation(view, uuidFor("lab")).map((s) => s.label)).toEqual(["Media Lab", "Media Lab Teaching 2"]);
-  });
-});
-
-describe("the path names each location once", () => {
-  it("ends a sole system's path at its location's parent, since the view is titled by the location", () => {
-    expect(systemCrumbs(view, uuidFor("s-aud")).map((c) => c.label)).toEqual(["East Campus", "Innovation Hall"]);
-  });
-
-  it("keeps a shared location in a system's path, since the location has a view of its own", () => {
-    const crumbs = systemCrumbs(view, uuidFor("s-lab-2"));
-    expect(crumbs.map((c) => c.label)).toEqual(["East Campus", "Innovation Hall", "Media Lab"]);
-    expect(crumbs[2]).toMatchObject({ kind: "location", id: uuidFor("lab") });
-  });
-
-  it("gives an unplaced system no path", () => {
-    expect(systemCrumbs(view, uuidFor("s-loose"))).toEqual([]);
-  });
-
-  it("names a component's one-system location once, as the system", () => {
-    const crumbs = componentCrumbs(view, uuidFor("aud"), uuidFor("s-aud"));
-    expect(crumbs.map((c) => c.label)).toEqual(["East Campus", "Innovation Hall", "Auditorium"]);
-    expect(crumbs[2]).toMatchObject({ kind: "system", id: uuidFor("s-aud") });
-  });
-
-  // A system reads as its location, so appending it after a different location
-  // read "Hall / Rack Room / Auditorium", as if the auditorium were inside
-  // the rack room. The path is where the component sits; the systems it
-  // serves are listed on its view.
-  it("walks a component placed apart from its system to its own location, and stops there", () => {
-    const crumbs = componentCrumbs(view, uuidFor("rack"), uuidFor("s-aud"));
-    expect(crumbs.map((c) => `${c.kind}:${c.label}`)).toEqual([
-      "location:East Campus", "location:Innovation Hall", "location:Rack Room",
-    ]);
   });
 });
 

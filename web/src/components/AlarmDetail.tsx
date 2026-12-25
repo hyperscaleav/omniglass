@@ -7,6 +7,7 @@ import { withBase } from "../lib/base";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { drawerHref } from "../lib/drawer_address";
 import { fmtTime } from "../lib/format";
+import { placesOf } from "../lib/places";
 import { useRead } from "../lib/read";
 import { endHref } from "../lib/relationships";
 import { useSeverity } from "../lib/severity";
@@ -15,6 +16,7 @@ import AlarmDuration from "./AlarmDuration";
 import AlarmInstance from "./AlarmInstance";
 import AlarmTimeline from "./AlarmTimeline";
 import KVStacked from "./KVStacked";
+import PlacePath from "./PlacePath";
 import SeverityBadge from "./SeverityBadge";
 import { SnoozedBadge } from "./SnoozeButton";
 import Time from "./Time";
@@ -76,9 +78,9 @@ export default function AlarmDetail(props: {
   // is kept, for an old alarm that clears and leaves the list.
   const record = createMemo<Alarm | undefined>((prev) => (sys() ? onSystem.data : onComponent.data)?.find((x) => x.id === props.alarm.id) ?? prev);
   const a = createMemo<Alarm>(() => {
-    const { location, location_id, location_path, systems, system_ids } = props.alarm;
+    const { above, systems, system_ids } = props.alarm;
     const r = record();
-    return r ? { location, location_id, location_path, systems, system_ids, ...r } : props.alarm;
+    return r ? { above, systems, system_ids, ...r } : props.alarm;
   });
   const root = () => a().root_alarm;
 
@@ -121,8 +123,8 @@ export default function AlarmDetail(props: {
         <Show when={!sys() && (a().systems ?? []).length > 0}>
           <KVStacked label={a().systems!.length === 1 ? "System" : "Systems"} value={<span class="flex flex-wrap gap-x-2">{a().systems!.map((name, i) => <Name href={a().system_ids?.[i] ? `/systems/${a().system_ids![i]}` : undefined}>{name}</Name>)}</span>} />
         </Show>
-        <Show when={a().location_path}>
-          {(path) => <KVStacked label="Location" value={<Name href={a().location_id ? `/locations/${a().location_id}` : undefined}>{path()}</Name>} />}
+        <Show when={(a().above ?? []).length > 0}>
+          <div class="col-span-2"><KVStacked label="Location" value={<PlacePath places={placesOf(undefined, a())} data-testid="alarm-location" class="text-xs" />} /></div>
         </Show>
         <Show when={a().raised_by_rule}>
           {(rule) => <KVStacked label={a().raised_by_rule_kind === "system_event_rule" ? "Raised by system rule" : "Raised by rule"} value={<Name href={ruleHrefOf(a(), rule())}>{rule()}</Name>} />}

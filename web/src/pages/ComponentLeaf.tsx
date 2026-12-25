@@ -14,7 +14,7 @@ import { componentSystemsQuery } from "../lib/members";
 import { membershipRows } from "../lib/component_leaf";
 import { entityLabel } from "../lib/entities";
 import { FleetLink } from "../components/EntityLink";
-import { locationPath } from "../lib/detail";
+import { componentPlaces, placeCrumbs, placesText } from "../lib/places";
 import { describeError } from "../lib/format";
 
 // The component's detail page (#637, reoriented in #872): the page is the
@@ -55,18 +55,12 @@ export default function ComponentLeaf() {
     },
   );
 
-  // The path: the component's location, or its primary system's standing in.
+  // The path: the component's location, or its primary system's standing in (lib/places).
   const memberships = useRead(componentSystemsQuery, () => !!component() && ([component()?.id ?? id()] as const));
   const rows = createMemo(() => (view.data && memberships.data ? membershipRows(memberships.data, view.data) : []));
   const primary = createMemo(() => rows().find((r) => r.primary) ?? rows()[0]);
-  const locationId = () => {
-    const sid = primary()?.systemId;
-    // A location this reader may not open is still its own: no stand-in (#3040).
-    if (component()?.location_withheld) return null;
-    return component()?.location_id ?? (sid ? (view.data?.systems ?? []).find((s) => s.id === sid)?.location ?? null : null);
-  };
   // Line 2 is the Explore back link then the location path; the systems ride the strip under the header (#3803).
-  const crumbs = createMemo(() => (view.data ? [{ key: "explore", label: "Explore", href: `/explore?node=${encodeURIComponent(component()?.id ?? id())}` }, ...locationPath(view.data, locationId()).map((c) => ({ key: c.id, label: c.label, href: `/locations/${c.id}` }))] : []));
+  const crumbs = createMemo(() => (view.data ? [{ key: "explore", label: "Explore", href: `/explore?node=${encodeURIComponent(component()?.id ?? id())}` }, ...placeCrumbs(componentPlaces(view.data, component(), primary()?.systemId))] : []));
 
   const ambiguous = () => !!(view.data && components.data) && !component() && (components.data ?? []).filter((x) => x.name === id()).length > 1;
   // The components an ambiguous name could mean, each with the location it sits
@@ -74,7 +68,7 @@ export default function ComponentLeaf() {
   const candidates = createMemo(() =>
     (components.data ?? [])
       .filter((x) => x.name === id())
-      .map((x) => ({ ...x, location: view.data ? locationPath(view.data, x.location_id).map((c) => c.label).join(" / ") : undefined })),
+      .map((x) => ({ ...x, location: view.data ? placesText(componentPlaces(view.data, x, undefined)) : undefined })),
   );
   const missing = () => !!(view.data && components.data) && !component() && !ambiguous();
   const failure = () => view.error ?? components.error;

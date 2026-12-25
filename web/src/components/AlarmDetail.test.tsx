@@ -74,7 +74,7 @@ describe("an alarm in the side panel", () => {
   });
 
   it("keeps what the row knew when the record cannot be read", async () => {
-    const { server } = await mount({ ...onComponent, location_path: "HQ / Floor 2" } as Alarm);
+    const { server } = await mount({ ...onComponent, above: [{ name: "hq", label: "HQ" }, { name: "floor-2", label: "Floor 2" }] } as Alarm);
     server.set("/components/{name}/alarms", () => new Response("{}", { status: 502 }));
     expect(value("Location")).toBe("HQ / Floor 2");
     expect(screen.getByTestId("alarm-full-message").textContent).toBe("No route to host");
@@ -88,7 +88,7 @@ describe("an alarm in the side panel", () => {
   });
 
   it("drops a snooze and a cause the row knew once the alarm no longer has them, and keeps its place", async () => {
-    const row = { ...onComponent, snoozed_until: "2099-01-01T00:00:00Z", snoozed_by: "bob", caused: true, location_path: "HQ / Floor 2", systems: ["boardroom"] } as Alarm;
+    const row = { ...onComponent, snoozed_until: "2099-01-01T00:00:00Z", snoozed_by: "bob", caused: true, above: [{ name: "hq", label: "HQ" }, { name: "floor-2", label: "Floor 2" }], systems: ["boardroom"] } as Alarm;
     await mount(row, { component: [onComponent] });
     expect(await screen.findByRole("button", { name: "Snooze No route to host" })).toBeTruthy();
     expect(screen.queryByText("Snoozed")).toBeNull();

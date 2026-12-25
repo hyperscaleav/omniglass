@@ -238,6 +238,17 @@ describe("one body in two hosts", () => {
     expect(blade.getAttribute("data-blade-width")).toBe("wide");
   });
 
+  // A reader of the system alone reads every location above it here too (#4029).
+  it("the blade names every location above a system whose location the reader may not open", async () => {
+    const above = [{ name: "hq", label: "Headquarters" }, { name: "level-2", label: "Level 2" }, { name: "boardroom-a", label: "Boardroom A" }];
+    await mountBlade(undefined, world({ fleet: { locations: [], systems: [{ ...view.systems![0], location: undefined, above }] }, systems: [{ id: SID, name: "boardroom", label: "Boardroom", location: "boardroom-a", location_label: "Boardroom A" }], locations: [] }));
+    const blade = await screen.findByRole("dialog");
+    const card = await within(blade).findByTestId("location-card");
+    expect(within(card).getByTestId("location-path").textContent).toBe("Headquarters / Level 2 / Boardroom A");
+    expect(within(card).queryByRole("link")).toBeNull();
+    expect(within(card).queryByRole("button", { name: /Location details/ })).toBeNull();
+  });
+
   it("an alarm's row opens its slot, its timeline and Troubleshoot in the side panel, over the blade too", async () => {
     const r = await mountBlade();
     const blade = await screen.findByRole("dialog");

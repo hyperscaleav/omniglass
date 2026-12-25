@@ -6,6 +6,7 @@ import AlarmRows, { ALARM_GRID, alarmGrid, createFolds, type RowAlarm } from "..
 import Button from "../components/Button";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import Page from "../components/Page";
+import PlacePath from "../components/PlacePath";
 import SubjectIcon from "../components/SubjectIcon";
 import { evenWidth } from "../components/SeverityBadge";
 import { ChevronDown } from "../components/icons";
@@ -17,6 +18,7 @@ import { FLEET_ALARMS_PAGE, alarmDuration, fleetAlarmsQuery, isSystemAlarm, type
 import { withBase } from "../lib/base";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
 import { groupByCause } from "../lib/caused";
+import { placesOf } from "../lib/places";
 import type { Chip } from "../lib/predicate";
 import { useRead } from "../lib/read";
 import { useSeverity } from "../lib/severity";
@@ -74,10 +76,11 @@ const queueRow = (a: Alarm): QueueRow => ({ ...rowOfAlarm(a), of: a });
 
 // A name on a row that opens its page. On a narrow row it is too small to aim
 // at, and the panel the row opens has it.
+const ROW_LINK = "pointer-events-none @lg:pointer-events-auto";
 const NameLink = (p: { href?: string; tip?: string; children: JSX.Element }) => (
   <Show when={p.href} fallback={<>{p.children}</>}>
     {(href) => (
-      <Tooltip as="a" href={withBase(href())} class="pointer-events-none hover:underline @lg:pointer-events-auto" content={p.tip} onClick={(e: MouseEvent) => e.stopPropagation()}>{p.children}</Tooltip>
+      <Tooltip as="a" href={withBase(href())} class={`hover:underline ${ROW_LINK}`} content={p.tip} onClick={(e: MouseEvent) => e.stopPropagation()}>{p.children}</Tooltip>
     )}
   </Show>
 );
@@ -89,13 +92,13 @@ const on = (r: QueueRow) => (
   </span>
 );
 
-// Where the thing is: the system it is in, else its location. A system's own
+// Where the thing is: the system it is in, else the locations above it. A system's own
 // alarm is on the system already, so this says that it is one.
 const place = (r: QueueRow) => {
   const a = r.of;
   if (isSystemAlarm(a)) return <span data-testid="alarm-system-owner">system</span>;
   const names = a.systems ?? [];
-  if (names.length === 0) return <NameLink href={a.location_id ? `/locations/${a.location_id}` : undefined} tip={a.location_path}>{a.location}</NameLink>;
+  if (names.length === 0) return <PlacePath places={placesOf(undefined, a)} oneLine linkClass={ROW_LINK} />;
   return <For each={names}>{(name, i) => <>{i() > 0 ? ", " : ""}<NameLink href={a.system_ids?.[i()] ? `/systems/${a.system_ids[i()]}` : undefined}>{name}</NameLink></>}</For>;
 };
 

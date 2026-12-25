@@ -1,5 +1,7 @@
 import { createIdentity } from "../lib/entities";
 import Page from "../components/Page";
+import PlacePath from "../components/PlacePath";
+import { placesOf } from "../lib/places";
 import { Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import ModalDialog, { DialogHeading } from "../components/ui/ModalDialog";
@@ -340,8 +342,8 @@ function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput)
           <BladeField
             label="Location"
             read={
-              <Show when={outpost().location} fallback={<span class="text-faint">unplaced</span>}>
-                {outpost().location}
+              <Show when={(outpost().above ?? []).length > 0} fallback={<span class="text-faint">unplaced</span>}>
+                <PlacePath places={placesOf(undefined, outpost())} data-testid="outpost-location" />
               </Show>
             }
           >

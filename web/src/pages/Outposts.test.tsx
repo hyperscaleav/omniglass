@@ -89,6 +89,17 @@ describe("Outposts page", () => {
     expect(within(blade).getByText("HQ closet")).toBeTruthy();
   });
 
+  // Every location above an outpost, one the reader may not open as its name
+  // alone (#4029, ADR-3888).
+  it("names every location above an outpost, linking only the ones the reader may open", async () => {
+    window.history.pushState({}, "", "/outposts?n=edge-hq");
+    const above = [{ name: "hq", label: "Headquarters" }, { name: "hq-tower", label: "Tower", id: uuidFor("tower") }, { name: "hq-closet", label: "Closet" }];
+    await mount(reader, false, { "/outposts": { outposts: [{ ...wire(seed[0]), location: "hq-closet", above }] } });
+    const path = await within(await screen.findByRole("dialog")).findByTestId("outpost-location");
+    expect(path.textContent).toBe("Headquarters / Tower / Closet");
+    expect(within(path).getAllByRole("link").map((a) => a.textContent)).toEqual(["Tower"]);
+  });
+
   it("labels each row by its label (key as subtitle), falling back to the key, with the status pill", async () => {
     const { getByText, getAllByText } = await mount(owner);
     expect(getByText("HQ Edge Outpost")).toBeTruthy(); // the row's label

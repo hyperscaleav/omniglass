@@ -26,6 +26,9 @@ import { describeError, fmtCount, rel } from "../lib/format";
 import { entityLabel } from "../lib/entities";
 import { parseChips, type Chip, type FilterKey } from "../lib/predicate";
 import { componentsQuery, type Component as FleetComponent } from "../lib/components";
+import { fleetViewQuery, type FleetView } from "../lib/fleet";
+import { componentPlaces, placesText, type Place } from "../lib/places";
+import PlacePath from "../components/PlacePath";
 import LocationSelect from "../components/LocationSelect";
 import Picker, { PICKER_CLASS } from "../components/ui/Picker";
 import {
@@ -49,6 +52,13 @@ import {
 import Truncate from "../components/ui/Truncate";
 import { withBase } from "../lib/base";
 
+// rowPlaces is where a component says it is: every location above it, or the one
+// name on its row until the locations are read.
+const rowPlaces = (view: FleetView | undefined, c: FleetComponent): Place[] => {
+  const places = componentPlaces(view, c, undefined);
+  return places.length > 0 || !c.location ? places : [{ label: entityLabel({ name: c.location, label: c.location_label }) }];
+};
+
 // Simulation (#890): the simulated fleet, live. Per outpost a card that answers
 // "is monitoring working": the simulator's link and what it may do (ports below
 // 1024, NET_ADMIN for impairments). Under them one table of every simulated
@@ -68,6 +78,10 @@ export default function Simulation(): JSX.Element {
   const sim = useRead(simulationQuery, undefined, { refetchInterval: PAGE_POLL_MS, retry: false });
   const components = useRead(componentsQuery, () => can(me.data, "component", "read") && ([] as const));
   const byId = createMemo(() => new Map((components.data ?? []).map((c) => [c.id, c])));
+  // Where each one is: the locations the reader may open, in one read for every
+  // row, beside the ones a component's own row names for one they may not.
+  const fleet = useRead(fleetViewQuery, () => can(me.data, "location", "read") && ([] as const));
+  const placesById = createMemo(() => new Map((components.data ?? []).map((c) => [c.id, rowPlaces(fleet.data, c)])));
 
   const canAdd = () => can(me.data, "simulation", "update") && can(me.data, "component", "create") && can(me.data, "endpoint", "create");
   // Adding a system writes the system, its components and their endpoints; the
@@ -227,7 +241,7 @@ export default function Simulation(): JSX.Element {
               />
             }
           >
-            <SimTable rowBy={rowBy()} byId={byId()} blink={blink()} showOutpost={outpostNames().length > 1} onOpen={setOpen} chips={chips} onChips={setChips} trailing={<AddButton />} />
+            <SimTable rowBy={rowBy()} byId={byId()} places={placesById()} blink={blink()} showOutpost={outpostNames().length > 1} onOpen={setOpen} chips={chips} onChips={setChips} trailing={<AddButton />} />
           </Show>
         </div>
       </Show>
@@ -357,6 +371,7 @@ const OPEN_W = 40;
 function SimTable(props: {
   rowBy: Map<string, SimRowData>;
   byId: Map<string, FleetComponent>;
+  places: Map<string, Place[]>;
   blink: ReadonlyMap<string, number>;
   showOutpost: boolean;
   onOpen: (id: string) => void;
@@ -368,7 +383,7 @@ function SimTable(props: {
     const c = props.byId.get(id);
     return c ? entityLabel(c) : (props.rowBy.get(id)?.sim.component ?? id);
   };
-  const location = (id: string) => props.byId.get(id)?.location ?? "";
+  const location = (id: string) => placesText(props.places.get(id) ?? []);
   const ids = createMemo(
     () => [...props.rowBy.keys()].sort((a, b) => label(a).localeCompare(label(b)) || location(a).localeCompare(location(b)) || a.localeCompare(b)),
     { equals: sameList },
@@ -377,11 +392,11 @@ function SimTable(props: {
   const minWidth = () => cols().reduce((s, c) => s + c.width, NAME_MIN_W + OPEN_W);
   const distinct = (rows: string[], get: (id: string) => string | undefined) => [...new Set(rows.map(get).filter((v): v is string => !!v))].sort();
   // The key bare typed text searches: everything an operator reads off a row.
-  const everything = (id: string) => `${label(id)} ${props.rowBy.get(id)?.sim.component ?? ""} ${location(id)} ${props.rowBy.get(id)?.sim.product ?? ""} ${props.rowBy.get(id)?.sim.address ?? ""}`;
+  const everything = (id: string) => `${label(id)} ${props.rowBy.get(id)?.sim.component ?? ""} ${location(id)} ${props.byId.get(id)?.location ?? ""} ${props.rowBy.get(id)?.sim.product ?? ""} ${props.rowBy.get(id)?.sim.address ?? ""}`;
   const filterKeys = (): FilterKey<string>[] => [
     { key: "search", type: "string", hint: "substring", get: everything, values: () => [] },
     { key: "name", type: "string", hint: "substring", get: (id) => `${label(id)} ${props.rowBy.get(id)?.sim.component ?? ""}`, values: () => [] },
-    { key: "location", type: "string", hint: "substring", get: location, values: (rows) => distinct(rows, location) },
+    { key: "location", type: "string", hint: "substring", get: (id) => `${location(id)} ${props.byId.get(id)?.location ?? ""}`, values: (rows) => distinct(rows, location) },
     { key: "product", type: "string", hint: "exact", get: (id) => props.rowBy.get(id)?.sim.product, values: (rows) => distinct(rows, (id) => props.rowBy.get(id)?.sim.product) },
     ...(props.showOutpost ? [{ key: "outpost", type: "string" as const, hint: "exact", get: (id: string) => props.rowBy.get(id)?.outpost, values: (rows: string[]) => distinct(rows, (id) => props.rowBy.get(id)?.outpost) }] : []),
     { key: "status", type: "string", hint: "exact", get: (id) => props.rowBy.get(id)?.sim.status, values: () => [...SIM_STATES] },
@@ -416,7 +431,7 @@ function SimTable(props: {
               >
                 {(id) => (
                   <Show when={props.rowBy.get(id)}>
-                    {(r) => <SimRow id={id} row={r()} component={props.byId.get(id)} blink={props.blink.get(id)} showOutpost={props.showOutpost} onOpen={() => props.onOpen(id)} />}
+                    {(r) => <SimRow id={id} row={r()} component={props.byId.get(id)} places={props.places.get(id) ?? []} blink={props.blink.get(id)} showOutpost={props.showOutpost} onOpen={() => props.onOpen(id)} />}
                   </Show>
                 )}
               </For>
@@ -445,7 +460,7 @@ const impairmentText = (d: SimComponent | undefined) => {
   return i ? `${i.summary}${i.applied ? "" : " not applied"}` : "none";
 };
 
-function SimRow(props: { id: string; row: SimRowData; component?: FleetComponent; blink?: number; showOutpost: boolean; onOpen: () => void }) {
+function SimRow(props: { id: string; row: SimRowData; component?: FleetComponent; places: Place[]; blink?: number; showOutpost: boolean; onOpen: () => void }) {
   const d = () => props.row.sim;
   // The highlight is driven by its token, not a boolean: a second rise landing
   // inside the first highlight brings a new token, and the animation restarts
@@ -482,10 +497,10 @@ function SimRow(props: { id: string; row: SimRowData; component?: FleetComponent
       <td>
         <span class="flex min-w-0 flex-col">
           <IdentityCell entity={props.component ?? { name: d().component }} />
-          <Show when={props.component?.location}>
+          <Show when={props.places.length > 0}>
             <span class="flex min-w-0 items-center gap-1 pb-0.5 text-[11px] text-faint">
               <MapPin size={11} />
-              <span class="truncate">{props.component!.location}</span>
+              <PlacePath places={props.places} oneLine data-testid="sim-place" />
             </span>
           </Show>
         </span>

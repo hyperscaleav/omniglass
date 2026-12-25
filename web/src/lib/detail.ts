@@ -1,4 +1,4 @@
-import { ancestors, childrenIndex, locationIndex, type FleetSystem, type FleetView } from "./fleet";
+import { childrenIndex, type FleetSystem, type FleetView } from "./fleet";
 import { countWord } from "./outline";
 import { componentSlots } from "./child_slots";
 import { entityLabel } from "./entities";
@@ -11,12 +11,10 @@ import type { SystemBody, ComponentCard } from "./system_zoom";
 // of context, and a location holding exactly one system lands on that system
 // rather than showing a second, thinner view of the same room.
 //
-// Pure: where an address lands and what the path says are the facts an
-// operator would dispute, so they are tested here without a DOM.
+// Pure: where an address lands is a fact an operator would dispute, so it is
+// tested here without a DOM. What the path says is lib/places.
 
 export type Landing = { kind: "system"; id: string } | { kind: "location" };
-
-export type Crumb = { kind: "location" | "system"; id: string; label: string };
 
 // The systems bound at a location, by label.
 export function systemsAtLocation(view: FleetView, locationId: string): FleetSystem[] {
@@ -30,39 +28,6 @@ export function systemsAtLocation(view: FleetView, locationId: string): FleetSys
 export function landingFor(view: FleetView, locationId: string): Landing {
   const here = systemsAtLocation(view, locationId);
   return here.length === 1 ? { kind: "system", id: here[0].id } : { kind: "location" };
-}
-
-const locationCrumbs = (view: FleetView, locationId: string): Crumb[] =>
-  ancestors(locationId, locationIndex(view)).map((l) => ({ kind: "location" as const, id: l.id, label: entityLabel(l) }));
-
-// A component's location path for the header's second line: the chain down to
-// where it sits (its primary system rides the first line instead).
-export const locationPath = (view: FleetView, locationId: string | null | undefined): Crumb[] => (locationId ? locationCrumbs(view, locationId) : []);
-
-// A system's path. A sole system's view carries its location as the address in its title, so the path
-// ends at the location's parent; a location shared by several systems has a view of
-// its own, so the path keeps it. An unplaced system has no path.
-export function systemCrumbs(view: FleetView, systemId: string): Crumb[] {
-  const s = (view.systems ?? []).find((x) => x.id === systemId);
-  if (!s?.location) return [];
-  const chain = locationCrumbs(view, s.location);
-  return systemsAtLocation(view, s.location).length === 1 ? chain.slice(0, -1) : chain;
-}
-
-// A component's path: the locations down to where it sits. Where its primary
-// system is the only one at that location, the location and the system are one
-// crumb (the system, whose view is the room's), so the room is never named
-// twice. A system elsewhere is not appended: it reads as its own location, and
-// "Rack Room / Auditorium" would say the auditorium is inside the rack room.
-// The systems a component serves are listed on its view.
-export function componentCrumbs(view: FleetView, locationId: string | null | undefined, primarySystemId: string | null | undefined): Crumb[] {
-  const chain = locationId ? locationCrumbs(view, locationId) : [];
-  const s = primarySystemId ? (view.systems ?? []).find((x) => x.id === primarySystemId) : undefined;
-  if (!s) return chain;
-  const crumb: Crumb = { kind: "system", id: s.id, label: entityLabel(s) };
-  if (s.location && s.location === locationId && systemsAtLocation(view, s.location).length === 1) return [...chain.slice(0, -1), crumb];
-  if (!locationId) return [crumb];
-  return chain;
 }
 
 // The slots a component staffs in one system, by label: read from the
