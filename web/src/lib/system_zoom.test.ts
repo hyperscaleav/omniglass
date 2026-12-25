@@ -171,7 +171,7 @@ describe("systemZoomVM", () => {
       ...health,
       slots: [{
         name: "meetings", label: "Meeting service", quorum: 1, satisfying: 1, healthy: 1, short: 0, spare: 1, impaired: false, active: true, assigned_to: ["ucc"], hidden: 0, down: [], alarms: [],
-        services: [{ component: "ucc", component_label: "UCC Platform", component_id: uuidFor("ucc"), health: "healthy" }, { component: "ucc-b", health: "outage" }],
+        services: [{ component: "ucc", component_label: "UCC Platform", component_id: uuidFor("ucc"), health: "healthy", presence: "missing" }, { component: "ucc-b", health: "outage", presence: "unknown" }],
       }],
     } as unknown as FleetHealth;
     const vm = systemZoomVM(h, [], view, uuidFor("sz-sys"));
@@ -180,11 +180,27 @@ describe("systemZoomVM", () => {
     ]);
     const none = { health: () => null, alarm: () => undefined, product: () => "", label: (_: string, n: string) => n, icon: () => "" };
     const rows = memberModel(componentCards(vm), none);
-    expect(rows.rows.filter((r) => !r.noSlot).map((r) => [r.id, r.label, r.slot, r.health])).toEqual([
-      [uuidFor("ucc"), "UCC Platform", "Meeting service", "healthy"], ["", "ucc-b", "Meeting service", "outage"],
+    expect(rows.rows.filter((r) => !r.noSlot).map((r) => [r.id, r.label, r.slot, r.health, r.record])).toEqual([
+      [uuidFor("ucc"), "UCC Platform", "Meeting service", "healthy", "missing"], ["", "ucc-b", "Meeting service", "outage", undefined],
     ]);
     // It is not the system's own to headline.
     expect(glanceMembers(rows)).toEqual([]);
+  });
+
+  // One its service has not reported yet fills nothing: the slot is short, and
+  // the seat it holds is its own, not an empty one beside it.
+  it("draws a service that has not reported yet in the seat it holds", () => {
+    const h = {
+      ...health,
+      slots: [{
+        name: "meetings", label: "Meeting service", quorum: 1, satisfying: 0, healthy: 0, short: 1, spare: 0, impaired: true, active: true, assigned_to: [], hidden: 0, down: [], alarms: [],
+        services: [{ component: "ucc", health: "healthy", presence: "never_reported" }],
+      }],
+    } as unknown as FleetHealth;
+    const slots = [{ name: "meetings", quorum: 1, understaffed: 1, assigned_to: [], positions: [] }] as unknown as Parameters<typeof systemZoomVM>[1];
+    const none = { health: () => null, alarm: () => undefined, product: () => "", label: (_: string, n: string) => n, icon: () => "" };
+    const [group] = memberModel(componentCards(systemZoomVM(h, slots, view, uuidFor("sz-sys"))), none).groups;
+    expect([group.arithmetic, group.empty, group.members.map((r) => [r.name, r.record])]).toEqual(["0 of 1", 0, [["ucc", "never"]]]);
   });
 
   it("names the other system a shared occupant serves", () => {

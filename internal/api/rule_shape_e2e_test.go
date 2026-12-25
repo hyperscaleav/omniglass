@@ -96,7 +96,7 @@ func TestEventRuleKindsSpeakOneShape(t *testing.T) {
 			own++
 		}
 	}
-	if len(eff.Rules) != 4 || own != 1 {
+	if len(eff.Rules) != 6 || own != 1 {
 		t.Errorf("the standard's effective rules read %+v, want {expr} criteria and duration sustains", eff.Rules)
 	}
 }

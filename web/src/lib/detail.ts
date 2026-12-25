@@ -96,6 +96,9 @@ export type MemberRow = {
   // A service in a slot (#3756): it serves the system from outside. Its id is
   // empty when the reader may not open it.
   service?: boolean;
+  // What the service says of this system's record, when it is not listing it:
+  // dropped, or not reported yet.
+  record?: "missing" | "never";
 };
 export type MemberGroup = {
   key: string;
@@ -122,8 +125,9 @@ export type MemberContext = {
 };
 
 export function memberModel(body: SystemBody, ctx: MemberContext): { rows: MemberRow[]; groups: MemberGroup[] } {
+  const recordOf = { missing: "missing", never_reported: "never", live: undefined, unknown: undefined } as const;
   const serviceRow = (c: ComponentCard, service: NonNullable<ComponentCard["service"]>, slot: string): MemberRow => ({
-    kind: "component", id: c.componentId, name: c.name, label: service.label, slot, service: true,
+    kind: "component", id: c.componentId, name: c.name, label: service.label, slot, service: true, record: recordOf[service.presence],
     product: ctx.product(c.componentId), icon: ctx.icon(c.componentId), health: service.health, alarm: ctx.alarm(c.componentId), also: [], noSlot: false,
   });
   const row = (c: ComponentCard, slot: string): MemberRow => (c.service ? serviceRow(c, c.service, slot) : c.systemId !== undefined ? childRow(c, c.systemId, slot) : {

@@ -4,6 +4,7 @@ import { HealthGlyph, NARROW_HIDDEN, OUTLINE_FRAME, ROOMY_ONLY, WIDE_ONLY } from
 import { LayoutDashboard, resolveIcon } from "./icons";
 import type { MemberGroup, MemberRow } from "../lib/detail";
 import Tooltip from "./ui/Tooltip";
+import Freshness from "./Freshness";
 
 // MemberRows (#872): a system's components in the outline's row idiom, on the
 // outline's own grid, so the room's hardware reads the way Explore drew it:
@@ -62,7 +63,9 @@ function Cells(props: { row: MemberRow; depth: number }) {
       </span>
       <span class={`truncate pr-4 text-muted ${ROOMY_ONLY}`}>{r().noSlot ? "not in a slot" : r().slot}</span>
       <span class={`truncate pr-4 text-base-content/75 ${WIDE_ONLY}`}>{r().product}</span>
-      <Tooltip as="span" class={[`truncate pr-4 ${NARROW_HIDDEN}`, { "text-error": !!r().alarm, "text-muted": !r().alarm }]} content={r().alarm}>{r().alarm ?? ""}</Tooltip>
+      <Tooltip as="span" class={[`truncate pr-4 ${NARROW_HIDDEN}`, { "text-error": !!r().alarm, "text-muted": !r().alarm }]} content={r().alarm}>
+        <Show when={r().alarm} fallback={<Show when={r().record}>{(record) => <Freshness state={record()} />}</Show>}>{r().alarm}</Show>
+      </Tooltip>
       <span><HealthGlyph health={r().health} /></span>
     </>
   );

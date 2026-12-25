@@ -57,7 +57,7 @@ export type SlotOccupant = {
   position: number;
 };
 
-export type SlotService = { label: string; health: HealthSlotServiceBody["health"] };
+export type SlotService = { label: string; health: HealthSlotServiceBody["health"]; presence: HealthSlotServiceBody["presence"] };
 
 export type SlotVM = {
   name: string;
@@ -130,7 +130,7 @@ export function systemZoomVM(health: FleetHealth, declared: EffectiveSlot[], vie
     });
     const services = r.services ?? [];
     const opens = new Map(services.filter((s) => s.component_id).map((s) => [s.component, s]));
-    const serviceOf = (s: HealthSlotServiceBody): SlotService => ({ label: entityLabel({ name: s.component, label: s.component_label }), health: s.health });
+    const serviceOf = (s: HealthSlotServiceBody): SlotService => ({ label: entityLabel({ name: s.component, label: s.component_label }), health: s.health, presence: s.presence });
     const occupants: SlotOccupant[] = (r.assigned_to ?? []).map((name, i) => {
       const service = opens.get(name);
       const dot = ofSystems || service ? undefined : dotsByName.get(name);
@@ -169,7 +169,9 @@ export function systemZoomVM(health: FleetHealth, declared: EffectiveSlot[], vie
       pinnedProducts: decl?.pinned_products ?? [],
       occupants,
       hidden: r.hidden ?? 0,
-      empty: decl?.understaffed ?? 0,
+      // A service that has not reported yet holds a seat it does not fill, and is
+      // drawn in it.
+      empty: Math.max(0, (decl?.understaffed ?? 0) - services.filter((s) => s.presence === "never_reported").length),
     };
   };
 
