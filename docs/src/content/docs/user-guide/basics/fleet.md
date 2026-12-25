@@ -668,8 +668,8 @@ system's name shows only if you can read the system. The CLI lists the same with
 
 A power, host, path or signal relationship is a **dependency**: one component needs the other. When what it
 needs stops answering, that one is named as the cause, so "the switch is down, which holds these six
-components" reads off the switch's page. Click the row to read what happens when one of the two goes down, and to open the
-other one's page.
+components" reads off the switch's page. Click the row to open its side panel. The (i) beside **Relationship** says what happens
+when one of the two goes down, and **Open page** goes to the other one.
 
 Beside its name, a row is marked when something is wrong with it:
 

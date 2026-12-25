@@ -25,7 +25,7 @@ compared and its value, such as "Serial number SN4". **Links to** is what approv
   is, then approve.
 - **Link move.** A record is linked, but the match now finds something else for it. The link stays
   where it is until you approve. Approving ends the old link (it stays in the history) and makes the new
-  one. The row says where the link is now, such as "now on Codec 3, HQ / Boardroom". This is also how a link a
+  one. The row says where the link is now, such as "Linked now: Codec 3, HQ / Boardroom". This is also how a link a
   person made shows a disagreement: the match never changes it, it only asks.
 - **Re-point.** A record has no link, but it says the same thing as another record of the same service
   that is linked. This happens when a service gives a device a new ID. Approving moves the link from
