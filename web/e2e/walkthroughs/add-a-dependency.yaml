@@ -16,7 +16,7 @@ steps:
   - type: { target: 'input[aria-label="Filter components"]', text: hq-divisible-conference-1 }
     caption: Filter the list to one system.
   - select: { target: 'select[aria-label="Component"]', value: 'Video Bar' }
-    caption: Try power from the video bar, which it powers.
+    caption: Try power from the video bar.
   - type: { target: 'input[aria-label="Outlet"]', text: '1' }
     caption: Power names an outlet.
   - click: { role: button, name: Add relationship }
@@ -29,11 +29,9 @@ steps:
     caption: Pick the network switch.
   - click: { role: button, name: Add relationship }
     caption: Add it.
-  - wait: { selector: '[data-testid^="dep-up-path"]:has-text("Network Switch")' }
-    caption: What it relies on comes first.
+  - click: '[data-testid^="dep-up-path"]:has-text("Network Switch")'
+    caption: What it relies on comes first. Open it.
     poster: true
-  - click: '[data-testid^="dep-up-path"]'
-    caption: Open it to see what it means.
   - click: { role: button, name: 'Remove Network Switch' }
     caption: Remove it again.
   - click: '[role=alertdialog] button:has-text("Remove")'
