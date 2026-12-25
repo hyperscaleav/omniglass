@@ -294,9 +294,9 @@ func (p *PG) fleetPlacesAbove(ctx context.Context, view *FleetView) error {
 	return nil
 }
 
-// placeAbove is one location of a walk up the tree: how it reads, and the
+// locationAbove is one location of a walk up the tree: how it reads, and the
 // location above it (nil at the top).
-type placeAbove struct {
+type locationAbove struct {
 	FleetAbove
 	parent *string
 }
@@ -304,7 +304,7 @@ type placeAbove struct {
 // locationsAbove walks up from all of ids at once and reads each location on the
 // way once, however many rows sit under it: its name, its label and its parent,
 // and no other column.
-func (p *PG) locationsAbove(ctx context.Context, ids []string) (map[string]placeAbove, error) {
+func (p *PG) locationsAbove(ctx context.Context, ids []string) (map[string]locationAbove, error) {
 	// union, not union all: a location reached from two rows is one row here, and
 	// a corrupted parent loop ends.
 	rows, err := p.pool.Query(ctx, `
@@ -318,9 +318,9 @@ func (p *PG) locationsAbove(ctx context.Context, ids []string) (map[string]place
 		return nil, fmt.Errorf("storage: locations above: %w", err)
 	}
 	defer rows.Close()
-	places := map[string]placeAbove{}
+	places := map[string]locationAbove{}
 	for rows.Next() {
-		var l placeAbove
+		var l locationAbove
 		if err := rows.Scan(&l.ID, &l.parent, &l.Name, &l.Label); err != nil {
 			return nil, fmt.Errorf("storage: scan a location above: %w", err)
 		}
@@ -363,7 +363,7 @@ func (p *PG) LocationPaths(ctx context.Context, ids []string, read scope.Set) (m
 // the top of the tree, or with toReadable from the nearest readable one above
 // at. A location not in readable gives up its id here, so none leaves the
 // gateway.
-func placesAbove(at *string, readable map[string]bool, toReadable bool, places map[string]placeAbove) []FleetAbove {
+func placesAbove(at *string, readable map[string]bool, toReadable bool, places map[string]locationAbove) []FleetAbove {
 	var out []FleetAbove
 	seen := map[string]bool{}
 	for at != nil && !seen[*at] {

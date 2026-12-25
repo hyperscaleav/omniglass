@@ -1515,7 +1515,7 @@ describe("where a simulated component is (#4029)", () => {
       ] },
     });
     await mount(() => <Simulation />);
-    const [open, closed] = screen.getAllByTestId("sim-place");
+    const [open, closed] = screen.getAllByTestId("sim-location");
     expect(open.textContent).toBe("Headquarters / Hall");
     expect(within(open).getAllByRole("link")).toHaveLength(2);
     expect(closed.textContent).toBe("North Campus / Vault");
@@ -1523,6 +1523,6 @@ describe("where a simulated component is (#4029)", () => {
     expect(getsOf("/views/fleet")).toBe(1);
     const box = screen.getByPlaceholderText(/filter by name, location/i);
     fireEvent.input(box, { target: { value: "north" } });
-    await waitFor(() => expect(screen.getAllByTestId("sim-place").map((e) => e.textContent)).toEqual(["North Campus / Vault"]));
+    await waitFor(() => expect(screen.getAllByTestId("sim-location").map((e) => e.textContent)).toEqual(["North Campus / Vault"]));
   });
 });

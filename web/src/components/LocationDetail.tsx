@@ -24,8 +24,8 @@ import { locationTypesQuery } from "../lib/location_types";
 import { locationHealthQuery } from "../lib/health";
 import { sinceOf } from "../lib/system_zoom";
 import { contentsOf, systemsAtLocation } from "../lib/detail";
-import { placesOf } from "../lib/places";
-import PlacePath from "./PlacePath";
+import { pathOf } from "../lib/location_path";
+import LocationPath from "./LocationPath";
 import { entityLabel } from "../lib/entities";
 import { useMe } from "../lib/auth";
 import { describeError, fmtTime } from "../lib/format";
@@ -68,7 +68,7 @@ export default function LocationDetail(props: { id: string; host: DetailHost }) 
   });
   const hasBeneath = createMemo(() => (view.data ? (childrenIndex(view.data).get(id()) ?? []).length > 0 : false));
   const contents = () => (view.data ? contentsOf(view.data, id(), types.data ?? []) : "");
-  const above = createMemo(() => placesOf(view.data, { location: id() }).slice(0, -1));
+  const above = createMemo(() => pathOf(view.data, { location: id() }).slice(0, -1));
 
   const tabs = createMemo(() => [
     { key: "overview", label: "Overview" },
@@ -106,7 +106,7 @@ export default function LocationDetail(props: { id: string; host: DetailHost }) 
             </span>
             {/* Where it sits: the page says so in its breadcrumb; a blade has
                 none, so its header names the locations above it. */}
-            <Show when={props.host === "blade"}><PlacePath places={above()} data-testid="location-path" /></Show>
+            <Show when={props.host === "blade"}><LocationPath steps={above()} data-testid="location-path" /></Show>
             <HealthBadge health={health.data?.health ?? location()?.health ?? undefined} size="sm" />
             <ImpactedBy health={health.data} />
             <Show when={health.data && sinceOf(health.data, Date.now())}>

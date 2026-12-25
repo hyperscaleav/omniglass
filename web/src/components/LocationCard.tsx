@@ -13,8 +13,8 @@ import { locationsQuery } from "../lib/locations";
 import { locationTypesQuery } from "../lib/location_types";
 import { entityLabel } from "../lib/entities";
 import { systemsAtLocation } from "../lib/detail";
-import PlacePath from "./PlacePath";
-import type { Place } from "../lib/places";
+import LocationPath from "./LocationPath";
+import type { PathStep } from "../lib/location_path";
 import { withBase } from "../lib/base";
 
 // LocationCard (#872): a location as context. Systems are what Omniglass monitors;
@@ -26,9 +26,9 @@ import { withBase } from "../lib/base";
 // `showName` is off where the view is already titled by the location (a sole
 // system's view), so the room is never named twice.
 export default function LocationCard(props: {
-  // Every location above, the one it sits at last (lib/places). None at all is a
+  // Every location above, the one it sits at last (lib/location_path). None at all is a
   // thing with no location: the card still shows, reading None.
-  places: Place[];
+  steps: PathStep[];
   // The location it sits at, where the reader may open it. Without it the card
   // is the path alone, each location its name and nothing else (ADR-3888).
   locationId?: string;
@@ -58,10 +58,10 @@ export default function LocationCard(props: {
     <Show when={props.locationId} fallback={
       <section data-testid="location-card" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-box border border-base-300 bg-base-200 px-4 py-2.5 text-sm">
         <Eyebrow label="Location" hint="Where this sits. A location is a folder and its facts; the system in it is what Omniglass monitors." />
-        <Show when={props.places.length > 0} fallback={<span data-testid="location-none" class="text-muted">None</span>}>
+        <Show when={props.steps.length > 0} fallback={<span data-testid="location-none" class="text-muted">None</span>}>
           <span class="flex min-w-0 items-center gap-2">
             <span class="flex-none text-faint"><Dynamic component={resolveIcon("map-pin")} size={16} /></span>
-            <PlacePath places={props.places} data-testid="location-path" class="font-medium" />
+            <LocationPath steps={props.steps} data-testid="location-path" class="font-medium" />
           </span>
           <Show when={props.provenance}>{provenance()}</Show>
         </Show>
@@ -78,8 +78,8 @@ export default function LocationCard(props: {
             </Show>
             <span data-testid="location-type" class="text-muted">{type() ? entityLabel(type()!) : p().location_type}</span>
           </span>
-          <Show when={props.path && props.places.length > 1}>
-            <PlacePath places={props.places.slice(0, -1)} data-testid="location-path" />
+          <Show when={props.path && props.steps.length > 1}>
+            <LocationPath steps={props.steps.slice(0, -1)} data-testid="location-path" />
           </Show>
           <Show when={props.contents}>
             <span class="text-faint">{"·"}</span>

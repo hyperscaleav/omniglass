@@ -46,7 +46,7 @@ import TimelineOverlay from "./TimelineOverlay";
 import { CursorProvider } from "../lib/cursor";
 import { DEFAULT_RANGE, rangePhrase, useHostTimeRange, type TimeRange } from "../lib/time_range";
 import { glanceMembers, memberModel, systemsAtLocation, type MemberContext } from "../lib/detail";
-import { systemPlaces } from "../lib/places";
+import { systemPath } from "../lib/location_path";
 import { systemMembersLive } from "../lib/members";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
 import { useBlades } from "../lib/blades";
@@ -153,7 +153,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
   const systemsList = useRead(systemsQuery);
   const listed = createMemo(() => (systemsList.data ?? []).find((x) => x.id === id()));
   const standard = () => listed()?.standard;
-  const places = createMemo(() => systemPlaces(view.data, id()));
+  const steps = createMemo(() => systemPath(view.data, id()));
 
   const vm = createMemo(() => {
     if (!view.data || !health.data || !declared.data) return undefined;
@@ -338,8 +338,8 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
       onRetry={() => { void health.refetch(); void declared.refetch(); }}
     >
       <div data-testid="system-detail" data-host={props.host} class="@container flex flex-col gap-3">
-          <Show when={places().length > 0}>
-            <LocationCard places={places()} locationId={locationId() ?? undefined} showName={!sole()} path={props.host === "blade"} />
+          <Show when={steps().length > 0}>
+            <LocationCard steps={steps()} locationId={locationId() ?? undefined} showName={!sole()} path={props.host === "blade"} />
           </Show>
           <section data-testid="system-card" class="card overflow-hidden border border-base-300 bg-base-200 p-0">
             <div data-testid="system-header" class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-base-300 px-4 py-3 text-sm">

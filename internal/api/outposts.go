@@ -57,9 +57,9 @@ func toOutpostBody(n *storage.Outpost, server string) outpostBody {
 	}
 }
 
-// placeOutposts says where each outpost sits: the locations above it, and its
+// locateOutposts says where each outpost sits: the locations above it, and its
 // location's id only where the caller may open that location.
-func (a *authenticator) placeOutposts(ctx context.Context, gw storage.Gateway, bodies ...*outpostBody) error {
+func (a *authenticator) locateOutposts(ctx context.Context, gw storage.Gateway, bodies ...*outpostBody) error {
 	var at []string
 	for _, b := range bodies {
 		if b.LocationID != nil {
@@ -84,7 +84,7 @@ func (a *authenticator) placeOutposts(ctx context.Context, gw storage.Gateway, b
 // outpostOut is the single-row response of every outpost route.
 func (a *authenticator) outpostOut(ctx context.Context, gw storage.Gateway, n *storage.Outpost, version string) (*outpostOutput, error) {
 	out := &outpostOutput{Body: toOutpostBody(n, version)}
-	return out, a.placeOutposts(ctx, gw, &out.Body)
+	return out, a.locateOutposts(ctx, gw, &out.Body)
 }
 
 type listOutpostsOutput struct {
@@ -227,7 +227,7 @@ func registerOutpostRoutes(api huma.API, a *authenticator, gw storage.Gateway, n
 		for i := range out.Body.Outposts {
 			rows[i] = &out.Body.Outposts[i]
 		}
-		return out, a.placeOutposts(ctx, gw, rows...)
+		return out, a.locateOutposts(ctx, gw, rows...)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{

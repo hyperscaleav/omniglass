@@ -117,7 +117,7 @@ type Alarm struct {
 	// LocationFrom is the row that location is the location of: the component
 	// itself or the one it sits in, else a system. Whoever may read that row is
 	// told where it is, even at a location they may not open (ADR-3888).
-	LocationFrom AlarmPlace
+	LocationFrom AlarmLocationFrom
 	Systems      []string
 	// SystemIDs are those systems' uuids, parallel to Systems, so a console link
 	// addresses the one system rather than a name two locations may share.
@@ -937,9 +937,9 @@ func (p *PG) ListFleetAlarms(ctx context.Context, read, systemRead scope.Set, fi
 	return out, next, nil
 }
 
-// AlarmPlace names the row an alarm's location comes from: its tier (component or
+// AlarmLocationFrom names the row an alarm's location comes from: its tier (component or
 // system) and its id.
-type AlarmPlace struct {
+type AlarmLocationFrom struct {
 	Kind string
 	ID   string
 }
@@ -969,7 +969,7 @@ func (p *PG) attachAlarmLocations(ctx context.Context, alarms []Alarm) error {
 	for i := range alarms {
 		if r := roots[alarms[i].ComponentID]; r.LocationID != nil {
 			alarms[i].LocationID = *r.LocationID
-			alarms[i].LocationFrom = AlarmPlace{Kind: "component", ID: r.ID}
+			alarms[i].LocationFrom = AlarmLocationFrom{Kind: "component", ID: r.ID}
 		}
 		segs := paths[alarms[i].ComponentID]
 		var loc []string
@@ -1031,7 +1031,7 @@ func (p *PG) attachSystemLocations(ctx context.Context, alarms []Alarm) error {
 			alarms[i].LocationName = loc[len(loc)-1]
 			if r := roots[id]; r.LocationID != nil {
 				alarms[i].LocationID = *r.LocationID
-				alarms[i].LocationFrom = AlarmPlace{Kind: "system", ID: r.ID}
+				alarms[i].LocationFrom = AlarmLocationFrom{Kind: "system", ID: r.ID}
 			}
 			break
 		}

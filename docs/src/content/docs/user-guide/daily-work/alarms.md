@@ -152,11 +152,12 @@ no component.
 
 **Alarms** in the sidebar is the fleet's alarm queue: every active alarm on the components you can read, one
 line each, the worst severity first and the newest first within a severity. Each line says what is wrong,
-the **component** it is on, the **system** that component is in (or its **location**, when it is in
-none), and how long ago it was **raised** (hover for the exact time). The eye turns into a mark once
+the **component** it is on, the **system** that component is in (or its **location**, with the locations
+above it, when it is in none), and how long ago it was **raised** (hover for the exact time). The eye turns into a mark once
 somebody has acknowledged the alarm (hover for who and when), and a snoozed one wears a **snoozed** chip
 (hover for until when). It is the page to triage from, so an operator does not open a component at a time. Click a line to
-open the alarm in the side panel, the same one a component's and a system's page open.
+open the alarm in the side panel, the same one a component's and a system's page open. Opened from here, the
+panel's **Location** names every location above the alarm, up to the top. One you may not open is plain text.
 
 ::screenshot{#alarm-queue}
 

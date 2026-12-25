@@ -206,7 +206,9 @@ location, system and a dot per component, for Explore), `GET /views/platform` (f
 and `GET /search` (the command palette). Each is read-only, resolves its own scope per tier, and serves
 the values the platform already recorded, so two surfaces cannot disagree about one system. Where the
 caller may not read a row's location, the fleet view names every location above the row in `above`, by
-name and label alone ([ADR-3888](/developer/architecture/decisions/adr-3888/)).
+name and label alone ([ADR-3888](/developer/architecture/decisions/adr-3888/)). A component, an alarm and an
+outpost carry the same list. One gateway method, `LocationPaths`, answers it for a whole page of rows in one
+walk up the tree and one scope check, and an id the caller may not read never leaves the gateway.
 
 Capacity has two routes beside them. `GET /platform/capacity` is the live read: each measured queue's
 actual utilization from the latest window of the `queue-*` platform metrics, its forecast from the

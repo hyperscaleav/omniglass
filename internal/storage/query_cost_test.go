@@ -1818,7 +1818,7 @@ func TestQueryCostOfNamingTheLocationsAboveInTheFleetView(t *testing.T) {
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw := db.Gateway(t)
-			seedPlacesAbove(t, db, gw, items)
+			seedLocationsAbove(t, db, gw, items)
 			db.Exec(t, `analyze`)
 			half := func(table, prefix string) scope.Set {
 				var set scope.Set
@@ -1852,9 +1852,9 @@ func TestQueryCostOfNamingTheLocationsAboveInTheFleetView(t *testing.T) {
 	})
 }
 
-// seedPlacesAbove lays out items rooms, fifty to a building on one campus, with
+// seedLocationsAbove lays out items rooms, fifty to a building on one campus, with
 // a system and a component in each.
-func seedPlacesAbove(t testing.TB, db *querycost.DB, gw *storage.PG, items int) {
+func seedLocationsAbove(t testing.TB, db *querycost.DB, gw *storage.PG, items int) {
 	t.Helper()
 	if err := seed.Run(context.Background(), gw); err != nil {
 		t.Fatal(err)
@@ -1868,9 +1868,9 @@ func seedPlacesAbove(t testing.TB, db *querycost.DB, gw *storage.PG, items int) 
 	db.Exec(t, `insert into component (name, product_id, location_id) select 'comp-' || l.name, p.id, l.id from location l, product p where l.name like 'r-%' and p.name = 'generic-device'`)
 }
 
-// rowsPlaced checks that a page of rows, each at a location of its own, got the
+// rowsLocated checks that a page of rows, each at a location of its own, got the
 // three locations above each, the campus by name alone.
-func rowsPlaced(ctx context.Context, gw *storage.PG, at []string, read scope.Set, items int) error {
+func rowsLocated(ctx context.Context, gw *storage.PG, at []string, read scope.Set, items int) error {
 	if len(at) != items {
 		return fmt.Errorf("%d rows with a location, want %d", len(at), items)
 	}
@@ -1887,17 +1887,17 @@ func rowsPlaced(ctx context.Context, gw *storage.PG, at []string, read scope.Set
 	return nil
 }
 
-// placesAboveCost measures one read of a page of rows and the naming of the
+// locationsAboveCost measures one read of a page of rows and the naming of the
 // locations above them (#4029), as a reader who may open one building and
 // nothing above it: one walk and one scope check, however many rows.
-func placesAboveCost(t *testing.T, name, more string, at func(ctx context.Context, gw *storage.PG, items int) ([]string, error)) {
+func locationsAboveCost(t *testing.T, name, more string, at func(ctx context.Context, gw *storage.PG, items int) ([]string, error)) {
 	t.Helper()
 	querycost.Check(t, querycost.Path{
 		Name: name,
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw := db.Gateway(t)
-			seedPlacesAbove(t, db, gw, items)
+			seedLocationsAbove(t, db, gw, items)
 			if more != "" {
 				db.Exec(t, more)
 			}
@@ -1911,7 +1911,7 @@ func placesAboveCost(t *testing.T, name, more string, at func(ctx context.Contex
 				if err != nil {
 					return err
 				}
-				return rowsPlaced(ctx, gw, ids, read, items)
+				return rowsLocated(ctx, gw, ids, read, items)
 			}
 		},
 	})
@@ -1921,7 +1921,7 @@ func placesAboveCost(t *testing.T, name, more string, at func(ctx context.Contex
 // component list, which every page that says where a component is reads.
 func TestQueryCostOfNamingTheLocationsAboveComponents(t *testing.T) {
 	t.Parallel()
-	placesAboveCost(t, "list components and the locations above them", "", func(ctx context.Context, gw *storage.PG, items int) ([]string, error) {
+	locationsAboveCost(t, "list components and the locations above them", "", func(ctx context.Context, gw *storage.PG, items int) ([]string, error) {
 		rows, err := gw.ListComponents(ctx, scope.Set{All: true})
 		var at []string
 		for i := range rows {
@@ -1936,7 +1936,7 @@ func TestQueryCostOfNamingTheLocationsAboveComponents(t *testing.T) {
 // The same person opens Alarms, every row at a location of its own.
 func TestQueryCostOfNamingTheLocationsAboveAlarms(t *testing.T) {
 	t.Parallel()
-	placesAboveCost(t, "list alarms and the locations above them",
+	locationsAboveCost(t, "list alarms and the locations above them",
 		`insert into alarm (component_id, severity, message, dedup_key) select id, 'high', 'down', 'k' from component where name like 'comp-r-%'`,
 		func(ctx context.Context, gw *storage.PG, items int) ([]string, error) {
 			all := scope.Set{All: true}
@@ -1952,7 +1952,7 @@ func TestQueryCostOfNamingTheLocationsAboveAlarms(t *testing.T) {
 // Outposts, one in each location.
 func TestQueryCostOfNamingTheLocationsAboveOutposts(t *testing.T) {
 	t.Parallel()
-	placesAboveCost(t, "list outposts and the locations above them", `
+	locationsAboveCost(t, "list outposts and the locations above them", `
 		with u as (insert into users (id, kind) select id, 'machine' from location where name like 'r-%' returning id)
 		insert into outpost (user_id, name, location_id) select l.id, 'edge-' || l.name, l.id from location l join u on u.id = l.id`,
 		func(ctx context.Context, gw *storage.PG, items int) ([]string, error) {

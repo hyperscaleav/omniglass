@@ -368,7 +368,7 @@ component is part of. One you may not open is plain text, with no link, no healt
 Under it is the **Location** card, which is always there. It names the location and says whether
 the location is the component's own (**set here**) or its system's standing in for one it does not
 have (**from its system**). A component with no location reads **None**. A location you may
-not open is named as plain text, with no link and nothing else about it. The title does not repeat the system.
+not open is named as plain text, with every location above it, and with no link and nothing else about it. The title does not repeat the system.
 Then the component card: the health and since when
 (a component has no recorded transitions, so since-when is what took it down: the worst active
 alarm and its age), [which component it is](#which-component-it-is), and its four tabs: **Overview**, **Telemetry**, **Timeline** and
@@ -702,6 +702,8 @@ tree with no contents; with no fleet access at all you see an empty page, not an
 
 The one thing you see past your scope is where your things are. A location you may not open, above
 something you can, shows as its name in plain text and nothing else, as [Explore](#explore) describes.
+Every page says it the same way: the path at the top, the Location card, and the rows in Alarms,
+Outposts and Simulation.
 A location with nothing of yours beneath it does not show at all.
 
 ## Limits today
@@ -711,4 +713,3 @@ A location with nothing of yours beneath it does not show at all.
 - **No dashboards.** The fleet page is the one view of your scope; there is no grid of draggable widgets you choose a part of the fleet for. Tracked in [#1833](https://github.com/hyperscaleav/omniglass/issues/1833).
 - **A system's At a glance can trail its values.** The system's cards re-read when the system's health is recomputed (as a member's health is), not when a value changes, so on a system page left open a value can lag its owner's own page and come to read as stale. Open the member for its current values. Tracked in [#2781](https://github.com/hyperscaleav/omniglass/issues/2781).
 - **A system inside another can read as not placed.** A system with no location of its own sits under Not placed, even when the system it belongs to has a location. Tracked in [#4030](https://github.com/hyperscaleav/omniglass/issues/4030).
-- **Other pages name fewer locations than Explore.** The path at the top of a page, and the Location card on it, leave out the locations above a thing that you may not open. Tracked in [#4029](https://github.com/hyperscaleav/omniglass/issues/4029).

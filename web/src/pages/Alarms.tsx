@@ -6,7 +6,7 @@ import AlarmRows, { ALARM_GRID, alarmGrid, createFolds, type RowAlarm } from "..
 import Button from "../components/Button";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import Page from "../components/Page";
-import PlacePath from "../components/PlacePath";
+import LocationPath from "../components/LocationPath";
 import SubjectIcon from "../components/SubjectIcon";
 import { evenWidth } from "../components/SeverityBadge";
 import { ChevronDown } from "../components/icons";
@@ -18,7 +18,7 @@ import { FLEET_ALARMS_PAGE, alarmDuration, fleetAlarmsQuery, isSystemAlarm, type
 import { withBase } from "../lib/base";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
 import { groupByCause } from "../lib/caused";
-import { placesOf } from "../lib/places";
+import { pathOf } from "../lib/location_path";
 import type { Chip } from "../lib/predicate";
 import { useRead } from "../lib/read";
 import { useSeverity } from "../lib/severity";
@@ -98,7 +98,7 @@ const place = (r: QueueRow) => {
   const a = r.of;
   if (isSystemAlarm(a)) return <span data-testid="alarm-system-owner">system</span>;
   const names = a.systems ?? [];
-  if (names.length === 0) return <PlacePath places={placesOf(undefined, a)} oneLine linkClass={ROW_LINK} />;
+  if (names.length === 0) return <LocationPath steps={pathOf(undefined, a)} oneLine linkClass={ROW_LINK} />;
   return <For each={names}>{(name, i) => <>{i() > 0 ? ", " : ""}<NameLink href={a.system_ids?.[i()] ? `/systems/${a.system_ids[i()]}` : undefined}>{name}</NameLink></>}</For>;
 };
 

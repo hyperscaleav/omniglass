@@ -11,26 +11,26 @@ import { locationIndex, type FleetView } from "./fleet";
 // A location the reader may open carries its id, and links. One they may not is
 // the name the server sent and nothing else, so there is nothing here to link to
 // it, colour it or count it by.
-export type Place = { id?: string; label: string };
+export type PathStep = { id?: string; label: string };
 
 // What a row says of where it is: the id of a location the reader may open, or
 // the locations above as the server names them, outermost first.
-type Placed = { location?: string | null; above?: FleetAboveBody[] | null };
+type Located = { location?: string | null; above?: FleetAboveBody[] | null };
 
-const named = (l: FleetAboveBody): Place => (l.id ? { id: l.id, label: entityLabel(l) } : { label: entityLabel(l) });
+const named = (l: FleetAboveBody): PathStep => (l.id ? { id: l.id, label: entityLabel(l) } : { label: entityLabel(l) });
 
-export function placesOf(view: FleetView | undefined, at: Placed): Place[] {
+export function pathOf(view: FleetView | undefined, at: Located): PathStep[] {
   const index = view ? locationIndex(view) : new Map<string, never>();
   const seen = new Set<string>();
   // A run the server sent starts at the top, or at a location the reader may
   // open: that one's own run goes in front of it.
-  const run = (above: FleetAboveBody[]): Place[] => {
+  const run = (above: FleetAboveBody[]): PathStep[] => {
     const first = above[0]?.id ? tree(above[0].id) : [];
     return first.length > 0 ? [...first, ...above.slice(1).map(named)] : above.map(named);
   };
   // The locations in the view down to id, then whatever is above the highest.
-  const tree = (id: string): Place[] => {
-    const out: Place[] = [];
+  const tree = (id: string): PathStep[] => {
+    const out: PathStep[] = [];
     let l = index.get(id);
     while (l && !seen.has(l.id)) {
       seen.add(l.id);
@@ -46,36 +46,36 @@ export function placesOf(view: FleetView | undefined, at: Placed): Place[] {
 
 const systemOf = (view: FleetView | undefined, id: string | null | undefined) => (id ? (view?.systems ?? []).find((s) => s.id === id) : undefined);
 
-export function systemPlaces(view: FleetView | undefined, systemId: string | null | undefined): Place[] {
-  return placesOf(view, systemOf(view, systemId) ?? {});
+export function systemPath(view: FleetView | undefined, systemId: string | null | undefined): PathStep[] {
+  return pathOf(view, systemOf(view, systemId) ?? {});
 }
 
 // A system's path in the top bar. A system alone at its location carries that
 // location in its title, so the path ends at the parent. A location shared by
 // several has a view of its own, and one the reader may not open is in no title,
 // so the path keeps both.
-export function systemTrail(view: FleetView, systemId: string): Place[] {
+export function systemTrail(view: FleetView, systemId: string): PathStep[] {
   const at = systemOf(view, systemId)?.location;
-  const places = systemPlaces(view, systemId);
-  return at && systemsAtLocation(view, at).length === 1 ? places.slice(0, -1) : places;
+  const steps = systemPath(view, systemId);
+  return at && systemsAtLocation(view, at).length === 1 ? steps.slice(0, -1) : steps;
 }
 
-type PlacedComponent = { location_id?: string | null; location?: string | null; location_label?: string; location_withheld?: boolean; above?: FleetAboveBody[] | null };
+type LocatedComponent = { location_id?: string | null; location?: string | null; location_label?: string; location_withheld?: boolean; above?: FleetAboveBody[] | null };
 
-// A component's places: its own location, or its primary system's standing in
+// A component's path: its own location, or its primary system's standing in
 // for one it does not have. A location of its own that the reader may not open
 // is still its own, and nothing stands in for it (#3869).
-export function componentPlaces(view: FleetView | undefined, c: PlacedComponent | undefined, primarySystemId: string | null | undefined): Place[] {
+export function componentPath(view: FleetView | undefined, c: LocatedComponent | undefined, primarySystemId: string | null | undefined): PathStep[] {
   if (!c) return [];
-  if (!c.location_withheld) return c.location_id ? placesOf(view, { location: c.location_id }) : systemPlaces(view, primarySystemId);
-  if (c.above?.length) return placesOf(view, c);
+  if (!c.location_withheld) return c.location_id ? pathOf(view, { location: c.location_id }) : systemPath(view, primarySystemId);
+  if (c.above?.length) return pathOf(view, c);
   return c.location ? [{ label: entityLabel({ name: c.location, label: c.location_label }) }] : [];
 }
 
-export const placesText = (places: Place[]): string => places.map((p) => p.label).join(" / ");
+export const pathText = (steps: PathStep[]): string => steps.map((p) => p.label).join(" / ");
 
-export const placeHref = (p: Place): string | undefined => (p.id ? `/locations/${p.id}` : undefined);
+export const stepHref = (p: PathStep): string | undefined => (p.id ? `/locations/${p.id}` : undefined);
 
 // The run as the top bar's crumbs. One with no id is keyed by where it stands,
 // since two may share a name.
-export const placeCrumbs = (places: Place[]): Crumb[] => places.map((p, i) => ({ key: p.id ?? `above-${i}`, label: p.label, href: placeHref(p) }));
+export const pathCrumbs = (steps: PathStep[]): Crumb[] => steps.map((p, i) => ({ key: p.id ?? `above-${i}`, label: p.label, href: stepHref(p) }));

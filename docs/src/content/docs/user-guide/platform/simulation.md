@@ -49,8 +49,9 @@ viewers hold). You see each simulator that serves a component in your scope, and
 components: a technician scoped to one location sees the simulated components under it. The page has a card per outpost with a simulator, saying whether it is connected, its total
 hits and components, what it may do where it runs (**Low ports**: bind ports below 1024; **Port offset**:
 the lift it applies when it cannot; **NET_ADMIN**), and whether it can apply impairments (and if not,
-why). Under it, a table lists every simulated component with its product, address, status, hits and
-last hit. The **status** says what the simulator is doing with it: **running**; **starting** (added since
+why). Under it, a table lists every simulated component with where it is, its product, address, status, hits and
+last hit. Under its name are its location and every location above that, the ones you may not open as
+plain text. The **status** says what the simulator is doing with it: **running**; **starting** (added since
 the simulator's last pull, so it begins within about ten seconds); **failed** (handed to the simulator,
 which could not start it: a port it cannot bind, or an address that is not loopback); or **offline** (the
 simulator stopped reporting). Anything you broke on it shows as a fault chip in the **Faults** column
@@ -190,7 +191,7 @@ value, so a server restart starts it again. The **x** is **Restore**.
 Below the faults, the drawer's **Operations** are the general path, for an operation no profile names as a
 quick set (a command on a serial or SSH surface is one: quick sets are generated from HTTP routes only).
 
-The list takes what you type: words with no `key:` narrow the rows as you type them (name, location,
+The list takes what you type: words with no `key:` narrow the rows as you type them (name, any location above it,
 product or address), and Enter keeps them as a chip beside the keyed filters (`status:failed`,
 `fault:unplugged`). It shows fifty rows at a time (**Show more** adds fifty). The filter and the open
 component are in the address (`?chips=` and `?c=`), so a copied link reproduces the view.

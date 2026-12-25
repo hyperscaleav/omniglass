@@ -7,7 +7,7 @@ import { withBase } from "../lib/base";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { drawerHref } from "../lib/drawer_address";
 import { fmtTime } from "../lib/format";
-import { placesOf } from "../lib/places";
+import { pathOf } from "../lib/location_path";
 import { useRead } from "../lib/read";
 import { endHref } from "../lib/relationships";
 import { useSeverity } from "../lib/severity";
@@ -16,7 +16,7 @@ import AlarmDuration from "./AlarmDuration";
 import AlarmInstance from "./AlarmInstance";
 import AlarmTimeline from "./AlarmTimeline";
 import KVStacked from "./KVStacked";
-import PlacePath from "./PlacePath";
+import LocationPath from "./LocationPath";
 import SeverityBadge from "./SeverityBadge";
 import { SnoozedBadge } from "./SnoozeButton";
 import Time from "./Time";
@@ -124,7 +124,7 @@ export default function AlarmDetail(props: {
           <KVStacked label={a().systems!.length === 1 ? "System" : "Systems"} value={<span class="flex flex-wrap gap-x-2">{a().systems!.map((name, i) => <Name href={a().system_ids?.[i] ? `/systems/${a().system_ids![i]}` : undefined}>{name}</Name>)}</span>} />
         </Show>
         <Show when={(a().above ?? []).length > 0}>
-          <div class="col-span-2"><KVStacked label="Location" value={<PlacePath places={placesOf(undefined, a())} data-testid="alarm-location" class="text-xs" />} /></div>
+          <div class="col-span-2"><KVStacked label="Location" value={<LocationPath steps={pathOf(undefined, a())} data-testid="alarm-location" class="text-xs" />} /></div>
         </Show>
         <Show when={a().raised_by_rule}>
           {(rule) => <KVStacked label={a().raised_by_rule_kind === "system_event_rule" ? "Raised by system rule" : "Raised by rule"} value={<Name href={ruleHrefOf(a(), rule())}>{rule()}</Name>} />}

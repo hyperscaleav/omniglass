@@ -10,7 +10,7 @@ import { BladesContext, createBladeController } from "../lib/blades";
 import { fleetRegistry } from "../lib/fleetBlades";
 import { fleetViewQuery, locationIndex } from "../lib/fleet";
 import { landingFor } from "../lib/detail";
-import { placeCrumbs, placesOf } from "../lib/places";
+import { pathCrumbs, pathOf } from "../lib/location_path";
 import { entityLabel } from "../lib/entities";
 import { describeError } from "../lib/format";
 
@@ -79,7 +79,7 @@ export default function LocationZoom() {
     return [
       // Back up lands where you were: the outline opened down to this row.
       { key: "explore", label: "Explore", href: `/explore?node=${encodeURIComponent(id())}` },
-      ...placeCrumbs(placesOf(view.data, { location: id() }).slice(0, -1)),
+      ...pathCrumbs(pathOf(view.data, { location: id() }).slice(0, -1)),
     ];
   });
 

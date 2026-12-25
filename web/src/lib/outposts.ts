@@ -15,7 +15,7 @@ export type Outpost = {
   label?: string;
   description?: string;
   location?: string;
-  // Every location above it, the one it sits in last (lib/places).
+  // Every location above it, the one it sits in last (lib/location_path).
   above?: FleetAboveBody[] | null;
   enrolled: boolean;
   enrolled_at?: string;
