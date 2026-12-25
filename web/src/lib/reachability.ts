@@ -38,6 +38,8 @@ export type ReachEndpoint = {
   label?: string;
   transport: string;
   address?: string;
+  // The driver that reads it, by name; absent on a probe.
+  driver?: string;
   outpost?: string;
   // Where the outpost came from (the pin, a binding, the default, #3514): the
   // tip on the "via" words says it.

@@ -131,6 +131,9 @@ type factsDriver struct {
 	Commands  int    `json:"commands,omitempty"`
 	// Stars are the keys the spec stars (#3069), in declared order.
 	Stars []string `json:"stars,omitempty"`
+	// Identity is the keys the spec says identify a component (#4039), in
+	// declared order.
+	Identity []string `json:"identity,omitempty"`
 }
 
 type factsProductProperty struct {
@@ -270,7 +273,7 @@ type eventCommandDoc struct {
 }
 
 // driverFacts is one driver's facts: its spec summarised as the transport it
-// rides, how many functions each family declares, and its stars.
+// rides, how many functions each family declares, and its stars and identity.
 func driverFacts(id, label, version string, spec map[string]any) factsDriver {
 	fd := factsDriver{ID: id, Label: label, Version: version}
 	if len(spec) == 0 {
@@ -282,12 +285,16 @@ func driverFacts(id, label, version string, spec map[string]any) factsDriver {
 		return len(list)
 	}
 	fd.Polls, fd.Listeners, fd.Commands = count("polls"), count("listeners"), count("commands")
-	stars, _ := spec["stars"].([]any)
-	for _, s := range stars {
-		if k, ok := s.(string); ok {
-			fd.Stars = append(fd.Stars, k)
+	keys := func(list string) (out []string) {
+		entries, _ := spec[list].([]any)
+		for _, e := range entries {
+			if k, ok := e.(string); ok {
+				out = append(out, k)
+			}
 		}
+		return out
 	}
+	fd.Stars, fd.Identity = keys("stars"), keys("identity")
 	return fd
 }
 

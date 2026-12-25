@@ -13,6 +13,7 @@
 // management list, and a room issue post as each issue appears and clears, beside its own room
 // webhooks.
 //
+//	GET /api/account             the account's own id
 //	GET /api/rooms               each room's id, name, location and status
 //	                             (Available, InMeeting, Offline), token-paged
 //	GET /api/metrics/rooms       each room's status, health, issues, selected

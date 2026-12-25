@@ -67,6 +67,48 @@ type PropertyReconciliation struct {
 	// driver poll or listener and the managing component that read it; the zero Origin
 	// when nothing observes the key.
 	IsOrigin valueorigin.Origin
+	// Whole is what the owner reports for the key as one thing (#4039), nil when
+	// nothing does or only its parts do (a MAC address per port). Is resolves
+	// across every instance, so it may be a part's.
+	Whole *WholeReading
+}
+
+// WholeReading is one key's observed value for its owner as a whole.
+type WholeReading struct {
+	Value json.RawMessage
+	// Drift is whether it differs from what is declared.
+	Drift  bool
+	Origin valueorigin.Origin
+
+	source, instance string
+}
+
+// wholeReading picks it from the live observed values (newest first): the ones
+// that name no instance, else those of the only instance there is, resolved
+// against want as is is (worstCaseValue). A value the owner reports itself is
+// its own, whoever else read the same one since. Pure.
+func wholeReading(want json.RawMessage, observed []CurrentValue) *WholeReading {
+	instances := map[string][]CurrentValue{}
+	for _, v := range observed {
+		instances[v.Instance] = append(instances[v.Instance], v)
+	}
+	values, ok := instances[""]
+	if !ok {
+		if len(instances) != 1 {
+			return nil
+		}
+		values = instances[observed[0].Instance]
+	}
+	is, drift := worstCaseValue(want, values)
+	if is.managedBy != "" {
+		for i := range values {
+			if values[i].managedBy == "" && sameValue(values[i].Value, is.Value) {
+				is = &values[i]
+				break
+			}
+		}
+	}
+	return &WholeReading{Value: is.Value, Drift: drift, source: is.Source, instance: is.Instance}
 }
 
 // reconcileProperties folds the reconciliation into the declared resolution
@@ -142,6 +184,7 @@ func (p *PG) reconcileKey(ctx context.Context, q querier, ownerKind, col, arc, k
 		rec.Told = intended[0].Value
 	}
 	rec.Drift = drift
+	rec.Whole = wholeReading(want, observed)
 	if rec.Observers, err = p.observerSamples(ctx, q, ownerKind, arc, observed); err != nil {
 		return nil, err
 	}

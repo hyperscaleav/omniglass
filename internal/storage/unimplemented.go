@@ -692,7 +692,7 @@ func (UnimplementedGateway) ListDrivers(context.Context) ([]Driver, error)      
 func (UnimplementedGateway) GetDriver(context.Context, string) (*Driver, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) DriverStars(context.Context, []Driver) (map[string][]driver.Star, error) {
+func (UnimplementedGateway) DriverKeyLists(context.Context, []Driver) (map[string]driver.KeyLists, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) CreateDriver(context.Context, string, Driver) (*Driver, error) {

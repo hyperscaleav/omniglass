@@ -23,13 +23,14 @@ func TestTheDeskPushesOnChangeAndAnswersAHealthCheck(t *testing.T) {
 		Status  string `json:"status"`
 		Version string `json:"version"`
 		Uptime  *int64 `json:"uptime"`
+		Account string `json:"account_id"`
 	}
 	res := s.HTTP[0].Handle(f, spec.HTTPRequest{})
 	raw, ok := res.Body.([]byte)
 	if !ok {
 		raw, _ = json.Marshal(res.Body)
 	}
-	if err := json.Unmarshal(raw, &doc); err != nil || doc.Status != "ok" || doc.Version != Rows[0].Version || doc.Uptime == nil {
+	if err := json.Unmarshal(raw, &doc); err != nil || doc.Status != "ok" || doc.Version != Rows[0].Version || doc.Uptime == nil || doc.Account != "support-lab-account" {
 		t.Errorf("health = %s (%v)", raw, err)
 	}
 }

@@ -371,16 +371,37 @@ have (**from its system**). A component with no location reads **None**. A locat
 not open is named as plain text, with no link and nothing else about it. The title does not repeat the system.
 Then the component card: the health and since when
 (a component has no recorded transitions, so since-when is what took it down: the worst active
-alarm and its age), its product, and its four tabs: **Overview**, **Telemetry**, **Timeline** and
+alarm and its age), [which component it is](#which-component-it-is), and its four tabs: **Overview**, **Telemetry**, **Timeline** and
 **Configure**.
 
 Overview opens with **Alarms** when the component has any open (severity, message, age, and whether
 anyone has acknowledged it; a cleared alarm is history, not a state). With none open the box is not
-there. Then **at a glance** (below), **identity** (product, vendor, driver, and every
-property the contract resolved to a value: model, serial, firmware, the RMA facts), and how it
-is collected (below). The systems it is in sit in the System card above the component card. Each section's explainer is on its label's
+there. Then **at a glance** (below), its **Lifecycle** dates when it has any, and how it
+is collected: each endpoint with its address and the driver that reads it. The systems it is in sit in the System card above the component card. Each section's explainer is on its label's
 tooltip. Every value the component holds is on Telemetry, and its charts are metric lines on the
 Timeline; Overview repeats only the starred ones.
+
+### Which component it is
+
+When a device fails, the first thing its maker asks for is the serial number. So the first lines of a
+component's card say exactly which one it is, and they stay there on every tab:
+
+- the **Vendor** and the **Product**, each a link to its page in the catalog. The vendor's page has its
+  support phone;
+- the values that tell this component from every other one like it. Most show a serial number, then a
+  hostname, or an IP address when there is no hostname. A cloud service shows its account ID.
+
+The [driver](/developer/integration/driver-spec/#identity) decides which values those are, and in what
+order. When a service also reports on the component, the values its driver lists come last.
+
+Point at a value, tap it or move to it with the keyboard to see where it came from, such as the platform
+that reported it.
+
+Sometimes the serial number someone typed is not the one on the box. Then it turns amber with a warning mark,
+and its hint has both: the one that was typed and the one that is reported. One of them is wrong, so check the
+label on the device before you call.
+
+Everything else a component says about itself, such as its firmware version, is on **Telemetry**.
 
 ### At a glance
 

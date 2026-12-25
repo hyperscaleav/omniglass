@@ -66,7 +66,7 @@ func errBuiltin(kind, name string) error {
 func seedVendor(ctx context.Context, gw storage.Gateway, actorID string, v Vendor) error {
 	cur, err := gw.GetVendor(ctx, v.Name)
 	if errors.Is(err, storage.ErrTypeNotFound) {
-		if _, err := gw.CreateVendor(ctx, actorID, storage.Vendor{Name: v.Name, Label: v.Label, Kind: v.Kind, Website: v.Website}); err != nil {
+		if _, err := gw.CreateVendor(ctx, actorID, storage.Vendor{Name: v.Name, Label: v.Label, Kind: v.Kind, Website: v.Website, SupportPhone: v.SupportPhone}); err != nil {
 			return fmt.Errorf("labcatalog: create vendor %s: %w", v.Name, err)
 		}
 		return nil
@@ -87,6 +87,9 @@ func seedVendor(ctx context.Context, gw storage.Gateway, actorID string, v Vendo
 	}
 	if cur.Website != v.Website {
 		patch.Website, changed = &v.Website, true
+	}
+	if cur.SupportPhone != v.SupportPhone {
+		patch.SupportPhone, changed = &v.SupportPhone, true
 	}
 	if !changed {
 		return nil

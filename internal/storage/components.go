@@ -1441,10 +1441,13 @@ func (p *PG) ResetComponentName(ctx context.Context, actorID, name string, read,
 type ComponentEndpoint struct {
 	// ID is the endpoint's uuid, the address its custom methods take
 	// (POST /endpoints/{id}:retry, #1059).
-	ID          string
-	Name        string
-	Label       string
-	Transport   string
+	ID        string
+	Name      string
+	Label     string
+	Transport string
+	// Driver is the name of the driver that reads the endpoint; empty when
+	// none does (a probe).
+	Driver      string
 	OutpostName string
 	// Placement is where OutpostName came from (the pin, else a binding), so a
 	// console can say where it was set (#3514).
@@ -1502,7 +1505,7 @@ func (p *PG) ListComponentEndpoints(ctx context.Context, componentRef string) ([
 		return nil, err
 	}
 	rows, err := p.pool.Query(ctx, `
-		select i.id::text, i.name, coalesce(i.label, ''), i.transport, coalesce((select n.name from outpost n where n.user_id = pl.outpost_id), ''), i.params, l.last_seen_at,
+		select i.id::text, i.name, coalesce(i.label, ''), i.transport, coalesce((select d.name from driver d where d.id = i.driver_id), ''), coalesce((select n.name from outpost n where n.user_id = pl.outpost_id), ''), i.params, l.last_seen_at,
 			i.transport <> all($2::text[]) and (exists (select 1 from task t where t.endpoint_id = i.id and t.mode = 'listen' and t.enabled)
 				or exists (select 1 from driver d where d.id = i.driver_id and d.spec ? 'session')),
 			`+endpointPlacementCols+`
@@ -1519,7 +1522,7 @@ func (p *PG) ListComponentEndpoints(ctx context.Context, componentRef string) ([
 	for rows.Next() {
 		var it ComponentEndpoint
 		var pl Placement
-		if err := rows.Scan(&it.ID, &it.Name, &it.Label, &it.Transport, &it.OutpostName, &it.Params, &it.LastSeenAt, &it.HoldsSession,
+		if err := rows.Scan(&it.ID, &it.Name, &it.Label, &it.Transport, &it.Driver, &it.OutpostName, &it.Params, &it.LastSeenAt, &it.HoldsSession,
 			&pl.OutpostID, &pl.Outpost, &pl.SourceKind, &pl.SourceID, &pl.SourceName, &pl.SourceLabel); err != nil {
 			return nil, fmt.Errorf("storage: scan endpoint for %s: %w", componentRef, err)
 		}

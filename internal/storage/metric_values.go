@@ -72,6 +72,8 @@ type EffectiveMetric struct {
 	// every reading, so its newest stored sample's time is when it was last
 	// observed. Nil when nothing is sampled, a contract default standing in.
 	ObservedAt *time.Time
+	// Identity is the key's place among what identifies a component (#4039).
+	Identity valueorigin.IdentityPlace
 }
 
 // ObserverSample is one live observer's latest reading of one instance of a

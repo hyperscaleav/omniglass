@@ -71,12 +71,6 @@ export function tableKeys(keys: ComponentKeyInstances[] | undefined): ComponentK
   return (keys ?? []).filter((k) => k.table || k.static);
 }
 
-// instanceTableKeys is every key the component's page lists by a table's
-// instances, so its facts and its charts do not show the key a second time.
-export function instanceTableKeys(keys: ComponentKeyInstances[] | undefined): Set<string> {
-  return new Set(tableKeys(keys).map((k) => k.key));
-}
-
 export type SeriesPoint = { ts: string; value: unknown; instance?: string; provenance?: string };
 export type SparkLine = { samples: ChartSample[]; carriedIn?: number };
 

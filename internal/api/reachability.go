@@ -138,6 +138,7 @@ type reachEndpointBody struct {
 	Label         string                `json:"label,omitempty" doc:"The friendly string an operator reads; absent when unset, and the row then reads the derived name verbatim"`
 	Transport     string                `json:"transport" doc:"The transport (icmp, tcp, ...)"`
 	Address       string                `json:"address,omitempty" doc:"The probed address (target[:port]) from the endpoint params"`
+	Driver        string                `json:"driver,omitempty" doc:"The driver that reads this endpoint, by name; absent when none does, as on a probe"`
 	Outpost       string                `json:"outpost,omitempty" doc:"The outpost that probes this endpoint; absent when the server does, or when nothing does"`
 	Placement     *placementBody        `json:"placement,omitempty" doc:"Where outpost came from: the endpoint's own pin, a binding on a component or location above it, the platform binding, or the default. A console reads it to say where the outpost was set"`
 	CollectedBy   string                `json:"collected_by,omitempty" enum:"outpost,server,none" doc:"Who probes this endpoint: its outpost, the server (an endpoint with no outpost while server collection is on, or one pinned to the server), or none (no outpost and server collection is off). Absent on a push endpoint, which nothing probes"`
@@ -277,6 +278,7 @@ func composeEndpoint(ctx context.Context, gw storage.Gateway, comp string, it st
 		Label:     it.Label,
 		Transport: it.Transport,
 		Address:   addressFromParams(it.Params),
+		Driver:    it.Driver,
 		Outpost:   it.OutpostName,
 		Placement: toPlacementBody(it.Placement),
 		Layers:    []reachLayerBody{},
