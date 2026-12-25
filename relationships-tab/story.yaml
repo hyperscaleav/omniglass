@@ -1,0 +1,33 @@
+title: A page that starts with how it is doing
+description: A platform's Overview only sums up. What it is linked to has a tab of its own.
+ready:
+  goto: /components/hq-meeting-1
+  wait: { selector: '[data-testid=count-waiting]:has-text("2")', timeout: 180000 }
+steps:
+  - goto: /components/hq-meeting-1
+    caption: This platform reports on whole systems and on the components in them.
+  - wait: { selector: '[data-testid=relationship-counts]' }
+    caption: Its Overview says how many. Two links wait for approval.
+    hold: 1500
+  - click: '[data-testid=count-waiting]'
+    caption: Click the number. The links are on the Relationships tab.
+  - click: '[data-testid="approval-first_match-dev-33615ab993499725"] [data-testid=approval-pick]'
+    caption: This record has the serial number of a touch control. Pick it.
+  - click: { role: button, name: 'Approve 1' }
+    caption: Approve the link.
+  - wait: { selector: '[data-testid="approval-first_match-hq-training-room-1"]', timeout: 60000 }
+    caption: Now the platform can find the system it is in, too.
+    hold: 1000
+  - click: '[data-testid="approval-first_match-hq-training-room-1"] [data-testid=approval-pick]'
+    caption: Pick that one.
+  - click: { role: button, name: 'Approve 1' }
+    caption: Approve it as well.
+  - wait: { selector: '[data-testid=tab-rail] [role=tab]:text-is("Relationships (1)")' }
+    caption: One link still waits, and the tab says so from anywhere.
+    hold: 1000
+  - click: '[data-testid=tab-rail] [role=tab]:text-is("Overview")'
+    caption: Back to the Overview.
+  - wait: { selector: '[data-testid=count-systems]:has-text("19")' }
+    caption: One more system and one more component, and one link left.
+    poster: true
+    hold: 2000
