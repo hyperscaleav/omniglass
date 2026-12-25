@@ -1,0 +1,31 @@
+title: Which one is it?
+description: The first lines of a component say exactly which one it is, on every tab. Its driver decides what they show.
+ready:
+  goto: /components/hq-huddle-room-1-main-display-1
+  wait: { selector: '[data-testid=identity-serial-number] [role=img]', timeout: 180000 }
+steps:
+  - goto: /components/hq-huddle-room-1-conf-bar-1
+    caption: A vendor asks for the serial number of this video bar.
+  - wait: { selector: '[data-testid=identity-serial-number] dt' }
+    caption: The first lines have it, after the vendor and the product.
+    poster: true
+    hold: 2000
+  - click: { role: tab, name: Telemetry }
+    caption: They stay in place on every tab.
+  - wait: { selector: '[data-testid=telemetry-tab] [data-testid=key-row-firmware-version]' }
+    caption: Everything else it reports, such as its firmware version, is in this list.
+  - goto: /components/hq-huddle-room-1-main-display-1
+    caption: This display's serial number is amber.
+  - hover: '[data-testid=identity-serial-number] [data-testid=identity-value]'
+    caption: Someone typed one number, and the display reports another. The hint has both.
+    hold: 2500
+  - goto: /components/hq-meeting-1
+    caption: A meeting platform has no serial number.
+  - wait: { selector: '[data-testid=identity-account-id] dt' }
+    caption: Its driver lists the account ID instead.
+    hold: 2000
+  - cli:
+      run: "omniglass component glance hq-huddle-room-1-main-display-1 | grep -A 16 identity"
+      shows: reported
+      lines: 17
+    caption: The command line gives the same values, and says where each came from.
