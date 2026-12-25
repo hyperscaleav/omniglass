@@ -186,7 +186,8 @@ system gets any, or a conforming one adds more). Each carries:
   same broken box matters differently per slot, and one system can override it. The
   [health page](/concepts/health-and-alarms/health/#quorum-decides-when-a-fault-matters) shows how it reads;
 - a **typed-slot guard**: the component types a filler's product must fall within (self or a
-  descendant; none listed accepts any), and optionally the exact products it may be.
+  descendant; none listed accepts any), and optionally the exact products it may be. A slot asks for a service,
+  such as a meeting platform, by the same guard.
 
 A slot **holds** components (the default) or systems. A slot that holds systems is filled by another
 system, a codec system for a meeting system, say. It can be any system you may change: it need not sit
@@ -229,14 +230,16 @@ guard, quorum, fillers and how many more it needs.
 <SchemaTable table="system_slot_standard" notes={{ slot_id: 'A slot that holds systems', standard_id: 'A standard a child filling it may be built to' }} />
 
 A slot is filled by a `slot_fill` row, on the membership of the component or system that fills it (see
-[how a slot is filled](/concepts/fleet/relationships/#how-a-slot-is-filled)).
+[how a slot is filled](/concepts/fleet/relationships/#how-a-slot-is-filled)). A service fills one on its manages
+relationship to the system instead, and never becomes a member
+([how a service fills a slot](/concepts/fleet/relationships/#how-a-service-fills-a-slot)).
 
 ### Membership: what a slot attaches to
 
 A component doing a job in a system is a **member** of it, written as a
 [membership relationship](/concepts/fleet/relationships/#membership-a-component-or-system-is-a-member-of-a-system),
 and a slot is what that membership does. Membership is many-valued: a rack DSP feeding three systems is a
-member of all three. Filling a slot creates the membership; giving the slot up does not end it, and a
+member of all three. Filling a slot creates the membership, for all but a service; giving the slot up does not end it, and a
 member with no slot is ordinary. A system is a member of another only while it fills one of its slots. `is_primary` marks the one membership that seeds the
 [cascade](/concepts/values/cascade/#structural-multi-membership-a-component-in-n-systems) for a caller
 with no system in hand; the first membership takes it, and a partial unique index forbids a second.

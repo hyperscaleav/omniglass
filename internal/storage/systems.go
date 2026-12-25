@@ -956,6 +956,10 @@ func (p *PG) UpdateSystem(ctx context.Context, actorID, name string, patch Syste
 		if err := lockSlotNames(ctx, tx); err != nil {
 			return nil, err
 		}
+		// The new standard's slots may ask for a service that manages the system.
+		if err := shareServiceFills(ctx, tx); err != nil {
+			return nil, err
+		}
 		if err := lockSystemStandardChange(ctx, tx, before.ID); err != nil {
 			return nil, err
 		}
@@ -1121,6 +1125,11 @@ func (p *PG) UpdateSystem(ctx context.Context, actorID, name string, patch Syste
 	// this commits.
 	if standardMoves {
 		if err := p.carryStaffing(ctx, tx, actorID, after.ID, after.Name, after.StandardID); err != nil {
+			return nil, err
+		}
+		// What the new standard asks a service for is filled by the links the
+		// system already has (#3756). A slot of its own asked before the move.
+		if err := p.fillFromLinks(ctx, tx, actorID, []string{after.ID}, func(s *openSlot) bool { return s.inherited }); err != nil {
 			return nil, err
 		}
 	}

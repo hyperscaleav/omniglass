@@ -106,7 +106,7 @@ func registerMemberRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/systems/{name}/members",
 		Summary:     "List the components in a system",
-		Description: "The components bound into this system, ordered by name. Membership is what a slot attaches to: every component staffing a slot here is a member, and a member may also carry no slot at all (a power conditioner is in the room without filling a declared slot). Each member carries its own health, so a system's view can poll its members' health here rather than reading the whole fleet. Lists only the members the caller's component:read admits. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+		Description: "The components bound into this system, ordered by name. Membership is what a slot attaches to: every component staffing a slot here is a member, and a member may also carry no slot at all (a power conditioner is in the system without filling a declared slot). A service that fills a slot through its link is no member and is not listed here: the system's slots name it. Each member carries its own health, so a system's view can poll its members' health here rather than reading the whole fleet. Lists only the members the caller's component:read admits. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
 	}, "system", "read"), func(ctx context.Context, in *systemMembersInput) (*listSystemMembersOutput, error) {
 		ms, err := gw.ListMembers(ctx, in.Name, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "component", "read"))
 		if err != nil {

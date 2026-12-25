@@ -40,23 +40,38 @@ type approvalPlaceBody struct {
 }
 
 type approvalBody struct {
-	ID            string              `json:"id" doc:"The item's address for a decision. It says what was read, so deciding an item that changed since is refused"`
-	Kind          string              `json:"kind" doc:"What waits: first_match is a record with no link that the driver's match found one thing for, which links only on approval; ambiguous_match is a record the driver's match found two or more candidates for, which a person chooses between; link_move is a linked record the match now finds another thing for, which moves only on approval (a link made by a person is pinned, so this is how the match proposes a change to it); re_point is a record with no link that matches what another record of the same service is linked to, as when the service gives a thing a new ID"`
-	Subject       approvalSubjectBody `json:"subject" doc:"What the item is about"`
-	Upstream      *matchedThingBody   `json:"upstream,omitempty" doc:"The component the subject is on: for a record, the service that reports it"`
-	MatchedOn     matchedOnBody       `json:"matched_on" doc:"The field the match compared, and the value both sides have"`
-	Current       *matchedThingBody   `json:"current,omitempty" doc:"What the subject is linked to now; absent when nothing is, or when the caller cannot read it"`
-	CurrentBy     string              `json:"current_by,omitempty" enum:"hand,proposal,match,derived,seed" doc:"How the current link was made: hand by a person or a token, proposal by a person approving an item here, match by the driver's match, seed by the lab seed"`
-	CurrentHidden bool                `json:"current_hidden" doc:"Whether the subject is linked to something the caller cannot read, so is not named"`
-	Replaces      string              `json:"replaces,omitempty" doc:"For a re_point, the record whose link moves to this one; absent when the caller cannot read what it is linked to"`
-	Choices       []matchedThingBody  `json:"choices" doc:"What approving links the subject to: the one for a first_match, a link_move or a re_point, the candidates to choose from for an ambiguous_match, each named by its uuid in an approval. Only those the caller can read are named, and each of those may be chosen"`
-	Found         int                 `json:"found" doc:"How many choices there are, those the caller cannot read too. With more, the match stopped counting here"`
-	More          bool                `json:"more" doc:"Whether the match found more things than it names: the choices are the first it found, and found counts one past them"`
-	Permissions   []linkRightBody     `json:"permissions" doc:"What approving or rejecting it takes on each end of the link it proposes: component:update and command:issue on both the upstream and the downstream, or, when it links to a system, component:update on the upstream and system:update on the system"`
-	Missing       []missingRightBody  `json:"missing" doc:"Those of them the caller does not have, each with the component or system it is missing on, among those the caller can read. With several choices it says what is missing for each of them. Empty when nothing is missing"`
-	CanApprove    bool                `json:"can_approve" doc:"Whether the caller has every permission for at least one choice it can read, and so may approve or reject it. An item it may not decide is refused"`
-	Locations     []approvalPlaceBody `json:"locations" doc:"Where its choices and current link are, among those the caller can read: what the location filter looks at"`
-	ProposedAt    time.Time           `json:"proposed_at" doc:"Since when the driver's match has found this: it moves only when what it found changes"`
+	ID            string               `json:"id" doc:"The item's address for a decision. It says what was read, so deciding an item that changed since is refused"`
+	Kind          string               `json:"kind" doc:"What waits: first_match is a record with no link that the driver's match found one thing for, which links only on approval; ambiguous_match is a record the driver's match found two or more candidates for, which a person chooses between; link_move is a linked record the match now finds another thing for, which moves only on approval (a link made by a person is pinned, so this is how the match proposes a change to it); re_point is a record with no link that matches what another record of the same service is linked to, as when the service gives a thing a new ID"`
+	Subject       approvalSubjectBody  `json:"subject" doc:"What the item is about"`
+	Upstream      *matchedThingBody    `json:"upstream,omitempty" doc:"The component the subject is on: for a record, the service that reports it"`
+	MatchedOn     matchedOnBody        `json:"matched_on" doc:"The field the match compared, and the value both sides have"`
+	Current       *matchedThingBody    `json:"current,omitempty" doc:"What the subject is linked to now; absent when nothing is, or when the caller cannot read it"`
+	CurrentBy     string               `json:"current_by,omitempty" enum:"hand,proposal,match,derived,seed" doc:"How the current link was made: hand by a person or a token, proposal by a person approving an item here, match by the driver's match, seed by the lab seed"`
+	CurrentHidden bool                 `json:"current_hidden" doc:"Whether the subject is linked to something the caller cannot read, so is not named"`
+	Replaces      string               `json:"replaces,omitempty" doc:"For a re_point, the record whose link moves to this one; absent when the caller cannot read what it is linked to"`
+	Choices       []approvalChoiceBody `json:"choices" doc:"What approving links the subject to: the one for a first_match, a link_move or a re_point, the candidates to choose from for an ambiguous_match, each named by its uuid in an approval. Only those the caller can read are named, and each of those may be chosen. A system the service would also fill a slot of says which"`
+	Found         int                  `json:"found" doc:"How many choices there are, those the caller cannot read too. With more, the match stopped counting here"`
+	More          bool                 `json:"more" doc:"Whether the match found more things than it names: the choices are the first it found, and found counts one past them"`
+	Permissions   []linkRightBody      `json:"permissions" doc:"What approving or rejecting it takes on each end of the link it proposes: component:update and command:issue on both the upstream and the downstream, or, when it links to a system, component:update on the upstream and system:update on the system"`
+	Missing       []missingRightBody   `json:"missing" doc:"Those of them the caller does not have, each with the component or system it is missing on, among those the caller can read. With several choices it says what is missing for each of them. Empty when nothing is missing"`
+	CanApprove    bool                 `json:"can_approve" doc:"Whether the caller has every permission for at least one choice it can read, and so may approve or reject it. An item it may not decide is refused"`
+	Locations     []approvalPlaceBody  `json:"locations" doc:"Where its choices and current link are, among those the caller can read: what the location filter looks at"`
+	ProposedAt    time.Time            `json:"proposed_at" doc:"Since when the driver's match has found this: it moves only when what it found changes"`
+}
+
+// approvalChoiceBody is one thing an item can link to, and the slot approving it
+// fills (#3756).
+type approvalChoiceBody struct {
+	Kind  string            `json:"kind" enum:"component,system" doc:"What kind of thing it is"`
+	ID    string            `json:"id" doc:"Its uuid, the address to navigate by"`
+	Name  string            `json:"name" doc:"Its name"`
+	Label string            `json:"label,omitempty" doc:"What an operator reads for it; absent when it has no label, and the name stands in"`
+	Slot  *approvalSlotBody `json:"slot,omitempty" doc:"The slot of this system approving the item fills with the service: the one open slot that accepts its component type, or a type above it, or pins its product. Absent when none does or several do, and then approving only links"`
+}
+
+type approvalSlotBody struct {
+	Name  string `json:"name" doc:"The slot's name"`
+	Label string `json:"label" doc:"What an operator reads for it; its name when it has no label"`
 }
 
 type linkRightBody struct {
@@ -124,7 +139,7 @@ func registerApprovalRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Method:      http.MethodGet,
 		Path:        "/approvals",
 		Summary:     "List what waits for someone to approve or reject",
-		Description: "The approvals inbox: every change that waits for someone who may approve it, newest first, each with its kind, its subject, what it matched on, what approving it links to, and the permissions that takes. Today its items come from the driver's match: a record with no link that fits one thing (first_match; a match never links by itself), a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update. An item about a record lists when the caller may update the service that reports it, or may read that service and update one of the things it would link to. Its choices and current link are named only within the caller's read. missing says which of the permissions the caller does not have, and on what, and can_approve whether it may approve or reject the item; POST /approvals:approve and :reject refuse one it may not.",
+		Description: "The approvals inbox: every change that waits for someone who may approve it, newest first, each with its kind, its subject, what it matched on, what approving it links to, and the permissions that takes. Today its items come from the driver's match: a record with no link that fits one thing (first_match; a match never links by itself), a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update. An item about a record lists when the caller may update the service that reports it, or may read that service and update one of the things it would link to. Its choices and current link are named only within the caller's read. A choice that is a system says which of its slots the service would fill. missing says which of the permissions the caller does not have, and on what, and can_approve whether it may approve or reject the item; POST /approvals:approve and :reject refuse one it may not.",
 	}, "component", "update"), func(ctx context.Context, in *listApprovalsInput) (*listApprovalsOutput, error) {
 		items, err := gw.ListApprovals(ctx, storage.ApprovalFilter{Kind: in.Kind, Upstream: in.Upstream, Location: in.Location}, approvalScopes(ctx, a))
 		if err != nil {
@@ -144,7 +159,7 @@ func registerApprovalRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Method:      http.MethodPost,
 		Path:        "/approvals:approve",
 		Summary:     "Approve several waiting items at once",
-		Description: "Approves each item, each on its own: one refused leaves the rest to go through, and the results say what became of each. Approving a record's item makes the manages relationship it proposes, made by proposal: a first_match links to its one choice, an ambiguous_match to the choice named, a link_move and a re_point end the link they replace (its row kept as history, and the driver's match never makes it again) and link to their one choice. Each approval writes its audit rows in the same transaction: the approval, and each relationship it ends or makes. Approving makes a link, so it takes what a link does: component:update and command:issue on both the service and the component it links to, or, for a system, component:update on the service and system:update on the system. An item that lacks one is refused with a 403 that says which, and on what. Ending the link a move or a re-point replaces asks nothing more. Gated by component:update. An item that changed since it was read is refused, and the list read again shows what waits now.",
+		Description: "Approves each item, each on its own: one refused leaves the rest to go through, and the results say what became of each. Approving a record's item makes the manages relationship it proposes, made by proposal: a first_match links to its one choice, an ambiguous_match to the choice named, a link_move and a re_point end the link they replace (its row kept as history, and the driver's match never makes it again) and link to their one choice. Linking a service to a system also fills the slot the choice names, in the same transaction; the service does not become a member of the system. A re_point keeps the service in the slot it was in. Each approval writes its audit rows in the same transaction: the approval, and each relationship it ends or makes. Approving makes a link, so it takes what a link does: component:update and command:issue on both the service and the component it links to, or, for a system, component:update on the service and system:update on the system. An item that lacks one is refused with a 403 that says which, and on what. Ending the link a move or a re-point replaces asks nothing more. Gated by component:update. An item that changed since it was read is refused, also when the slot it would fill changed, and the list read again shows what waits now.",
 	}, "component", "update"), func(ctx context.Context, in *approveApprovalsInput) (*approvalResultsOutput, error) {
 		ds := make([]storage.ApprovalDecision, len(in.Body.Items))
 		for i, d := range in.Body.Items {
@@ -229,7 +244,7 @@ func toApprovalBody(it storage.Approval) approvalBody {
 		Found: it.Found, More: it.More, CanApprove: it.CanApprove, ProposedAt: it.ProposedAt,
 		Subject:     approvalSubjectBody{Kind: it.Subject.Kind, Name: it.Subject.Name, Label: it.Subject.Label, Key: it.Subject.Key},
 		MatchedOn:   matchedOnBody{Field: it.MatchedOn.Field, Value: it.MatchedOn.Value, Components: make([]matchedThingBody, 0, len(it.MatchedOn.Components))},
-		Choices:     make([]matchedThingBody, 0, len(it.Choices)),
+		Choices:     make([]approvalChoiceBody, 0, len(it.Choices)),
 		Permissions: make([]linkRightBody, 0, len(it.Permissions)),
 		Missing:     make([]missingRightBody, 0, len(it.Missing)),
 		Locations:   make([]approvalPlaceBody, 0, len(it.Locations))}
@@ -251,7 +266,11 @@ func toApprovalBody(it storage.Approval) approvalBody {
 		b.MatchedOn.Components = append(b.MatchedOn.Components, matchedThingBody(c))
 	}
 	for _, c := range it.Choices {
-		b.Choices = append(b.Choices, matchedThingBody(c))
+		choice := approvalChoiceBody{Kind: c.Kind, ID: c.ID, Name: c.Name, Label: c.Label}
+		if s := it.Slots[c.ID]; s != nil {
+			choice.Slot = &approvalSlotBody{Name: s.Name, Label: s.Label}
+		}
+		b.Choices = append(b.Choices, choice)
 	}
 	for _, l := range it.Locations {
 		b.Locations = append(b.Locations, approvalPlaceBody(l))

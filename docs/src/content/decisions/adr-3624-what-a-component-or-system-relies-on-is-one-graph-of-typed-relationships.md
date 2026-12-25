@@ -3,7 +3,7 @@ title: "What a component or system relies on is one graph of typed relationships
 date: 2026-12-14
 status: "Accepted"
 summary: "Components and systems form one graph joined by typed relationships: manages, schedules, membership, runtime and connection. Each type is a catalog row with a closed set of behaviors, stored in its own table and declared by drivers through provides and uses. A system slot is filled by a component or child system through membership, or by a service's record through its manages row. Placement, product, tags and lifecycle stay fields; location is the one tree. It replaces dependencies, identity bindings, system members, slot assignments and the instance parent columns"
-refs: [3624, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875, 2895, 2910, 2927, 3062, 3200, 3249, 3556, 3601, 3605, 3607, 3625]
+refs: [3624, 3756, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875, 2895, 2910, 2927, 3062, 3200, 3249, 3556, 3601, 3605, 3607, 3625]
 ---
 
 - **Date:** 2026-12-14, revised 2026-12-18 and 2026-12-19 | **Status:** Accepted | **Pages:** [relationships](/concepts/fleet/relationships/), [core entities](/concepts/fleet/core-entities/), [collection](/concepts/collection/), [alarms and actions](/concepts/health-and-alarms/alarms-actions/), [commands](/concepts/telemetry/commands/), [identity and access](/concepts/access/identity-access/), [health](/concepts/health-and-alarms/health/), [outposts](/concepts/collection/outposts/)
@@ -80,7 +80,9 @@ refs: [3624, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875, 2895,
      **Amended (#3756, 2026-12-24):** there is no `serves` slot. A slot asks for a service by the
      component type it accepts, as it asks for a display: **UCC Service**, **Booking Service** or
      **Recording Service**, or **Service** for any of them. So a driver no longer says what its
-     records serve; the `serves` field is gone from the driver spec, and no release had it.
+     records serve; the `serves` field is gone from the driver spec, and no release had it. The service
+     fills it through its manages row and never becomes a member
+     ([ADR-3756](/developer/architecture/decisions/adr-3756/)).
   8. **An alarm is a consequence of a root only in each type's scope**, as the per-type
      consequence scope table on the [relationships page](/concepts/fleet/relationships/) says, and
      only along the relationship types its own rule's consequence grid allows. The grid sits on the
@@ -128,8 +130,8 @@ refs: [3624, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875, 2895,
       system it is a member of, and carries no key or value.
 - **Note (2026-12-21, [#3755](https://github.com/hyperscaleav/omniglass/issues/3755)):** membership is
   built. `membership_relationship` replaces system members, and `slot_fill` replaces slot assignments;
-  each fill hangs on a membership row. A service's record filling a slot through its manages
-  row comes with [#3756](https://github.com/hyperscaleav/omniglass/issues/3756). The migration
+  each fill hangs on a membership row. (**Amended (#3756, 2026-12-24):** a service's fill hangs on its manages row
+  instead, [ADR-3756](/developer/architecture/decisions/adr-3756/).) The migration
   carries every member and assignment forward, and a child system in a slot becomes a member of the
   system it fills. A system is a member of another only while it fills one of its slots. The inside rule
   is gone: a system fills a slot on any system the caller may write, and the loop check (decision 11)

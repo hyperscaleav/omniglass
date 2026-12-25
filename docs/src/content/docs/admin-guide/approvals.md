@@ -12,7 +12,10 @@ goes in **Admin > Approvals** and waits for someone to say yes or no.
 ## What waits
 
 Each row is one item. **Kind** and **Record** say what changes. **Matched on** is the field the match
-compared and its value, such as "Serial number SN4". **Links to** is what approving links the record to, and
+compared and its value, such as "Serial number SN4". **Links to** is what approving links the record to. When that
+is a system with a slot that asks for this service, the row names the slot too, such as "Slot: Meeting service", and
+approving [fills it](/concepts/fleet/relationships/#how-a-service-fills-a-slot). No slot is named when none fits, or
+when several do; approving then makes only the link. And
 **Proposed** is since when. Today every item comes from the
 [driver's match](/concepts/fleet/relationships/#when-a-driver-matches-its-records):
 
@@ -76,7 +79,8 @@ picked. The API says the same in `can_approve`, and what you lack in `missing`.
 
 Approving makes the relationship the item proposes, marked `by: proposal`. It starts
 [when it was first proposed](/concepts/fleet/relationships/#how-a-match-is-found), not when you approve it, so
-taking a few days to decide loses nothing. For a move, the old link ends at that same time. From then on it is pinned
+taking a few days to decide loses nothing. The slot fills when you approve, not before. For a move, the old link ends at that same time,
+and the service leaves the slot that link filled. From then on it is pinned
 like a link made by hand: the match never moves or ends it. Rejecting hides the item until the match
 finds something different for that record, so the same question is not asked twice. A rejection answers only what the match found when you rejected it: if the match later changes its mind and
 then comes back to the same answer, the item waits again.
@@ -97,7 +101,7 @@ match that waits shows there in the same way.
 
 - `GET /approvals` lists the items (`omniglass approval list`), with `kind`, `upstream` (the
   service) and `location` to filter. `matched_on` has the `field`, the `value` and the `components` that
-  carry it, `proposed_at` is since when the match has found it, `permissions` is what approving or rejecting takes on
+  carry it, each choice's `slot` is the slot approving fills, `proposed_at` is since when the match has found it, `permissions` is what approving or rejecting takes on
   each end, and `missing` is what you lack of that.
 - `POST /approvals:approve` approves up to 500 at once (`omniglass approval approve`). An ambiguous
   match names its `choice` by the uuid the list gives it, never by its name, since two choices can
@@ -106,7 +110,8 @@ match that waits shows there in the same way.
 - `POST /approvals:reject` rejects up to 500 at once (`omniglass approval reject`).
 
 Each answer says, for each item, whether it was approved, rejected or refused, and why. An item that
-changed since you read it is refused, so read the list again to see what waits now.
+changed since you read it is refused, so read the list again to see what waits now. That includes a system whose slot
+has been filled or taken away since: approving never fills a slot you were not shown.
 
 ## Limits today
 

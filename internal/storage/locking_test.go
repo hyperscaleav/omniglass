@@ -36,13 +36,15 @@ const advisory = `pg_advisory_xact_lock`
 var lockSteps = []lockStep{
 	{1, "variable names", regexp.MustCompile(advisory), regexp.MustCompile(`^variable`)},
 	{2, "slot positions", regexp.MustCompile(advisory + `(?s).*'slot_fill/'`), nil},
-	{2, "slot positions", regexp.MustCompile(advisory), regexp.MustCompile(`^slot_fill/`)},
+	{2, "slot positions", regexp.MustCompile(advisory), regexp.MustCompile(`^(slot_fill|system/staffing)/`)},
 	{3, "the label, member and placement locks", regexp.MustCompile(advisory), regexp.MustCompile(`^(label/recompute|membership/)`)},
 	{4, "a service's records", regexp.MustCompile(advisory), regexp.MustCompile(`^record-service/`)},
 	{5, "a component's or a product's row", regexp.MustCompile(`(?s)from (component|product)\s+where.*for (update|no key update|share|key share)\s*$`), nil},
 	{6, "a record", regexp.MustCompile(advisory), regexp.MustCompile(`^(record/|relationship:)`)},
 	{6, "a record", regexp.MustCompile(`(?s)from (unmatched_record|service_record).*for (update|no key update)`), nil},
 	{7, "a relationship's row", regexp.MustCompile(`(?s)from (manages|schedules)_relationship.*for (update|no key update)( of r)?\s*$`), nil},
+	{7, "a relationship's row", regexp.MustCompile(`(?s)from manages_relationship r\s.*for key share of r`), nil},
+	{8, "a system's evaluating lock", regexp.MustCompile(advisory), regexp.MustCompile(`^(standard-rules|system-event-rule):`)},
 	{8, "event rule rows", regexp.MustCompile(`(?s)from component_event_rule\s+where.*for (update|share)`), nil},
 	{9, "calc marks", regexp.MustCompile(`insert into component_calc_rule_pending`), nil},
 	{10, "property series", regexp.MustCompile(advisory), regexp.MustCompile(`^property/`)},
@@ -126,11 +128,7 @@ func TestEveryWriterTakesItsLocksInOrder(t *testing.T) {
 	on := func(write func() error) func() error {
 		return func() error { r.gw = gw; defer func() { r.gw = plain }(); return write() }
 	}
-	writers := []struct {
-		name  string
-		steps []int
-		write func() error
-	}{
+	writers := []lockWriter{
 		{"landing", []int{4, 9, 10, 11}, func() error {
 			return landRecords(r.ctx, gw, r.ids["cloud"], "cloud", "lock-1", []sent{{"d1", "on", 7, r.hour(0).Add(time.Second)}, {"d-new", "on", 7, r.hour(0)}})
 		}},
@@ -172,29 +170,113 @@ func TestEveryWriterTakesItsLocksInOrder(t *testing.T) {
 			// A streak that has run out, for an end to act on.
 			r.day(1)
 		}
-		if err := w.write(); err != nil {
-			t.Fatalf("%s: %v", w.name, err)
+		w.holdToOrder(t, counter, gw)
+	}
+}
+
+// lockWriter is a writer Locking lists, and the steps it must reach.
+type lockWriter struct {
+	name  string
+	steps []int
+	write func() error
+}
+
+// holdToOrder runs a writer and holds the locks it took to Locking's order.
+func (w lockWriter) holdToOrder(t *testing.T, counter *querycount.Counter, gw *storage.PG) {
+	t.Helper()
+	if err := w.write(); err != nil {
+		t.Fatalf("%s: %v", w.name, err)
+	}
+	storage.ExportWaitRecordValues(gw)
+	txs, wrong := lockOrder(counter.Calls())
+	for _, x := range wrong {
+		// The one crossing Locking names.
+		if w.name != "landing" || !strings.HasPrefix(x, "a record (step 6)") {
+			t.Errorf("%s takes %s", w.name, x)
 		}
-		storage.ExportWaitRecordValues(gw)
-		txs, wrong := lockOrder(counter.Calls())
-		for _, x := range wrong {
-			// The one crossing Locking names.
-			if w.name != "landing" || !strings.HasPrefix(x, "a record (step 6)") {
-				t.Errorf("%s takes %s", w.name, x)
+	}
+	reached := map[int]bool{}
+	for _, tx := range txs {
+		for _, s := range tx {
+			reached[s] = true
+		}
+	}
+	for _, s := range w.steps {
+		if !reached[s] {
+			t.Errorf("%s took steps %v, want step %d among them: it is listed for it in Locking", w.name, txs, s)
+		}
+	}
+	t.Logf("%s: %v", w.name, txs)
+}
+
+// The writers that put a service in a system's slot, or take it out (#3756),
+// take their locks in the same order. The service is down, so what a rule holds on
+// it in the slot is there to end.
+func TestEveryWriterOfAServiceInASlotTakesItsLocksInOrder(t *testing.T) {
+	t.Parallel()
+	r := newFillRig(t)
+	counter := querycount.New()
+	gw, err := storage.NewPG(r.ctx, r.dsn, storage.WithQueryTracer(counter))
+	r.must(err)
+	t.Cleanup(gw.Close)
+	_, err = r.gw.CreateStandard(r.ctx, "", storage.Standard{Name: "briefing-room", Label: "Briefing Room"})
+	r.must(err)
+	r.slot("standard/briefing-room", "meetings", 0, "ucc-service")
+	r.room("listed", "R1")
+	r.system("by-hand", "")
+	r.system("bare", "")
+	for _, s := range []string{"listed", "by-hand"} {
+		r.slot(s, "meetings", 0, "ucc-service")
+	}
+	r.hears("ucc", "ucc-room-id", "R1")
+	r.match()
+	_, err = r.gw.RaiseAlarm(r.ctx, "", "ucc", storage.AlarmSpec{Severity: "high", Message: "down", DedupKey: "down"})
+	r.must(err)
+	std := "briefing-room"
+	var linked *storage.Relationship
+	for _, w := range []lockWriter{
+		{"approval of a system", []int{2, 4, 6}, func() error {
+			item := r.only("R1 fits listed")
+			counter.Reset()
+			res, err := gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{{ID: item.ID}}, allApprovalScopes())
+			if err != nil {
+				return err
 			}
-		}
-		reached := map[int]bool{}
-		for _, tx := range txs {
-			for _, s := range tx {
-				reached[s] = true
-			}
-		}
-		for _, s := range w.steps {
-			if !reached[s] {
-				t.Errorf("%s took steps %v, want step %d among them: it is listed for it in Locking", w.name, txs, s)
-			}
-		}
-		t.Logf("%s: %v", w.name, txs)
+			return res[0].Err
+		}},
+		{"link create to a system", []int{2, 4, 6}, func() (err error) {
+			linked, err = gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: "ucc", DownstreamKind: "system", Downstream: "by-hand", Key: "ucc-room-id", Value: "R2"}, allRelScopes())
+			return err
+		}},
+		{"a service taken out", []int{2, 8, 13}, func() error {
+			return gw.UnassignSlot(r.ctx, "", "by-hand", "meetings", "ucc", all, all, all, all)
+		}},
+		{"a service assigned", []int{2, 4, 13}, func() error {
+			return gw.AssignSlot(r.ctx, "", "by-hand", "meetings", "ucc", all, all, all, all)
+		}},
+		{"link end from a slot", []int{4, 6, 7, 8, 13}, func() error {
+			r.settles()
+			counter.Reset()
+			return gw.EndRelationship(r.ctx, "", linked.ID, allRelScopes())
+		}},
+		{"a slot that asks for a service", []int{2, 7}, func() error {
+			r.manage("ucc", "R3", "bare")
+			counter.Reset()
+			_, err := gw.SetSystemSlot(r.ctx, "", "system", "bare", storage.SystemSlotSpec{Name: "own", AcceptedTypes: []string{"ucc-service"}})
+			return err
+		}},
+		{"a system that takes a standard", []int{2, 7}, func() error {
+			r.must(r.gw.DeleteSystemSlot(r.ctx, "", "system", "bare", "own"))
+			counter.Reset()
+			_, err := gw.UpdateSystem(r.ctx, "", "bare", storage.SystemPatch{StandardID: &std}, all, all)
+			return err
+		}},
+		{"service delete", []int{3, 4, 5}, func() error {
+			return gw.DeleteComponent(r.ctx, "", "ucc", all, all, storage.Edits{Components: all, Systems: all})
+		}},
+	} {
+		counter.Reset()
+		w.holdToOrder(t, counter, gw)
 	}
 }
 

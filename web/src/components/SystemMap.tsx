@@ -75,7 +75,7 @@ export default function SystemMap(props: {
   const child = (o: Occupant) => (o.systemId !== undefined ? (props.member?.system?.(o.systemId, o.name) ?? { label: o.name, health: null }) : undefined);
   const occupantLabel = (o: Occupant) => {
     const c = child(o);
-    return c ? c.label : (props.member?.label(o.componentId, o.name) ?? o.name);
+    return c ? c.label : o.service ? o.service.label : (props.member?.label(o.componentId, o.name) ?? o.name);
   };
   const labelOf = (m: MapMarker) => (m.occupant ? occupantLabel(m.occupant) : slotOf(m));
   // The box is cropped to what it holds, so a system with a few members is a
@@ -144,7 +144,9 @@ export default function SystemMap(props: {
                 {(occ) => {
                   const kind = () => (occ().systemId !== undefined ? "system" as const : "component" as const);
                   const id = () => occ().systemId ?? occ().componentId;
-                  const memberHealth = () => (kind() === "system" ? child(occ())!.health : props.member?.health(id()) ?? null);
+                  const memberHealth = () => (kind() === "system" ? child(occ())!.health : occ().service ? occ().service!.health ?? null : props.member?.health(id()) ?? null);
+                  // A service the reader can't open is its name alone, with nothing to press.
+                  const opens = () => id() !== "";
                   const label = () => occupantLabel(occ());
                   const product = () => (kind() === "system" ? "" : props.member?.product(id()) ?? "");
                   const alarm = () => props.member?.alarm(id());
@@ -152,10 +154,16 @@ export default function SystemMap(props: {
                   return (
                     <Tooltip
                       data-testid={testid()}
-                      aria-label={`${label()}, ${slot()}, ${health()}`}
-                      class={`${place()} cursor-pointer hover:bg-base-content/10`}
+                      as={opens() ? "button" : "span"}
+                      tabIndex={0}
+                      aria-label={opens() ? `${label()}, ${slot()}, ${health()}` : `${label()}, ${slot()}`}
+                      class={`${place()} ${opens() ? "cursor-pointer hover:bg-base-content/10" : "cursor-default"}`}
                       style={at()}
-                      onClick={() => (props.onOpen ? props.onOpen(id(), kind()) : navigate(`/${kind()}s/${id()}`))}
+                      onClick={() => {
+                        if (!opens()) return;
+                        if (props.onOpen) props.onOpen(id(), kind());
+                        else navigate(`/${kind()}s/${id()}`);
+                      }}
                       contentTestId="mapmarker-detail"
                       contentClass="flex max-w-64 flex-col gap-0.5 rounded-box border border-base-300 bg-base-100 px-2.5 py-1.5 text-xs leading-snug shadow-lg"
                       content={
@@ -165,7 +173,7 @@ export default function SystemMap(props: {
                           <Show when={product()}>
                             <span class="text-base-content/70">{product()}</span>
                           </Show>
-                          <span class={healthHue(memberHealth(), occ().down)}>{health()}</span>
+                          <Show when={opens()}><span class={healthHue(memberHealth(), occ().down)}>{health()}</span></Show>
                           <Show when={alarm()}>
                             <span class="text-error">{alarm()}</span>
                           </Show>

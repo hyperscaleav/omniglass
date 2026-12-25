@@ -107,6 +107,9 @@ type Config struct {
 	// values land with no subject and no rule evaluates them, so the digest is
 	// its own.
 	Unlinked float64
+	// Platform adds the platform fleet (platform.go): one service that fills a
+	// slot on every system and goes down in the run. It needs the wall clock.
+	Platform bool
 	Stream   StreamConfig
 	// CapacitySteps, when set, runs the capacity mode: the fleet sizes to step
 	// through, ascending, each run on the wall clock until a size does not
@@ -151,6 +154,10 @@ type Config struct {
 	// bindings') in the seeded fleet: the package's wall-clock test, which
 	// cannot wait out the shipped 15 s.
 	sustainCap time.Duration
+	// platformWait, when set, is how much longer the platform outage waits for
+	// its last system than its turn of the window. Only a test sets it, so a slow
+	// host makes the test slow and never makes it fail.
+	platformWait time.Duration
 	// pastLag, when set, makes a capacity run take every step whether or not
 	// the one before held: the package's test of how the fleet grows, which
 	// must not depend on how fast the machine running it is.
@@ -211,6 +218,9 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 			return Report{}, err
 		}
 		cfg.Systems = cfg.CapacitySteps[0]
+	}
+	if cfg.Platform && (cfg.Clock != ClockWall || len(cfg.CapacitySteps) > 0 || len(cfg.SaturatePaces) > 0) {
+		return Report{}, errors.New("evalbench: -platform times an outage in one run on the wall clock: leave out -clock sim, -capacity-steps and -saturate-paces")
 	}
 	if cfg.Replicas > 1 && cfg.Clock != ClockWall {
 		return Report{}, fmt.Errorf("evalbench: %d replicas need the wall clock", cfg.Replicas)
@@ -293,6 +303,9 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		// relationships added, kept apart so a reused fleet stays without.
 		fleetDB += "_records"
 	}
+	if cfg.Platform {
+		fleetDB += "_platform"
+	}
 	if err := ensureDatabase(ctx, admin, fleetDB, ""); err != nil {
 		return Report{}, err
 	}
@@ -320,6 +333,14 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		}
 		rep.Fleet.Records = len(fleet.Records)
 		cfg.logf("fleet: %d components reported as records by %s", len(fleet.Records), recordServiceName)
+	}
+	if cfg.Platform {
+		p, err := seedPlatform(ctx, fleetDSN)
+		if err != nil {
+			return Report{}, err
+		}
+		rep.Fleet.Platform = &p
+		cfg.logf("fleet: %s fills a slot on %d systems", platformName, p.Systems)
 	}
 	// The hold every fault and recovery needs, from the rules driven.
 	cfg.Stream.FaultHold = faultHold(fleet.LongestSustain, cfg.CalcEvery, cfg.SweepEvery, cfg.Stream.Cadence)

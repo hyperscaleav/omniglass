@@ -207,7 +207,9 @@ Cause before arithmetic:
 - **Components** follow, as rows in the outline's idiom: the component, the **slot** it
   fills, its product, the alarm behind a red light, and its health (healthy a muted green,
   trouble in its own colour). Click a row to open its panel. When a slot holds systems the list
-  is **Components and systems**, and a system's row opens that system's panel.
+  is **Components and systems**, and a system's row opens that system's panel. A service
+  that fills a slot, such as a meeting platform, also gets a row, though it is not a member
+  ([how a service fills a slot](/concepts/fleet/relationships/#how-a-service-fills-a-slot)).
 - **Slot chrome appears only where it says something a column cannot.** A slot that wants
   more than one occupant, is short, or is unstaffed heads a group with its arithmetic ("1
   of 2, 1 spare") and its occupants beneath; a seat nobody staffs draws as an **empty

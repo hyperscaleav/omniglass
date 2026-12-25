@@ -28,9 +28,14 @@ const noSlot = ""
 // A member is a component, or a child system in a slot that holds systems
 // (#3657): componentID is then the child's id (system ids and component ids
 // never meet), and child is set, so its values are read off the system.
+//
+// service is a component that fills a slot through its link to the system and is
+// no member (#3756), such as a meeting platform. A rule reads its alarms, and
+// never its values: they say how the platform is, not how this system is. What
+// it says of the system lands on the system.
 type ruleMember struct {
 	componentID, name, route string
-	child                    bool
+	child, service           bool
 	// effect is the strongest health effect among its open alarms, "" for
 	// none, read only for a rule that reads its members' alarms
 	// (markEffects). failedAt is when the newest alarm at that effect
@@ -92,20 +97,22 @@ func systemRuleSlotsMany(ctx context.Context, q txQuerier, systemIDs []string) (
 			coalesce(array_agg(coalesce(c.name, cs.name) order by ra.position) filter (where coalesce(c.id, cs.id) is not null), '{}'),
 			coalesce(array_agg(coalesce(ra.route_instance, '') order by ra.position) filter (where coalesce(c.id, cs.id) is not null), '{}'),
 			coalesce(array_agg(cs.id is not null order by ra.position) filter (where coalesce(c.id, cs.id) is not null), '{}'),
+			coalesce(array_agg(ra.manages_relationship_id is not null order by ra.position) filter (where coalesce(c.id, cs.id) is not null), '{}'),
 			exists (select 1 from system_slot x where `+slotOfSystemSQL("x", "s")+` and x.alternate_id is not null)
 		from system s
 		join system_slot r on `+slotOfSystemSQL("r", "s")+`
 		left join system_slot_override o on o.system_id = s.id and o.slot_id = r.id
-		left join (slot_fill ra join membership_relationship ram on ram.id = ra.membership_relationship_id)
+		left join (slot_fill ra left join membership_relationship ram on ram.id = ra.membership_relationship_id
+				left join manages_relationship ral on ral.id = ra.manages_relationship_id)
 			on ra.system_id = s.id and ra.slot_id = r.id
-		left join component c on c.id = ram.upstream_component_id
+		left join component c on c.id = coalesce(ram.upstream_component_id, ral.upstream_component_id)
 		left join system cs on cs.id = ram.upstream_system_id
 		where s.id = any($1::uuid[])
 		group by s.id, r.id, r.name, o.expected_input, r.expected_input, o.quorum, r.quorum
 		union all
 		-- the components in no slot of the system, as one slot of no name
 		select m.downstream_system_id::text, '', '', 0, array_agg(c.id::text order by c.name, c.id), array_agg(c.name order by c.name, c.id),
-			array_agg(''::text), array_agg(false), false
+			array_agg(''::text), array_agg(false), array_agg(false), false
 		from membership_relationship m join component c on c.id = m.upstream_component_id
 		where m.downstream_system_id = any($1::uuid[]) and m.upstream_component_id is not null
 		  and not exists (select 1 from slot_fill ra where ra.membership_relationship_id = m.id)
@@ -120,13 +127,13 @@ func systemRuleSlotsMany(ctx context.Context, q txQuerier, systemIDs []string) (
 		var sys string
 		var s ruleSlot
 		var ids, names, routes []string
-		var child []bool
+		var child, service []bool
 		var choice bool
-		if err := rows.Scan(&sys, &s.name, &s.expected, &s.quorum, &ids, &names, &routes, &child, &choice); err != nil {
+		if err := rows.Scan(&sys, &s.name, &s.expected, &s.quorum, &ids, &names, &routes, &child, &service, &choice); err != nil {
 			return nil, nil, fmt.Errorf("storage: scan rule slot: %w", err)
 		}
 		for i := range ids {
-			s.members = append(s.members, ruleMember{componentID: ids[i], name: names[i], route: routes[i], child: child[i]})
+			s.members = append(s.members, ruleMember{componentID: ids[i], name: names[i], route: routes[i], child: child[i], service: service[i]})
 		}
 		s.active = true
 		if out[sys] == nil {
@@ -761,7 +768,9 @@ func componentIDsOf(j *rules.StandardEvaluator, slots map[string]*ruleSlot) []st
 	add := func(s string) {
 		if rs, ok := slots[s]; ok {
 			for _, m := range rs.members {
-				ids = append(ids, m.componentID)
+				if !m.service {
+					ids = append(ids, m.componentID)
+				}
 			}
 		}
 	}

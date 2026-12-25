@@ -19,7 +19,7 @@
 // assignment wire grows one.
 
 import type { AlarmRoot } from "./caused";
-import type { EffectiveSlotBody, FleetHealthOutputBody, HealthSlotBody } from "../api/api.gen";
+import type { EffectiveSlotBody, FleetHealthOutputBody, HealthSlotBody, HealthSlotServiceBody } from "../api/api.gen";
 import type { FleetView } from "./fleet";
 import { entityLabel } from "./entities";
 import { slotNameWords, slotWords, sortAlarms } from "./alarms";
@@ -40,6 +40,10 @@ export type SlotOccupant = {
   // The child system's id in a slot that holds systems (#3645); componentId is
   // then empty, the way the API's own occupant fields read.
   systemId?: string;
+  // Set for a service that fills the slot through its link and is no member of
+  // the system (#3756), such as a meeting platform. componentId is empty for one
+  // the reader may not open, who still sees what it is called.
+  service?: SlotService;
   // Down means the occupant's OWN health is outage: it holds the slot and
   // cannot serve it, the opposite of a slot nobody filled.
   down: boolean;
@@ -52,6 +56,8 @@ export type SlotOccupant = {
   // assignment order when the slot declares none: the map join key (#791).
   position: number;
 };
+
+export type SlotService = { label: string; health: HealthSlotServiceBody["health"] };
 
 export type SlotVM = {
   name: string;
@@ -122,14 +128,19 @@ export function systemZoomVM(health: FleetHealth, declared: EffectiveSlot[], vie
     (decl?.assigned_to ?? []).forEach((name, i) => {
       if (positions[i] !== undefined) positionsByName.set(name, [...(positionsByName.get(name) ?? []), positions[i]]);
     });
+    const services = r.services ?? [];
+    const opens = new Map(services.filter((s) => s.component_id).map((s) => [s.component, s]));
+    const serviceOf = (s: HealthSlotServiceBody): SlotService => ({ label: entityLabel({ name: s.component, label: s.component_label }), health: s.health });
     const occupants: SlotOccupant[] = (r.assigned_to ?? []).map((name, i) => {
-      const dot = ofSystems ? undefined : dotsByName.get(name);
+      const service = opens.get(name);
+      const dot = ofSystems || service ? undefined : dotsByName.get(name);
       const pos = positionsByName.get(name)?.shift();
       const positionLabel = pos !== undefined && labels[pos - 1] ? labels[pos - 1] : undefined;
       const position = pos ?? i + 1;
       return {
         name,
-        componentId: dot?.component ?? "",
+        componentId: service?.component_id ?? dot?.component ?? "",
+        service: service && serviceOf(service),
         systemId: ofSystems ? (childByName.get(name) ?? "") : undefined,
         position,
         down: (r.down ?? []).includes(name),
@@ -137,6 +148,11 @@ export function systemZoomVM(health: FleetHealth, declared: EffectiveSlot[], vie
         positionLabel,
       };
     });
+    // A service the reader may not open is no part of assigned_to.
+    for (const s of services) {
+      if (s.component_id) continue;
+      occupants.push({ name: s.component, componentId: "", service: serviceOf(s), position: occupants.length + 1, down: false, sharedWith: [] });
+    }
     return {
       name: r.name,
       label: entityLabel(r),
@@ -182,7 +198,7 @@ export function systemZoomVM(health: FleetHealth, declared: EffectiveSlot[], vie
   for (const c of choices) c.alternates.sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
 
   // Members filling no slot: the system's dots minus every occupant name.
-  const occupied = new Set(slots.flatMap((s) => s.occupants.filter((o) => o.systemId === undefined).map((o) => o.name)));
+  const occupied = new Set(slots.flatMap((s) => s.occupants.filter((o) => o.systemId === undefined && !o.service).map((o) => o.name)));
   const noSlot = (self?.dots ?? [])
     .filter((d) => !occupied.has(d.name))
     .map((d) => ({ componentId: d.component, name: d.name, sharedWith: sharedWith(d.component) }));
@@ -403,6 +419,8 @@ export type ComponentCard = {
   componentId: string;
   // Set for a child system in a slot (#3645), componentId then empty.
   systemId?: string;
+  // Set for a service in a slot (#3756).
+  service?: SlotService;
   name: string;
   down: boolean;
   shared: string[];
@@ -440,11 +458,11 @@ export function componentCards(vm: SystemZoomVM): SystemBody {
   const groups: SlotGroup[] = [];
   // Keyed by kind and name: a child system may share a component's name.
   const byMember = new Map<string, ComponentCard>();
-  const keyOf = (o: { name: string; systemId?: string }) => `${o.systemId === undefined ? "component" : "system"}:${o.name}`;
-  const card = (o: { componentId: string; systemId?: string; name: string; down?: boolean; sharedWith?: string[] }): ComponentCard => {
+  const keyOf = (o: { name: string; systemId?: string; service?: SlotService }) => `${o.service ? "service" : o.systemId === undefined ? "component" : "system"}:${o.name}`;
+  const card = (o: { componentId: string; systemId?: string; service?: SlotService; name: string; down?: boolean; sharedWith?: string[] }): ComponentCard => {
     let c = byMember.get(keyOf(o));
     if (!c) {
-      c = { componentId: o.componentId, systemId: o.systemId, name: o.name, down: o.down ?? false, shared: o.sharedWith ?? [], slots: [], noSlot: false };
+      c = { componentId: o.componentId, systemId: o.systemId, service: o.service, name: o.name, down: o.down ?? false, shared: o.sharedWith ?? [], slots: [], noSlot: false };
       byMember.set(keyOf(o), c);
     }
     return c;

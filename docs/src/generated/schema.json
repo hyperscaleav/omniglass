@@ -1177,6 +1177,10 @@
     ],
     "uniques": [
      {
+      "name": "manages_relationship_fill_key",
+      "definition": "CREATE UNIQUE INDEX manages_relationship_fill_key ON public.manages_relationship USING btree (id, downstream_system_id)"
+     },
+     {
       "name": "manages_relationship_live_record_key",
       "definition": "CREATE UNIQUE INDEX manages_relationship_live_record_key ON public.manages_relationship USING btree (upstream_component_id, key_id, value) WHERE (ended_at IS NULL)"
      }
@@ -5295,22 +5299,35 @@
      {
       "name": "membership_relationship_id",
       "type": "uuid",
-      "nullable": false
+      "nullable": true
      },
      {
       "name": "created_at",
       "type": "timestamp with time zone",
       "nullable": false,
       "default": "now()"
+     },
+     {
+      "name": "manages_relationship_id",
+      "type": "uuid",
+      "nullable": true
      }
     ],
     "checks": [
      {
       "name": "slot_fill_position_check",
       "expr": "CHECK ((\"position\" \u003e= 1))"
+     },
+     {
+      "name": "slot_fill_relationship_check",
+      "expr": "CHECK ((num_nonnulls(membership_relationship_id, manages_relationship_id) = 1))"
      }
     ],
     "uniques": [
+     {
+      "name": "slot_fill_manages_key",
+      "definition": "CREATE UNIQUE INDEX slot_fill_manages_key ON public.slot_fill USING btree (manages_relationship_id) WHERE (manages_relationship_id IS NOT NULL)"
+     },
      {
       "name": "slot_fill_membership_key",
       "definition": "CREATE UNIQUE INDEX slot_fill_membership_key ON public.slot_fill USING btree (membership_relationship_id) WHERE (membership_relationship_id IS NOT NULL)"

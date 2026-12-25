@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "../testing/render";
+import { cleanup, fireEvent, render, screen, within } from "../testing/render";
 import SystemMap from "./SystemMap";
 import { rectsOverlap, type MapMarker, type Rect, type StandardMapDecl } from "../lib/system_map";
 import type { MemberContext } from "../lib/detail";
@@ -152,5 +152,38 @@ describe("a child system on the map (#3645)", () => {
     expect(marker.getAttribute("aria-label")).toBe("Half A, Half, outage");
     marker.click();
     expect(opened).toEqual([["system", "s-a"]]);
+  });
+});
+
+// A service fills a slot and has no row in the system (#3756). One the reader may
+// not open is its name on the map: no health, and nothing to press.
+describe("a service on the map", () => {
+  const at = (componentId: string, health?: "outage"): MapMarker => ({
+    x: 0.5, y: 0.5, slot: "meetings", slotLabel: "Meeting service", position: 1,
+    occupant: { name: "ucc", componentId, down: health === "outage", service: { label: "UCC Platform", health } },
+  });
+  const show = (m: MapMarker) => {
+    const opened: string[] = [];
+    boxWidth = 600;
+    render(() => <SystemMap decl={decl} markers={[m]} member={{ ...member, health: () => null, label: (_, name) => name }} onOpen={(id) => opened.push(id)} />);
+    const el = screen.getByTestId("mapmarker-meetings-1");
+    fireEvent.click(el);
+    return { el, opened };
+  };
+
+  it("is plain text for a reader who can't open it", async () => {
+    const { el, opened } = show(at(""));
+    expect(opened).toEqual([]);
+    expect(el.tagName).toBe("SPAN");
+    expect(el.getAttribute("aria-label")).toBe("UCC Platform, Meeting service");
+    expect(el.querySelector("[data-maplabel]")!.textContent).toBe("UCC Platform");
+    fireEvent.focus(el);
+    expect((await screen.findByTestId("mapmarker-detail")).textContent).toBe("UCC PlatformMeeting service");
+  });
+
+  it("opens, and wears its own health, for one who can", () => {
+    const { el, opened } = show(at("c-ucc", "outage"));
+    expect(opened).toEqual(["c-ucc"]);
+    expect(el.getAttribute("aria-label")).toBe("UCC Platform, Meeting service, outage");
   });
 });

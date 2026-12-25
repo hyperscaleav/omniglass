@@ -138,7 +138,7 @@ func planSimSystem(ctx context.Context, gw storage.Gateway, standard string, sto
 	}
 	ps := make([]simfleet.Product, 0, len(products))
 	for _, p := range products {
-		ps = append(ps, simfleet.Product{Name: p.Name, ComponentType: p.ComponentType})
+		ps = append(ps, simfleet.Product{Name: p.Name, ComponentType: p.ComponentType, Service: p.Kind == string(storage.ProductService)})
 	}
 	return simfleet.PlanSystem(in, ps, simfleet.SystemCatalog{
 		Simulated: func(p string) bool { _, ok := store.ForProduct(p); return ok },

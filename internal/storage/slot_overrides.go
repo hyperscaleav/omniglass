@@ -193,9 +193,8 @@ func (p *PG) SetAssignmentRoute(ctx context.Context, actorID, systemName, slotNa
 		return err
 	}
 	if _, err := tx.Exec(ctx, `update slot_fill f set route_instance = nullif($4, '')
-		from membership_relationship m
-		where m.id = f.membership_relationship_id
-		  and f.system_id = $1::uuid and f.slot_id = $2 and m.upstream_component_id = $3::uuid`, sys.ID, slotID, component.ID, route); err != nil {
+		where f.id in (select ra.id from `+fillRows+` ra
+			where ra.system_id = $1::uuid and ra.slot_id = $2 and ra.component_id = $3::uuid)`, sys.ID, slotID, component.ID, route); err != nil {
 		return fmt.Errorf("storage: set route %s/%s/%s: %w", systemName, slotName, componentName, err)
 	}
 	after, err := assignmentImage(ctx, tx, sys.ID, slotID, component.ID, sys.Name, slotName, component.Name)

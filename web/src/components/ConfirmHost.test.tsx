@@ -27,7 +27,7 @@ vi.mock("../lib/components", () => ({
 beforeEach(() => {
   deleteEndpoint.mockReset();
   deleteComponent.mockReset();
-  previewDeleteComponent.mockReset().mockResolvedValue({ components_losing_history: 0, systems_losing_history: 0 });
+  previewDeleteComponent.mockReset().mockResolvedValue({ components_losing_history: 0, systems_losing_history: 0, systems_with_empty_slot: 0 });
 });
 
 const dialog = () => screen.getByRole("alertdialog");
@@ -155,7 +155,7 @@ describe("a delete that costs other components their history", () => {
     await screen.findByRole("alertdialog");
     expect(button().disabled).toBe(true);
     expect(dialog().textContent).toContain("Checking what goes with it");
-    answerWith(historyWarning({ components_losing_history: 12, systems_losing_history: 0 }, "component"));
+    answerWith(historyWarning({ components_losing_history: 12, systems_losing_history: 0, systems_with_empty_slot: 0 }, "component"));
     const note = await within(dialog()).findByTestId("delete-warning");
     expect(note.textContent).toContain("12 other components lose history if you delete this.");
     expect(note.textContent).toContain("end the relationships and keep this component");
@@ -166,7 +166,7 @@ describe("a delete that costs other components their history", () => {
   });
 
   it("says nothing more when no component loses any", async () => {
-    void confirmDelete({ kind: "component", name: "codec", warning: async () => historyWarning({ components_losing_history: 0, systems_losing_history: 0 }, "component") });
+    void confirmDelete({ kind: "component", name: "codec", warning: async () => historyWarning({ components_losing_history: 0, systems_losing_history: 0, systems_with_empty_slot: 0 }, "component") });
     await screen.findByRole("alertdialog");
     await waitFor(() => expect(button().disabled).toBe(false));
     expect(within(dialog()).queryByTestId("delete-warning")).toBeNull();
@@ -177,7 +177,7 @@ describe("a delete that costs other components their history", () => {
   // person may edit. The dialog says so, and has nothing to press but Close.
   it("offers no delete when the server would refuse it", async () => {
     const why = "3 components and 1 system outside your access would lose history. Ask someone who can edit them.";
-    const answer = confirmDelete({ kind: "component", name: "ucc", warning: async () => historyWarning({ components_losing_history: 5, systems_losing_history: 1, refusal: why }, "component") });
+    const answer = confirmDelete({ kind: "component", name: "ucc", warning: async () => historyWarning({ components_losing_history: 5, systems_losing_history: 1, systems_with_empty_slot: 0, refusal: why }, "component") });
     await screen.findByRole("alertdialog");
     expect((await within(dialog()).findByTestId("delete-warning")).textContent).toBe(why);
     expect(within(dialog()).queryByRole("button", { name: "Delete component" })).toBeNull();
@@ -206,7 +206,7 @@ describe("a delete that costs other components their history", () => {
   });
 
   it("offers no delete of a component in the way that the server would refuse", async () => {
-    previewDeleteComponent.mockResolvedValue({ components_losing_history: 1, systems_losing_history: 0, refusal: "1 component outside your access would lose history. Ask someone who can edit it." });
+    previewDeleteComponent.mockResolvedValue({ components_losing_history: 1, systems_losing_history: 0, systems_with_empty_slot: 0, refusal: "1 component outside your access would lose history. Ask someone who can edit it." });
     const blocked = { status: 409, detail: "in the way", blockers: [{ kind: "component", id: CARD, name: "codec-card", label: "Codec card" }], blockers_hidden: 0 };
     void confirmDelete({ kind: "location", name: "room", run: () => Promise.reject(blocked) });
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete location" }));
@@ -217,7 +217,7 @@ describe("a delete that costs other components their history", () => {
   });
 
   it("warns for a component in the way too, before its own delete", async () => {
-    previewDeleteComponent.mockResolvedValue({ components_losing_history: 1, systems_losing_history: 0 });
+    previewDeleteComponent.mockResolvedValue({ components_losing_history: 1, systems_losing_history: 0, systems_with_empty_slot: 0 });
     const blocked = { status: 409, detail: "in the way", blockers: [{ kind: "component", id: CARD, name: "codec-card", label: "Codec card" }], blockers_hidden: 0 };
     void confirmDelete({ kind: "location", name: "room", run: () => Promise.reject(blocked) });
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete location" }));
