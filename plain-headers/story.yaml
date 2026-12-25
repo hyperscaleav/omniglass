@@ -1,0 +1,24 @@
+# A header states health and facts, and what is wrong is in Alarms (#4050).
+title: A system's header stays short, whatever is wrong
+description: A touch panel goes dark. The header changes only its health, and the Alarms card says what is wrong.
+steps:
+  - goto: /systems/hq-mr75-1
+    caption: Bardeen is healthy. Its header says so, with its standard and size.
+  - hover: '[data-testid="system-header"]'
+    caption: That is all it ever says.
+    hold: 1200
+  - goto: /simulation?chips=%5B%7B%22key%22%3A%22search%22%2C%22op%22%3A%22contains%22%2C%22values%22%3A%5B%22hq-mr75-1-touch-control-1%22%5D%7D%5D
+    caption: Now break its touch panel.
+  - click: { role: button, name: Break hq-mr75-1-touch-control-1, exact: true }
+    caption: Open the Break menu.
+  - click: { role: button, name: Unplug }
+    caption: Unplug it.
+  - goto: /systems/hq-mr75-1
+    caption: Back to Bardeen.
+  - wait: { selector: '[data-testid="system-header"] >> text=/^Outage$/i', timeout: 60000 }
+    caption: Only the health in the header changed.
+    hold: 1500
+  - wait: { selector: '[data-testid="alarms-box"] >> [data-testid="alarm-message"] >> nth=0', timeout: 20000 }
+    caption: What is wrong, and where, is in Alarms.
+    hold: 1800
+    poster: true
