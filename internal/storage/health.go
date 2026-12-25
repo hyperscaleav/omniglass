@@ -233,10 +233,15 @@ type resolvedSlot struct {
 	// (#3657): a child is read by the system read, not the component read.
 	AssignedChild []bool
 	// AssignedService says, index for index, which assignees are services that
-	// serve the system and are no members of it (#3756), and AssignedLabel what
-	// each assignee's label is, empty for none.
-	AssignedService []bool
-	AssignedLabel   []string
+	// serve the system and are no members of it (#3756), AssignedLabel what
+	// each assignee's label is, empty for none, and AssignedPresence what each
+	// service says of the system's record.
+	AssignedService  []bool
+	AssignedLabel    []string
+	AssignedPresence []string
+	// NotYet is each service whose record the service never reported (#3756): a
+	// reader is shown it, and it fills nothing until it reports.
+	NotYet []SlotService
 	// ChoiceID, ChoiceName, AlternateID, AlternateName and AlternatePos are
 	// set when this slot joins one alternate of a choice (#626); nil means
 	// unconditional (system_slot.alternate_id is NULL), always folded
@@ -1170,14 +1175,15 @@ func (p *PG) resolveHealthSlotsMany(ctx context.Context, q txQuerier, systemIDs 
 		       -- unambiguously (#627): both come off the same
 		       -- f.component_id = ac.id join.
 		       -- A child system fills a slot that holds systems (#3657).
-		       coalesce(ra.names, '{}'), coalesce(ra.ids, '{}'), coalesce(ra.children, '{}'), coalesce(ra.services, '{}'), coalesce(ra.labels, '{}'),
+		       coalesce(ra.names, '{}'), coalesce(ra.ids, '{}'), coalesce(ra.children, '{}'), coalesce(ra.services, '{}'), coalesce(ra.labels, '{}'), coalesce(ra.presences, '{}'),
 		       slots.alternate_id, ca.name, ca.position, rc.id, rc.name
 		from slots
 		left join lateral (select array_agg(coalesce(ac.name, cs.name) order by f.position) as names,
 				array_agg(coalesce(f.component_id, f.child_system_id)::text order by f.position) as ids,
 				array_agg(f.child_system_id is not null order by f.position) as children,
 				array_agg(f.is_service order by f.position) as services,
-				array_agg(coalesce(ac.label, cs.label, '') order by f.position) as labels
+				array_agg(coalesce(ac.label, cs.label, '') order by f.position) as labels,
+				array_agg(f.presence order by f.position) as presences
 			from `+fillRows+` f
 			left join component ac on ac.id = f.component_id
 			left join system cs on cs.id = f.child_system_id
@@ -1197,13 +1203,14 @@ func (p *PG) resolveHealthSlotsMany(ctx context.Context, q txQuerier, systemIDs 
 		isChild     []bool
 		services    []bool
 		labels      []string
+		presences   []string
 	}
 	var raw []rawSlot
 	var assigned, children []string
 	for rows.Next() {
 		var r rawSlot
 		if err := rows.Scan(&r.system, &r.ID, &r.Name, &r.Label, &r.Quorum,
-			&r.assignedTo, &r.assignedIDs, &r.isChild, &r.services, &r.labels, &r.AlternateID, &r.AlternateName, &r.AlternatePos, &r.ChoiceID, &r.ChoiceName); err != nil {
+			&r.assignedTo, &r.assignedIDs, &r.isChild, &r.services, &r.labels, &r.presences, &r.AlternateID, &r.AlternateName, &r.AlternatePos, &r.ChoiceID, &r.ChoiceName); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("storage: scan health slot: %w", err)
 		}
@@ -1242,11 +1249,18 @@ func (p *PG) resolveHealthSlotsMany(ctx context.Context, q txQuerier, systemIDs 
 	for _, r := range raw {
 		slot := r.resolvedSlot
 		slot.Assigned = make([]health.Component, 0, len(r.assignedTo))
-		slot.AssignedIDs = append([]string(nil), r.assignedIDs...)
-		slot.AssignedChild, slot.AssignedService, slot.AssignedLabel = r.isChild, r.services, r.labels
 		for i, name := range r.assignedTo {
 			id := r.assignedIDs[i]
-			slot.Assigned = append(slot.Assigned, health.Component{Name: name, Value: values[id]})
+			if r.presences[i] == presenceNeverReported {
+				slot.NotYet = append(slot.NotYet, SlotService{ID: id, Name: name, Label: r.labels[i], Presence: r.presences[i], Health: values[id].String()})
+				continue
+			}
+			slot.Assigned = append(slot.Assigned, health.Component{Name: name, Value: values[id], Missing: r.presences[i] == presenceMissing})
+			slot.AssignedIDs = append(slot.AssignedIDs, id)
+			slot.AssignedChild = append(slot.AssignedChild, r.isChild[i])
+			slot.AssignedService = append(slot.AssignedService, r.services[i])
+			slot.AssignedLabel = append(slot.AssignedLabel, r.labels[i])
+			slot.AssignedPresence = append(slot.AssignedPresence, r.presences[i])
 		}
 		out[r.system] = append(out[r.system], slot)
 	}
@@ -1380,8 +1394,12 @@ func (p *PG) SystemHealth(ctx context.Context, systemName string, rng HealthRang
 	if err != nil {
 		return nil, err
 	}
+	unheard, err := unheardServices(ctx, p.pool, slots)
+	if err != nil {
+		return nil, err
+	}
 	for i := range slots {
-		row, err := p.explainSlot(ctx, p.pool, slots[i], activeAlt, readable, compRead, read)
+		row, err := p.explainSlot(ctx, p.pool, slots[i], activeAlt, readable, unheard, compRead, read)
 		if err != nil {
 			return nil, err
 		}
@@ -1619,8 +1637,25 @@ func readableAssignees(ctx context.Context, q querier, slots []resolvedSlot, rea
 				comps = append(comps, id)
 			}
 		}
+		for _, s := range r.NotYet {
+			comps = append(comps, s.ID)
+		}
 	}
 	return read.admits(ctx, q, comps, children)
+}
+
+// unheardServices is the services in the slots that are not heard now, of which
+// nothing they list can be told (servicesUnheard).
+func unheardServices(ctx context.Context, q querier, slots []resolvedSlot) (map[string]bool, error) {
+	var ids []string
+	for _, r := range slots {
+		for i, id := range r.AssignedIDs {
+			if r.AssignedService[i] {
+				ids = append(ids, id)
+			}
+		}
+	}
+	return servicesUnheard(ctx, q, distinctIDs(ids))
 }
 
 // explainSlot turns a resolved slot into the report row, naming the assigned
@@ -1635,7 +1670,7 @@ func readableAssignees(ctx context.Context, q querier, slots []resolvedSlot, rea
 // Satisfying, Short, Spare and Impaired count every assignee, so the row agrees
 // with the verdict whoever reads it: a reader told of fewer names than the
 // counts imply learns that an assignee is outside its scope, never which.
-func (p *PG) explainSlot(ctx context.Context, q txQuerier, r resolvedSlot, activeAlt map[string]string, readable map[string]bool, compRead, sysRead scope.Set) (HealthSlot, error) {
+func (p *PG) explainSlot(ctx context.Context, q txQuerier, r resolvedSlot, activeAlt map[string]string, readable, unheard map[string]bool, compRead, sysRead scope.Set) (HealthSlot, error) {
 	slot := health.Slot{Name: r.Name, Quorum: r.Quorum, Assigned: r.Assigned}
 	var choiceName, altName string
 	active := true // unconditional: always counts
@@ -1666,16 +1701,25 @@ func (p *PG) explainSlot(ctx context.Context, q txQuerier, r resolvedSlot, activ
 			row.Hidden++
 		}
 		if r.AssignedService[i] {
-			s := SlotService{Name: c.Name, Label: r.AssignedLabel[i], Health: c.Value.String()}
+			s := SlotService{Name: c.Name, Label: r.AssignedLabel[i], Presence: r.AssignedPresence[i], Health: c.Value.String()}
+			if unheard[r.AssignedIDs[i]] {
+				s.Presence = presenceUnknown
+			}
 			if readable[r.AssignedIDs[i]] {
 				s.ID = r.AssignedIDs[i]
 			}
 			row.Services = append(row.Services, s)
 		}
 	}
+	for _, s := range r.NotYet {
+		if !readable[s.ID] {
+			s.ID = ""
+		}
+		row.Services = append(row.Services, s)
+	}
 
 	for i, c := range r.Assigned {
-		if c.Occupies() || !readable[r.AssignedIDs[i]] {
+		if c.Value != health.Outage || !readable[r.AssignedIDs[i]] {
 			continue
 		}
 		row.Down = append(row.Down, c.Name)

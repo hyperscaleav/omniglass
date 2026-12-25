@@ -320,10 +320,16 @@ func (p *PG) writeRecordPresence(ctx context.Context, pairService, pairOwner, pa
 		}
 		// Note each relationship's presence as it was read above, not as it
 		// is now: one that ended or was made since then still differs from
-		// what is noted, so the next pass looks at its pair again.
-		_, err = tx.Exec(ctx, `update manages_relationship_live l set presence_written = x.presence
-			from unnest($1::uuid[], $2::text[]) x(id, presence)
-			where l.relationship_id = x.id and l.presence_written is distinct from x.presence`, rel, relPresence)
+		// what is noted, so the next pass looks at its pair again. A system
+		// whose slot one of them fills is marked for its rules in the same
+		// statement (#3756): they read whether the service lists it.
+		_, err = tx.Exec(ctx, `with noted as (
+				update manages_relationship_live l set presence_written = x.presence
+				from unnest($1::uuid[], $2::text[]) x(id, presence)
+				where l.relationship_id = x.id and l.presence_written is distinct from x.presence
+				returning l.relationship_id)
+			insert into system_event_rule_due (system_id)
+			select distinct f.system_id from noted n join slot_fill f on f.manages_relationship_id = n.relationship_id`, rel, relPresence)
 		return err
 	})
 }

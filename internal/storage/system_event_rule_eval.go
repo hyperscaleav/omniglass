@@ -73,6 +73,24 @@ func (p *PG) markSystemsChanged(ctx context.Context, q txQuerier, systemIDs ...s
 	return p.markStandardRulesDue(withChange(ctx), q, systemIDs...)
 }
 
+// markSystemsOf marks the systems the components a query names sit in, or, as
+// services, fill a slot of: what kind of thing a member is is a fact their
+// rules read (#3756). components is a query of component ids over $1.
+func (p *PG) markSystemsOf(ctx context.Context, tx pgx.Tx, components string, arg any) error {
+	rows, err := tx.Query(ctx, `with c(id) as (`+components+`)
+		select m.downstream_system_id::text from c join membership_relationship m on m.upstream_component_id = c.id
+		union select f.system_id::text from c join manages_relationship l on l.upstream_component_id = c.id and l.ended_at is null
+			join slot_fill f on f.manages_relationship_id = l.id order by 1`, arg)
+	if err != nil {
+		return fmt.Errorf("storage: systems a component is in: %w", err)
+	}
+	systems, err := scanNames(rows, "systems a component is in")
+	if err != nil {
+		return err
+	}
+	return p.markSystemsChanged(ctx, tx, systems...)
+}
+
 // changeKey marks a context whose due marks carry the time of someone's write
 // (markSystemsChanged), for the marks a health recompute makes on the way: an
 // edit of what a severity level means.

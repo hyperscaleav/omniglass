@@ -766,9 +766,9 @@ func (p *PG) componentIsDescendant(ctx context.Context, q querier, targetID, can
 
 // UpdateComponent patches a component by name with the three-way scope split
 // and in-transaction audit. Only product is classification here; a product
-// swap does not move health any more: a component's own verdict is now purely
-// its active alarms (#626), so it changes only its typed-slot classification
-// for the NEXT assignment.
+// swap does not move the component's own health any more: that is purely
+// its active alarms (#626). It changes its typed-slot classification for the
+// NEXT assignment, and what kind of thing its systems' rules read it as (#3756).
 //
 // Placement (a relocate or a reparent) is NOT here (#627 Task 13): it is its
 // own act, MoveComponent, gated by component:move. See that function's doc
@@ -970,8 +970,8 @@ func (p *PG) updateComponentOnce(ctx context.Context, actorID, name string, patc
 	if err := writeAuditRes(ctx, tx, actorID, "update", "component", after.ID, before, after); err != nil {
 		return nil, err
 	}
-	// A product swap no longer moves health (see the doc comment above): a
-	// component's verdict is its own active alarms, unaffected by what it is
+	// A product swap does not move the component's own health (see the doc comment
+	// above): that is its own active alarms, unaffected by what it is
 	// classified as. The next AssignSlot is where a changed product matters.
 	// It does move which event rules are bound to it (#941, #3252): a rule it
 	// came into judges its newest sample now, and one it left ends its
@@ -991,6 +991,10 @@ func (p *PG) updateComponentOnce(ctx context.Context, actorID, name string, patc
 			return nil, err
 		}
 		if err := p.applyReselect(ctx, tx, actorID, rs, after.ID); err != nil {
+			return nil, err
+		}
+		// Its systems' rules read what kind of thing it is (#3756).
+		if err := p.markSystemsOf(ctx, tx, `select $1::uuid`, after.ID); err != nil {
 			return nil, err
 		}
 	}

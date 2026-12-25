@@ -33,9 +33,15 @@ const noSlot = ""
 // no member (#3756), such as a meeting platform. A rule reads its alarms, and
 // never its values: they say how the platform is, not how this system is. What
 // it says of the system lands on the system.
+//
+// kind is its product's kind, empty for a child system. presence is what the
+// service says of this system's record, live or missing, and empty for a member,
+// which fills its slot through no link; missingSince is when it dropped it.
 type ruleMember struct {
 	componentID, name, route string
+	kind, presence           string
 	child, service           bool
+	missingSince             time.Time
 	// effect is the strongest health effect among its open alarms, "" for
 	// none, read only for a rule that reads its members' alarms
 	// (markEffects). failedAt is when the newest alarm at that effect
@@ -98,22 +104,28 @@ func systemRuleSlotsMany(ctx context.Context, q txQuerier, systemIDs []string) (
 			coalesce(array_agg(coalesce(ra.route_instance, '') order by ra.position) filter (where coalesce(c.id, cs.id) is not null), '{}'),
 			coalesce(array_agg(cs.id is not null order by ra.position) filter (where coalesce(c.id, cs.id) is not null), '{}'),
 			coalesce(array_agg(ra.manages_relationship_id is not null order by ra.position) filter (where coalesce(c.id, cs.id) is not null), '{}'),
+			coalesce(array_agg(coalesce(pk.kind, '') order by ra.position) filter (where coalesce(c.id, cs.id) is not null), '{}'),
+			coalesce(array_agg(fr.missing_since order by ra.position) filter (where coalesce(c.id, cs.id) is not null), '{}'),
 			exists (select 1 from system_slot x where `+slotOfSystemSQL("x", "s")+` and x.alternate_id is not null)
 		from system s
 		join system_slot r on `+slotOfSystemSQL("r", "s")+`
 		left join system_slot_override o on o.system_id = s.id and o.slot_id = r.id
 		left join (slot_fill ra left join membership_relationship ram on ram.id = ra.membership_relationship_id
-				left join manages_relationship ral on ral.id = ra.manages_relationship_id)
+				left join manages_relationship ral on ral.id = ra.manages_relationship_id
+				left join manages_relationship_live fr on fr.relationship_id = ra.manages_relationship_id)
 			on ra.system_id = s.id and ra.slot_id = r.id
+				-- a service that never reported this system's record is not in the slot yet
+				and (ra.manages_relationship_id is null or fr.last_reported_at is not null)
 		left join component c on c.id = coalesce(ram.upstream_component_id, ral.upstream_component_id)
+		left join product pk on pk.id = c.product_id
 		left join system cs on cs.id = ram.upstream_system_id
 		where s.id = any($1::uuid[])
 		group by s.id, r.id, r.name, o.expected_input, r.expected_input, o.quorum, r.quorum
 		union all
 		-- the components in no slot of the system, as one slot of no name
 		select m.downstream_system_id::text, '', '', 0, array_agg(c.id::text order by c.name, c.id), array_agg(c.name order by c.name, c.id),
-			array_agg(''::text), array_agg(false), array_agg(false), false
-		from membership_relationship m join component c on c.id = m.upstream_component_id
+			array_agg(''::text), array_agg(false), array_agg(false), array_agg(pk.kind order by c.name, c.id), array_agg(null::timestamptz), false
+		from membership_relationship m join component c on c.id = m.upstream_component_id join product pk on pk.id = c.product_id
 		where m.downstream_system_id = any($1::uuid[]) and m.upstream_component_id is not null
 		  and not exists (select 1 from slot_fill ra where ra.membership_relationship_id = m.id)
 		group by m.downstream_system_id`, systemIDs)
@@ -126,14 +138,22 @@ func systemRuleSlotsMany(ctx context.Context, q txQuerier, systemIDs []string) (
 	for rows.Next() {
 		var sys string
 		var s ruleSlot
-		var ids, names, routes []string
+		var ids, names, routes, kinds []string
 		var child, service []bool
+		var missing []*time.Time
 		var choice bool
-		if err := rows.Scan(&sys, &s.name, &s.expected, &s.quorum, &ids, &names, &routes, &child, &service, &choice); err != nil {
+		if err := rows.Scan(&sys, &s.name, &s.expected, &s.quorum, &ids, &names, &routes, &child, &service, &kinds, &missing, &choice); err != nil {
 			return nil, nil, fmt.Errorf("storage: scan rule slot: %w", err)
 		}
 		for i := range ids {
-			s.members = append(s.members, ruleMember{componentID: ids[i], name: names[i], route: routes[i], child: child[i], service: service[i]})
+			m := ruleMember{componentID: ids[i], name: names[i], route: routes[i], kind: kinds[i], child: child[i], service: service[i]}
+			switch {
+			case missing[i] != nil:
+				m.presence, m.missingSince = rules.PresenceMissing, *missing[i]
+			case m.service:
+				m.presence = rules.PresenceLive
+			}
+			s.members = append(s.members, m)
 		}
 		s.active = true
 		if out[sys] == nil {
@@ -546,16 +566,19 @@ func (b slotFill) valuedIDs() []string {
 	return b.memberIDs()
 }
 
-// failedAt is when the newest fault among the members a fill reads opened,
-// zero when it reads no alarms or there are none.
+// failedAt is when the newest fault among the members a fill reads began: its
+// newest alarm opened, or a service dropped the system. Zero when it reads no
+// alarms or there are none.
 func (b slotFill) failedAt() time.Time {
 	var at time.Time
 	if !b.alarms {
 		return at
 	}
 	for _, m := range b.listed {
-		if m.failedAt.After(at) {
-			at = m.failedAt
+		for _, t := range []time.Time{m.failedAt, m.missingSince} {
+			if t.After(at) {
+				at = t
+			}
 		}
 	}
 	return at
@@ -604,7 +627,7 @@ func (b slotFill) alarmSlots(j *rules.StandardEvaluator, vars map[string]float64
 func listMembers(s *ruleSlot, keys []string, values map[string]map[string]map[string]string) []rules.ListMember {
 	out := make([]rules.ListMember, len(s.members))
 	for i, m := range s.members {
-		lm := rules.ListMember{ID: m.componentID, Member: m.name, Slot: s.name, Effect: m.effect}
+		lm := rules.ListMember{ID: m.componentID, Member: m.name, Slot: s.name, Effect: m.effect, Kind: m.kind, Presence: m.presence}
 		if len(keys) > 0 {
 			lm.Values = make(map[string]string, len(keys))
 		}

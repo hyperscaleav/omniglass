@@ -5752,6 +5752,13 @@
       "accepted_types": [
        "scheduling-panel"
       ]
+     },
+     {
+      "name": "meeting-service",
+      "label": "Meeting Service",
+      "accepted_types": [
+       "ucc-service"
+      ]
      }
     ],
     "metrics": [
@@ -5847,6 +5854,13 @@
       "accepted_types": [
        "scheduling-panel"
       ]
+     },
+     {
+      "name": "meeting-service",
+      "label": "Meeting Service",
+      "accepted_types": [
+       "ucc-service"
+      ]
      }
     ],
     "metrics": [
@@ -5912,6 +5926,13 @@
       "label": "Scheduling Panel",
       "accepted_types": [
        "scheduling-panel"
+      ]
+     },
+     {
+      "name": "meeting-service",
+      "label": "Meeting Service",
+      "accepted_types": [
+       "ucc-service"
       ]
      }
     ],
@@ -5979,6 +6000,13 @@
       "accepted_types": [
        "scheduling-panel"
       ]
+     },
+     {
+      "name": "meeting-service",
+      "label": "Meeting Service",
+      "accepted_types": [
+       "ucc-service"
+      ]
      }
     ],
     "metrics": [
@@ -6044,6 +6072,13 @@
       "label": "Scheduling Panel",
       "accepted_types": [
        "scheduling-panel"
+      ]
+     },
+     {
+      "name": "meeting-service",
+      "label": "Meeting Service",
+      "accepted_types": [
+       "ucc-service"
       ]
      }
     ],
@@ -6184,6 +6219,13 @@
       "quorum": 2,
       "accepted_types": [
        "camera"
+      ]
+     },
+     {
+      "name": "meeting-service",
+      "label": "Meeting Service",
+      "accepted_types": [
+       "ucc-service"
       ]
      }
     ],
@@ -6646,8 +6688,8 @@
   {
    "name": "component-outage",
    "label": "Component outage",
-   "description": "A component is down, and its slot has fewer working components than it needs. A component in no slot always counts.",
-   "fire": "any(slots, .satisfying \u003c .quorum \u0026\u0026 any(.members, .alarm_effect == \"outage\")) || any(unslotted, .alarm_effect == \"outage\")",
+   "description": "A component is down, and its slot has fewer working components than it needs. A component in no slot always counts. A service has its own rule.",
+   "fire": "any(slots, .satisfying \u003c .quorum \u0026\u0026 any(.members, .product_kind != \"service\" \u0026\u0026 .alarm_effect == \"outage\")) || any(unslotted, .product_kind != \"service\" \u0026\u0026 .alarm_effect == \"outage\")",
    "severity": "high",
    "fire_event_type": "rule-fired",
    "clear_event_type": "rule-cleared"
@@ -6655,8 +6697,26 @@
   {
    "name": "component-degraded",
    "label": "Component degraded",
-   "description": "A component is degraded, and its slot has fewer healthy components than it needs. A component in no slot always counts.",
-   "fire": "any(slots, .healthy \u003c .quorum \u0026\u0026 any(.members, .alarm_effect == \"degraded\")) || any(unslotted, .alarm_effect == \"degraded\")",
+   "description": "A component is degraded, and its slot has fewer healthy components than it needs. A component in no slot always counts. A degraded service does not count.",
+   "fire": "any(slots, .healthy \u003c .quorum \u0026\u0026 any(.members, .product_kind != \"service\" \u0026\u0026 .alarm_effect == \"degraded\")) || any(unslotted, .product_kind != \"service\" \u0026\u0026 .alarm_effect == \"degraded\")",
+   "severity": "average",
+   "fire_event_type": "rule-fired",
+   "clear_event_type": "rule-cleared"
+  },
+  {
+   "name": "service-outage",
+   "label": "Service outage",
+   "description": "A service is down, and its slot has fewer working services than it needs.",
+   "fire": "any(slots, .satisfying \u003c .quorum \u0026\u0026 any(.members, .product_kind == \"service\" \u0026\u0026 .alarm_effect == \"outage\")) || any(unslotted, .product_kind == \"service\" \u0026\u0026 .alarm_effect == \"outage\")",
+   "severity": "average",
+   "fire_event_type": "rule-fired",
+   "clear_event_type": "rule-cleared"
+  },
+  {
+   "name": "not-listed-by-needed-service",
+   "label": "Not listed by a service it needs",
+   "description": "A service in a slot no longer lists this system among its records, and the slot has fewer working services than it needs.",
+   "fire": "any(slots, .satisfying \u003c .quorum \u0026\u0026 any(.members, .presence == \"missing\"))",
    "severity": "average",
    "fire_event_type": "rule-fired",
    "clear_event_type": "rule-cleared"

@@ -50,8 +50,8 @@ func TestTwoServersStartingTogetherBothWriteTheShippedRules(t *testing.T) {
 				t.Fatalf("server %d did not start: %v", i+1, err)
 			}
 		}
-		if got := f.rows(t, `select count(*) || ' rules, ' || (select count(*) from system_event_rule_binding where official and platform) || ' bindings' from system_event_rule where namespace = 'builtin'`)[0]; got != "3 rules, 3 bindings" {
-			t.Fatalf("after two servers started, the database holds %s, want 3 rules, 3 bindings", got)
+		if got := f.rows(t, `select count(*) || ' rules, ' || (select count(*) from system_event_rule_binding where official and platform) || ' bindings' from system_event_rule where namespace = 'builtin'`)[0]; got != "5 rules, 5 bindings" {
+			t.Fatalf("after two servers started, the database holds %s, want 5 rules, 5 bindings", got)
 		}
 	}
 }

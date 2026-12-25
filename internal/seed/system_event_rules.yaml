@@ -7,14 +7,17 @@
 # negation of fire). Each runs once for a system and opens at most one alarm
 # on it. They read the effect of a component's open alarms, not a level's
 # name, so a severity level someone adds counts too.
+#
+# A service, such as a meeting platform, has two rules of its own (#3756), so a
+# customer can change what losing it means and leave the displays alone.
 rules:
   # A slot's quorum is how many working components it needs, so a spare covers
   # a fault, and a slot with a quorum of 0 needs none. Nothing covers for a
   # component in no slot, so one that is down always counts.
   - name: component-outage
     label: Component outage
-    description: A component is down, and its slot has fewer working components than it needs. A component in no slot always counts.
-    fire_criteria: { expr: 'any(slots, .satisfying < .quorum && any(.members, .alarm_effect == "outage")) || any(unslotted, .alarm_effect == "outage")' }
+    description: A component is down, and its slot has fewer working components than it needs. A component in no slot always counts. A service has its own rule.
+    fire_criteria: { expr: 'any(slots, .satisfying < .quorum && any(.members, .product_kind != "service" && .alarm_effect == "outage")) || any(unslotted, .product_kind != "service" && .alarm_effect == "outage")' }
     severity: high
     message: A component this system needs is down
     fire_event_type: rule-fired
@@ -22,10 +25,30 @@ rules:
   # The same for a component that works but is degraded.
   - name: component-degraded
     label: Component degraded
-    description: A component is degraded, and its slot has fewer healthy components than it needs. A component in no slot always counts.
-    fire_criteria: { expr: 'any(slots, .healthy < .quorum && any(.members, .alarm_effect == "degraded")) || any(unslotted, .alarm_effect == "degraded")' }
+    description: A component is degraded, and its slot has fewer healthy components than it needs. A component in no slot always counts. A degraded service does not count.
+    fire_criteria: { expr: 'any(slots, .healthy < .quorum && any(.members, .product_kind != "service" && .alarm_effect == "degraded")) || any(unslotted, .product_kind != "service" && .alarm_effect == "degraded")' }
     severity: average
     message: A component this system needs is degraded
+    fire_event_type: rule-fired
+    clear_event_type: rule-cleared
+  # A service in a slot that is down. Often the system still works without it,
+  # so it degrades the system and does not take it down.
+  - name: service-outage
+    label: Service outage
+    description: A service is down, and its slot has fewer working services than it needs.
+    fire_criteria: { expr: 'any(slots, .satisfying < .quorum && any(.members, .product_kind == "service" && .alarm_effect == "outage")) || any(unslotted, .product_kind == "service" && .alarm_effect == "outage")' }
+    severity: average
+    message: A service this system needs is down
+    fire_event_type: rule-fired
+    clear_event_type: rule-cleared
+  # A service that works but dropped this system from its list. It reads
+  # nothing while the service is down, so one cause never raises both.
+  - name: not-listed-by-needed-service
+    label: Not listed by a service it needs
+    description: A service in a slot no longer lists this system among its records, and the slot has fewer working services than it needs.
+    fire_criteria: { expr: 'any(slots, .satisfying < .quorum && any(.members, .presence == "missing"))' }
+    severity: average
+    message: A service this system needs no longer lists it
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
   # It counts the components put in a slot, working or not, so one fault never

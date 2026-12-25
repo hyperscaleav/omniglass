@@ -34,6 +34,7 @@ func servedFleet(t testing.TB, db *querycost.DB, items int, slotted bool) *stora
 	db.Exec(t, `insert into system (name, standard_id) select 'room-' || n, (select id from standard where name = 'served') from generate_series(1, $1::int) n`, items)
 	db.Exec(t, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
 		select (select id from component where name = 'ucc'), s.name, s.id, (select id from property_type where name = 'ucc-room-id'), s.name, 'seed' from system s where s.name like 'room-%'`)
+	db.Exec(t, `insert into manages_relationship_live (relationship_id, last_reported_at, presence_written) select id, now(), 'live' from manages_relationship`)
 	if slotted {
 		if _, err := gw.SetSystemSlot(ctx, "", "standard", "served", askForPlatform); err != nil {
 			t.Fatal(err)
@@ -84,6 +85,37 @@ func TestQueryCostOfAPlatformGoingDown(t *testing.T) {
 			gw := servedFleet(t, db, items, true)
 			return func() error {
 				_, err := gw.RaiseAlarm(context.Background(), "", "ucc", storage.AlarmSpec{Severity: "high", Message: "down", DedupKey: "down"})
+				return err
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var n int
+			if err := db.Conn.QueryRow(context.Background(), `select count(distinct system_id) from system_event_rule_due`).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n != items {
+				t.Errorf("%d systems are due, want %d", n, items)
+			}
+		},
+	})
+}
+
+// The platform reads its whole list and it is empty, so it dropped every system
+// it fills: each is marked for its rules by the statement that notes it.
+func TestQueryCostOfAPlatformDroppingEverySystem(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name:         "a platform that fills a slot on every system lists none of them any more",
+		LocksPerItem: "the presence is written on each system in batches of 1,000 (recordPresenceWrite), and each write locks what it writes on",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw := servedFleet(t, db, items, true)
+			return func() error {
+				var ucc string
+				if err := db.Conn.QueryRow(context.Background(), `select id::text from component where name = 'ucc'`).Scan(&ucc); err != nil {
+					return err
+				}
+				_, err := gw.LandBatch(context.Background(), storage.IngestBatch{BatchID: "drops", Groups: []storage.IngestGroup{{
+					Writer: storage.OutpostWriter(ucc, "ep"), RecordRead: &storage.RecordReadWrite{Key: "ucc-room-id", Values: []string{}}}}})
 				return err
 			}
 		},

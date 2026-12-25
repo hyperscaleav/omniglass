@@ -60,8 +60,37 @@ func (r *fillRig) room(name, record string) {
 	r.says(name+"-bar", "ucc-room-id", record)
 }
 
-// manage links a service's record to a system by hand.
+// manage links a service's record to a system by hand, and has the service
+// report it: until it does, it fills nothing.
 func (r *fillRig) manage(service, record, system string) *storage.Relationship {
+	r.t.Helper()
+	rel := r.unheard(service, record, system)
+	r.reports(service, record)
+	return rel
+}
+
+// reports is a batch of a service's that names the records.
+func (r *fillRig) reports(service string, records ...string) {
+	r.t.Helper()
+	keys := make([]storage.IdentityKey, len(records))
+	for i, v := range records {
+		keys[i] = storage.IdentityKey{Key: "ucc-room-id", Value: v}
+	}
+	_, err := r.gw.ResolveRecordOwners(r.ctx, map[string][]storage.IdentityKey{r.ids[service]: keys})
+	r.must(err)
+}
+
+// lists is a read of everything the service lists: a record left out is one it
+// dropped.
+func (r *fillRig) lists(service string, records ...string) {
+	r.t.Helper()
+	_, err := r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: r.next(), Groups: []storage.IngestGroup{{
+		Writer: storage.OutpostWriter(r.ids[service], "ep"), RecordRead: &storage.RecordReadWrite{Key: "ucc-room-id", Values: append([]string{}, records...)}}}})
+	r.must(err)
+}
+
+// unheard links a record its service has yet to report.
+func (r *fillRig) unheard(service, record, system string) *storage.Relationship {
 	r.t.Helper()
 	rel, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: service, DownstreamKind: "system",
 		Downstream: system, Key: "ucc-room-id", Value: record}, allRelScopes())
@@ -438,7 +467,7 @@ func TestASlotNamesAServiceItsReaderCannotOpen(t *testing.T) {
 	for _, s := range slots {
 		want := []storage.SlotService{}
 		if s.Name == "meetings" {
-			want = []storage.SlotService{{Name: "ucc", Label: "UCC Platform"}}
+			want = []storage.SlotService{{Name: "ucc", Label: "UCC Platform", Presence: "live"}}
 		}
 		if len(s.AssignedTo) != 0 || !slices.Equal(s.Services, want) || s.Assigned() != 1 {
 			t.Errorf("%s names %v, services %+v of %d", s.Name, s.AssignedTo, s.Services, s.Assigned())
@@ -491,7 +520,7 @@ func TestAPlatformOutageReachesTheSystemsItFills(t *testing.T) {
 		t.Errorf("the alarm marked %q, want the systems it fills", marked)
 	}
 	r.settles()
-	for s, want := range map[string]string{"one": "outage by ucc", "two": "outage by ucc", "covered": "healthy", "linked": "healthy", "apart": "healthy"} {
+	for s, want := range map[string]string{"one": "degraded by ucc", "two": "degraded by ucc", "covered": "healthy", "linked": "healthy", "apart": "healthy"} {
 		if got := r.reads(s); got != want {
 			t.Errorf("%s reads %q while the platform is down, want %q", s, got, want)
 		}
@@ -532,8 +561,8 @@ func TestAPlatformThatLeavesTakesItsOutageWithIt(t *testing.T) {
 			_, err := r.gw.RaiseAlarm(r.ctx, "", "ucc", storage.AlarmSpec{Severity: "high", Message: "down", DedupKey: "down"})
 			r.must(err)
 			r.settles()
-			if got := r.reads("briefing"); got != "outage by ucc" {
-				t.Fatalf("briefing reads %q, want outage by ucc", got)
+			if got := r.reads("briefing"); got != "degraded by ucc" {
+				t.Fatalf("briefing reads %q, want degraded by ucc", got)
 			}
 			leave(r, link)
 			r.settles()
