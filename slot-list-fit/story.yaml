@@ -1,0 +1,31 @@
+title: The slot's list says what fits
+description: When you fill a slot, the components it takes come first and the rest say why not.
+setup:
+  - post: /systems
+    body: { name: huddle-demo, label: Huddle demo, standard_id: huddle-room, location: hq-tower-1-01 }
+steps:
+  - goto: /systems/huddle-demo?tab=configure
+    caption: This system has an Amplifier slot with nothing in it yet.
+  - click: 'button:has-text("Edit") >> nth=-1'
+    caption: Edit the system to fill its slots.
+  - click: 'input[aria-label="Component to fill conf-amp"]'
+    caption: Open the Amplifier slot's list.
+  - press: ArrowDown
+    caption: The list opens with the amplifiers on top.
+  - wait: { selector: '[role="option"][aria-disabled="true"]:has-text("slot takes only Amplifier") >> nth=0' }
+    caption: Everything else is greyed, and says what the slot takes.
+    poster: true
+  - press: Escape
+    caption: Close the list.
+  - type: { target: 'input[aria-label="Component to fill conf-amp"]', text: booking }
+    caption: Search still finds a booking service, greyed, with the reason.
+  - press: Escape
+    caption: Close it again.
+  - type: { target: 'input[aria-label="Component to fill conf-amp"]', text: auditorium-1-amplifier-1 }
+    caption: Search for an amplifier instead.
+  - click: '[role="option"]:has-text("hq-auditorium-1-amplifier-1")'
+    caption: Pick it.
+  - click: { role: button, name: Assign to conf-amp }
+    caption: Assign it.
+  - wait: { selector: '[data-slot="conf-amp"]:has-text("Unassign"), [data-slot="conf-amp"] [aria-label="Unassign hq-auditorium-1-amplifier-1 from conf-amp"]' }
+    caption: The amplifier fills the slot.
