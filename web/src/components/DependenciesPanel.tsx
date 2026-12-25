@@ -59,8 +59,8 @@ const NAME = "min-w-40 flex-1 break-words hover:underline";
 // UPSTREAM list and need update on this component (canUpdate, from the page's
 // own row); a downstream row is edited from the dependent's page. A viewer
 // sees both lists read-only. A side with nothing in it is not drawn, and with
-// nothing at all the card is only the button that adds the first (#4036). The server stays the authority: a cycle, a
-// self-reference, a repeated edge or a missing outlet is refused and its
+// nothing at all the card is only the button that adds the first (#4036). The
+// server stays the authority: a cycle, a self-reference, a repeated edge or a missing outlet is refused and its
 // reason shows in place, beside the form that asked.
 //
 // A path edge may name the upstream's port (#2875): a component plugged into

@@ -261,6 +261,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
       glanceQ.isSuccess && (glanceQ.data?.keys ?? []).length === 0 &&
       portsQ.isSuccess && (portsQ.data?.ports ?? []).length === 0 &&
       lifecycle().length === 0 &&
+      !unmatchedQ.isLoading && (!reportsOnOthers() || relsQ.isSuccess) &&
       managed().systems + managed().components + waiting() + (unmatchedQ.data?.records ?? []).length === 0,
   );
 
@@ -468,6 +469,8 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                   components={managed().components}
                   waiting={waiting()}
                   unmatched={(unmatchedQ.data?.records ?? []).length}
+                  error={relsQ.error}
+                  onRetry={() => void relsQ.refetch()}
                   onOpen={openPlace}
                 />
                 {/* At a glance (#3162, #3069): its starred values, below Alarms. */}

@@ -1159,6 +1159,17 @@ describe("the Relationships tab (#4036)", () => {
       expect(codec.server.callsTo("GET", `/components/${CID}/relationships`)).toHaveLength(0);
     });
 
+    it("say the relationships could not be read, and read them again on Retry: a failed read is not none", async () => {
+      let fail = true;
+      await mountPage(undefined, { ...platform, over: { ...platform.over, "/components/{name}/relationships": () => (fail ? reply({ status: 500, title: "Internal Server Error", detail: "boom" }, 500) : { relationships: [link("room-1", "system")] }) } });
+      const alert = within(await screen.findByTestId("relationship-counts")).getByRole("alert");
+      expect(alert.textContent).toContain("Could not read its relationships");
+      fail = false;
+      fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+      await waitFor(async () => expect(await counts()).toEqual(["1 system", "1 waiting for approval", "1 unmatched"]));
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
     it.each([
       ["1 system", () => screen.getByRole("tab", { name: "Systems (1)" }).getAttribute("aria-selected") === "true", "relationships"],
       ["2 components", () => screen.getByRole("tab", { name: "Components (2)" }).getAttribute("aria-selected") === "true", "relationships"],
@@ -1214,6 +1225,15 @@ describe("a component with nothing to show (#4036)", () => {
     cleanup();
     await mountPage(undefined, { ...nothing, me: { ...me, permissions: ["component:read"] } });
     expect(within(await screen.findByTestId("overview-bare")).queryByRole("button")).toBeNull();
+  });
+
+  it("waits for what it manages before it says so", async () => {
+    const out = Promise.withResolvers<unknown>();
+    const { server } = await mountPage(undefined, { component: { reports_on_others: true }, over: { ...nothing.over, "/components/{name}/relationships": () => out.promise } });
+    expect(screen.queryByTestId("overview-bare")).toBeNull();
+    out.resolve({ relationships: [] });
+    await server.settle();
+    expect(await screen.findByTestId("overview-bare")).toBeTruthy();
   });
 
   it("says nothing when there is anything else, and does not call a failed read empty", async () => {

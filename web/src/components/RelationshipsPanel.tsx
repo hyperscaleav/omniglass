@@ -58,7 +58,8 @@ import { endRelationship, mayUpdateEnd, refusalWords, unmatchedRecordsQuery, typ
 //
 // A card has a search box and a tab for each kind of row it has: Systems and
 // Components. Each tab says how many rows the reader can view, and a tab with no
-// rows is not drawn; a card with one kind draws its table with no tab bar. A row is one thing, never a sentence: its name, its location,
+// rows is not drawn; a card with one kind draws its table with no tab bar. A
+// row is one thing, never a sentence: its name, its location,
 // the record the managing component knows it by, what comes through it, and on
 // the right a badge in the type's own words from this page's side ("manages",
 // "managed by"). Two things with one name are told apart by their location.
