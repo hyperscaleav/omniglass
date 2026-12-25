@@ -515,8 +515,8 @@ describe("SlotsPanel", () => {
   // can't open it still sees what it is called, with nothing to press.
   it("names a service the reader can't open, and offers nothing on it", async () => {
     const { getByText, queryByLabelText } = await mount({
-      rows: [slots[0], slots[1], { ...slots[2], label: "Meeting service", assigned: 1, understaffed: 0, services: [{ component: "ucc", component_label: "UCC Platform", presence: "unknown" }] }],
-      health: { ...health, slots: health.slots!.map((s) => (s.name === "spare-panel" ? { ...s, services: [{ component: "ucc", component_label: "UCC Platform", health: "outage" as const, presence: "unknown" as const }] } : s)) },
+      rows: [slots[0], slots[1], { ...slots[2], label: "Meeting service", assigned: 1, understaffed: 0, services: [{ component: "ucc", component_label: "UCC Platform" }] }],
+      health: { ...health, slots: health.slots!.map((s) => (s.name === "spare-panel" ? { ...s, services: [{ component: "ucc", component_label: "UCC Platform", health: "outage" as const }] } : s)) },
     });
     const row = slotRow(getByText("Meeting service"));
     expect(within(row).getByText(/UCC Platform/).textContent).toBe("UCC Platform outage");
@@ -526,8 +526,8 @@ describe("SlotsPanel", () => {
 
   it("marks a service that dropped the system, or has not reported it yet", async () => {
     const { getByText } = await mount({
-      rows: [slots[0], slots[1], { ...slots[2], label: "Meeting service", assigned: 1, understaffed: 0, assigned_to: ["ucc"], positions: [1], services: [
-        { component: "ucc", component_id: uuidFor("ucc"), presence: "missing" }, { component: "ucc-b", component_label: "Other Platform", presence: "never_reported" }] }],
+      rows: [slots[0], slots[1], { ...slots[2], label: "Meeting service", assigned: 1, understaffed: 0, assigned_to: ["ucc", "ucc-b"], positions: [1, 2], services: [
+        { component: "ucc", component_id: uuidFor("ucc"), presence: "missing" }, { component: "ucc-b", component_label: "Other Platform", component_id: uuidFor("ucc-b"), presence: "never_reported" }] }],
     });
     const row = within(slotRow(getByText("Meeting service")));
     expect(row.getAllByTestId("freshness").map((e) => e.textContent)).toEqual(["missing", "not reported yet"]);

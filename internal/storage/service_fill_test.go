@@ -467,7 +467,7 @@ func TestASlotNamesAServiceItsReaderCannotOpen(t *testing.T) {
 	for _, s := range slots {
 		want := []storage.SlotService{}
 		if s.Name == "meetings" {
-			want = []storage.SlotService{{Name: "ucc", Label: "UCC Platform", Presence: "live"}}
+			want = []storage.SlotService{{Name: "ucc", Label: "UCC Platform"}}
 		}
 		if len(s.AssignedTo) != 0 || !slices.Equal(s.Services, want) || s.Assigned() != 1 {
 			t.Errorf("%s names %v, services %+v of %d", s.Name, s.AssignedTo, s.Services, s.Assigned())

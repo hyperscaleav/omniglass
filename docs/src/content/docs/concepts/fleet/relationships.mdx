@@ -332,8 +332,8 @@ change either for one standard or one system. A link the service has never repor
 so the slot reads empty, with a Warning, until it does. That is the few seconds after you approve a link, or for as long as a
 record typed by hand is wrong.
 
-**A service in a slot gives nobody more access.** Someone who can read the system sees the service's name and
-health there, whether it lists the system, and nothing else of it. A system rule reads its alarms, never its values, since those are
+**A service in a slot gives nobody more access.** Someone who can read the system and not the service sees
+its name there and nothing else of it. The slot's count and the system's own alarm still say what is wrong. A system rule reads its alarms, never its values, since those are
 about every system the service looks after
 ([ADR-3756](/developer/architecture/decisions/adr-3756/)).
 

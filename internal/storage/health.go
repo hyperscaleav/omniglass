@@ -1701,21 +1701,22 @@ func (p *PG) explainSlot(ctx context.Context, q txQuerier, r resolvedSlot, activ
 			row.Hidden++
 		}
 		if r.AssignedService[i] {
-			s := SlotService{Name: c.Name, Label: r.AssignedLabel[i], Presence: r.AssignedPresence[i], Health: c.Value.String()}
-			if unheard[r.AssignedIDs[i]] {
-				s.Presence = presenceUnknown
-			}
+			s := SlotService{Name: c.Name, Label: r.AssignedLabel[i], Health: c.Value.String()}
 			if readable[r.AssignedIDs[i]] {
-				s.ID = r.AssignedIDs[i]
+				s.ID, s.Presence = r.AssignedIDs[i], r.AssignedPresence[i]
+				if unheard[r.AssignedIDs[i]] {
+					s.Presence = presenceUnknown
+				}
 			}
 			row.Services = append(row.Services, s)
 		}
 	}
+	// One that never reported the system is in the slot for nobody yet: only who
+	// can open it is told it is coming.
 	for _, s := range r.NotYet {
-		if !readable[s.ID] {
-			s.ID = ""
+		if readable[s.ID] {
+			row.Services = append(row.Services, s)
 		}
-		row.Services = append(row.Services, s)
 	}
 
 	for i, c := range r.Assigned {

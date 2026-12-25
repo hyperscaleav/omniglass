@@ -8401,7 +8401,7 @@ components:
             - outage
           type: string
         presence:
-          description: "What the service says of this system's record, as on their relationship: live while it lists the system, missing once it no longer does, never_reported before it has (the service does not count as in the slot yet), unknown while the service is not heard"
+          description: "What the service says of this system's record, as on their relationship; absent where the caller may not read the service: live while it lists the system, missing once it no longer does, never_reported before it has (the service does not count as in the slot yet), unknown while the service is not heard"
           enum:
             - live
             - missing
@@ -8411,7 +8411,6 @@ components:
       required:
         - component
         - health
-        - presence
       type: object
     HealthSystemBody:
       additionalProperties: false
@@ -17736,7 +17735,7 @@ components:
           description: What an operator reads for it; absent when it has no label
           type: string
         presence:
-          description: "What the service says of this system's record, as on their relationship: live while it lists the system, missing once it no longer does, never_reported before it has (the service does not count as in the slot yet), unknown while the service is not heard"
+          description: "What the service says of this system's record, as on their relationship; absent where the caller may not read the service: live while it lists the system, missing once it no longer does, never_reported before it has (the service does not count as in the slot yet), unknown while the service is not heard"
           enum:
             - live
             - missing
@@ -17745,7 +17744,6 @@ components:
           type: string
       required:
         - component
-        - presence
       type: object
     SlotSpecBody:
       additionalProperties: false

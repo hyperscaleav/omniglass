@@ -196,7 +196,7 @@ func TestAPlatformFillsASlotByItsLinkAPI(t *testing.T) {
 	inRoom := f.user("room-viewer", grant{role: "viewer", scopeKind: "system", scopeID: f.ids["room-a"]})
 	f.c.do(inRoom, http.MethodGet, "/components/platform", nil, http.StatusNotFound)
 	for _, path := range []string{"/systems/room-a/slots", "/systems/room-a/health"} {
-		if s := read(inRoom, path); len(s.AssignedTo) != 0 || len(s.Services) != 1 || s.Services[0].Label != "UCC Platform" || s.Services[0].Presence != "live" || s.Services[0].ID != "" || s.Hidden != 0 {
+		if s := read(inRoom, path); len(s.AssignedTo) != 0 || len(s.Services) != 1 || s.Services[0].Label != "UCC Platform" || s.Services[0].Presence != "" || s.Services[0].ID != "" || s.Hidden != 0 {
 			t.Errorf("someone with the system alone reads %s as %+v, want the platform's name", path, s)
 		}
 		if body := string(f.c.do(inRoom, http.MethodGet, path, nil, http.StatusOK)); strings.Contains(body, platform) {

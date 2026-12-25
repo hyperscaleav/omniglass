@@ -144,6 +144,17 @@ func TestALinkNeverReportedLeavesTheSlotEmpty(t *testing.T) {
 		if slots[0].Assigned() != assigned || slots[0].Understaffed() != 1-assigned {
 			t.Errorf("%d assigned and %d short while it reads %s, want %d", slots[0].Assigned(), slots[0].Understaffed(), presence, assigned)
 		}
+		// Someone who can't open the service is told its name alone, and only once it
+		// counts as in the slot.
+		slots, err = r.gw.EffectiveSlots(r.ctx, "briefing", all, scope.Set{})
+		r.must(err)
+		rep, err = r.gw.SystemHealth(r.ctx, "briefing", storage.HealthRange{}, all, scope.Set{})
+		r.must(err)
+		for from, s := range map[string][]storage.SlotService{"slots": slots[0].Services, "health": rep.Slots[0].Services} {
+			if len(s) != assigned || assigned == 1 && (s[0].Name != "ucc" || s[0].Presence != "" || s[0].ID != "") {
+				t.Errorf("without access to the platform the %s read has %+v, want %d by name alone", from, s, assigned)
+			}
+		}
 	}
 	slot("never_reported", 0)
 	r.reports("ucc", "R1")

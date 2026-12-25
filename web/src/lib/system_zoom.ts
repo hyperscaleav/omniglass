@@ -170,7 +170,7 @@ export function systemZoomVM(health: FleetHealth, declared: EffectiveSlot[], vie
       occupants,
       hidden: r.hidden ?? 0,
       // A service that has not reported yet holds a seat it does not fill, and is
-      // drawn in it.
+      // drawn in it (a reader who can't open it is not told of it).
       empty: Math.max(0, (decl?.understaffed ?? 0) - services.filter((s) => s.presence === "never_reported").length),
     };
   };

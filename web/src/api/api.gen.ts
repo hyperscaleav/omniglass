@@ -5610,7 +5610,7 @@ export const EffectiveSlotBodyHolds = {
 } as const;
 
 /**
- * What the service says of this system's record, as on their relationship: live while it lists the system, missing once it no longer does, never_reported before it has (the service does not count as in the slot yet), unknown while the service is not heard
+ * What the service says of this system's record, as on their relationship; absent where the caller may not read the service: live while it lists the system, missing once it no longer does, never_reported before it has (the service does not count as in the slot yet), unknown while the service is not heard
  */
 export type SlotServiceBodyPresence = typeof SlotServiceBodyPresence[keyof typeof SlotServiceBodyPresence];
 
@@ -5629,8 +5629,8 @@ export type SlotServiceBody = {
   component_id?: string;
   /** What an operator reads for it; absent when it has no label */
   component_label?: string;
-  /** What the service says of this system's record, as on their relationship: live while it lists the system, missing once it no longer does, never_reported before it has (the service does not count as in the slot yet), unknown while the service is not heard */
-  presence: SlotServiceBodyPresence;
+  /** What the service says of this system's record, as on their relationship; absent where the caller may not read the service: live while it lists the system, missing once it no longer does, never_reported before it has (the service does not count as in the slot yet), unknown while the service is not heard */
+  presence?: SlotServiceBodyPresence;
 };
 
 export type EffectiveSlotBody = {
@@ -6633,7 +6633,7 @@ export const HealthSlotServiceBodyHealth = {
 } as const;
 
 /**
- * What the service says of this system's record, as on their relationship: live while it lists the system, missing once it no longer does, never_reported before it has (the service does not count as in the slot yet), unknown while the service is not heard
+ * What the service says of this system's record, as on their relationship; absent where the caller may not read the service: live while it lists the system, missing once it no longer does, never_reported before it has (the service does not count as in the slot yet), unknown while the service is not heard
  */
 export type HealthSlotServiceBodyPresence = typeof HealthSlotServiceBodyPresence[keyof typeof HealthSlotServiceBodyPresence];
 
@@ -6654,8 +6654,8 @@ export type HealthSlotServiceBody = {
   component_label?: string;
   /** The service's own health, from its open alarms */
   health: HealthSlotServiceBodyHealth;
-  /** What the service says of this system's record, as on their relationship: live while it lists the system, missing once it no longer does, never_reported before it has (the service does not count as in the slot yet), unknown while the service is not heard */
-  presence: HealthSlotServiceBodyPresence;
+  /** What the service says of this system's record, as on their relationship; absent where the caller may not read the service: live while it lists the system, missing once it no longer does, never_reported before it has (the service does not count as in the slot yet), unknown while the service is not heard */
+  presence?: HealthSlotServiceBodyPresence;
 };
 
 export type HealthSlotBody = {

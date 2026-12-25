@@ -171,7 +171,7 @@ describe("systemZoomVM", () => {
       ...health,
       slots: [{
         name: "meetings", label: "Meeting service", quorum: 1, satisfying: 1, healthy: 1, short: 0, spare: 1, impaired: false, active: true, assigned_to: ["ucc"], hidden: 0, down: [], alarms: [],
-        services: [{ component: "ucc", component_label: "UCC Platform", component_id: uuidFor("ucc"), health: "healthy", presence: "missing" }, { component: "ucc-b", health: "outage", presence: "unknown" }],
+        services: [{ component: "ucc", component_label: "UCC Platform", component_id: uuidFor("ucc"), health: "healthy", presence: "missing" }, { component: "ucc-b", health: "outage" }],
       }],
     } as unknown as FleetHealth;
     const vm = systemZoomVM(h, [], view, uuidFor("sz-sys"));

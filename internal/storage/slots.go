@@ -239,7 +239,8 @@ type EffectiveSlot struct {
 }
 
 // SlotService is a service in a slot of a system it is no member of. ID is empty
-// for one the caller may not read. Presence is what it says of the system's
+// for one the caller may not read, who is told its name and label alone (ADR-3869),
+// and only once it has reported the system. Presence is what it says of the system's
 // record: live, missing, never reported, or unknown while the service is not
 // heard. Health, on a health report, is its own.
 type SlotService struct{ ID, Name, Label, Presence, Health string }
@@ -623,9 +624,10 @@ func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read, compRe
 		       (select count(*) from `+fillRows+` ra
 		         where ra.slot_id = slots.id and ra.system_id = sys.id and ra.presence <> '`+presenceNeverReported+`') as assigned_count,
 		       slots.holds, `+slotStandardsSQL("slots.id")+`,
-		       coalesce((select jsonb_agg(jsonb_build_object('ID', case when `+comp.Pred("ra.component_id")+` then ac.id::text else '' end, 'Name', ac.name, 'Label', coalesce(ac.label, ''), 'Presence', `+slotServicePresenceSQL+`) order by ra.position)
+		       coalesce((select jsonb_agg(jsonb_build_object('ID', case when `+comp.Pred("ra.component_id")+` then ac.id::text else '' end, 'Name', ac.name, 'Label', coalesce(ac.label, ''), 'Presence', case when `+comp.Pred("ra.component_id")+` then `+slotServicePresenceSQL+` else '' end) order by ra.position)
 		                   from `+fillRows+` ra join component ac on ac.id = ra.component_id
-		                  where ra.slot_id = slots.id and ra.system_id = sys.id and ra.is_service), '[]') as services
+		                  where ra.slot_id = slots.id and ra.system_id = sys.id and ra.is_service
+		                    and (ra.presence <> '`+presenceNeverReported+`' or `+comp.Pred("ra.component_id")+`)), '[]') as services
 		from sys, slots
 		left join system_slot_override o on o.slot_id = slots.id and o.system_id = (select id from sys)
 		order by slots.name`, append(append([]any{sys.ID}, comp.Args...), sysf.Args...)...)

@@ -142,7 +142,7 @@ type healthSlotServiceBody struct {
 	ComponentLabel string `json:"component_label,omitempty" doc:"What an operator reads for it; absent when it has no label"`
 	ComponentID    string `json:"component_id,omitempty" doc:"Its uuid, the address to navigate by. Absent where the caller may not read the service (component:read), who sees its name and label alone"`
 	Health         string `json:"health" enum:"healthy,degraded,outage" doc:"The service's own health, from its open alarms"`
-	Presence       string `json:"presence" enum:"live,missing,never_reported,unknown" doc:"What the service says of this system's record, as on their relationship: live while it lists the system, missing once it no longer does, never_reported before it has (the service does not count as in the slot yet), unknown while the service is not heard"`
+	Presence       string `json:"presence,omitempty" enum:"live,missing,never_reported,unknown" doc:"What the service says of this system's record, as on their relationship; absent where the caller may not read the service: live while it lists the system, missing once it no longer does, never_reported before it has (the service does not count as in the slot yet), unknown while the service is not heard"`
 }
 
 // healthMemberBody is one member of a system on its health report (#2459): every
