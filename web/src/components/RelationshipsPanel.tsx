@@ -27,7 +27,7 @@ import { LEAF_POLL_MS } from "../lib/component_leaf";
 import { APPROVALS_PREFIX, approvalsOnQuery, choiceOf, decideApprovals, mayApprove, missingOnService, type ApprovalResult } from "../lib/approvals";
 import { createDecisions } from "../lib/decisions";
 import type { RelationshipFilter } from "../lib/relationship_filter";
-import { FILTER_KEYS, gridRows, type GridRow, type ShownRow, type TreeSystem } from "../lib/relationship_tree";
+import { FILTER_KEYS, gridRows, orderShown, type GridRow, type ShownRow, type TreeSystem } from "../lib/relationship_tree";
 import { createLooseRecords } from "../lib/loose_records";
 import { useMe } from "../lib/auth";
 import { componentsQuery } from "../lib/components";
@@ -50,6 +50,7 @@ import {
   panelRow,
   panelRows,
   relationshipsHref,
+  relationshipsPollMs,
   sentence,
   subjectRelationshipsQuery,
   wherePaths,
@@ -109,7 +110,9 @@ export default function RelationshipsPanel(props: {
   // both reads polled.
   const [live, setLive] = createSignal(false);
   const poll = { refetchInterval: () => (live() ? LEAF_POLL_MS : false) as number | false };
-  const relsQ = useRead(subjectRelationshipsQuery, () => [props.kind, props.id] as const, poll);
+  const relsQ = useRead(subjectRelationshipsQuery, () => [props.kind, props.id] as const, {
+    refetchInterval: (data) => (live() ? relationshipsPollMs((data?.relationships ?? []).length) : false),
+  });
   const unmatchedQ = useRead(unmatchedRecordsQuery, () => seesUnmatched() && ([props.id] as const), poll);
   const depsQ = useRead(dependenciesQuery, () => isComponent() && ([props.id] as const), { refetchInterval: LEAF_POLL_MS });
   // What is pending, which the page reads too, for the count on the tab. While this tab is
@@ -124,18 +127,18 @@ export default function RelationshipsPanel(props: {
     relsQ.isPending || (isComponent() && (depsQ.isPending || proposalsQ.isPending)) || (props.canDecide && approvalsQ.isPending) || (seesUnmatched() && unmatchedQ.isPending);
   const rels = createMemo(() => (relsQ.data?.relationships ?? []).map((r) => panelRow(r, props.kind, props.id)));
 
-  const grid = createMemo(() =>
-    gridRows({
-      kind: props.kind,
-      id: props.id,
-      relationships: relsQ.data?.relationships,
-      dependencies: depsQ.data,
-      approvals: approvalsQ.data,
-      proposals: proposalsQ.data,
-      unmatched: loose(),
-    }),
-  );
-  const any = () => grid().length > 0;
+  // The rows by what they are read from, so a poll of one works out only its own. The
+  // small reads mostly answer the same again, which is no change at all: on a platform
+  // with thousands of links the linked rows are the work.
+  const same = { equals: (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b) };
+  const of = () => ({ kind: props.kind, id: props.id });
+  const dependencies = createMemo(() => depsQ.data, same);
+  const approvals = createMemo(() => approvalsQ.data, same);
+  const proposals = createMemo(() => proposalsQ.data, same);
+  const linked = createMemo(() => gridRows({ ...of(), relationships: relsQ.data?.relationships, dependencies: dependencies() }));
+  const pending = createMemo(() => gridRows({ ...of(), approvals: approvals(), proposals: proposals() }));
+  const unmatched = createMemo(() => gridRows({ ...of(), unmatched: loose() }));
+  const any = () => linked().length + pending().length + unmatched().length > 0;
   // The lists that name and place the other ends, and the view that has their health,
   // are read once there is something to show; the page reads them all itself.
   const need = () => any() && ([] as const);
@@ -180,16 +183,16 @@ export default function RelationshipsPanel(props: {
   // or is linked to now.
   const wheres = createMemo(() => {
     const things = new Map<string, { kind: string; id: string; name: string; label?: string }>();
-    for (const r of grid()) {
+    for (const r of [...linked(), ...pending()]) {
       for (const t of [r.other && { ...r.other, label: named(r) }, ...(r.approval?.choices ?? []), r.approval && movesFrom(r.approval)]) if (t && !things.has(t.id)) things.set(t.id, t);
     }
     return wherePaths([...things.values()].map((t) => ({ key: t.id, label: entityLabel(t), name: t.name, path: whereChain(t) })));
   });
-  const rows = createMemo(() =>
-    grid().map(
-      (r): ShownRow => ({ ...r, label: named(r) || r.what || r.record, where: (r.other && wheres().get(r.other.id)) ?? "", health: r.other && health().get(r.other.id) }),
-    ),
-  );
+  const asShown = (r: GridRow): ShownRow => ({ ...r, label: named(r) || r.what || r.record, where: (r.other && wheres().get(r.other.id)) ?? "", health: r.other && health().get(r.other.id) });
+  const shownLinked = createMemo(() => orderShown(linked().map(asShown)));
+  const shownPending = createMemo(() => pending().map(asShown));
+  const shownUnmatched = createMemo(() => unmatched().map(asShown));
+  const rows = createMemo(() => [...shownPending(), ...shownUnmatched(), ...shownLinked()]);
   // The systems a row's thing is in, or could be: more than one for an ambiguous match
   // whose candidates are in different systems.
   const systemsOf = (r: ShownRow): TreeSystem[] => {

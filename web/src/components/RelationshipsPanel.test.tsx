@@ -1427,6 +1427,20 @@ describe("RelationshipsPanel", () => {
   });
 
   describe("polling", () => {
+    // A platform's list can be megabytes, and what is on it moves slowly.
+    it("reads a list of more than a thousand less often, and what is pending as often as ever", async () => {
+      vi.useFakeTimers();
+      const relationships = Array.from({ length: 1_001 }, (_, i) => rel(`dev-${i}`, { downstream: `codec-${i}`, downstream_id: uuidFor(`codec-${i}`) }));
+      const q = await mount({ settle: false, canDecide: true, rels: { relationships } });
+      const calls = (path: string) => q.server.callsTo("GET", path).length;
+      const [rels, pending] = [`/components/${PLATFORM}/relationships`, "/approvals"];
+      await vi.advanceTimersByTimeAsync(20_100);
+      expect(calls(rels)).toBe(1);
+      expect(calls(pending)).toBe(5);
+      await vi.advanceTimersByTimeAsync(10_100);
+      expect(calls(rels)).toBe(2);
+    });
+
     // Both reads keep polling whichever answers first: the poll is decided by one fact over
     // both, so the read that landed while the other was still out learns when that lands.
     it.each([

@@ -6,7 +6,7 @@ import ConfigureFace from "./ConfigureFace";
 import PortsCard from "./PortsCard";
 import { portsQuery } from "../lib/ports";
 import { approvalsOnQuery, countText } from "../lib/approvals";
-import { RELATIONSHIPS_TAB, subjectRelationshipsQuery } from "../lib/relationships";
+import { RELATIONSHIPS_TAB, relationshipsPollMs, subjectRelationshipsQuery } from "../lib/relationships";
 import { RELATED_PARAM } from "../lib/open_panel";
 import { dependenciesQuery, proposalsQuery } from "../lib/dependencies";
 import { createLooseRecords } from "../lib/loose_records";
@@ -240,7 +240,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   // The Overview's counts (#4036) are of the tab's own rows: read there alone, and
   // never for a component that reports on nothing else.
   const counting = () => leafTab() === "overview" && reportsOnOthers();
-  const relsQ = useRead(subjectRelationshipsQuery, () => !!component() && counting() && (["component", component()!.id] as const), { refetchInterval: LEAF_POLL_MS });
+  const relsQ = useRead(subjectRelationshipsQuery, () => !!component() && counting() && (["component", component()!.id] as const), { refetchInterval: (data) => relationshipsPollMs((data?.relationships ?? []).length) });
   const depsQ = useRead(dependenciesQuery, () => !!component() && counting() && ([component()!.id] as const), { refetchInterval: LEAF_POLL_MS });
   const counts = createMemo(() =>
     countRows(

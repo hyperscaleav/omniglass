@@ -75,6 +75,12 @@ export function upstreamOf(x: UpstreamRefs | null | undefined): Upstream | undef
 // The other end's own page.
 export const endHref = (kind: string, id: string) => (kind === "system" ? `/systems/${id}` : `/components/${id}`);
 
+// How often a page that is open reads its relationships again. A platform's list can be
+// megabytes, and a link on it changes seldom, so a long one is read less often; what is
+// pending is a small read of its own and keeps the short interval.
+const MANY = 1_000;
+export const relationshipsPollMs = (count: number): number => (count > MANY ? 30_000 : 5_000);
+
 // The same page where it lists what it is linked to (#4036): its Relationships
 // tab. A link that is there because of a relationship or a dependency opens it, so
 // its reader lands on the other side of that one.
