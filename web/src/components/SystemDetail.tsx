@@ -2,6 +2,10 @@ import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
 
 import { revalidate } from "@solidjs/router";
 import { useRead } from "../lib/read";
+import { approvalsOnQuery, waitingCount } from "../lib/approvals";
+import { END_PARAM, STATE_PARAM, createGridFilter } from "../lib/grid_filter";
+import { RELATED_PARAM } from "../lib/open_panel";
+import { RELATIONSHIPS_TAB } from "../lib/relationships";
 import HealthBadge from "./HealthBadge";
 import ImpactedBy from "./ImpactedBy";
 import HealthHistory from "./HealthHistory";
@@ -62,7 +66,7 @@ import { useNavigate } from "../lib/base";
 // pieces of systems. So this one view is what an operator lands on from a
 // room: the location as a card of context, then the system itself (health,
 // since-when, standard, slots only while something is missing) with its
-// four tabs (#3097), a component's: Overview reads top-down: Uptime first
+// five tabs (#3097, #4036), a component's: Overview reads top-down: Uptime first
 // (#3401), then the alarms (cause before arithmetic), the components as rows,
 // the standard's map.
 // Telemetry lists the system's own values; the Timeline is the history, the
@@ -193,8 +197,13 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     return parseStandardMap(raw === undefined ? undefined : JSON.stringify(raw));
   });
 
-  // Four tabs, the component page's (#3097): Overview, Telemetry, Timeline,
-  // Configure. Activity is retired: its events and logs are lanes on the
+  // What waits for someone to approve it (#3889): a link that would join something to
+  // this system, for the count on its Relationships tab.
+  const canDecide = () => can(me.data, "component", "update") && can(me.data, "system", "read");
+  const waitingQ = useRead(approvalsOnQuery, () => canDecide() && (["system", id()] as const), { refetchInterval: LEAF_POLL_MS });
+  const waiting = () => waitingQ.data?.length ?? 0;
+  // Five tabs, the component page's (#3097, #4036): Overview, Telemetry, Timeline,
+  // Relationships, Configure. Activity is retired: its events and logs are lanes on the
   // Timeline (#3096), its health history is the Timeline's Health lane, and
   // Uptime moved to Overview. The retired tab addresses map onto the tab that
   // absorbed them, so an old link still lands on its content (lib/tabstate,
@@ -203,9 +212,14 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     { key: "overview", label: "Overview" },
     { key: "telemetry", label: "Telemetry" },
     { key: "timeline", label: "Timeline" },
+    ...(can(me.data, "system", "read") ? [{ key: RELATIONSHIPS_TAB, label: waiting() > 0 ? `Relationships (${waitingCount(waiting())})` : "Relationships" }] : []),
     configureTab(me.data, "system"),
   ]);
-  const tabState = createTabState(props.host, tabs, { legacy: SYSTEM_LEGACY_TABS });
+  const tabState = createTabState(props.host, tabs, {
+    legacy: SYSTEM_LEGACY_TABS,
+    opens: { [RELATED_PARAM]: RELATIONSHIPS_TAB, [STATE_PARAM]: RELATIONSHIPS_TAB, [END_PARAM]: RELATIONSHIPS_TAB },
+  });
+  const grid = createGridFilter(props.host, tabState.select);
   const tab = tabState.active;
   // Uptime is the availability KPI over a fixed rolling 30 days (#2607,
   // health.md's service levels), not a troubleshooting readout: it reads the
@@ -432,6 +446,22 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
             range={range()}
           />
         </Show>
+        {/* What it is joined to, or could be (#4036); keyed, so another system is another grid. */}
+        <Show when={tab() === RELATIONSHIPS_TAB && id()} keyed>
+          {(sid) => (
+            <div data-testid="relationships-tab" class="p-4">
+              <RelationshipsPanel
+                kind="system"
+                id={sid}
+                canUpdate={can(me.data, "system", "update") && (listed()?.actions ?? ["update"]).includes("update")}
+                canDecide={canDecide()}
+                host={props.host}
+                range={range()}
+                filter={grid}
+              />
+            </div>
+          )}
+        </Show>
         <Show when={tab() === "overview" && vm()}>
               {(z) => (
                 <div data-testid="overview-tab" class="flex flex-col gap-5 p-4">
@@ -543,9 +573,6 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                       <MemberRows rows={members().rows} groups={members().groups} onOpen={openMember} />
                     </Show>
                   </section>
-                  <Show when={can(me.data, "system", "read")}>
-                    <RelationshipsPanel kind="system" id={id()} host={props.host} range={range()} canUpdate={can(me.data, "system", "update") && (systemsList.data?.find((s) => s.id === id())?.actions ?? ["update"]).includes("update")} />
-                  </Show>
                   {/* The rules evaluated on the system (#3257), as they apply
                       here, field by field inherited or overridden, authored on
                       what the server says the caller may. */}

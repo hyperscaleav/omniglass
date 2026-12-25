@@ -15,7 +15,7 @@ const listed = (words: string[]) => (words.length < 2 ? words.join("") : `${word
 // MatchFacts is what the driver's match looked up for a record and what came of
 // it (#3760, #3889), a line for each fact, with a link to each thing the caller
 // can read. approvals is the service whose Approvals the reader can open.
-export default function MatchFacts(props: { match: RecordMatch; approvals?: string }): JSX.Element {
+export default function MatchFacts(props: { match: RecordMatch; approvals?: string; class?: string }): JSX.Element {
   const m = () => props.match;
   const found = () => m().candidates ?? [];
   // The service's other records on the same thing: some by name, then how many
@@ -56,7 +56,7 @@ export default function MatchFacts(props: { match: RecordMatch; approvals?: stri
   };
   return (
     <Show when={m().matched_on.field}>
-      <MatchedOn on={m().matched_on}>
+      <MatchedOn on={m().matched_on} class={props.class}>
         <Show when={facts()}>{(f) => <span class="text-muted">{f()}</span>}</Show>
         <Show when={m().rejected}>
           <span class="text-muted">rejected</span>

@@ -75,11 +75,11 @@ export function upstreamOf(x: UpstreamRefs | null | undefined): Upstream | undef
 // The other end's own page.
 export const endHref = (kind: string, id: string) => (kind === "system" ? `/systems/${id}` : `/components/${id}`);
 
-// The same page where it lists what it is linked to (#4036): a component's
-// Relationships tab. A link that is there because of a relationship or a
-// dependency opens it, so its reader lands on the other side of that one.
+// The same page where it lists what it is linked to (#4036): its Relationships
+// tab. A link that is there because of a relationship or a dependency opens it, so
+// its reader lands on the other side of that one.
 export const RELATIONSHIPS_TAB = "relationships";
-export const relationshipsHref = (kind: string, id: string) => (kind === "system" ? endHref(kind, id) : `${endHref(kind, id)}?tab=${RELATIONSHIPS_TAB}`);
+export const relationshipsHref = (kind: string, id: string) => `${endHref(kind, id)}?tab=${RELATIONSHIPS_TAB}`;
 
 // A PanelRow is one relationship seen from this page.
 export type PanelRow = {

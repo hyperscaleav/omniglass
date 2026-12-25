@@ -52,6 +52,19 @@ export async function listApprovals(kind: string, location: string, upstream = "
 
 export const approvalsQuery = query(listApprovals, `${APPROVALS_PREFIX}/list`);
 
+// What waits on one component, at either end of the link, or on one system.
+export async function listApprovalsOn(kind: "component" | "system", id: string): Promise<Approval[]> {
+  const { data, error } = await api.GET("/approvals", { params: { query: { [kind]: id } } });
+  if (error) throw error;
+  return (data?.approvals ?? []) as Approval[];
+}
+
+export const approvalsOnQuery = query(listApprovalsOn, `${APPROVALS_PREFIX}/on`);
+
+// decideApprovals approves or rejects a batch, each with the choice it links to.
+export const decideApprovals = (which: "approve" | "reject", batch: { id: string; choice?: string }[]): Promise<ApprovalResult[]> =>
+  which === "approve" ? approve(batch) : reject(batch.map((x) => x.id));
+
 export async function approve(items: { id: string; choice?: string }[]): Promise<ApprovalResult[]> {
   const { data, error } = await api.POST("/approvals:approve", { body: { items } });
   if (error) throw error;

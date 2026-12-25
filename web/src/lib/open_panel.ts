@@ -8,7 +8,6 @@ import type { DetailHost } from "./tabstate";
 // a link to it opens it. A blade keeps it to itself, as it does its tab, so the
 // page under it neither changes nor drops it (#4036).
 export const RELATED_PARAM = "related";
-export const UNMATCHED_KEY = "unmatched:";
 
 export type OpenPanel = {
   key: () => string | undefined;
@@ -35,19 +34,12 @@ function keyState(host: DetailHost): { key: () => string | undefined; set: (key:
 
 export function createOpenPanel(o: {
   host: DetailHost;
-  // Whether a key is one of this list's: two lists on one tab share the address.
-  mine: (key: string) => boolean;
   // Whether the open key names a row, and whether the reads that say so have answered.
   known: (key: string) => boolean;
   ready: () => boolean;
-  // What the list tidies once its panel has closed.
-  onClosed?: () => void;
 }): OpenPanel {
   const state = keyState(o.host);
-  const key = () => {
-    const k = state.key();
-    return k !== undefined && o.mine(k) ? k : undefined;
-  };
+  const key = state.key;
   // Closing follows the value drawer's way (TelemetryTab.closeDrawer): the
   // drawer plays its exit, then the address drops the key as a step of its own,
   // so Back opens the panel again, and the row it came from takes the focus.
@@ -58,7 +50,6 @@ export function createOpenPanel(o: {
     setTimeout(() => {
       state.set(undefined);
       setClosing(false);
-      o.onClosed?.();
       if (k) document.querySelector<HTMLElement>(`[data-panel-key="${CSS.escape(k)}"] button`)?.focus();
     }, 0);
   };

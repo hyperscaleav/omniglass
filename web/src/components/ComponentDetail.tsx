@@ -5,15 +5,16 @@ import TabRail from "./TabRail";
 import ConfigureFace from "./ConfigureFace";
 import PortsCard from "./PortsCard";
 import { portsQuery } from "../lib/ports";
-import { approvalsQuery, waitingCount } from "../lib/approvals";
+import { approvalsOnQuery, waitingCount } from "../lib/approvals";
 import { RELATIONSHIPS_TAB, subjectRelationshipsQuery } from "../lib/relationships";
 import { RELATED_PARAM } from "../lib/open_panel";
-import { joinRows, joinedCounts } from "../lib/joined";
-import { dependenciesQuery } from "../lib/dependencies";
+import { dependenciesQuery, proposalsQuery } from "../lib/dependencies";
 import { createLooseRecords } from "../lib/loose_records";
 import { unmatchedRecordsQuery } from "../lib/service_records";
-import RelationshipsTab from "./RelationshipsTab";
-import RelationshipCounts, { type RelationshipPlace } from "./RelationshipCounts";
+import RelationshipsPanel from "./RelationshipsPanel";
+import RelationshipCounts from "./RelationshipCounts";
+import { END_PARAM, STATE_PARAM, createGridFilter } from "../lib/grid_filter";
+import { gridCounts, gridRows, pendingCount } from "../lib/relationship_grid";
 import Button from "./Button";
 import { Plus, RefreshCw } from "./icons";
 import SystemsStrip, { type StripSystem } from "./SystemsStrip";
@@ -129,7 +130,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   // Activity's commands, events and logs moved onto the Timeline (#3093), so an
   // older ?tab=activity (or ?tab=events, ?tab=logs) address lands there. The lists
   // of what it is linked to moved off the Overview (#4036), so an older address
-  // that opened one lands on Relationships, whose tab counts what waits.
+  // that opened one lands on Relationships, whose tab counts what is pending.
   const [waiting, setWaiting] = createSignal(0);
   const leafTabs = createMemo(() => [
     { key: "overview", label: "Overview" },
@@ -138,7 +139,8 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
     { key: RELATIONSHIPS_TAB, label: waiting() > 0 ? `Relationships (${waitingCount(waiting())})` : "Relationships" },
     configureTab(me.data, "component"),
   ]);
-  const tabState = createTabState(props.host, leafTabs, { legacy: { activity: "timeline", events: "timeline", logs: "timeline" }, opens: { [RELATED_PARAM]: RELATIONSHIPS_TAB } });
+  const tabState = createTabState(props.host, leafTabs, { legacy: { activity: "timeline", events: "timeline", logs: "timeline" }, opens: { [RELATED_PARAM]: RELATIONSHIPS_TAB, [STATE_PARAM]: RELATIONSHIPS_TAB, [END_PARAM]: RELATIONSHIPS_TAB } });
+  const grid = createGridFilter(props.host, tabState.select);
   const leafTab = tabState.active;
   // The time range (#2304): the metrics grid and the timeline read over it. A
   // blade opens on its page's range and keeps its own.
@@ -212,11 +214,10 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   // Its ports (#3808), on the same poll, so a port going down shows.
   const portsQ = useRead(portsQuery, () => !!component() && ([id()] as const), { refetchInterval: LEAF_POLL_MS });
   const canUpdate = () => can(me.data, "component", "update") && (Array.isArray(component()?.actions) ? component()!.actions!.includes("update") : true);
-  // What waits for an approver on its records (#3889), for the count on the
-  // Relationships tab. Only a component that reports on others has any: one that
-  // manages or schedules something, or did, or a new one whose records are all
-  // unmatched. It stays one after the last of them is linked, though the
-  // components list was read before that.
+  // Its unmatched records, for the Overview's counts. Only a component that reports on
+  // others has any: one that manages or schedules something, or did, or a new one
+  // whose records are all unmatched. It stays one after the last of them is linked,
+  // though the components list was read before that.
   const unmatchedQ = useRead(unmatchedRecordsQuery, () => !!component() && canUpdate() && ([component()!.id] as const), {
     refetchInterval: (data) => (leafTab() === "overview" && (component()?.reports_on_others || (data?.records ?? []).length > 0) ? LEAF_POLL_MS : false),
   });
@@ -225,28 +226,27 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
     on: !!component()?.reports_on_others || (unmatchedQ.data?.records ?? []).length > 0 || (was?.id === id() && was.on),
   }));
   const reportsOnOthers = () => reports().on;
-  const waitingQ = useRead(approvalsQuery, () => canUpdate() && reportsOnOthers() && (["", "", component()!.id] as const), { refetchInterval: LEAF_POLL_MS });
-  createEffect(() => waitingQ.data?.length ?? 0, (n) => { setWaiting(n); });
-  // What waits: undefined until it is known, and none for a reader it is not asked
-  // for or one it could not be read for.
-  const waitingRows = () => (canUpdate() && reportsOnOthers() && waitingQ.isPending ? undefined : (waitingQ.data ?? []));
-  // Its unmatched records, less the ones waiting: a record shows in one place.
-  const loose = createLooseRecords(() => unmatchedQ.data && (unmatchedQ.data.records ?? []), waitingRows);
-  // The Overview's counts of what it is joined to (#4036) are of the same rows its
-  // tab lists: read there alone, and never for a component that reports on nothing
-  // else.
+  // What waits for someone to approve it (#3889, #2875), at either end of the link: on
+  // its own records, and what a platform or a network switch would link to it. The tab
+  // counts it on every component.
+  const canDecide = () => can(me.data, "component", "update");
+  const waitingQ = useRead(approvalsOnQuery, () => !!component() && canDecide() && (["component", component()!.id] as const), { refetchInterval: LEAF_POLL_MS });
+  const proposalsQ = useRead(proposalsQuery, () => !!component() && ([component()!.id] as const), { refetchInterval: LEAF_POLL_MS });
+  createEffect(() => pendingCount(waitingQ.data, proposalsQ.data), (n) => { setWaiting(n); });
+  // Its unmatched records, less the ones waiting: a record is in one state.
+  const loose = createLooseRecords(() => unmatchedQ.data && (unmatchedQ.data.records ?? []), () => (canDecide() && waitingQ.isPending ? undefined : (waitingQ.data ?? [])));
+  // The Overview's counts (#4036) are of the grid's own rows: read there alone, and
+  // never for a component that reports on nothing else.
   const counting = () => leafTab() === "overview" && reportsOnOthers();
   const relsQ = useRead(subjectRelationshipsQuery, () => !!component() && counting() && (["component", component()!.id] as const), { refetchInterval: LEAF_POLL_MS });
   const depsQ = useRead(dependenciesQuery, () => !!component() && counting() && ([component()!.id] as const), { refetchInterval: LEAF_POLL_MS });
-  const joined = createMemo(() =>
-    relsQ.isPending || depsQ.isPending ? { systems: 0, components: 0 } : joinedCounts(joinRows("component", component()?.id ?? id(), relsQ.data?.relationships, depsQ.data)),
+  const counts = createMemo(() =>
+    gridCounts(
+      !counting() || relsQ.isPending || depsQ.isPending
+        ? []
+        : gridRows({ kind: "component", id: component()?.id ?? id(), relationships: relsQ.data?.relationships, dependencies: depsQ.data, approvals: waitingQ.data, proposals: proposalsQ.data, unmatched: loose() }),
+    ),
   );
-  // The place on the tab a count opened, until the tab has shown it.
-  const [place, setPlace] = createSignal<RelationshipPlace>();
-  const openPlace = (p: RelationshipPlace) => {
-    setPlace(p);
-    tabState.select(RELATIONSHIPS_TAB);
-  };
   // An operator's remove (the audited soft DELETE): the instance leaves the table, and
   // the reads that count instances or hold an alarm on one read it again.
   const removeRow = async (instance: string, reads: { endpoint: string; poll: string }[]) => {
@@ -274,7 +274,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
       portsQ.isSuccess && (portsQ.data?.ports ?? []).length === 0 &&
       lifecycle().length === 0 &&
       !unmatchedQ.isLoading && (!reportsOnOthers() || (relsQ.isSuccess && depsQ.isSuccess)) &&
-      joined().systems + joined().components + waiting() + (unmatchedQ.data?.records ?? []).length === 0,
+      counts().systems + counts().components + waiting() + (unmatchedQ.data?.records ?? []).length === 0,
   );
 
   const product = createMemo(() => (products.data ?? []).find((p) => p.name === component()?.product));
@@ -453,16 +453,9 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
             {/* What it is linked to (#4036); keyed, so another component is another list. */}
             <Show when={leafTab() === RELATIONSHIPS_TAB && component()?.id} keyed>
               {(cid) => (
-                <RelationshipsTab
-                  id={cid}
-                  canUpdate={canUpdate()}
-                  canDecide={can(me.data, "component", "update")}
-                  waiting={waitingRows()}
-                  host={props.host}
-                  range={range()}
-                  place={place()}
-                  onPlaced={() => setPlace(undefined)}
-                />
+                <div data-testid="relationships-tab" class="p-4">
+                  <RelationshipsPanel kind="component" id={cid} canUpdate={canUpdate()} canDecide={canDecide()} host={props.host} range={range()} filter={grid} />
+                </div>
               )}
             </Show>
             <Show when={leafTab() === "overview"}>
@@ -476,15 +469,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                   record={(a) => activeAlarms().find((x) => x.id === a.id)}
                 />
                 {/* What it manages, in numbers; the lists are on the tab (#4036). */}
-                <RelationshipCounts
-                  systems={joined().systems}
-                  components={joined().components}
-                  waiting={waiting()}
-                  unmatched={loose()?.length ?? 0}
-                  error={relsQ.error ?? depsQ.error}
-                  onRetry={() => { relsQ.refetch(); depsQ.refetch(); }}
-                  onOpen={openPlace}
-                />
+                <RelationshipCounts counts={counts()} error={relsQ.error ?? depsQ.error} onRetry={() => { relsQ.refetch(); depsQ.refetch(); }} onOpen={grid.open} />
                 {/* At a glance (#3162, #3069): its starred values, below Alarms. */}
                 <AtAGlance
                   id={id()}
