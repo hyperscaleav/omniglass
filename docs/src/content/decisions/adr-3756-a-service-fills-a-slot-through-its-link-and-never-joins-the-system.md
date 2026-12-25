@@ -44,8 +44,8 @@ refs: [3756, 3624, 3755, 3760, 3869, 3889, 3062]
   12. **One lock stands for every fill of a service.** Each write that puts a service in a slot shares it, and a
      write that changes what a slot asks for takes it alone. A slot of a standard is one row for every system
      built to it, so one edit can fill thousands, and a lock for each system would fill the database's lock table.
-     With one platform on 3,000 systems, all of them read its outage within 16 seconds, and an edit of one took at most
-     35 ms meanwhile.
+     With one platform on 3,000 systems, all of them read its outage within 19 seconds, and an edit of one took at most
+     42 ms meanwhile. Evaluating values costs about 5% more than with three shipped rules.
 - **Rejected:**
   - The service as a member of each system it serves. See the context; it would also have to be left out of every
     list of what is in a system.
