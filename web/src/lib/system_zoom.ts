@@ -57,7 +57,7 @@ export type SlotOccupant = {
   position: number;
 };
 
-export type SlotService = { label: string; health: HealthSlotServiceBody["health"]; presence: HealthSlotServiceBody["presence"] };
+export type SlotService = { label: string; health: HealthSlotServiceBody["health"]; presence?: HealthSlotServiceBody["presence"] };
 
 export type SlotVM = {
   name: string;
