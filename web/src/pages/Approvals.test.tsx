@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { cleanup, screen, waitFor, fireEvent, within, renderRoutes } from "../testing/render";
 import Approvals from "./Approvals";
 import { type Me } from "../lib/auth";
@@ -372,6 +372,42 @@ describe("Approvals", () => {
     await mount({ list: () => [] });
     expect(await screen.findByTestId("approvals-empty")).toBeTruthy();
     expect(screen.getByText("Nothing waits for you")).toBeTruthy();
+  });
+
+  it("reads the list again every 10 seconds, with no loading state, and keeps what a person picked", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    let rows: Approval[] = [ambiguous, move];
+    let reads = 0;
+    await mount({ list: () => ((reads += 1), rows.map((r) => ({ ...r }))) });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(screen.getByTestId("approvals-count").textContent).toBe("2");
+
+    // Pick a row, choose a candidate in another, and leave its list open.
+    fireEvent.click(within(screen.getByTestId("approval-link_move-D-500")).getByRole("checkbox"));
+    const amb = () => screen.getByTestId("approval-ambiguous_match-D-415A");
+    const combo = within(within(amb()).getByTestId("approval-choice")).getByRole("combobox") as HTMLInputElement;
+    await pickInPicker(combo, "Codec 2");
+    await vi.advanceTimersByTimeAsync(100);
+    await typeInPicker(combo, "");
+    expect(screen.getByRole("listbox")).toBeTruthy();
+
+    // Someone else decides one item and the match proposes another.
+    rows = [ambiguous, first];
+    const before = reads;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(reads).toBeGreaterThan(before);
+
+    // The new item shows, the decided one is gone, and nothing flashed.
+    expect(screen.getByTestId("approval-first_match-D-600")).toBeTruthy();
+    expect(screen.queryByTestId("approval-link_move-D-500")).toBeNull();
+    // The decided item's pick is dropped from the count; the other pick stays.
+    expect(screen.getByTestId("approvals-count").textContent).toBe("1 of 2 picked");
+    expect(screen.queryByTestId("approvals-loading")).toBeNull();
+    // The choice and the open list on the row that stayed are as they were.
+    expect((within(within(amb()).getByTestId("approval-choice")).getByRole("combobox") as HTMLInputElement).value).toBe("Codec 2");
+    expect(screen.getByRole("listbox")).toBeTruthy();
+    expect((within(amb()).getByRole("checkbox", { hidden: true }) as HTMLInputElement).checked).toBe(true);
+    vi.useRealTimers();
   });
 
   it("says why a reader without component:update sees nothing", async () => {
