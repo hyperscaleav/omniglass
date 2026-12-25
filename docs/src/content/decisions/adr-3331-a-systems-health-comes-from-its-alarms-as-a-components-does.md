@@ -3,7 +3,7 @@ title: "A system's health comes from its alarms, as a component's does"
 date: 2026-12-16
 status: "Accepted"
 summary: "One path decides health for components and systems: rules raise alarms, and a system's health is its worst open alarm. Three shipped rules, `component-outage` (High), `component-degraded` (Average) and `system-incomplete` (Warning, no change to health), run once for a system and are bound at the platform. A slot's quorum decides when a fault matters, so a spare covers it; quorum 0 makes a slot optional; a component in no slot always counts. Warnings change no health. Slot impact and the `incomplete` health state are gone. What is installed decides which setup of a choice is in use. An upgraded install keeps each system's last health until the new rules have run."
-refs: [3331, 3645, 3656, 3657, 3697, 3648, 50, 1002, 2895, 3102, 3200, 3363, 3624]
+refs: [3331, 3756, 3645, 3656, 3657, 3697, 3648, 50, 1002, 2895, 3102, 3200, 3363, 3624]
 ---
 
 - **Date:** 2026-12-16 | **Status:** Accepted | **Pages:** [health](/concepts/health-and-alarms/health/), [alarms and actions](/concepts/health-and-alarms/alarms-actions/), [standards](/admin-guide/catalog/standards/), [core entities](/concepts/fleet/core-entities/#system-slots-what-a-system-needs-filled), [relationships](/concepts/fleet/relationships/#alarms)
@@ -26,6 +26,9 @@ refs: [3331, 3645, 3656, 3657, 3697, 3648, 50, 1002, 2895, 3102, 3200, 3363, 362
      its quorum. `builtin/component-degraded` raises an Average alarm when a component has an alarm
      that means degraded and its slot has fewer healthy components than its quorum.
      `builtin/system-incomplete` raises a Warning when any slot has fewer components than its quorum.
+     (**Amended (#3756):** five rules ship. A service in a slot has two of its
+     own at Average, and the two component rules leave services out,
+     [ADR-3756](/developer/architecture/decisions/adr-3756/).)
      Each opens at most one alarm on a system. *Working* means no open alarm with the effect outage.
      *Healthy* means no open alarm with the effect outage or degraded. Both are counted from alarms,
      never from `health`, and the rules match on the alarm's effect, so a severity level someone adds

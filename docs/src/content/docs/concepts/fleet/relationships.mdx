@@ -326,8 +326,14 @@ To put a service in a slot by hand, assign it like any component. It needs a lin
 Meeting Platform can't fill Meeting service: it has no record linked to this system. Link one first
 ```
 
+**When the service fails, the system reads degraded.** That is so when the service is down, and when it works but no
+longer lists the system. Two [shipped rules](/admin-guide/catalog/standards/#the-rules-that-ship) decide it, and you can
+change either for one standard or one system. A link the service has never reported on does not count as in the slot yet,
+so the slot reads empty, with a Warning, until it does. That is the few seconds after you approve a link, or for as long as a
+record typed by hand is wrong.
+
 **A service in a slot gives nobody more access.** Someone who can read the system sees the service's name and
-health there, and nothing else of it. A system rule reads its alarms, never its values, since those are
+health there, whether it lists the system, and nothing else of it. A system rule reads its alarms, never its values, since those are
 about every system the service looks after
 ([ADR-3756](/developer/architecture/decisions/adr-3756/)).
 
@@ -948,13 +954,10 @@ generated from them.
   system, the newest value is the one a system rule reads, so only that service is listed.
 - **A service leaves a list at the next evaluation unless its relationship ended.** If its endpoint is
   deleted or its driver stops sending the key, it stays on the list until the rule next evaluates.
-- **A system's missing record raises no alarm of its own.** The server writes `listed-by-service` on the
-  system, but the shipped rule watches components only
+- **A system's missing record raises an alarm only when the service fills a slot there.** The server writes `listed-by-service` on the
+  system either way, but the shipped rule that reads it watches components only
   ([#3748](https://github.com/hyperscaleav/omniglass/issues/3748)).
 - **A booking service cannot fill a slot yet.** It schedules a system and does not manage it, and only a
   manages relationship fills a slot. Its slot comes with the bookings work
   ([#3062](https://github.com/hyperscaleav/omniglass/issues/3062)).
-- **A service in a slot counts like any component there.** So when a meeting platform goes down, every system
-  whose slot needs it reads as down, even where the people in it can carry on without the platform. A rule
-  of its own for services comes with [#3756](https://github.com/hyperscaleav/omniglass/issues/3756). Until then, a
-  quorum of 0 on the slot keeps the platform's trouble off the system.
+

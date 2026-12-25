@@ -282,10 +282,11 @@ A location's health is the **worst** of every system placed anywhere beneath it,
 when one system anywhere beneath it is out. It lists only the systems you can open, so when your access
 reaches the location but not the system at fault, the location reads worse than every system it lists. A system's health is the worst of its **own open alarms**,
 and the line beside it names the alarm behind it and its slots, then **caused by** and the component or
-child system it started at. Three shipped rules raise those alarms. A fault in a slot matters only when
+child system it started at. [Shipped rules](/admin-guide/catalog/standards/#the-rules-that-ship) raise those alarms. A fault in a slot matters only when
 the slot has fewer working components than its quorum, so a spare covers for a failure: a High or Disaster
 alarm on a component then raises a High alarm on the system (**outage**), and an Average alarm raises an
-Average one (**degraded**). A component in the system that fills **no slot** always counts, since nothing
+Average one (**degraded**). A service the system needs, such as a meeting platform, raises an Average one
+(**degraded**) when it is down or no longer lists the system. A component in the system that fills **no slot** always counts, since nothing
 covers for it. A slot with fewer components in it than its quorum raises a Warning, which changes no
 health. A system-level rule such as "more than one microphone has failed" or "the lecture hall
 is too hot" is a [system event rule](/admin-guide/catalog/standards/#system-event-rules) somebody writes

@@ -483,13 +483,15 @@ Writing one, binding it and overriding it is on [standards](/admin-guide/catalog
 
 ### The shipped system rules
 
-Three official system rules pass component alarms up to every system, bound at the platform. A system's
+Five official system rules pass the alarms of components and services up to every system, bound at the platform. A system's
 health is the worst of its open alarms, so these rules are how a component's fault reaches it.
 
 | Rule | Fires when | Alarm | Health |
 |---|---|---|---|
 | `component-outage` | A component has an alarm that means outage, and its slot has fewer working components than its quorum | High | Outage |
 | `component-degraded` | A component has an alarm that means degraded, and its slot has fewer healthy components than its quorum | Average | Degraded |
+| `service-outage` | A service is down, and its slot has fewer working services than its quorum | Average | Degraded |
+| `not-listed-by-needed-service` | A service in a slot no longer lists the system, and the slot has fewer working services than its quorum | Average | Degraded |
 | `system-incomplete` | Any slot has fewer components than its quorum | Warning | No change |
 
 A component in no slot always counts. Each rule opens at most one alarm on a system, and the alarm names
@@ -497,7 +499,8 @@ only the faults that raise it, each with its slot when it has one, in `alarm_slo
 system that fills a slot). A second failing component, or one being replaced while another still fails, keeps the
 alarm open. It clears when the faults behind it clear. Quorum 0 makes a slot optional, so nothing in it
 raises an alarm on the system. A member is working unless it has an open alarm that means outage, and
-healthy unless it has one that means outage or degraded; in a slot that holds systems, the member is a
+healthy unless it has one that means outage or degraded. A service in a slot also stops working when it
+[no longer lists the system](/concepts/fleet/relationships/#when-a-service-stops-listing-something). In a slot that holds systems, the member is a
 system that fills the slot, counted by its own alarms the same way. These rules read alarms, never `health`, and they
 match on the alarm's effect, not the level's name, so a severity level you add counts too. A standard or a
 system turns a rule off or changes it with a binding override, as for any shipped rule. The rules in full,
@@ -1006,7 +1009,7 @@ sustain `system_event_rule_state` (with the time the sustain runs out), the firi
     clear_criteria: 'Overrides the clear criteria here; NULL inherits',
     fire_sustain: 'Overrides the fire sustain here, a duration as on every rule kind; NULL inherits',
     clear_sustain: 'Overrides the clear sustain here; NULL inherits',
-    official: 'A binding the platform ships: overridden, never deleted. Three ship, one each for component-outage, component-degraded and system-incomplete, on every system',
+    official: 'A binding the platform ships: overridden, never deleted. Each shipped system rule has one, on every system',
   }}
 />
 

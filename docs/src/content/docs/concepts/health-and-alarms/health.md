@@ -24,7 +24,7 @@ an alarm on a component
      (none, degraded or outage)
 
 an alarm on a system, raised by a system event rule
-  (the three shipped rules pass component alarms up)
+  (the shipped rules pass the alarms of components and services up)
   -> the system's health moves by the effect its severity level declares
     -> a location takes the worst of the systems and locations under it
 ```
@@ -42,11 +42,13 @@ an alarm on a system, raised by a system event rule
 - A **system that fills a slot** (one that holds systems) is working and healthy the same
   way, by its own alarms. The parent counts the child's alarms, never its health, so health never moves
   health. A system in no slot moves nothing above it.
-- A **service that fills a slot**, such as a meeting platform, is working and healthy the same way, by its own
-  alarms. It fills the slot [through its link](/concepts/fleet/relationships/#how-a-service-fills-a-slot) and is
-  no member of the system.
-- A fault reaches its system's health only through an alarm on the system. Three shipped rules pass
-  component alarms up. The system takes the worst of its open alarms; a location takes the worst across
+- A **service that fills a slot**, such as a meeting platform, fills it
+  [through its link](/concepts/fleet/relationships/#how-a-service-fills-a-slot) and is no member of the system. It is
+  working unless it has an open alarm that means outage, or it
+  [no longer lists the system](/concepts/fleet/relationships/#when-a-service-stops-listing-something). One that never
+  reported the system does not count as in the slot yet.
+- A fault reaches its system's health only through an alarm on the system. The shipped rules pass
+  component and service alarms up. The system takes the worst of its open alarms; a location takes the worst across
   its subtree.
 
 A component's health and a system's are made the same way, from their alarms
@@ -57,19 +59,30 @@ A component's health and a system's are made the same way, from their alarms
 
 A system's health is its worst open alarm, and `healthy` when no alarm on it affects health. Every alarm
 on a system is raised by a [system event rule](/admin-guide/catalog/standards/#system-event-rules) bound
-to the system, its standard or the platform. Three shipped rules are bound at the platform, so every
+to the system, its standard or the platform. Five shipped rules are bound at the platform, so every
 system has them:
 
 | Rule | Fires when | Alarm on the system | Health |
 |---|---|---|---|
 | `component-outage` | A component has a High or Disaster alarm, and its slot has fewer working components than its quorum | High | Outage |
 | `component-degraded` | A component has an Average alarm, and its slot has fewer healthy components than its quorum | Average | Degraded |
+| `service-outage` | A service is down, and its slot has fewer working services than its quorum | Average | Degraded |
+| `not-listed-by-needed-service` | A service in a slot no longer lists the system, and the slot has fewer working services than its quorum | Average | Degraded |
 | `system-incomplete` | Any slot has fewer components than its quorum | Warning | No change |
 
 A rule runs once for the system, not once for each slot, and opens at most one alarm. The alarm names
 only the faults that raise it, so a dead spare in another slot is not named. A standard or a system turns
 a shipped rule off or changes it, as for any shipped rule. The
 [standards page](/admin-guide/catalog/standards/#the-rules-that-ship) shows the rules in full.
+
+**A service has rules of its own.** Losing the meeting platform rarely stops an auditorium: people in it can
+still show slides and be heard. So it degrades the system, where a dead projector takes it out. If a
+system is no use without its platform, raise `service-outage` to High on its standard, and the displays' rules stay as
+they were. A platform that is down reaches every system it serves, and each reads as impacted by it, under the one
+alarm. A platform that works but drops one system degrades that system alone, and the trouble reads as the system's own.
+One cause never raises both rules: nobody can say whom a platform that is down still lists. A service
+that is only degraded moves no system
+([ADR-3756](/developer/architecture/decisions/adr-3756/)).
 
 A rule you write can say what counting components never could. Some faults are true of no single box:
 the control processor routes `hdmi1` to the projection slot while the projector sits on `hdmi3`, or the

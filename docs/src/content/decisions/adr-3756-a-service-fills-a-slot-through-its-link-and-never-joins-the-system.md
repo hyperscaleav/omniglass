@@ -2,7 +2,7 @@
 title: "A service fills a slot through its link and never joins the system"
 date: 2026-12-24
 status: Accepted
-summary: "A meeting platform fills a system's slot through the manages relationship that links its record to the system, so one approval links it and fills the slot. It never becomes a member of the system. A slot asks for it by its component type, like any other. A system rule reads its alarms and never its values. Everyone who can read the system sees its name and health in the slot."
+summary: "A meeting platform fills a system's slot through the manages relationship that links its record to the system, so one approval links it and fills the slot. It never becomes a member of the system. A slot asks for it by its component type, like any other. A system rule reads its alarms and never its values: one shipped rule for a service that is down, and one for a service that no longer lists the system, both degrading it. Everyone who can read the system sees its name and health in the slot."
 refs: [3756, 3624, 3755, 3760, 3869, 3889, 3062]
 ---
 
@@ -28,7 +28,17 @@ refs: [3756, 3624, 3755, 3760, 3869, 3889, 3062]
   8. **The slot names it to every reader of the system**, by name, label and health, with its id only for someone
      who may read it. A person whose system is down because of a platform must be able to see that
      ([ADR-3869](/developer/architecture/decisions/adr-3869/)). No grant reaches further because of a fill.
-  9. **One lock stands for every fill of a service.** Each write that puts a service in a slot shares it, and a
+  9. **Two shipped rules say what it means, both at Average.** `service-outage`: a service this system needs is down.
+     `not-listed-by-needed-service`: it works, but no longer lists this system. They are two facts, and a person does
+     something different about each: wait for the platform or call its vendor, or put the system back on the platform's
+     list. Components already have a rule for each (Not heard, and Not listed by its service). Two rules also let a customer raise
+     one and leave the other. One cause never raises both: a service that is down can't be said to have dropped
+     anyone. The two component rules leave services out, so changing one of these touches no display.
+  10. **Degraded, not outage.** Most systems still work without the service. A standard that does not raises the
+     severity in its own override.
+  11. **A link never reported on fills nothing yet.** The slot stays short, with the Warning an empty slot has, so a
+     record typed wrong by hand does not read as a working platform.
+  12. **One lock stands for every fill of a service.** Each write that puts a service in a slot shares it, and a
      write that changes what a slot asks for takes it alone. A slot of a standard is one row for every system
      built to it, so one edit can fill thousands, and a lock for each system would fill the database's lock table.
 - **Rejected:**
@@ -37,5 +47,8 @@ refs: [3756, 3624, 3755, 3760, 3869, 3889, 3062]
   - A kind of slot of its own for services, or a "services this system needs" list beside the slots. Both are a
     second way to say what a system needs.
   - Filling the first slot that fits when several do. It would be right by luck, and nobody would look again.
+  - One rule for both failures. An alarm has one message, so it would have to say "is down, or no longer lists it", and
+    a customer could not change one alone.
+  - A setting on the slot for how much losing it matters. A rule already says that, and is changed per standard and per system.
   - Counting the service among the ones a reader may not open, as for a hidden component. "1 not visible to you"
     beside a red system tells the reader nothing about what is wrong.
