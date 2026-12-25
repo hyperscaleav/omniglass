@@ -124,7 +124,7 @@ export type MemberContext = {
 export function memberModel(body: SystemBody, ctx: MemberContext): { rows: MemberRow[]; groups: MemberGroup[] } {
   const serviceRow = (c: ComponentCard, service: NonNullable<ComponentCard["service"]>, slot: string): MemberRow => ({
     kind: "component", id: c.componentId, name: c.name, label: service.label, slot, service: true,
-    product: ctx.product(c.componentId), icon: ctx.icon(c.componentId), health: service.health, alarm: ctx.alarm(c.componentId), also: [], noSlot: false,
+    product: ctx.product(c.componentId), icon: ctx.icon(c.componentId), health: service.health ?? null, alarm: ctx.alarm(c.componentId), also: [], noSlot: false,
   });
   const row = (c: ComponentCard, slot: string): MemberRow => (c.service ? serviceRow(c, c.service, slot) : c.systemId !== undefined ? childRow(c, c.systemId, slot) : {
     kind: "component",
