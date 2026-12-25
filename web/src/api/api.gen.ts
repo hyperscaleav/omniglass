@@ -6708,8 +6708,10 @@ export type FleetSystemBody = {
   /** The system's uuid, the address a renderer navigates by */
   id: string;
   label: string;
-  /** The uuid of the location this system is placed at; absent when it is placed nowhere or at a location the caller may not read (above then says where it is) */
+  /** The uuid of the location this system is at: its own or, when it has none, that of the nearest system above it that has one (location_inherited says so). Absent when neither has one, or when the caller may not read the location (above then says where it is) */
   location?: string;
+  /** True when the system has no location of its own, and location or above is where the system it belongs to is. Absent otherwise */
+  location_inherited?: boolean;
   name: string;
 };
 

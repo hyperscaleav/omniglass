@@ -303,6 +303,11 @@ floor and building it is in. A location they may not open is its name as plain t
 health, count, tag or type for it, and nothing about what else is in it, and opening it is still refused.
 This means that giving someone one system tells them the names of the locations above it.
 
+A system inside another, with no location of its own, is where the nearest system above it with a
+location is. Someone given only the inner system sees the names of the locations above that place, by the
+same rule. The answer says the location is not the system's own (`location_inherited`). It says nothing
+of the outer system: not its id, its health, or what else is in it.
+
 In the API this is the `above` list of `GET /views/fleet`, given only for a row whose location the caller
 may not read:
 

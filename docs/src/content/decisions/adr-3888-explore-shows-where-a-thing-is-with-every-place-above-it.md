@@ -2,7 +2,7 @@
 title: "Explore shows where a thing is, with every place above it"
 date: 2026-12-24
 status: Accepted
-summary: "Whatever you can open in Explore sits at its real spot in the tree, under every location above it up to the top. A location you may not open is its name as plain text: no id, link, health, count, tag or type, and nothing about what else is in it. A thing with no location sits under Not placed. The group \"Placed nowhere you can see\" is gone. Extends the rule of ADR-3869 from the one location to all the ones above it."
+summary: "Whatever you can open in Explore sits at its real spot in the tree, under every location above it up to the top. A location you may not open is its name as plain text: no id, link, health, count, tag or type, and nothing about what else is in it. A system inside another, with none of its own, sits where the nearest system above it with a location is; a thing with no location sits under Not placed. The group \"Placed nowhere you can see\" is gone. Extends the rule of ADR-3869 from the one location to all the ones above it."
 refs: [3888, 3869, 3886, 861]
 ---
 
@@ -26,6 +26,11 @@ refs: [3888, 3869, 3886, 861]
   5. **Two places with one label.** Names are unique under a parent, so the path of names tells any two
      places apart. The console keys on that path, and the server sends no key of its own.
   6. **No location** is its own case. A system or a component with none sits under **Not placed**.
+     **Amended (#4030):** a system inside another, with no location of its own, is where the nearest system
+     above it with a location is, at any depth. It sits under **Not placed** only when no system above it
+     has a location. Someone who may open only the inner system sees the names of the places above it, by
+     rule 2, and learns nothing new about the outer system. The place is worked out as it is read and never
+     stored. The answer says `location_inherited`, so a reader can tell it from a location of its own.
 - **Context:** the architect, 2026-12-24. Explore put everything whose location you could not read under
   "Placed nowhere you can see", next to things that had no location at all. Someone given one system could
   not say which building it was in, and an owner who sees everything read that a system was out of sight

@@ -48,13 +48,16 @@ type fleetComponentBody struct {
 }
 
 type fleetSystemBody struct {
-	ID       string           `json:"id" doc:"The system's uuid, the address a renderer navigates by"`
-	Name     string           `json:"name"`
-	Label    string           `json:"label"`
-	Location string           `json:"location,omitempty" doc:"The uuid of the location this system is placed at; absent when it is placed nowhere or at a location the caller may not read (above then says where it is)"`
-	Above    []fleetAboveBody `json:"above,omitempty" doc:"Given only when the caller may not read the system's location: the locations above the system, outermost first and the one it sits at last, starting at the nearest one the caller may read, else at the top of the tree. One the caller may not read is its name and label alone"`
-	Health   string           `json:"health" doc:"The system's recorded health, the same one its health read serves"`
-	Dots     []fleetDotBody   `json:"dots" doc:"One entry per component in this system; empty when the caller may read the system but not its components"`
+	ID       string `json:"id" doc:"The system's uuid, the address a renderer navigates by"`
+	Name     string `json:"name"`
+	Label    string `json:"label"`
+	Location string `json:"location,omitempty" doc:"The uuid of the location this system is at: its own or, when it has none, that of the nearest system above it that has one (location_inherited says so). Absent when neither has one, or when the caller may not read the location (above then says where it is)"`
+	// Only the system's own missing location, which its own read already says; it
+	// names no system above it.
+	LocationInherited bool             `json:"location_inherited,omitempty" doc:"True when the system has no location of its own, and location or above is where the system it belongs to is. Absent otherwise"`
+	Above             []fleetAboveBody `json:"above,omitempty" doc:"Given only when the caller may not read the system's location: the locations above the system, outermost first and the one it sits at last, starting at the nearest one the caller may read, else at the top of the tree. One the caller may not read is its name and label alone"`
+	Health            string           `json:"health" doc:"The system's recorded health, the same one its health read serves"`
+	Dots              []fleetDotBody   `json:"dots" doc:"One entry per component in this system; empty when the caller may read the system but not its components"`
 }
 
 type fleetLocationBody struct {
@@ -116,7 +119,7 @@ func toFleetViewOutput(v *storage.FleetView) *fleetViewOutput {
 		body := fleetSystemBody{
 			ID: s.ID, Name: s.Name, Label: s.Label,
 			Health: s.Verdict, Dots: make([]fleetDotBody, 0, len(s.Dots)),
-			Above: toFleetAbove(s.Above),
+			Above: toFleetAbove(s.Above), LocationInherited: s.LocationInherited,
 		}
 		if s.LocationID != nil && readable[*s.LocationID] {
 			body.Location = *s.LocationID
