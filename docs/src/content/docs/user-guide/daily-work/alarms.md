@@ -229,8 +229,8 @@ alarm; there is no omnibot or command button on it, since it has no component, a
 system and the slots in place of a component timeline.
 
 On the system's page the same alarm is in the **Alarms** box, on **This system**. The line ends with what the alarm is
-about: **A service this system needs is down on UCC Platform**. The message people are sent names the service too. When something in the
-system caused it, it is folded under its cause like any other: a routing mismatch and the no-picture alarm
+about: **A service this system needs no longer lists it on UCC Platform**. The message people are sent names the service too. When something in the
+system caused it, or a service it needs did, it is folded under its cause like any other: a routing mismatch and the no-picture alarm
 it explains read as **Routing mismatch**, **caused 1 alarm**.
 
 ### Cleared alarms and how long each lasted
