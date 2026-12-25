@@ -21,9 +21,11 @@ import (
 // link takes on its service.
 
 type listApprovalsInput struct {
-	Kind     string `query:"kind" required:"false" doc:"Only items of this kind, as an item's kind names it. A kind no item can have is refused with the kinds there are" example:"ambiguous_match"`
-	Upstream string `query:"upstream" required:"false" doc:"Only items on this component, by name, uuid or dotted address: the first matches, moves and the rest that wait on one service's records" example:"ucc-platform"`
-	Location string `query:"location" required:"false" doc:"Only items whose choices or current link sit at this location or below it, by name, uuid or dotted address" example:"hq"`
+	Kind      string `query:"kind" required:"false" doc:"Only items of this kind, as an item's kind names it. A kind no item can have is refused with the kinds there are" example:"ambiguous_match"`
+	Upstream  string `query:"upstream" required:"false" doc:"Only items on this component, by name, uuid or dotted address: the first matches, moves and the rest that wait on one service's records" example:"ucc-platform"`
+	Component string `query:"component" required:"false" doc:"Only items with this component at either end, by name, uuid or dotted address: those on its own records, and those that would link another service's record to it" example:"boi-17c-300-codec"`
+	System    string `query:"system" required:"false" doc:"Only items that would link a record to this system, by name, uuid or dotted address" example:"boi-17c-300"`
+	Location  string `query:"location" required:"false" doc:"Only items whose choices or current link sit at this location or below it, by name, uuid or dotted address" example:"hq"`
 }
 
 type approvalSubjectBody struct {
@@ -126,7 +128,7 @@ func registerApprovalRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Summary:     "List what waits for someone to approve or reject",
 		Description: "The approvals inbox: every change that waits for someone who may approve it, newest first, each with its kind, its subject, what it matched on, what approving it links to, and the permissions that takes. Today its items come from the driver's match: a record with no link that fits one thing (first_match; a match never links by itself), a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update. An item about a record lists when the caller may update the service that reports it, or may read that service and update one of the things it would link to. Its choices and current link are named only within the caller's read. missing says which of the permissions the caller does not have, and on what, and can_approve whether it may approve or reject the item; POST /approvals:approve and :reject refuse one it may not.",
 	}, "component", "update"), func(ctx context.Context, in *listApprovalsInput) (*listApprovalsOutput, error) {
-		items, err := gw.ListApprovals(ctx, storage.ApprovalFilter{Kind: in.Kind, Upstream: in.Upstream, Location: in.Location}, approvalScopes(ctx, a))
+		items, err := gw.ListApprovals(ctx, storage.ApprovalFilter{Kind: in.Kind, Upstream: in.Upstream, Component: in.Component, System: in.System, Location: in.Location}, approvalScopes(ctx, a))
 		if err != nil {
 			return nil, mapApprovalListErr(err)
 		}
@@ -181,6 +183,8 @@ func mapApprovalListErr(err error) error {
 		return huma.Error404NotFound("location not found")
 	case errors.Is(err, storage.ErrComponentNotFound):
 		return huma.Error404NotFound("component not found")
+	case errors.Is(err, storage.ErrSystemNotFound):
+		return huma.Error404NotFound("system not found")
 	}
 	if refErr, ok := mapRefErr(err); ok {
 		return refErr

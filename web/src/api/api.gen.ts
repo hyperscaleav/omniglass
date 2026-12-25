@@ -12790,6 +12790,17 @@ export type UnlinkSelfInputBody = {
 };
 
 /**
+ * The kind of thing the service's driver says the record is about: component or system. Absent when the driver does not say
+ */
+export type UnmatchedRecordBodyDownstreamKind = typeof UnmatchedRecordBodyDownstreamKind[keyof typeof UnmatchedRecordBodyDownstreamKind];
+
+
+export const UnmatchedRecordBodyDownstreamKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+/**
  * The relationship that would match it, the type its service's driver provides for its key: manages, or schedules for a booking service's record. Matching it is POST /relationships with this type
  */
 export type UnmatchedRecordBodyRelationshipType = typeof UnmatchedRecordBodyRelationshipType[keyof typeof UnmatchedRecordBodyRelationshipType];
@@ -12806,6 +12817,8 @@ export const UnmatchedRecordBodyRelationshipType = {
 export type UnmatchedRecordBody = {
   /** How many samples named the record, across the time it has been heard */
   count: number;
+  /** The kind of thing the service's driver says the record is about: component or system. Absent when the driver does not say */
+  downstream_kind?: UnmatchedRecordBodyDownstreamKind;
   /** When the service first reported the record with no relationship for it */
   first_heard_at: string;
   /** The record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id) */
@@ -13836,6 +13849,10 @@ export type ListApprovalsParams = {
   kind?: string;
   /** Only items on this component, by name, uuid or dotted address: the first matches, moves and the rest that wait on one service's records */
   upstream?: string;
+  /** Only items with this component at either end, by name, uuid or dotted address: those on its own records, and those that would link another service's record to it */
+  component?: string;
+  /** Only items that would link a record to this system, by name, uuid or dotted address */
+  system?: string;
   /** Only items whose choices or current link sit at this location or below it, by name, uuid or dotted address */
   location?: string;
 };

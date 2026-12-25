@@ -108,6 +108,11 @@ type Approval struct {
 	ProposedAt time.Time
 }
 
+// has is whether an item has the component or system at either end.
+func (a Approval) has(id string) bool {
+	return (a.Upstream != nil && a.Upstream.ID == id) || slices.ContainsFunc(a.Choices, func(c MatchedThing) bool { return c.ID == id })
+}
+
 // MatchedOn is the field an item matched on, by its label, and its value. A
 // system found through a component in it names the components that carry the
 // value, those the caller may read.
@@ -134,6 +139,13 @@ type ApprovalFilter struct {
 	// Upstream narrows the list to the items of one component, such as the
 	// service that reports the records: its name, uuid or dotted address.
 	Upstream string
+	// Component narrows the list to the items with one component at either end:
+	// on its records, or proposing to link something to it. System does the same
+	// for a system, which is only ever what a record links to (#4036).
+	Component, System string
+	// ends is Component and System as the inbox hands them to a source, each of
+	// which an item must have, nil for no filter.
+	ends []string
 	// upstreamID is Upstream as the inbox hands it to a source, empty for no
 	// filter.
 	upstreamID string
@@ -176,7 +188,7 @@ type ApprovalDone struct {
 // inside a transaction the inbox opens; List keeps to the filter's kind, when
 // it has one, before it bounds what it reads. Decide holds the caller to the
 // item's permission and refuses an item that changed since it was read. List
-// keeps to the filter's locations too (within) before it bounds, so a filter
+// keeps to the filter's locations and ends too (within, ends) before it bounds, so a filter
 // searches every item, not only the newest.
 type ApprovalSource interface {
 	Kinds() []string
@@ -253,6 +265,20 @@ func (p *PG) ListApprovals(ctx context.Context, f ApprovalFilter, sc ApprovalSco
 		}
 		f.upstreamID = c.ID
 	}
+	if f.Component != "" {
+		c, err := scopedByNameInScope(ctx, tx, componentConfig, f.Component, "component", sc.ComponentRead)
+		if err != nil {
+			return nil, err
+		}
+		f.ends = append(f.ends, c.ID)
+	}
+	if f.System != "" {
+		s, err := scopedByNameInScope(ctx, tx, systemConfig, f.System, "system", sc.SystemRead)
+		if err != nil {
+			return nil, err
+		}
+		f.ends = append(f.ends, s.ID)
+	}
 	out := []Approval{}
 	for _, s := range currentApprovalSources() {
 		if f.Kind != "" && !slices.Contains(s.Kinds(), f.Kind) {
@@ -267,6 +293,9 @@ func (p *PG) ListApprovals(ctx context.Context, f ApprovalFilter, sc ApprovalSco
 				continue
 			}
 			if f.upstreamID != "" && (a.Upstream == nil || a.Upstream.ID != f.upstreamID) {
+				continue
+			}
+			if slices.ContainsFunc(f.ends, func(id string) bool { return !a.has(id) }) {
 				continue
 			}
 			if within != nil && !slices.ContainsFunc(a.Locations, func(l ApprovalPlace) bool { return within[l.ID] }) {

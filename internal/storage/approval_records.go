@@ -165,25 +165,36 @@ func recordWaitsArms(from string) string {
 // record or by the thing it leads to, never a read of every live link in the
 // fleet once per item decided.
 //
-// ends, when given, are the caller's update filters for components and systems,
-// which narrow it to the items that propose one of theirs. Those records are
-// picked first, so no link or rejection of any other is looked up.
-func waitingRecordsSQL(ends ...readFilter) string {
+// mine, when given, are the caller's update filters for components and systems,
+// which narrow it to the items that propose one of theirs, and at, when not empty, is
+// the parameter with the components and systems an item must have at one end or the
+// other, each of them. The records of either are picked first, in one read, so no
+// link or rejection of any other is looked up: every component's page asks what
+// waits on it.
+func waitingRecordsSQL(at string, mine ...readFilter) string {
 	with, from := "with ", "service_record"
-	if len(ends) > 0 {
-		if ctes := joinReadFilters(ends...); ctes != "" {
+	if len(mine) > 0 || at != "" {
+		if ctes := joinReadFilters(mine...); ctes != "" {
 			with = ctes + ", "
 		}
-		var may []string
-		for _, f := range ends {
-			may = append(may, f.Pred("e.id"))
+		proposed := `unnest(case s.outcome when 'several' then s.candidate_ids else s.candidate_ids[1:1] end)`
+		var only []string
+		if len(mine) > 0 {
+			var may []string
+			for _, f := range mine {
+				may = append(may, f.Pred("e.id"))
+			}
+			only = append(only, `exists (select 1 from `+proposed+` e(id) where `+strings.Join(may, " or ")+`)`)
 		}
-		from = "theirs"
-		with += `theirs as materialized (
+		if at != "" {
+			only = append(only, `(select bool_and(a.id = s.service_id or a.id in (select * from `+proposed+`)) from unnest(`+at+`::uuid[]) a(id))`)
+		}
+		from = "picked"
+		with += `picked as materialized (
 		select s.service_id, s.key_id, s.value, s.outcome, s.proposed_since, s.candidate_ids, s.first_match, s.moved, s.decided_at
 		from service_record s where s.service_id = any($1::uuid[]) and ` + mayWaitSQL + `
-		  and exists (select 1 from unnest(case s.outcome when 'several' then s.candidate_ids else s.candidate_ids[1:1] end) e(id)
-			where ` + strings.Join(may, " or ") + `)
+		  and ` + strings.Join(only, `
+		  and `) + `
 	), `
 	}
 	return with + `waiting as not materialized (
@@ -296,16 +307,21 @@ func mayUpdateTarget(ctx context.Context, q querier, ws []waitingRecord, sc Rela
 }
 
 // readWaitingRecords reads what waits on the services, as the filter narrows it
-// and, with ends, only what proposes a thing one of them admits.
-func readWaitingRecords(ctx context.Context, tx pgx.Tx, services []string, f ApprovalFilter, ends ...readFilter) ([]waitingRecord, error) {
+// and, with mine, only what proposes a thing one of them admits.
+func readWaitingRecords(ctx context.Context, tx pgx.Tx, services []string, f ApprovalFilter, mine ...readFilter) ([]waitingRecord, error) {
 	if len(services) == 0 {
 		return nil, nil
 	}
 	args := []any{services, nil, nil, nil, nullIfEmpty(f.Kind), f.within}
-	for _, e := range ends {
-		args = append(args, e.Args...)
+	for _, m := range mine {
+		args = append(args, m.Args...)
 	}
-	rows, err := tx.Query(ctx, waitingRecordsSQL(ends...), args...)
+	at := ""
+	if len(f.ends) > 0 {
+		args = append(args, f.ends)
+		at = "$" + strconv.Itoa(len(args))
+	}
+	rows, err := tx.Query(ctx, waitingRecordsSQL(at, mine...), args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read the records waiting for approval: %w", err)
 	}
@@ -671,7 +687,7 @@ func (recordApprovals) Decide(ctx context.Context, p *PG, tx pgx.Tx, actorID str
 	if err := holdRecords(ctx, tx, it.service, recs...); err != nil {
 		return ApprovalDone{}, err
 	}
-	rows, err := tx.Query(ctx, waitingRecordsSQL(), []string{it.service}, it.service, it.keyID, it.value, it.kind, nil)
+	rows, err := tx.Query(ctx, waitingRecordsSQL(""), []string{it.service}, it.service, it.keyID, it.value, it.kind, nil)
 	if err != nil {
 		return ApprovalDone{}, fmt.Errorf("storage: read what the record waits for: %w", err)
 	}

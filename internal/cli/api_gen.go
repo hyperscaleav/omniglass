@@ -368,6 +368,8 @@ func generatedCommands() []*cobra.Command {
 			cmd := func() *cobra.Command {
 				var qKind string
 				var qUpstream string
+				var qComponent string
+				var qSystem string
 				var qLocation string
 				cmd := &cobra.Command{
 					Use:     "list",
@@ -384,6 +386,12 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("upstream") {
 							q.Set("upstream", fmt.Sprintf("%v", qUpstream))
 						}
+						if cmd.Flags().Changed("component") {
+							q.Set("component", fmt.Sprintf("%v", qComponent))
+						}
+						if cmd.Flags().Changed("system") {
+							q.Set("system", fmt.Sprintf("%v", qSystem))
+						}
 						if cmd.Flags().Changed("location") {
 							q.Set("location", fmt.Sprintf("%v", qLocation))
 						}
@@ -395,6 +403,8 @@ func generatedCommands() []*cobra.Command {
 				}
 				cmd.Flags().StringVar(&qKind, "kind", "", "Only items of this kind, as an item's kind names it. A kind no item can have is refused with the kinds there are")
 				cmd.Flags().StringVar(&qUpstream, "upstream", "", "Only items on this component, by name, uuid or dotted address: the first matches, moves and the rest that wait on one service's records")
+				cmd.Flags().StringVar(&qComponent, "component", "", "Only items with this component at either end, by name, uuid or dotted address: those on its own records, and those that would link another service's record to it")
+				cmd.Flags().StringVar(&qSystem, "system", "", "Only items that would link a record to this system, by name, uuid or dotted address")
 				cmd.Flags().StringVar(&qLocation, "location", "", "Only items whose choices or current link sit at this location or below it, by name, uuid or dotted address")
 				return cmd
 			}()

@@ -356,6 +356,73 @@ func TestTheInboxFiltersAndHoldsEachItemToItsPermission(t *testing.T) {
 	r.wantLink("refused", "cloud-w", "dw", "")
 }
 
+// A component's or a system's own page asks for what waits on it alone (#4036):
+// the items on its own records, and those that would link something to it. Asking
+// shows no more than the whole list does.
+func TestTheInboxNarrowsToOneComponentOrSystem(t *testing.T) {
+	t.Parallel()
+	r := newMatchRig(t)
+	r.at("cloud", "platform", "")
+	r.at("other", "platform", "")
+	for _, c := range [][2]string{{"bar-1", "SN1"}, {"bar-2", "SN1"}, {"codec", "SN2"}, {"desk", "SN3"}} {
+		r.at(c[0], "", "")
+		r.says(c[0], "serial-number", c[1])
+	}
+	r.says("codec", "ucc-room-id", "R1")
+	r.system("room", "", "codec")
+	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
+	r.hears("cloud", "ucc-device-id", "d2", "serial-number=SN2")
+	r.hears("cloud", "ucc-room-id", "R1")
+	r.hears("other", "ucc-device-id", "o3", "serial-number=SN3")
+	r.match()
+	sc := allApprovalScopes()
+	names := func(f storage.ApprovalFilter, sc storage.ApprovalScopes) string {
+		var out []string
+		for _, a := range r.approvals(f, sc) {
+			out = append(out, a.Subject.Name)
+		}
+		slices.Sort(out)
+		return strings.Join(out, " ")
+	}
+	for _, c := range []struct {
+		f    storage.ApprovalFilter
+		want string
+	}{
+		{storage.ApprovalFilter{}, "R1 d1 d2 o3"},
+		{storage.ApprovalFilter{Component: "cloud"}, "R1 d1 d2"},
+		{storage.ApprovalFilter{Component: "other"}, "o3"},
+		// One of two an ambiguous record may be, and the one thing another fits.
+		{storage.ApprovalFilter{Component: "bar-2"}, "d1"},
+		{storage.ApprovalFilter{Component: r.ids["codec"]}, "d2"},
+		{storage.ApprovalFilter{System: "room"}, "R1"},
+		{storage.ApprovalFilter{Component: "codec", Upstream: "other"}, ""},
+		{storage.ApprovalFilter{Component: "bar-1", Kind: storage.ApprovalFirstMatch}, ""},
+	} {
+		if got := names(c.f, sc); got != c.want {
+			t.Errorf("%+v lists %q, want %q", c.f, got, c.want)
+		}
+	}
+	// Someone who may update the codec alone is shown the item that proposes it,
+	// from the codec's page and from the service's, and none of the others.
+	mine := scope.Set{SelfIDs: []string{r.ids["codec"]}}
+	codec := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, SystemRead: all, ComponentUpdate: mine, ComponentCommand: mine}, LocationRead: all}
+	for ref, want := range map[string]string{"codec": "d2", "cloud": "d2", "bar-1": ""} {
+		if got := names(storage.ApprovalFilter{Component: ref}, codec); got != want {
+			t.Errorf("the codec's editor asking of %s reads %q, want %q", ref, got, want)
+		}
+	}
+	// One outside the caller's read is not found, the same as one that is not there.
+	blind := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: mine, ComponentUpdate: mine, ComponentCommand: mine}, LocationRead: all}
+	for _, ref := range []string{"cloud", "nowhere"} {
+		if _, err := r.gw.ListApprovals(r.ctx, storage.ApprovalFilter{Component: ref}, blind); !errors.Is(err, storage.ErrComponentNotFound) {
+			t.Errorf("asking of %s, which is outside the read: %v, want not found", ref, err)
+		}
+	}
+	if _, err := r.gw.ListApprovals(r.ctx, storage.ApprovalFilter{System: "room"}, blind); !errors.Is(err, storage.ErrSystemNotFound) {
+		t.Errorf("asking of a system outside the read: %v, want not found", err)
+	}
+}
+
 // fakeSource is a kind the inbox does not know, as proposed connections will
 // be: it plugs in with no change to the inbox.
 type fakeSource struct{ decided *[]string }

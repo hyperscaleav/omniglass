@@ -27,6 +27,23 @@ func (r *matchRig) unmatched(service, value string, components, systems scope.Se
 	return storage.UnmatchedRecord{}
 }
 
+// An unmatched record says which kind of thing its driver has it for (#4036), so a
+// list of them can be narrowed to systems or components before any is linked.
+func TestAnUnmatchedRecordSaysWhatKindItIsFor(t *testing.T) {
+	t.Parallel()
+	r := newMatchRig(t)
+	r.at("cloud", "platform", "")
+	r.at("plain", "", "")
+	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN9")
+	r.hears("cloud", "ucc-room-id", "R9")
+	r.hears("plain", "ucc-device-id", "p1")
+	for _, c := range [][3]string{{"cloud", "d1", "component"}, {"cloud", "R9", "system"}, {"plain", "p1", ""}} {
+		if got := r.unmatched(c[0], c[1], all, all).DownstreamKind; got != c[2] {
+			t.Errorf("%s on %s is for %q, want %q", c[1], c[0], got, c[2])
+		}
+	}
+}
+
 // factsOf is a finding as a line to compare: its outcome, what was looked up,
 // which other records have it, and whether it waits or was rejected.
 func factsOf(m *storage.MatchFinding) string {

@@ -1672,6 +1672,41 @@ func TestQueryCostOfListingApprovals(t *testing.T) {
 	}
 }
 
+// Every component's page asks what waits on it (#4036), so with a fleet's worth of
+// proposals waiting, the read of one codec's two looks up nothing for the others:
+// neither their links nor their rejections.
+func TestQueryCostOfListingOneComponentsApprovals(t *testing.T) {
+	t.Parallel()
+	sc := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, ComponentCommand: all}, LocationRead: all}
+	r := querycost.Check(t, querycost.Path{
+		Name: "list the approvals waiting on one component",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw := waitingFleet(t, db, items, false)
+			return func() error {
+				got, err := gw.ListApprovals(context.Background(), storage.ApprovalFilter{Component: "c-1"}, sc)
+				if err == nil && len(got) != 1 {
+					err = fmt.Errorf("%d items listed, want 1", len(got))
+				}
+				return err
+			}
+		},
+	})
+	found := false
+	for sql, large := range r.Large.Costs {
+		if !strings.Contains(sql, "picked as materialized") {
+			continue
+		}
+		found = true
+		t.Logf("%d pages for %d items, %d for %d", r.Small.Costs[sql].Pages, r.Small.Items, large.Pages, r.Large.Items)
+		if most := int64(r.Large.Items) / 2; large.Pages > most {
+			t.Errorf("it read %d pages for %d waiting records of each kind, want no lookup for each one (at most %d)", large.Pages, r.Large.Items, most)
+		}
+	}
+	if !found {
+		t.Error("the narrowed read did not run")
+	}
+}
+
 // listApprovalsCostPath lists what waits in a waiting fleet, for someone who reads
 // everything and holds edit and command rights on the components rights says, and
 // is shown as many as listed says.

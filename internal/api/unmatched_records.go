@@ -24,6 +24,7 @@ type unmatchedRecordBody struct {
 	Key              string            `json:"key" doc:"The record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id)"`
 	Value            string            `json:"value" doc:"The record's value: the service's own id for what it reported on"`
 	RelationshipType string            `json:"relationship_type" enum:"manages,schedules" doc:"The relationship that would match it, the type its service's driver provides for its key: manages, or schedules for a booking service's record. Matching it is POST /relationships with this type"`
+	DownstreamKind   string            `json:"downstream_kind,omitempty" enum:"component,system" doc:"The kind of thing the service's driver says the record is about: component or system. Absent when the driver does not say"`
 	Count            int64             `json:"count" doc:"How many samples named the record, across the time it has been heard"`
 	FirstHeardAt     time.Time         `json:"first_heard_at" doc:"When the service first reported the record with no relationship for it"`
 	LastHeardAt      time.Time         `json:"last_heard_at" doc:"When the service last reported the record"`
@@ -86,7 +87,7 @@ func registerUnmatchedRecordRoutes(api huma.API, a *authenticator, gw storage.Ga
 			if keys == nil {
 				keys = []string{}
 			}
-			out.Body.Records = append(out.Body.Records, unmatchedRecordBody{Key: u.Key, Value: u.Value, RelationshipType: u.RelationshipType, Count: u.Count,
+			out.Body.Records = append(out.Body.Records, unmatchedRecordBody{Key: u.Key, Value: u.Value, RelationshipType: u.RelationshipType, DownstreamKind: u.DownstreamKind, Count: u.Count,
 				FirstHeardAt: u.FirstHeardAt, LastHeardAt: u.LastHeardAt, KeysCarried: keys,
 				Says: toRecordFieldBodies(u.Says), Match: toRecordMatchBody(u.Match), Values: toRecordValueBodies(u.Values)})
 		}

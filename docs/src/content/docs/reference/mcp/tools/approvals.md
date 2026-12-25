@@ -30,8 +30,10 @@ The approvals inbox: every change that waits for someone who may approve it, new
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
+| `component` | string | no | Only items with this component at either end, by name, uuid or dotted address: those on its own records, and those that would link another service's record to it |
 | `kind` | string | no | Only items of this kind, as an item's kind names it. A kind no item can have is refused with the kinds there are |
 | `location` | string | no | Only items whose choices or current link sit at this location or below it, by name, uuid or dotted address |
+| `system` | string | no | Only items that would link a record to this system, by name, uuid or dotted address |
 | `upstream` | string | no | Only items on this component, by name, uuid or dotted address: the first matches, moves and the rest that wait on one service's records |
 
 ## `approve-approvals`

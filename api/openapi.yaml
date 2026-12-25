@@ -19640,6 +19640,12 @@ components:
           description: How many samples named the record, across the time it has been heard
           format: int64
           type: integer
+        downstream_kind:
+          description: "The kind of thing the service's driver says the record is about: component or system. Absent when the driver does not say"
+          enum:
+            - component
+            - system
+          type: string
         first_heard_at:
           description: When the service first reported the record with no relationship for it
           format: date-time
@@ -22104,6 +22110,24 @@ paths:
             description: "Only items on this component, by name, uuid or dotted address: the first matches, moves and the rest that wait on one service's records"
             examples:
               - ucc-platform
+            type: string
+        - description: "Only items with this component at either end, by name, uuid or dotted address: those on its own records, and those that would link another service's record to it"
+          explode: false
+          in: query
+          name: component
+          schema:
+            description: "Only items with this component at either end, by name, uuid or dotted address: those on its own records, and those that would link another service's record to it"
+            examples:
+              - boi-17c-300-codec
+            type: string
+        - description: Only items that would link a record to this system, by name, uuid or dotted address
+          explode: false
+          in: query
+          name: system
+          schema:
+            description: Only items that would link a record to this system, by name, uuid or dotted address
+            examples:
+              - boi-17c-300
             type: string
         - description: Only items whose choices or current link sit at this location or below it, by name, uuid or dotted address
           explode: false

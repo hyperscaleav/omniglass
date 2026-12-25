@@ -50,10 +50,13 @@ type UnmatchedRecord struct {
 	// RelationshipType is the type that would match the record: the one the
 	// service's driver provides for its key, else manages.
 	RelationshipType string
-	Count            int64
-	FirstHeardAt     time.Time
-	LastHeardAt      time.Time
-	Keys             []string
+	// DownstreamKind is what the service's driver says the record is about,
+	// component or system. Empty when it does not say.
+	DownstreamKind string
+	Count          int64
+	FirstHeardAt   time.Time
+	LastHeardAt    time.Time
+	Keys           []string
 	// Says is what the service says of the thing, its make and model first,
 	// beside the ID: a person cannot tell what it is by the ID alone (#3760).
 	Says []RecordField
@@ -212,7 +215,8 @@ func (p *PG) ListUnmatchedRecords(ctx context.Context, serviceRef string, read, 
 		return nil, err
 	}
 	rows, err := p.pool.Query(ctx, `
-		select t.name, u.value, coalesce(`+recordTypeSQL("u.upstream_component_id", "t.name")+`, '`+relationship.TypeManages+`'), u.heard_count, u.first_heard_at, u.last_heard_at,
+		select t.name, u.value, coalesce(`+recordProvidesSQL("type", "u.upstream_component_id", "t.name")+`, '`+relationship.TypeManages+`'),
+			coalesce(`+recordProvidesSQL("for", "u.upstream_component_id", "t.name")+`, ''), u.heard_count, u.first_heard_at, u.last_heard_at,
 			array(select coalesce(mt.name, pt.name, et.name) from unnest(u.carried_type_ids) as k(id)
 				left join metric_type mt on mt.id = k.id
 				left join property_type pt on pt.id = k.id
@@ -237,7 +241,7 @@ func (p *PG) ListUnmatchedRecords(ctx context.Context, serviceRef string, read, 
 	us, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (UnmatchedRecord, error) {
 		var u UnmatchedRecord
 		var values [][]string
-		err := r.Scan(&u.Key, &u.Value, &u.RelationshipType, &u.Count, &u.FirstHeardAt, &u.LastHeardAt, &u.Keys, &values)
+		err := r.Scan(&u.Key, &u.Value, &u.RelationshipType, &u.DownstreamKind, &u.Count, &u.FirstHeardAt, &u.LastHeardAt, &u.Keys, &values)
 		for _, v := range values {
 			at, perr := time.Parse(time.RFC3339Nano, v[5])
 			if perr != nil {
@@ -256,12 +260,13 @@ func (p *PG) ListUnmatchedRecords(ctx context.Context, serviceRef string, read, 
 	return us, nil
 }
 
-// recordTypeSQL is the relationship type a service's driver provides for a
-// record key (each an SQL expression), or null when it names none: the driver
-// of the service's product, which a pushing service has, or of any of its
-// endpoints, which a polled one has.
-func recordTypeSQL(service, key string) string {
-	return `(select pv->>'type' from driver d
+// recordProvidesSQL is one field of what a service's driver provides for a
+// record key (each an SQL expression): its relationship type, or the kind of thing
+// it is for. Null when the driver names none. The driver is that of the service's
+// product, which a pushing service has, or of any of its endpoints, which a polled
+// one has.
+func recordProvidesSQL(field, service, key string) string {
+	return `(select pv->>'` + field + `' from driver d
 		cross join jsonb_array_elements(case when jsonb_typeof(d.spec->'provides') = 'array' then d.spec->'provides' else '[]'::jsonb end) pv
 		where (d.id = (select p.driver_id from component c join product p on p.id = c.product_id where c.id = ` + service + `)
 			or d.id in (select e.driver_id from endpoint e where e.component = ` + service + `))
