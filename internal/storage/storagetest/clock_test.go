@@ -92,3 +92,24 @@ func TestAProvisionedDatabaseCarriesYesterday(t *testing.T) {
 		t.Errorf("yesterday's metric day in a provisioned database: %d partitions, want 1", n)
 	}
 }
+
+// TestAStockDatabaseCarriesYesterday: a Postgres a test starts for itself
+// (NewStockDSN, and NewMeasuredDSN with it) is migrated and not copied from
+// the template, so it too must be rolled. Without it, a test that plants a row
+// an hour back, run just after UTC midnight, finds no metric day for it (#4042).
+func TestAStockDatabaseCarriesYesterday(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	conn := connect(t, ctx, NewStockDSN(t))
+	var n int
+	if err := conn.QueryRow(ctx, `
+		select count(*) from pg_inherits i
+		join pg_class c on c.oid = i.inhrelid
+		where i.inhparent = 'metric'::regclass
+		  and c.relname = 'metric_p' || to_char((now() - interval '1 day') at time zone 'utc', 'YYYYMMDD')`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Errorf("yesterday's metric day in a stock database: %d partitions, want 1", n)
+	}
+}

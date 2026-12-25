@@ -25,9 +25,6 @@ import (
 type Provide struct {
 	// Type is a relationship type of the catalog, such as manages.
 	Type string `json:"type"`
-	// Serves is what a service's record is for: meeting, booking or
-	// recording. Only on a type that routes values.
-	Serves string `json:"serves,omitempty"`
 	// Instances is the row noun the relationship is on, one of the type's
 	// upstream instances (records for manages).
 	Instances string `json:"instances,omitempty"`
@@ -181,9 +178,6 @@ type Use struct {
 	Selected string `json:"selected,omitempty"`
 }
 
-// The serves kinds a record may fill a slot as.
-var servesKinds = []string{"meeting", "booking", "recording"}
-
 // validateRelationships holds provides and uses to the relationship type
 // catalog: a type this binary builds, the instances, ends and quorum its row
 // allows, and, with a Catalog, keys the catalogs hold.
@@ -206,14 +200,6 @@ func (s *Spec) validateRelationships(cat Catalog) error {
 			return fmt.Errorf("driver: %s names no for; want one of %v", where, t.DownstreamKinds)
 		case p.For != "" && !t.AllowsEnd("downstream", p.For):
 			return fmt.Errorf("driver: %s for %q; want one of %v", where, p.For, t.DownstreamKinds)
-		}
-		if p.Serves != "" {
-			if !t.Has(relationship.BehaviorRoutesValues) {
-				return fmt.Errorf("driver: %s serves %q, but a %s relationship carries no records to serve with", where, p.Serves, t.Name)
-			}
-			if !slices.Contains(servesKinds, p.Serves) {
-				return fmt.Errorf("driver: %s serves %q; want one of %v", where, p.Serves, servesKinds)
-			}
 		}
 		values := map[string]bool{}
 		for _, v := range p.Values {

@@ -305,6 +305,33 @@ component_types:
     stem: server
     abbrev: srv
     icon: server
+  # ── Services (outside the OAVC tree, which holds equipment) ─────────────
+  # A cloud or central service a system relies on, by what it does (#3756). A
+  # slot asks for one the way it asks for a display: a slot that accepts
+  # ucc-service takes any vendor's meeting platform. Each has the group's icon,
+  # so a service reads as one at a glance, and a stem of its own, so its
+  # components are named for what they do. A service of no kind listed here
+  # stays a generic-service, which is outside this group.
+  - id: service
+    label: Service
+    stem: service
+    abbrev: svc
+    icon: server
+  - id: ucc-service
+    label: UCC Service
+    parent_id: service
+    stem: ucc
+    abbrev: ucc
+  - id: booking-service
+    label: Booking Service
+    parent_id: service
+    stem: booking
+    abbrev: book
+  - id: recording-service
+    label: Recording Service
+    parent_id: service
+    stem: recording
+    abbrev: recs
   # ── The generic floor (outside the OAVC tree by design) ─────────────────
   - id: generic-device
     label: Generic Device

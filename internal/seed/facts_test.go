@@ -132,6 +132,24 @@ func TestSeedFactsGroundTruth(t *testing.T) {
 		t.Error("component_types: audio-device carries no stem; a root has no ancestor to inherit one from")
 	}
 
+	// The Service group (#3756): a slot names the kind of service it wants, or
+	// the group for any of them. The generic service stays outside it, as the
+	// other generics stay outside theirs, so a slot that wants a service of a
+	// known kind never takes one that has none.
+	for _, id := range []string{"ucc-service", "booking-service", "recording-service"} {
+		if got := comps[id].ParentID; got != "service" {
+			t.Errorf("component_types: %s parent_id = %q, want service", id, got)
+		}
+		if comps[id].Stem == "" {
+			t.Errorf("component_types: %s carries no stem, so it would name its components after the group", id)
+		}
+	}
+	for _, id := range []string{"service", "generic-service"} {
+		if n, ok := comps[id]; !ok || n.ParentID != "" {
+			t.Errorf("component_types: %s = %+v (there %v), want a root", id, n, ok)
+		}
+	}
+
 	systems := indexTypeNodes(doc.SystemTypes)
 	if got := systems["board"].ParentID; got != "collaboration" {
 		t.Errorf("system_types: board parent_id = %q, want %q", got, "collaboration")

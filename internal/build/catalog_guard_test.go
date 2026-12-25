@@ -48,9 +48,12 @@ func TestTestsDoNotBorrowTheSeedCatalog(t *testing.T) {
 		// (ADR-3250).
 		"internal/labcatalog/seed_test.go":    true,
 		"internal/labcatalog/upgrade_test.go": true,
-		"internal/seed/facts_test.go":         true,
-		"internal/devseed/devseed_test.go":    true,
-		"internal/devseed/identity_test.go":   true,
+		// Holds each of the lab's services to the kind it is, and a kept lab
+		// to the move onto those types, so naming them is what it tests (#3756).
+		"internal/labcatalog/service_types_test.go": true,
+		"internal/seed/facts_test.go":               true,
+		"internal/devseed/devseed_test.go":          true,
+		"internal/devseed/identity_test.go":         true,
 		// The template dry-run holds the catalog's templates to the seeded
 		// catalogs, so naming a seeded SKU is what it tests (#1323).
 		"internal/template/check_test.go": true,
@@ -134,14 +137,27 @@ func TestTestsDoNotBorrowTheSeedCatalog(t *testing.T) {
 		LabProducts []struct {
 			ID string `json:"id"`
 		} `json:"lab_products"`
+		ComponentTypes []struct {
+			ID string `json:"id"`
+		} `json:"component_types"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatalf("parse seed facts: %v", err)
 	}
 	// A lab's products are the lab catalog's (ADR-3250).
 	doc.Products = append(doc.Products, doc.LabProducts...)
+	// The lab's booking and recording services share their names with the
+	// component type each is (#3756). A test naming a type is using the
+	// platform's vocabulary, not borrowing a product.
+	types := map[string]bool{}
+	for _, ct := range doc.ComponentTypes {
+		types[ct.ID] = true
+	}
 	var skus []string
 	for _, p := range doc.Products {
+		if types[p.ID] {
+			continue
+		}
 		// The three generics are the catalog's own fallback vocabulary
 		// (unclassified writes resolve to them); a test naming one is using
 		// the platform's floor, not borrowing a brand.

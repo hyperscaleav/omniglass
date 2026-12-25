@@ -80,7 +80,7 @@
           "product": "booking-service",
           "model": "Booking Service",
           "driver": "booking-service-push",
-          "componentType": "generic-service"
+          "componentType": "booking-service"
         }
       ],
       "faults": [
@@ -2719,7 +2719,7 @@
           "product": "recording-service",
           "model": "Recording Service",
           "driver": "recording-service-api",
-          "componentType": "generic-service"
+          "componentType": "recording-service"
         }
       ],
       "behaviors": [
@@ -2765,7 +2765,7 @@
           "product": "scheduling-service",
           "model": "Scheduling Platform",
           "driver": "scheduling-service-api",
-          "componentType": "generic-service"
+          "componentType": "booking-service"
         }
       ],
       "behaviors": [
@@ -2949,7 +2949,7 @@
           "product": "ucc-platform",
           "model": "UCC Platform (account)",
           "driver": "ucc-rooms",
-          "componentType": "generic-service"
+          "componentType": "ucc-service"
         }
       ],
       "behaviors": [

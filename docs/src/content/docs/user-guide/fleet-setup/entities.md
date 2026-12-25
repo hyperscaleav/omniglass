@@ -505,7 +505,7 @@ Each row is one slot with **where it came from**, **who fills it**, and **how ma
 **An assignment can be refused, and the refusal tells you why.** A slot's [accepted types and pinned
 products](/admin-guide/catalog/standards/#slots-what-a-conforming-system-needs-filled) are the typed-slot
 guard: assign a component of the wrong type and you get both parties named
-(`component "panel-1" is a display; slot "Table microphone" wants a video-bar`), which is either a
+(`Lobby Display can't fill Table microphone, which takes a Video Bar`), which is either a
 sign you picked the wrong component or that the slot needs widening.
 
 **A slot can hold systems instead of components.** A meeting system with a codec system can have a slot

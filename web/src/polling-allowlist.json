@@ -19,6 +19,7 @@
   "lib/inbox.ts",
   "pages/ActionRules.tsx",
   "pages/Alarms.tsx",
+  "pages/Approvals.tsx",
   "pages/CalcRules.tsx",
   "pages/PlatformHealth.tsx",
   "pages/PlatformSimulation.tsx",
