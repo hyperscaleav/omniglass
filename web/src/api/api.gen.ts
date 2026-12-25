@@ -769,7 +769,7 @@ export type AlarmBody = {
   instance?: string;
   /** Since when the instance a rule's open alarm is about, a table row, has been missing from every complete read of its table: the alarm is held, never resolved by the absence, and clears when the instance ends (expired, ended by an operator, or its table or endpoint gone), with that reason on its timeline. Absent while the row is live, and on a cleared or hand-raised alarm */
   instance_missing_since?: string;
-  /** The name of the location the alarm's component sits in (its plane root's location); absent when the component is unplaced or the caller may not read that location (location:read), and on every read but the fleet queue */
+  /** The name of the location the alarm's component sits in (its own, else that of the nearest component it is inside, else a system it is in); absent when the component is unplaced or the caller may not read that location (location:read), and on every read but the fleet queue */
   location?: string;
   /** That location's uuid, the stable form of location; only on the fleet queue */
   location_id?: string;

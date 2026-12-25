@@ -1943,7 +1943,9 @@ func TestQueryCostOfNamingTheLocationsAboveAlarms(t *testing.T) {
 			rows, _, err := gw.ListFleetAlarms(ctx, all, all, storage.AlarmFilter{}, items+1)
 			var at []string
 			for i := range rows {
-				at = append(at, rows[i].LocationID)
+				for _, by := range rows[i].PlacedBy {
+					at = append(at, by.LocationID)
+				}
 			}
 			return at, err
 		})

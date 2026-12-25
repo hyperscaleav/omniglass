@@ -414,35 +414,15 @@ func ancestorNamesBatch(ctx context.Context, q querier, tbl scopeTable, ids []st
 	return out, rows.Err()
 }
 
-// planeRoot is the top row of a row's own tree, and the location it sits at (nil
-// for an unplaced one).
-type planeRoot struct {
-	ID         string
-	LocationID *string
-}
-
-// planeRootLocationIDs is planeRoots, each id's plane root's own location_id
-// alone.
+// planeRootLocationIDs is planeRootLocationID for a whole page: the same
+// walk to the row with no parent, seeded with every id at once, returning
+// each id's plane root's own location_id (nil for an unplaced root). The
+// DISTINCT ON picks each origin's deepest row, which is the single-row
+// query's `order by depth desc limit 1` applied per origin. An id with no
+// row in tbl gets no entry, where the single-row version returns pgx's
+// no-rows error.
 func planeRootLocationIDs(ctx context.Context, q querier, tbl scopeTable, ids []string) (map[string]*string, error) {
-	roots, err := planeRoots(ctx, q, tbl, ids)
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[string]*string, len(roots))
-	for id, r := range roots {
-		out[id] = r.LocationID
-	}
-	return out, nil
-}
-
-// planeRoots is planeRootLocationID for a whole page: the same walk to the row
-// with no parent, seeded with every id at once, returning each id's plane root
-// and that root's own location_id. The DISTINCT ON picks each origin's deepest
-// row, which is the single-row query's `order by depth desc limit 1` applied per
-// origin. An id with no row in tbl gets no entry, where the single-row version
-// returns pgx's no-rows error.
-func planeRoots(ctx context.Context, q querier, tbl scopeTable, ids []string) (map[string]planeRoot, error) {
-	out := make(map[string]planeRoot)
+	out := make(map[string]*string)
 	seeds := distinctIDs(ids)
 	if len(seeds) == 0 {
 		return out, nil
@@ -454,18 +434,59 @@ func planeRoots(ctx context.Context, q querier, tbl scopeTable, ids []string) (m
 			select anc.origin, t.id, t.parent_id, t.location_id, anc.depth + 1
 			from `+string(tbl)+` t join anc on t.id = anc.parent_id
 		) cycle id set is_cycle using path
-		select distinct on (origin) origin, id::text, location_id from anc order by origin, depth desc`, seeds)
+		select distinct on (origin) origin, location_id from anc order by origin, depth desc`, seeds)
 	if err != nil {
 		return nil, fmt.Errorf("storage: resolve %s plane-root locations for %d ids: %w", tbl, len(seeds), err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var origin string
-		var root planeRoot
-		if err := rows.Scan(&origin, &root.ID, &root.LocationID); err != nil {
+		var locID *string
+		if err := rows.Scan(&origin, &locID); err != nil {
 			return nil, fmt.Errorf("storage: scan %s plane-root location: %w", tbl, err)
 		}
-		out[origin] = root
+		out[origin] = locID
+	}
+	return out, rows.Err()
+}
+
+// placedBy is the row a row's location comes from, and that location.
+type placedBy struct {
+	ID         string
+	LocationID string
+}
+
+// nearestPlaced finds where each of ids is: the row itself or, when it has no
+// location of its own, the nearest one above it in its tree that has one. The
+// rule is the SQL functions component_chain_place and system_place, for a whole
+// page in one walk and with the row it stopped at. An id with no location
+// anywhere above it gets no entry.
+func nearestPlaced(ctx context.Context, q querier, tbl scopeTable, ids []string) (map[string]placedBy, error) {
+	out := make(map[string]placedBy)
+	seeds := distinctIDs(ids)
+	if len(seeds) == 0 {
+		return out, nil
+	}
+	rows, err := q.Query(ctx, `
+		with recursive up(origin, id, parent_id, location_id) as (
+			select id, id, parent_id, location_id from `+string(tbl)+` where id = any($1::uuid[])
+			union all
+			select up.origin, t.id, t.parent_id, t.location_id
+			from `+string(tbl)+` t join up on t.id = up.parent_id
+			where up.location_id is null
+		) cycle id set is_cycle using path
+		select origin::text, id::text, location_id::text from up where location_id is not null`, seeds)
+	if err != nil {
+		return nil, fmt.Errorf("storage: resolve where %d %s rows are: %w", len(seeds), tbl, err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var origin string
+		var at placedBy
+		if err := rows.Scan(&origin, &at.ID, &at.LocationID); err != nil {
+			return nil, fmt.Errorf("storage: scan where a %s is: %w", tbl, err)
+		}
+		out[origin] = at
 	}
 	return out, rows.Err()
 }

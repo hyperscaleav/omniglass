@@ -1525,4 +1525,17 @@ describe("where a simulated component is (#4029)", () => {
     fireEvent.input(box, { target: { value: "north" } });
     await waitFor(() => expect(screen.getAllByTestId("sim-location").map((e) => e.textContent)).toEqual(["North Campus / Vault"]));
   });
+
+  it("filters on exactly one location, by its path or by its name", async () => {
+    for (const value of ["boardroom-a", "North Campus / Vault"]) {
+      stubFetch({ "GET /components": { components: [
+        { ...components[0], location: "boardroom-a", location_withheld: true, above: [{ name: "boardroom-a", label: "Boardroom A" }] },
+        { ...components[1], location: "vault", location_withheld: true, above: [{ name: "north", label: "North Campus" }, { name: "vault", label: "Vault" }] },
+      ] } });
+      const chips = encodeURIComponent(JSON.stringify([{ key: "location", op: "eq", values: [value] }]));
+      await mount(() => <Simulation />, admin, `/simulation?chips=${chips}`);
+      expect(screen.getAllByTestId("sim-location").map((e) => e.textContent)).toEqual([value === "boardroom-a" ? "Boardroom A" : value]);
+      cleanup();
+    }
+  });
 });

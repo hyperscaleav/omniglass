@@ -12,7 +12,7 @@ import type { SystemBody, ComponentCard } from "./system_zoom";
 // rather than showing a second, thinner view of the same room.
 //
 // Pure: where an address lands is a fact an operator would dispute, so it is
-// tested here without a DOM. What the path says is lib/places.
+// tested here without a DOM. What the path says is lib/location_path.
 
 export type Landing = { kind: "system"; id: string } | { kind: "location" };
 

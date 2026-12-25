@@ -396,7 +396,7 @@ function SimTable(props: {
   const filterKeys = (): FilterKey<string>[] => [
     { key: "search", type: "string", hint: "substring", get: everything, values: () => [] },
     { key: "name", type: "string", hint: "substring", get: (id) => `${label(id)} ${props.rowBy.get(id)?.sim.component ?? ""}`, values: () => [] },
-    { key: "location", type: "string", hint: "substring", get: (id) => `${location(id)} ${props.byId.get(id)?.location ?? ""}`, values: (rows) => distinct(rows, location) },
+    { key: "location", type: "string", hint: "substring", get: (id) => [location(id), props.byId.get(id)?.location ?? ""], values: (rows) => distinct(rows, location) },
     { key: "product", type: "string", hint: "exact", get: (id) => props.rowBy.get(id)?.sim.product, values: (rows) => distinct(rows, (id) => props.rowBy.get(id)?.sim.product) },
     ...(props.showOutpost ? [{ key: "outpost", type: "string" as const, hint: "exact", get: (id: string) => props.rowBy.get(id)?.outpost, values: (rows: string[]) => distinct(rows, (id) => props.rowBy.get(id)?.outpost) }] : []),
     { key: "status", type: "string", hint: "exact", get: (id) => props.rowBy.get(id)?.sim.status, values: () => [...SIM_STATES] },

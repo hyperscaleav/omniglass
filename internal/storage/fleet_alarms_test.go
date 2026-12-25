@@ -164,11 +164,11 @@ func TestListFleetAlarmsFiltersPagesAndNamesLocationAndSystems(t *testing.T) {
 	if len(rows) != 3 || rows[0].ID != crit.ID {
 		t.Fatalf("rows = %v", ids(rows))
 	}
-	if rows[0].LocationName != "q-r1" || strings.Join(rows[0].LocationPath, ".") != "q-hq.q-r1" || strings.Join(rows[0].Systems, ",") != "q-sys" {
-		t.Errorf("crit row location %q path %v systems %v, want q-r1 / q-hq.q-r1 / [q-sys]", rows[0].LocationName, rows[0].LocationPath, rows[0].Systems)
+	if at := alarmAt(t, gw, rows[0]); at != "q-hq.q-r1" || strings.Join(rows[0].Systems, ",") != "q-sys" {
+		t.Errorf("crit row at %q systems %v, want q-hq.q-r1 / [q-sys]", at, rows[0].Systems)
 	}
-	if rows[1].LocationName != "q-other" || len(rows[1].Systems) != 0 {
-		t.Errorf("far row location %q systems %v, want q-other and no systems", rows[1].LocationName, rows[1].Systems)
+	if at := alarmAt(t, gw, rows[1]); at != "q-other" || len(rows[1].Systems) != 0 {
+		t.Errorf("far row at %q systems %v, want q-other and no systems", at, rows[1].Systems)
 	}
 
 	eq(list(storage.AlarmFilter{Severities: []string{"disaster", "warning"}}), "crit", "warn")
@@ -317,11 +317,11 @@ func TestFleetAlarmLocationFallsBackToTheSystemsLocation(t *testing.T) {
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("list = %d rows (%v)", len(rows), err)
 	}
-	if rows[0].LocationName != "fb-r1" || strings.Join(rows[0].LocationPath, ".") != "fb-hq.fb-r1" {
-		t.Errorf("location %q path %v, want fb-r1 / fb-hq.fb-r1 through the system", rows[0].LocationName, rows[0].LocationPath)
+	if at := alarmAt(t, gw, rows[0]); at != "fb-hq.fb-r1" {
+		t.Errorf("alarm at %q, want fb-hq.fb-r1 through the system", at)
 	}
-	if loc, err := gw.GetLocation(ctx, "fb-r1", all); err != nil || rows[0].LocationID != loc.ID {
-		t.Errorf("location id %q, want fb-r1's uuid (%v)", rows[0].LocationID, err)
+	if loc, err := gw.GetLocation(ctx, "fb-r1", all); err != nil || rows[0].PlacedBy[0].LocationID != loc.ID {
+		t.Errorf("placed by %v, want fb-r1's uuid (%v)", rows[0].PlacedBy, err)
 	}
 }
 
@@ -367,8 +367,8 @@ func TestFleetAlarmLocationFallbackIgnoresHiddenSameNamedSystems(t *testing.T) {
 	if len(rows[0].SystemIDs) != 1 || rows[0].SystemIDs[0] != visible.ID {
 		t.Fatalf("system ids %v, want only the visible twin", rows[0].SystemIDs)
 	}
-	if rows[0].LocationName != "" || rows[0].LocationID != "" {
-		t.Errorf("location %q (%s) leaked from the hidden twin in hid-vault", rows[0].LocationName, rows[0].LocationID)
+	if len(rows[0].PlacedBy) != 0 {
+		t.Errorf("placed by %v, leaked from the hidden twin in hid-vault", rows[0].PlacedBy)
 	}
 }
 
@@ -413,4 +413,23 @@ func TestFleetAlarmSystemsAndIDsStayAlignedForSameNamedSystems(t *testing.T) {
 	if len(ids) != 3 || len(rows[0].Systems) != 3 || !sort.StringsAreSorted(ids) {
 		t.Errorf("system ids %v for systems %v, want three ids in ascending order under the tied name", ids, rows[0].Systems)
 	}
+}
+
+// alarmAt is where the first row an alarm takes its location from puts it: the
+// names of the locations down to it, dotted, or empty for one placed nowhere.
+func alarmAt(t *testing.T, gw storage.Gateway, a storage.Alarm) string {
+	t.Helper()
+	if len(a.PlacedBy) == 0 {
+		return ""
+	}
+	id := a.PlacedBy[0].LocationID
+	above, err := gw.LocationPaths(context.Background(), []string{id}, scope.Set{All: true})
+	if err != nil {
+		t.Fatalf("location path: %v", err)
+	}
+	var names []string
+	for _, l := range above[id] {
+		names = append(names, l.Name)
+	}
+	return strings.Join(names, ".")
 }

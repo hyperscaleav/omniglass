@@ -72,9 +72,17 @@ func TestEveryReadThatSaysWhereAThingIsNamesTheLocationsAbove(t *testing.T) {
 	device("rack", "Rack", map[string]any{"location": "hq-room"})
 	// A module in the rack has no location of its own: it sits where the rack does.
 	device("module", "Rack Module", map[string]any{"parent": "rack"})
+	// A card in the rack with a location of its own is there, not at the rack.
+	device("card", "Rack Card", map[string]any{"parent": "rack", "location": "hq-floor"})
 	device("loose", "Loose Mic", map[string]any{"system": "boardroom"})
+	// In two systems: the first by name takes its location from a system around it,
+	// the second has its own.
+	create("/systems", "outer", "Secret Outer", map[string]any{"location": "hq-vault"})
+	create("/systems", "a-inner", "Inner", map[string]any{"parent": "outer"})
+	device("shared", "Shared Mic", map[string]any{"system": "a-inner"})
+	c.do(s.owner, http.MethodPut, "/systems/boardroom/members/shared", nil, http.StatusNoContent)
 	device("spare", "Secret Spare", map[string]any{"location": "hq-vault"})
-	for _, name := range []string{"mic", "module", "loose", "spare"} {
+	for _, name := range []string{"mic", "module", "card", "shared", "loose", "spare"} {
 		c.do(s.owner, http.MethodPost, "/components/"+name+"/alarms", map[string]any{"severity": "high", "message": name + " is down"}, http.StatusCreated)
 	}
 	if _, err := conn.Exec(ctx, `insert into alarm (owner_kind, system_id, severity, message, dedup_key) values ('system', $1::uuid, 'high', 'boardroom is down', 'boardroom')`, ids["boardroom"]); err != nil {
@@ -120,7 +128,7 @@ func TestEveryReadThatSaysWhereAThingIsNamesTheLocationsAbove(t *testing.T) {
 			// The module sits where the rack does, and this reader may read the
 			// rack, whose own row says where that is.
 			who: "a-rack", grants: []grant{at("component", "rack")},
-			components: places{"rack": closed, "module": nil}, alarms: places{"module": closed},
+			components: places{"rack": closed, "module": nil, "card": closed[:3]}, alarms: places{"module": closed, "card": closed[:3]},
 			refused: []string{"hq", "hq-main", "hq-floor", "hq-room"}, words: true,
 		},
 		{
@@ -128,6 +136,25 @@ func TestEveryReadThatSaysWhereAThingIsNamesTheLocationsAbove(t *testing.T) {
 			who: "a-module", grants: []grant{at("component", "module")},
 			components: places{"module": nil}, alarms: places{"module": nil},
 			refused: []string{"hq", "hq-main", "hq-floor", "hq-room"}, words: true,
+		},
+		{
+			// Nor is it said where the reader may open the location but not the rack.
+			who: "a-module-and-the-room-alone", grants: []grant{at("component", "module"), {role: "viewer", scopeKind: "location", scopeID: ids["hq-room"], scopeOp: "self"}},
+			components: places{"module": nil}, alarms: places{"module": nil},
+			refused: []string{"hq", "hq-main", "hq-floor"}, words: true,
+		},
+		{
+			// The card says its own location on its row and on its alarm alike.
+			who: "a-card", grants: []grant{at("component", "card")},
+			components: places{"card": closed[:3]}, alarms: places{"card": closed[:3]},
+			refused: []string{"hq", "hq-main", "hq-floor", "hq-room"}, words: true,
+		},
+		{
+			// The first system's location is one this reader may not be told, so the
+			// second one, which has its own, says it.
+			who: "shared-and-its-systems", grants: []grant{at("component", "shared"), at("system", "a-inner"), at("system", "boardroom")},
+			components: places{"shared": nil}, alarms: places{"shared": closed, "boardroom": closed, "a-inner": nil},
+			refused: []string{"hq", "hq-main", "hq-floor", "hq-room", "hq-vault"}, words: true,
 		},
 		{
 			// Placed only through a system this reader may not read.
@@ -144,13 +171,13 @@ func TestEveryReadThatSaysWhereAThingIsNamesTheLocationsAbove(t *testing.T) {
 			// Whoever may read a component's location gets no more on its row than
 			// before: the location's own row places it.
 			who: "partway", grants: []grant{at("location", "hq-room")},
-			components: places{"mic": nil, "rack": nil, "module": nil, "loose": nil},
+			components: places{"mic": nil, "rack": nil, "module": nil, "card": closed[:3], "loose": nil},
 			alarms:     nil,
 			refused:    []string{"hq", "hq-main", "hq-floor", "hq-annex", "hq-vault"}, words: true,
 		},
 		{
 			who: "floor", grants: []grant{at("location", "hq-floor")},
-			alarms:  places{"mic": partway, "module": partway, "loose": partway, "boardroom": partway, "spare": append(partway[:3:3], open("hq-vault", "Secret Vault"))},
+			alarms:  places{"mic": partway, "module": partway, "loose": partway, "boardroom": partway, "card": partway[:3], "shared": append(partway[:3:3], open("hq-vault", "Secret Vault")), "a-inner": append(partway[:3:3], open("hq-vault", "Secret Vault")), "spare": append(partway[:3:3], open("hq-vault", "Secret Vault"))},
 			refused: []string{"hq", "hq-main", "hq-annex"},
 		},
 		{
@@ -165,7 +192,7 @@ func TestEveryReadThatSaysWhereAThingIsNamesTheLocationsAbove(t *testing.T) {
 		},
 		{
 			who: "an-owner", grants: []grant{{role: "owner", scopeKind: "all"}},
-			alarms:   places{"mic": all, "module": all, "loose": all, "boardroom": all, "spare": append(all[:3:3], open("hq-vault", "Secret Vault"))},
+			alarms:   places{"mic": all, "module": all, "loose": all, "boardroom": all, "card": all[:3], "shared": append(all[:3:3], open("hq-vault", "Secret Vault")), "a-inner": append(all[:3:3], open("hq-vault", "Secret Vault")), "spare": append(all[:3:3], open("hq-vault", "Secret Vault"))},
 			outposts: places{"edge": all, "adrift": nil},
 		},
 	} {
@@ -182,6 +209,9 @@ func TestEveryReadThatSaysWhereAThingIsNamesTheLocationsAbove(t *testing.T) {
 					row, ok := got[name]
 					if !ok || !reflect.DeepEqual(row.Above, above) {
 						t.Errorf("%s: above %s = %v (present %v), want %v", what, name, row.Above, ok, above)
+					}
+					if above == nil && (row.LocationID != "" || row.LocationPath != "") && list == "alarms" {
+						t.Errorf("%s: %s says its location is %q %q, want none", what, name, row.LocationID, row.LocationPath)
 					}
 					// The older fields keep their rule: an id, a name or a path of names
 					// for a location the reader may open.
@@ -254,6 +284,7 @@ type placedRow struct {
 	ComponentName string           `json:"component"`
 	SystemName    string           `json:"system"`
 	LocationID    string           `json:"location_id"`
+	LocationPath  string           `json:"location_path"`
 	Above         []map[string]any `json:"above"`
 }
 

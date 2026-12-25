@@ -68,7 +68,7 @@ type alarmBody struct {
 	// The hold on a rule's alarm whose instance is missing (#2888).
 	InstanceMissingSince *time.Time `json:"instance_missing_since,omitempty" doc:"Since when the instance a rule's open alarm is about, a table row, has been missing from every complete read of its table: the alarm is held, never resolved by the absence, and clears when the instance ends (expired, ended by an operator, or its table or endpoint gone), with that reason on its timeline. Absent while the row is live, and on a cleared or hand-raised alarm"`
 	// The fleet queue's context (#2333): present on GET /alarms only.
-	Location     string                  `json:"location,omitempty" doc:"The name of the location the alarm's component sits in (its plane root's location); absent when the component is unplaced or the caller may not read that location (location:read), and on every read but the fleet queue"`
+	Location     string                  `json:"location,omitempty" doc:"The name of the location the alarm's component sits in (its own, else that of the nearest component it is inside, else a system it is in); absent when the component is unplaced or the caller may not read that location (location:read), and on every read but the fleet queue"`
 	LocationPath string                  `json:"location_path,omitempty" doc:"That location's dotted ancestor path, root first (for example boi.17c)"`
 	Above        []fleetAboveBody        `json:"above,omitempty" doc:"Every location above the alarm, outermost first and the one its component (or its system) sits at last. One the caller may not read is its name and label alone, with no id, and location, location_path and location_id are then absent (ADR-3888). Absent when it is placed nowhere, and when the location is that of a component or a system the caller may not read; only on the fleet queue"`
 	Systems      []string                `json:"systems,omitempty" doc:"The names of the systems the alarm's component is a member of; only on the fleet queue"`
@@ -219,11 +219,8 @@ func toAlarmBody(a *storage.Alarm) alarmBody {
 		SnoozedUntil:         a.SnoozedUntil,
 		SnoozedBy:            a.SnoozedBy,
 		InstanceMissingSince: a.InstanceMissingSince,
-		Location:             a.LocationName,
-		LocationPath:         strings.Join(a.LocationPath, "."),
 		Systems:              a.Systems,
 		SystemIDs:            a.SystemIDs,
-		LocationID:           a.LocationID,
 		Caused:               a.Caused(),
 		PromotedAt:           a.PromotedAt,
 		RootAlarm:            rootBodyOf(a),
@@ -464,6 +461,57 @@ func optBool(v string) *bool {
 }
 
 // registerAlarmRoutes wires the component alarm surface.
+// alarmsPlaced is every location above each alarm, by its index: that of the
+// first row it takes a location from that the caller may read, since where a row
+// they may not read sits is not theirs to know, even at a location they may open
+// (#3040, ADR-3888). One check a tier and one walk for the page.
+func (a *authenticator) alarmsPlaced(ctx context.Context, gw storage.Gateway, alarms []storage.Alarm) (map[int][]fleetAboveBody, error) {
+	var from []relatedRef
+	for i := range alarms {
+		for j := range alarms[i].PlacedBy {
+			from = append(from, relatedRef{alarms[i].PlacedBy[j].Kind, &alarms[i].PlacedBy[j].ID})
+		}
+	}
+	rel, err := a.relatedReadsFor(ctx, gw, from)
+	if err != nil {
+		return nil, err
+	}
+	at := map[int]string{}
+	var ids []string
+	for i := range alarms {
+		for _, by := range alarms[i].PlacedBy {
+			if rel.admits(by.Kind, &by.ID) {
+				at[i] = by.LocationID
+				ids = append(ids, by.LocationID)
+				break
+			}
+		}
+	}
+	above, err := a.locationsAbove(ctx, gw, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int][]fleetAboveBody, len(at))
+	for i, id := range at {
+		out[i] = above[id]
+	}
+	return out, nil
+}
+
+// placeAt says where the alarm is. The location's own name, path and id go only
+// to a caller who may open it; above names it for everyone else.
+func (b *alarmBody) placeAt(above []fleetAboveBody) {
+	b.Above = above
+	if !mayOpen(above) {
+		return
+	}
+	names := make([]string, len(above))
+	for i := range above {
+		names[i] = above[i].Name
+	}
+	b.Location, b.LocationPath, b.LocationID = names[len(names)-1], strings.Join(names, "."), above[len(above)-1].ID
+}
+
 func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 	huma.Register(api, a.gatedEither(huma.Operation{
 		OperationID: "list-alarms",
@@ -493,39 +541,14 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		}
 		out := &listFleetAlarmsOutput{}
 		out.Body.NextPageToken = next
-		var at []string
-		for i := range alarms {
-			if alarms[i].LocationID != "" {
-				at = append(at, alarms[i].LocationID)
-			}
-		}
-		above, err := a.locationsAbove(ctx, gw, at)
+		placed, err := a.alarmsPlaced(ctx, gw, alarms)
 		if err != nil {
-			return nil, huma.Error500InternalServerError("read fleet alarms")
-		}
-		// Whose location it is matters only where the caller may not open it.
-		var from []relatedRef
-		for i := range alarms {
-			if al := &alarms[i]; al.LocationID != "" && !mayOpen(above[al.LocationID]) {
-				from = append(from, relatedRef{al.LocationFrom.Kind, &al.LocationFrom.ID})
-			}
-		}
-		rel, err := a.relatedReadsFor(ctx, gw, from)
-		if err != nil {
-			return nil, huma.Error500InternalServerError("read fleet alarms")
+			return nil, err
 		}
 		out.Body.Alarms = make([]alarmBody, 0, len(alarms))
 		for i := range alarms {
 			b := toAlarmBody(&alarms[i])
-			b.Above = above[b.LocationID]
-			// A location the caller may not open is named by above alone, and only
-			// when it is where a row they may read sits (#3040, ADR-3888).
-			if b.LocationID != "" && !mayOpen(b.Above) {
-				b.Location, b.LocationPath, b.LocationID = "", "", ""
-				if from := &alarms[i].LocationFrom; !rel.admits(from.Kind, &from.ID) {
-					b.Above = nil
-				}
-			}
+			b.placeAt(placed[i])
 			out.Body.Alarms = append(out.Body.Alarms, b)
 		}
 		if err := a.scrubRoots(ctx, gw, out.Body.Alarms); err != nil {

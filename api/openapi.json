@@ -784,7 +784,7 @@
             "type": "string"
           },
           "location": {
-            "description": "The name of the location the alarm's component sits in (its plane root's location); absent when the component is unplaced or the caller may not read that location (location:read), and on every read but the fleet queue",
+            "description": "The name of the location the alarm's component sits in (its own, else that of the nearest component it is inside, else a system it is in); absent when the component is unplaced or the caller may not read that location (location:read), and on every read but the fleet queue",
             "type": "string"
           },
           "location_id": {
