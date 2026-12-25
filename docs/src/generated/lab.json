@@ -106,8 +106,8 @@
     },
     {
       "id": "add-a-dependency",
-      "title": "Add and remove a dependency",
-      "description": "Try a dependency that would close a loop and read why it is refused, then add a real one and remove it again.",
+      "title": "Add and remove a relationship",
+      "description": "Read why a loop is refused, then add a real relationship and remove it again.",
       "lab": [],
       "setup": []
     },
