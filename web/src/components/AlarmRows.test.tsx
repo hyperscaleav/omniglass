@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect } from "vitest";
 import { createSignal } from "solid-js";
-import { render, screen, fireEvent, within } from "../testing/render";
+import { render, screen, fireEvent, within, cleanup } from "../testing/render";
 import AlarmRows, { createFolds, type RowAlarm } from "./AlarmRows";
 import { groupByCause } from "../lib/caused";
 import { SEEDED_LEVELS } from "../lib/testseverity";
@@ -24,13 +24,13 @@ const causedBy = (root: string, over: Partial<RowAlarm> = {}): Partial<RowAlarm>
   caused: true, root: { id: root, component: `${root}-1`, component_id: uuidFor(root), message: `${root} is wrong`, raised_at: ago(0) }, ...over,
 });
 
-async function mount(list: RowAlarm[], who = me(OPERATOR)) {
+async function mount(list: RowAlarm[], who = me(OPERATOR), causeName = false) {
   const server = serve({ "/auth/me": who, "/severity-levels": { severity_levels: SEEDED_LEVELS } });
   const opened: string[] = [];
   const [alarms, setAlarms] = createSignal(list);
   render(() => {
     const folds = createFolds();
-    return <AlarmRows groups={groupByCause(alarms())} folds={folds} now={Date.now()} on={(a) => <span>{a.component}</span>} onOpen={(a) => opened.push(a.id)} surface="test" />;
+    return <AlarmRows groups={groupByCause(alarms())} folds={folds} now={Date.now()} on={(a) => <span>{a.component}</span>} onOpen={(a) => opened.push(a.id)} surface="test" causeName={causeName} />;
   });
   await server.settle();
   return { opened, setAlarms };
@@ -143,5 +143,39 @@ describe("AlarmRows", () => {
     const widths = screen.getAllByTestId("alarm-row").map((r) => r.querySelector<HTMLElement>("[data-severity]")!.style.width);
     expect(widths[0]).not.toBe("");
     expect(new Set(widths).size).toBe(1);
+  });
+
+  // #4050: where a page's header used to say "caused by", the row says it, as a
+  // name. A cause listed above the row folds it instead, so it says nothing.
+  it("names the cause on a row whose cause is not in the list, when asked", async () => {
+    await mount([row("codec", causedBy("port", { root: { id: "port", component: "port-1", component_id: uuidFor("port"), component_label: "Main Port", message: "x", raised_at: ago(0) } }))], me(OPERATOR), true);
+    const cause = within(rowOf("codec")).getByTestId("alarm-cause");
+    expect(cause).toHaveTextContent("Main Port");
+    expect(cause.querySelector("a")).toBeNull();
+  });
+
+  it("names a service once, when it is both what the alarm is about and its cause (#3756)", async () => {
+    const down = row("down", { message: "A service this system needs is down", members: "UCC Platform", caused: true, root: { component: "ucc-1", component_label: "UCC Platform" } as RowAlarm["root"] });
+    await mount([down], me(OPERATOR), true);
+    expect(within(rowOf("down")).getByTestId("alarm-message").textContent).toBe("A service this system needs is down");
+    expect(within(rowOf("down")).getByTestId("alarm-cause")).toHaveTextContent(/^caused by UCC Platform$/);
+    expect(within(rowOf("down")).getByTestId("alarm-on").textContent).toBe("down-1");
+    cleanup();
+    await mount([down]);
+    expect(within(rowOf("down")).getByTestId("alarm-members").textContent).toContain("UCC Platform");
+  });
+
+  it("names a cause the reader may not open by its component, as plain text", async () => {
+    await mount([row("codec", { caused: true, root: { component: "port-1" } as RowAlarm["root"] })], me(OPERATOR), true);
+    expect(within(rowOf("codec")).getByTestId("alarm-cause")).toHaveTextContent("port-1");
+  });
+
+  it("names no cause on a folded row, or without being asked", async () => {
+    await mount([row("port"), row("codec", causedBy("port"))], me(OPERATOR), true);
+    fireEvent.click(within(rowOf("port")).getByRole("button", { name: /^caused/ }));
+    expect(screen.queryByTestId("alarm-cause")).toBeNull();
+    cleanup();
+    await mount([row("codec", causedBy("port"))]);
+    expect(screen.queryByTestId("alarm-cause")).toBeNull();
   });
 });

@@ -10,12 +10,15 @@ import type { Glance } from "../lib/glance";
 // self-contained section that takes the glance its host read, so a page, a
 // blade, a system's card (its own or a member's) or a dashboard widget (#1826)
 // renders the same thing. A glance with nothing starred renders nothing.
-export type AtAGlanceProps = Omit<TelemetryTabProps, "glance" | "glanceLabel" | "glanceRight" | "drivers" | "probes"> & {
+export type AtAGlanceProps = Omit<TelemetryTabProps, "glance" | "glanceLabel" | "glanceRight" | "glanceUntitled" | "drivers" | "probes"> & {
   glance: Glance | undefined;
   // The card's eyebrow, "At a glance" unless a host names it (a member's name).
   label?: string;
   // The eyebrow's right end (a system's member card opens the member there).
   right?: JSX.Element;
+  // No eyebrow: a system's own card sits straight under its section's heading,
+  // so it takes no second title (#4050).
+  untitled?: boolean;
 };
 
 export default function AtAGlance(props: AtAGlanceProps): JSX.Element {
@@ -37,6 +40,7 @@ export default function AtAGlance(props: AtAGlanceProps): JSX.Element {
           glance={g()}
           glanceLabel={props.label}
           glanceRight={props.right}
+          glanceUntitled={props.untitled}
           glanceFollow={props.glanceFollow}
         />
       )}

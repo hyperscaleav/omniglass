@@ -266,9 +266,10 @@ the outline:
 | **degraded** | it is working, worse |
 | **outage** | it is not working |
 
-**Impacted, not its own.** A health badge reads **outage · impacted by switch-1** when every alarm pulling
-the system (or the component, or the location) down was caused by that upstream's outage, and for
-a system that upstream is outside it: the system is out, and the fix is the switch, not the system. A system
+**Impacted, not its own.** The health reads **outage** in a header, and each alarm in **Alarms** says
+**caused by switch-1** when that upstream's outage caused it, and for a system that upstream is outside
+it: the system is out, and the fix is the switch, not the system. A cause you may not open shows as its
+name, with no link. A system
 with a fault of its own besides, or whose switch or PDU is a member of the system, reads its health
 without it, as its own. Each alarm's side panel names its cause the same way: **Caused by: Reachability
 lost on switch-1**.
@@ -281,9 +282,8 @@ the Warning replaced it.
 
 A location's health is the **worst** of every system placed anywhere beneath it, so a top-level location reads red
 when one system anywhere beneath it is out. It lists only the systems you can open, so when your access
-reaches the location but not the system at fault, the location reads worse than every system it lists. A system's health is the worst of its **own open alarms**,
-and the line beside it names the alarm behind it and its slots, then **caused by** and the component or
-child system it started at. [Shipped rules](/admin-guide/catalog/standards/#the-rules-that-ship) raise those alarms. A fault in a slot matters only when
+reaches the location but not the system at fault, the location reads worse than every system it lists. A system's health is the worst of its **own open alarms**.
+The **Alarms** card on its page lists them, each with its slot and under the alarm that caused it. [Shipped rules](/admin-guide/catalog/standards/#the-rules-that-ship) raise those alarms. A fault in a slot matters only when
 the slot has fewer working components than its quorum, so a spare covers for a failure: a High or Disaster
 alarm on a component then raises a High alarm on the system (**outage**), and an Average alarm raises an
 Average one (**degraded**). A service the system needs, such as a meeting platform, raises an Average one

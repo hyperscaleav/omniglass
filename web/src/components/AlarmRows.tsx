@@ -74,6 +74,10 @@ export default function AlarmRows<T extends RowAlarm>(props: {
   // Taller rows with a hairline between, for a page that is all alarms.
   roomy?: boolean;
   onOpen: (alarm: T) => void;
+  // Name the cause on a row whose cause is not listed with it (#4050), as plain
+  // text: the cause's component, its label where it has one. A page whose
+  // header used to say "caused by" says it here.
+  causeName?: boolean;
   // The snooze menu's surface key (a createUniqueId the list owns).
   surface: string;
 }): JSX.Element {
@@ -84,13 +88,16 @@ export default function AlarmRows<T extends RowAlarm>(props: {
   const worse = (g: CauseGroup<T>): string | undefined =>
     g.caused.filter((c) => g.alarm.clearedAt || !c.clearedAt).map((c) => c.severity).reduce<string | undefined>((w, s) => (scale().rank(s) > scale().rank(w ?? g.alarm.severity) ? s : w), undefined);
 
+  const causeOf = (a: T): string => (props.causeName && a.caused ? (a.root ? a.root.component_label || a.root.component || "another alarm" : "an upstream outage") : "");
+
   const Row = (p: { a: T; group?: CauseGroup<T>; under?: boolean; last?: boolean }) => {
     const open = () => !!p.group && props.folds.isOpen(p.a.id);
     const cleared = () => !!p.a.clearedAt;
     // A system's alarm names its members, except under its cause, the row above.
     // The name stays whole while the message beside it is cut. On a narrow row it
-    // moves to the line below, where there is room for it.
-    const members = () => (p.under || p.a.instance ? undefined : p.a.members || undefined);
+    // moves to the line below, where there is room for it. "caused by" says the
+    // same name better, where the row has it.
+    const members = () => (p.under || p.a.instance || p.a.members === causeOf(p.a) ? undefined : p.a.members || undefined);
     const wire = () => ({ id: p.a.id, message: p.a.message, acknowledged: p.a.acknowledged, acknowledged_by: p.a.acknowledgedBy, acknowledged_at: p.a.acknowledgedAt ?? undefined, snoozed_until: p.a.snoozedUntil ?? undefined, snoozed_by: p.a.snoozedBy });
     return (
       <div
@@ -121,6 +128,13 @@ export default function AlarmRows<T extends RowAlarm>(props: {
             </Show>
           </Tooltip>
           <SnoozedBadge short class="hidden @2xl:inline-flex" alarm={wire()} />
+          <Show when={!p.under && causeOf(p.a)}>
+            {(name) => (
+              <span data-testid="alarm-cause" class={`col-span-2 col-start-2 ${p.group && p.group.caused.length > 0 ? "row-start-4" : "row-start-3"} min-w-0 truncate pt-1 text-xs text-muted @2xl:col-auto @2xl:row-auto @2xl:shrink-0 @2xl:pt-0`}>
+                caused by {name()}
+              </span>
+            )}
+          </Show>
           <Show when={p.group && p.group.caused.length > 0 && p.group}>
             {(g) => (
               <span class="col-span-2 col-start-2 row-start-3 inline-flex items-center gap-1.5 justify-self-start pt-1 @2xl:col-auto @2xl:row-auto @2xl:shrink-0 @2xl:pt-0" onClick={(e) => e.stopPropagation()}>
