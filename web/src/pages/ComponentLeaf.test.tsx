@@ -151,7 +151,7 @@ async function mount(path = `/web/components/${uuidFor("cf-c-bar")}`, membership
     "/components/{name}/reported/values": { component: "x", values: null, total: 0, hidden: 0 },
     "/components/{name}/reported/events": { component: "x", events: null, hidden: 0 },
     "/components/{name}/reported/logs": { component: "x", logs: null, hidden: 0 },
-    "/views/components/{name}/glance": { keys: [], properties: [], metrics: [], instances: [], members: [] },
+    "/views/components/{name}/glance": { keys: [], properties: [], metrics: [], instances: [], identity: [] },
     "/views/components/{name}/event-rules": { event_rules: [], actions: [] },
     "/views/components/{name}/calc-rules": { calc_rules: [], actions: [] },
     ...seed?.routes,
@@ -208,15 +208,6 @@ describe("the component leaf", () => {
     expect(pageHeader()?.title).toBe("Video Bar 1");
     expect(screen.getAllByTestId("breadcrumb")).toHaveLength(1);
     expect(document.querySelector("section")!.querySelector('[data-testid="breadcrumb"]')).toBeNull();
-  });
-
-  it("says what it is: product (label with its handle), vendor, driver, once each", async () => {
-    await mount();
-    const card = screen.getByTestId("leaf-identity");
-    expect(within(card).getByText("kestrel-vroom")).toBeTruthy();
-    expect(within(card).getByText("kestrel")).toBeTruthy();
-    expect(within(card).getByText("kestrel-http")).toBeTruthy();
-    expect(within(card).queryByText(/driven by/)).toBeNull();
   });
 
   // The page has the same shape every time (#3803): the SYSTEM card, then the
@@ -427,10 +418,10 @@ describe("the component leaf", () => {
     });
   });
 
-  it("names its product once, under what it is, not in the header too", async () => {
+  it("names its product once, in the card's first lines", async () => {
     await mount();
-    expect(within(screen.getByTestId("leaf-header")).queryByText("Kestrel VRoom")).toBeNull();
-    expect(within(screen.getByTestId("leaf-identity")).getByText("Kestrel VRoom")).toBeTruthy();
+    expect(screen.getAllByText("Kestrel VRoom")).toHaveLength(1);
+    expect(within(screen.getByTestId("component-identity")).getByText("Kestrel VRoom")).toBeTruthy();
   });
 
   it("carries no counts line counting itself (#872)", async () => {
@@ -595,15 +586,6 @@ describe("the leaf's dispatch facts (#786)", () => {
     expect(within(card).getByText(label)).toBeTruthy();
   });
 
-  it("the identity panel carries the resolved properties: serial and firmware beside product, vendor, driver", async () => {
-    await mount();
-    const card = screen.getByTestId("leaf-identity");
-    expect(within(card).getByText("SN-1183")).toBeTruthy();
-    expect(within(card).getByText("2.1.4")).toBeTruthy();
-    // A property with no value is not a row.
-    expect(within(card).queryByText(/mac-address/)).toBeNull();
-  });
-
   // #3093: the values Vitals listed are on the Telemetry tab, one row each.
   it("lists the effective metrics that carry a value on Telemetry", async () => {
     await mount(`/web/components/${uuidFor("cf-c-bar")}?tab=telemetry`);
@@ -628,7 +610,7 @@ describe("the leaf's dispatch facts (#786)", () => {
 
   it("charts nothing on Overview", async () => {
     await mount();
-    await screen.findByTestId("leaf-identity");
+    await screen.findByTestId("leaf-collection");
     expect(screen.queryByTestId("metrics-grid")).toBeNull();
   });
 
@@ -695,12 +677,6 @@ describe("the leaf's dispatch facts (#786)", () => {
 
   // The same rows in the identity card: a monospace driver or model number
   // beside the card's text label (#1379's review).
-  it("an identity value shares its label's baseline", async () => {
-    await mount();
-    const list = screen.getByTestId("leaf-identity").querySelector("dl");
-    expect(list?.classList.contains("items-baseline")).toBe(true);
-  });
-
   // #1020: a metric two endpoints collect is listed by each endpoint's
   // latest, the row naming how many and every one a hover away; a
   // single-instance metric reads as one value.
@@ -977,14 +953,10 @@ describe("the component leaf refreshes (#934)", () => {
           polled
             ? { health: "degraded", alarms: [{ id: "al-2", component: "videobar-1", component_id: uuidFor("cf-c-bar"), severity: "warning", message: "Reachability lost", raised_at: later, active: true, acknowledged: false }] }
             : { alarms: [{ id: "al-1", component: "videobar-1", component_id: uuidFor("cf-c-bar"), severity: "high", message: "No route to host", raised_at: iso(9600), active: true, acknowledged: false }] },
-        "/components/{name}/properties": () => ({
-          properties: polled
-            ? [
-                { property_type_name: "firmware-version", value: "2.2.0", is_set: false, from_contract: true },
-                // Only observed (a polled input): no value, its reading in the reconciliation, as the lab's displays read.
-                { property_type_name: "video-input", label: "Video Input", data_type: "string", required: false, is_set: false, from_contract: false, reconciliation: { want: null, told: "hdmi1", is: "hdmi1", is_instance: "snmp", drift: false } },
-              ]
-            : [{ property_type_name: "firmware-version", value: "2.1.4", is_set: false, from_contract: true }],
+        // The device answers its serial number on the later poll, and it is not the one someone typed.
+        "/views/components/{name}/glance": () => ({
+          keys: [], properties: [], metrics: [], instances: [],
+          identity: [{ key: "serial-number", label: "Serial number", lane: "property", value: "SN-1183", ...(polled ? { reported: "SN-5D36" } : {}) }],
         }),
         "/outposts/{name}": { name: "edge-1", enrolled: true, last_heartbeat_at: later },
       },
@@ -992,20 +964,14 @@ describe("the component leaf refreshes (#934)", () => {
     const atMount = server.calls.length;
     // Before the poll: the stale sample, no Uptime, the old alarm.
     expect(screen.getByTestId("collection-ssh").textContent).toContain("check the component or the path");
-    expect(screen.getByTestId("leaf-identity").textContent).toContain("2.1.4");
+    expect(within(screen.getByTestId("identity-serial-number")).queryByRole("img")).toBeNull();
 
     polled = true;
     await vi.advanceTimersByTimeAsync(10_000);
     await server.settle();
 
-    // A property the device moved (firmware here, an input after Set input)
-    // lands without a reload.
-    expect(screen.getByTestId("leaf-identity").textContent).toContain("2.2.0");
-    // The observed input reads as its own row: the label, then its value beside it.
-    const input = [...screen.getByTestId("leaf-identity").querySelectorAll("dt")].find((dt) => dt.textContent === "Video Input");
-    expect(input?.nextElementSibling?.tagName).toBe("DD");
-    expect(input?.nextElementSibling?.textContent).toBe("hdmi1");
-
+    // What the component newly reports lands in its first lines without a reload.
+    expect(within(screen.getByTestId("identity-serial-number")).getByRole("img", { name: "Differs from the reported SN-5D36" })).toBeTruthy();
     expect(screen.getByTestId("collection-ssh").textContent).toBe("collecting");
     expect(screen.getByTestId("alarms-box").textContent).toContain("Reachability lost");
     // The health is the component's own, off its alarms read.
@@ -1013,7 +979,7 @@ describe("the component leaf refreshes (#934)", () => {
     const gets = server.calls.slice(atMount).filter((c) => c.method === "GET").map((c) => c.path);
     const count = (p: string) => gets.filter((g) => g.endsWith(p)).length;
     // Each read polled, as one request, not one per endpoint or per series.
-    for (const p of ["/reachability", "/properties", "/metrics", "/alarms", "/outposts/edge-1"]) {
+    for (const p of ["/reachability", "/glance", "/properties", "/metrics", "/alarms", "/outposts/edge-1"]) {
       expect(count(p)).toBeGreaterThanOrEqual(1);
       expect(count(p)).toBeLessThanOrEqual(2);
     }

@@ -1,5 +1,5 @@
 import { api } from "../api/client";
-import type { ComponentGlanceBody, GlanceKeyBody, SystemGlanceBody } from "../api/api.gen";
+import type { ComponentGlanceBody, GlanceKeyBody, IdentityValueBody, SystemGlanceBody } from "../api/api.gen";
 import type { EffectiveProperty } from "./owner_properties";
 import type { EffectiveMetric } from "./component_metrics";
 import type { ComponentKeyInstances } from "./component_instances";
@@ -20,21 +20,26 @@ export type Glance = {
   instances: ComponentKeyInstances[];
 };
 
+// A component's glance also says which component it is (#4039): the values its
+// drivers list as identity, in order, for the first lines of its page.
+export type ComponentGlance = Glance & { identity: IdentityValueBody[] };
+
 export type MemberGlance = Glance & { id: string; component: string };
 
 export type SystemGlance = Glance & { members: MemberGlance[] };
 
-const glanceOf = (b: Omit<ComponentGlanceBody, "component">): Glance => ({
+const glanceOf = (b: Omit<ComponentGlanceBody, "component" | "identity">): Glance => ({
   keys: b.keys ?? [],
   properties: (b.properties ?? []) as EffectiveProperty[],
   metrics: (b.metrics ?? []) as EffectiveMetric[],
   instances: (b.instances ?? []) as ComponentKeyInstances[],
 });
 
-export async function componentGlance(component: string): Promise<Glance> {
+export async function componentGlance(component: string): Promise<ComponentGlance> {
   const res = await api.GET("/views/components/{name}/glance", { params: { path: { name: component } } });
   if (res.error) throw res.error;
-  return glanceOf(res.data as ComponentGlanceBody);
+  const b = res.data as ComponentGlanceBody;
+  return { ...glanceOf(b), identity: b.identity ?? [] };
 }
 
 export const componentGlanceQuery = query(componentGlance, "glance/component");

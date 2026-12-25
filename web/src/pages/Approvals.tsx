@@ -27,6 +27,9 @@ const HINTS = {
   empty: "Links a driver's match proposes for a service's records wait here.",
 };
 
+// The list reads again this often, as the rule lists do.
+const LIST_POLL_MS = 10_000;
+
 const KIND_OPTIONS = [
   { value: "", label: "All" },
   { value: "first_match", label: "First matches" },
@@ -42,7 +45,7 @@ export default function Approvals(): JSX.Element {
   const kind = () => (typeof params.kind === "string" ? params.kind : "");
   const location = () => (typeof params.location === "string" ? params.location : "");
   const upstream = () => (typeof params.upstream === "string" ? params.upstream : "");
-  const items = useRead(approvalsQuery, () => may() && ([kind(), location(), upstream()] as const), { retry: false });
+  const items = useRead(approvalsQuery, () => may() && ([kind(), location(), upstream()] as const), { retry: false, refetchInterval: LIST_POLL_MS });
   const rows = () => items.data ?? [];
   const filtered = () => !!(kind() || location() || upstream());
 

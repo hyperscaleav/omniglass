@@ -156,3 +156,14 @@ func TestTheBookingsDocumentIsJSON(t *testing.T) {
 		t.Errorf("bookings = %+v (%v) from %s", doc, err, body)
 	}
 }
+
+// The account is what tells this service from another one like it (#4039).
+func TestTheServiceAnswersItsAccount(t *testing.T) {
+	res := route(t, "GET /api/account").Handle(spectest.NewFake(Spec(), Name), spec.HTTPRequest{})
+	var doc struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(res.Body.([]byte), &doc); err != nil || doc.ID != "scheduling-lab-account" {
+		t.Errorf("account = %s (%v)", res.Body, err)
+	}
+}

@@ -330,25 +330,26 @@ func buildTemplate(ctx context.Context) error {
 	if err := migrate.Run(withDBName(adminDSN, templateName)); err != nil {
 		return fmt.Errorf("migrate template %s: %w", templateName, err)
 	}
-	if err := rollTemplate(ctx, templateName); err != nil {
-		return err
+	if err := rollDSN(ctx, withDBName(adminDSN, templateName)); err != nil {
+		return fmt.Errorf("roll template %s: %w", templateName, err)
 	}
 	return sealDatabase(ctx, templateName)
 }
 
-// rollTemplate rolls the template's metric days as a server's boot does
+// rollDSN rolls the metric days of the database at dsn as a server's boot does
 // (#1567). The migration makes today and the days ahead of the moment it runs;
 // the roll adds yesterday, so a test that plants a row straight into metric
 // an hour back (no on-demand day, as a gateway write has) still finds its day
-// when the binary built its template minutes after a UTC midnight.
-func rollTemplate(ctx context.Context, name string) error {
-	gw, err := storage.NewPG(ctx, withDBName(adminDSN, name))
+// when the database was made minutes after a UTC midnight. Every database a
+// test gets is rolled: the template, and each Postgres a test migrates itself.
+func rollDSN(ctx context.Context, dsn string) error {
+	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {
-		return fmt.Errorf("open template %s: %w", name, err)
+		return fmt.Errorf("open database to roll: %w", err)
 	}
 	defer gw.Close()
 	if _, err := gw.EnsureMetricPartitions(ctx); err != nil {
-		return fmt.Errorf("roll template %s: %w", name, err)
+		return fmt.Errorf("roll metric days: %w", err)
 	}
 	return nil
 }
@@ -511,6 +512,9 @@ func newOwnPostgres(t testing.TB, ready wait.Strategy, extra ...string) (string,
 	}
 	if err := migrate.Run(dsn); err != nil {
 		t.Fatalf("migrate a stock postgres: %v", err)
+	}
+	if err := rollDSN(ctx, dsn); err != nil {
+		t.Fatalf("roll a stock postgres: %v", err)
 	}
 	return dsn, c
 }

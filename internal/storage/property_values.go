@@ -74,6 +74,9 @@ type EffectiveProperty struct {
 	// whatever observer delivered it (a poll, a probe, a listener, a push).
 	// Nil when the property is not observed and before a batch stamps it.
 	ObservedAt *time.Time
+	// Identity is the key's place among what identifies a component (#4039),
+	// by its own drivers and those of the components that report on it.
+	Identity valueorigin.IdentityPlace
 }
 
 // Property-value sentinels. Clearing a value the owner never set is the explicit

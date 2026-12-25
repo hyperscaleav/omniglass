@@ -1,6 +1,7 @@
 package valueorigin_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -385,5 +386,77 @@ func TestOriginNamesTheManagingComponentByLabel(t *testing.T) {
 	}
 	if got := o.Restrict().Summary(); got != "Managed by UCC Platform." {
 		t.Errorf("restricted: %q", got)
+	}
+}
+
+// A key identifies a component when a driver that reads it lists the key
+// (#4039): the component's own drivers first, in the order each lists them,
+// then the drivers of the components that report on it.
+func TestIdentityPlaceIsTheOwnDriversFirst(t *testing.T) {
+	lists := func(name, identity string) valueorigin.Endpoint {
+		return valueorigin.Endpoint{Name: "https", Transport: "https", Driver: name, Spec: spec(t, `{"version":1,"transport":"https","identity":[`+identity+`],"polls":[]}`)}
+	}
+	lk := valueorigin.Lookup{
+		Endpoints: map[string]valueorigin.Endpoint{
+			"https": lists("codec-web", `"hostname","serial-number"`),
+			"snmp":  lists("codec-snmp", `"serial-number"`),
+			"ssh":   {Name: "ssh", Transport: "ssh"},
+		},
+		Managers: map[string]valueorigin.Manager{
+			"b-platform": {Name: "b-platform", Endpoints: map[string]valueorigin.Endpoint{"https": lists("a-driver", `"account-id","mac-address","serial-number"`)}},
+			"a-platform": {Name: "a-platform", Endpoints: map[string]valueorigin.Endpoint{"https": lists("z-driver", `"mac-address"`)}},
+		},
+	}
+	keys := []string{"account-id", "mac-address", "hostname", "uptime", "serial-number"}
+	listed := slices.DeleteFunc(slices.Clone(keys), func(k string) bool { return !lk.IdentityPlace(k).Listed() })
+	slices.SortFunc(listed, func(a, b string) int { return lk.IdentityPlace(a).Compare(lk.IdentityPlace(b)) })
+	if want := []string{"serial-number", "hostname", "mac-address", "account-id"}; !slices.Equal(listed, want) {
+		t.Fatalf("order %v, want %v", listed, want)
+	}
+}
+
+// The default is the owner's when none of its own drivers lists anything, and
+// when it has none (#4039). One list of its own replaces it whole, and what a
+// platform lists comes after either.
+func TestIdentityPlaceDefault(t *testing.T) {
+	ep := func(name, identity string) valueorigin.Endpoint {
+		return valueorigin.Endpoint{Name: name, Transport: "https", Driver: name, Spec: spec(t, `{"version":1,"transport":"https",`+identity+`"polls":[]}`)}
+	}
+	platform := func(identity string) map[string]valueorigin.Manager {
+		return map[string]valueorigin.Manager{"ucc": {Name: "ucc", Endpoints: map[string]valueorigin.Endpoint{"https": ep("ucc-rooms", identity)}}}
+	}
+	eps := func(e ...valueorigin.Endpoint) map[string]valueorigin.Endpoint {
+		out := map[string]valueorigin.Endpoint{}
+		for _, x := range e {
+			out[x.Name] = x
+		}
+		return out
+	}
+	keys := []string{"account-id", "asset-tag", "hostname", "ip-address", "mac-address", "serial-number"}
+	for _, tc := range []struct {
+		name string
+		lk   valueorigin.Lookup
+		want []string
+	}{
+		{"no driver", valueorigin.Lookup{}, []string{"serial-number", "hostname", "ip-address?hostname"}},
+		{"a driver with no list", valueorigin.Lookup{Endpoints: eps(ep("web", ""), valueorigin.Endpoint{Name: "icmp"})}, []string{"serial-number", "hostname", "ip-address?hostname"}},
+		{"a list replaces it", valueorigin.Lookup{Endpoints: eps(ep("web", `"identity":["asset-tag"],`))}, []string{"asset-tag"}},
+		{"one of two drivers lists", valueorigin.Lookup{Endpoints: eps(ep("web", `"identity":["asset-tag"],`), ep("ws", ""))}, []string{"asset-tag"}},
+		{"then a platform's list", valueorigin.Lookup{Managers: platform(`"identity":["account-id","serial-number"],`)}, []string{"serial-number", "hostname", "ip-address?hostname", "account-id"}},
+		{"a platform with no list adds nothing", valueorigin.Lookup{Endpoints: eps(ep("web", `"identity":["asset-tag"],`)), Managers: platform("")}, []string{"asset-tag"}},
+		{"a platform lists the stand-in", valueorigin.Lookup{Managers: platform(`"identity":["ip-address"],`)}, []string{"serial-number", "hostname", "ip-address"}},
+	} {
+		var got []string
+		listed := slices.DeleteFunc(slices.Clone(keys), func(k string) bool { return !tc.lk.IdentityPlace(k).Listed() })
+		slices.SortFunc(listed, func(a, b string) int { return tc.lk.IdentityPlace(a).Compare(tc.lk.IdentityPlace(b)) })
+		for _, k := range listed {
+			if of := tc.lk.IdentityPlace(k).InsteadOf; of != "" {
+				k += "?" + of
+			}
+			got = append(got, k)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }

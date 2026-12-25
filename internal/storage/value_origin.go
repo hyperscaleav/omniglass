@@ -183,6 +183,9 @@ func (p *PG) fillMetricOrigins(ctx context.Context, ownerKind, arc string, ms []
 	}
 	for i := range ms {
 		m := &ms[i]
+		if ownerKind == "component" {
+			m.Identity = lk.IdentityPlace(m.MetricTypeName)
+		}
 		class := keyClassOf(m.MetricTypeName)
 		observed := func(source, instance string) valueorigin.Origin {
 			if m.SourceRuleID != "" {
@@ -219,6 +222,9 @@ func (p *PG) fillPropertyOrigins(ctx context.Context, ownerKind, arc string, es 
 	for _, e := range es {
 		if r := e.Reconciliation; r != nil {
 			sources = append(sources, r.IsSource)
+			if r.Whole != nil {
+				sources = append(sources, r.Whole.source)
+			}
 			for _, o := range r.Observers {
 				sources = append(sources, o.Source)
 			}
@@ -230,10 +236,16 @@ func (p *PG) fillPropertyOrigins(ctx context.Context, ownerKind, arc string, es 
 	}
 	for i := range es {
 		e := &es[i]
+		if ownerKind == "component" {
+			e.Identity = lk.IdentityPlace(e.PropertyTypeName)
+		}
 		class := keyClassOf(e.PropertyTypeName)
 		if r := e.Reconciliation; r != nil {
 			if r.Is != nil {
 				r.IsOrigin = lk.Observed(e.PropertyTypeName, r.IsSource, r.IsInstance, class)
+			}
+			if w := r.Whole; w != nil {
+				w.Origin = lk.Observed(e.PropertyTypeName, w.source, w.instance, class)
 			}
 			for j := range r.Observers {
 				r.Observers[j].ValueOrigin = lk.Observed(e.PropertyTypeName, r.Observers[j].Source, r.Observers[j].Instance, class)

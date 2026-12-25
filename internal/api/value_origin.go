@@ -115,6 +115,9 @@ func propertyOriginPtrs(es []storage.EffectiveProperty) []*valueorigin.Origin {
 		out = append(out, &e.ValueOrigin)
 		if r := e.Reconciliation; r != nil {
 			out = append(out, &r.IsOrigin)
+			if r.Whole != nil {
+				out = append(out, &r.Whole.Origin)
+			}
 			for j := range r.Observers {
 				out = append(out, &r.Observers[j].ValueOrigin)
 			}

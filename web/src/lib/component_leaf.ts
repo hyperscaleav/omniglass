@@ -8,7 +8,6 @@ import { locationIndex, type FleetSystem, type FleetView } from "./fleet";
 import { systemAddress } from "./system_name";
 import { sortAlarms, type Alarm } from "./alarms";
 import type { SeverityLevel } from "./severity";
-import type { EffectivePropertyBody } from "../api/api.gen";
 import type { Member } from "./members";
 import type { Outpost } from "./outposts";
 import { outpostStatus } from "./outposts";
@@ -16,7 +15,6 @@ import type { ReachEndpoint } from "./reachability";
 import { STALENESS_WINDOW_MS, endpointWord, lastSeenAt, layerUp, layerWord } from "./reachability";
 import { pollsHeld, portClosedDatagram, silentDatagram } from "./session";
 import { entityLabel } from "./entities";
-import { isLifecycleDate } from "./lifecycle";
 
 // The leaf's poll (#934): a monitoring console's component view moves as
 // collection arrives. The component's own reads (reachability, values, and
@@ -105,43 +103,12 @@ export function membershipRows(members: Member[], view: FleetView): MembershipRo
   });
 }
 
-// The dispatch facts (#786): what a truck roll or an RMA needs, derived
-// pure from the three reads the leaf adds.
-
-// sourceRule and sourceRuleId name the calc rule whose calculated value the
-// row is, when one is (#999, #1018).
-export type IdentityRow = { name: string; label: string; value: unknown; sourceRule?: string; sourceRuleId?: string };
-
-// runningDrivers names the drivers a component's endpoints were attached with
-// (#2901), each once, in the order its endpoints list them. The product's
-// driver is only the suggestion an attach starts from; this is what runs.
-export function runningDrivers(endpoints: { component_id?: string; driver?: string }[], componentId: string): string[] {
-  const names = endpoints.filter((e) => e.component_id === componentId && !!e.driver).map((e) => e.driver!);
-  return [...new Set(names)];
-}
-
-// runningDriverIds is the same set by driver id: a name alone cannot tell an
+// runningDriverIds names the drivers a component's endpoints were attached with
+// (#2901), each once, by driver id: a name alone cannot tell an
 // operator's local driver from the shipped one it shadows (#2496).
 export function runningDriverIds(endpoints: { component_id?: string; driver_id?: string }[], componentId: string): string[] {
   const ids = endpoints.filter((e) => e.component_id === componentId && !!e.driver_id).map((e) => e.driver_id!);
   return [...new Set(ids)];
-}
-
-// identityRows keeps every property that resolves to a value (an explicit
-// set, a calc rule's value, or the contract default), and otherwise what the
-// component reports for it: a property only observed (a polled input, a
-// firmware the device names) carries no value, only its reconciliation's is.
-// Model, serial, firmware are the point, but the rule is a value's presence,
-// not a hand-kept key list.
-export function identityRows(props: EffectivePropertyBody[]): IdentityRow[] {
-  return (props ?? [])
-    .map((p) => ({ p, value: p.value ?? p.reconciliation?.is }))
-    .filter(({ p, value }) => value !== null && value !== undefined && !isLifecycleDate(p.property_type_name))
-    .map(({ p, value }) => {
-      const row: IdentityRow = { name: p.property_type_name, label: entityLabel({ name: p.property_type_name, label: p.label }), value };
-      if (p.source_rule && p.source_rule_id) Object.assign(row, { sourceRule: p.source_rule, sourceRuleId: p.source_rule_id });
-      return row;
-    });
 }
 
 // A probe's result is a state kept on transition only (#1595), a property and

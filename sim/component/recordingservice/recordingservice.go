@@ -120,12 +120,16 @@ func jsonRoute(doc any) spec.HTTPResponse {
 	return spec.HTTPResponse{ContentType: "application/json", Body: httpapi.Document(doc)}
 }
 
+// account is the id of the account the service serves.
+const account = "recording-lab-account"
+
 func healthRoute(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 	return jsonRoute(struct {
 		Status  string `json:"status"`
 		Version string `json:"version"`
 		Uptime  int64  `json:"uptime"`
-	}{spec.String(d, pathHealth), spec.String(d, pathVersion), spec.Int64(d, pathUptime)})
+		Account string `json:"account_id"`
+	}{spec.String(d, pathHealth), spec.String(d, pathVersion), spec.Int64(d, pathUptime), account})
 }
 
 func workRoute(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {

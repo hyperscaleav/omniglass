@@ -103,6 +103,43 @@ func TestDriverStarsAPI(t *testing.T) {
 		t.Fatal("list does not carry starry")
 	}
 
+	// It lists no identity (#4039), so its read says the default it falls back to.
+	var fallback struct {
+		Default  bool                `json:"identity_default"`
+		Identity []map[string]string `json:"identity"`
+	}
+	if err := json.Unmarshal(c.do(tok, http.MethodGet, "/drivers/local/starry", nil, http.StatusOK), &fallback); err != nil {
+		t.Fatalf("decode the default identity: %v", err)
+	}
+	if want := []map[string]string{
+		{"key": "serial-number", "lane": "property", "namespace": "builtin"},
+		{"key": "hostname", "lane": "property", "namespace": "builtin"},
+		{"key": "ip-address", "lane": "property", "namespace": "builtin", "instead_of": "hostname"},
+	}; !fallback.Default || !reflect.DeepEqual(fallback.Identity, want) {
+		t.Fatalf("a driver with no list reads %+v, want the default %v", fallback, want)
+	}
+
+	// Its identity is held to the same rules, and to the stars: a key in
+	// both lists is refused, and the reads carry the list resolved.
+	both := spec("uptime")
+	both["identity"] = []string{"rack-slot", "uptime"}
+	status, body = c.send(tok, http.MethodPatch, "/drivers/local/starry", map[string]any{"spec": both})
+	if status != http.StatusUnprocessableEntity || !strings.Contains(string(body), "uptime") || !strings.Contains(string(body), "both stars and identity") {
+		t.Fatalf("a key in both lists: status %d body %s, want a 422 naming it", status, body)
+	}
+	both["identity"] = []string{"rack-slot"}
+	c.do(tok, http.MethodPatch, "/drivers/local/starry", map[string]any{"spec": both}, http.StatusOK)
+	var listed struct {
+		Default  bool                `json:"identity_default"`
+		Identity []map[string]string `json:"identity"`
+	}
+	if err := json.Unmarshal(c.do(tok, http.MethodGet, "/drivers/local/starry", nil, http.StatusOK), &listed); err != nil {
+		t.Fatalf("decode identity: %v", err)
+	}
+	if listed.Default || !reflect.DeepEqual(listed.Identity, want[:1]) {
+		t.Fatalf("get identity = %v, want %v", listed.Identity, want[:1])
+	}
+
 	// A lab driver's stars are seeded with it (#3160): the lab writes them
 	// (ADR-3250) and they read back resolved against the builtin catalog.
 	if err := json.Unmarshal(c.do(tok, http.MethodGet, "/drivers/local/kestrel-api", nil, http.StatusOK), &got); err != nil {
