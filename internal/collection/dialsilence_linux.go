@@ -9,7 +9,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// limitSilence sets TCP_USER_TIMEOUT on a socket about to connect: the kernel
+// limitSilence sets TCP_USER_TIMEOUT on a connected socket: the kernel
 // ends the connection once nothing it sent, data or keepalive probe, has been
 // acknowledged for limit.
 func limitSilence(c syscall.RawConn, limit time.Duration) error {

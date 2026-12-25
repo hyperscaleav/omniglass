@@ -1,6 +1,7 @@
 package collection
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -138,20 +139,32 @@ func newDialer(g *Guard, timeout, keepAlive time.Duration) net.Dialer {
 	return net.Dialer{Timeout: timeout, KeepAlive: keepAlive, Control: g.Control()}
 }
 
-// newHeldDialer is the dialer of every held session: the keepalive, and the
+// heldDialer is the dialer of every held session: the keepalive, and the
 // limit on a peer that acknowledges nothing (SessionSilenceLimit).
-func newHeldDialer(g *Guard, timeout time.Duration) net.Dialer {
-	d := newDialer(g, timeout, SessionKeepAlive)
-	guard := d.Control
-	d.Control = func(network, address string, c syscall.RawConn) error {
-		if guard != nil {
-			if err := guard(network, address, c); err != nil {
-				return err
-			}
-		}
-		return limitSilence(c, SessionSilenceLimit)
+type heldDialer struct{ d net.Dialer }
+
+func newHeldDialer(g *Guard, timeout time.Duration) heldDialer {
+	return heldDialer{d: newDialer(g, timeout, SessionKeepAlive)}
+}
+
+// DialContext dials, then sets the limit: set before the connect it would cut
+// short a connect the endpoint's timeout allows longer.
+func (h heldDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	c, err := h.d.DialContext(ctx, network, address)
+	if err != nil {
+		return nil, err
 	}
-	return d
+	if tc, ok := c.(*net.TCPConn); ok {
+		raw, err := tc.SyscallConn()
+		if err == nil {
+			err = limitSilence(raw, SessionSilenceLimit)
+		}
+		if err != nil {
+			_ = c.Close()
+			return nil, fmt.Errorf("limit a silent peer: %w", err)
+		}
+	}
+	return c, nil
 }
 
 // DialOption tunes a real transport's constructor.
