@@ -801,7 +801,7 @@ describe("the Alarms box holds the system's own alarms", () => {
     await mountPage(undefined, seeded());
     const box = await screen.findByTestId("alarms-box");
     expect(ownRows(box).map((r) => r.getAttribute("data-alarm"))).toEqual(["sa-root"]);
-    expect(within(ownRows(box)[0]).getByTestId("alarm-on")).toHaveTextContent(/^This system · display, source$/);
+    expect(within(ownRows(box)[0]).getByTestId("alarm-on")).toHaveTextContent(/^proj-1 · This system · display, source$/);
     // The folded one is worse than its cause, so the cause's row says how bad.
     expect(within(ownRows(box)[0]).getByTestId("alarm-worse")).toHaveTextContent("High");
     fireEvent.click(within(box).getByRole("button", { name: "caused 1 alarm" }));

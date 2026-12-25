@@ -46,8 +46,8 @@ describe("AlarmRows", () => {
       row("system", { message: "A component this system needs is down", members: "Main Display", ...causedBy("dead") }),
     ]);
     expect(within(rowOf("dropped")).getByTestId("alarm-message").textContent).toBe("A service this system needs no longer lists it\u00a0on UCC Platform");
-    // A narrow row has room for the name on a line of its own.
-    expect(within(rowOf("dropped")).getByTestId("alarm-members-below").textContent).toBe("on UCC Platform");
+    // On a narrow row the name leads the second line.
+    expect(within(rowOf("dropped")).getByTestId("alarm-on").textContent).toBe("UCC Platform · dropped-1");
     await fireEvent.click(screen.getByRole("button", { name: /caused 1 alarm/ }));
     expect(within(rowOf("system")).getByTestId("alarm-message").textContent).toBe("A component this system needs is down");
     expect(within(rowOf("system")).queryByTestId("alarm-members-below")).toBeNull();
