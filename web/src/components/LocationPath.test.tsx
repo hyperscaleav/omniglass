@@ -23,7 +23,10 @@ describe("the path of locations", () => {
     const last = line.querySelector("[data-last]")!;
     expect(last.textContent).toBe("Hall");
     expect(last.className).toContain("flex-none");
-    expect(last.previousElementSibling!.className).toContain("truncate");
+    // The slash belongs to the last name, so it is never what gets cut.
+    expect(last.previousElementSibling!.textContent).toBe(" / ");
+    expect(last.previousElementSibling!.className).toContain("flex-none");
+    expect(line.firstElementChild!.className).toContain("truncate");
     expect(await tipOf(line)).toBe("Headquarters / Tower / Floor 1 / Hall");
   });
 
