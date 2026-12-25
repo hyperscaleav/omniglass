@@ -1,6 +1,6 @@
 import { Show, createEffect, createMemo, untrack } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import DependenciesPanel from "./DependenciesPanel";
+import ProposedRelationships from "./ProposedRelationships";
 import RelationshipsPanel from "./RelationshipsPanel";
 import ServiceApprovals from "./ServiceApprovals";
 import UnmatchedRecords from "./UnmatchedRecords";
@@ -13,12 +13,12 @@ import { unmatchedRecordsQuery } from "../lib/service_records";
 import type { DetailHost } from "../lib/tabstate";
 import type { TimeRange } from "../lib/time_range";
 
-// RelationshipsTab is everything a component is linked to (#4036), on every
-// component, in one order: what waits for approval, what manages it and what it
-// manages or schedules, its dependencies, and what it reports that is linked to
+// RelationshipsTab is everything a component is joined to (#4036), on every
+// component, in one order: the links that wait for approval, the ones discovery
+// proposes, the relationships it has, and what it reports that is linked to
 // nothing. Each part draws itself, and only when it has something. With nothing
 // in any of them the tab says so in one line, above the button that adds the
-// first dependency for someone who may.
+// first relationship for someone who may.
 //
 // The lists are read when the tab opens, not with the page. The tab reads the
 // same answers its parts do, so it asks for nothing of its own; the parts poll.
@@ -32,10 +32,11 @@ export default function RelationshipsTab(props: {
   id: string;
   // Whether the caller may update this component, so may approve, match and add.
   canUpdate: boolean;
-  // Whether they may decide a dependency proposed for another component.
+  // Whether they may decide a relationship proposed for another component.
   canDecide: boolean;
   // What waits on its records; the page reads it, for the count on the tab.
-  waiting: Approval[];
+  // Undefined until it is known.
+  waiting: Approval[] | undefined;
   host: DetailHost;
   range?: TimeRange;
   // The place a count opened, and that it has been shown.
@@ -55,7 +56,7 @@ export default function RelationshipsTab(props: {
     () =>
       reads().every((r) => r.isSuccess) &&
       !live() &&
-      props.waiting.length + (deps.data?.upstreams ?? []).length + (deps.data?.dependents ?? []).length + (deps.data?.hidden ?? 0) + (proposals.data ?? []).length === 0,
+      (props.waiting ?? []).length + (deps.data?.upstreams ?? []).length + (deps.data?.dependents ?? []).length + (deps.data?.hidden ?? 0) + (proposals.data ?? []).length === 0,
   );
 
   // A count's place, once the lists above it are drawn, so it stays where it
@@ -81,20 +82,20 @@ export default function RelationshipsTab(props: {
     <div data-testid="relationships-tab" ref={root} class="flex min-w-0 flex-col gap-3 p-4">
       <Show when={props.canUpdate}>
         <div data-part="waiting" tabindex="-1" class={PART_CLASS}>
-          <ServiceApprovals id={props.id} rows={props.waiting} />
+          <ServiceApprovals id={props.id} rows={props.waiting ?? []} />
         </div>
       </Show>
       <Show when={nothing()}><p class="text-sm text-muted">No relationships.</p></Show>
-      <div data-part="relationships" tabindex="-1" class={PART_CLASS}>
+      <div class={PART_CLASS}>
+        <ProposedRelationships component={props.id} canDecide={props.canDecide} />
+      </div>
+      {/* With no relationship yet this is only the button that adds one, which
+          comes after every list. */}
+      <div data-part="relationships" tabindex="-1" class={`${PART_CLASS} not-has-[section]:order-last`}>
         <RelationshipsPanel kind="component" id={props.id} canUpdate={props.canUpdate} host={props.host} range={props.range} live={live()} list={place} />
       </div>
-      {/* With no dependency yet this is only the button that adds one, which
-          comes after every list. */}
-      <div data-part="dependencies" tabindex="-1" class={`${PART_CLASS} not-has-[section]:order-last`}>
-        <DependenciesPanel component={props.id} canUpdate={props.canUpdate} canDecide={props.canDecide} />
-      </div>
       <div data-part="unmatched" tabindex="-1" class={PART_CLASS}>
-        <UnmatchedRecords id={props.id} canUpdate={props.canUpdate} host={props.host} live={live()} />
+        <UnmatchedRecords id={props.id} canUpdate={props.canUpdate} waiting={props.waiting} host={props.host} live={live()} />
       </div>
     </div>
   );

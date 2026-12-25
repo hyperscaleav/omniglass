@@ -18,8 +18,8 @@ export type Relationship = RelationshipBody;
 export type SubjectKind = "component" | "system";
 
 // What the card shows: the types that place a record on a system or a
-// component. A later phase's types belong to the Dependencies panel until
-// phase 2 merges the two, so a row of another type is left out here.
+// component. A dependency (power, host, path, signal) comes from a read of its
+// own until #3752, and lib/joined lists the two together.
 const PANEL_TYPES = new Set(["manages", "schedules"]);
 
 // The types whose relationship carries data: a managing component reports
@@ -80,14 +80,6 @@ export const endHref = (kind: string, id: string) => (kind === "system" ? `/syst
 // dependency opens it, so its reader lands on the other side of that one.
 export const RELATIONSHIPS_TAB = "relationships";
 export const relationshipsHref = (kind: string, id: string) => (kind === "system" ? endHref(kind, id) : `${endHref(kind, id)}?tab=${RELATIONSHIPS_TAB}`);
-
-// managedCounts is how many systems and components a component manages or
-// schedules, each counted once however many records it is known by.
-export function managedCounts(rels: Relationship[] | undefined, componentId: string): { systems: number; components: number } {
-  const ends = (rels ?? []).filter((r) => PANEL_TYPES.has(r.type) && r.upstream_id === componentId);
-  const count = (kind: string) => new Set(ends.filter((r) => r.downstream_kind === kind).map((r) => r.downstream_id)).size;
-  return { systems: count("system"), components: count("component") };
-}
 
 // A PanelRow is one relationship seen from this page.
 export type PanelRow = {
@@ -194,14 +186,6 @@ export function endDetails(ends: PanelEnd[], address: (row: PanelRow) => string 
     for (const e of group) out.set(e.key, e.other.name);
   }
   return out;
-}
-
-// matches is the filter: the text is looked for in the other end's name, label
-// and address (the location or system beside its name), and in the ID.
-export function matches(row: PanelRow, text: string, address?: string): boolean {
-  const t = text.trim().toLowerCase();
-  if (!t) return true;
-  return [row.other.name, row.other.label ?? "", address ?? "", row.instance].some((s) => s.toLowerCase().includes(t));
 }
 
 // One row of the card is one thing, not one relationship: a codec a managing

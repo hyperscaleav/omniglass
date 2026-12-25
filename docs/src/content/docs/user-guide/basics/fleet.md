@@ -219,11 +219,11 @@ Cause before arithmetic:
   than its quorum. Same arithmetic, different cause.
 - The build a system did not choose never renders; choices are the standard editor's
   vocabulary, not an operator's.
-- **Managed by** and **Scheduled by** cards follow the components when the system has any: a row for each
-  component that manages or schedules it. One you
+- A **Relationships** card follows the components when something manages or schedules the system: a row for
+  each, which says **managed by** or **scheduled by**. One you
   cannot read is left out, with nothing to say it was. A component reads by its label, or its name when
-  it has none. The cards are absent when there are none. See
-  [relationships](/concepts/fleet/relationships/#the-relationship-cards).
+  it has none. The card is absent when there are none. See
+  [relationships](/concepts/fleet/relationships/#the-relationships-card).
 - **Event rules** and **Calc rules** follow the components: the rules evaluated on the system, each
   reaching it through its standard or bound to the system itself, read and overridden field by field
   on this system alone with update on it, the same editor a
@@ -378,8 +378,8 @@ Overview sums up how the component is doing. Anything you search, look into or c
 It opens with **Alarms** when the component has any open (severity, message, age, and whether
 anyone has acknowledged it; a cleared alarm is history, not a state). With none open the box is not
 there. A component that manages or schedules other things then says how many, under **Relationships**: its
-systems, its components, the records that wait for approval and the ones that match nothing. Click a number
-to open its list on the Relationships tab. Then **at a glance** (below), its **Lifecycle** dates when it has any, and how it
+systems, its components, the records that wait for approval and the ones linked to nothing. Each number is the
+number of rows in that list on the Relationships tab. Click it to open the list. Then **at a glance** (below), its **Lifecycle** dates when it has any, and how it
 is collected: each endpoint with its address and the driver that reads it. A component with nothing to show
 says so in one line, with **Add endpoint** when you may add one. The systems it is in sit in the System card above the component card. Each section's explainer is on its label's
 tooltip. Every value the component holds is on Telemetry, and its charts are metric lines on the
@@ -568,40 +568,49 @@ shows these parts, in this order, each only when it has something in it:
 
 1. **Waiting for approval**: links a driver's match proposes, to approve or reject. While something waits, the tab
    shows how many, as in **Relationships (3)**.
-2. **Managed by**, **Manages** and **Schedules**: what manages this component, and what it manages or schedules.
-3. [**Dependencies**](#dependencies): what it needs, and what needs it.
+2. **Proposed**: what a network switch says is plugged into its ports, to accept or dismiss.
+3. **Relationships**: everything this component is joined to.
 4. **Unmatched**: the records it reports that are linked to nothing yet.
 
-A component with none of them reads **No relationships.**, with **Add dependency** when you may update it.
+A component with none of them reads **No relationships.**, with **Add relationship** when you may update it.
 
-The **Managed by** card lists what manages this component. On a **service**, the **Manages** card lists the systems and
-components it manages. A service is a component that reports on other things, such as a
+The **Relationships** card is one table, whatever joins the two. **Relationship** says how, from this
+component's side, with the outlet, the port or the role after it:
+
+| Relationship | What it means |
+|---|---|
+| **managed by**, **manages** | A platform reports on the other one, and may pass commands on to it |
+| **scheduled by**, **schedules** | A booking service reports the bookings of a system |
+| **power from**, **power to** | One powers the other, from an outlet |
+| **hosted by**, **hosts** | One runs on the other, such as a panel paired to a codec |
+| **path through**, **path for** | One is reached through the other, such as a network switch, at a port |
+| **signal from**, **signal to** | One needs what the other sends: media, audio or control |
+
+What this component relies on comes first, then what relies on it. A thing joined in two ways has a row for
+each. The other columns are its location (the whole path), the **Record** (the ID a platform knows it by), what
+**Comes through** (**Values and commands**, or **Values** for a booking service) and its **Health**. A column
+shows only when some row has something for it. When the component is joined to systems and to components, each
+has a tab with how many rows it has. From six rows on there is a search, which finds the words in the
+**Relationship** column too.
+
+A **service** is a component that reports on other things, such as a
 cloud platform reporting every system it runs or a controller in front of many components. A
 [manages relationship](/concepts/fleet/relationships/) says which system or component the service is
 reporting on, and the values land there, not on the service
 ([shared-API collection](/concepts/collection/#shared-api-collection-one-component-many-owners)). The same
-relationship lets the service send that component's commands, when its driver says how. A booking
-service **schedules** systems instead: its bookings land on them, and only values come through it. A
-component nothing manages, that manages or schedules nothing, shows no card.
-
-Each card is headed by what joins its rows to this page: **Managed by** on a codec, **Manages** on the
-platform, **Schedules** on a booking service and **Scheduled by** on a system it books. The table is the
-same in all four. It has a tab for each kind of row, **Systems** and **Components**, each with how many rows you can view. A tab with no rows does not show, and a card with
-one kind shows its table with no tab bar. From six rows on, a card has a search box. Each row is one thing: its name, its location (the whole
-path), the record (the ID the service knows it by), and what comes through it (**Values and commands**, or
-**Values** for a booking service). Two things with one name are told apart by their location. A row shows a
+relationship lets the service send that component's commands, when its driver says how. A managed row shows a
 time only when something is off: **missing 5m** when the service stopped listing it, or a clock and an
-age when the service itself has gone quiet. A relationship whose other end you cannot read is not in the
+age when the service itself has gone quiet. A managed relationship whose other end you cannot read is not in the
 card, and nothing says it was left out.
 
-Click a row, or press Enter on its name, to open a side panel with what the service reported on that one
+Click a managed or scheduled row, or press Enter on its name, to open a side panel with what the service reported on that one
 thing: its values, events and log lines, each record it knows the thing by, and a link to the thing's own
 page. **End**, at the foot of the panel, ends a relationship after a confirm. Values already landed stay,
 and the record goes back under Unmatched when it is next heard. Ending a manages relationship also stops
 commands going through it.
 
 The **Unmatched** card lists what the service reports on that is not matched to a system or component
-yet: the record, how many times it was heard, when it was last heard and which values it sent. When the
+yet and does not wait for approval: the record, how many times it was heard, when it was last heard and which values it sent. When the
 service's driver [matches its records](/concepts/fleet/relationships/#when-a-driver-matches-its-records),
 the row also says what the thing is (its make, model and serial number) and what it was matched on, such as
 **Serial number SN-4BE6B5B0E6**, with what came of it: no match, or each component that has it. Those values are kept, but no system or
@@ -647,51 +656,54 @@ card. A port the switch stopped reporting reads **missing** until its row expire
 system's name shows only if you can read the system. The CLI lists the same with
 `omniglass component port list`.
 
-### Dependencies
+### What it needs, and what needs it
 
-**Dependencies** says what this component needs and what needs it, apart from where it sits. A
-dependency edge is one of four kinds: **power** (fed from an outlet of the upstream, a PDU),
-**host** (hosted by the upstream, a codec and the peripheral it reboots), **path** (reached
-through the upstream, a gateway or a switch) or **signal** (its function depends on the upstream, a
-decoder on a video server, a speaker on an amplifier, read with its role: media, audio or control).
-A signal edge holds nothing; it says which component going down leaves this one with no signal. **Upstream** lists what this component depends on, with how many in its heading,
-each linked to its own Relationships tab, with its kind (and the outlet, on a power edge, the port, on a path edge to a switch, or the role, on a signal edge), its health, **port ge2 down** when
-the switch reports that port down (no link and no PoE through it, which explains this component being
-dark), **ge2: no link reported** when the switch reports no link on that port (not read yet, or not
-a port it has: check the spelling), and **holding this** when
-that upstream's gate is closed on this component's endpoints right now, so they are held until it
-opens; when the holder is further up a chain (a core switch behind the switch this one depends on), it is named under the list as **Held through**, as plain text when it is a component you cannot open. **Downstream** lists what depends on this component, one row for each (with its port, and the
-same **port down** or **no link reported** mark, on a switch's card), with every kind it
-depends by: when this one goes down it holds them, so "the switch is down, which holds these six
-devices" reads off the switch's page. A component outside your read is counted (**and 2 more you
-cannot see**), never named. A side with nothing
-in it is left out, and a component with no edges shows only **Add dependency**, to someone who may update it.
+A power, host, path or signal relationship is a **dependency**: one component needs the other. When what it
+needs stops answering, that one is named as the cause, so "the switch is down, which holds these six
+components" reads off the switch's page. The name on such a row opens the other component on its own
+Relationships tab. Point at the words to read what happens when one of the two goes down.
+
+Beside the words, a row is marked when something is wrong with it:
+
+- **port down**: the switch reports that port down. It has no link and gives no PoE, which explains a dark
+  component.
+- **no link reported**: the switch reports no link on a port of that name. It has not read its ports yet, or
+  the name is wrong, so check the spelling.
+- **holding this**: the other one does not answer, so this component's endpoints wait until it does. When what
+  holds it is further up a chain (a core switch behind the switch this one is plugged into), it is named under
+  the table as **Held through**, as plain text when you cannot open it.
+
+A signal relationship holds nothing: this component is still polled. What needs this component and is outside
+your read is counted under the table (**and 2 more you cannot see**), never named.
 
 ::screenshot{#fleet-component-dependencies}
 
-**Add dependency** (with update on this component) opens a form in place: filter the fleet by label,
-name or product, pick the component it depends on (never the component itself), choose the kind,
-and for a power edge name the outlet that feeds it, for a path edge to a switch, optionally, the
-port it is plugged into, as the switch names it (`ge2`), or for a signal edge its role. The server stays the authority and says why in
-the form when it refuses: an edge that would close a cycle (the upstream already depends on this
-component through edges of the same kind), a repeat of an edge already recorded, or a power edge
-with no outlet. The X on an upstream row removes that edge after a confirm. A downstream row is the
-other component's own fact, so it is edited from that component's page; without update on this
+**Add relationship** (with update on this component) opens a form in place. Choose how the two are joined:
+**power from**, **hosted by**, **path through** or **signal from**. Then pick the component, filtering
+the fleet by label, name or product. Then name the outlet that feeds it, the port it is plugged into as the
+switch names it (`ge2`, optional), or the role of the signal. What a platform manages or schedules is not added here: it
+comes from the platform's records. The server says why in
+the form when it refuses: one that would close a loop (the other already needs this
+component in the same way), one that is there already, or power
+with no outlet.
+
+The X on a row removes what this component needs, after a confirm. What needs this component is the
+other one's own fact, so it is removed from that component's page. Without update on this
 component, the card is read-only. The CLI does the same with `omniglass component dependency`
 (`list`, `create`, `delete`).
 
 ::walkthrough{#add-a-dependency}
 
-**Proposed** lists, under the card's lists, the edges discovery found evidence for and nobody has
-decided yet: today, a component plugged into a network switch's port, read from the switch's LLDP
+**Proposed** lists what a network switch says and nobody has
+decided yet: a component plugged into one of its ports, read from the switch's LLDP
 neighbor table (the neighbor's own name and MAC address) and its forwarding table (the MAC addresses
-it learned on each port). Each proposal names the component, the switch and the port, and lists its
+it learned on each port). Each one names the component, the switch and the port, and lists its
 evidence in words (*LLDP neighbor: the neighbor on ge1 names itself boi-17c-300-bar*, *Forwarding
 table: learned this component's MAC address on ge1*); when the tables put it on different ports, the
-row says so. **Accept** records the edge (or moves the existing one to the proposed port), and the
-row moves into Upstream on the component's page and Downstream on the switch's. **Dismiss** turns it
-down, and the same edge is not proposed again. Adding an upstream by hand that a proposal already
-names takes that proposal off the list at once. Nothing is recorded until someone accepts it. A switch's
+row says so. **Accept** makes it a relationship (or moves the existing one to the proposed port), **path through** on the
+component's page and **path for** on the switch's. **Dismiss** turns it
+down, and the same one is not proposed again. Adding by hand what is already proposed
+takes it off the list at once. Nothing is recorded until someone accepts it. A switch's
 page lists every proposal on its ports; a component's page lists its own. The CLI does the same with
 `omniglass dependency-proposal` (`list`, `accept`, `dismiss`).
 

@@ -16,7 +16,8 @@ import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { describeError, rel } from "../lib/format";
 import { entityLabel } from "../lib/entities";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
-import { APPROVALS_PREFIX } from "../lib/approvals";
+import { APPROVALS_PREFIX, type Approval } from "../lib/approvals";
+import { createLooseRecords } from "../lib/loose_records";
 import { useMe } from "../lib/auth";
 import { componentRef, componentsQuery } from "../lib/components";
 import { systemsQuery, type System } from "../lib/systems";
@@ -44,7 +45,8 @@ import {
 // match found. A row opens the record's side panel, which holds Manage (or
 // Schedule for a booking service's calendar). Only someone who may update the
 // component sees them, since linking one is the only thing to do with them, and
-// nothing is drawn when there are none.
+// nothing is drawn when there are none. One that waits for approval is in that
+// list and not in this one.
 
 // A record can carry a dozen keys; the row names the first few and the tip the rest.
 const KEYS_SHOWN = 4;
@@ -62,6 +64,9 @@ const matchVerb = (type: string) => capital(type.replace(/s$/, ""));
 export default function UnmatchedRecords(props: {
   id: string;
   canUpdate: boolean;
+  // What the reader can see waiting for approval, undefined until it is known. A
+  // record in it is not listed here too.
+  waiting: Approval[] | undefined;
   // A page keeps the open side panel in its address, a blade to itself.
   host: DetailHost;
   // Whether to poll while there is nothing here yet.
@@ -73,9 +78,10 @@ export default function UnmatchedRecords(props: {
   // manages something can report a new thing at any time.
   const [content, setContent] = createSignal(false);
   const unmatchedQ = useRead(unmatchedRecordsQuery, () => props.canUpdate && ([props.id] as const), { refetchInterval: () => (props.live || content() ? LEAF_POLL_MS : false) });
-  const unmatched = createMemo(() => (props.canUpdate ? (unmatchedQ.data?.records ?? []) : []));
+  createEffect(() => (unmatchedQ.data?.records ?? []).length > 0, (v) => { setContent(v); });
+  const loose = createLooseRecords(() => unmatchedQ.data && (unmatchedQ.data.records ?? []), () => props.waiting);
+  const unmatched = createMemo(() => (props.canUpdate ? (loose() ?? []) : []));
   const any = () => unmatched().length > 0;
-  createEffect(any, (v) => { setContent(v); });
   const byKey = createMemo(() => new Map(unmatched().map((u) => [unmatchedKey(u), u])));
 
   // The lists that fill the picker are read once there is something to link.
@@ -149,7 +155,7 @@ export default function UnmatchedRecords(props: {
     host: props.host,
     mine: (k) => k.startsWith(UNMATCHED_KEY),
     known: (k) => byKey().has(k),
-    ready: () => !props.canUpdate || (!unmatchedQ.isPending && !unmatchedQ.error),
+    ready: () => !props.canUpdate || (!!loose() && !unmatchedQ.error),
     onClosed: () => setPicking(false),
   });
   const opened = createMemo(() => {

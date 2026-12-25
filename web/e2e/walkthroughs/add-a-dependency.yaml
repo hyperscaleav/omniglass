@@ -1,41 +1,40 @@
 # Add and remove a component dependency (#2428): the headquarters conference
 # room's power device (hq-divisible-conference-1-power-1, the world's power
 # feeds) powers its video bar, displays, DSP, amplifier, codec and control
-# processor, so its Relationships tab lists those downstream and nothing
-# upstream. Making the video bar a power upstream of the power device would
-# close a loop (a cycle is found within one kind of dependency), so the server
-# refuses it in place; the network switch is then a real upstream, added and
-# removed again. The picker lists the whole fleet, so it is filtered to the
-# room's system by name first.
-title: Add and remove a dependency
-description: Try a dependency that would close a loop and read why it is refused, then add a real one and remove it again.
+# processor, so its Relationships tab says "power to" for each and "power from"
+# for none. Making the video bar power the power device would close a loop (a
+# cycle is found within one kind of dependency), so the server refuses it in
+# place; the network switch is then a real one, added and removed again. The
+# picker lists the whole fleet, so it is filtered to the room's system by name.
+title: Add and remove a relationship
+description: Try a relationship that would close a loop and read why it is refused, then add a real one and remove it again.
 steps:
   - goto: /components/hq-divisible-conference-1-power-1?tab=relationships
-    caption: This power device feeds everything under Downstream.
-  - click: { role: button, name: Add dependency }
-    caption: Add something it depends on.
+    caption: This power device gives power to seven components.
+  - click: { role: button, name: Add relationship }
+    caption: Add something it relies on.
   - type: { target: 'input[aria-label="Filter components"]', text: hq-divisible-conference-1 }
     caption: Filter the list to one system.
-  - select: { target: 'select[aria-label="Upstream component"]', value: 'Video Bar' }
-    caption: Try the video bar, which it already powers.
+  - select: { target: 'select[aria-label="Component"]', value: 'Video Bar' }
+    caption: Try power from the video bar, which it already powers.
   - type: { target: 'input[aria-label="Outlet"]', text: '1' }
-    caption: A power dependency names an outlet.
-  - click: { role: button, name: Add dependency }
+    caption: Power names an outlet.
+  - click: { role: button, name: Add relationship }
     caption: Add it.
-  - wait: { selector: '[data-testid=dep-form] [role=alert]:has-text("cycle")' }
+  - wait: { selector: '[data-testid=relationship-form] [role=alert]:has-text("cycle")' }
     caption: The server refuses a loop, and says why.
-  - select: { target: 'select[aria-label="Upstream component"]', value: 'Network Switch' }
-    caption: Pick the network switch instead.
-  - select: { target: 'select[aria-label="Dependency kind"]', value: path }
-    caption: It is reached through the switch.
-  - click: { role: button, name: Add dependency }
+  - select: { target: 'select[aria-label="Relationship"]', value: path }
+    caption: It is reached through the network, so choose that.
+  - select: { target: 'select[aria-label="Component"]', value: 'Network Switch' }
+    caption: Pick the network switch.
+  - click: { role: button, name: Add relationship }
     caption: Add it.
-  - wait: { selector: '[data-testid=dep-upstream]:has-text("Network Switch")' }
-    caption: The switch is under Upstream, with its health.
+  - wait: { selector: '[data-testid^="dep-up-path"]:has-text("Network Switch")' }
+    caption: The switch is first, since this device relies on it.
     poster: true
   - click: { role: button, name: 'Remove Network Switch as path upstream' }
     caption: Remove it again.
   - click: '[role=alertdialog] button:has-text("Remove")'
     caption: Confirm.
-  - wait: { selector: '[data-testid=leaf-dependencies]:not(:has([data-testid=dep-upstream]))' }
+  - wait: { selector: '[data-testid=relationships]:not(:has([data-testid^="dep-up-"]))' }
     caption: The rest is as it was.

@@ -89,9 +89,8 @@ same step as the change: who decided, what kind of item it was, the relationship
 one go. More than 500 are sent in parts, and the page says how far it got. See
 [setting up a platform](/concepts/fleet/relationships/#setting-up-a-platform).
 
-A record with more than one match is also named in its service's **Unmatched** card, with each thing
-the match found and a **This one** button, so you can settle it from the service's page too. A first
-match that waits shows there in the same way.
+A record that waits is only here and under **Waiting for approval**. It joins the service's **Unmatched** list when you
+reject it, or when nothing waits on it any more.
 
 ## The API and the CLI
 

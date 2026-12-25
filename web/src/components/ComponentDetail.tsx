@@ -6,8 +6,11 @@ import ConfigureFace from "./ConfigureFace";
 import PortsCard from "./PortsCard";
 import { portsQuery } from "../lib/ports";
 import { approvalsQuery, waitingCount } from "../lib/approvals";
-import { RELATIONSHIPS_TAB, managedCounts, subjectRelationshipsQuery } from "../lib/relationships";
+import { RELATIONSHIPS_TAB, subjectRelationshipsQuery } from "../lib/relationships";
 import { RELATED_PARAM } from "../lib/open_panel";
+import { joinRows, joinedCounts } from "../lib/joined";
+import { dependenciesQuery } from "../lib/dependencies";
+import { createLooseRecords } from "../lib/loose_records";
 import { unmatchedRecordsQuery } from "../lib/service_records";
 import RelationshipsTab from "./RelationshipsTab";
 import RelationshipCounts, { type RelationshipPlace } from "./RelationshipCounts";
@@ -224,11 +227,20 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   const reportsOnOthers = () => reports().on;
   const waitingQ = useRead(approvalsQuery, () => canUpdate() && reportsOnOthers() && (["", "", component()!.id] as const), { refetchInterval: LEAF_POLL_MS });
   createEffect(() => waitingQ.data?.length ?? 0, (n) => { setWaiting(n); });
-  // How many things it manages, for the Overview's counts (#4036): read there
-  // alone, and never for a component that reports on nothing else.
+  // What waits: undefined until it is known, and none for a reader it is not asked
+  // for or one it could not be read for.
+  const waitingRows = () => (canUpdate() && reportsOnOthers() && waitingQ.isPending ? undefined : (waitingQ.data ?? []));
+  // Its unmatched records, less the ones waiting: a record shows in one place.
+  const loose = createLooseRecords(() => unmatchedQ.data && (unmatchedQ.data.records ?? []), waitingRows);
+  // The Overview's counts of what it is joined to (#4036) are of the same rows its
+  // tab lists: read there alone, and never for a component that reports on nothing
+  // else.
   const counting = () => leafTab() === "overview" && reportsOnOthers();
   const relsQ = useRead(subjectRelationshipsQuery, () => !!component() && counting() && (["component", component()!.id] as const), { refetchInterval: LEAF_POLL_MS });
-  const managed = createMemo(() => managedCounts(relsQ.data?.relationships, component()?.id ?? id()));
+  const depsQ = useRead(dependenciesQuery, () => !!component() && counting() && ([component()!.id] as const), { refetchInterval: LEAF_POLL_MS });
+  const joined = createMemo(() =>
+    relsQ.isPending || depsQ.isPending ? { systems: 0, components: 0 } : joinedCounts(joinRows("component", component()?.id ?? id(), relsQ.data?.relationships, depsQ.data)),
+  );
   // The place on the tab a count opened, until the tab has shown it.
   const [place, setPlace] = createSignal<RelationshipPlace>();
   const openPlace = (p: RelationshipPlace) => {
@@ -261,8 +273,8 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
       glanceQ.isSuccess && (glanceQ.data?.keys ?? []).length === 0 &&
       portsQ.isSuccess && (portsQ.data?.ports ?? []).length === 0 &&
       lifecycle().length === 0 &&
-      !unmatchedQ.isLoading && (!reportsOnOthers() || relsQ.isSuccess) &&
-      managed().systems + managed().components + waiting() + (unmatchedQ.data?.records ?? []).length === 0,
+      !unmatchedQ.isLoading && (!reportsOnOthers() || (relsQ.isSuccess && depsQ.isSuccess)) &&
+      joined().systems + joined().components + waiting() + (unmatchedQ.data?.records ?? []).length === 0,
   );
 
   const product = createMemo(() => (products.data ?? []).find((p) => p.name === component()?.product));
@@ -445,7 +457,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                   id={cid}
                   canUpdate={canUpdate()}
                   canDecide={can(me.data, "component", "update")}
-                  waiting={waitingQ.data ?? []}
+                  waiting={waitingRows()}
                   host={props.host}
                   range={range()}
                   place={place()}
@@ -465,12 +477,12 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 />
                 {/* What it manages, in numbers; the lists are on the tab (#4036). */}
                 <RelationshipCounts
-                  systems={managed().systems}
-                  components={managed().components}
+                  systems={joined().systems}
+                  components={joined().components}
                   waiting={waiting()}
-                  unmatched={(unmatchedQ.data?.records ?? []).length}
-                  error={relsQ.error}
-                  onRetry={() => void relsQ.refetch()}
+                  unmatched={loose()?.length ?? 0}
+                  error={relsQ.error ?? depsQ.error}
+                  onRetry={() => { relsQ.refetch(); depsQ.refetch(); }}
                   onOpen={openPlace}
                 />
                 {/* At a glance (#3162, #3069): its starred values, below Alarms. */}

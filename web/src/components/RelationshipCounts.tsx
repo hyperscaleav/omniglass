@@ -7,16 +7,16 @@ import { waitingCount } from "../lib/approvals";
 import { describeError } from "../lib/format";
 
 // RelationshipCounts is what a managing component's Overview says of its
-// Relationships tab (#4036): how many systems and components it manages or
-// schedules, and how many of its records still need a person. A count opens its
-// place on the tab. A count of none is left out, and with none at all nothing is
+// Relationships tab (#4036): how many rows its lists of systems and of components
+// have, and how many of its records still need a person. A count opens its
+// place on the tab, which shows the same number. A count of none is left out, and with none at all nothing is
 // drawn.
 
 // The places on the tab a count opens.
 export type RelationshipPlace = "systems" | "components" | "waiting" | "unmatched";
 
 const HINT =
-  "How many systems and components this one manages or schedules, how many of its records wait for approval, and how many match nothing yet. A number opens its list.";
+  "How many relationships it has with systems and with components, how many of its records wait for approval, and how many are linked to nothing yet. A number opens its list.";
 
 export default function RelationshipCounts(props: { systems: number; components: number; waiting: number; unmatched: number; error?: unknown; onRetry: () => void; onOpen: (place: RelationshipPlace) => void }): JSX.Element {
   const counts = () =>

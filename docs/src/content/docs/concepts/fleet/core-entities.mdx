@@ -328,6 +328,10 @@ the dependent to its upstream, of one kind.
 | `path` | reached through the upstream (a peripheral behind a gateway, a device plugged into a network switch, optionally at a named `port`) | while the upstream's gates are closed, the dependent's in-band endpoints hold too ([outposts](/concepts/collection/outposts/#implicit-reachability)); a `port` the upstream reports down explains the dependent being dark |
 | `signal` | its function depends on the upstream, with a `role` saying what flows: `media` (a decoder on a video server or encoder), `audio` (a speaker on an amplifier and a DSP) or `control` (a touch panel on a control processor) | nothing: the dependent stays reachable and polled, and its "no signal" is worth seeing |
 
+On a component's **Relationships** tab an edge is a row like any other relationship, in words from each end:
+**power from** and **power to**, **hosted by** and **hosts**, **path through** and **path for**, **signal from** and
+**signal to** ([the Relationships card](/concepts/fleet/relationships/#the-relationships-card)).
+
 A `power` edge names its outlet and no other kind does; a `path` edge may name the upstream's
 `port` (#2875) and no other kind does; a `signal` edge names its `role` and no other kind does
 (#3099); one pair may carry several kinds (a decoder's switch is both its management path and its

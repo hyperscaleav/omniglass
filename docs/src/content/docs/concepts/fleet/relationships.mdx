@@ -176,7 +176,7 @@ made it, the match never proposes that same link again, even after the ended lin
 working and stand as they are, and a person can end one like any other. The same goes
 for a record a person tied to a component in 0.2.0, which the upgrade turned into a link. Both were made without the command
 rights a link takes now, and commands go through them too. So after an upgrade, look over each service's
-**Manages** card and end any link you do not want.
+**Relationships** card and end any link you do not want.
 
 ### A service only matches where it is
 
@@ -525,49 +525,52 @@ an end, since every component is a member of some system: `?type=membership` wit
 read both of its ends. One whose other end is outside your read is left out, and the list says nothing
 about it: no name and no count.
 
-## The relationship cards
+## The Relationships card
 
-A component's **Relationships** tab, and a system's page, list its live relationships in one card for each verb, in
-the type's own words from this page's side: **Managed by** on a codec, **Manages** on the platform,
-**Schedules** on a booking service and **Scheduled by** on a system it books. What manages or schedules this
-page comes first. A card shows only when it has rows, and it is the same table on
-both pages, the managed thing's and the managing component's. Something that both manages and schedules a
-system is a row in each card.
+A component's **Relationships** tab lists what it is joined to in one card, whatever joins them: what manages or
+schedules it, what it manages or schedules, and what it needs or is needed for by power, host, path or signal
+([dependencies](/concepts/fleet/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits)).
+A system's page has the same card for what manages or schedules the system. The card shows only when it has
+rows. What the page relies on comes first, then the rest, by name in each.
 
-A card has a tab for each kind of row: **Systems (n)** and **Components (n)**. The number
-on a tab is how many rows you can view, whatever the search keeps. A tab
-shows only when it has rows, and a card with one kind shows its
-table with no tab bar. A card with six rows or more has a search box. It looks in each name, label, every step of the location and the record. A table starts with 25 rows, and **Show more** adds more.
+When the page is joined to both, the card has a tab for each: **Systems (n)** and **Components (n)**. The number
+is how many rows the list has, whatever the search keeps, and the counts on the Overview are the same numbers.
+From six rows on, the card has a search. It looks in each name, label, every step of the location, the record and
+the words of the relationship. A table starts with 25 rows, and **Show more** adds more.
 
-Each row is **one thing**:
+Each row is **one thing, joined in one way**. A thing joined in two ways has two rows. A column shows only when some
+row has something for it:
 
 - **Name**: the thing's label (its name when it has none).
 - **Location**: the whole path to it, the same trail the page's header shows, from the top down:
   **Headquarters / Tower / Floor 12 / Auditorium**. A component's path ends with the system it is in. When
   the path is too long for the column, the front is cut and the end stays, so the system stays in sight. Hover
   to read all of it. It sorts by the whole path. Only if two things have the same name and the same location
-  does the row add the component's name, so no two rows read alike. The column is not there when nothing in the
-  table has a location.
+  does the row add the component's name, so no two rows read alike.
+- **Relationship**: how the two are joined, in the type's own words from this page's side: **managed by** on a
+  codec, **manages** on the platform, **scheduled by** on a system. A dependency reads the same way, with its
+  outlet, port or role after it: **power from, outlet 1**, **path for, port ge3**, **signal from, media**.
 - **Record**: the ID the managing component knows the thing by, such as `dev-42`. A thing known by two
   records shows both, and is still one row.
 - **Comes through**: what the relationship passes on, from the type's behaviors: **Values and commands**
   for manages, **Values** for schedules. The API gives it as `comes_through`.
+- **Health**: how the other one is doing.
 
-A relationship whose other end you cannot read is not in the card, and nothing says it was left out: no
+A managed relationship whose other end you cannot read is not in the card, and nothing says it was left out: no
 name and no count.
 
-A row says nothing about time while all is well. It shows a mark beside its name only when something is
+A managed row says nothing about time while all is well. It shows a mark beside its name only when something is
 off, and it shows the worst state among its relationships. A schedules row keeps no time of its own, so
 it shows only the first two:
 
 - **missing 5m** (in the warning tone): the service stopped listing it five minutes ago.
 - **not reported yet**: the service has never reported it.
 - A clock and an age, such as **2m** (in the warning tone): the service itself has gone quiet, so nobody
-  can tell. The service's own page says this once, above the tables, and not on every row.
+  can tell. The service's own page says this once, above the table, and not on every row.
 
 ### The side panel
 
-Click anywhere on a row, or move to its name with the keyboard and press Enter or Space, to open a side
+Click anywhere on a managed or scheduled row, or move to its name with the keyboard and press Enter or Space, to open a side
 panel with everything the managing component reports on that thing. The panel is the same from both ends:
 open the codec's row on the platform's page, or the platform's row on the codec's page, and it shows what
 the platform reports on that codec. The open panel is in the address (`?related=`), so Back closes it. A
@@ -613,7 +616,6 @@ looked up, such as "Serial number SN1", with what came of it under that.
 | Under the value | What it means |
 |---|---|
 | no match | No component or system has it |
-| Codec 1, Codec 2 | Each of these has it, so a person picks one |
 | also on dev-8 | Another of the service's records is on the same thing. If that one is linked, a re-point waits. If not, neither is proposed until a person matches one, or one of them goes. One linked to something you cannot see is counted, not named |
 | two values on Codec 1 | The component has this value and another one, so it is not proposed |
 | Codec 1 manages this service | Linking them would close a loop |
@@ -621,9 +623,10 @@ looked up, such as "Serial number SN1", with what came of it under that.
 | rejected | A person rejected it in Approvals |
 | not reported | The service did not say any of the fields the driver compares |
 
-A row that waits for someone links to [Approvals](/admin-guide/approvals/). Its panel also lists what the match
-found under **Found by the match**, with a **This one** button that links the record to it. The API has the same
-facts in each record's `match`. A service can report on hundreds of things, so each table starts with 25 rows
+A record shows in one place. While it waits for a person, it is under **Waiting for approval** at the top of the
+tab, and it is not listed or counted under **Unmatched** too. Someone who cannot see the waiting item still finds
+the record under Unmatched, with a link to [Approvals](/admin-guide/approvals/). The API's list of unmatched records has both,
+with the same facts in each record's `match`. A service can report on hundreds of things, so each table starts with 25 rows
 and has its own **Show more** button.
 
 Point at the name of a thing an older version's match linked and the tip says so, and on which
@@ -742,7 +745,7 @@ is about. The managing component's own page shows it too, so you can read it fro
   the managing component (`component:read`) sees the name and label and no id, so there is no link.
 - **What a managing component reported on others.** Its page lists the newest value of each thing it
   reported, and its events and log lines, each named and linked to the component or system it landed
-  on, by its label with its address beside it, as the Manages card names a row (the API sends `owner`
+  on, by its label with its address beside it, as the Relationships card names a row (the API sends `owner`
   and `owner_label`). The Telemetry tab holds the values, systems and components apart as the card keeps
   them, the rows of one thing together under it, in the table the Telemetry tab uses (a value read per
   row is one folded line), each with **Last observed** (`observed_at`, the same field the owner's own
@@ -865,8 +868,8 @@ generated from them.
   System parents come out in [#3780](https://github.com/hyperscaleav/omniglass/issues/3780), and component
   parents with runtime bays ([#3635](https://github.com/hyperscaleav/omniglass/issues/3635)).
 - **Manages, schedules and membership are the only types.** Runtime and connection relationships
-  (power, network and signal ride on a connection), and moving dependencies into relationships, come
-  in later phases of
+  (power, network and signal ride on a connection) come in later phases. Until then a dependency is stored and read
+  on its own, and only the console lists it with the rest. Tracked in
   [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
 - **Which systems are inside a system still follows system parents.** A system that fills a slot but
   is not a child counts as outside it when an alarm is read for `own` or `impacted`. System parents come
