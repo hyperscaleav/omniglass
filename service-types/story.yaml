@@ -1,0 +1,43 @@
+# Service types (#3756): a standard's slot asks for a UCC Service, the wrong
+# service is refused, and the right one goes in.
+title: A slot can ask for a meeting platform
+description: A slot already asks for a display by its type. Now it can ask for a kind of service the same way.
+setup:
+  - post: /standards
+    body: { name: briefing-room, label: Briefing Room }
+  - post: /systems
+    body: { name: briefing-1, label: Briefing 1, standard_id: briefing-room, location: hq-tower-3-01 }
+steps:
+  - goto: /standards
+    caption: The standards this lab's systems are built to.
+  - click: 'text="Briefing Room" >> nth=0'
+    caption: Open Briefing Room.
+  - click: 'button:has-text("Edit") >> nth=-1'
+    caption: Edit it. It has no slots yet.
+  - type: { target: 'input[aria-label="Slot name"]', text: platform }
+    caption: Add a slot named platform.
+  - type: { target: 'input[placeholder="name, e.g. Table microphone"]', text: Platform }
+    caption: People will read it as Platform.
+  - select: { target: 'select[aria-label="Accept a component type…"]', value: ucc-service }
+    caption: It takes a UCC Service, which is any vendor's meeting platform.
+  - click: { role: button, name: Declare slot }
+    caption: Every system built to this standard now has the slot.
+  - goto: /systems/briefing-1?tab=configure
+    caption: Briefing 1 is built to it, so it has the slot too.
+  - click: 'button:has-text("Edit") >> nth=-1'
+    caption: Edit the system to fill the slot.
+  - select: { target: '[aria-label="Component to fill platform"]', value: Recording Service }
+    caption: Try the recording service.
+  - click: { role: button, name: Assign to platform }
+    caption: Assign it.
+  - wait: { selector: '[data-slot="platform"] [role="alert"]', timeout: 10000 }
+    caption: Refused, and it says why. The slot takes a UCC Service.
+    hold: 1500
+    poster: true
+  - select: { target: '[aria-label="Component to fill platform"]', value: UCC Platform }
+    caption: Now the meeting platform.
+  - click: { role: button, name: Assign to platform }
+    caption: Assign it.
+  - wait: { selector: '[data-slot="platform"]:has-text("1 of 1 working")', timeout: 20000 }
+    caption: UCC Platform fits, so it fills the slot.
+    hold: 1500
