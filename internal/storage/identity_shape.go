@@ -223,7 +223,7 @@ var IdentityShapes = map[string]TableIdentity{
 	"retired_sample":  {Shape: ShapeIDOnly, Reason: "a retired sample or event row kept for audit (ADR-1100), keyed by its lane and the row's own id; nothing addresses it by name"},
 	"setting_binding": {Shape: ShapeIDOnly}, "standard_metric": {Shape: ShapeIDOnly},
 	"standard_property": {Shape: ShapeIDOnly},
-	"slot_fill":         {Shape: ShapeIDOnly, Reason: "a member filling one of a system's slots at a position (#3636), keyed by its own id; read and addressed through the slot"},
+	"slot_fill":         {Shape: ShapeIDOnly, Reason: "a member, or a service through its link, filling one of a system's slots at a position (#3636, #3756), keyed by its own id; read and addressed through the slot"},
 	// The one row omniglass lab writes into its own database (#1195); nobody
 	// names or addresses it.
 	"lab_mark": {Shape: ShapeIDOnly},

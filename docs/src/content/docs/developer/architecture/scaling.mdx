@@ -180,6 +180,8 @@ renders. `EVAL_BENCH_ARGS` takes:
 
 - `-primary-dsn`, `-standby-dsn`: the database to run on (default a throwaway container).
 - `-candidates`, `-replicas 2`, `-drop-wakes`: what to run.
+- `-platform`: one meeting platform fills a slot on every system, goes down partway through the run and comes
+  back. It prints how long that takes to reach every system, and how long an edit to one of them takes meanwhile.
 - `-actions=false`, `-burst`: leave the action rules out, to read their effect on the evaluators; fault this many units at once, midway through the stream, to fill the outbox.
 - `-clock sim`: a correctness check on a simulated clock, not a measurement.
 - `-capacity-steps 3000,6000,12000`: the capacity mode, which learns how the server scales. Each size runs on the wall clock, with the fleet grown from the size before. A step is marked **late** when any kind of outcome comes later than its reference limit at the p99, and the run goes on. It stops at the first step where the server **cannot keep up**: the evaluation or ingest backlog grows past what the saturation mode allows (a batch's worth, or 5 percent of what the queue finished), the stream is cut short, or a burst's queue never empties within the drain limit. Otherwise it stops when the steps run out. The run names the first late step (`falls_late_at_systems`) and the first that could not keep up (`cannot_keep_up_at_systems`). `-capacity-abort-late` cuts a step short when ingest is that far behind. A step lands as many batches at once as the server does (its landing slots, recorded as `landing_slots`), so a step that falls behind on ingest fell behind where the server would; `-landing-slots` names another count.

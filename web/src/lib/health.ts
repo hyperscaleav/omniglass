@@ -78,16 +78,6 @@ export async function systemHealths(): Promise<Map<string, string>> {
   return new Map((data?.systems ?? []).map((v) => [v.system, v.health] as const));
 }
 
-// A component's health report (#3102): its own health and, while impacted, the
-// root of the upstream outage behind it, which the header names.
-export async function componentHealth(name: string): Promise<FleetHealth> {
-  const { data, error } = await api.GET("/components/{name}/health", { params: { path: { name } } });
-  if (error) throw error;
-  return data as FleetHealth;
-}
-
-export const componentHealthQuery = query(componentHealth, "component-health");
-
 export const locationHealthQuery = query(locationHealth, LOCATION_HEALTH_PREFIX);
 
 export async function locationHealth(name: string): Promise<FleetHealth> {

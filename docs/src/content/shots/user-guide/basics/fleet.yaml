@@ -12,20 +12,14 @@ screenshots:
       # walk to the component view this shot teaches.
       - action: click
         selector: "aside[data-blade] button[aria-label=Expand]"
-    alt: "A component's view: the health with its since-line, which component it is (its vendor and product), its alarms, the system it is in with its slot there, collection, and its dependencies."
-    # The since-line and the alarm ages count from the capture's own clock.
-    #
-    # A mask is painted at the size of what it resolves to, and a since-line
-    # or an age changes width with the clock (#773, #1081), so no mask on this
-    # page names the text alone. The header row is masked whole
-    # (`xpath=ancestor::div[1]`, stretched to its card) because the standard and
-    # the size follow the since-line on the same line and move when it does.
-    # The alarm's controls follow its age the same way, and their buttons cast
-    # a shadow below the row's own box, so the Alarms box is masked whole: a row
-    # mask left that sliver live, moving with the age (#2117). The summary
-    # card declares a box instead, since its since line ends its row.
+    alt: "A component's view: the health, which component it is (its vendor and product), its alarms, the system it is in with its slot there, collection, and its dependencies."
+    # The alarm ages count from the capture's own clock. A mask is painted at
+    # the size of what it resolves to, and an age changes width with the clock
+    # (#773, #1081). The alarm's controls follow its age the same way, and their
+    # buttons cast a shadow below the row's own box, so the Alarms box is
+    # masked whole: a row mask left that sliver live, moving with the age
+    # (#2117). The header says no age (#4050).
     mask:
-      - "[data-testid=since-line] >> xpath=ancestor::div[1]"
       - "[data-testid=alarms-box]"
   # The conference room's power conditioner is the world's worked dependency
   # example (#2915): the rack's PDU feeds the room outlet by outlet, and each
@@ -43,20 +37,17 @@ screenshots:
       - action: wait
         selector: "[data-testid^='dep-down-']"
     alt: "A power conditioner's Relationships tab: one list with seven components it gives power to, each with its location, the outlet that feeds it (power to, outlet 1) and its status."
-    # The docs lab collects nothing, so the conditioner has no since-line or
-    # alarm age, and nothing on the page moves with the clock.
+    # The docs lab collects nothing, so the conditioner has no alarm age,
+    # and nothing on the page moves with the clock.
   - id: fleet-configure
     path: /web/systems/hq-huddle-room-1?tab=configure
     alt: "A sole system's Configure tab: the room's own form first (identity, type, parent, properties, tags, its own Edit), then the system's (identity with the label pen and the name precheck, classification, slots, properties, tags)."
-    mask:
-      - "[data-testid=since-line] >> xpath=ancestor::div[1]"
   - id: fleet-system
     path: /web/systems/hq-huddle-room-1
-    alt: "A system's view: the location as a card of context, the system's header (health, since, standard, size), then Overview: its components as rows naming each one's slot, slots grouped only where they say something."
-    # The since-line ages with the capture. Overview ends with the Uptime card
-    # and its 30-day strip (#3097), which count from the lab's own clock.
+    alt: "A system's view: the location as a card of context, the system's header (health, standard, size), then Overview: its components as rows naming each one's slot, slots grouped only where they say something."
+    # Overview ends with the Uptime card and its 30-day strip (#3097), which
+    # count from the lab's own clock.
     mask:
-      - "[data-testid=since-line] >> xpath=ancestor::div[1]"
       - "[data-testid=uptime-section]"
   # The training room's standard declares the richest layout: displays,
   # speakers, ceiling microphones and cameras. The map sits below its
@@ -67,9 +58,8 @@ screenshots:
       - action: hover
         selector: "[data-testid=system-map]"
     alt: "The map inside Overview: the standard's declared layout rendered top-down, one marker per slot position, each the type icon of the component holding it, in its health colour, with its label under it."
-    # The header's since-line ages with the capture.
+    # The Uptime card counts from the capture's own clock.
     mask:
-      - "[data-testid=since-line] >> xpath=ancestor::div[1]"
       - "[data-testid=uptime-section]"
   # The Hall (the headquarters' auditorium) carries the fleet's live
   # high-severity alarm, so the Timeline has something real to say. Its
@@ -85,7 +75,6 @@ screenshots:
     # Every lane's marks sit at their share of the range, which runs to the
     # capture's own now, so the lanes are masked whole.
     mask:
-      - "[data-testid=since-line] >> xpath=ancestor::div[1]"
       - "[data-testid=timeline-tab]"
   - id: fleet-data
     path: /web/systems/hq-training-room-1?tab=telemetry
@@ -99,20 +88,12 @@ screenshots:
         selector: "[data-testid=telemetry-tab] [data-testid^=key-row-]"
         message: the training room system holds no value of its own
     alt: "A system's Telemetry tab: every value the system holds itself in one list, each with its kind, name and unit, its current value and when it was last observed; its row menu offers the source and the history, and no alarm."
-    # The since-line ages with the capture, and so does each value's age.
+    # Each value's age counts from the capture's own clock.
     mask:
-      - "[data-testid=since-line] >> xpath=ancestor::div[1]"
       - "[data-testid=telemetry-tab] table"
   - id: fleet-location
     path: /web/locations/hq
-    alt: "A campus holding no system of its own: its card with its type, health, since-when and tags, its tabs, and the outline of what is beneath it, counted by systems."
-    # The header's since line ages with the capture (#2423): its box is
-    # declared and pinned, as the blade's is (#2827), so the clock never moves
-    # the baseline and the tag pill after it holds still.
-    mask:
-      - selector: "[data-testid=since-line]"
-        width: 240
-        pin: true
+    alt: "A campus holding no system of its own: its card with its type, health and tags, its tabs, and the outline of what is beneath it, counted by systems."
   # A room holding two systems keeps a view of its own: a brief card per
   # system. The headquarters' divisible conference room holds its AV system
   # and the wayfinding sign that shares it (ds55's shares_room_with).
@@ -132,9 +113,6 @@ screenshots:
     # · 59m") is 186px in the console's face; a line wider than 208px fails
     # the capture by name.
     mask:
-      - selector: "[data-testid=since-line]"
-        width: 240
-        pin: true
       - selector: "[data-testid=summary-since]"
         width: 208
   # Opened down to one room so the shot shows every rule at once: folded

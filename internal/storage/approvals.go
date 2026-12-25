@@ -90,7 +90,10 @@ type Approval struct {
 	// candidates to choose from. Found counts them all, those the caller may
 	// not read too.
 	Choices []MatchedThing
-	Found   int
+	// Slots is, by a choice's uuid, the slot of that system approving it fills
+	// too (#3756). A choice with none, or one that is a component, is absent.
+	Slots map[string]*ApprovalSlot
+	Found int
 	// More is whether the match found more than it names: Found then counts
 	// one past the choices it keeps, those the caller may not read too.
 	More bool
@@ -125,6 +128,9 @@ type MatchedOn struct {
 // record's ID), what it reads as (its make and model, when the service says
 // them), and, for a record, its key.
 type ApprovalSubject struct{ Kind, Name, Label, Key string }
+
+// ApprovalSlot is a slot of a system by name and label.
+type ApprovalSlot struct{ Name, Label string }
 
 // ApprovalPlace is a location by id, name and label.
 type ApprovalPlace struct{ ID, Name, Label string }
@@ -380,12 +386,20 @@ func (p *PG) decideApprovals(ctx context.Context, actorID string, ds []ApprovalD
 			out[i].Err = ErrApprovalNotFound
 			continue
 		}
-		done, err := onceMoved(ctx, p, func() (ApprovalDone, error) {
-			return p.decideOne(ctx, src, actorID, d, approve, sc, func(tx pgx.Tx, done ApprovalDone) error {
-				return writeAuditRes(ctx, tx, actorID, verb, "approval", d.ID, nil,
-					approvalAudit{Name: done.Name, Kind: kind, Decision: decision, Choice: d.Choice, RelationshipID: done.RelationshipID, Start: done.Start, Item: done.Audit})
+		// A slot that changed under the decision runs it again, as for a link made
+		// by hand (CreateRelationship). One that keeps changing is no longer what
+		// the approver was shown.
+		done, err := retryDeadlock(ctx, func() (ApprovalDone, error) {
+			return onceMoved(ctx, p, func() (ApprovalDone, error) {
+				return p.decideOne(ctx, src, actorID, d, approve, sc, func(tx pgx.Tx, done ApprovalDone) error {
+					return writeAuditRes(ctx, tx, actorID, verb, "approval", d.ID, nil,
+						approvalAudit{Name: done.Name, Kind: kind, Decision: decision, Choice: d.Choice, RelationshipID: done.RelationshipID, Start: done.Start, Item: done.Audit})
+				})
 			})
 		})
+		if errors.Is(err, errFillSlotBusy) {
+			err = ErrApprovalChanged
+		}
 		out[i].Err, out[i].RelationshipID = err, done.RelationshipID
 	}
 	if approve {

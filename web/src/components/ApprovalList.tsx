@@ -1,7 +1,7 @@
 import { For, Show, createMemo } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
-import { ChoicePicker, DecisionButtons, DecisionSaid, ItemNotes, LinkedNow, ThingLink, linkedNow, movesFrom, type Choice } from "./ApprovalPieces";
+import { ChoicePicker, DecisionButtons, DecisionSaid, Fills, ItemNotes, LinkedNow, ThingLink, linkedNow, movesFrom, type Choice } from "./ApprovalPieces";
 import Eyebrow from "./Eyebrow";
 import InfoTip from "./InfoTip";
 import MatchedOn from "./MatchedOn";
@@ -205,6 +205,7 @@ function LinksTo(props: { item: Approval; wheres: ReadonlyMap<string, string>; c
                   <ThingLink {...c} />
                 </span>
                 <Show when={props.wheres.get(c.id)}>{(w) => <Truncate start class="text-muted" text={w()} />}</Show>
+                <Fills choice={c} />
               </span>
             )}
           </For>

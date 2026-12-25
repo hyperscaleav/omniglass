@@ -342,7 +342,7 @@ Delete a component
 omniglass component delete <name>
 ```
 
-Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere. A slot it fills is left with the delete, and the fill is audited. Everything it reported about other components and systems goes too, from their pages as well, whether their relationship is live or ended. What they reported themselves stays. To keep that history, end the relationships and keep the component. Ask GET /components/{name}:previewDelete how many that is. It takes component:update on each such component and system:update on each such system: with any outside the caller's scope the delete is refused (403), with a count and no names. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.
+Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere. Each slot it fills is left with the delete, and each is audited: a component leaves those of the systems it is in, and a service those it fills through its links. Everything it reported about other components and systems goes too, from their pages as well, whether their relationship is live or ended. What they reported themselves stays. To keep that history, end the relationships and keep the component. Ask GET /components/{name}:previewDelete how many that is. It takes component:update on each such component and system:update on each such system: with any outside the caller's scope the delete is refused (403), with a count and no names. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.
 
 Arguments:
   <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -993,7 +993,7 @@ Preview a component delete
 omniglass component previewDelete <name>
 ```
 
-Says what deleting the component would take from others, and deletes nothing. A service's delete takes everything it reported, also from the pages of the components and systems it was about. Counts those that hold some of it, and says when the delete would be refused because the caller may not edit some of them. Gated by component:delete, with the delete's own 404 and 403.
+Says what deleting the component would take from others, and deletes nothing. A service's delete takes everything it reported, also from the pages of the components and systems it was about. Counts those that hold some of it, and says when the delete would be refused because the caller may not edit some of them. Also counts the systems a service leaves with an empty slot. Gated by component:delete, with the delete's own 404 and 403.
 
 Arguments:
   <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.

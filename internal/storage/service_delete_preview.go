@@ -31,6 +31,9 @@ type Edits struct {
 type HistoryLost struct {
 	Components, Systems int
 	Outside             HistoryOutsideError
+	// EmptySlots is how many systems are left with a slot nothing fills: the
+	// component fills it through its link to the system (#3756).
+	EmptySlots int
 }
 
 // HistoryOutsideError refuses a delete that would take history from components
@@ -127,7 +130,18 @@ func (p *PG) PreviewDeleteComponent(ctx context.Context, name string, read, acti
 	if err != nil {
 		return HistoryLost{}, err
 	}
-	return historyLost(ctx, p.pool, c.ID, edits)
+	return deleteTakes(ctx, p.pool, c.ID, edits)
+}
+
+// deleteTakes is what a component's delete takes from others: the history it
+// reported, and the slots it fills on systems it does not sit in.
+func deleteTakes(ctx context.Context, q querier, component string, edits Edits) (HistoryLost, error) {
+	lost, err := historyLost(ctx, q, component, edits)
+	if err != nil {
+		return lost, err
+	}
+	lost.EmptySlots, err = systemsLeftEmpty(ctx, q, component)
+	return lost, err
 }
 
 // PreviewDeleteOutpost is PreviewDeleteComponent for an outpost's delete, which
@@ -151,5 +165,5 @@ func (p *PG) PreviewDeleteOutpost(ctx context.Context, name string, read, action
 	if component == nil {
 		return HistoryLost{}, nil
 	}
-	return historyLost(ctx, p.pool, *component, edits)
+	return deleteTakes(ctx, p.pool, *component, edits)
 }

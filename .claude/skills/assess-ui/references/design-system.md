@@ -64,6 +64,11 @@ them. Most defects of this kind come from trying to be helpful.
   its own line under the first.
 - **Nothing repeats down a column.** If every row would say it, say it once above the list, or in the
   hint, or not at all.
+- **A header states health and facts; a reason goes in Alarms.** A system's, location's or
+  component's header holds the health badge and facts (a standard, a count, a type). It never holds a
+  sentence about what is wrong, what caused it, or since when. That is an alarm, and the Alarms card
+  below says it, one row each, with the slot's label and the cause's name as short facts.
+- **No card is titled with its page's own name.** A page's first card needs no second title.
 - **An empty list page is the one place that says so.** It is the whole page, so it says in one line
   what goes there and offers the create action. A card or a section with nothing in it is not drawn.
 - **An explanation goes in the `(i)` hint**, one or two short sentences, or in the docs.
@@ -516,7 +521,7 @@ same keys and focus, and the library underneath is swappable in one directory.
 | Any destructive confirm | `confirmDelete` / `confirmAction` (`lib/confirm`) | one line at the site; renders the one `ConfirmDialog`; `run` lists a refused delete's blockers |
 | A floating panel from a button | `Popover` | the column menu, Snooze, Add under |
 | A row's actions behind one button | `Menu` | grouped items under eyebrow headings, an optional heading naming the target, an item may carry a detail swapped into the same panel with Back; portalled, focus returns to the trigger |
-| Help on hover or focus | `Tooltip` | `InfoTip` is the (i) built on it; never inside a `<label>`. Never the native `title` attribute: it never shows on keyboard focus (a guard test bars it). `Button` and `Popover` take a `title` prop and render the tooltip; a truncated value is `Truncate` |
+| Help on hover, focus or tap | `Tooltip` | A tap opens it too, a second tap, a tap elsewhere or Esc closes it, and the trigger's own click still runs first: this is the one hint, never a second tooltip component. `InfoTip` is the (i) built on it; never inside a `<label>`. Never the native `title` attribute: it never shows on keyboard focus (a guard test bars it). `Button` and `Popover` take a `title` prop and render the tooltip; a truncated value is `Truncate` |
 | A small icon that is tapped | the `og-tap` class | A tap area of at least 24 by 24 pixels around the drawn icon (#3938). A square `Button` and `InfoTip` carry it; a hand-written icon button adds it |
 | A short fixed list with drawn options | `Select` | `TreeSelect` is built on it |
 | Choose from a long list by typing | `Picker` | single or `multiple`; `detail` tells two same-named rows apart; `onCreate` adds the create row; works inside a `Drawer` |

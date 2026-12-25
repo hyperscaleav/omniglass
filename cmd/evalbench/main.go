@@ -52,6 +52,7 @@ func run() error {
 		dropWakes  = flag.Float64("drop-wakes", 0, "percent of the production candidate's wake-ups lost on purpose, to measure its fallback to the durable marks")
 		records    = flag.Float64("records", 0, "the records fleet: the share (0 to 1) of the components with collected keys a platform service reports as its records instead of themselves, to measure what a record's values cost (0: no records)")
 		unlinked   = flag.Float64("unlinked", 0, "of the records fleet, the share (0 to 1) of records nothing is linked to: their values are stored with no subject and no rule evaluates them")
+		platform   = flag.Bool("platform", false, "the platform fleet: one meeting platform fills a slot on every system, goes down a quarter of the way through the run and comes back at three eighths; reports how long it takes to reach every system, and how long an edit to one of them takes meanwhile (needs -clock wall)")
 		actions    = flag.Bool("actions", d.Actions, "bind the action rules (a webhook to a receiver the bench starts, and a person's inbox) and drive the outbox worker; -actions=false runs the same fleet without them, to read their effect on the evaluators")
 		burst      = flag.Int("burst", d.Stream.BurstUnits, "faultable units the stream faults at once, midway through the stream, to fill the outbox (0: no burst)")
 		candidates = flag.String("candidates", "", "comma-separated evaluators to run (default all)")
@@ -72,7 +73,7 @@ func run() error {
 	cfg.WarmupSeconds = int(warmup.Seconds())
 	cfg.EvalBatch, cfg.Replicas, cfg.DropWakes = *evalBatch, *replicas, *dropWakes
 	cfg.Stream = evalbench.StreamConfig{Seed: *seed, Cadence: int(cadence.Seconds()), ChangeEvery: int(every.Seconds()), BurstUnits: *burst}
-	cfg.Actions, cfg.Records, cfg.Unlinked = *actions, *records, *unlinked
+	cfg.Actions, cfg.Records, cfg.Unlinked, cfg.Platform = *actions, *records, *unlinked, *platform
 	cfg.PrimaryDSN, cfg.StandbyDSN, cfg.DrainLimit, cfg.Now, cfg.Log = *primary, *standby, int(drain.Seconds()), time.Now(), os.Stderr
 	if *steps != "" {
 		for _, f := range strings.Split(*steps, ",") {
@@ -171,6 +172,10 @@ func run() error {
 			fmt.Printf("  bottleneck at %d systems: %s (%.2f of its limit), %.0f of %.0f database ms/s\n", b.Systems, b.Phase, b.LagRatio, b.PhaseDBMsPerS, b.TotalDBMsPerS)
 		}
 	}
+	if p := rep.Fleet.Platform; p != nil && p.SlotFillMs.N > 0 {
+		fmt.Printf("platform: fills a slot on %d systems; one link p50 %.1f ms p99 %.1f ms, giving a standard the slot max %.0f ms\n",
+			p.Systems, p.LinkMs.P50Ms, p.LinkMs.P99Ms, p.SlotFillMs.MaxMs)
+	}
 	for _, c := range rep.Candidates {
 		fmt.Printf("%s: %.1f s wall, %d samples (%.0f/s), %.0f evaluations/s, ingest p50 %.2f ms p99 %.2f ms, digest %s\n",
 			c.Name, c.WallSeconds, c.Samples, c.SamplesPerS, c.EvalsPerS, c.Ingest.P50Ms, c.Ingest.P99Ms, c.Digest.SHA256[:12])
@@ -197,6 +202,18 @@ func run() error {
 			}
 			fmt.Printf("  cost %-10s %-16s %7d evals  %6.2f ms wall  %6.2f ms db  %6.1f stmts  %8.0f WAL B  per evaluation\n",
 				k.Phase, k.Kind, k.Evaluations, k.WallMsPerEval, k.DBMsPerEval, k.StmtsPerEval, k.WALPerEval)
+		}
+		if p := c.Platform; p != nil {
+			for _, t := range []struct {
+				what string
+				turn evalbench.PlatformTurn
+			}{{"down", p.Down}, {"back", p.Up}} {
+				fmt.Printf("  platform %s at %.0f s: written in %.0f ms, reached %d of %d systems in %.1f s\n",
+					t.what, t.turn.AtS, t.turn.WriteMs, t.turn.Reached, p.Systems, t.turn.AllMs/1000)
+			}
+			fmt.Printf("  edits of a system it serves: before p50 %.1f ms p99 %.1f ms max %.1f ms (n %d); during p50 %.1f ms p99 %.1f ms max %.1f ms (n %d)\n",
+				p.EditsBefore.P50Ms, p.EditsBefore.P99Ms, p.EditsBefore.MaxMs, p.EditsBefore.N,
+				p.EditsDuring.P50Ms, p.EditsDuring.P99Ms, p.EditsDuring.MaxMs, p.EditsDuring.N)
 		}
 		if a := c.Actions; a != nil {
 			fmt.Printf("  actions: %d rows queued, %d taken by the worker, %d requests received; webhook latency p50 %.1f ms p99 %.1f ms max %.1f ms (n %d)\n",

@@ -25,6 +25,14 @@ export const ThingLink = (p: { kind: string; id: string; name: string; label?: s
 
 export type Choice = NonNullable<Approval["choices"]>[number];
 
+// Fills is the slot of the system that approving fills with the service (#3756),
+// nothing for one that only links.
+export const Fills = (p: { choice: Choice | undefined }) => (
+  <Show when={p.choice?.slot}>
+    {(s) => <span class="text-muted" data-testid="approval-slot">{`Slot: ${entityLabel(s())}`}</span>}
+  </Show>
+);
+
 // movesFrom is what a link move would take the link off. A re-point links to what
 // its other record is linked to already, so it moves from nothing else.
 export const movesFrom = (a: Approval) => (a.kind === "re_point" ? undefined : a.current);
@@ -56,6 +64,7 @@ export function ChoicePicker(props: { item: Approval; wheres: ReadonlyMap<string
           </span>
         )}
       </Show>
+      <Fills choice={(props.item.choices ?? []).find((c) => c.id === props.chosen)} />
     </div>
   );
 }

@@ -273,11 +273,13 @@ describe("the system zoom", () => {
   });
 
 
-  // #785: the header answers since-when, the alarms lead, the history strip renders.
-  it("the header names the last transition and its age, and leaves what is short to the reason", async () => {
+  // #4050: the header states the health and facts. Since when is the alarms'
+  // age and the history strip's, and what is short is the alarms' to say.
+  it("the header says no since-when and nothing about what is short", async () => {
     await mount();
     const header = screen.getByTestId("system-header");
-    expect(within(header).getByText(/since/)).toBeTruthy();
+    expect(within(header).queryByTestId("since-line")).toBeNull();
+    expect(within(header).queryByText(/since/)).toBeNull();
     expect(within(header).queryByText(/slots filled/)).toBeNull();
   });
 
@@ -1232,20 +1234,6 @@ describe("the system view refreshes (#940)", () => {
     }
   });
 
-  // A poll that returns the same report changes nothing a query can see, so
-  // the ages on the card move with a clock of their own.
-  it("ages the since-line with the clock when the polled report stays the same", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
-    vi.setSystemTime(FROZEN_NOW);
-    const t0 = ago(0);
-    const still = { ...calm, transitions: [{ ts: t0, health: "healthy" }] } as unknown as FleetHealth;
-    // The same report answers every read: only a clock can move the line.
-    await mount(undefined, still, [], [], me, calmMembers());
-    await vi.advanceTimersByTimeAsync(100);
-    const before = screen.getByTestId("since-line").textContent;
-    await vi.advanceTimersByTimeAsync(3 * 60_000);
-    expect(screen.getByTestId("since-line").textContent).not.toBe(before);
-  });
 });
 
 // The lab's system page load (lab measure --page-clients) replays the reads

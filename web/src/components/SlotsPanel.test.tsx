@@ -511,6 +511,19 @@ describe("SlotsPanel", () => {
     await waitFor(() => expect(within(row()).getByText("1 of 1 working")).toBeTruthy());
   });
 
+  // A service fills a slot without sitting in the system (#3756). A reader who
+  // can't open it still sees what it is called, with no health and nothing to press.
+  it("names a service the reader can't open, and offers nothing on it", async () => {
+    const { getByText, queryByLabelText } = await mount({
+      rows: [slots[0], slots[1], { ...slots[2], label: "Meeting service", assigned: 1, understaffed: 0, services: [{ component: "ucc", component_label: "UCC Platform" }] }],
+      health: { ...health, slots: health.slots!.map((s) => (s.name === "spare-panel" ? { ...s, services: [{ component: "ucc", component_label: "UCC Platform" }] } : s)) },
+    });
+    const row = slotRow(getByText("Meeting service"));
+    expect(within(row).getByText(/UCC Platform/).textContent).toBe("UCC Platform");
+    expect(within(row).queryByText("none yet")).toBeNull();
+    expect(queryByLabelText("Unassign ucc from spare-panel")).toBeNull();
+  });
+
   // The refusal is the lesson: a component may fill a slot only if its product's
   // type falls within an accepted type, and the server's 422 names both parties.
   // The panel must show that message, not a generic failure, or the operator

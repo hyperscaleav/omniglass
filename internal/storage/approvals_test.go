@@ -991,3 +991,30 @@ func TestAnItemKeepsToItsRecordsOwnKey(t *testing.T) {
 		t.Errorf("%d links under the operator's key, want none", n)
 	}
 }
+
+// busySource is a kind whose decision always finds the slot it fills changing.
+type busySource struct{ fakeSource }
+
+func (b busySource) Decide(ctx context.Context, p *storage.PG, tx pgx.Tx, actor string, d storage.ApprovalDecision, approve bool, sc storage.ApprovalScopes) (storage.ApprovalDone, error) {
+	_, _ = b.fakeSource.Decide(ctx, p, tx, actor, d, approve, sc)
+	return storage.ApprovalDone{}, storage.ErrFillSlotBusy
+}
+
+// One whose slot never holds still is refused as changed, like any item that is no
+// longer what was shown, and the item after it is still decided.
+func TestAnApprovalWhoseSlotNeverHoldsStillIsRefusedAsChanged(t *testing.T) {
+	// Serial: it adds a source to the process-wide registry, as TestAnotherKindPlugsIn does.
+	r := newMatchRig(t)
+	var tries []string
+	storage.AddApprovalSourceForTest(t, busySource{fakeSource{decided: &tries}})
+	res, err := r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{{ID: "proposed_connection~1"}, {ID: "proposed_connection~2"}}, allApprovalScopes())
+	r.must(err)
+	for _, one := range res {
+		if !errors.Is(one.Err, storage.ErrApprovalChanged) {
+			t.Errorf("%s: %v, want it refused as changed", one.ID, one.Err)
+		}
+	}
+	if len(res) != 2 || len(tries) <= 2 {
+		t.Errorf("%d results after %d tries, want both items tried more than once", len(res), len(tries))
+	}
+}

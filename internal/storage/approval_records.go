@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -45,14 +46,37 @@ func (recordApprovals) Kinds() []string {
 // was not shown.
 type recordItem struct {
 	kind, service, keyID, value, target, ends string
+	// slots is the slot each thing it proposes would have filled, by the thing's
+	// uuid (#3756). An item whose slot changed since it was read is a different
+	// item to approve, so nothing is put in a slot the approver was not shown.
+	slots map[string]*openSlot
 }
 
 // id addresses the item. The target and the link are in it only as a digest
 // of the two (#3835): either may sit outside its reader's read, so the id
 // never carries their uuids. Decide reads the record's item again under its
 // lock and takes the one whose digest the id holds.
+//
+// The slots are a sixth part, there only when it fills one: rejecting an item
+// takes no account of them.
 func (it recordItem) id() string {
-	return strings.Join([]string{it.kind, it.service, it.keyID, base64.RawURLEncoding.EncodeToString([]byte(it.value)), it.moveDigest()}, string(approvalSep))
+	parts := []string{it.kind, it.service, it.keyID, base64.RawURLEncoding.EncodeToString([]byte(it.value)), it.moveDigest()}
+	if d := it.slotDigest(); d != "" {
+		parts = append(parts, d)
+	}
+	return strings.Join(parts, string(approvalSep))
+}
+
+// slotDigest is the digest of the slots an item fills, empty for none.
+func (it recordItem) slotDigest() string {
+	if len(it.slots) == 0 {
+		return ""
+	}
+	h := sha256.New()
+	for _, thing := range slices.Sorted(maps.Keys(it.slots)) {
+		h.Write([]byte(thing + "/" + it.slots[thing].id + ";"))
+	}
+	return base64.RawURLEncoding.EncodeToString(h.Sum(nil)[:16])
 }
 
 // moveDigest is the digest of an item's target and the link it ends, empty
@@ -68,7 +92,7 @@ func (it recordItem) moveDigest() string {
 // parsedRecordItem is what an item's id says: the record, and the digest of
 // its target and link, which only an ambiguous match lacks.
 type parsedRecordItem struct {
-	kind, service, keyID, value, digest string
+	kind, service, keyID, value, digest, slots string
 }
 
 // moveDigestLen is the length of a digest as an id spells it.
@@ -76,7 +100,12 @@ var moveDigestLen = base64.RawURLEncoding.EncodedLen(16)
 
 func parseRecordItem(id string) (parsedRecordItem, bool) {
 	parts := strings.Split(id, string(approvalSep))
-	if len(parts) != 5 || !isUUID(parts[1]) || !isUUID(parts[2]) || (parts[4] != "" && len(parts[4]) != moveDigestLen) {
+	if len(parts) == 5 {
+		parts = append(parts, "")
+	} else if len(parts) != 6 || len(parts[5]) != moveDigestLen {
+		return parsedRecordItem{}, false
+	}
+	if !isUUID(parts[1]) || !isUUID(parts[2]) || (parts[4] != "" && len(parts[4]) != moveDigestLen) {
 		return parsedRecordItem{}, false
 	}
 	// A value Postgres cannot hold as text (a NUL, or bytes that are not
@@ -85,7 +114,7 @@ func parseRecordItem(id string) (parsedRecordItem, bool) {
 	if err != nil || len(value) == 0 || slices.Contains(value, 0) || !utf8.Valid(value) {
 		return parsedRecordItem{}, false
 	}
-	it := parsedRecordItem{kind: parts[0], service: parts[1], keyID: parts[2], value: string(value), digest: parts[4]}
+	it := parsedRecordItem{kind: parts[0], service: parts[1], keyID: parts[2], value: string(value), digest: parts[4], slots: parts[5]}
 	if (it.kind == ApprovalAmbiguousMatch) != (it.digest == "") {
 		return parsedRecordItem{}, false
 	}
@@ -280,7 +309,38 @@ func (recordApprovals) List(ctx context.Context, tx pgx.Tx, f ApprovalFilter, sc
 			}
 		}
 	}
+	if err := readItemSlots(ctx, tx, ws); err != nil {
+		return nil, err
+	}
 	return describeWaitingRecords(ctx, tx, ws, sc)
+}
+
+// readItemSlots reads the slot each waiting record would fill on each system it
+// proposes (#3756): one statement, however many wait.
+func readItemSlots(ctx context.Context, q querier, ws []waitingRecord) error {
+	var pairs []serviceSystem
+	for _, w := range ws {
+		if w.targetKind == relationship.KindSystem {
+			for _, id := range w.targets {
+				pairs = append(pairs, serviceSystem{w.service, id})
+			}
+		}
+	}
+	fits, err := slotFor(ctx, q, pairs)
+	if err != nil {
+		return err
+	}
+	for i := range ws {
+		for _, id := range ws[i].targets {
+			if s := fits[serviceSystem{ws[i].service, id}]; s != nil {
+				if ws[i].slots == nil {
+					ws[i].slots = map[string]*openSlot{}
+				}
+				ws[i].slots[id] = s
+			}
+		}
+	}
+	return nil
 }
 
 // mayUpdateTarget is whether the caller may update one of the things each record
@@ -425,6 +485,12 @@ func describeWaitingRecords(ctx context.Context, q querier, ws []waitingRecord, 
 			if t, ok := things[id]; ok {
 				a.Choices = append(a.Choices, t.MatchedThing)
 				addPlace(t)
+				if s := w.slots[id]; s != nil {
+					if a.Slots == nil {
+						a.Slots = map[string]*ApprovalSlot{}
+					}
+					a.Slots[id] = &ApprovalSlot{Name: s.name, Label: s.label}
+				}
 			}
 		}
 		slices.SortStableFunc(a.Choices, func(x, y MatchedThing) int { return strings.Compare(x.Name, y.Name) })
@@ -678,6 +744,14 @@ func (recordApprovals) Decide(ctx context.Context, p *PG, tx pgx.Tx, actorID str
 			return ApprovalDone{}, err
 		}
 	}
+	// The slot of the system it links to is held before the service's records are
+	// (Locking).
+	var slot *openSlot
+	if approve {
+		if slot, err = holdItemSlot(ctx, tx, it, d.Choice); err != nil {
+			return ApprovalDone{}, err
+		}
+	}
 	// A move ends the link that stands.
 	if approve && (it.kind == ApprovalLinkMove || it.kind == ApprovalRePoint) {
 		if err := lockLinkedTo(ctx, tx, it.service, recs); err != nil {
@@ -709,6 +783,19 @@ func (recordApprovals) Decide(ctx context.Context, p *PG, tx pgx.Tx, actorID str
 	}
 	if i < 0 {
 		return ApprovalDone{}, ErrApprovalChanged
+	}
+	// What it fills is part of what the approver was shown.
+	if approve {
+		if ws[i].kind == ApprovalAmbiguousMatch {
+			if err := readItemSlots(ctx, tx, ws[i:i+1]); err != nil {
+				return ApprovalDone{}, err
+			}
+		} else if slot != nil {
+			ws[i].slots = map[string]*openSlot{ws[i].target: slot}
+		}
+		if ws[i].slotDigest() != it.slots {
+			return ApprovalDone{}, ErrApprovalChanged
+		}
 	}
 	w := ws[i]
 	// Another record took the link between the two reads: this one is not held.
@@ -751,6 +838,10 @@ func (recordApprovals) Decide(ctx context.Context, p *PG, tx pgx.Tx, actorID str
 	if err := holdToLink(ctx, tx, []linkEnds{{it.service, w.targetKind, target}}, sc.RelationshipScopes); err != nil {
 		return ApprovalDone{}, err
 	}
+	// The slot held is the one shown, or the target is not the one it was held for.
+	if s := w.slots[target]; (s == nil) != (slot == nil) || (s != nil && s.id != slot.id) {
+		return ApprovalDone{}, ErrApprovalChanged
+	}
 	start, err := linkStart(ctx, tx, relationship.TypeManages, it.service, it.keyID, w.value, target)
 	if err != nil {
 		return ApprovalDone{}, err
@@ -772,7 +863,7 @@ func (recordApprovals) Decide(ctx context.Context, p *PG, tx pgx.Tx, actorID str
 		if before.CreatedAt.After(start) {
 			start = before.CreatedAt
 		}
-		if err := p.endLockedRelationship(ctx, tx, actorID, before, start); err != nil {
+		if err := p.endLockedRelationship(ctx, tx, actorID, before, start, w.kind == ApprovalRePoint); err != nil {
 			return ApprovalDone{}, err
 		}
 		if w.kind == ApprovalRePoint {
@@ -815,5 +906,41 @@ func (recordApprovals) Decide(ctx context.Context, p *PG, tx pgx.Tx, actorID str
 	if err := writeAuditRes(ctx, tx, actorID, "create", "relationship", after.ID, nil, after.audit()); err != nil {
 		return ApprovalDone{}, err
 	}
+	// A re-point is the same system under a new ID, so the service stays in the
+	// slot it was in. Any other fills the slot shown.
+	if w.kind == ApprovalRePoint {
+		if err := moveLinkFill(ctx, tx, w.link, id); err != nil {
+			return ApprovalDone{}, err
+		}
+	}
+	if err := p.fillByLink(ctx, tx, actorID, after, slot); err != nil {
+		return ApprovalDone{}, err
+	}
 	return ApprovalDone{RelationshipID: id, Start: &start, Name: w.value, Audit: img}, nil
+}
+
+// holdItemSlot holds the slot approving an item fills, on the one system it
+// links to: the choice given, or the only one there is. Nil for an item about a
+// component, and for one that fills none. It reads the record before it is held,
+// so what it finds is checked against the item again once it is.
+func holdItemSlot(ctx context.Context, tx pgx.Tx, it parsedRecordItem, choice string) (*openSlot, error) {
+	var system *string
+	err := tx.QueryRow(ctx, `select (case when $4 then (select c from unnest(s.candidate_ids) c where c = nullif($5, '')::uuid) else s.candidate_ids[1] end)::text
+		from service_record s where s.service_id = $1 and s.key_id = $2 and s.value = $3 and s.target_kind = $6`,
+		it.service, it.keyID, it.value, it.kind == ApprovalAmbiguousMatch, uuidOrEmpty(choice), relationship.KindSystem).Scan(&system)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && system == nil) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("storage: read what a record would link to: %w", err)
+	}
+	return holdSlotFor(ctx, tx, serviceSystem{it.service, *system})
+}
+
+// uuidOrEmpty is a reference that is a uuid, else empty.
+func uuidOrEmpty(ref string) string {
+	if isUUID(ref) {
+		return ref
+	}
+	return ""
 }

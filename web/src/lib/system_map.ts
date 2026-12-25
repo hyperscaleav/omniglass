@@ -2,7 +2,7 @@
 // slot position sits (normalized 2D against an aspect); the system's staffing
 // says WHO is there. A marker is the join, and an empty position is a marker
 // too (a dashed ring): the map shows the room as built, gaps included.
-import type { SlotVM, SystemZoomVM } from "./system_zoom";
+import type { SlotService, SlotVM, SystemZoomVM } from "./system_zoom";
 
 export type StandardMapDecl = {
   aspect: number;
@@ -16,7 +16,9 @@ export type MapMarker = {
   slotLabel: string;
   position: number;
   positionLabel?: string;
-  occupant?: { name: string; componentId: string; systemId?: string; down: boolean };
+  // service is a service's own label and health: the system has no row to read them
+  // from. One the reader can't open has no componentId and no health.
+  occupant?: { name: string; componentId: string; systemId?: string; service?: SlotService; down: boolean };
 };
 
 // parseStandardMap reads the wire's raw map value. Anything malformed is
@@ -53,7 +55,7 @@ export function mapMarkers(decl: StandardMapDecl, vm: SystemZoomVM): MapMarker[]
       slotLabel: slot.label,
       position: p.position,
       positionLabel: occ?.positionLabel,
-      occupant: occ ? { name: occ.name, componentId: occ.componentId, systemId: occ.systemId, down: occ.down } : undefined,
+      occupant: occ ? { name: occ.name, componentId: occ.componentId, systemId: occ.systemId, service: occ.service, down: occ.down } : undefined,
     });
   }
   return markers;

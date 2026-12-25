@@ -246,17 +246,18 @@ describe("one body in two hosts", () => {
     // The blade's header adds the path the page's breadcrumb says.
     const strip = (r: Record<string, string[]>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.filter((t) => t !== "location-path")]));
     expect(strip(inBlade)).toEqual(onPage);
-    expect(onPage.Overview).toEqual(expect.arrayContaining(["location-header", "since-line", "location-holds", "beneath"]));
+    expect(onPage.Overview).toEqual(expect.arrayContaining(["location-header", "location-holds", "beneath"]));
     expect(blade.getAttribute("data-blade-width")).toBe("wide");
   });
 
-  it("the header leads with the type, health, since-when and tags, in both hosts", async () => {
+  it("the header leads with the type, health and tags, and says no since-when, in both hosts", async () => {
     await mountBlade(FLOOR);
     const blade = await screen.findByRole("dialog");
     const header = await within(blade).findByTestId("location-header");
     expect(within(header).getByText("Floor")).toBeTruthy();
     expect(within(header).getByText("degraded")).toBeTruthy();
-    expect(within(header).getByTestId("since-line")).toBeTruthy();
+    expect(within(header).queryByTestId("since-line")).toBeNull();
+    expect(within(header).queryByTestId("impacted-by")).toBeNull();
     expect(within(header).getByText("environment")).toBeTruthy();
   });
 

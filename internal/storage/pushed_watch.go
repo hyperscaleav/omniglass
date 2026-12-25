@@ -183,12 +183,7 @@ func (p *PG) RecordHeardAges(ctx context.Context) (int, error) {
 // account at a vendor that speaks for many systems. Only a service may push
 // records. A component with no product, or that is gone, is not one.
 func (p *PG) ComponentIsService(ctx context.Context, componentID string) (bool, error) {
-	var ok bool
-	if err := p.pool.QueryRow(ctx, `select exists (select 1 from component c join product pr on pr.id = c.product_id
-		where c.id = $1::uuid and pr.kind = $2)`, componentID, ProductService).Scan(&ok); err != nil {
-		return false, fmt.Errorf("storage: whether a component is a service: %w", err)
-	}
-	return ok, nil
+	return isService(ctx, p.pool, componentID)
 }
 
 // stampPushed stamps the component a landing push came from as heard. The

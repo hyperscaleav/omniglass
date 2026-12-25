@@ -316,6 +316,11 @@ func (p *PG) setSystemSlotOnce(ctx context.Context, actorID, ownerKind, ownerID 
 	if err := lockSlotNames(ctx, tx); err != nil {
 		return nil, err
 	}
+	// A slot that comes to ask for a service is filled by the links its systems
+	// already have, so no other service goes into a slot meanwhile (Locking).
+	if err := lockAdvisory(ctx, tx, serviceFillsLock); err != nil {
+		return nil, err
+	}
 
 	// Resolved once, inside this transaction, and reused for both queries
 	// below: see slotOwnerArg.
@@ -348,6 +353,8 @@ func (p *PG) setSystemSlotOnce(ctx context.Context, actorID, ownerKind, ownerID 
 		}
 	}
 
+	// What it asked for before, empty for a new slot.
+	var askedFor string
 	// The before-image decides create vs update and gives the audit its old side.
 	var before any
 	prior, err := scanSystemSlot(tx.QueryRow(ctx, fmt.Sprintf(
@@ -359,6 +366,9 @@ func (p *PG) setSystemSlotOnce(ctx context.Context, actorID, ownerKind, ownerID 
 		return nil, fmt.Errorf("storage: load slot %s/%s/%s: %w", ownerKind, ownerID, spec.Name, err)
 	default:
 		prior.OwnerID = ownerID
+		if askedFor, err = slotAsks(ctx, tx, prior.ID); err != nil {
+			return nil, err
+		}
 		if err := tx.QueryRow(ctx, `select `+slotStandardsSQL("$1::uuid"), prior.ID).Scan(&prior.AcceptedStandards); err != nil {
 			return nil, fmt.Errorf("storage: read slot standards %s: %w", prior.ID, err)
 		}
@@ -559,6 +569,16 @@ func (p *PG) setSystemSlotOnce(ctx context.Context, actorID, ownerKind, ownerID 
 	if err != nil {
 		return nil, err
 	}
+	// A new slot, or one whose types or products change what it asks for, is
+	// filled by the links its systems already have (#3756). Any other edit fills
+	// nothing: a service taken out by hand stays out.
+	if asks, err := slotAsks(ctx, tx, r.ID); err != nil {
+		return nil, err
+	} else if asks != askedFor {
+		if err := p.fillFromLinks(ctx, tx, actorID, ownerRefIDs(affected), func(s *openSlot) bool { return s.id == r.ID }); err != nil {
+			return nil, err
+		}
+	}
 	// The systems' slot sets moved, and with them their members.
 	// Its standard rules read its members and slots (#3207).
 	if err := p.markSystemsChanged(ctx, tx, ownerRefIDs(affected)...); err != nil {
@@ -574,6 +594,19 @@ func (p *PG) setSystemSlotOnce(ctx context.Context, actorID, ownerKind, ownerID 
 		return nil, fmt.Errorf("storage: commit set slot: %w", err)
 	}
 	return r, nil
+}
+
+// slotAsks is what a slot asks for as one text to compare: what it holds, and
+// the types and products it names.
+func slotAsks(ctx context.Context, q querier, slotID string) (string, error) {
+	var asks string
+	if err := q.QueryRow(ctx, `select r.holds || '|'
+			|| coalesce((select string_agg(a.component_type_id::text, ',' order by a.component_type_id) from system_slot_type a where a.slot_id = r.id), '') || '|'
+			|| coalesce((select string_agg(a.product_id::text, ',' order by a.product_id) from system_slot_product a where a.slot_id = r.id), '')
+		from system_slot r where r.id = $1`, slotID).Scan(&asks); err != nil {
+		return "", fmt.Errorf("storage: read what slot %s asks for: %w", slotID, err)
+	}
+	return asks, nil
 }
 
 // DeleteSystemSlot withdraws a slot from its owner, taking its typed-slot
@@ -602,6 +635,10 @@ func (p *PG) deleteSystemSlotOnce(ctx context.Context, actorID, ownerKind, owner
 	// First, before any other lock: see slotNameLockKey. A withdrawal cascades
 	// to the slot's assignments, which a standard change may be carrying.
 	if err := lockSlotNames(ctx, tx); err != nil {
+		return err
+	}
+	// And holds off a service on its way into the slot (Locking).
+	if err := lockAdvisory(ctx, tx, serviceFillsLock); err != nil {
 		return err
 	}
 

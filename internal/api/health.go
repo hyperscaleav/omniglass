@@ -113,13 +113,14 @@ type healthSlotBody struct {
 	// component's own verdict is outage. They live here rather than on the
 	// declaration read because computing them needs each occupant's
 	// current verdict, which only this read resolves.
-	Short      int               `json:"short" doc:"How many more occupants the slot needs to reach quorum, counting only those currently occupying (own health not outage); zero once it does. Diverges from the slots read's understaffed when an assigned component is down"`
-	Spare      int               `json:"spare" doc:"How many occupants the slot has beyond quorum; zero at or below quorum"`
-	Impaired   bool              `json:"impaired" doc:"True when satisfying is below quorum"`
-	AssignedTo []string          `json:"assigned_to" doc:"The assigned components the caller may read (component:read), or the child systems (system:read) in a slot that holds systems, by name; satisfying, short and spare count every one assigned"`
-	Hidden     int               `json:"hidden" doc:"How many of those assigned the caller may not read (component:read, or system:read for a child system): counted, never named, so a reader sees that an occupant is outside its scope without learning which. Zero for a caller who may read every occupant; assigned_to plus hidden is the slot's full count"`
-	Down       []string          `json:"down" doc:"Those assigned that the caller may read whose own health is outage, also when the slot has enough without them; empty when the slot is merely short-staffed or only degraded"`
-	Alarms     []healthAlarmBody `json:"alarms" doc:"The active alarms on those down"`
+	Short      int                     `json:"short" doc:"How many more occupants the slot needs to reach quorum, counting only those currently occupying (own health not outage); zero once it does. Diverges from the slots read's understaffed when an assigned component is down"`
+	Spare      int                     `json:"spare" doc:"How many occupants the slot has beyond quorum; zero at or below quorum"`
+	Impaired   bool                    `json:"impaired" doc:"True when satisfying is below quorum"`
+	AssignedTo []string                `json:"assigned_to" doc:"The assigned components the caller may read (component:read), or the child systems (system:read) in a slot that holds systems, by name; satisfying, short and spare count every one assigned"`
+	Hidden     int                     `json:"hidden" doc:"How many of those assigned the caller may not read (component:read, or system:read for a child system): counted, never named, so a reader sees that an occupant is outside its scope without learning which. A service is named in services instead, and not counted here. Zero for a caller who may read every occupant"`
+	Services   []healthSlotServiceBody `json:"services,omitempty" doc:"The services that fill the slot through their link to the system, each with its own health. One the caller may not read is named here too, with no component_id (ADR-3869). Absent when the slot has none"`
+	Down       []string                `json:"down" doc:"Those assigned that the caller may read whose own health is outage, also when the slot has enough without them; empty when the slot is merely short-staffed or only degraded"`
+	Alarms     []healthAlarmBody       `json:"alarms" doc:"The active alarms on those down"`
 	// Choice, Alternate and Active are the #626 grouping: a slot can belong
 	// to an exclusive-or group instead of contributing unconditionally.
 	// Choice and Alternate are empty for an unconditional slot (it always
@@ -133,6 +134,14 @@ type healthSlotBody struct {
 	Choice    string `json:"choice,omitempty" doc:"The choice this slot belongs to; absent when the slot is unconditional"`
 	Alternate string `json:"alternate,omitempty" doc:"The alternate within choice this slot belongs to; absent when the slot is unconditional"`
 	Active    bool   `json:"active" doc:"True for an unconditional slot, or a slot whose alternate is the one currently answering its choice. False means the shipped rules do not check this slot"`
+}
+
+// healthSlotServiceBody is a service in a slot, with its own health (#3756).
+type healthSlotServiceBody struct {
+	Component      string `json:"component" doc:"The service's name"`
+	ComponentLabel string `json:"component_label,omitempty" doc:"What an operator reads for it; absent when it has no label"`
+	ComponentID    string `json:"component_id,omitempty" doc:"Its uuid, the address to navigate by. Absent where the caller may not read the service (component:read), who sees its name and label alone"`
+	Health         string `json:"health,omitempty" enum:"healthy,degraded,outage" doc:"The service's own health, from its open alarms. Absent where the caller may not read the service (component:read)"`
 }
 
 // healthMemberBody is one member of a system on its health report (#2459): every
@@ -284,6 +293,10 @@ func toHealthSlotBody(r *storage.HealthSlot) healthSlotBody {
 		Choice:     r.Choice,
 		Alternate:  r.Alternate,
 		Active:     r.Active,
+		Services:   make([]healthSlotServiceBody, len(r.Services)),
+	}
+	for i, s := range r.Services {
+		body.Services[i] = healthSlotServiceBody{Component: s.Name, ComponentLabel: s.Label, ComponentID: s.ID, Health: s.Health}
 	}
 	return body
 }
@@ -351,7 +364,7 @@ func registerHealthRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/systems/{name}/health",
 		Summary:     "Read a system's health",
-		Description: "The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, and healthy when none affects health. Three shipped rules raise them from its components: component-outage (a slot has fewer working components than its quorum, or a component in no slot is down), component-degraded (the same for healthy ones) and system-incomplete (a slot has fewer components than its quorum, a Warning that moves no health). Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its quorum (0 for an optional slot), who fills it, how many are working and healthy, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot counts too, since nothing covers for it. Cause and root_alarm say whether the trouble started outside the system. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits; the health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+		Description: "The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, and healthy when none affects health. Three shipped rules raise them from its components: component-outage (a slot has fewer working components than its quorum, or a component in no slot is down), component-degraded (the same for healthy ones) and system-incomplete (a slot has fewer components than its quorum, a Warning that moves no health). Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its quorum (0 for an optional slot), who fills it, how many are working and healthy, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot counts too, since nothing covers for it. Cause and root_alarm say whether the trouble started outside the system. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits, but for a service in a slot, which is named in its services with no id; the health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
 	}, "system", "read"), func(ctx context.Context, in *systemHealthInput) (*fleetHealthOutput, error) {
 		rng, err := healthRange(in.Since, in.Until)
 		if err != nil {

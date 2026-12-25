@@ -1738,29 +1738,48 @@ func writeAuditRes(ctx context.Context, tx pgx.Tx, actorID, verb, resource, reso
 // audit_log, in the caller's transaction and one statement: the batch form of
 // writeAuditRes for a delete, with olds[i] the image of ids[i] before it.
 func writeAuditDeletes(ctx context.Context, tx pgx.Tx, actorID, resource string, ids []string, olds []any) error {
-	if len(ids) != len(olds) {
-		return fmt.Errorf("storage: audit %d deletes with %d images", len(ids), len(olds))
+	return writeAuditMany(ctx, tx, actorID, "delete", resource, ids, olds, nil)
+}
+
+// writeAuditMany is the batch form of writeAuditRes: one statement for many
+// rows of one resource and one verb. olds[i] is the image of ids[i] before, and
+// news[i] the one after; news is nil for a verb that leaves none.
+func writeAuditMany(ctx context.Context, tx pgx.Tx, actorID, verb, resource string, ids []string, olds, news []any) error {
+	if len(ids) != len(olds) || (news != nil && len(news) != len(ids)) {
+		return fmt.Errorf("storage: audit the %s of %d rows with %d images before and %d after", verb, len(ids), len(olds), len(news))
 	}
 	if len(ids) == 0 {
 		return nil
 	}
-	images := make([]string, len(olds))
-	for i, old := range olds {
-		b, err := auditJSON(old)
-		if err != nil {
-			return err
+	render := func(all []any) ([]*string, error) {
+		out := make([]*string, len(ids))
+		for i, v := range all {
+			b, err := auditJSON(v)
+			if err != nil {
+				return nil, err
+			}
+			if b == nil {
+				return nil, fmt.Errorf("storage: audit the %s of %s %s with no image", verb, resource, ids[i])
+			}
+			s := string(b.([]byte))
+			out[i] = &s
 		}
-		if b == nil {
-			return fmt.Errorf("storage: audit the delete of %s %s with no image", resource, ids[i])
-		}
-		images[i] = string(b.([]byte))
+		return out, nil
+	}
+	before, err := render(olds)
+	if err != nil {
+		return err
+	}
+	after, err := render(news)
+	if err != nil {
+		return err
 	}
 	channel, client := auditChannelFrom(ctx)
 	if _, err := tx.Exec(ctx, `
 		insert into audit_log (actor_user_id, real_actor_user_id, actor_username, real_actor_username, verb, resource, resource_id, old, new, channel, client, agent)
-		select $1, $2, `+userIdentSQL("$1")+`, `+userIdentSQL("$2")+`, 'delete', $3, d.id, d.old, null, $6, $7, $8
-		from unnest($4::text[], $5::jsonb[]) with ordinality as d(id, old, n) order by d.n`,
-		nullize(actorID), nullize(realActorFrom(ctx)), resource, ids, images, channel, client, agentFrom(ctx)); err != nil {
+		select $1, $2, `+userIdentSQL("$1")+`, `+userIdentSQL("$2")+`, $9, $3, d.id, d.old, d.new, $6, $7, $8
+		from unnest($4::text[], $5::jsonb[], $10::jsonb[]) with ordinality as d(id, old, new, n) order by d.n`,
+		nullize(actorID), nullize(realActorFrom(ctx)), resource, ids, before, channel, client, agentFrom(ctx), verb, after); err != nil {
 		return fmt.Errorf("storage: write audit: %w", err)
 	}
 	return nil

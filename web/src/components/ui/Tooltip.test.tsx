@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { render, fireEvent, screen, waitFor } from "../../testing/render";
 import Tooltip from "./Tooltip";
 
@@ -79,5 +79,101 @@ describe("empty and disabled triggers (#2486)", () => {
     const el = screen.getByText("plain");
     expect(el.tagName).toBe("SPAN");
     expect(el.hasAttribute("tabindex")).toBe(false);
+  });
+
+  it("still calls the caller's onClick when the tip is empty", () => {
+    const onClick = vi.fn();
+    render(() => <Tooltip content={undefined} onClick={onClick}>press</Tooltip>);
+    fireEvent.click(screen.getByText("press"));
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+});
+
+// A tap (#4043): a touch screen has no hover, so the one hint opens on a tap.
+// A tap is a pointer down, a pointer up and a click, all of type "touch".
+const touch = (type: string, el: Element) => fireEvent(el, Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true }), { pointerType: "touch" }));
+const tap = (el: Element) => {
+  touch("pointerdown", el);
+  touch("pointerup", el);
+  touch("click", el);
+};
+
+describe("Tooltip on a tap", () => {
+  it("opens on a tap and closes on a second tap", async () => {
+    render(() => <Tooltip aria-label="Help" content="Body">i</Tooltip>);
+    const trigger = screen.getByRole("button", { name: "Help" });
+    tap(trigger);
+    expect((await screen.findByRole("tooltip")).textContent).toBe("Body");
+    tap(trigger);
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+  });
+
+  it("forgets a touch that turned into a scroll, so a key press after it opens nothing", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      render(() => <Tooltip aria-label="Help" content="Body">i</Tooltip>);
+      const trigger = screen.getByRole("button", { name: "Help" });
+      // The browser takes the touch over to scroll: a cancel, and no click.
+      touch("pointerdown", trigger);
+      touch("pointercancel", trigger);
+      fireEvent.click(trigger);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(screen.queryByRole("tooltip")).toBeNull();
+      // One that ended off the trigger sends neither. A key's click has an empty pointer type.
+      touch("pointerdown", trigger);
+      fireEvent(trigger, Object.assign(new MouseEvent("click", { bubbles: true, cancelable: true }), { pointerType: "" }));
+      await vi.advanceTimersByTimeAsync(50);
+      expect(screen.queryByRole("tooltip")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("closes on a tap elsewhere and on Escape", async () => {
+    render(() => (
+      <>
+        <Tooltip aria-label="Help" content="Body">i</Tooltip>
+        <p data-testid="else">elsewhere</p>
+      </>
+    ));
+    const trigger = screen.getByRole("button", { name: "Help" });
+    tap(trigger);
+    await screen.findByRole("tooltip");
+    touch("pointerdown", screen.getByTestId("else"));
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+    tap(trigger);
+    await screen.findByRole("tooltip");
+    fireEvent.keyDown(trigger, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+  });
+
+  it("opens one hint at a time", async () => {
+    render(() => (
+      <>
+        <Tooltip aria-label="First" content="One">i</Tooltip>
+        <Tooltip aria-label="Second" content="Two">i</Tooltip>
+      </>
+    ));
+    tap(screen.getByRole("button", { name: "First" }));
+    await screen.findByText("One");
+    tap(screen.getByRole("button", { name: "Second" }));
+    await screen.findByText("Two");
+    await waitFor(() => expect(screen.queryByText("One")).toBeNull());
+    expect(screen.getAllByRole("tooltip")).toHaveLength(1);
+  });
+
+  it("does the button's own job on the first tap", async () => {
+    const pressed = vi.fn();
+    render(() => <Tooltip aria-label="Snooze" content="Silence this alarm" onClick={pressed}>i</Tooltip>);
+    tap(screen.getByRole("button", { name: "Snooze" }));
+    expect(pressed).toHaveBeenCalledTimes(1);
+    await screen.findByRole("tooltip");
+  });
+
+  it("leaves a mouse click alone: it does not open", async () => {
+    render(() => <Tooltip aria-label="Help" content="Body">i</Tooltip>);
+    fireEvent.click(screen.getByRole("button", { name: "Help" }));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByRole("tooltip")).toBeNull();
   });
 });
