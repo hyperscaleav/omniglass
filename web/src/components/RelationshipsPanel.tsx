@@ -352,10 +352,17 @@ export default function RelationshipsPanel(props: {
   const joinedCell = (r: () => ListedRow): JSX.Element => {
     const port = () => r().edge?.port;
     const at = () => (r().relies ? r().label : "This component");
+    // Where there is no room for both on one line, the outlet or port goes on a second.
+    const words = () => (
+      <>
+        <span class="whitespace-nowrap">{r().verb}{r().on ? "," : ""}</span>
+        <Show when={r().on}>{(on) => <> <span class="whitespace-nowrap">{on()}</span></>}</Show>
+      </>
+    );
     return (
       <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <Show when={r().hint} fallback={<span class="whitespace-nowrap">{joinedWords(r())}</span>}>
-          {(hint) => <Tooltip as="span" tabIndex={0} class="whitespace-nowrap" content={hint()}>{joinedWords(r())}</Tooltip>}
+        <Show when={r().hint} fallback={words()}>
+          {(hint) => <Tooltip as="span" tabIndex={0} class="@3xl:whitespace-nowrap" content={hint()}>{words()}</Tooltip>}
         </Show>
         <Show when={r().edge && portDown(r().edge!)}>
           <Tooltip as="span" tabIndex={0} data-testid="dep-port-down" class="badge badge-error badge-sm badge-outline whitespace-nowrap" content={`${at()} reports port ${port()} down: no link, and no PoE through it. Whatever is plugged into it is dark until the port comes back.`}>
