@@ -60,7 +60,7 @@ export default function ReportedValues(props: { component: string; owner?: Repor
     });
   // Systems first, then components, the Relationships panel's order and words.
   const groups = createMemo(() =>
-    ROW_GROUPS.filter((g) => g.key !== "upstream").map((g) => {
+    ROW_GROUPS.map((g) => {
       const mine = rows().filter((r) => (r.owner_kind === "system" ? "systems" : "components") === g.key);
       const things = new Map<string, (typeof mine)[number]>();
       for (const r of mine) if (!things.has(r.owner_id)) things.set(r.owner_id, r);

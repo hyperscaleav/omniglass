@@ -36,4 +36,4 @@ refs: [3097, 3061, 3093, 3096, 2741, 1632]
 - **Amends:** ADR-2741 (a system's Activity follows the page's range): Activity no longer exists, and the
   range governs the Timeline, Telemetry's picker and every tab but Configure; Uptime stays fixed.
 - **Amended by [ADR-3069](/developer/architecture/decisions/adr-3069/):** decision 4 no longer holds for Overview's At a glance, which draws each starred value's Telemetry trend; and a cold open of the system page also reads the system's glance view (decision 5, as [ADR-3069.2](/developer/architecture/decisions/adr-3069-2/) has it).
-- **Amended by [ADR-4036](/developer/architecture/decisions/adr-4036/):** a component has a fifth tab, Relationships. A system keeps the four.
+- **Amended by [ADR-4036](/developer/architecture/decisions/adr-4036/):** a component and a system both have a fifth tab, Relationships.

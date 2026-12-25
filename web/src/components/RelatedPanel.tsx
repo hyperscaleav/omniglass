@@ -36,12 +36,7 @@ import { displayUnit } from "../lib/value_format";
 const capital = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 
 // The panel's own words for how the managing component is joined to the thing,
-// always from the thing's side: "Managed by UCC Platform".
-export function relatedLine(end: PanelEnd): string {
-  const first = end.rows[0]!.rel;
-  const manager = entityLabel({ label: first.upstream_label, name: first.upstream });
-  return `${relatedVerbs(end)} ${manager}`;
-}
+// always from the thing's side: "Managed by".
 const relatedVerbs = (end: PanelEnd) => capital(joinVerbs(end.rows.map((r) => r.rel.downstream_verb)));
 
 // The thing and the managing component of an end, from whichever page the
