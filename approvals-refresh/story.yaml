@@ -1,0 +1,17 @@
+title: The Approvals page keeps itself up to date
+description: Approve a link from the CLI and watch the next proposal appear on the Approvals page with no reload.
+steps:
+  - goto: /approvals
+    caption: Approvals lists what waits for a person. A first match is waiting for a component.
+  - wait: { selector: '[data-testid^="approval-first_match-dev-"]' }
+    caption: This one links a record to a component.
+  - cli:
+      run: |-
+        ID=$(omniglass approval list --kind first_match | grep -m1 -o 'first_match~[A-Za-z0-9~_=-]*')
+        omniglass approval approve --items "[{\"id\":\"$ID\"}]"
+      shows: approved
+    caption: Approve it from the CLI. The match then proposes the system.
+  - wait: { selector: '[data-testid="approval-first_match-hq-training-room-1"]', timeout: 30000 }
+    caption: The page reads again by itself, so the new item shows with no reload.
+    poster: true
+    hold: 2500
