@@ -138,6 +138,22 @@ func newDialer(g *Guard, timeout, keepAlive time.Duration) net.Dialer {
 	return net.Dialer{Timeout: timeout, KeepAlive: keepAlive, Control: g.Control()}
 }
 
+// newHeldDialer is the dialer of every held session: the keepalive, and the
+// limit on a peer that acknowledges nothing (SessionSilenceLimit).
+func newHeldDialer(g *Guard, timeout time.Duration) net.Dialer {
+	d := newDialer(g, timeout, SessionKeepAlive)
+	guard := d.Control
+	d.Control = func(network, address string, c syscall.RawConn) error {
+		if guard != nil {
+			if err := guard(network, address, c); err != nil {
+				return err
+			}
+		}
+		return limitSilence(c, SessionSilenceLimit)
+	}
+	return d
+}
+
 // DialOption tunes a real transport's constructor.
 type DialOption func(*dialOptions)
 
