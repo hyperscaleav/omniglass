@@ -165,23 +165,23 @@ describe("systemZoomVM", () => {
 
   // A service fills a slot and is no member (#3756): it has no dot in the system,
   // so the slot's own word for it is what the row reads. One the reader may not
-  // open has no id, and is still named.
+  // open has no id and no health, and is still named (ADR-3869).
   it("lists a service in a slot, one the reader can't open too", () => {
     const h = {
       ...health,
       slots: [{
         name: "meetings", label: "Meeting service", quorum: 1, satisfying: 1, healthy: 1, short: 0, spare: 1, impaired: false, active: true, assigned_to: ["ucc"], hidden: 0, down: [], alarms: [],
-        services: [{ component: "ucc", component_label: "UCC Platform", component_id: uuidFor("ucc"), health: "healthy" }, { component: "ucc-b", health: "outage" }],
+        services: [{ component: "ucc", component_label: "UCC Platform", component_id: uuidFor("ucc"), health: "healthy" }, { component: "ucc-b" }],
       }],
     } as unknown as FleetHealth;
     const vm = systemZoomVM(h, [], view, uuidFor("sz-sys"));
     expect(vm.unconditional[0].occupants.map((o) => [o.name, o.componentId, o.service?.label, o.service?.health, o.down])).toEqual([
-      ["ucc", uuidFor("ucc"), "UCC Platform", "healthy", false], ["ucc-b", "", "ucc-b", "outage", true],
+      ["ucc", uuidFor("ucc"), "UCC Platform", "healthy", false], ["ucc-b", "", "ucc-b", undefined, false],
     ]);
     const none = { health: () => null, alarm: () => undefined, product: () => "", label: (_: string, n: string) => n, icon: () => "" };
     const rows = memberModel(componentCards(vm), none);
     expect(rows.rows.filter((r) => !r.noSlot).map((r) => [r.id, r.label, r.slot, r.health])).toEqual([
-      [uuidFor("ucc"), "UCC Platform", "Meeting service", "healthy"], ["", "ucc-b", "Meeting service", "outage"],
+      [uuidFor("ucc"), "UCC Platform", "Meeting service", "healthy"], ["", "ucc-b", "Meeting service", null],
     ]);
     // It is not the system's own to headline.
     expect(glanceMembers(rows)).toEqual([]);

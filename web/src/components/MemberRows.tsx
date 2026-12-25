@@ -27,7 +27,7 @@ function Row(props: { row: MemberRow; depth: number; onOpen: (id: string, kind: 
   const r = () => props.row;
   const grid = `grid w-full ${MEMBER_COLS} h-9 items-center px-4 text-left text-[13px]`;
   // A service the reader may not open is a line of text (#3756): what it is
-  // called and how it is, with nothing to press.
+  // called, with no health and nothing to press.
   return (
     <Show when={r().id} fallback={<div data-testid={`member-${r().name}`} class={grid}><Cells {...props} /></div>}>
       <button

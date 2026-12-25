@@ -2,7 +2,7 @@
 title: "A service fills a slot through its link and never joins the system"
 date: 2026-12-24
 status: Accepted
-summary: "A meeting platform fills a system's slot through the manages relationship that links its record to the system, so one approval links it and fills the slot. It never becomes a member of the system. A slot asks for it by its component type, like any other. A system rule reads its alarms and never its values. Everyone who can read the system sees its name and health in the slot."
+summary: "A meeting platform fills a system's slot through the manages relationship that links its record to the system, so one approval links it and fills the slot. It never becomes a member of the system. A slot asks for it by its component type, like any other. A system rule reads its alarms and never its values. Everyone who can read the system sees its name in the slot."
 refs: [3756, 3624, 3755, 3760, 3869, 3889, 3062]
 ---
 
@@ -25,9 +25,9 @@ refs: [3756, 3624, 3755, 3760, 3869, 3889, 3062]
   6. **A service needs a link to go in by hand.** With none the assign is refused, and says to link one first.
   7. **A rule reads a service's alarms, never its values.** Its values are about every system it looks after, so
      none of them says anything of this one. What a record says of the system lands on the system itself.
-  8. **The slot names it to every reader of the system**, by name, label and health, with its id only for someone
-     who may read it. A person whose system is down because of a platform must be able to see that
-     ([ADR-3869](/developer/architecture/decisions/adr-3869/)). No grant reaches further because of a fill.
+  8. **The slot names it to every reader of the system**, by name and label, with its id and its own health only for
+     someone who may read it ([ADR-3869](/developer/architecture/decisions/adr-3869/)). A person whose
+     system is down because of a platform still sees that: the slot's counts and the system's own alarm say so. No grant reaches further because of a fill.
   9. **One lock stands for every fill of a service.** Each write that puts a service in a slot shares it, and a
      write that changes what a slot asks for takes it alone. A slot of a standard is one row for every system
      built to it, so one edit can fill thousands, and a lock for each system would fill the database's lock table.
