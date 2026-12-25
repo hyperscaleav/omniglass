@@ -92,7 +92,13 @@ async function mount(opts: { deps?: Dependencies; canUpdate?: boolean; canDecide
 }
 
 type Mounted = Awaited<ReturnType<typeof mount>>;
-const flat = (el: Element) => el.textContent!.replace(/\s+/g, " ").trim();
+// What an element reads on a wide page: jsdom has no layout, so the line a narrow
+// one puts under the name is left out.
+const flat = (el: Element) => {
+  const wide = el.cloneNode(true) as Element;
+  for (const x of wide.querySelectorAll("[data-testid=under]")) x.remove();
+  return wide.textContent!.replace(/\s+/g, " ").trim();
+};
 const rows = (q: Mounted) => [...q.container.querySelectorAll<HTMLElement>("[data-testid=relationships] tbody tr")];
 const cell = (el: Element, col: string) => el.querySelectorAll("td")[[...el.closest("table")!.querySelectorAll("th")].map(flat).indexOf(col)] as HTMLElement;
 // The row of one component, by its name and how it is joined.

@@ -81,8 +81,10 @@ export default function AddRelationship(props: { component: string; onClose: () 
             <For each={SIGNAL_ROLES}>{(r) => <option value={r.role}>{r.label}</option>}</For>
           </select>
         </Show>
-        <Button size="sm" intent="action" icon={Check} loading={busy()} disabled={!ready()} onClick={() => void add()}>Add relationship</Button>
-        <Button square size="sm" icon={X} label="Cancel" title="Cancel" disabled={busy()} onClick={() => props.onClose()} />
+        <span class="flex items-center gap-1.5">
+          <Button size="sm" intent="action" icon={Check} loading={busy()} disabled={!ready()} onClick={() => void add()}>Add relationship</Button>
+          <Button square size="sm" icon={X} label="Cancel" title="Cancel" disabled={busy()} onClick={() => props.onClose()} />
+        </span>
       </div>
       <Show when={refusal()}>
         {(r) => <div role="alert" class="rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">{r()}</div>}

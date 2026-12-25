@@ -309,7 +309,14 @@ export default function RelationshipsPanel(props: {
   // instead, under the name (#3760). A dependency's is a link to the other component.
   const nameCell = (r: ListedRow): JSX.Element => {
     const end = r.end;
-    if (!end) return <a href={withBase(relationshipsHref(r.other.kind, r.other.id))} class="font-medium hover:underline">{r.label}</a>;
+    if (!end) {
+      return (
+        <span class="flex min-w-0 flex-col">
+          <a href={withBase(relationshipsHref(r.other.kind, r.other.id))} class="font-medium hover:underline @3xl:whitespace-nowrap">{r.label}</a>
+          <Under text={r.where} />
+        </span>
+      );
+    }
     const open = (e: MouseEvent) => { e.stopPropagation(); panel.open(end.key); };
     const matched = end.rows.find((x) => x.rel.by === "match");
     const differs = end.rows.find((x) => x.rel.match?.differs_from_link);
@@ -333,6 +340,7 @@ export default function RelationshipsPanel(props: {
             now={now()}
           />
         </span>
+        <Under text={r.where} />
         <Show when={differs}>
           {(x) => <div data-testid="match-differs" class="whitespace-normal text-xs font-normal"><MatchFacts match={x().rel.match!} approvals={x().side === "upstream" ? service() : undefined} /></div>}
         </Show>
@@ -373,15 +381,24 @@ export default function RelationshipsPanel(props: {
         key: "location",
         label: "Location",
         sortVal: (r: ListedRow) => r.where.toLowerCase(),
-        // A floor of width, so on a narrow window two look-alikes still show the
-        // part of the path that tells them apart; the table scrolls sideways past it.
-        cellClass: "max-w-0 min-w-40 w-1/3",
+        headClass: "@max-3xl:hidden",
+        cellClass: "@max-3xl:hidden max-w-0 min-w-40 w-1/3",
         // The whole path; when it must be cut, the front goes, so the system stays in sight.
         cell: (r: ListedRow) => <Truncate start class="text-muted" text={r.where} />,
       },
       { key: "relationship", label: "Relationship", sortVal: (r: ListedRow) => joinedWords(r), cellAt: joinedCell },
-      has((r) => r.record) && { key: "record", label: "Record", sortVal: (r: ListedRow) => r.record, cell: (r: ListedRow) => <span class="font-data text-xs whitespace-nowrap">{r.record}</span> },
-      has((r) => r.through) && { key: "through", label: "Comes through", headClass: "whitespace-nowrap", sortVal: (r: ListedRow) => r.through, cell: (r: ListedRow) => <span class="text-xs text-base-content/70 whitespace-nowrap">{r.through}</span> },
+      has((r) => r.record) && {
+        key: "record",
+        label: "Record",
+        sortVal: (r: ListedRow) => r.record,
+        cell: (r: ListedRow) => (
+          <span class="flex flex-col">
+            <span class="font-data text-xs whitespace-nowrap">{r.record}</span>
+            <Under text={r.through} />
+          </span>
+        ),
+      },
+      has((r) => r.through) && { key: "through", label: "Comes through", headClass: "whitespace-nowrap @max-3xl:hidden", cellClass: "@max-3xl:hidden", sortVal: (r: ListedRow) => r.through, cell: (r: ListedRow) => <span class="text-xs text-base-content/70 whitespace-nowrap">{r.through}</span> },
       has((r) => r.health) && { key: "health", label: "Health", sortVal: (r: ListedRow) => WORST_FIRST.indexOf(r.health ?? ""), cell: (r: ListedRow) => <Show when={r.health}>{(h) => <HealthBadge health={h()} size="sm" />}</Show> },
     ];
     return cols.filter((c) => c !== false);
@@ -539,6 +556,12 @@ export default function RelationshipsPanel(props: {
     </Show>
   );
 }
+
+// In a side panel or on a phone the location goes under the name and what comes
+// through under the record, so how the two are joined stays in sight.
+const Under = (p: { text: string }) => (
+  <Show when={p.text}><span data-testid="under" class="hidden min-w-40 text-xs font-normal text-muted @max-3xl:block">{p.text}</span></Show>
+);
 
 const LISTS = [
   { kind: "systems", label: "Systems" },

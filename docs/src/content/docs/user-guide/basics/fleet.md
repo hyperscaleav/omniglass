@@ -590,7 +590,7 @@ What this component relies on comes first, then what relies on it. A thing joine
 each. The other columns are its location (the whole path), the **Record** (the ID a platform knows it by), what
 **Comes through** (**Values and commands**, or **Values** for a booking service) and its **Health**. A column
 shows only when some row has something for it. When the component is joined to systems and to components, each
-has a tab with how many rows it has. From six rows on there is a search, which finds the words in the
+has a tab with how many rows it has. In a side panel or on a phone, the location is under the name. From six rows on there is a search, which finds the words in the
 **Relationship** column too.
 
 A **service** is a component that reports on other things, such as a

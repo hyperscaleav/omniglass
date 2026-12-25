@@ -138,7 +138,13 @@ async function mount(opts: {
 
 type Mounted = Awaited<ReturnType<typeof mount>>;
 const row = (q: Mounted, r: Relationship) => q.getByTestId(`relationship-${r.id}`);
-const flat = (el: Element) => el.textContent!.replace(/\s+/g, " ").trim();
+// What an element reads on a wide page: jsdom has no layout, so the line a narrow
+// one puts under the name is left out.
+const flat = (el: Element) => {
+  const wide = el.cloneNode(true) as Element;
+  for (const x of wide.querySelectorAll("[data-testid=under]")) x.remove();
+  return wide.textContent!.replace(/\s+/g, " ").trim();
+};
 // The lines of a Matched on cell.
 const lines = (el: Element) => [...within(el as HTMLElement).getByTestId("matched-on").children].map(flat);
 // A row's cell under a column's heading, and how the row is joined to this page.
@@ -599,7 +605,10 @@ describe("RelationshipsPanel", () => {
       const placed = systems.map((s) => (s.name === "boardroom-a" ? { ...s, label: "Curie", location_id: room.id, location: room.name } : s));
       const q = await mount({ systems: placed, locations: [room], rels: { relationships: [onSystem("zr-boardroom-a", "boardroom-a", "Curie")] } });
       const line = within(q.getByTestId("relationships")).getByText("Curie").closest("tr")!;
-      expect(within(line as HTMLElement).getByText("Hq Tower 12 01")).toBeTruthy();
+      expect(cell(line, "Location")).toBe("Hq Tower 12 01");
+      // In a side panel or on a phone it is under the name, and what comes through
+      // under the record.
+      expect([...line.querySelectorAll("[data-testid=under]")].map((u) => [u.closest("td")!.cellIndex, u.textContent])).toEqual([[0, "Hq Tower 12 01"], [3, "Values and commands"]]);
     });
 
     it("tells components that share a label apart by the system each is in, on a row, in the picker and in the search", async () => {

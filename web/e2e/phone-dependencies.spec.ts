@@ -46,6 +46,10 @@ test.describe("a component's Relationships card", () => {
         }
       };
       await inside();
+      // How the two are joined is in sight without scrolling the table.
+      const how = (await card.getByText("path through", { exact: true }).boundingBox())!;
+      const box = (await card.boundingBox())!;
+      expect(how.x + how.width).toBeLessThanOrEqual(box.x + box.width);
       if (view.oneLine) {
         const h = (await heading.boundingBox())!;
         const b = (await add.boundingBox())!;
