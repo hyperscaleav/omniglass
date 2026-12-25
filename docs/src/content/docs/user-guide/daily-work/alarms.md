@@ -281,9 +281,8 @@ the Warning replaced it.
 
 A location's health is the **worst** of every system placed anywhere beneath it, so a top-level location reads red
 when one system anywhere beneath it is out. It lists only the systems you can open, so when your access
-reaches the location but not the system at fault, the location reads worse than every system it lists. A system's health is the worst of its **own open alarms**,
-and the line beside it names the alarm behind it and its slots, then **caused by** and the component or
-child system it started at. Three shipped rules raise those alarms. A fault in a slot matters only when
+reaches the location but not the system at fault, the location reads worse than every system it lists. A system's health is the worst of its **own open alarms**.
+The **Alarms** card on its page lists them, each with its slot and under the alarm that caused it. Three shipped rules raise those alarms. A fault in a slot matters only when
 the slot has fewer working components than its quorum, so a spare covers for a failure: a High or Disaster
 alarm on a component then raises a High alarm on the system (**outage**), and an Average alarm raises an
 Average one (**degraded**). A component in the system that fills **no slot** always counts, since nothing
