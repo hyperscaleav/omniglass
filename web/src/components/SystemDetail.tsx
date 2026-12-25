@@ -449,7 +449,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
         {/* What it is joined to, or could be (#4036); keyed, so another system is another grid. */}
         <Show when={tab() === RELATIONSHIPS_TAB && id()} keyed>
           {(sid) => (
-            <div data-testid="relationships-tab" class="p-4">
+            <div data-testid="relationships-tab">
               <RelationshipsPanel
                 kind="system"
                 id={sid}

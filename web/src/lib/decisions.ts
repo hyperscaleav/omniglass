@@ -23,7 +23,8 @@ export type Decisions<T> = {
   busy: () => "approve" | "reject" | null;
   said: () => { tone: "ok" | "warn" | "error"; text: string } | null;
   dismiss: () => void;
-  decide: (which: "approve" | "reject") => Promise<void>;
+  // The picked ones, or those named.
+  decide: (which: "approve" | "reject", only?: T[]) => Promise<void>;
 };
 
 export function createDecisions<T>(o: {
@@ -50,9 +51,9 @@ export function createDecisions<T>(o: {
   const pickable = createMemo(() => o.items().filter(o.mayPick));
   const allPicked = () => pickable().length > 0 && pickable().every(picked);
 
-  async function decide(which: "approve" | "reject") {
+  async function decide(which: "approve" | "reject", only?: T[]) {
     const approving = which === "approve";
-    const batch = (approving ? approvable() : selected()).map((x) => ({ id: o.id(x), choice: approving ? o.choiceOf(x, chosen(x)) : undefined }));
+    const batch = (only ?? (approving ? approvable() : selected())).map((x) => ({ id: o.id(x), choice: approving ? o.choiceOf(x, chosen(x)) : undefined }));
     setBusy(which);
     setSaid(null);
     const results: ApprovalResult[] = [];

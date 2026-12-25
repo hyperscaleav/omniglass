@@ -16,7 +16,7 @@ import { rel } from "../lib/format";
 import { revalidated, useRead } from "../lib/read";
 import { describeError } from "../lib/format";
 import { reportedEventsQuery, reportedLogsQuery, reportedValuesQuery } from "../lib/reported";
-import { relationshipsHref, instanceTip, joinVerbs, otherLabel, sentence, worstFreshness, type PanelEnd, type PanelRow, type SubjectKind } from "../lib/relationships";
+import { carried, relationshipsHref, instanceTip, joinVerbs, otherLabel, sentence, worstFreshness, type PanelEnd, type PanelRow, type SubjectKind } from "../lib/relationships";
 import type { TimeRange } from "../lib/time_range";
 import type { RecordValue, UnmatchedRecord } from "../lib/service_records";
 import FlatTable, { type FlatColumn } from "./FlatTable";
@@ -128,6 +128,7 @@ export function EndPanel(props: {
         <p data-testid="related-line" class="text-base-content/80">
           {relatedVerbs(props.end)}{" "}
           <a data-testid="related-manager" class="font-medium underline decoration-base-content/40 underline-offset-2 hover:decoration-current" href={withBase(relationshipsHref("component", who().manager.id))}>{who().manager.label}</a>
+          <Show when={carried(props.end.rows.map((r) => r.rel))}>{(w) => <span class="text-muted">. {w()} come through.</span>}</Show>
         </p>
         <Show when={failure()}>
           {(err) => (

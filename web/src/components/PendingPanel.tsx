@@ -1,0 +1,76 @@
+import { For, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { ItemNotes, ThingLink } from "./ApprovalPieces";
+import Button from "./Button";
+import Drawer from "./Drawer";
+import PendingEvidence from "./PendingEvidence";
+import Time from "./Time";
+import { Check, X } from "./icons";
+import type { Decisions } from "../lib/decisions";
+import { entityLabel } from "../lib/entities";
+import { joinedWords } from "../lib/joined";
+import type { ShownRow } from "../lib/relationship_grid";
+
+// PROTOTYPE (#4036). The side panel of a row that waits for someone to approve it: what
+// it would link, what the match compared, since when, what would come through, and the
+// decision. An ambiguous match has its choice here too, with room for where each one is.
+export default function PendingPanel(props: { row: ShownRow; ofOne: boolean; d: Decisions<ShownRow>; decidable: boolean; wheres: ReadonlyMap<string, string>; now: number; closing: boolean; onClose: () => void }): JSX.Element {
+  const r = () => props.row;
+  const a = () => r().approval;
+  const choices = () => a()?.choices ?? [];
+  const picks = () => !!a() && !r().other;
+  const chosen = () => r().choice ?? props.d.chosen(r());
+  const target = () => (picks() ? choices().find((c) => c.id === props.d.chosen(r())) : r().other);
+  const Row = (p: { k: string; children: JSX.Element }) => (<><dt class="text-faint">{p.k}</dt><dd class="min-w-0">{p.children}</dd></>);
+  const decide = async (which: "approve" | "reject") => { await props.d.decide(which, [r()]); props.onClose(); };
+  return (
+    <Drawer
+      open={!props.closing}
+      onClose={props.onClose}
+      title={target() ? r().label || entityLabel(target()!) : (r().what ?? r().record)}
+      footer={
+        <Show when={props.decidable}>
+          <div class="flex justify-end gap-2">
+            <Button size="sm" icon={X} disabled={!!props.d.busy()} onClick={() => void decide("reject")}>Reject</Button>
+            <Button size="sm" intent="action" icon={Check} loading={props.d.busy() === "approve"} disabled={!!props.d.busy() || (picks() && !chosen())} onClick={() => void decide("approve")}>Approve</Button>
+          </div>
+        </Show>
+      }
+    >
+      <div data-testid="pending-panel" class="flex flex-col gap-4 text-sm">
+        <span class="badge badge-sm badge-soft badge-warning self-start">pending</span>
+        <Show when={picks()}>
+          <fieldset class="flex flex-col gap-1">
+            <legend class="mb-1 text-xs text-faint">Link it to</legend>
+            <For each={choices()}>
+              {(c) => (
+                <label class={["flex cursor-pointer items-start gap-2.5 rounded-box border px-3 py-2 hover:border-base-content/30", { "border-primary/60 bg-primary/[0.07]": props.d.chosen(r()) === c.id, "border-base-300": props.d.chosen(r()) !== c.id }]}>
+                  <input type="radio" name="link-to" class="radio radio-xs mt-0.5" checked={props.d.chosen(r()) === c.id} disabled={!props.decidable} onChange={() => props.d.choose(r(), c.id)} />
+                  <span class="flex min-w-0 flex-col"><span>{entityLabel(c)}</span><Show when={props.wheres.get(c.id)}>{(w) => <span class="text-xs text-muted">{w()}</span>}</Show></span>
+                </label>
+              )}
+            </For>
+          </fieldset>
+        </Show>
+        <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5 text-xs">
+          <Row k="Relationship">{joinedWords(r())}</Row>
+          <Show when={!picks() && r().where}><Row k="Location">{r().where}</Row></Show>
+          <Show when={r().record}><Row k="Record"><span class="break-all font-data">{r().record}</span></Row></Show>
+          <Show when={r().what}>{(w) => <Row k="Reported as">{w()}</Row>}</Show>
+          <Show when={a()}>
+            {(x) => (
+              <Row k="Matched on">
+                {x().matched_on.field} <span class="font-data">{x().matched_on.value}</span>
+                <Show when={(x().matched_on.components ?? []).length > 0}><span class="text-muted">, on <For each={x().matched_on.components ?? []}>{(c, i) => <>{i() > 0 ? ", " : ""}<ThingLink {...c} /></>}</For></span></Show>
+              </Row>
+            )}
+          </Show>
+          <Show when={r().proposal}>{(p) => <Row k="Found in"><PendingEvidence proposal={p()} /></Row>}</Show>
+          <Show when={a()?.proposed_at ?? r().proposal?.proposed_at}>{(at) => <Row k="Pending since"><Time iso={at()} now={props.now} /></Row>}</Show>
+          <Show when={a()}><Row k="Comes through">{r().kind === "system" || props.row.approval?.permissions?.some((p) => p.permission === "system:update") ? "Values" : "Values and commands"}</Row></Show>
+        </dl>
+        <Show when={a()}>{(x) => <div class="flex flex-col text-xs"><ItemNotes item={x()} wheres={props.wheres} chosen={chosen()} ofOne={props.ofOne} /></div>}</Show>
+      </div>
+    </Drawer>
+  );
+}

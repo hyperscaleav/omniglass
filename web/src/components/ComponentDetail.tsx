@@ -453,7 +453,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
             {/* What it is linked to (#4036); keyed, so another component is another list. */}
             <Show when={leafTab() === RELATIONSHIPS_TAB && component()?.id} keyed>
               {(cid) => (
-                <div data-testid="relationships-tab" class="p-4">
+                <div data-testid="relationships-tab">
                   <RelationshipsPanel kind="component" id={cid} canUpdate={canUpdate()} canDecide={canDecide()} host={props.host} range={range()} filter={grid} />
                 </div>
               )}
