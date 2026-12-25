@@ -28,7 +28,7 @@ refs: [3888, 3869, 3886, 861]
   6. **No location** is its own case. A system or a component with none sits under **Not placed**.
      **Amended (#4030):** a system inside another, with no location of its own, is where the nearest system
      above it with a location is, at any depth. It sits under **Not placed** only when no system above it
-     has a location. Someone who may open only the inner system sees the names of the places above it, by
+     has a location. Someone who may open only the inner system sees the names of the locations above it, by
      rule 2, and learns nothing new about the outer system. The place is worked out as it is read and never
      stored. The answer says `location_inherited`, so a reader can tell it from a location of its own.
 - **Context:** the architect, 2026-12-24. Explore put everything whose location you could not read under
