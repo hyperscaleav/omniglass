@@ -1,0 +1,45 @@
+# A service fills a slot through its link (#3756): one approval links the
+# platform to a system and puts it in the slot that asks for it.
+title: One approval puts a meeting platform in its slot
+description: Approving a platform's link to a system also fills the slot that asks for it.
+steps:
+  - goto: /standards
+    caption: The standards this lab's systems are built to.
+  - click: 'text="Training Room" >> nth=0'
+    caption: A system like this needs a meeting platform.
+  - click: 'button:has-text("Edit") >> nth=-1'
+    caption: Edit it, to say so.
+  - type: { target: 'input[aria-label="Slot name"]', text: meeting-service }
+    caption: Add a slot named meeting-service.
+  - type: { target: 'input[placeholder="name, e.g. Table microphone"]', text: Meeting service }
+    caption: Label it.
+  - select: { target: 'select[aria-label="Accept a component type…"]', value: ucc-service }
+    caption: It takes a UCC Service.
+  - click: { role: button, name: Declare slot }
+    caption: Now every training room has the slot, and it is empty.
+  - goto: /approvals
+    caption: The platform already found something in that room. It waits here.
+  - click: 'tr:has-text("Touch Control") input[type="checkbox"]'
+    caption: It knows the touch panel by its serial number.
+  - click: 'button:has-text("Approve") >> nth=0'
+    caption: Approve that link.
+  - goto: /components/hq-training-room-1-touch-control-1?tab=telemetry
+    caption: The panel shows what the platform says of it.
+  - wait: { selector: 'text=/UCC room id/i', timeout: 30000 }
+    caption: That includes the room it is in.
+    hold: 2500
+  - goto: /approvals
+    caption: So the platform can now tell which system it serves.
+  - wait: { selector: 'tr:has-text("Slot: Meeting service")', timeout: 20000 }
+    caption: A new row links it to the training room, and names the slot it will fill.
+    hold: 2500
+    poster: true
+  - click: 'tr:has-text("Slot: Meeting service") input[type="checkbox"]'
+    caption: One approval links the platform and fills the slot.
+  - click: 'button:has-text("Approve") >> nth=0'
+    caption: Approve it.
+  - goto: /systems/hq-training-room-1?tab=configure
+    caption: Back to the training room.
+  - wait: { selector: '[data-slot="meeting-service"]:has-text("1 of 1 working")', timeout: 20000 }
+    caption: The platform is in its slot.
+    hold: 2000
