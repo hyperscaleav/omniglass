@@ -303,19 +303,19 @@ function TreeLine(props: {
           <Show when={how() || where()}>
             <span data-testid="under" class="hidden min-w-0 items-center text-xs text-muted @max-[40rem]:flex">
               <Show when={how()}><span class="flex-none whitespace-pre">{how()}{where() ? " · " : ""}</span></Show>
-              <Show when={where()}><Truncate start class="min-w-0" text={where()} /></Show>
+              <Show when={where()}><Truncate through start class="min-w-0" text={where()} /></Show>
             </span>
           </Show>
         </span>
       </span>
       <Show when={props.cols.location}>
-        <span role="gridcell" class={`flex min-w-0 items-center pr-4 text-[13px] text-muted ${NOT_PHONE}`}><Show when={where()}><Truncate start class="min-w-0 leading-5" text={where()} /></Show></span>
+        <span role="gridcell" class={`flex min-w-0 items-center pr-4 text-[13px] text-muted ${NOT_PHONE}`}><Show when={where()}><Truncate through start class="min-w-0 leading-5" text={where()} /></Show></span>
       </Show>
       <Show when={props.cols.relationship}>
-        <span role="gridcell" class={`flex min-w-0 items-center pr-4 text-[13px] text-base-content/75 ${NOT_PHONE}`}><Show when={r()?.verb}><Truncate class="min-w-0 leading-5" text={joinedWords(r()!)} /></Show></span>
+        <span role="gridcell" class={`flex min-w-0 items-center pr-4 text-[13px] text-base-content/75 ${NOT_PHONE}`}><Show when={r()?.verb}><Truncate through class="min-w-0 leading-5" text={joinedWords(r()!)} /></Show></span>
       </Show>
       <Show when={props.cols.record}>
-        <span role="gridcell" class={`min-w-0 pr-4 ${ON_PAGE}`}><Truncate class="font-data text-xs text-faint" text={r()?.record} /></span>
+        <span role="gridcell" class={`min-w-0 pr-4 ${ON_PAGE}`}><Truncate through class="font-data text-xs text-faint" text={r()?.record} /></span>
       </Show>
       <span role="gridcell" class="flex min-w-0 items-center"><Show when={r()}>{(row) => <Status row={row()} now={props.tree.now} />}</Show></span>
     </div>
@@ -327,7 +327,7 @@ const NAMED = 8;
 const Inside = (p: { of: string[] | undefined; word: string }): JSX.Element => (
   <Show when={(p.of?.length ?? 0) > 0 && p.of}>
     {(names) => (
-      <Tooltip as="span" class={CHIP} content={`${names().slice(0, NAMED).join(", ")}${names().length > NAMED ? ` and ${names().length - NAMED} more` : ""}`}>
+      <Tooltip through as="span" class={CHIP} content={`${names().slice(0, NAMED).join(", ")}${names().length > NAMED ? ` and ${names().length - NAMED} more` : ""}`}>
         {names().length} {p.word}
       </Tooltip>
     )}
@@ -363,7 +363,7 @@ function Choice(props: { tree: RelationshipTreeProps; row: ShownRow }): JSX.Elem
 }
 
 const Quiet = (p: { icon: typeof CircleCheck; class: string; tip: string; children: string }): JSX.Element => (
-  <Tooltip as="span" class={`flex items-center gap-1.5 text-xs leading-none ${p.class}`} content={p.tip}>
+  <Tooltip through as="span" class={`flex items-center gap-1.5 text-xs leading-none ${p.class}`} content={p.tip}>
     <p.icon size={14} />
     {p.children}
   </Tooltip>
@@ -393,6 +393,7 @@ export function Status(props: { row: ShownRow; now: number }): JSX.Element {
       when={r().state === "linked"}
       fallback={
         <Tooltip
+          through
           as="span"
           class={r().state === "pending" ? "badge badge-sm badge-soft badge-warning" : "badge badge-sm badge-ghost"}
           content={facts().length > 0 ? <span class="flex flex-col gap-0.5"><For each={facts()}>{(f) => <span>{f}</span>}</For></span> : undefined}

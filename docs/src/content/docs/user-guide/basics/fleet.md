@@ -733,8 +733,10 @@ product's components keep the rule as it is. Without update, the same rows read 
 
 The component's view refreshes on its own while it is open: its Collection, its values, and its alarms
 with the health they make every 5 seconds, the outpost behind Collection every 10, so an endpoint you
-just added, or a component going down, shows up without a reload. It reads only this component and
-its outpost, never the whole fleet, and stops while the browser tab is hidden.
+just added, or a component going down, shows up without a reload. On the
+Relationships tab, what is pending is read every 5 seconds too, and so are the links. A platform with more than 1,000
+links reads those every 30 seconds. The reads are of this component and
+its outpost, never the whole fleet, and stop while the browser tab is hidden.
 
 ## Scope
 

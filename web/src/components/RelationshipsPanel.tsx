@@ -370,7 +370,7 @@ export default function RelationshipsPanel(props: {
       </Show>
       <Show when={r.end?.rows.find((x) => x.rel.match?.differs_from_link)}>
         {(x) => (
-          <Tooltip as="span" data-testid="match-differs" class={`${MARK} badge-warning`} content={`The driver's match now finds ${listOf((x().rel.match!.candidates ?? []).map(entityLabel)) || "something else"} for this record.`}>
+          <Tooltip through as="span" data-testid="match-differs" class={`${MARK} badge-warning`} content={`The driver's match now finds ${listOf((x().rel.match!.candidates ?? []).map(entityLabel)) || "something else"} for this record.`}>
             match differs
           </Tooltip>
         )}

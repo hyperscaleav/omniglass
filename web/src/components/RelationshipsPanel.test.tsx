@@ -612,6 +612,11 @@ describe("RelationshipsPanel", () => {
       const q = await mount({ systems: placed, locations: [room], rels: { relationships: [curie] } });
       expect(cell(row(q, curie), "Location")).toBe("Hq Tower 12 01");
       expect(within(row(q, curie)).getByTestId("under").textContent).toBe("manages · Hq Tower 12 01");
+      // A tip lies over the row above its own, which stays there to be clicked.
+      const cut = within(row(q, curie)).getAllByText("Hq Tower 12 01").at(-1)!.closest(".truncate")!;
+      fireEvent.pointerEnter(cut, { pointerType: "mouse" });
+      fireEvent.pointerMove(cut, { pointerType: "mouse" });
+      expect((await screen.findByRole("tooltip")).className).toContain("tip-through");
     });
 
     it("tells components that share a label apart by the system each is in, in the picker too", async () => {
