@@ -76,7 +76,8 @@ func (s *openSlot) next() (int, bool) {
 // the service's component type, or one above it, or pins its product. One that
 // takes anything never fits: it does not ask for a service. A service that fills
 // a slot of the system already fits no other, and a component whose product is no
-// service fits none. One statement, however many pairs.
+// service fits none. One statement, however many pairs, which reads the slots of
+// those systems and none of the fleet's others.
 func slotFor(ctx context.Context, q querier, pairs []serviceSystem) (map[serviceSystem]*openSlot, error) {
 	out := map[serviceSystem]*openSlot{}
 	if len(pairs) == 0 {
@@ -96,9 +97,15 @@ func slotFor(ctx context.Context, q querier, pairs []serviceSystem) (map[service
 			select product, type_id from kind
 			union
 			select u.product, t.parent_id from up u join component_type t on t.id = u.type_id where t.parent_id is not null
+		), here as materialized (
+			select s.id as system, r.id as slot from system s join system_slot r on r.owner_kind = 'standard' and r.standard_id = s.standard_id
+			where s.id in (select system from ask) and r.holds = '`+SlotHoldsComponents+`'
+			union all
+			select r.system_id, r.id from system_slot r
+			where r.owner_kind = 'system' and r.system_id in (select system from ask) and r.holds = '`+SlotHoldsComponents+`'
 		), asks_for as materialized (
-			select k.service, r.id, r.name, coalesce(r.label, r.name) as label, r.capacity, r.owner_kind, r.standard_id, r.system_id
-			from kind k join system_slot r on r.holds = '`+SlotHoldsComponents+`'
+			select k.service, r.id, r.name, coalesce(r.label, r.name) as label, r.capacity, r.owner_kind
+			from kind k cross join (select distinct slot from here) h join system_slot r on r.id = h.slot
 			where (exists (select 1 from system_slot_type a where a.slot_id = r.id) or exists (select 1 from system_slot_product a where a.slot_id = r.id))
 			  and (not exists (select 1 from system_slot_type a where a.slot_id = r.id)
 				or exists (select 1 from system_slot_type a join up on up.type_id = a.component_type_id and up.product = k.product where a.slot_id = r.id))
@@ -107,8 +114,8 @@ func slotFor(ctx context.Context, q querier, pairs []serviceSystem) (map[service
 		), fits as (
 			select a.service, a.system, r.id, r.name, r.label, r.capacity, r.owner_kind = 'standard' as inherited, f.taken,
 				count(*) over (partition by a.service, a.system) as n
-			from ask a join system s on s.id = a.system
-			join asks_for r on r.service = a.service and `+slotOfSystemSQL("r", "s")+`
+			from ask a join here on here.system = a.system
+			join asks_for r on r.service = a.service and r.id = here.slot
 			cross join lateral (select coalesce(array_agg(f.position), '{}') as taken from slot_fill f where f.system_id = a.system and f.slot_id = r.id) f
 			where (r.capacity is null or cardinality(f.taken) < r.capacity)
 			  and not exists (select 1 from `+fillRows+` h where h.system_id = a.system and h.component_id = a.service)

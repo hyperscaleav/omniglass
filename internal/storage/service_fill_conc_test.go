@@ -84,3 +84,60 @@ func TestTwoApprovalsForOneSlot(t *testing.T) {
 	}
 	r.wantSlots("both done", "briefing", want)
 }
+
+// asks gives two slots of a system what each asks for, in one step: one a UCC
+// service, the other a recording service.
+func (r *fillRig) asks(system, ucc, recording string) {
+	r.t.Helper()
+	tag, err := r.conn.Exec(r.ctx, `update system_slot_type t set component_type_id = (select id from component_type where name = case r.name when $2 then 'ucc-service' else 'recording-service' end)
+		from system_slot r where r.id = t.slot_id and r.system_id = $1 and r.name in ($2, $3)`, r.ids[system], ucc, recording)
+	r.must(err)
+	if tag.RowsAffected() != 2 {
+		r.t.Fatalf("%d slots changed what they ask for, want 2", tag.RowsAffected())
+	}
+}
+
+// An approval that finds the system's slot changed under it looks again, as a
+// link made by hand does. Here the slot is what the item showed once more, so it
+// is approved, and so is the item after it.
+func TestAnApprovalWhoseSlotChangedUnderItLooksAgain(t *testing.T) {
+	t.Parallel()
+	r := newFillRig(t)
+	r.room("briefing", "R1")
+	r.room("huddle", "R2")
+	r.slot("briefing", "meetings", 1, "ucc-service")
+	r.slot("briefing", "spare", 1, "recording-service")
+	r.hears("ucc", "ucc-room-id", "R1")
+	r.hears("ucc", "ucc-room-id", "R2")
+	r.match()
+	var ds []storage.ApprovalDecision
+	for _, system := range []string{"briefing", "huddle"} {
+		for _, a := range r.approvals(storage.ApprovalFilter{}, allApprovalScopes()) {
+			if a.Choices[0].Name == system {
+				ds = append(ds, storage.ApprovalDecision{ID: a.ID})
+			}
+		}
+	}
+	if len(ds) != 2 {
+		t.Fatalf("%d items wait, want one for each system", len(ds))
+	}
+	// The approval first finds the other slot, and waits for it. By the time it has
+	// it, the slot that asks is the first one again.
+	r.asks("briefing", "spare", "meetings")
+	var spare string
+	r.must(r.conn.QueryRow(r.ctx, `select id::text from system_slot where system_id = $1 and name = 'spare'`, r.ids["briefing"]).Scan(&spare))
+	var res []storage.ApprovalResult
+	release := r.blockedBy(`select pg_advisory_xact_lock(hashtextextended('slot_fill/`+r.ids["briefing"]+`/`+spare+`', 0))`, func() (err error) {
+		res, err = r.gw.ApproveApprovals(r.ctx, "", ds, allApprovalScopes())
+		return err
+	})
+	r.asks("briefing", "meetings", "spare")
+	r.must(release())
+	for i, one := range res {
+		if one.Err != nil {
+			t.Errorf("item %d: %v", i+1, one.Err)
+		}
+	}
+	r.wantSlots("both approved", "briefing", "meetings: ucc")
+	r.wantLink("the second item", "ucc", "R2", "huddle by proposal")
+}

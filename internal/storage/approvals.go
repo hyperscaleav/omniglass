@@ -357,12 +357,20 @@ func (p *PG) decideApprovals(ctx context.Context, actorID string, ds []ApprovalD
 			out[i].Err = ErrApprovalNotFound
 			continue
 		}
-		done, err := onceMoved(ctx, p, func() (ApprovalDone, error) {
-			return p.decideOne(ctx, src, actorID, d, approve, sc, func(tx pgx.Tx, done ApprovalDone) error {
-				return writeAuditRes(ctx, tx, actorID, verb, "approval", d.ID, nil,
-					approvalAudit{Name: done.Name, Kind: kind, Decision: decision, Choice: d.Choice, RelationshipID: done.RelationshipID, Start: done.Start, Item: done.Audit})
+		// A slot that changed under the decision runs it again, as for a link made
+		// by hand (CreateRelationship). One that keeps changing is no longer what
+		// the approver was shown.
+		done, err := retryDeadlock(ctx, func() (ApprovalDone, error) {
+			return onceMoved(ctx, p, func() (ApprovalDone, error) {
+				return p.decideOne(ctx, src, actorID, d, approve, sc, func(tx pgx.Tx, done ApprovalDone) error {
+					return writeAuditRes(ctx, tx, actorID, verb, "approval", d.ID, nil,
+						approvalAudit{Name: done.Name, Kind: kind, Decision: decision, Choice: d.Choice, RelationshipID: done.RelationshipID, Start: done.Start, Item: done.Audit})
+				})
 			})
 		})
+		if errors.Is(err, errFillSlotBusy) {
+			err = ErrApprovalChanged
+		}
 		out[i].Err, out[i].RelationshipID = err, done.RelationshipID
 	}
 	if approve {

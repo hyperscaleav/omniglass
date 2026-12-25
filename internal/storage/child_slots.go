@@ -407,9 +407,10 @@ func (p *PG) unassignChildOnce(ctx context.Context, actorID, systemName, slotNam
 	return nil
 }
 
-// errFillSlotBusy ends a delete attempt that found a slot to lock which an
-// assign holds. retryDeadlock runs the delete again, from lockFillSlots.
-var errFillSlotBusy = errors.New("storage: a slot a delete must lock is busy")
+// errFillSlotBusy ends an attempt that found a slot to lock busy: a delete's,
+// which an assign holds, or a fill's, which changed under it (holdSlotFor).
+// retryDeadlock runs the write again from the start.
+var errFillSlotBusy = errors.New("storage: a slot this write must hold is busy or has changed")
 
 // lockFillSlots takes the position lock of every slot the filler fills, in one
 // sorted statement, before the delete takes any other lock. An assign takes the
