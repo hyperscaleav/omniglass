@@ -88,7 +88,9 @@ export default function AlarmRows<T extends RowAlarm>(props: {
     const open = () => !!p.group && props.folds.isOpen(p.a.id);
     const cleared = () => !!p.a.clearedAt;
     // A system's alarm names its members, except under its cause, the row above.
-    const about = () => p.a.instance || (p.under ? undefined : p.a.members);
+    // The name stays whole while the message beside it is cut. On a narrow row it
+    // moves to the line below, where there is room for it.
+    const members = () => (p.under || p.a.instance ? undefined : p.a.members || undefined);
     const wire = () => ({ id: p.a.id, message: p.a.message, acknowledged: p.a.acknowledged, acknowledged_by: p.a.acknowledgedBy, acknowledged_at: p.a.acknowledgedAt ?? undefined, snoozed_until: p.a.snoozedUntil ?? undefined, snoozed_by: p.a.snoozedBy });
     return (
       <div
@@ -113,8 +115,10 @@ export default function AlarmRows<T extends RowAlarm>(props: {
         <div class={["contents @2xl:flex @2xl:min-w-0 @2xl:items-center @2xl:gap-3", { "@2xl:pl-[52px]": !!p.under }]}>
           <SeverityBadge name={p.a.severity} size="xs" even class="@2xl:badge-sm" />
           {/* The row's keyboard stop: Enter clicks it, and the click reaches the row. */}
-          <Tooltip type="button" data-testid="alarm-message" class="min-w-0 cursor-pointer truncate text-left" content={<>{p.a.message}<AlarmInstance instance={about()} /></>}>
-            {p.a.message}<AlarmInstance instance={about()} />
+          <Tooltip type="button" data-testid="alarm-message" class={`min-w-0 cursor-pointer text-left ${members() ? "flex" : "truncate"}`} content={<>{p.a.message}<AlarmInstance instance={p.a.instance || members()} /></>}>
+            <Show when={members()} fallback={<>{p.a.message}<AlarmInstance instance={p.a.instance} /></>}>
+              {(m) => <><span class="min-w-0 truncate">{p.a.message}</span><span data-testid="alarm-members" class="hidden max-w-48 shrink-0 truncate font-data text-muted @2xl:inline">&nbsp;on {m()}</span></>}
+            </Show>
           </Tooltip>
           <SnoozedBadge short class="hidden @2xl:inline-flex" alarm={wire()} />
           <Show when={p.group && p.group.caused.length > 0 && p.group}>
@@ -137,7 +141,7 @@ export default function AlarmRows<T extends RowAlarm>(props: {
         </div>
 
         <Show when={props.on}>
-          {(on) => <span data-testid="alarm-on" class="col-span-2 col-start-2 row-start-2 min-w-0 truncate font-data text-[11px] text-faint @2xl:col-auto @2xl:row-auto @2xl:text-xs @2xl:text-base-content/80">{on()(p.a)}</span>}
+          {(on) => <span data-testid="alarm-on" class="col-span-2 col-start-2 row-start-2 min-w-0 truncate font-data text-[11px] text-faint @2xl:col-auto @2xl:row-auto @2xl:text-xs @2xl:text-base-content/80">{on()(p.a)}<Show when={members()}>{(m) => <span class="@2xl:hidden"> · {m()}</span>}</Show></span>}
         </Show>
         <Show when={props.place}>
           {(place) => <span data-testid="alarm-place" class="hidden min-w-0 truncate font-data text-xs text-muted @4xl:block">{place()(p.a)}</span>}
