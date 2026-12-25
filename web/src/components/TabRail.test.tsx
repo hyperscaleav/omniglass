@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "../testing/render";
 import { useSearchParams } from "@solidjs/router";
 import TabRail from "./TabRail";
@@ -58,6 +58,41 @@ describe("TabRail", () => {
   it("a deep link lands on its tab", () => {
     mount(TABS, "/x?tab=history");
     expect(screen.getByRole("tab", { name: "History" }).getAttribute("aria-selected")).toBe("true");
+  });
+});
+
+// One line on every width (#4036): the tabs scroll sideways, with the active
+// one in view and a fade on the side that holds more.
+describe("a rail with more tabs than room", () => {
+  const MANY = ["overview", "telemetry", "timeline", "relationships", "configure"].map((key) => ({ key, label: key }));
+  // jsdom has no layout: a list 200 wide over tabs of 100 each.
+  const layout = () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(200);
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(500);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(100);
+    vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) {
+      return Math.max(0, MANY.findIndex((t) => t.key === this.textContent)) * 100;
+    });
+  };
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("brings the active tab into view, on a deep link and on a pick, and says where there are more", async () => {
+    layout();
+    mount(MANY, "/x?tab=relationships");
+    const list = screen.getByRole("tablist");
+    await waitFor(() => expect(list.scrollLeft).toBeGreaterThanOrEqual(200));
+    expect(list.scrollLeft).toBeLessThanOrEqual(300);
+    fireEvent.scroll(list);
+    expect(list.dataset.more).toBe("both");
+    fireEvent.click(screen.getByRole("tab", { name: "overview" }));
+    await waitFor(() => expect(list.scrollLeft).toBe(0));
+    fireEvent.scroll(list);
+    expect(list.dataset.more).toBe("right");
+  });
+
+  it("fades nothing when every tab fits", () => {
+    mount(MANY);
+    expect(screen.getByRole("tablist").dataset.more).toBeUndefined();
   });
 });
 

@@ -120,7 +120,9 @@ export default function TimeRangePicker(props: { range: TimeRange; onChange: (r:
       }
     >
       <Clock size={13} />
-      <span class="tabular-nums">{rangeLabel(props.range)}</span>
+      {/* Beside a phone's tabs there is room for the short name only (#4036). */}
+      <span class="tabular-nums @max-lg:hidden">{rangeLabel(props.range)}</span>
+      <span class="hidden tabular-nums @max-lg:inline" aria-hidden="true">{props.range.kind === "preset" ? props.range.preset : "Custom"}</span>
     </Popover>
   );
 }
