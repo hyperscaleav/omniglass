@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "../testing/render";
 import RelationshipsTab from "./RelationshipsTab";
+import type { RelationshipPlace } from "./RelationshipCounts";
 import { uuidFor } from "../lib/testids";
 import { serve, type Table } from "../testing/server";
 import { ago, freezeClock } from "../testing/clock";
@@ -17,7 +18,7 @@ const boardroom = {
   key: "ucc-room-id", value: "zr-boardroom-a", comes_through: ["values"], created_at: ago(3600_000),
 };
 
-const mount = (routes: Table) => {
+const mount = (routes: Table, place?: RelationshipPlace) => {
   const server = serve({
     "/components/{name}/relationships": { relationships: [] },
     "/components/{name}/unmatched": { component: "x", records: [] },
@@ -31,7 +32,7 @@ const mount = (routes: Table) => {
     "/auth/me": { user: { id: "p", kind: "person" }, permissions: [">"], grants: [] },
     ...routes,
   });
-  render(() => <RelationshipsTab id={PLATFORM} canUpdate canDecide waiting={[]} host="page" />);
+  render(() => <RelationshipsTab id={PLATFORM} canUpdate canDecide waiting={[]} host="page" place={place} />);
   return server;
 };
 
@@ -74,6 +75,21 @@ describe("RelationshipsTab", () => {
     await vi.advanceTimersByTimeAsync(5_200);
     expect(server.callsTo("GET", `/components/${PLATFORM}/relationships`)).toHaveLength(1);
     expect(server.callsTo("GET", `/components/${PLATFORM}/unmatched`)).toHaveLength(1);
+  });
+
+  it.each([
+    ["scrolls to the place a count opened when it is far down", 700, 1],
+    ["leaves the page where it is when the place is in sight", 200, 0],
+  ])("%s", async (_, top, times) => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ top } as DOMRect);
+    const scrolled = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scrolled;
+    const server = mount({ "/components/{name}/unmatched": { component: "x", records: [annex] } }, "unmatched");
+    await server.settle();
+    await waitFor(() => expect(document.activeElement?.getAttribute("data-part")).toBe("unmatched"));
+    expect(scrolled).toHaveBeenCalledTimes(times);
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+    vi.restoreAllMocks();
   });
 
   it("matching a record moves it from Unmatched to Relationships", async () => {

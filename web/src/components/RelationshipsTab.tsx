@@ -68,7 +68,8 @@ export default function RelationshipsTab(props: {
       if (!ready || !place) return;
       const t = setTimeout(() => {
         const part = root.querySelector<HTMLElement>(`[data-part="${PART[place]}"]`);
-        part?.scrollIntoView?.({ block: "start" });
+        // A part that is in sight already stays put, with the tabs above it.
+        if (part && part.getBoundingClientRect().top > window.innerHeight / 2) part.scrollIntoView({ block: "start" });
         part?.focus({ preventScroll: true });
         props.onPlaced?.();
       }, 0);
