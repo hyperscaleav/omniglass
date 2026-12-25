@@ -390,16 +390,16 @@ function TypeCard(props: {
   );
   const tableColumns = (kind: "system" | "component"): FlatColumn<Thing>[] => [
     { key: "name", label: "Name", sortVal: (t) => t.label.toLowerCase(), cell: nameCell },
-    {
+    ...(ofKind(kind).some((t) => t.where) ? [{
       key: "location",
       label: "Location",
-      sortVal: (t) => t.where.toLowerCase(),
+      sortVal: (t: Thing) => t.where.toLowerCase(),
       // A floor of width, so on a narrow window two look-alikes still show the
       // part of the path that tells them apart; the table scrolls sideways past it.
       cellClass: "max-w-0 min-w-48 w-2/5",
       // The whole path; when it must be cut, the front goes, so the system stays in sight.
-      cell: (t) => <Truncate start class="text-muted" text={t.where} />,
-    },
+      cell: (t: Thing) => <Truncate start class="text-muted" text={t.where} />,
+    }] : []),
     ...(ofKind(kind).some((t) => t.record)
       ? [{ key: "record", label: "Record", sortVal: (t: Thing) => t.record, cell: (t: Thing) => <span class="font-data text-xs whitespace-nowrap">{t.record}</span> }]
       : []),

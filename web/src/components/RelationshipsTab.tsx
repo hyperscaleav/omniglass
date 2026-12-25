@@ -87,7 +87,9 @@ export default function RelationshipsTab(props: {
       <div data-part="relationships" tabindex="-1" class={PART_CLASS}>
         <RelationshipsPanel kind="component" id={props.id} canUpdate={props.canUpdate} host={props.host} range={props.range} live={live()} list={place} />
       </div>
-      <div data-part="dependencies" tabindex="-1" class={PART_CLASS}>
+      {/* With no dependency yet this is only the button that adds one, which
+          comes after every list. */}
+      <div data-part="dependencies" tabindex="-1" class={`${PART_CLASS} not-has-[section]:order-last`}>
         <DependenciesPanel component={props.id} canUpdate={props.canUpdate} canDecide={props.canDecide} />
       </div>
       <div data-part="unmatched" tabindex="-1" class={PART_CLASS}>

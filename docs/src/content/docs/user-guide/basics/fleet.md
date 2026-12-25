@@ -572,7 +572,7 @@ shows these parts, in this order, each only when it has something in it:
 3. [**Dependencies**](#dependencies): what it needs, and what needs it.
 4. **Unmatched**: the records it reports that are linked to nothing yet.
 
-A component with none of them reads **No relationships.**, with **Add upstream** when you may update it.
+A component with none of them reads **No relationships.**, with **Add dependency** when you may update it.
 
 The **Manages** card lists what manages this component, and, on a **service**, the systems and
 components it manages. A service is a component that reports on other things, such as a
@@ -666,7 +666,7 @@ same **port down** or **no link reported** mark, on a switch's card), with every
 depends by: when this one goes down it holds them, so "the switch is down, which holds these six
 devices" reads off the switch's page. A component outside your read is counted (**and 2 more you
 cannot see**), never named. A side with nothing
-in it is left out, and a component with no edges shows only **Add upstream**, to someone who may update it.
+in it is left out, and a component with no edges shows only **Add dependency**, to someone who may update it.
 
 ::screenshot{#fleet-component-dependencies}
 

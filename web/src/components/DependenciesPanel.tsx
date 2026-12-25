@@ -87,6 +87,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
   const dependents = createMemo(() => depsQ.data?.dependents ?? []);
   const downstream = createMemo(() => groupDependents(dependents()));
   const hidden = () => depsQ.data?.hidden ?? 0;
+  const counts = () => [[upstreams().length, "upstream"], [downstream().length + hidden(), "downstream"]].filter(([n]) => n).map((c) => c.join(" ")).join(" · ");
   const holds = createMemo(() => upstreamHolds(reach.data));
   const further = createMemo(() => distantHolders(holds(), upstreams()));
 
@@ -254,7 +255,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
       when={shown()}
       fallback={
         <Show when={props.canUpdate && depsQ.data}>
-          <div><Button size="xs" icon={Plus} onClick={openForm}>Add upstream</Button></div>
+          <div><Button size="xs" icon={Plus} onClick={openForm}>Add dependency</Button></div>
         </Show>
       }
     >
@@ -265,7 +266,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
           hint="What this component needs and what needs it, apart from where it sits. A power edge is fed from an outlet of the upstream, a host edge is hosted by it, a path edge is reached through it, and a signal edge needs what it sends (media, audio or control). When an upstream stops answering it holds the components reached through it, and it is named as the cause when one of them stops answering too, or has no signal."
           right={
             <span class="flex items-center gap-3">
-              <span class="text-xs tabular-nums text-muted">{upstreams().length} upstream · {downstream().length + hidden()} downstream</span>
+              <span data-testid="dep-counts" class="text-xs tabular-nums text-muted">{counts()}</span>
               <Show when={props.canUpdate}>
                 <Button size="xs" icon={Plus} expanded={adding()} controls={`dep-form-${formId}`} onClick={openForm}>Add upstream</Button>
               </Show>
@@ -297,7 +298,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
                 }}
               />
               <select
-                class="select select-bordered select-sm min-w-0 max-w-xs flex-1"
+                class="select select-bordered select-sm min-w-48 max-w-xs flex-1"
                 aria-label="Upstream component"
                 value={picked()}
                 onChange={(e) => setPicked(e.currentTarget.value)}
@@ -305,7 +306,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
                 <option value="">{choices().length === 0 ? "No component matches" : `Pick a component (${choices().length})…`}</option>
                 <For each={choices()}>{(c) => <option value={c.id}>{entityLabel(c)}</option>}</For>
               </select>
-              <select class="select select-bordered select-sm" aria-label="Dependency kind" value={kind()} onChange={(e) => setKind(e.currentTarget.value as DependencyKind)}>
+              <select class="select select-bordered select-sm w-auto" aria-label="Dependency kind" value={kind()} onChange={(e) => setKind(e.currentTarget.value as DependencyKind)}>
                 <For each={DEPENDENCY_KINDS}>{(k) => <option value={k.kind}>{k.label}</option>}</For>
               </select>
               <Show when={kind() === "power"}>
@@ -327,7 +328,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
                 />
               </Show>
               <Show when={kind() === "signal"}>
-                <select class="select select-bordered select-sm" aria-label="Signal role" value={role()} onChange={(e) => setRole(e.currentTarget.value as SignalRole)}>
+                <select class="select select-bordered select-sm w-auto" aria-label="Signal role" value={role()} onChange={(e) => setRole(e.currentTarget.value as SignalRole)}>
                   <For each={SIGNAL_ROLES}>{(r) => <option value={r.role}>{r.label}</option>}</For>
                 </select>
               </Show>

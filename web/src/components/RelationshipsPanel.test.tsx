@@ -193,13 +193,20 @@ describe("RelationshipsPanel", () => {
 
     it("has columns for the name, the place, the record and what comes through it, then the badge", async () => {
       const live = { ...codec, presence: "live", last_reported_at: ago(5) } as Relationship;
-      const q = await mount({ id: CODEC, rels: { relationships: [live] } });
+      const hq = { id: uuidFor("hq"), name: "hq", label: "Headquarters" } as unknown as Location;
+      const placed = components.map((c) => (c.id === PLATFORM ? { ...c, location_id: hq.id } : c));
+      const q = await mount({ id: CODEC, rels: { relationships: [live] }, components: placed, locations: [hq] });
       expect(heads(q)).toEqual(["Name", "Location", "Record", "Comes through", "Relationship"]);
-      const [name, , record, through, badge] = cells(row(q, live));
+      const [name, where, record, through, badge] = cells(row(q, live));
+      expect(where).toBe("Headquarters");
       expect(name).toBe("UCC Platform");
       expect(record).toBe("dev-42");
       expect(through).toBe("Values and commands");
       expect(badge).toBe("managed by");
+      cleanup();
+      // A column with nothing in it is not drawn: a cloud platform has no location.
+      const nowhere = await mount({ id: CODEC, rels: { relationships: [live] } });
+      expect(heads(nowhere)).toEqual(["Name", "Record", "Comes through", "Relationship"]);
     });
 
     it("keeps its tabs and panel in place when the card refreshes, and the count still updates", async () => {
@@ -377,7 +384,7 @@ describe("RelationshipsPanel", () => {
 
     it("shows the record in its column and in the panel", async () => {
       const q = await mount({ id: CODEC, rels: { relationships: [managed] } });
-      expect(cells(row(q, managed))[2]).toBe("dev-42");
+      expect(cells(row(q, managed))[1]).toBe("dev-42");
       const panel = await openPanel(q, managed);
       expect(within(panel).getByTestId(`related-rel-${managed.id}`).textContent).toContain("ID in UCC Platform: dev-42");
     });
@@ -386,7 +393,7 @@ describe("RelationshipsPanel", () => {
       const byRoom = rel("zr-9", { key: "ucc-room-id" });
       const q = await mount({ id: CODEC, rels: { relationships: [managed, byRoom] } });
       expect(things(q)).toHaveLength(1);
-      expect(cells(row(q, managed))[2]).toBe("dev-42, zr-9");
+      expect(cells(row(q, managed))[1]).toBe("dev-42, zr-9");
       const section = within(await openPanel(q, managed)).getByTestId("related-relationships");
       const lines = [...section.querySelectorAll("li")].map(flat);
       expect(lines).toHaveLength(2);
@@ -490,7 +497,7 @@ describe("RelationshipsPanel", () => {
       await waitFor(() => expect(del).toBe(`/relationships/${byRoom.id}`));
       expect(asked.mock.calls[0]![0]).toContain('End "Managed by UCC Platform"?');
       expect(asked.mock.calls[0]![0]).toContain("Commands can no longer be sent through it");
-      await waitFor(() => expect(cells(row(q, managed))[2]).toBe("dev-42"));
+      await waitFor(() => expect(cells(row(q, managed))[1]).toBe("dev-42"));
       expect(screen.getByTestId(`related-rel-${managed.id}`)).toBeTruthy();
     });
   });

@@ -1044,7 +1044,7 @@ describe("the Relationships tab (#4036)", () => {
     expect(await screen.findByText("No relationships.")).toBeTruthy();
     expect(parts()).toEqual([]);
     // What the person may add, right there.
-    fireEvent.click(within(screen.getByTestId("relationships-tab")).getByRole("button", { name: "Add upstream" }));
+    fireEvent.click(within(screen.getByTestId("relationships-tab")).getByRole("button", { name: "Add dependency" }));
     expect(await screen.findByTestId("dep-form")).toBeTruthy();
     cleanup();
     await mountPage(TAB, { actions: ["read"] });
@@ -1114,7 +1114,7 @@ describe("the Relationships tab (#4036)", () => {
     expect(viewer.server.calls.some((c) => c.path === "/approvals" || c.path.endsWith("/unmatched"))).toBe(false);
     // They read the rest where it moved to, and may change none of it.
     await waitFor(() => expect(parts()).toEqual(["relationships", "leaf-dependencies"]));
-    expect(screen.queryByRole("button", { name: /Add upstream|^Remove/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Add |^Remove/ })).toBeNull();
   });
 
   it("opens for an address that opened a list on the old card, keeps the tab once the panel closes, and forgets the panel on another tab", async () => {

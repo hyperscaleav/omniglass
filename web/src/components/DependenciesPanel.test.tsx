@@ -150,8 +150,8 @@ describe("DependenciesPanel", () => {
   it("is only a way to add one when it has no edges, and becomes the card once that opens", async () => {
     const q = await mount({ deps: { component: "bar-a", upstreams: [], dependents: [], hidden: 0 } });
     expect(q.queryByTestId("leaf-dependencies")).toBeNull();
-    expect(q.container.textContent).toBe("Add upstream");
-    fireEvent.click(q.getByRole("button", { name: "Add upstream" }));
+    expect(q.container.textContent).toBe("Add dependency");
+    fireEvent.click(q.getByRole("button", { name: "Add dependency" }));
     expect(within(q.getByTestId("leaf-dependencies")).getByTestId("dep-form")).toBeTruthy();
     fireEvent.click(q.getByRole("button", { name: "Cancel" }));
     expect(q.queryByTestId("leaf-dependencies")).toBeNull();
@@ -161,6 +161,8 @@ describe("DependenciesPanel", () => {
     const q = await mount({ deps: { ...trio, upstreams: [] } });
     expect(q.queryByText("Upstream")).toBeNull();
     expect(q.getByText("Downstream")).toBeTruthy();
+    // Nor counted: a count of none says nothing.
+    expect(q.getByTestId("dep-counts").textContent).toBe("2 downstream");
     expect(q.getByRole("button", { name: "Add upstream" })).toBeTruthy();
   });
 

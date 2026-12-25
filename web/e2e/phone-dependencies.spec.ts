@@ -36,7 +36,7 @@ test.describe("a component's Dependencies heading", () => {
       await expect(add).toBeVisible();
       const card = page.getByTestId("leaf-dependencies");
       const heading = card.getByText("Dependencies", { exact: true });
-      const count = card.getByText(/upstream · \d+ downstream/);
+      const count = card.getByText(/^\d+ upstream$/);
       const inside = async () => {
         const box = (await card.boundingBox())!;
         for (const el of [heading, count, add]) {
