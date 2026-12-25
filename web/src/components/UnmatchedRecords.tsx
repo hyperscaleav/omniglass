@@ -328,7 +328,7 @@ export default function UnmatchedRecords(props: {
             </div>
           )}
         </Show>
-        <Show when={any()}>{unmatchedTable()}</Show>
+        <Show when={any()}><div class="mt-3">{unmatchedTable()}</div></Show>
     <Show when={opened()}>
       {(u) => (
         <UnmatchedPanel
