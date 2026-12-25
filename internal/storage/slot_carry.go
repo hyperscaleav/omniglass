@@ -121,13 +121,14 @@ func (p *PG) carryStaffing(ctx context.Context, tx pgx.Tx, actorID, systemID, sy
 // change waits for it (and one that already committed has taken its rows).
 func loadStrandedAssignments(ctx context.Context, tx pgx.Tx, systemID string) ([]strandedAssignment, error) {
 	rows, err := tx.Query(ctx, `
-		select ra.id, ra.slot_id, r.name, coalesce(st.name, ''), coalesce(fm.upstream_component_id, fm.upstream_system_id), coalesce(c.name, cs.name),
+		select ra.id, ra.slot_id, r.name, coalesce(st.name, ''), coalesce(fm.upstream_component_id, fm.upstream_system_id, fl.upstream_component_id), coalesce(c.name, cs.name),
 		       fm.upstream_system_id is not null, ra.position
 		  from slot_fill ra
-		  join membership_relationship fm on fm.id = ra.membership_relationship_id
+		  left join membership_relationship fm on fm.id = ra.membership_relationship_id
+		  left join manages_relationship fl on fl.id = ra.manages_relationship_id
 		  join system s on s.id = ra.system_id
 		  join system_slot r on r.id = ra.slot_id
-		  left join component c on c.id = fm.upstream_component_id
+		  left join component c on c.id = coalesce(fm.upstream_component_id, fl.upstream_component_id)
 		  left join system cs on cs.id = fm.upstream_system_id
 		  left join standard st on st.id = r.standard_id
 		 where ra.system_id = $1::uuid
@@ -257,15 +258,15 @@ func carryAssignment(ctx context.Context, tx pgx.Tx, actorID, systemName, newSta
 
 // releaseAssignment drops one fill, audited as a delete of it. A component
 // stays a member; a child system is a member only while it fills a slot, so
-// its membership goes with the fill (#3636).
+// its membership goes with the fill (#3636). A service keeps its link (#3756).
 func releaseAssignment(ctx context.Context, tx pgx.Tx, actorID, systemName string, a strandedAssignment) error {
-	var membershipID string
+	var membershipID *string
 	if err := tx.QueryRow(ctx, `delete from slot_fill where id = $1 returning membership_relationship_id::text`, a.ID).Scan(&membershipID); err != nil {
 		return fmt.Errorf("storage: release assignment %s: %w", a.ID, err)
 	}
 	if a.Child {
 		if _, err := tx.Exec(ctx, `delete from membership_relationship where id = $1::uuid`, membershipID); err != nil {
-			return fmt.Errorf("storage: end child membership %s: %w", membershipID, err)
+			return fmt.Errorf("storage: end the membership of child %s: %w", a.ComponentID, err)
 		}
 	}
 	return writeAuditRes(ctx, tx, actorID, "delete", "slot_fill", a.ID,

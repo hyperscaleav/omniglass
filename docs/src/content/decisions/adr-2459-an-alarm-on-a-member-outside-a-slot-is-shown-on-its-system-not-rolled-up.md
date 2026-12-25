@@ -22,6 +22,9 @@ refs: [2459, 1002, 3021]
      and each slot's counts, taken over every assigned component (the rule
      [ADR-2487](/developer/architecture/decisions/adr-2487/) sets for a
      location's systems).
+     **Amended (2026-12-25, #4050):** the console no longer says the reason beside the health. A header
+     states the health and facts; what is wrong is an alarm and sits in the Alarms card, with its slot.
+     The API keeps `reason`.
   2. **Not rolled up.** A system's health is still decided by its slots alone: an alarm on a member
      outside every slot moves nothing above the component, whatever its severity, exactly as the
      health page already stated. The slot and its impact are the system-level health rule.

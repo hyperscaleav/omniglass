@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createdNote, pick, pickingNote, preselect, slotCount, slotProducts, standardSystemNeeds, systemFromStandardBody } from "./system_from_standard";
+import { createdNote, pick, pickingNote, preselect, slotCount, slotProducts, standardSystemNeeds, systemFromStandardBody, takesProducts } from "./system_from_standard";
 
 // Creating a system from a standard walks its slots (#3289, ruled 2026-12-05):
 // each slot offers the products it takes, a single pin comes pre-selected, and
@@ -46,6 +46,18 @@ describe("what a slot offers", () => {
     expect(slotProducts(slot("c", { accepted_types: ["display"] }), products, types).map((p) => p.name)).toEqual(["edge-55", "edge-65", "wall-1"]);
     expect(slotProducts(slot("d", { accepted_types: ["video-bar"] }), products, types).map((p) => p.name)).toEqual(["bar-1"]);
     expect(slotProducts(slot("e"), products, types)).toHaveLength(4);
+  });
+
+  it("offers no service, and leaves out a slot only a service fits: it fills when the service is linked", () => {
+    const withCloud = [...products, { name: "cloud", component_type: "ucc-service", kind: "service" }];
+    const t = [...types, { name: "service" }, { name: "ucc-service", parent: "service" }];
+    expect(slotProducts(slot("any"), withCloud, t).map((p) => p.name)).not.toContain("cloud");
+    const takes = (over: Parameters<typeof slot>[1]) => takesProducts(slot("s", over), withCloud, t);
+    expect(takes({ accepted_types: ["service"] })).toBe(false);
+    expect(takes({ pinned_products: ["cloud"] })).toBe(false);
+    expect(takes({ accepted_types: ["ucc-service", "display"] })).toBe(true);
+    expect(takes({ accepted_types: ["projector"] })).toBe(true);
+    expect(takes({})).toBe(true);
   });
 
   it("gets its quorum of components, at least one, capped by its capacity", () => {

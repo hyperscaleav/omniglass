@@ -33,6 +33,19 @@ var huddle = []Slot{
 	{Name: "camera", AcceptedTypes: []string{"camera"}, Alternate: "conf/kit"},
 }
 
+// A service staffs no slot of a new system, pinned or by its type: it serves
+// many systems, and fills the slot through its link to each (#3756).
+func TestAServiceStaffsNoSlot(t *testing.T) {
+	slots := []Slot{{Name: "meetings", AcceptedTypes: []string{"ucc-service"}}, {Name: "pinned", PinnedProducts: []string{"cloud"}}, {Name: "display", AcceptedTypes: []string{"display"}}}
+	products := append([]Product{{Name: "cloud", ComponentType: "ucc-service", Service: true}}, catalog...)
+	plan := PlanSystem(slots, products, Catalog{Candidate: func(string, string) bool { return true }, Within: within})
+	for _, f := range plan.Slots {
+		if (f.Slot == "display") != (f.Count == 1) {
+			t.Errorf("slot %s takes %d of %q", f.Slot, f.Count, f.Product)
+		}
+	}
+}
+
 // Candidates per slot: the planner takes exactly the product each slot is
 // filled with, to quorum, and the alternate the fills answer, even when it
 // is not the first by name.

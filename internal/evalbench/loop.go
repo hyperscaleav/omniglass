@@ -304,6 +304,20 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 			}
 		}()
 	}
+	if l.cfg.Platform {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			p, err := runPlatform(ctx, dsn, l.winFrom, l.cfg.SimSeconds, l.cfg.platformWait)
+			if err != nil {
+				fail(err)
+				return
+			}
+			l.mu.Lock()
+			l.c.Platform = p
+			l.mu.Unlock()
+		}()
+	}
 	for r := range n {
 		if l.act != nil {
 			wg.Add(1)

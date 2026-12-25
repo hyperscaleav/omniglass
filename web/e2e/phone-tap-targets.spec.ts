@@ -61,7 +61,7 @@ test.describe("tap areas at a phone width @simulator", () => {
     const { systems } = await res.json();
     await gotoSettled(page, `/web/systems/${systems[0].id}`);
     expect(await missed(page, "Show hidden path")).toEqual([]);
-    expect(await missed(page, "More about Huddle")).toEqual([]);
+    expect(await missed(page, "More about At a glance")).toEqual([]);
   });
 
   // The values that identify a component (#4039) have a hint, and a phone has no

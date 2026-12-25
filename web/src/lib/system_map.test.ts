@@ -64,6 +64,13 @@ describe("the system map", () => {
     expect(markers.filter((m) => !m.occupant)).toHaveLength(2);
   });
 
+  it("carries a service's own words, since no row of the system has them (#3756)", () => {
+    const service = { label: "UCC Platform", health: undefined };
+    const slot = { ...vm.unconditional[1], occupants: [{ name: "ucc", componentId: "", service, position: 1, down: false, sharedWith: [] }] };
+    const [display] = mapMarkers(parseStandardMap(decl)!, { ...vm, unconditional: [slot] } as unknown as SystemZoomVM);
+    expect(display.occupant).toMatchObject({ name: "ucc", componentId: "", service });
+  });
+
   it("ignores a declared position for a slot the build in use does not carry", () => {
     const declGhost = JSON.stringify({ aspect: 1, positions: [{ slot: "ghost-slot", position: 1, x: 0.5, y: 0.5 }] });
     expect(mapMarkers(parseStandardMap(declGhost)!, vm)).toHaveLength(0);

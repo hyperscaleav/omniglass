@@ -94,10 +94,11 @@ type effectiveSlotBody struct {
 	ExpectedInputOverridden bool   `json:"expected_input_overridden,omitempty" doc:"True when this system overrides the slot's expected input"`
 	// The declaration's quorum and whether this system overrides it (#3656):
 	// quorum above is the one in force here.
-	QuorumDefault    int      `json:"quorum_default" doc:"The declaration's own quorum, whatever this system overrides it to"`
-	QuorumOverridden bool     `json:"quorum_overridden,omitempty" doc:"True when this system overrides the slot's quorum"`
-	RouteInstances   []string `json:"route_instances" doc:"assigned_to's route instance, index for index: the control processor output feeding each occupant (for example out1), empty where none is set. A system event rule reads it as slot.<name>.route_instance"`
-	AssignedTo       []string `json:"assigned_to" doc:"The members filling this slot in this system that the caller may read, by name: components (component:read) in a slot that holds components, systems (system:read) in one that holds systems; assigned and understaffed count every one"`
+	QuorumDefault    int               `json:"quorum_default" doc:"The declaration's own quorum, whatever this system overrides it to"`
+	QuorumOverridden bool              `json:"quorum_overridden,omitempty" doc:"True when this system overrides the slot's quorum"`
+	RouteInstances   []string          `json:"route_instances" doc:"assigned_to's route instance, index for index: the control processor output feeding each occupant (for example out1), empty where none is set. A system event rule reads it as slot.<name>.route_instance"`
+	AssignedTo       []string          `json:"assigned_to" doc:"The members filling this slot in this system that the caller may read, by name: components (component:read) in a slot that holds components, systems (system:read) in one that holds systems; assigned and understaffed count every one"`
+	Services         []slotServiceBody `json:"services,omitempty" doc:"The services that fill the slot through their link to the system, in position order: each a component whose product's kind is service, such as a UCC platform, and no member of the system. One the caller may not read is named here too, with no component_id (ADR-3869). Absent when the slot has none"`
 	// Positions is index-for-index with AssignedTo: Positions[i] is
 	// AssignedTo[i]'s own 1-based position. A gap left by an unassign is
 	// never compacted (#626), so the array is not assumed dense; a caller
@@ -112,6 +113,21 @@ type effectiveSlotBody struct {
 	// "is enough of it actually occupying the slot". Both are correct under
 	// their own definition.
 	Understaffed int `json:"understaffed" doc:"How many more assignment rows the slot wants before quorum, health-blind; zero when enough are assigned regardless of their own health. See the health read's short for the occupancy-aware figure"`
+}
+
+// slotServiceBody is a service in a slot of a system it serves (#3756).
+type slotServiceBody struct {
+	Component      string `json:"component" doc:"The service's name"`
+	ComponentLabel string `json:"component_label,omitempty" doc:"What an operator reads for it; absent when it has no label"`
+	ComponentID    string `json:"component_id,omitempty" doc:"Its uuid, the address to navigate by. Absent where the caller may not read the service (component:read), who sees its name and label alone"`
+}
+
+func slotServiceBodies(ss []storage.SlotService) []slotServiceBody {
+	out := make([]slotServiceBody, len(ss))
+	for i, s := range ss {
+		out[i] = slotServiceBody{Component: s.Name, ComponentLabel: s.Label, ComponentID: s.ID}
+	}
+	return out
 }
 
 func toEffectiveSlotBody(e *storage.EffectiveSlot) effectiveSlotBody {
@@ -156,6 +172,7 @@ func toEffectiveSlotBody(e *storage.EffectiveSlot) effectiveSlotBody {
 		RouteInstances:          routes,
 		Positions:               positions,
 		AssignedTo:              to,
+		Services:                slotServiceBodies(e.Services),
 		Assigned:                e.Assigned(),
 		Understaffed:            e.Understaffed(),
 	}
@@ -444,7 +461,7 @@ func registerSystemSlotRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		Path:          "/systems/{name}/slots/{slot}/assignments/{component}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Assign a component to a slot",
-		Description:   "Puts this component in the slot for this system. Refused with a 422 naming both parties when the component is not a typed match: its product's component_type outside every type the slot accepts, or (if the slot pins products) its product not one of them. A slot with no accepted types takes any type. Idempotent. Gated by system:update, and also needs component:update, because staffing a slot makes the component a member and writes onto it: each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403.",
+		Description:   "Puts this component in the slot for this system. Refused with a 422 naming both parties when the component is not a typed match: its product's component_type outside every type the slot accepts, or (if the slot pins products) its product not one of them. A slot with no accepted types takes any type. The component becomes a member of the system. A service does not (a component whose product's kind is service, such as a UCC platform): it fills the slot through its link, a live manages relationship from one of its records to this system, and one with no such link is refused with a 409 that says so. Idempotent. Gated by system:update, and also needs component:update, because staffing a slot writes onto the component: each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403.",
 	}, "system", "update"), "component", "update"), func(ctx context.Context, in *slotAssignmentPathInput) (*struct{}, error) {
 		if err := requireComponentEndPermission(ctx, a); err != nil {
 			return nil, err
@@ -502,7 +519,7 @@ func registerSystemSlotRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		Path:          "/systems/{name}/slots/{slot}/assignments/{component}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Unassign a component from a slot",
-		Description:   "Takes this component out of the slot, leaving the slot understaffed until another fills it. A component that was not filling the slot is a 404, and so is an occupant outside the caller's component:read, answered as a component that does not exist. Gated by system:update, and also needs component:update, as assigning does; read and update scopes drive the system's 404 versus 403 split, and a readable occupant outside the component:update scope is a 403.",
+		Description:   "Takes this component out of the slot, leaving the slot understaffed until another fills it. It stays a member of the system, and a service keeps its link. A component that was not filling the slot is a 404, and so is an occupant outside the caller's component:read, answered as a component that does not exist. Gated by system:update, and also needs component:update, as assigning does; read and update scopes drive the system's 404 versus 403 split, and a readable occupant outside the component:update scope is a 403.",
 	}), "system", "update"), "component", "update"), func(ctx context.Context, in *slotAssignmentPathInput) (*struct{}, error) {
 		if err := requireComponentEndPermission(ctx, a); err != nil {
 			return nil, err
@@ -774,6 +791,11 @@ func mapSlotErr(err error) error {
 	var pinShort *storage.ProductPinShortfall
 	if errors.As(err, &pinShort) {
 		return huma.Error422UnprocessableEntity(pinShort.Refusal())
+	}
+	// So does a service's: it fills a slot through a link, and has none here.
+	var unlinked *storage.ServiceNotLinked
+	if errors.As(err, &unlinked) {
+		return huma.Error409Conflict(unlinked.Refusal())
 	}
 	// A double-staffing or capacity-shortfall refusal depends on OTHER rows
 	// (what else is currently assigned), so it is a 409, not a 422: the

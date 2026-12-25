@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { collectionState, dotHealth, instanceName, leafAlarmSince, runningDriverIds, membershipRows, probeRows, vitalValueText } from "./component_leaf";
+import { collectionState, dotHealth, instanceName, runningDriverIds, membershipRows, probeRows, vitalValueText } from "./component_leaf";
 import type { FleetView } from "./fleet";
 import type { Outpost } from "./outposts";
 import type { ReachEndpoint } from "./reachability";
 import { uuidFor } from "./testids";
-import { SEEDED_LEVELS } from "./testseverity";
 
 // The component leaf's derivations (#637). The collection card's one job is
 // the distinction the issue states plainly: a healthy outpost with a stale
@@ -258,19 +257,6 @@ describe("the leaf's dispatch facts (#786)", () => {
   it("instanceName names the owner's own value owner-level", () => {
     expect(instanceName("http")).toBe("http");
     expect(instanceName("")).toBe("owner-level");
-  });
-
-  it("leafAlarmSince answers since-when from the worst ACTIVE alarm, and null when nothing is wrong", () => {
-    const now = Date.parse("2026-08-15T17:00:00Z");
-    const alarms = [
-      { id: "a1", severity: "warning", message: "Fan speed high", raised_at: "2026-08-15T16:00:00Z", active: true },
-      { id: "a2", severity: "high", message: "No route to host", raised_at: "2026-08-15T14:20:00Z", active: true },
-      { id: "a3", severity: "high", message: "Old outage", raised_at: "2026-08-01T00:00:00Z", active: false },
-    ] as never;
-    const s = leafAlarmSince(alarms, now, SEEDED_LEVELS)!;
-    expect(s.message).toBe("No route to host");
-    expect(s.ms).toBe(now - Date.parse("2026-08-15T14:20:00Z"));
-    expect(leafAlarmSince([{ id: "a3", severity: "high", message: "x", raised_at: "2026-08-01T00:00:00Z", active: false }] as never, now)).toBeNull();
   });
 
   it("dotHealth reads the component's health off any system's dots", () => {

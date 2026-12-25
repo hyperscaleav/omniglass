@@ -100,10 +100,11 @@ func TestEveryMemberAndAssignmentMovesOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	up, _, _ := strings.Cut(string(raw), "-- migrate:down")
+	// A column a later migration adds to a fill is not one the move wrote.
 	image := func() string {
 		var s string
 		if err := conn.QueryRow(ctx, `select md5(coalesce((select string_agg(r::text, '|' order by id) from membership_relationship r), '')
-			|| coalesce((select string_agg(f::text, '|' order by id) from slot_fill f), ''))`).Scan(&s); err != nil {
+			|| coalesce((select string_agg((to_jsonb(f) - 'manages_relationship_id')::text, '|' order by id) from slot_fill f), ''))`).Scan(&s); err != nil {
 			t.Fatal(err)
 		}
 		return s

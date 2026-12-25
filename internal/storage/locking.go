@@ -21,7 +21,10 @@ import (
 // # The order
 //
 //  1. variable names (lockVariableNames)
-//  2. slot positions (lockFillSlots, slotPositionLockKey)
+//  2. slots: the lock every service on its way into one shares, which a write
+//     that changes what a slot asks for takes alone (serviceFillsLock), then a
+//     system's staffing (systemStaffingLockKey), then a slot's positions
+//     (lockFillSlots, slotPositionLockKey)
 //  3. the label lock, then a component's member lock (lockMemberWrite), then
 //     the placement lock (lockPlacementWrite)
 //  4. a service's records (recordServiceLock): shared for a landing, alone for
@@ -31,7 +34,8 @@ import (
 //  6. a record: its lock (recordLockKey), its unmatched_record row, its
 //     service_record row, then the loop lock (relationshipLoopLock)
 //  7. a relationship's row, by id
-//  8. event rule rows, by id
+//  8. a system's evaluating lock and its rules' (evaluateSystemRules says their
+//     own order), then event rule rows, by id
 //  9. calc marks (component_calc_rule_pending), by rule and owner
 //  10. property series, sorted (lockPropertySeries)
 //  11. due marks (component_event_due), in dueMarkOrderSQL's order
@@ -54,6 +58,19 @@ import (
 // does for the link it ends (lockLinkedTo), and a delete takes the lock of
 // the component's own records (4) before its row, so no landing is half-way
 // through writing under them.
+//
+// # A service in a slot
+//
+// A service fills a system's slot through its link to the system (#3756). A write
+// that makes the link holds the slot first (holdSlotFor, step 2) and the
+// service's records after (4), so the slot it was shown is the one it fills, and
+// no other write puts the service in a second slot there. Its fill goes with the
+// link under the service's records alone: no one is put in the place it leaves
+// before that commits, so an end and a delete take no lock at step 2 for it, and
+// a platform that fills a slot on thousands of systems goes without a lock for
+// each. A slot that comes to ask for a service, and a system that takes a
+// standard, read the links that stand and hold their rows (7) key share, so one
+// that is ending is waited for.
 //
 // # Letting go of what a record held
 //
@@ -79,11 +96,15 @@ import (
 //	rule bind, unbind       1, 5, 8, 11, 12, 13
 //	landing                 4 shared, 6 (a record not seen before), 9, 10, its rows, 11
 //	link end                4, 5 key share, 6, 7, 8, 12, 13
-//	link create             4, 6
+//	link create             2 for a system, 4, 6
 //	link purge              4, 5 key share, 6, 7
 //	matching pass           6
 //	record prune            6 (service_record rows, by service, key and value)
-//	approval                4, 5 key share when it moves a link, 6, 7, 8, 12, 13
+//	approval                2 for a system, 4, 5 key share when it moves a link, 6, 7, 8, 12, 13
+//	slot assign             2, 3 for a member or 4 for a service, 13
+//	slot unassign           2, 8, 13
+//	slot declare            2, 7 key share, 13
+//	standard taken          2, 7 key share, 13
 //	event evaluation        8 shared, 11, 12, 13
 //
 // # What still crosses

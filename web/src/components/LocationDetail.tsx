@@ -11,7 +11,6 @@ import DetailGate from "./DetailGate";
 import OutlineWorkspace from "./OutlineWorkspace";
 import SystemSummary from "./SystemSummary";
 import HealthBadge from "./HealthBadge";
-import ImpactedBy from "./ImpactedBy";
 import PlacementLine from "./PlacementLine";
 import { resolveIcon } from "./icons";
 import { useBlades } from "../lib/blades";
@@ -22,14 +21,12 @@ import { childrenIndex, fleetViewQuery, locationIndex } from "../lib/fleet";
 import { deleteLocation, locationsQuery } from "../lib/locations";
 import { locationTypesQuery } from "../lib/location_types";
 import { locationHealthQuery } from "../lib/health";
-import { sinceOf } from "../lib/system_zoom";
 import { contentsOf, systemsAtLocation } from "../lib/detail";
 import { pathOf } from "../lib/location_path";
 import LocationPath from "./LocationPath";
 import { entityLabel } from "../lib/entities";
 import { useMe } from "../lib/auth";
-import { describeError, fmtTime } from "../lib/format";
-import { durationText } from "../lib/timeline";
+import { describeError } from "../lib/format";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
 
 // LocationDetail (#635, reoriented in #872, one body for both hosts since
@@ -108,10 +105,6 @@ export default function LocationDetail(props: { id: string; host: DetailHost }) 
                 none, so its header names the locations above it. */}
             <Show when={props.host === "blade"}><LocationPath steps={above()} data-testid="location-path" /></Show>
             <HealthBadge health={health.data?.health ?? location()?.health ?? undefined} size="sm" />
-            <ImpactedBy health={health.data} />
-            <Show when={health.data && sinceOf(health.data, Date.now())}>
-              {(sc) => <span data-testid="since-line" class="tabular-nums text-base-content/70">since {fmtTime(sc().ts)} · {durationText(sc().ms)}</span>}
-            </Show>
             <Show when={Object.keys(tags()).length > 0}><TagPills tags={tags()} wrap /></Show>
           </div>
           <TabRail tabs={tabs()} state={tabState} guard={leave} endRef={setRailEnd} />

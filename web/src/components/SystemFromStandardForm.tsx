@@ -30,6 +30,7 @@ import {
   preselect,
   slotCount,
   slotProducts,
+  takesProducts,
   pickingNote,
   standardSystemNeeds,
   systemFromStandardBody,
@@ -71,8 +72,9 @@ export default function SystemFromStandardForm(props: { location?: string; onDon
     return { kind: "system" as const, body: { system_type_id: x.systemType || undefined, standard_id: x.standard || undefined, name: x.name.trim() || undefined, location: location.value() || undefined } };
   });
   const declared = useHeldSlots(byName, () => d().standard);
-  // A slot that holds systems takes no product, so the walk leaves it out (#3645).
-  const slots = createMemo(() => { const all = declared(); return all && componentSlots(all); });
+  // A slot that holds systems takes no product (#3645), and one only a service
+  // fits is filled when the service is linked (#3756), so the walk leaves both out.
+  const slots = createMemo(() => { const all = declared(); return all && componentSlots(all).filter((s) => takesProducts(s, products.data ?? [], types.data ?? [])); });
   // The product each slot holds: the operator's pick, else the walk's pre-selection.
   const preset = createMemo(() => preselect(slots() ?? []));
   // Without the reads the walk offers products from, nothing is chosen and

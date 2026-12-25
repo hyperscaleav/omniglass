@@ -169,12 +169,17 @@ type HealthSlot struct {
 	Spare      int // how many occupants the slot has beyond quorum
 	Impaired   bool
 	AssignedTo []string
-	Hidden     int      // assignees the caller may not read: counted, never named (#3033)
-	Down       []string // assignees in outage: components, or child systems in a slot that holds them
-	Alarms     []Alarm  // the active alarms on those down assignees
-	Choice     string   // the choice this slot belongs to; empty when unconditional
-	Alternate  string   // the alternate within Choice; empty when unconditional
-	Active     bool     // true for an unconditional slot, or a slot in its choice's active alternate
+	// Hidden is the assignees the caller may not read that are no service:
+	// counted, never named (#3033).
+	Hidden int
+	// Services is each service in the slot with its own health (#3756), those the
+	// caller may not read too, with no id.
+	Services  []SlotService
+	Down      []string // assignees in outage: components, or child systems in a slot that holds them
+	Alarms    []Alarm  // the active alarms on those down assignees
+	Choice    string   // the choice this slot belongs to; empty when unconditional
+	Alternate string   // the alternate within Choice; empty when unconditional
+	Active    bool     // true for an unconditional slot, or a slot in its choice's active alternate
 }
 
 // HealthSystem is one system under a location, with its recorded verdict. It is
@@ -227,6 +232,11 @@ type resolvedSlot struct {
 	// AssignedChild says, index for index, which assignees are child systems
 	// (#3657): a child is read by the system read, not the component read.
 	AssignedChild []bool
+	// AssignedService says, index for index, which assignees are services that
+	// serve the system and are no members of it (#3756), and AssignedLabel what
+	// each assignee's label is, empty for none.
+	AssignedService []bool
+	AssignedLabel   []string
 	// ChoiceID, ChoiceName, AlternateID, AlternateName and AlternatePos are
 	// set when this slot joins one alternate of a choice (#626); nil means
 	// unconditional (system_slot.alternate_id is NULL), always folded
@@ -422,6 +432,11 @@ func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, system
 // member's health does not always move with it (the second of two alarms
 // clearing). The mark is durable, so the skip's fingerprint, which reads no
 // alarm, does not pass over the system. It costs no statement of its own.
+//
+// A system comps serve through a link, filling one of its slots (#3756), is
+// marked the same way and not returned: its rules read a service's alarms, and
+// their alarms are what moves its health. A platform serves a whole fleet, so its
+// alarm recomputes no system and takes no system's lock.
 func (p *PG) staffedMarkingFaults(ctx context.Context, q txQuerier, comps []string, values map[string]health.Value) ([]ownerRef, error) {
 	faulty := make([]bool, len(comps))
 	for i, id := range comps {
@@ -439,14 +454,23 @@ func (p *PG) staffedMarkingFaults(ctx context.Context, q txQuerier, comps []stri
 			select m.downstream_system_id as system_id, bool_or(x.faulty) as faulty
 			from membership_relationship m join x on x.id = m.upstream_component_id
 			group by m.downstream_system_id),
+		reads as (
+			select system_id from staffed where faulty
+			union
+			-- Every system a faulty service fills a slot of, whether or not a rule
+			-- there reads it: a platform's fault is meant to reach them all. It is
+			-- one statement: 3,000 systems marked in 81 ms (TestQueryCostOfAPlatformGoingDown).
+			select f.system_id from x join manages_relationship l on l.upstream_component_id = x.id and l.ended_at is null and x.faulty
+			join slot_fill f on f.manages_relationship_id = l.id),
 		due as (
 			insert into system_event_rule_due (system_id, by_change)
-			select s.id, $5 from system s join staffed f on f.system_id = s.id and f.faulty
+			select s.id, $5 from system s join reads f on f.system_id = s.id
 			where exists (select 1 from system_event_rule_binding b where b.platform or b.system_id = s.id or b.standard_id = s.standard_id)
 			   or exists (select 1 from system_event_rule_firing rf where rf.system_id = s.id)
 			   or exists (select 1 from alarm a where a.system_id = s.id and a.cleared_at is null and a.system_event_rule_id is not null)
 			returning system_id)
-		select s.id, s.name, (select count(*) from due) from system s join staffed f on f.system_id = s.id
+		select s.id::text, s.name, n.marked from (select count(*) as marked from due) n
+		left join (select y.id, y.name from system y join staffed f on f.system_id = y.id) s on true
 		order by s.name`, comps, faulty, healthKey, health.Healthy.String(), byChange(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("storage: systems staffed by %d components: %w", len(comps), err)
@@ -455,11 +479,13 @@ func (p *PG) staffedMarkingFaults(ctx context.Context, q txQuerier, comps []stri
 	var refs []ownerRef
 	var marked int64
 	for rows.Next() {
-		var r ownerRef
-		if err := rows.Scan(&r.ID, &r.Name, &marked); err != nil {
+		var id, name *string // none for a component in no system
+		if err := rows.Scan(&id, &name, &marked); err != nil {
 			return nil, fmt.Errorf("storage: scan systems staffed by: %w", err)
 		}
-		refs = append(refs, r)
+		if id != nil {
+			refs = append(refs, ownerRef{ID: *id, Name: *name})
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("storage: iterate systems staffed by: %w", err)
@@ -1145,21 +1171,20 @@ func (p *PG) resolveHealthSlotsMany(ctx context.Context, q txQuerier, systemIDs 
 		select slots.sys_id::text, slots.id, slots.name, slots.label, slots.quorum,
 		       -- names for display, ids to look an assignee's own verdict up
 		       -- unambiguously (#627): both come off the same
-		       -- ram.upstream_component_id = ac.id join.
+		       -- f.component_id = ac.id join.
 		       -- A child system fills a slot that holds systems (#3657).
-		       coalesce((select array_agg(coalesce(ac.name, cs.name) order by ra.position)
-		                   from slot_fill ra join membership_relationship ram on ram.id = ra.membership_relationship_id
-		                   left join component ac on ac.id = ram.upstream_component_id
-		                   left join system cs on cs.id = ram.upstream_system_id
-		                  where ra.slot_id = slots.id and ra.system_id = slots.sys_id), '{}'),
-		       coalesce((select array_agg(coalesce(ram.upstream_component_id, ram.upstream_system_id)::text order by ra.position)
-		                   from slot_fill ra join membership_relationship ram on ram.id = ra.membership_relationship_id
-		                  where ra.slot_id = slots.id and ra.system_id = slots.sys_id), '{}'),
-		       coalesce((select array_agg(ram.upstream_system_id is not null order by ra.position)
-		                   from slot_fill ra join membership_relationship ram on ram.id = ra.membership_relationship_id
-		                  where ra.slot_id = slots.id and ra.system_id = slots.sys_id), '{}'),
+		       coalesce(ra.names, '{}'), coalesce(ra.ids, '{}'), coalesce(ra.children, '{}'), coalesce(ra.services, '{}'), coalesce(ra.labels, '{}'),
 		       slots.alternate_id, ca.name, ca.position, rc.id, rc.name
 		from slots
+		left join lateral (select array_agg(coalesce(ac.name, cs.name) order by f.position) as names,
+				array_agg(coalesce(f.component_id, f.child_system_id)::text order by f.position) as ids,
+				array_agg(f.child_system_id is not null order by f.position) as children,
+				array_agg(f.is_service order by f.position) as services,
+				array_agg(coalesce(ac.label, cs.label, '') order by f.position) as labels
+			from `+fillRows+` f
+			left join component ac on ac.id = f.component_id
+			left join system cs on cs.id = f.child_system_id
+			where f.slot_id = slots.id and f.system_id = slots.sys_id) ra on true
 		left join choice_alternate ca on ca.id = slots.alternate_id
 		left join slot_choice rc on rc.id = ca.choice_id
 		order by slots.sys_id, slots.name`, systemIDs)
@@ -1173,13 +1198,15 @@ func (p *PG) resolveHealthSlotsMany(ctx context.Context, q txQuerier, systemIDs 
 		assignedTo  []string
 		assignedIDs []string
 		isChild     []bool
+		services    []bool
+		labels      []string
 	}
 	var raw []rawSlot
 	var assigned, children []string
 	for rows.Next() {
 		var r rawSlot
 		if err := rows.Scan(&r.system, &r.ID, &r.Name, &r.Label, &r.Quorum,
-			&r.assignedTo, &r.assignedIDs, &r.isChild, &r.AlternateID, &r.AlternateName, &r.AlternatePos, &r.ChoiceID, &r.ChoiceName); err != nil {
+			&r.assignedTo, &r.assignedIDs, &r.isChild, &r.services, &r.labels, &r.AlternateID, &r.AlternateName, &r.AlternatePos, &r.ChoiceID, &r.ChoiceName); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("storage: scan health slot: %w", err)
 		}
@@ -1219,7 +1246,7 @@ func (p *PG) resolveHealthSlotsMany(ctx context.Context, q txQuerier, systemIDs 
 		slot := r.resolvedSlot
 		slot.Assigned = make([]health.Component, 0, len(r.assignedTo))
 		slot.AssignedIDs = append([]string(nil), r.assignedIDs...)
-		slot.AssignedChild = r.isChild
+		slot.AssignedChild, slot.AssignedService, slot.AssignedLabel = r.isChild, r.services, r.labels
 		for i, name := range r.assignedTo {
 			id := r.assignedIDs[i]
 			slot.Assigned = append(slot.Assigned, health.Component{Name: name, Value: values[id]})
@@ -1628,19 +1655,29 @@ func (p *PG) explainSlot(ctx context.Context, q txQuerier, r resolvedSlot, activ
 		Short:      slot.Short(),
 		Spare:      slot.Spare(),
 		Impaired:   slot.Impaired(),
-		AssignedTo: make([]string, 0, len(r.Assigned)),
-		Down:       []string{},
-		Alarms:     []Alarm{},
-		Choice:     choiceName,
-		Alternate:  altName,
-		Active:     active,
+		AssignedTo: make([]string, 0, len(r.Assigned)), Services: []SlotService{},
+		Down:      []string{},
+		Alarms:    []Alarm{},
+		Choice:    choiceName,
+		Alternate: altName,
+		Active:    active,
 	}
 	for i, c := range r.Assigned {
 		if readable[r.AssignedIDs[i]] {
 			row.AssignedTo = append(row.AssignedTo, c.Name)
+		} else if !r.AssignedService[i] {
+			row.Hidden++
+		}
+		if r.AssignedService[i] {
+			// An unreadable service is named by name and label alone (ADR-3869):
+			// its own health is the slot's counts, the same for every reader.
+			s := SlotService{Name: c.Name, Label: r.AssignedLabel[i]}
+			if readable[r.AssignedIDs[i]] {
+				s.ID, s.Health = r.AssignedIDs[i], c.Value.String()
+			}
+			row.Services = append(row.Services, s)
 		}
 	}
-	row.Hidden = len(r.Assigned) - len(row.AssignedTo)
 
 	for i, c := range r.Assigned {
 		if c.Occupies() || !readable[r.AssignedIDs[i]] {

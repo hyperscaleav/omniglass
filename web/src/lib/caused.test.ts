@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { groupByCause, healthRoot } from "./caused";
-import { uuidFor } from "./testids";
+import { groupByCause } from "./caused";
 
 // One alarm causing others (#3102, #3671): a list folds what an alarm caused
 // under it, and an owner pulled down only by such alarms reads impacted by the
@@ -43,41 +42,5 @@ describe("groupByCause", () => {
   ])("never loses an alarm: %s", (_, list) => {
     const g = groupByCause(list);
     expect(g.flatMap((x) => [x.alarm.id, ...x.caused.map((c) => c.id)]).sort()).toEqual(list.map((a) => a.id).sort());
-  });
-});
-
-describe("healthRoot", () => {
-  const sys = (over: object) => ({ owner_kind: "system", owner: "s1", health: "outage", reason: "alarm on slot display: A slot has fewer working members than it needs", ...over }) as never;
-  const sw = { id: "r", component: "switch-1", component_id: uuidFor("switch-1"), message: "" };
-
-  it("is the component the root alarm is on, for an own outage and an impacted one", () => {
-    expect(healthRoot(sys({ cause: "own", root_alarm: sw }))).toEqual({ lead: "caused by", kind: "component", id: uuidFor("switch-1"), name: "switch-1" });
-    expect(healthRoot(sys({ cause: "impacted", root_alarm: sw }))).toEqual({ lead: "impacted by", kind: "component", id: uuidFor("switch-1"), name: "switch-1" });
-  });
-
-  it("is the child system when the root alarm is on one", () => {
-    const root_alarm = { id: uuidFor("al"), component: "", component_id: "", message: "No picture" };
-    const members = [{ kind: "system", id: uuidFor("half-a"), name: "half-a", health: "outage", outside_slot: false, slot: "half", alarms: [{ id: uuidFor("al"), component: "", component_id: "", system: "half-a", system_id: uuidFor("half-a") }] }];
-    expect(healthRoot(sys({ cause: "own", root_alarm, members }))).toEqual({ lead: "caused by", kind: "system", id: uuidFor("half-a"), name: "half-a" });
-  });
-
-  it("says nothing when the root is the system's own alarm, which the reason already reads out", () => {
-    expect(healthRoot(sys({ cause: "own", root_alarm: { id: "r3", component: "", component_id: "", message: "" }, alarms: [{ id: "r3" }] }))).toBeNull();
-    expect(healthRoot(sys({ cause: "own" }))).toBeNull();
-    expect(healthRoot(sys({ health: "healthy", cause: "own", root_alarm: sw }))).toBeNull();
-  });
-
-  it("says upstream when no root is named", () => {
-    expect(healthRoot(sys({ cause: "impacted" }))).toEqual({ lead: "impacted by", kind: "words", name: "an upstream outage" });
-  });
-
-  it("names a root the reader may not open as plain words: its component, with no link", () => {
-    const hidden = { component: "switch-1", component_label: "Core Switch" };
-    expect(healthRoot(sys({ cause: "impacted", root_alarm: hidden }))).toEqual({ lead: "impacted by", kind: "words", name: "Core Switch" });
-    expect(healthRoot(sys({ cause: "own", root_alarm: hidden }))).toEqual({ lead: "caused by", kind: "words", name: "Core Switch" });
-  });
-
-  it("names no cause on a component's own report: its root is its own alarm", () => {
-    expect(healthRoot(sys({ owner_kind: "component", cause: "own", root_alarm: sw }))).toBeNull();
   });
 });

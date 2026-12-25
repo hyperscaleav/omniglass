@@ -1453,6 +1453,7 @@ func approveCostPath(name, kind string) querycost.Path {
 			"advisory_xact_lock(hashtextextended(":              own,
 			"select pg_advisory_xact_lock":                      own,
 			"from service_record where service_id":              own,
+			"from service_record s where s.service_id":          own + "; it asks whether the item's target is a system, whose slot the link may fill",
 			"with recursive anc":                                own,
 			"with live as":                                      own,
 			"insert into manages_relationship":                  own,

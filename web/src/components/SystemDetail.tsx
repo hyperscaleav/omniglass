@@ -3,24 +3,24 @@ import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
 import { revalidate } from "@solidjs/router";
 import { useRead } from "../lib/read";
 import HealthBadge from "./HealthBadge";
-import ImpactedBy from "./ImpactedBy";
 import HealthHistory from "./HealthHistory";
 import Eyebrow from "./Eyebrow";
 import EffectiveRules from "./EffectiveRules";
 import DetailGate from "./DetailGate";
 import LocationCard from "./LocationCard";
 import MemberRows, { hasSystems } from "./MemberRows";
-import HealthReason from "./HealthReason";
 import OutsideSlotNotice from "./OutsideSlotNotice";
 import AddComponentLink from "./AddComponentLink";
 import AlarmsBox from "./AlarmsBox";
+import Tooltip from "./ui/Tooltip";
+import { slotWorth } from "../lib/alarm_on";
 import AtAGlance from "./AtAGlance";
 import { orderMembers, starredOf, systemGlanceLive } from "../lib/glance";
 import SystemEmpty from "./SystemEmpty";
 import RelationshipsPanel from "./RelationshipsPanel";
 import OutlineWorkspace from "./OutlineWorkspace";
 import { fleetViewQuery, childrenIndex } from "../lib/fleet";
-import { systemHealthLive, healthOf, hiddenNote } from "../lib/health";
+import { systemHealthLive, healthOf } from "../lib/health";
 import { systemSlotsLive } from "../lib/system_slots";
 import { standardsQuery } from "../lib/standards";
 import { mapMarkers, parseStandardMap } from "../lib/system_map";
@@ -29,15 +29,14 @@ import { createLeaveGuard } from "../lib/leave_guard";
 import TabRail from "./TabRail";
 import { configureTab, createTabState } from "../lib/tabstate";
 import ConfigureFace from "./ConfigureFace";
-import { alarmRows, componentCards, sinceOf, slotAlarmEffects, systemZoomVM, type AlarmRow } from "../lib/system_zoom";
+import { alarmRows, componentCards, slotAlarmEffects, systemZoomVM, type AlarmRow } from "../lib/system_zoom";
 import { systemsQuery } from "../lib/systems";
 import { componentsQuery } from "../lib/components";
 import { productsQuery } from "../lib/products";
 import { componentTypesQuery, resolveComponentTypeIcon } from "../lib/component_types";
 import { entityLabel } from "../lib/entities";
 import { can, useMe } from "../lib/auth";
-import { describeError, fmtTime } from "../lib/format";
-import { durationText } from "../lib/timeline";
+import { describeError } from "../lib/format";
 import { compareSeverity, useSeverity } from "../lib/severity";
 import { uptimeOver } from "../lib/uptime";
 import TelemetryTab from "./TelemetryTab";
@@ -62,7 +61,7 @@ import { useNavigate } from "../lib/base";
 // Omniglass monitors; locations are folders and metadata; components are the
 // pieces of systems. So this one view is what an operator lands on from a
 // room: the location as a card of context, then the system itself (health,
-// since-when, standard, slots only while something is missing) with its
+// standard and counts: facts only, what is wrong is the Alarms card's) with its
 // four tabs (#3097), a component's: Overview reads top-down: Uptime first
 // (#3401), then the alarms (cause before arithmetic), the components as rows,
 // the standard's map.
@@ -172,17 +171,29 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
   // What an alarm is on: this system, or the component or child system it names,
   // which opens over the page. On a narrow row the name is too small to aim at,
   // and the panel the row opens has it.
+  // The component by its label, as the Components list names it, with its name
+  // in the hint; the name where it has no label. The slot follows only where the
+  // label does not already say it (#4050).
+  const labelOf = (a: AlarmRow) => {
+    const c = a.componentId ? (comps.data ?? []).find((x) => x.id === a.componentId) : (systemsList.data ?? []).find((x) => x.id === a.systemId);
+    return c ? entityLabel({ name: c.name, label: c.label }) : a.component;
+  };
+  const nameOf = (a: AlarmRow) => (a.componentId ? (comps.data ?? []).find((x) => x.id === a.componentId)?.name : undefined) ?? a.component;
   const alarmOn = (a: AlarmRow) => (
-    <Show when={a.owner !== "system"} fallback="This system">
-      <Show when={a.componentId ?? a.systemId} fallback={a.component}>
-        {(on) => (
-          <button type="button" class="pointer-events-none max-w-full cursor-pointer truncate align-bottom hover:underline @lg:pointer-events-auto"
-            onClick={(e) => { e.stopPropagation(); openMember(on(), a.owner === "child" ? "system" : "component"); }}>
-            {a.component}
-          </button>
-        )}
+    <>
+      <Show when={a.owner !== "system"} fallback="This system">
+        <Show when={a.componentId ?? a.systemId} fallback={labelOf(a)}>
+          {(on) => (
+            <Tooltip type="button" content={nameOf(a)} class="pointer-events-none max-w-full cursor-pointer truncate align-bottom hover:underline @lg:pointer-events-auto"
+              onClick={(e: MouseEvent) => { e.stopPropagation(); openMember(on(), a.owner === "child" ? "system" : "component"); }}>
+              {labelOf(a)}
+            </Tooltip>
+          )}
+        </Show>
       </Show>
-    </Show>
+      {/* The slot it is about, by its label: a short fact, never a sentence. */}
+      <Show when={slotWorth(labelOf(a), a.slotLabel)}>{(slot) => <>{" · "}{slot()}</>}</Show>
+    </>
   );
   const mapDecl = createMemo(() => {
     const raw = (standardRow() as { map?: unknown } | undefined)?.map;
@@ -345,11 +356,6 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
             <div data-testid="system-header" class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-base-300 px-4 py-3 text-sm">
               <Eyebrow label="System" hint="The logical group of components that makes this location work, and the thing Omniglass monitors: its health comes from the alarms open on it, which its health rules raise." />
               <HealthBadge health={health.data?.health} size="sm" />
-              <HealthReason health={health.data?.health} reason={health.data?.reason} />
-              <ImpactedBy health={health.data} />
-              <Show when={health.data && sinceOf(health.data, now())}>
-                {(sc) => <span data-testid="since-line" class="tabular-nums text-base-content/70">since {fmtTime(sc().ts)} · {durationText(sc().ms)}</span>}
-              </Show>
               <Show when={standard()}>
                 <span class="text-faint">·</span>
                 <span data-testid="standard" class="text-base-content/70">{standardRow() ? entityLabel(standardRow()!) : standard()}</span>
@@ -361,9 +367,6 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
               <Show when={childCount() > 0}>
                 <span class="text-faint">·</span>
                 <span data-testid="child-system-count" class="tabular-nums text-base-content/70">{childCount()} {childCount() === 1 ? "system" : "systems"}</span>
-              </Show>
-              <Show when={hiddenNote(health.data)}>
-                {(note) => <><span class="text-faint">·</span><span data-testid="hidden-occupants-note" class="tabular-nums text-muted">{note()}</span></>}
               </Show>
             </div>
             <TabRail
@@ -487,6 +490,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                       onTimeline={() => tabState.select("timeline")}
                       range={range()}
                       label={system() ? entityLabel(system()!) : "This system"}
+                      untitled
                       glanceFollow={{ topic: `system:${id()}` }}
                     />
                     {/* Keyed by id, not by the glance objects every read
