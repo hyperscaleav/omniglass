@@ -163,6 +163,10 @@ func seedPlatform(ctx context.Context, dsn string) (PlatformSeed, error) {
 		}
 		slots = append(slots, time.Since(t))
 	}
+	// It is alone in each slot: a lab's own platform beside it would cover for it.
+	if _, err := conn.Exec(ctx, `delete from slot_fill f using manages_relationship r where r.id = f.manages_relationship_id and r.upstream_component_id <> $1::uuid`, platform); err != nil {
+		return PlatformSeed{}, fmt.Errorf("evalbench: take the lab's own services out of their slots: %w", err)
+	}
 	out := PlatformSeed{LinkMs: Summarize(links), SlotFillMs: Summarize(slots)}
 	if err := conn.QueryRow(ctx, `select count(distinct f.system_id) from slot_fill f join manages_relationship r on r.id = f.manages_relationship_id
 		where r.upstream_component_id = $1::uuid`, platform).Scan(&out.Systems); err != nil {
