@@ -25,7 +25,12 @@ test.describe("a component's Dependencies heading", () => {
       // The run's lab starts with no components, so the test makes its own.
       const made = await page.request.post("/api/v1/components", { data: { name: `e2e-dep-${Date.now()}`, product: "generic-device" } });
       expect(made.ok()).toBeTruthy();
-      await page.goto(`/web/components/${(await made.json()).id}`);
+      const id = (await made.json()).id as string;
+      // With something it depends on, the tab draws the card (#4036).
+      const up = await page.request.post("/api/v1/components", { data: { name: `e2e-dep-up-${Date.now()}`, product: "generic-device" } });
+      expect(up.ok()).toBeTruthy();
+      expect((await page.request.post(`/api/v1/components/${id}/dependencies`, { data: { upstream: (await up.json()).id, kind: "path" } })).ok()).toBeTruthy();
+      await page.goto(`/web/components/${id}?tab=relationships`);
 
       const add = page.getByRole("button", { name: "Add upstream" });
       await expect(add).toBeVisible();

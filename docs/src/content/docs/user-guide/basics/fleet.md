@@ -142,7 +142,7 @@ The view reads top-down:
 - **The system card**: the health and **since when** (the last recorded change and its
   age), the standard it is built to, how many components it holds, and slot arithmetic only
   while hardware is missing. Each fact is said once; there is no counts line above it.
-- **Four tabs**, the same four a component has. **Overview** is the system itself, with its **Uptime**.
+- **Four tabs**. **Overview** is the system itself, with its **Uptime**.
   **Telemetry** lists the values the system holds itself. **Timeline** is what happened to it, in order.
   **Configure** is the [form](/user-guide/fleet-setup/entities/) that edits it in place. An old link to the retired
   **Activity** tab (or to its history, events or logs) opens the Timeline, and one to the old data tab opens
@@ -371,13 +371,17 @@ have (**from its system**). A component with no location reads **None**. A locat
 not open is named as plain text, with no link and nothing else about it. The title does not repeat the system.
 Then the component card: the health and since when
 (a component has no recorded transitions, so since-when is what took it down: the worst active
-alarm and its age), [which component it is](#which-component-it-is), and its four tabs: **Overview**, **Telemetry**, **Timeline** and
-**Configure**.
+alarm and its age), [which component it is](#which-component-it-is), and its five tabs: **Overview**, **Telemetry**, **Timeline**,
+**Relationships** and **Configure**.
 
-Overview opens with **Alarms** when the component has any open (severity, message, age, and whether
+Overview sums up how the component is doing. Anything you search, look into or change is on another tab.
+It opens with **Alarms** when the component has any open (severity, message, age, and whether
 anyone has acknowledged it; a cleared alarm is history, not a state). With none open the box is not
-there. Then **at a glance** (below), its **Lifecycle** dates when it has any, and how it
-is collected: each endpoint with its address and the driver that reads it. The systems it is in sit in the System card above the component card. Each section's explainer is on its label's
+there. A component that manages or schedules other things then says how many, under **Relationships**: its
+systems, its components, the records that wait for approval and the ones that match nothing. Click a number
+to open its list on the Relationships tab. Then **at a glance** (below), its **Lifecycle** dates when it has any, and how it
+is collected: each endpoint with its address and the driver that reads it. A component with nothing to show
+says so in one line, with **Add endpoint** when you may add one. The systems it is in sit in the System card above the component card. Each section's explainer is on its label's
 tooltip. Every value the component holds is on Telemetry, and its charts are metric lines on the
 Timeline; Overview repeats only the starred ones.
 
@@ -556,8 +560,22 @@ udp or snmp endpoint has nothing to send, so it needs a driver). A stale sample 
 healthy outpost points at the component or the network path, not at collection. An offline outpost
 says nothing about the component. This card is the one place an outpost appears on these pages.
 
-**Relationships** lists what manages this component, and, on a **service**, the systems and
-components it manages or schedules. A service is a component that reports on other things, such as a
+### Relationships
+
+A component rarely works alone. It gets its power from one thing, its network from another, and a platform
+may report on it. The **Relationships** tab shows all of that in one place, and every component has it. It
+shows these parts, in this order, each only when it has something in it:
+
+1. **Waiting for approval**: links a driver's match proposes, to approve or reject. While something waits, the tab
+   shows how many, as in **Relationships (3)**.
+2. **Manages** and **Schedules**: what manages this component, and what it manages or schedules.
+3. [**Dependencies**](#dependencies): what it needs, and what needs it.
+4. **Unmatched**: the records it reports that are linked to nothing yet.
+
+A component with none of them reads **No relationships.**, with **Add upstream** when you may update it.
+
+The **Manages** card lists what manages this component, and, on a **service**, the systems and
+components it manages. A service is a component that reports on other things, such as a
 cloud platform reporting every system it runs or a controller in front of many components. A
 [manages relationship](/concepts/fleet/relationships/) says which system or component the service is
 reporting on, and the values land there, not on the service
@@ -566,10 +584,9 @@ relationship lets the service send that component's commands, when its driver sa
 service **schedules** systems instead: its bookings land on them, and only values come through it. A
 component nothing manages, that manages or schedules nothing, shows no card.
 
-The section has one card for each kind of relationship: **Manages**, and **Schedules** for a booking
+There is one card for each kind of relationship: **Manages**, and **Schedules** for a booking
 service and the systems it books. A card is the same table on both pages, the managed thing's and the
-service's. It has a search box and a tab for each kind of row: **Systems**, **Components** and
-**Unmatched**, each with how many rows you can view. A tab with no rows does not show, and a card with
+service's. It has a search box and a tab for each kind of row, **Systems** and **Components**, each with how many rows you can view. A tab with no rows does not show, and a card with
 one kind shows its table with no tab bar. Each row is one thing: its name, its location (the whole
 path), the record (the ID the service knows it by), what comes through it (**Values and commands**, or
 **Values** for a booking service) and, on the right, a badge in this page's words: **managed by** on a
@@ -584,7 +601,7 @@ page. **End**, at the foot of the panel, ends a relationship after a confirm. Va
 and the record goes back under Unmatched when it is next heard. Ending a manages relationship also stops
 commands going through it.
 
-The **Unmatched** tab lists what the service reports on that is not matched to a system or component
+The **Unmatched** card lists what the service reports on that is not matched to a system or component
 yet: the record, how many times it was heard, when it was last heard and which values it sent. When the
 service's driver [matches its records](/concepts/fleet/relationships/#when-a-driver-matches-its-records),
 the row also says what the thing is (its make, model and serial number) and what it was matched on, such as
@@ -594,7 +611,7 @@ days after it was last heard. Unmatched, the values it keeps and the log lines t
 things shows the first 25 of each table and a **Show more** button.
 
 When the service's driver found what a record is, the link waits for a yes from someone who may edit and
-command both the service and the component. Proposals come first on the service's **Overview**, under **Waiting for approval**: pick the ones that are right, or all of
+command both the service and the component. Proposals come first on the service's Relationships tab, under **Waiting for approval**: pick the ones that are right, or all of
 them, and approve ([setting up a platform](/concepts/fleet/relationships/#setting-up-a-platform)).
 
 Click an unmatched row to open its side panel: what the service last said, each value with its latest
@@ -639,7 +656,7 @@ dependency edge is one of four kinds: **power** (fed from an outlet of the upstr
 through the upstream, a gateway or a switch) or **signal** (its function depends on the upstream, a
 decoder on a video server, a speaker on an amplifier, read with its role: media, audio or control).
 A signal edge holds nothing; it says which component going down leaves this one with no signal. **Upstream** lists what this component depends on,
-each linked, with its kind (and the outlet, on a power edge, the port, on a path edge to a switch, or the role, on a signal edge), its health, **port ge2 down** when
+each linked to its own Relationships tab, with its kind (and the outlet, on a power edge, the port, on a path edge to a switch, or the role, on a signal edge), its health, **port ge2 down** when
 the switch reports that port down (no link and no PoE through it, which explains this component being
 dark), **ge2: no link reported** when the switch reports no link on that port (not read yet, or not
 a port it has: check the spelling), and **holding this** when
@@ -648,7 +665,8 @@ opens; when the holder is further up a chain (a core switch behind the switch th
 same **port down** or **no link reported** mark, on a switch's card), with every kind it
 depends by: when this one goes down it holds them, so "the switch is down, which holds these six
 devices" reads off the switch's page. A component outside your read is counted (**and 2 more you
-cannot see**), never named. A component with no edges says so in one line.
+cannot see**), never named. A side with nothing
+in it is left out, and a component with no edges shows only **Add upstream**, to someone who may update it.
 
 ::screenshot{#fleet-component-dependencies}
 
@@ -665,18 +683,6 @@ component, the card is read-only. The CLI does the same with `omniglass componen
 
 ::walkthrough{#add-a-dependency}
 
-**Event rules** and **Calc rules** list every rule that applies to this component, each with how it
-reaches it (**bound here**, **through its product**, or through a transport; said once under the
-list when every rule reaches the same way), its severity, **disabled** when it is, and how many of its
-fields this component overrides. Open a
-rule to read each field as it applies here: one from the rule itself carries no mark, one inherited
-from its product or the transport names it, and one set here is marked **overridden here**; the
-rule's bindings follow. With update on this component,
-**Override** sets one field on this component alone, **Inherit** hands it back, **Disable here** turns
-the rule off here, and **Bind a rule** binds a catalog rule to this component; the rest of the
-product's components keep the rule as it is. Without update, the same rows read only.
-[Rules](/admin-guide/automation/rules/#bindings-and-overrides-in-the-console) walks the editor.
-
 **Proposed** lists, under the card's lists, the edges discovery found evidence for and nobody has
 decided yet: today, a component plugged into a network switch's port, read from the switch's LLDP
 neighbor table (the neighbor's own name and MAC address) and its forwarding table (the MAC addresses
@@ -689,6 +695,22 @@ down, and the same edge is not proposed again. Adding an upstream by hand that a
 names takes that proposal off the list at once. Nothing is recorded until someone accepts it. A switch's
 page lists every proposal on its ports; a component's page lists its own. The CLI does the same with
 `omniglass dependency-proposal` (`list`, `accept`, `dismiss`).
+
+### Its rules
+
+The **Configure** tab ends with the rules that apply here. **Event rules** and **Calc rules** list each one, with how it
+reaches it (**bound here**, **through its product**, or through a transport; said once under the
+list when every rule reaches the same way), its severity, **disabled** when it is, and how many of its
+fields this component overrides. Open a
+rule to read each field as it applies here: one from the rule itself carries no mark, one inherited
+from its product or the transport names it, and one set here is marked **overridden here**; the
+rule's bindings follow. With update on this component,
+**Override** sets one field on this component alone, **Inherit** hands it back, **Disable here** turns
+the rule off here, and **Bind a rule** binds a catalog rule to this component; the rest of the
+product's components keep the rule as it is. Without update, the same rows read only.
+[Rules](/admin-guide/automation/rules/#bindings-and-overrides-in-the-console) walks the editor.
+
+### While it is open
 
 The component's view refreshes on its own while it is open: its Collection, its values, and its alarms
 with the health they make every 5 seconds, the outpost behind Collection every 10, so an endpoint you

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { carried, dataEnd, endCarriesData, endDetails, endKey, endRecords, endSentence, groupByEnd, instanceTip, joinVerbs, matches, upstreamOf, wherePaths, panelRow, panelRows, sentence, worstFreshness, type PanelRow, type Relationship } from "./relationships";
+import { carried, dataEnd, endCarriesData, endDetails, endKey, endRecords, endSentence, groupByEnd, instanceTip, joinVerbs, managedCounts, matches, relationshipsHref, upstreamOf, wherePaths, panelRow, panelRows, sentence, worstFreshness, type PanelRow, type Relationship } from "./relationships";
 import { uuidFor } from "./testids";
 
 const PLATFORM = uuidFor("ucc-platform");
@@ -24,6 +24,28 @@ const rel = (over: Partial<Relationship> = {}): Relationship =>
     created_at: "2026-12-01T00:00:00Z",
     ...over,
   }) as Relationship;
+
+describe("managedCounts", () => {
+  it("counts each thing it manages or schedules once, however many records it is known by, and nothing it is itself managed by", () => {
+    const rels = [
+      rel(),
+      rel({ id: uuidFor("r2"), value: "zr-9" }),
+      rel({ id: uuidFor("r3"), downstream_kind: "system", downstream: "room-1", downstream_id: uuidFor("room-1") }),
+      rel({ id: uuidFor("r4"), type: "schedules", downstream_kind: "system", downstream: "room-1", downstream_id: uuidFor("room-1") }),
+      rel({ id: uuidFor("r5"), upstream_id: uuidFor("other"), downstream_id: PLATFORM }),
+      rel({ id: uuidFor("r6"), type: "membership", downstream_kind: "system", downstream_id: uuidFor("room-2") }),
+    ];
+    expect(managedCounts(rels, PLATFORM)).toEqual({ systems: 1, components: 1 });
+    expect(managedCounts(undefined, PLATFORM)).toEqual({ systems: 0, components: 0 });
+  });
+});
+
+describe("relationshipsHref", () => {
+  it("opens a component on its Relationships tab, and a system on its page", () => {
+    expect(relationshipsHref("component", CODEC)).toBe(`/components/${CODEC}?tab=relationships`);
+    expect(relationshipsHref("system", CODEC)).toBe(`/systems/${CODEC}`);
+  });
+});
 
 describe("panelRow", () => {
   it("reads from the downstream's side: the verb is managed by, the other end is the managing component", () => {

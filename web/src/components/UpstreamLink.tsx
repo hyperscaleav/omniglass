@@ -2,7 +2,7 @@ import { Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { withBase } from "../lib/base";
 import { entityLabel } from "../lib/entities";
-import { endHref, upstreamOf, type UpstreamRefs } from "../lib/relationships";
+import { relationshipsHref, upstreamOf, type UpstreamRefs } from "../lib/relationships";
 
 // UpstreamLink (#3739) says which component a log line or an event came
 // through, in the words of the relationship it came through: "managed by UCC
@@ -19,7 +19,7 @@ export default function UpstreamLink(props: { of?: UpstreamRefs | null; class?: 
           <span data-testid="upstream-link" class={`shrink-0 text-[11px] text-faint ${props.class ?? ""}`}>
             {up().verb}{" "}
             <Show when={up().by.id} fallback={<span>{shown()}</span>}>
-              {(id) => <a href={withBase(endHref("component", id()))} class="underline decoration-base-content/40 underline-offset-2 hover:decoration-current focus-visible:ring-1 focus-visible:ring-primary/60">{shown()}</a>}
+              {(id) => <a href={withBase(relationshipsHref("component", id()))} class="underline decoration-base-content/40 underline-offset-2 hover:decoration-current focus-visible:ring-1 focus-visible:ring-primary/60">{shown()}</a>}
             </Show>
           </span>
         );

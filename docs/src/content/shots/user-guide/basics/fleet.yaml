@@ -38,9 +38,11 @@ screenshots:
         selector: "button:has([data-label]:text-is('Power Conditioner'))"
       - action: click
         selector: "aside[data-blade] button[aria-label=Expand]"
+      - action: click
+        selector: "[data-testid=component-detail] [role=tab]:text-is('Relationships')"
       - action: wait
         selector: "[data-testid=dep-downstream]"
-    alt: "A power conditioner's view with its Dependencies card: nothing upstream, and seven downstream components it powers, each on the outlet that feeds it (the displays, the video bar and the codec on outlet 1, the DSP and the control processor on outlet 2, the amplifier on outlet 3) with its health."
+    alt: "A power conditioner's Relationships tab with its Dependencies: seven downstream components it powers, each on the outlet that feeds it (the displays, the video bar and the codec on outlet 1, the DSP and the control processor on outlet 2, the amplifier on outlet 3) with its health."
     # The docs lab collects nothing, so the conditioner has no since-line or
     # alarm age, and nothing on the page moves with the clock.
   - id: fleet-configure

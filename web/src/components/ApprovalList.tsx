@@ -15,7 +15,7 @@ import { withBase } from "../lib/base";
 import { entityLabel } from "../lib/entities";
 import { describeError } from "../lib/format";
 import { revalidated, useRead } from "../lib/read";
-import { endHref, wherePaths } from "../lib/relationships";
+import { endHref, relationshipsHref, wherePaths } from "../lib/relationships";
 import { wherePath } from "../lib/system_name";
 import { componentsQuery } from "../lib/components";
 import { systemsQuery } from "../lib/systems";
@@ -24,7 +24,6 @@ import {
   APPROVALS_PREFIX,
   DECIDE_MOST,
   KIND_HINTS,
-  LIST_MOST,
   approve,
   choiceOf,
   kindWord,
@@ -33,6 +32,7 @@ import {
   missingOnService,
   reject,
   resultWords,
+  waitingCount,
   type Approval,
   type ApprovalResult,
   type MissingLine,
@@ -59,9 +59,10 @@ const KIND_PILL: Record<string, string> = {
 // picks them all.
 const SHOWN_STEP = 25;
 
-// A link to a component or system, by what it reads as.
-const ThingLink = (p: { kind: string; id: string; name: string; label?: string }) => (
-  <a href={withBase(endHref(p.kind, p.id))} class="link link-hover" onClick={(e: MouseEvent) => e.stopPropagation()}>
+// A link to a component or system, by what it reads as. The service whose records
+// these are opens where its links are listed.
+const ThingLink = (p: { kind: string; id: string; name: string; label?: string; service?: boolean }) => (
+  <a href={withBase(p.service ? relationshipsHref(p.kind, p.id) : endHref(p.kind, p.id))} class="link link-hover" onClick={(e: MouseEvent) => e.stopPropagation()}>
     {entityLabel(p)}
   </a>
 );
@@ -211,7 +212,7 @@ export default function ApprovalList(props: {
           <Show when={!props.ofOne && a.upstream}>
             {(u) => (
               <span class="text-xs text-faint">
-                on <ThingLink {...u()} />
+                on <ThingLink {...u()} service />
               </span>
             )}
           </Show>
@@ -270,7 +271,7 @@ export default function ApprovalList(props: {
             <Eyebrow label={props.title ?? "Waiting"} hint={props.hint} />
             <span class="font-data tnum" data-testid="approvals-count">
               {(() => {
-                const total = props.rows.length >= LIST_MOST ? `${LIST_MOST}+` : `${props.rows.length}`;
+                const total = waitingCount(props.rows.length);
                 return selected().length > 0 ? `${selected().length} of ${total} picked` : total;
               })()}
             </span>

@@ -6,8 +6,8 @@
 title: Override a rule on one component
 description: Open a display's rules, raise one rule's severity on that display alone, and see the field marked overridden here while the rest still inherit.
 steps:
-  - goto: /components/hq-classroom-1-class-display-1
-    caption: The classroom's main display. Its Overview lists the rules that apply to it, and how each reaches it.
+  - goto: /components/hq-classroom-1-class-display-1?tab=configure
+    caption: The classroom's main display. Its Configure tab lists the rules that apply to it, and how each reaches it.
   - click: { role: button, name: Show how display-powered-off applies here }
     caption: Display powered off reaches it through its product. Open it to see each field as it applies here.
   - click: { role: button, name: Override Severity for display-powered-off }

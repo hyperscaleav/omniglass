@@ -84,12 +84,12 @@ then comes back to the same answer, the item waits again.
 Every approve and every reject writes a row in the [audit trail](/admin-guide/access/audit/), in the
 same step as the change: who decided, what kind of item it was, the relationship it made and when that starts.
 
-**To set up one platform, use its own page.** A service's page lists what waits on it first, under
-**Waiting for approval**: the same rows and buttons, for that service alone. Pick every item from the header and approve in
+**To set up one platform, use its own page.** A service's **Relationships** tab lists what waits on it first, under
+**Waiting for approval**, and the tab shows how many. They are the same rows and buttons, for that service alone. Pick every item from the header and approve in
 one go. More than 500 are sent in parts, and the page says how far it got. See
 [setting up a platform](/concepts/fleet/relationships/#setting-up-a-platform).
 
-A record with more than one match is also named in its service's **Unmatched** tab, with each thing
+A record with more than one match is also named in its service's **Unmatched** card, with each thing
 the match found and a **This one** button, so you can settle it from the service's page too. A first
 match that waits shows there in the same way.
 
@@ -112,7 +112,7 @@ changed since you read it is refused, so read the list again to see what waits n
 
 - **Only the driver's match puts items here.** Proposed connections come with
   [#3752](https://github.com/hyperscaleav/omniglass/issues/3752). The proposals a switch makes from what
-  it discovers stay under **Proposed** on a component's Dependencies card for now.
+  it discovers stay under **Proposed** on the Relationships tab of the component and of the switch for now.
 - **The list shows the newest 1,000 items.** Decide some and the rest come up. The kind filter and
   the location filter both look through every item before the list keeps the newest 1,000.
 - **The match stops counting at 21.** A record that fits more than 20 things names the first 20 it found

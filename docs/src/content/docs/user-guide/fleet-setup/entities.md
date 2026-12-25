@@ -26,7 +26,7 @@ Enter to open it.
 ::screenshot{#entity-blade}
 
 A fleet entity's blade (a location, a system, a component) is its detail page in a side
-panel: the same card, the same tabs (Overview, Telemetry, Timeline and Configure, a system's as well as a component's) and the same actions,
+panel: the same card, the same tabs (Overview, Telemetry, Timeline and Configure, and Relationships on a component) and the same actions,
 reflowed to the narrower panel, so you never leave Explore to answer a question about an
 entity. Switching a tab inside the blade changes only the blade; the page behind it keeps its
 own address. A blade has no breadcrumb, so where the entity sits is said by a location card
@@ -408,7 +408,7 @@ them. A value that came through a component you cannot read names that component
 driver, endpoint or poll, as its own page does for you.
 
 The service's name in that line is a link, when you may view the service. It takes you to the
-service's page. There, the Telemetry tab lists what the service reported on others, and the
+service's Relationships tab. On the same page, the Telemetry tab lists what the service reported on others, and the
 Timeline lists the events and log lines it reported, each linked to the component or system it
 landed on. A row you may not view is left out, and nothing counts it. A service that reported nothing
 on others shows no list.

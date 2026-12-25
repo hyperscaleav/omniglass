@@ -101,7 +101,8 @@ in one of the system's slots.
 ### Setting up a platform
 
 Add the service and give it its endpoint, or let it push. As its records arrive, the match runs, and the
-service's own page lists what it found first, under **Waiting for approval**, with what matched and how many wait.
+service's **Relationships** tab lists what it found first, under **Waiting for approval**, with what matched. The tab
+shows how many wait, so you see it from any other.
 Pick the ones that are right, or all of them, and approve in one go. Several hundred at once is fine: the
 page sends them in parts and says how far it got.
 
@@ -526,15 +527,14 @@ about it: no name and no count.
 
 ## The Manages card
 
-A component's or a system's page lists its live relationships in one card for each type: a **Manages**
+A component's **Relationships** tab, and a system's page, list its live relationships in one card for each type: a **Manages**
 card, and a **Schedules** card for a booking service and the systems it books. A card is the same table on
 both pages, the managed thing's and the managing component's. A page with none shows no card.
 
-A card has a search box and a tab for each kind of row: **Systems (n)**, **Components (n)** and
-**Unmatched (n)**. The number on a tab is how many rows you can view, whatever the search keeps. A tab
-shows only when it has rows, so most pages have no **Unmatched** tab, and a card with one kind shows its
-table with no tab bar. The search looks in each name, label, every step of the location and the record, and
-in the unmatched records. A table starts with 25 rows, and **Show more** adds more.
+A card has a search box and a tab for each kind of row: **Systems (n)** and **Components (n)**. The number
+on a tab is how many rows you can view, whatever the search keeps. A tab
+shows only when it has rows, and a card with one kind shows its
+table with no tab bar. The search looks in each name, label, every step of the location and the record. A table starts with 25 rows, and **Show more** adds more.
 
 Each row is **one thing**:
 
@@ -590,7 +590,9 @@ A part with nothing in it takes no space. When nothing has been reported yet, th
 line. A reader who may not view what the managing component reports sees that said in plain words. A read
 that fails for any other reason shows an error with **Retry**, never "Nothing reported yet".
 
-The **Unmatched** tab lists everything the managing component reports on that is not matched yet, with the
+### Unmatched records
+
+The **Unmatched** card, last on the Relationships tab, lists everything the managing component reports on that is not matched yet, with the
 record, the kind of ID, how many times it was heard, when it was last heard and which values it sent. The
 record shows here because it is all Omniglass knows about the thing. Kept for seven days after last
 heard. Unmatched shows only to someone who may update the managing component (`component:update`), in the
@@ -642,7 +644,7 @@ Once you end a relationship, the match does not propose the same two again.
 
 When the server says no, the panel says why in plain words: **Not allowed** (a permission you lack), **Not found** (it is gone, or outside what you can see) or **Not a valid relationship** (the rules
 refuse it). The API and the CLI (`omniglass relationship create` and `delete`) do the same. A relationship
-is made from the managing component's Unmatched tab; one for a record that is not unmatched is made with
+is made from the managing component's Unmatched card; one for a record that is not unmatched is made with
 the CLI or the API.
 
 ## Relationships in a driver

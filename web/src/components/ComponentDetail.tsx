@@ -1,15 +1,18 @@
-import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { useSearchParams } from "@solidjs/router";
 import { keyPrefix, revalidated, useRead, useReads } from "../lib/read";
 import TabRail from "./TabRail";
 import ConfigureFace from "./ConfigureFace";
-import DependenciesPanel from "./DependenciesPanel";
 import PortsCard from "./PortsCard";
 import { portsQuery } from "../lib/ports";
-import { approvalsQuery } from "../lib/approvals";
+import { approvalsQuery, waitingCount } from "../lib/approvals";
+import { RELATIONSHIPS_TAB, managedCounts, subjectRelationshipsQuery } from "../lib/relationships";
+import { RELATED_PARAM } from "../lib/open_panel";
 import { unmatchedRecordsQuery } from "../lib/service_records";
-import RelationshipsPanel from "./RelationshipsPanel";
-import ServiceApprovals from "./ServiceApprovals";
+import RelationshipsTab from "./RelationshipsTab";
+import RelationshipCounts, { type RelationshipPlace } from "./RelationshipCounts";
+import Button from "./Button";
+import { Plus, RefreshCw } from "./icons";
 import SystemsStrip, { type StripSystem } from "./SystemsStrip";
 import HealthBadge from "./HealthBadge";
 import ImpactedBy from "./ImpactedBy";
@@ -82,12 +85,14 @@ import { useNavigate } from "../lib/base";
 // A component is a piece of a system. Its location is a card of context (its
 // own, or its system's standing in for one it does not have, and the card says
 // which); then the component itself: health, since-when (what took it down),
-// and its four tabs (#3093). Overview reads its alarms, the systems it
-// serves and the slot it fills in each, and collection in context: the one
-// place an outpost appears to an operator, because the distinction that matters
-// is stated here plainly (a healthy outpost with a stale sample means the
-// component or the path, not collection). Telemetry lists every value it
-// holds; Timeline is everything that happened over the page's range.
+// and its five tabs (#3093, #4036). Overview only sums up: its alarms, the
+// values worth seeing first, how many things it manages, and collection in
+// context: the one place an outpost appears to an operator, because the
+// distinction that matters is stated here plainly (a healthy outpost with a
+// stale sample means the component or the path, not collection). Anything to
+// filter, look into or change is on another tab: Telemetry lists every value it
+// holds; Timeline is everything that happened over the page's range;
+// Relationships is what it is linked to; Configure holds its form and its rules.
 //
 // Seams for the work that lands on this body: the Overview's section grid
 // (#1836, #2424), the Timeline's occurrence rows (#2425, #2437), the
@@ -117,16 +122,20 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   const [railEnd, setRailEnd] = createSignal<HTMLElement>();
   // In a blade, closing or popping it asks the same guard a tab switch does.
   if (props.host === "blade") onCleanup(blades.guard({ kind: "component", id: props.id }, leave));
-  // Four tabs (#3093): Overview, Telemetry, Timeline, Configure. Activity's
-  // commands, events and logs moved onto the Timeline, so an older
-  // ?tab=activity (or ?tab=events, ?tab=logs) address lands there.
+  // Five tabs: Overview, Telemetry, Timeline, Relationships, Configure.
+  // Activity's commands, events and logs moved onto the Timeline (#3093), so an
+  // older ?tab=activity (or ?tab=events, ?tab=logs) address lands there. The lists
+  // of what it is linked to moved off the Overview (#4036), so an older address
+  // that opened one lands on Relationships, whose tab counts what waits.
+  const [waiting, setWaiting] = createSignal(0);
   const leafTabs = createMemo(() => [
     { key: "overview", label: "Overview" },
     { key: "telemetry", label: "Telemetry" },
     { key: "timeline", label: "Timeline" },
+    { key: RELATIONSHIPS_TAB, label: waiting() > 0 ? `Relationships (${waitingCount(waiting())})` : "Relationships" },
     configureTab(me.data, "component"),
   ]);
-  const tabState = createTabState(props.host, leafTabs, { legacy: { activity: "timeline", events: "timeline", logs: "timeline" } });
+  const tabState = createTabState(props.host, leafTabs, { legacy: { activity: "timeline", events: "timeline", logs: "timeline" }, opens: { [RELATED_PARAM]: RELATIONSHIPS_TAB } });
   const leafTab = tabState.active;
   // The time range (#2304): the metrics grid and the timeline read over it. A
   // blade opens on its page's range and keeps its own.
@@ -200,12 +209,32 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   // Its ports (#3808), on the same poll, so a port going down shows.
   const portsQ = useRead(portsQuery, () => !!component() && ([id()] as const), { refetchInterval: LEAF_POLL_MS });
   const canUpdate = () => can(me.data, "component", "update") && (Array.isArray(component()?.actions) ? component()!.actions!.includes("update") : true);
-  // What waits for an approver on its records (#3889), on the same poll. Only a
-  // component that reports on others has any: one that manages or schedules
-  // something, or did, or a new one whose records are all unmatched.
-  const unmatchedQ = useRead(unmatchedRecordsQuery, () => !!component() && canUpdate() && ([component()!.id] as const));
-  const reportsOnOthers = createMemo(() => !!component()?.reports_on_others || (unmatchedQ.data?.records ?? []).length > 0);
+  // What waits for an approver on its records (#3889), for the count on the
+  // Relationships tab. Only a component that reports on others has any: one that
+  // manages or schedules something, or did, or a new one whose records are all
+  // unmatched. It stays one after the last of them is linked, though the
+  // components list was read before that.
+  const unmatchedQ = useRead(unmatchedRecordsQuery, () => !!component() && canUpdate() && ([component()!.id] as const), {
+    refetchInterval: (data) => (leafTab() === "overview" && (component()?.reports_on_others || (data?.records ?? []).length > 0) ? LEAF_POLL_MS : false),
+  });
+  const reports = createMemo<{ id: string; on: boolean }>((was) => ({
+    id: id(),
+    on: !!component()?.reports_on_others || (unmatchedQ.data?.records ?? []).length > 0 || (was?.id === id() && was.on),
+  }));
+  const reportsOnOthers = () => reports().on;
   const waitingQ = useRead(approvalsQuery, () => canUpdate() && reportsOnOthers() && (["", "", component()!.id] as const), { refetchInterval: LEAF_POLL_MS });
+  createEffect(() => waitingQ.data?.length ?? 0, (n) => { setWaiting(n); });
+  // How many things it manages, for the Overview's counts (#4036): read there
+  // alone, and never for a component that reports on nothing else.
+  const counting = () => leafTab() === "overview" && reportsOnOthers();
+  const relsQ = useRead(subjectRelationshipsQuery, () => !!component() && counting() && (["component", component()!.id] as const), { refetchInterval: LEAF_POLL_MS });
+  const managed = createMemo(() => managedCounts(relsQ.data?.relationships, component()?.id ?? id()));
+  // The place on the tab a count opened, until the tab has shown it.
+  const [place, setPlace] = createSignal<RelationshipPlace>();
+  const openPlace = (p: RelationshipPlace) => {
+    setPlace(p);
+    tabState.select(RELATIONSHIPS_TAB);
+  };
   // An operator's remove (the audited soft DELETE): the instance leaves the table, and
   // the reads that count instances or hold an alarm on one read it again.
   const removeRow = async (instance: string, reads: { endpoint: string; poll: string }[]) => {
@@ -223,6 +252,17 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   // the reachability read, so Telemetry lists it beside the timings it explains.
   const probeLabels = createMemo(() => new Map((propertyTypes.data ?? []).map((t) => [t.name, t.label])));
   const probes = createMemo(() => probeRows(reach.data?.endpoints ?? [], probeLabels()));
+  // Nothing collects from it and there is nothing else to sum up: every read
+  // that could say otherwise has answered with nothing.
+  const bare = createMemo(
+    () =>
+      reach.isSuccess && (reach.data?.endpoints ?? []).length === 0 &&
+      alarmsQ.isSuccess && activeAlarms().length === 0 &&
+      glanceQ.isSuccess && (glanceQ.data?.keys ?? []).length === 0 &&
+      portsQ.isSuccess && (portsQ.data?.ports ?? []).length === 0 &&
+      lifecycle().length === 0 &&
+      managed().systems + managed().components + waiting() + (unmatchedQ.data?.records ?? []).length === 0,
+  );
 
   const product = createMemo(() => (products.data ?? []).find((p) => p.name === component()?.product));
   // The vendor's own label and its address; the product names the vendor alone.
@@ -358,6 +398,16 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
               {/* The host keys the body on the id, so another component is
                   another face, never this one's drafts (#854). */}
               <ConfigureFace mount={railEnd} kind="component" id={id()} guard={leave} host={props.host} destructive={destructive} />
+              {/* The rules that apply here (#3257): each as it applies to this
+                  component, field by field inherited or overridden, authored
+                  as the server says the caller may. */}
+              <Show when={component()}>
+                {(c) => (
+                  <section data-testid="leaf-rules" class="mx-4 mb-4 rounded-box border border-base-300 bg-base-100 p-3.5 text-sm not-has-[section]:hidden">
+                    <EffectiveRules entity={{ kind: "component", id: c().id }} parent={product() ? entityLabel(product()!) : c().product} />
+                  </section>
+                )}
+              </Show>
             </Show>
             {/* One axis of what happened (#2425): health, alarms, properties,
                 metrics, and the events, logs and commands the Activity tab held
@@ -387,12 +437,23 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
               />
               <Show when={component()?.reports_on_others}><div class="px-4"><Show when={id()} keyed>{(oid) => <ReportedValues component={oid} />}</Show></div></Show>
             </Show>
+            {/* What it is linked to (#4036); keyed, so another component is another list. */}
+            <Show when={leafTab() === RELATIONSHIPS_TAB && component()?.id} keyed>
+              {(cid) => (
+                <RelationshipsTab
+                  id={cid}
+                  canUpdate={canUpdate()}
+                  canDecide={can(me.data, "component", "update")}
+                  waiting={waitingQ.data ?? []}
+                  host={props.host}
+                  range={range()}
+                  place={place()}
+                  onPlaced={() => setPlace(undefined)}
+                />
+              )}
+            </Show>
             <Show when={leafTab() === "overview"}>
               <div class="flex min-w-0 flex-1 flex-col gap-5 p-4">
-                {/* What waits for a decision comes first (#3889); keyed, so another component is another list. */}
-                <Show when={canUpdate() && component()?.id} keyed>
-                  {(cid) => <ServiceApprovals id={cid} rows={waitingQ.data ?? []} />}
-                </Show>
                 <AlarmsBox
                   alarms={boxAlarms()}
                   error={alarmsQ.error}
@@ -400,6 +461,14 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                   health={inOutage() ? "outage" : affectsHealth() ? "degraded" : undefined}
                   now={pageNow()}
                   record={(a) => activeAlarms().find((x) => x.id === a.id)}
+                />
+                {/* What it manages, in numbers; the lists are on the tab (#4036). */}
+                <RelationshipCounts
+                  systems={managed().systems}
+                  components={managed().components}
+                  waiting={waiting()}
+                  unmatched={(unmatchedQ.data?.records ?? []).length}
+                  onOpen={openPlace}
                 />
                 {/* At a glance (#3162, #3069): its starred values, below Alarms. */}
                 <AtAGlance
@@ -428,9 +497,26 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                     </dl>
                   </section>
                 </Show>
+            <Show when={bare()}>
+              <div data-testid="overview-bare" class="flex flex-wrap items-center gap-3 text-sm text-muted">
+                Nothing is collected from this component.
+                <Show when={can(me.data, "endpoint", "create")}>
+                  <Button size="xs" icon={Plus} onClick={() => blades.push({ kind: "endpoint-create", id: component()?.id ?? id() })}>Add endpoint</Button>
+                </Show>
+              </div>
+            </Show>
+            <Show when={reach.error || reachKeys().length > 0}>
             <section data-testid="leaf-collection" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
               <Eyebrow label="Collection" hint="How this component is read: each endpoint, the outpost collecting it, and the ladder it climbs bottom up (a ping, informational only; the transport answering, the gate; then the login). A held session's state sits beside it. A stale sample under a healthy outpost points at the component or the path, not at collection." />
-              <Show when={reach.data && (reach.data.endpoints ?? []).length > 0} fallback={<p class="text-muted">No endpoint declared yet, so nothing collects from this component.</p>}>
+              <Show when={reach.error}>
+                {(err) => (
+                  <div role="alert" class="mt-2 flex items-center gap-2 rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">
+                    <span class="flex-1">Could not read its endpoints: {describeError(err())}</span>
+                    <Button size="xs" icon={RefreshCw} onClick={() => void reach.refetch()}>Retry</Button>
+                  </div>
+                )}
+              </Show>
+              <Show when={reachKeys().length > 0}>
                 <ul class="mt-1 flex flex-col gap-1.5">
                   <For each={reachKeys()}>
                     {(key) => (
@@ -515,41 +601,10 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 </ul>
               </Show>
             </section>
+            </Show>
             {/* Its ports, each with everything reported under it (#3808).
                 Nothing renders on a component with no ports. */}
             <PortsCard read={portsQ} />
-            {/* What it needs and what needs it (#2428). */}
-            <Show when={component()}>
-              {(c) => (
-                <DependenciesPanel
-                  component={c().id}
-                  canUpdate={can(me.data, "component", "update") && (Array.isArray(c().actions) ? c().actions!.includes("update") : true)}
-                  canDecide={can(me.data, "component", "update")}
-                />
-              )}
-            </Show>
-            {/* The rules that apply here (#3257): each as it applies to this
-                component, field by field inherited or overridden, authored
-                as the server says the caller may. */}
-            <Show when={component()}>
-              {(c) => (
-                <section data-testid="leaf-rules" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
-                  <EffectiveRules entity={{ kind: "component", id: c().id }} parent={product() ? entityLabel(product()!) : c().product} />
-                </section>
-              )}
-            </Show>
-            {/* What manages it, and a service's records, managed
-                and unmatched (#3633). Nothing renders on a quiet component. */}
-            <Show when={component()}>
-              {(c) => (
-                <RelationshipsPanel
-                  kind="component"
-                  id={c().id}
-                  canUpdate={can(me.data, "component", "update") && (Array.isArray(c().actions) ? c().actions!.includes("update") : true)}
-                  range={range()}
-                />
-              )}
-            </Show>
             {/* A simulated component says so, with its live hits (#890). */}
             <Show when={component()}>{(c) => <SimulationSection componentId={c().id} />}</Show>
               </div>

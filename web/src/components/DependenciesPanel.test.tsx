@@ -86,10 +86,10 @@ describe("DependenciesPanel", () => {
     const q = await mount();
     const up = within(q.getByTestId("dep-upstream"));
     const link = up.getByRole("link", { name: "Power conditioner" });
-    expect(link.getAttribute("href")).toBe(`/components/${PDU}`);
+    expect(link.getAttribute("href")).toBe(`/components/${PDU}?tab=relationships`);
     expect(up.getByText(/outlet 1/).textContent).toContain("Power");
     const down = within(q.getByTestId("dep-downstream"));
-    expect(down.getByRole("link", { name: "Touch panel" }).getAttribute("href")).toBe(`/components/${PANEL}`);
+    expect(down.getByRole("link", { name: "Touch panel" }).getAttribute("href")).toBe(`/components/${PANEL}?tab=relationships`);
     expect(down.getByRole("link", { name: "Room display" })).toBeTruthy();
     expect(down.getByText("degraded")).toBeTruthy();
     expect(down.getByText("outage")).toBeTruthy();
@@ -147,10 +147,27 @@ describe("DependenciesPanel", () => {
     expect(q.queryByTestId("leaf-dependencies")).toBeNull();
   });
 
-  it("says so in one line when it has no edges, and still offers Add", async () => {
+  it("is only a way to add one when it has no edges, and becomes the card once that opens", async () => {
     const q = await mount({ deps: { component: "bar-a", upstreams: [], dependents: [], hidden: 0 } });
-    expect(q.getByText("No dependencies recorded.")).toBeTruthy();
+    expect(q.queryByTestId("leaf-dependencies")).toBeNull();
+    expect(q.container.textContent).toBe("Add upstream");
+    fireEvent.click(q.getByRole("button", { name: "Add upstream" }));
+    expect(within(q.getByTestId("leaf-dependencies")).getByTestId("dep-form")).toBeTruthy();
+    fireEvent.click(q.getByRole("button", { name: "Cancel" }));
+    expect(q.queryByTestId("leaf-dependencies")).toBeNull();
+  });
+
+  it("draws only the side that has something", async () => {
+    const q = await mount({ deps: { ...trio, upstreams: [] } });
+    expect(q.queryByText("Upstream")).toBeNull();
+    expect(q.getByText("Downstream")).toBeTruthy();
     expect(q.getByRole("button", { name: "Add upstream" })).toBeTruthy();
+  });
+
+  it("links to the other component's Relationships tab, from both sides", async () => {
+    const q = await mount();
+    expect(q.getByRole("link", { name: "Power conditioner" }).getAttribute("href")).toBe(`/components/${PDU}?tab=relationships`);
+    expect(q.getByRole("link", { name: "Room display" }).getAttribute("href")).toBe(`/components/${DISPLAY}?tab=relationships`);
   });
 
   it("filters the picker and never offers the component itself", async () => {
@@ -225,7 +242,8 @@ describe("DependenciesPanel", () => {
     expect(within(dialog).getByText(/stops being a power upstream/)).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(q.server.callsTo("DELETE", `/components/${BAR}/dependencies/power/${PDU}`)).toHaveLength(1));
-    await waitFor(() => expect(q.getByText("Depends on nothing.")).toBeTruthy());
+    await waitFor(() => expect(q.queryByTestId("dep-upstream")).toBeNull());
+    expect(q.getByTestId("dep-downstream")).toBeTruthy();
   });
 
   it("removes nothing when the confirm is cancelled", async () => {

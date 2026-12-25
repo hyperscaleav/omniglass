@@ -75,6 +75,20 @@ export function upstreamOf(x: UpstreamRefs | null | undefined): Upstream | undef
 // The other end's own page.
 export const endHref = (kind: string, id: string) => (kind === "system" ? `/systems/${id}` : `/components/${id}`);
 
+// The same page where it lists what it is linked to (#4036): a component's
+// Relationships tab. A link that is there because of a relationship or a
+// dependency opens it, so its reader lands on the other side of that one.
+export const RELATIONSHIPS_TAB = "relationships";
+export const relationshipsHref = (kind: string, id: string) => (kind === "system" ? endHref(kind, id) : `${endHref(kind, id)}?tab=${RELATIONSHIPS_TAB}`);
+
+// managedCounts is how many systems and components a component manages or
+// schedules, each counted once however many records it is known by.
+export function managedCounts(rels: Relationship[] | undefined, componentId: string): { systems: number; components: number } {
+  const ends = (rels ?? []).filter((r) => PANEL_TYPES.has(r.type) && r.upstream_id === componentId);
+  const count = (kind: string) => new Set(ends.filter((r) => r.downstream_kind === kind).map((r) => r.downstream_id)).size;
+  return { systems: count("system"), components: count("component") };
+}
+
 // A PanelRow is one relationship seen from this page.
 export type PanelRow = {
   rel: Relationship;

@@ -41,6 +41,12 @@ import {
 } from "../lib/dependencies";
 import Tooltip from "./ui/Tooltip";
 import { withBase } from "../lib/base";
+import { relationshipsHref } from "../lib/relationships";
+
+// A row wraps rather than cut the name: in a side panel or on a phone its kind
+// and its health go under it (#4036).
+const ROW = "flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5";
+const NAME = "min-w-40 flex-1 break-words hover:underline";
 
 // DependenciesPanel is a component's dependency edges (#2428, #1648), both
 // ways: UPSTREAM is what this component needs (power from an outlet, a host,
@@ -52,7 +58,8 @@ import { withBase } from "../lib/base";
 // An edge is a fact about the dependent, so adding and removing are on the
 // UPSTREAM list and need update on this component (canUpdate, from the page's
 // own row); a downstream row is edited from the dependent's page. A viewer
-// sees both lists read-only. The server stays the authority: a cycle, a
+// sees both lists read-only. A side with nothing in it is not drawn, and with
+// nothing at all the card is only the button that adds the first (#4036). The server stays the authority: a cycle, a
 // self-reference, a repeated edge or a missing outlet is refused and its
 // reason shows in place, beside the form that asked.
 //
@@ -176,7 +183,8 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
   }
 
   const failure = () => depsQ.error;
-  const shown = () => !!failure() || props.canUpdate || upstreams().length + dependents().length + hidden() + proposals().length > 0;
+  const edges = () => upstreams().length + dependents().length + hidden();
+  const shown = () => !!failure() || edges() + proposals().length > 0 || (props.canUpdate && adding());
 
   const KindBadge = (p: { kind: DependencyKind; outlet?: string; port?: string; role?: string }) => (
     <Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-sm font-data" content={DEPENDENCY_KINDS.find((k) => k.kind === p.kind)?.hint}>
@@ -218,8 +226,8 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
   );
 
   const UpstreamRow = (p: { d: Dependency }) => (
-    <li data-testid={`dep-up-${edgeKey(p.d)}`} class="flex items-center gap-2 px-3 py-1.5">
-      <a href={withBase(`/components/${p.d.upstream_id}`)} class="min-w-0 flex-1 truncate hover:underline">{labelOf(p.d.upstream_id, p.d.upstream)}</a>
+    <li data-testid={`dep-up-${edgeKey(p.d)}`} class={ROW}>
+      <a href={withBase(relationshipsHref("component", p.d.upstream_id))} class={NAME}>{labelOf(p.d.upstream_id, p.d.upstream)}</a>
       <KindBadge kind={p.d.kind} outlet={p.d.outlet} port={p.d.port} role={p.d.role} />
       <PortDown d={p.d} upstream={labelOf(p.d.upstream_id, p.d.upstream)} />
       <PortUnknown d={p.d} upstream={labelOf(p.d.upstream_id, p.d.upstream)} />
@@ -234,15 +242,22 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
   );
 
   const DownstreamRow = (p: { dep: Dependent }) => (
-    <li data-testid={`dep-down-${p.dep.id}`} class="flex items-center gap-2 px-3 py-1.5">
-      <a href={withBase(`/components/${p.dep.id}`)} class="min-w-0 flex-1 truncate hover:underline">{labelOf(p.dep.id, p.dep.name)}</a>
+    <li data-testid={`dep-down-${p.dep.id}`} class={ROW}>
+      <a href={withBase(relationshipsHref("component", p.dep.id))} class={NAME}>{labelOf(p.dep.id, p.dep.name)}</a>
       <For each={p.dep.edges} keyed={edgeKey}>{(e) => <><KindBadge kind={e().kind} outlet={e().outlet} port={e().port} role={e().role} /><PortDown d={e()} upstream="This component" /><PortUnknown d={e()} upstream="This component" /></>}</For>
       <HealthBadge health={healthOf(p.dep.id)} size="sm" />
     </li>
   );
 
   return (
-    <Show when={shown()}>
+    <Show
+      when={shown()}
+      fallback={
+        <Show when={props.canUpdate && depsQ.data}>
+          <div><Button size="xs" icon={Plus} onClick={openForm}>Add upstream</Button></div>
+        </Show>
+      }
+    >
       <section data-testid="leaf-dependencies" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
         <Eyebrow
           class="flex-wrap gap-y-2"
@@ -325,11 +340,12 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
           </div>
         </Show>
 
-        <Show when={upstreams().length + downstream().length + hidden() > 0} fallback={<p class="mt-2 text-muted">No dependencies recorded.</p>}>
-        <div class="mt-3 grid gap-4 md:grid-cols-2">
+        <Show when={edges() > 0}>
+        <div class={["mt-3 grid gap-4", { "@3xl:grid-cols-2": upstreams().length > 0 && dependents().length + hidden() > 0 }]}>
+          <Show when={upstreams().length > 0 || further().length > 0}>
           <div class="flex min-w-0 flex-col gap-1.5">
             <Eyebrow label="Upstream" hint="What this component needs. If one of these is down, a power, host or path edge holds this component and explains why it stopped answering, and a signal edge explains why it has no signal. Its other alarms stand alone." />
-            <Show when={upstreams().length > 0} fallback={<p class="text-muted">Depends on nothing.</p>}>
+            <Show when={upstreams().length > 0}>
               <ul data-testid="dep-upstream" class="divide-y divide-base-300 rounded-field border border-base-300">
                 <For each={upstreams()} keyed={edgeKey}>{(d) => <UpstreamRow d={d()} />}</For>
               </ul>
@@ -340,17 +356,18 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
               </p>
             </Show>
           </div>
+          </Show>
+          <Show when={dependents().length + hidden() > 0}>
           <div class="flex min-w-0 flex-col gap-1.5">
             <Eyebrow label="Downstream" hint="What needs this component. If this one goes down, it holds those on power, host and path edges and explains why they stopped answering, and explains why those on signal edges have no signal. Their other alarms stand alone." />
-            <Show when={dependents().length + hidden() > 0} fallback={<p class="text-muted">Nothing depends on it.</p>}>
-              <ul data-testid="dep-downstream" class="divide-y divide-base-300 rounded-field border border-base-300">
-                <For each={downstream()} keyed={(dep) => dep.id}>{(dep) => <DownstreamRow dep={dep()} />}</For>
-                <Show when={hidden() > 0}>
-                  <li class="px-3 py-1.5 text-xs text-muted">and {hidden()} more you cannot see</li>
-                </Show>
-              </ul>
-            </Show>
+            <ul data-testid="dep-downstream" class="divide-y divide-base-300 rounded-field border border-base-300">
+              <For each={downstream()} keyed={(dep) => dep.id}>{(dep) => <DownstreamRow dep={dep()} />}</For>
+              <Show when={hidden() > 0}>
+                <li class="px-3 py-1.5 text-xs text-muted">and {hidden()} more you cannot see</li>
+              </Show>
+            </ul>
           </div>
+          </Show>
         </div>
         </Show>
 

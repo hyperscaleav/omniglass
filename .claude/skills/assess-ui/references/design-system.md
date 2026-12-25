@@ -193,6 +193,14 @@ a location holding none or several renders its own subject card,
   line above a detail view: the subject card's header carries its facts. A list whose items hold
   their own queries iterates stable ids, never the objects a fresh read hands back: iterating
   objects rebuilt each card on every read, and each rebuilt card refetched, a request storm.
+- **An Overview only sums up (#4036).** The architect's rule: "Overview is for summarizing things. If
+  significant configuration or drill down or filtering and sorting is required, it belongs on a different
+  tab." A component's Overview keeps its alarms, its starred values, how it is collected and counts; each
+  count (`RelationshipCounts`) opens its list on the tab that holds it, and that list is read when the tab
+  opens. A tab with something waiting for a person wears the count, as in **Relationships (3)**.
+- **A tab rail is one line at every width (#4036).** `TabRail` never wraps: on a phone the tabs scroll
+  sideways under a fade on the side that holds more, the active one is kept in view, and the page's control
+  stays beside them, with a short name when there is no room for the long one (`24h` for Last 24 hours).
 - **A fleet blade is its detail page, reflowed.** A component, system or location opened in a
   blade renders the body its page renders (`ComponentDetail`, `SystemDetail`, `LocationDetail`,
   each `{ id, host: "page" | "blade" }`, ADR-2423): the same sections, tabs and actions. The page

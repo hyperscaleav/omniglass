@@ -38,6 +38,10 @@ export const KIND_HINTS: Record<string, string> = {
 export const LIST_MOST = 1000;
 export const DECIDE_MOST = 500;
 
+// waitingCount is how many items a list of them says it has: one at the most a
+// read lists may have more.
+export const waitingCount = (n: number) => (n >= LIST_MOST ? `${LIST_MOST}+` : `${n}`);
+
 export async function listApprovals(kind: string, location: string, upstream = ""): Promise<Approval[]> {
   const { data, error } = await api.GET("/approvals", {
     params: { query: { kind: kind || undefined, location: location || undefined, upstream: upstream || undefined } },

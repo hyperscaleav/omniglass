@@ -16,7 +16,7 @@ import { rel } from "../lib/format";
 import { revalidated, useRead } from "../lib/read";
 import { describeError } from "../lib/format";
 import { reportedEventsQuery, reportedLogsQuery, reportedValuesQuery } from "../lib/reported";
-import { endHref, instanceTip, joinVerbs, otherLabel, sentence, worstFreshness, type PanelEnd, type PanelRow, type SubjectKind } from "../lib/relationships";
+import { relationshipsHref, instanceTip, joinVerbs, otherLabel, sentence, worstFreshness, type PanelEnd, type PanelRow, type SubjectKind } from "../lib/relationships";
 import type { TimeRange } from "../lib/time_range";
 import type { RecordValue, UnmatchedRecord } from "../lib/service_records";
 import FlatTable, { type FlatColumn } from "./FlatTable";
@@ -110,7 +110,7 @@ export function EndPanel(props: {
       headerExtra={
         <a
           class="link link-hover inline-flex items-center gap-1 text-sm"
-          href={withBase(endHref(who().thing.kind, who().thing.id))}
+          href={withBase(relationshipsHref(who().thing.kind, who().thing.id))}
           aria-label={`Open ${who().thing.label}`}
           data-testid="related-open-page"
         >
@@ -127,7 +127,7 @@ export function EndPanel(props: {
         </Show>
         <p data-testid="related-line" class="text-base-content/80">
           {relatedVerbs(props.end)}{" "}
-          <a data-testid="related-manager" class="font-medium underline decoration-base-content/40 underline-offset-2 hover:decoration-current" href={withBase(endHref("component", who().manager.id))}>{who().manager.label}</a>
+          <a data-testid="related-manager" class="font-medium underline decoration-base-content/40 underline-offset-2 hover:decoration-current" href={withBase(relationshipsHref("component", who().manager.id))}>{who().manager.label}</a>
         </p>
         <Show when={failure()}>
           {(err) => (

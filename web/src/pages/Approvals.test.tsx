@@ -102,7 +102,9 @@ describe("Approvals", () => {
     expect(screen.getAllByRole("columnheader").map((h) => h.textContent!.trim()).slice(1)).toEqual(["Kind", "Record", "Matched on", "Links to", "Proposed"]);
     expect(within(row).getByText("Link move")).toBeTruthy();
     expect(within(row).getByText("D-500")).toBeTruthy();
-    expect(within(row).getByText("UCC platform")).toBeTruthy();
+    // The service opens where its links are (#4036); a choice opens what it is.
+    expect(within(row).getByRole("link", { name: "UCC platform" }).getAttribute("href")).toBe(`/components/${cloud.id}?tab=relationships`);
+    expect(within(row).getByRole("link", { name: "codec-4" }).getAttribute("href")).toMatch(/^\/components\/[^?]+$/);
     expect(within(row).getByTestId("matched-on").textContent).toBe("Serial number SN5");
     // The proposed thing first, then where the link is now.
     const links = within(row).getByTestId("approval-links");

@@ -1,8 +1,8 @@
 # Add and remove a component dependency (#2428): the headquarters conference
 # room's power device (hq-divisible-conference-1-power-1, the world's power
 # feeds) powers its video bar, displays, DSP, amplifier, codec and control
-# processor, so its Dependencies panel reads nothing upstream and those
-# downstream. Making the video bar a power upstream of the power device would
+# processor, so its Relationships tab lists those
+# downstream and nothing upstream. Making the video bar a power upstream of the power device would
 # close a loop (a cycle is judged within one kind of dependency), so the server
 # refuses it in place; the network switch is then a real upstream, added and
 # removed again. The picker lists the whole fleet, so it is filtered to the
@@ -16,6 +16,8 @@ steps:
     caption: Open the power device.
   - click: 'aside[data-blade] button[aria-label=Expand]'
     caption: Expand it to the component's view.
+  - click: '[data-testid=component-detail] [role=tab]:text-is("Relationships")'
+    caption: What it is linked to is on its Relationships tab.
   - click: { role: button, name: Add upstream }
     caption: Dependencies lists what it needs and what needs it. Add an upstream; the picker never offers the device itself.
   - type: { target: 'input[aria-label="Filter components"]', text: hq-divisible-conference-1 }
@@ -42,6 +44,6 @@ steps:
     caption: Remove it again. A confirm says what changes first.
   - click: '[role=alertdialog] button:has-text("Remove")'
     caption: Confirm.
-  - wait: { selector: '[data-testid=leaf-dependencies]:has-text("Depends on nothing")' }
+  - wait: { selector: '[data-testid=leaf-dependencies]:not(:has([data-testid=dep-upstream]))' }
     caption: The edge is gone; the power device still feeds everything downstream.
     poster: true

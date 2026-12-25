@@ -78,7 +78,7 @@ That key is never written to the browser or the address, and the row starts open
 
 A **detail view** is one per system, with its location as context
 ([ADR-0139](/developer/architecture/decisions/adr-0139/)): a location card above the system card, then tabs that are URL
-facts (`?tab=`), Overview, Telemetry, Timeline, and Configure for a caller who may change it, the same four for a system and a component. A
+facts (`?tab=`), Overview, Telemetry, Timeline, and Configure for a caller who may change it. A component has Relationships before Configure: its Overview only sums up, and a list to search, filter or change is on another tab. A
 location holding exactly one system lands on that system; a component's view carries its location
 card. Where a view lands is pure (`web/src/lib/detail.ts`).
 
