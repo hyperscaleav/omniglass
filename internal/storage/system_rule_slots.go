@@ -96,46 +96,62 @@ func (p *PG) systemRuleSlots(ctx context.Context, q txQuerier, systemID string) 
 // the systems with a slot on a choice's alternate, whose slots
 // applyChoiceActivity then marks in use or not (a system with none has every
 // slot in use, so the read that decides it is not made for it).
+//
+// It reads the rows of the batch's own systems and no others, however large the
+// fleet. Each table is asked for the batch's rows by its index before anything is
+// joined. A join from the slots outward does not do that: Postgres can't carry the
+// batch's systems through an outer join, so it read every fill, link and member in
+// the fleet for each batch, and a pass over the fleet cost its square.
 func systemRuleSlotsMany(ctx context.Context, q txQuerier, systemIDs []string) (map[string]map[string]*ruleSlot, map[string]bool, error) {
 	rows, err := q.Query(ctx, `
+		with link as materialized (
+			select l.id, l.downstream_system_id as system_id, l.upstream_component_id as component_id
+			from manages_relationship l where l.downstream_system_id = any($1::uuid[]) and l.ended_at is null),
 		-- what each service says of each system, over all its links to it: one that
 		-- never reported the system has no row
-		with listed as (
-			select l.downstream_system_id as system_id, l.upstream_component_id as service_id, `+linksMissingSinceSQL+` as missing_since
-			from manages_relationship l join manages_relationship_live v on v.relationship_id = l.id
-			where l.downstream_system_id = any($1::uuid[]) and l.ended_at is null
-			group by l.downstream_system_id, l.upstream_component_id)
+		listed as (
+			select k.system_id, k.component_id as service_id, `+linksMissingSinceSQL+` as missing_since
+			from link k join manages_relationship_live v on v.relationship_id = k.id
+			where v.relationship_id = any(array(select id from link))
+			group by k.system_id, k.component_id),
+		member as materialized (
+			select m.id, m.downstream_system_id as system_id, m.upstream_component_id as component_id, m.upstream_system_id as child_id
+			from membership_relationship m where m.downstream_system_id = any($1::uuid[])),
+		fill as materialized (
+			select f.system_id, f.slot_id, f.position, f.route_instance, f.membership_relationship_id as member_id, f.manages_relationship_id is not null as service,
+				coalesce(m.component_id, k.component_id) as component_id, m.child_id
+			from slot_fill f left join member m on m.id = f.membership_relationship_id left join link k on k.id = f.manages_relationship_id
+			where f.system_id = any($1::uuid[])),
+		thing as materialized (
+			select c.id, c.name, pk.kind from component c join product pk on pk.id = c.product_id
+			where c.id = any(array(select component_id from member where component_id is not null union select component_id from link)))
 		select s.id::text, r.name, coalesce(o.expected_input, r.expected_input, ''), coalesce(o.quorum, r.quorum),
 			coalesce(array_agg(coalesce(c.id, cs.id)::text order by ra.position) filter (where coalesce(c.id, cs.id) is not null), '{}'),
 			coalesce(array_agg(coalesce(c.name, cs.name) order by ra.position) filter (where coalesce(c.id, cs.id) is not null), '{}'),
 			coalesce(array_agg(coalesce(ra.route_instance, '') order by ra.position) filter (where coalesce(c.id, cs.id) is not null), '{}'),
 			coalesce(array_agg(cs.id is not null order by ra.position) filter (where coalesce(c.id, cs.id) is not null), '{}'),
-			coalesce(array_agg(ra.manages_relationship_id is not null order by ra.position) filter (where coalesce(c.id, cs.id) is not null), '{}'),
-			coalesce(array_agg(coalesce(pk.kind, '') order by ra.position) filter (where coalesce(c.id, cs.id) is not null), '{}'),
+			coalesce(array_agg(ra.service order by ra.position) filter (where coalesce(c.id, cs.id) is not null), '{}'),
+			coalesce(array_agg(coalesce(c.kind, '') order by ra.position) filter (where coalesce(c.id, cs.id) is not null), '{}'),
 			coalesce(array_agg(fr.missing_since order by ra.position) filter (where coalesce(c.id, cs.id) is not null), '{}'),
 			exists (select 1 from system_slot x where `+slotOfSystemSQL("x", "s")+` and x.alternate_id is not null)
 		from system s
 		join system_slot r on `+slotOfSystemSQL("r", "s")+`
 		left join system_slot_override o on o.system_id = s.id and o.slot_id = r.id
-		left join (slot_fill ra left join membership_relationship ram on ram.id = ra.membership_relationship_id
-				left join manages_relationship ral on ral.id = ra.manages_relationship_id
-				left join listed fr on fr.system_id = ra.system_id and fr.service_id = ral.upstream_component_id)
+		left join (fill ra left join listed fr on fr.system_id = ra.system_id and fr.service_id = ra.component_id and ra.service)
 			on ra.system_id = s.id and ra.slot_id = r.id
 				-- a service that never reported this system's record is not in the slot yet
-				and (ra.manages_relationship_id is null or fr.service_id is not null)
-		left join component c on c.id = coalesce(ram.upstream_component_id, ral.upstream_component_id)
-		left join product pk on pk.id = c.product_id
-		left join system cs on cs.id = ram.upstream_system_id
+				and (not ra.service or fr.service_id is not null)
+		left join thing c on c.id = ra.component_id
+		left join (select y.id, y.name from system y where y.id = any(array(select child_id from member where child_id is not null))) cs on cs.id = ra.child_id
 		where s.id = any($1::uuid[])
 		group by s.id, r.id, r.name, o.expected_input, r.expected_input, o.quorum, r.quorum
 		union all
 		-- the components in no slot of the system, as one slot of no name
-		select m.downstream_system_id::text, '', '', 0, array_agg(c.id::text order by c.name, c.id), array_agg(c.name order by c.name, c.id),
-			array_agg(''::text), array_agg(false), array_agg(false), array_agg(pk.kind order by c.name, c.id), array_agg(null::timestamptz), false
-		from membership_relationship m join component c on c.id = m.upstream_component_id join product pk on pk.id = c.product_id
-		where m.downstream_system_id = any($1::uuid[]) and m.upstream_component_id is not null
-		  and not exists (select 1 from slot_fill ra where ra.membership_relationship_id = m.id)
-		group by m.downstream_system_id`, systemIDs)
+		select m.system_id::text, '', '', 0, array_agg(c.id::text order by c.name, c.id), array_agg(c.name order by c.name, c.id),
+			array_agg(''::text), array_agg(false), array_agg(false), array_agg(c.kind order by c.name, c.id), array_agg(null::timestamptz), false
+		from member m join thing c on c.id = m.component_id
+		where not exists (select 1 from fill ra where ra.member_id = m.id)
+		group by m.system_id`, systemIDs)
 	if err != nil {
 		return nil, nil, fmt.Errorf("storage: rule slots of %d systems: %w", len(systemIDs), err)
 	}
