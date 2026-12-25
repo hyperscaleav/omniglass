@@ -83,7 +83,7 @@ const NameLink = (p: { href?: string; tip?: string; children: JSX.Element }) => 
 );
 
 const on = (r: QueueRow) => (
-  <span class="inline-flex min-w-0 items-center gap-1.5">
+  <span class="inline-flex min-w-0 items-center gap-1.5 align-bottom">
     <SubjectIcon kind={isSystemAlarm(r.of) ? "system" : "component"} />
     <NameLink href={isSystemAlarm(r.of) ? r.of.system_id && `/systems/${r.of.system_id}` : `/components/${r.of.component_id}`}>{r.component}</NameLink>
   </span>
