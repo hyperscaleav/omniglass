@@ -936,7 +936,7 @@ func (b busySource) Decide(ctx context.Context, p *storage.PG, tx pgx.Tx, actor 
 // One whose slot never holds still is refused as changed, like any item that is no
 // longer what was shown, and the item after it is still decided.
 func TestAnApprovalWhoseSlotNeverHoldsStillIsRefusedAsChanged(t *testing.T) {
-	// Serial, as TestAnotherKindPlugsIn.
+	// Serial: it adds a source to the process-wide registry, as TestAnotherKindPlugsIn does.
 	r := newMatchRig(t)
 	var tries []string
 	storage.AddApprovalSourceForTest(t, busySource{fakeSource{decided: &tries}})
