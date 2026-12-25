@@ -14330,7 +14330,7 @@ components:
       additionalProperties: false
       properties:
         observed_at:
-          description: "When the reading was last observed: the last run that delivered it, which advances while the reading stands still (ts is when it last changed). On the authenticated reading it is when that answer was last given. Absent until a run delivers it, and on the responsive reading while a refusal holds that rung, which the probe then no longer climbs"
+          description: "When the reading was last observed: the last run that delivered it, which advances while the reading stands still (ts is when it last changed). On the authenticated reading it is when that answer was last given. Absent until a run delivers it, on the responsive reading while a refusal holds that rung, which the probe then no longer climbs, and on the authenticated reading while the sign-in itself is refused, which is then not sent again"
           format: date-time
           type: string
         reason:

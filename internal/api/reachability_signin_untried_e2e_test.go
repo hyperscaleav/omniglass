@@ -132,7 +132,13 @@ func TestReachabilitySaysTheSignInWasNotTriedWhileTheTransportIsDown(t *testing.
 			if a.Untried != want.untried || a.Value != want.answer || !a.TS.Equal(at) {
 				t.Errorf("%s authenticated = %+v, want untried=%v keeping %q at %s", want.endpoint, *a, want.untried, want.answer, at)
 			}
-			if a.ObservedAt == nil || !a.ObservedAt.Equal(given) {
+			// Under a refusal of the sign-in nothing signs in, so a later run's
+			// stamp is no new answer: ts alone says when it was given.
+			if want.endpoint == "gate-signin" {
+				if a.ObservedAt != nil {
+					t.Errorf("%s authenticated observed_at = %v, want none while the refusal holds", want.endpoint, a.ObservedAt)
+				}
+			} else if a.ObservedAt == nil || !a.ObservedAt.Equal(given) {
 				t.Errorf("%s authenticated observed_at = %v, want when the answer was last given %s", want.endpoint, a.ObservedAt, given)
 			}
 		}

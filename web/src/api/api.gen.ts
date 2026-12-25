@@ -10816,7 +10816,7 @@ export const ReachEndpointBodyPending = {
 } as const;
 
 export type ReachReadingBody = {
-  /** When the reading was last observed: the last run that delivered it, which advances while the reading stands still (ts is when it last changed). On the authenticated reading it is when that answer was last given. Absent until a run delivers it, and on the responsive reading while a refusal holds that rung, which the probe then no longer climbs */
+  /** When the reading was last observed: the last run that delivered it, which advances while the reading stands still (ts is when it last changed). On the authenticated reading it is when that answer was last given. Absent until a run delivers it, on the responsive reading while a refusal holds that rung, which the probe then no longer climbs, and on the authenticated reading while the sign-in itself is refused, which is then not sent again */
   observed_at?: string;
   /** Why the transport rung reads as it does (endpoint-responsive-reason), on a udp or snmp endpoint's responsive reading: refused (the port answered ICMP port-unreachable, so it is closed), timeout (silence, which proves nothing about the host), or responded. Absent on a reading stored before the outpost wrote a reason */
   reason?: string;

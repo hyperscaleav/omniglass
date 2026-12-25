@@ -381,7 +381,8 @@ So while the transport rung is down, the sign-in is not being tried, and the las
 one. The reachability read says so: its `authenticated` reading carries `untried: true`, with that
 last `value`, `ts` (when it last changed) and `observed_at` (when it was last given). The console, the
 CLI and MCP all read this one answer. The stored `endpoint-authenticated` history does not change. A
-refusal holding the transport rung reads the same way. A refused sign-in does not: that `no` stands.
+refusal holding the transport rung reads the same way. A refused sign-in does not: that `no` stands,
+with `ts` alone, since nothing signs in again while it holds.
 
 The ladder is declared in the spec (`ladder.ping`, `ladder.transport`, `ladder.session`), defaulted
 from the transport, so most drivers declare nothing.
