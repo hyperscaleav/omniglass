@@ -1,6 +1,7 @@
 import { For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import Drawer from "./Drawer";
+import InfoTip from "./InfoTip";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
 import Freshness, { type FreshnessState } from "./Freshness";
@@ -281,7 +282,10 @@ export function UnmatchedPanel(props: { record: UnmatchedRecord; title: string; 
   return (
     <Drawer open={!props.closing} wide onClose={props.onClose} title={<span class="flex min-w-0 items-center gap-2">{props.icon}<span class="truncate">{props.title}</span></span>}>
       <div data-testid="related-panel" class="flex flex-col gap-4 text-sm">
-        <p class="text-base-content/80">Not matched to a system or component yet. Its values are kept, and show there once it is matched.</p>
+        <span class="flex items-center gap-1.5 text-faint">
+          <span class="badge badge-sm badge-ghost">unmatched</span>
+          <InfoTip text="Not matched to a system or component yet. Its values are kept, and show there once it is matched." label="unmatched" />
+        </span>
         <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-xs">
           <dt class="text-faint">ID</dt>
           <dd class="font-data break-all">{u().value}</dd>

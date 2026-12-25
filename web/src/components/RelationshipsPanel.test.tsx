@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
+import { tipOf } from "../test-tip";
 import { cleanup, render, fireEvent, screen, waitFor, within } from "../testing/render";
 import RelationshipsPanel from "./RelationshipsPanel";
 import { type Chip } from "../lib/predicate";
@@ -806,7 +807,7 @@ describe("RelationshipsPanel", () => {
         fireEvent.click(screen.getByRole("button", { name: "Close" }));
         await waitFor(() => expect(screen.queryByTestId("related-panel")).toBeNull());
         fireEvent.click(q.getByTestId("approval-link_move-dev-42"));
-        expect(flat(await screen.findByTestId("pending-panel"))).toContain("now on Codec 1");
+        expect(flat(await screen.findByTestId("pending-panel"))).toContain("Linked nowCodec 1");
       });
 
       it("says another record has it too, on a link that does not say which", async () => {
@@ -1267,6 +1268,8 @@ describe("RelationshipsPanel", () => {
       });
       const panel = await openUnmatched(q);
       expect(flat(panel)).toContain("zr-annex-1");
+      expect(within(panel).queryByText(/Its values are kept/)).toBeNull();
+      expect(await tipOf(within(panel).getByRole("button", { name: "More about unmatched" }))).toBe("Not matched to a system or component yet. Its values are kept, and show there once it is matched.");
       expect(flat(panel)).toContain("Heard12 times");
       expect(flat(panel)).toContain("First heard10m ago");
       expect(flat(panel)).toContain("Last heard40s ago");
@@ -1398,7 +1401,8 @@ describe("RelationshipsPanel", () => {
       const q = await mount({ id: CODEC, approvals: [approvalOf("dev-9", ["codec-1", "panel-1"])], routes: { [APPROVE]: (req: Req) => ((sent = req.body), { results: [{ id: "item-dev-9", outcome: "approved" }] }) } });
       expect([names(q), how(things(q)[0]!)]).toEqual([["UCC Platform"], "managed by"]);
       fireEvent.click(things(q)[0]!);
-      expect(flat(await screen.findByTestId("pending-panel"))).toContain("This record fits 2 things. Approving links it to this one, and rejecting turns it down for all of them.");
+      expect(flat(await screen.findByTestId("pending-panel"))).toContain("Matches2 things");
+      expect(await tipOf(within(screen.getByRole("dialog")).getByRole("button", { name: "More about Matches" }))).toBe("Approving links it to this one, and rejecting turns it down for all of them.");
       fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Approve" }));
       await waitFor(() => expect(sent).toEqual({ items: [{ id: "item-dev-9", choice: CODEC }] }));
     });

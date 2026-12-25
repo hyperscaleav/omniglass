@@ -1,8 +1,9 @@
 import { For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { DecisionSaid, ItemNotes, ThingLink } from "./ApprovalPieces";
+import { DecisionSaid, ItemNotes, LinkedNow, ThingLink, linkedNow } from "./ApprovalPieces";
 import Button from "./Button";
 import Drawer from "./Drawer";
+import InfoTip from "./InfoTip";
 import PendingEvidence from "./PendingEvidence";
 import Time from "./Time";
 import { Check, X } from "./icons";
@@ -25,7 +26,7 @@ export default function PendingPanel(props: { row: ShownRow; ofOne: boolean; d: 
   const picks = () => !r().other && choices().length > 0;
   const chosen = () => r().choice ?? props.d.chosen(r());
   const target = () => (picks() ? choices().find((c) => c.id === props.d.chosen(r())) : r().other);
-  const Row = (p: { k: string; children: JSX.Element }) => (<><dt class="text-faint">{p.k}</dt><dd class="min-w-0">{p.children}</dd></>);
+  const Row = (p: { k: string; hint?: string; children: JSX.Element }) => (<><dt class="flex items-center gap-1 self-start text-faint">{p.k}<Show when={p.hint}>{(h) => <InfoTip text={h()} label={p.k} />}</Show></dt><dd class="min-w-0">{p.children}</dd></>);
   const ready = () => !a() || mayApprove(a()!, chosen());
   // One that went through closes the panel; a refusal is said here, with the row still
   // open. The values a system's link brings have no commands with them.
@@ -67,6 +68,7 @@ export default function PendingPanel(props: { row: ShownRow; ofOne: boolean; d: 
         <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5 text-xs">
           <Row k="Relationship">{joinedWords(r())}</Row>
           <Show when={!picks() && r().where}><Row k="Location">{r().where}</Row></Show>
+          <Show when={a() && linkedNow(a()!)}><Row k="Linked now"><LinkedNow item={a()!} wheres={props.wheres} /></Row></Show>
           <Show when={r().record}><Row k="Record"><span class="break-all font-data">{r().record}</span></Row></Show>
           <Show when={r().what}>{(w) => <Row k="Reported as">{w()}</Row>}</Show>
           <Show when={a()}>
@@ -77,14 +79,14 @@ export default function PendingPanel(props: { row: ShownRow; ofOne: boolean; d: 
               </Row>
             )}
           </Show>
+          <Show when={a()?.kind === "ambiguous_match" && !picks()}>
+            <Row k="Matches" hint="Approving links it to this one, and rejecting turns it down for all of them.">{a()!.more ? `more than ${a()!.found - 1}` : a()!.found} things</Row>
+          </Show>
           <Show when={a()?.proposed_at ?? r().proposal?.proposed_at}>{(at) => <Row k="Pending since"><Time iso={at()} now={props.now} /></Row>}</Show>
           <Show when={a()}><Row k="Comes through">{toSystem() ? "Values" : "Values and commands"}</Row></Show>
         </dl>
         <Show when={r().proposal}>{(p) => <PendingEvidence proposal={p()} />}</Show>
-        <Show when={a()?.kind === "ambiguous_match" && !picks()}>
-          <p class="text-xs text-muted">This record fits {a()!.more ? `more than ${a()!.found - 1}` : a()!.found} things. Approving links it to this one, and rejecting turns it down for all of them.</p>
-        </Show>
-        <Show when={a()}>{(x) => <div class="flex flex-col text-xs"><ItemNotes item={x()} wheres={props.wheres} chosen={chosen()} ofOne={props.ofOne} /></div>}</Show>
+        <Show when={a()}>{(x) => <div class="flex flex-col text-xs"><ItemNotes item={x()} chosen={chosen()} ofOne={props.ofOne} /></div>}</Show>
       </div>
     </Drawer>
   );

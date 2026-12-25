@@ -108,7 +108,7 @@ describe("Approvals", () => {
     expect(within(row).getByTestId("matched-on").textContent).toBe("Serial number SN5");
     // The proposed thing first, then where the link is now.
     const links = within(row).getByTestId("approval-links");
-    await waitFor(() => expect(links.textContent!.replace(/\s+/g, " ")).toBe("codec-4now on codec-3, HQ / Wilkins"));
+    await waitFor(() => expect(links.textContent!.replace(/\s+/g, " ")).toBe("codec-4Linked now: codec-3, HQ / Wilkins"));
     // The record reads on one line, whole in its tip.
     expect(within(row).getByText("D-500").className).toContain("whitespace-nowrap");
     expect(screen.getByTestId("approvals-count").textContent).toBe("3");

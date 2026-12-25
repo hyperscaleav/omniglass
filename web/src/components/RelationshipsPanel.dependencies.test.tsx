@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { tipOf } from "../test-tip";
 import { render, fireEvent, waitFor, within, screen } from "../testing/render";
 import RelationshipsPanel from "./RelationshipsPanel";
 import { type Dependencies, type Dependency, type Proposal } from "../lib/dependencies";
@@ -127,10 +128,11 @@ describe("the dependencies on a Relationships tab", () => {
     expect(q.getAllByRole("columnheader").map(flat)).toEqual(["Name", "Relationship", "Status"]);
   });
 
-  it("says in the panel what the dependency means, and links the other's page", async () => {
+  it("states what the dependency is in the panel, keeps what it means on the (i), and links the other's page", async () => {
     const q = await mount();
     const panel = await open(q, "Room display", /path for/);
-    expect(flat(panel)).toContain("It is reached through this component, at that port.");
+    expect(flat(panel)).toBe("Relationshippath forStatusoutage");
+    expect(await tipOf(within(panel).getByRole("button", { name: "More about Relationship" }))).toContain("It is reached through this component, at that port.");
     expect(screen.getByTestId("related-open-page").getAttribute("href")).toBe(`/components/${DISPLAY}?tab=relationships`);
   });
 
@@ -152,10 +154,13 @@ describe("the dependencies on a Relationships tab", () => {
     expect(rows(q)).toHaveLength(4);
   });
 
-  it("marks the upstream that is holding this component right now", async () => {
+  it("marks the upstream that is holding this component right now, and says so in its panel", async () => {
     const q = await mount({ holdBy: PDU });
     expect(rowOf(q, "Power conditioner", /power/).getByTestId("dep-holding")).toBeTruthy();
     expect(q.getAllByTestId("dep-holding")).toHaveLength(1);
+    const panel = await open(q, "Power conditioner", /power/);
+    expect(flat(panel)).toContain("holding this");
+    expect(await tipOf(within(panel).getByRole("button", { name: "More about holding this" }))).toBe("It does not answer, so this component's endpoints wait until it does.");
   });
 
   it("names a holder further up the chain that is not a direct upstream", async () => {
@@ -355,7 +360,9 @@ describe("the dependencies on a Relationships tab", () => {
     const up = { ...edge("bar-a", "switch-1", "path"), port: "ge3", port_state: "down" } as Dependency;
     const q = await mount({ deps: { ...trio, upstreams: [up] } });
     expect(rowOf(q, "Core switch", /^path through, port ge3$/).getByTestId("dep-port-down")).toBeTruthy();
-    expect(flat(await open(q, "Core switch", /^path through/))).toContain("Core switch reports port ge3 down");
+    const panel = await open(q, "Core switch", /^path through/);
+    expect(flat(panel)).toContain("Portge3port down");
+    expect(await tipOf(within(panel).getByRole("button", { name: "More about port down" }))).toContain("Core switch reports it down");
   });
 
   it("marks no port down while the switch reports it up", async () => {
@@ -370,6 +377,7 @@ describe("the dependencies on a Relationships tab", () => {
     const q = await mount({ deps: { ...trio, upstreams: [up] } });
     expect(q.queryByTestId("dep-port-down")).toBeNull();
     expect(rowOf(q, "Core switch", /^path through, port Ge3$/).getByTestId("dep-port-unknown")).toBeTruthy();
+    expect(flat(await open(q, "Core switch", /^path through/))).toContain("PortGe3no link reported");
   });
 
   it("marks a dependent's port the switch reports down or no link on, on the switch's own page", async () => {

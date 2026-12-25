@@ -60,9 +60,18 @@ export function ChoicePicker(props: { item: Approval; wheres: ReadonlyMap<string
   );
 }
 
-// ItemNotes is what else approving an item means: choices the reader cannot see,
-// what it is linked to now, and what they are missing to approve it.
-export function ItemNotes(props: { item: Approval; wheres: ReadonlyMap<string, string>; chosen: string; ofOne?: boolean }): JSX.Element {
+// LinkedNow is what a pending item's record is linked to today: its name and where it
+// is, or that the reader cannot see it.
+export const linkedNow = (a: Approval): boolean => !!movesFrom(a) || (a.kind !== "re_point" && !!a.current_hidden);
+export const LinkedNow = (p: { item: Approval; wheres: ReadonlyMap<string, string> }): JSX.Element => (
+  <Show when={movesFrom(p.item)} fallback="something you cannot see">
+    {(cur) => <><ThingLink {...cur()} /><Show when={p.wheres.get(cur().id)}>{(w) => <>, {w()}</>}</Show></>}
+  </Show>
+);
+
+// ItemNotes is what else approving an item means: choices the reader cannot see and what
+// they are missing to approve it.
+export function ItemNotes(props: { item: Approval; chosen: string; ofOne?: boolean }): JSX.Element {
   const a = () => props.item;
   const choices = () => a().choices ?? [];
   const hidden = () => Math.max(0, named(a()) - choices().length);
@@ -73,17 +82,6 @@ export function ItemNotes(props: { item: Approval; wheres: ReadonlyMap<string, s
       </Show>
       <Show when={a().more}>
         <span class="text-faint">and more besides</span>
-      </Show>
-      <Show when={movesFrom(a())}>
-        {(cur) => (
-          <span class="text-faint">
-            now on <ThingLink {...cur()} />
-            <Show when={props.wheres.get(cur().id)}>{(w) => <>, {w()}</>}</Show>
-          </span>
-        )}
-      </Show>
-      <Show when={a().kind !== "re_point" && a().current_hidden}>
-        <span class="text-faint">now on something you cannot see</span>
       </Show>
       <For each={missingLines(a(), props.chosen || undefined, props.ofOne)}>
         {(m) => (

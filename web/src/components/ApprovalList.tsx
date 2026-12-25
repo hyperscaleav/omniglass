@@ -1,7 +1,7 @@
 import { For, Show, createMemo } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
-import { ChoicePicker, DecisionButtons, DecisionSaid, ItemNotes, ThingLink, movesFrom, type Choice } from "./ApprovalPieces";
+import { ChoicePicker, DecisionButtons, DecisionSaid, ItemNotes, LinkedNow, ThingLink, linkedNow, movesFrom, type Choice } from "./ApprovalPieces";
 import Eyebrow from "./Eyebrow";
 import InfoTip from "./InfoTip";
 import MatchedOn from "./MatchedOn";
@@ -212,7 +212,8 @@ function LinksTo(props: { item: Approval; wheres: ReadonlyMap<string, string>; c
       >
         <ChoicePicker item={a()} wheres={props.wheres} chosen={props.chosen} onChoose={props.onChoose} />
       </Show>
-      <ItemNotes item={a()} wheres={props.wheres} chosen={props.chosen} />
+      <Show when={linkedNow(a())}><span class="text-faint">Linked now: <LinkedNow item={a()} wheres={props.wheres} /></span></Show>
+      <ItemNotes item={a()} chosen={props.chosen} />
     </div>
   );
 }
