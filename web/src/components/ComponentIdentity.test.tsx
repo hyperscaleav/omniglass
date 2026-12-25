@@ -46,7 +46,8 @@ describe("ComponentIdentity", () => {
 
   it("opens the hint on a tap, where there is no hover", async () => {
     render(() => <ComponentIdentity productName="relay-c1" product={product} values={[serial]} />);
-    fireEvent(screen.getByTestId("identity-value"), Object.assign(new MouseEvent("click", { bubbles: true }), { pointerType: "touch" }));
+    const value = screen.getByTestId("identity-value");
+    for (const type of ["pointerdown", "pointerup", "click"]) fireEvent(value, Object.assign(new MouseEvent(type, { bubbles: true }), { pointerType: "touch" }));
     expect((await screen.findByRole("tooltip")).textContent).toBe("Read by relay's system poll over https.");
   });
 
