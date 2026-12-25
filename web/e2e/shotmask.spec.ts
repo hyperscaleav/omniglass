@@ -83,9 +83,9 @@ const tableRow = (cellWidth: number) => (value: string) => `
   <tbody><tr><td><span class="num">${value}</span></td><td>dev</td><td>create</td></tr></tbody>
 </table>`;
 
-// The location header's row (LocationDetail.tsx, EntityBlade.tsx): the verdict,
-// the since span, then the tag pill, which follows the since span on its line and
-// so sits where the span's text ends.
+// A header row of the shape a mask has to handle: a badge, a value a clock
+// changes, then a pill that sits where that value's text ends. No header prints
+// such a value since #4050; the masks still have to cope with one.
 const bladeRow = (value: string) => `
 <style>${baseStyle}</style>
 <aside style="width: 448px; padding: 20px; box-sizing: border-box">
@@ -149,34 +149,6 @@ const cases: {
     wide: "11h ago",
     pinned: 170,
   },
-  {
-    name: "the entity blade's since-line",
-    page: "user-guide/fleet-setup/entities.md",
-    shot: "entity-blade",
-    value: "[data-testid=since-line]",
-    markup: bladeRow,
-    narrow: "since Oct 4, 06:59 PM · 9s",
-    wide: "since Oct 24, 01:57 AM · 17s",
-    keeps: [".badge", ".pill"],
-  },
-  // The other three shots mask the same since-line the same way, on the location
-  // header every one of them renders.
-  ...(
-    [
-      ["the entity edit face's since-line", "user-guide/fleet-setup/entities.md", "entity-edit-face"],
-      ["the location view's since-line", "user-guide/basics/fleet.md", "fleet-location"],
-      ["the location view's since-line beside its system cards", "user-guide/basics/fleet.md", "fleet-location-systems"],
-    ] as const
-  ).map(([name, page, shot]) => ({
-    name,
-    page,
-    shot,
-    value: "[data-testid=since-line]",
-    markup: bladeRow,
-    narrow: "since Oct 4, 06:59 PM · 9s",
-    wide: "since Oct 24, 01:57 AM · 17s",
-    keeps: [".badge", ".pill"],
-  })),
   {
     name: "a system summary card's since-line",
     page: "user-guide/basics/fleet.md",

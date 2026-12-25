@@ -47,7 +47,7 @@ func TestTheShippedCatalogHoldsManages(t *testing.T) {
 	if m.OnDelete.Upstream != relationship.OnDeleteRemoved || m.OnDelete.Downstream != relationship.OnDeleteRemoved {
 		t.Errorf("on delete = %+v", m.OnDelete)
 	}
-	if m.QuorumAllowed || m.FillsSlots || !m.Proposals || m.Freshness != "upstream_record" {
+	if m.QuorumAllowed || !m.FillsSlots || !m.Proposals || m.Freshness != "upstream_record" {
 		t.Errorf("quorum %v fills %v proposals %v freshness %q", m.QuorumAllowed, m.FillsSlots, m.Proposals, m.Freshness)
 	}
 	for _, b := range []string{relationship.BehaviorExplains, relationship.BehaviorRoutesValues, relationship.BehaviorRoutesCommands, relationship.BehaviorRoutesDeclaredValues} {
@@ -56,8 +56,8 @@ func TestTheShippedCatalogHoldsManages(t *testing.T) {
 		}
 	}
 	for _, b := range m.Behaviors {
-		if b.Name == relationship.BehaviorExplains && strings.Join(b.Scopes, ",") != "routed_values,sent_commands" {
-			t.Errorf("explains scopes = %v, want routed_values and sent_commands", b.Scopes)
+		if b.Name == relationship.BehaviorExplains && strings.Join(b.Scopes, ",") != "routed_values,sent_commands,slot_fill" {
+			t.Errorf("explains scopes = %v, want routed_values, sent_commands and slot_fill", b.Scopes)
 		}
 	}
 	if m.Table() != "manages_relationship" {

@@ -4,7 +4,7 @@ import InfoTip from "./InfoTip";
 
 // Eyebrow: the console's section label, with the explainer as a tooltip
 // rather than a paragraph (#790, the tooltips-not-prose rule). An operator
-// page carries no inline explanatory prose: what a section means is a hover
+// page carries no inline explanatory prose: what a section means is a hover or a tap
 // away on the (i), never a sentence in the flow. The InfoTip trigger sits
 // beside the label (never inside a <label>), and without a hint no trigger
 // renders at all.

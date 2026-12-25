@@ -23,7 +23,7 @@ import { componentRef, componentsQuery } from "../lib/components";
 // as the alarm queue's are.
 
 const HINTS = {
-  page: "Links a driver's match proposes for a service's records. Nothing links until someone approves it. Approving or rejecting takes edit and command rights on both the service and the component, or edit rights on both the service and the system. A rejected one stays gone until the match finds something else.",
+  page: "Links a driver's match proposes for a service's records. Nothing links until someone approves it. Where a slot of the system asks for the service, the link fills it too. Approving or rejecting takes edit and command rights on both the service and the component, or edit rights on both the service and the system. A rejected one stays gone until the match finds something else.",
   empty: "Links a driver's match proposes for a service's records wait here.",
 };
 

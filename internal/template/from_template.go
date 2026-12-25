@@ -291,14 +291,18 @@ func planFills(ctx context.Context, gw storage.Gateway, slots []systemplan.Slot,
 		byName[ct.Name] = ct
 	}
 	ps := make([]systemplan.Product, 0, len(products))
-	known := map[string]bool{}
+	known, services := map[string]bool{}, map[string]bool{}
 	for _, p := range storage.InEffect(products, func(p storage.Product) (string, string) { return p.Namespace, p.Name }) {
-		ps = append(ps, systemplan.Product{Name: p.Name, ComponentType: p.ComponentType})
-		known[p.Name] = true
+		service := p.Kind == string(storage.ProductService)
+		ps = append(ps, systemplan.Product{Name: p.Name, ComponentType: p.ComponentType, Service: service})
+		known[p.Name], services[p.Name] = true, service
 	}
 	for _, slot := range sortedKeys(fills) {
 		if !known[fills[slot]] {
 			return systemplan.SystemPlan{}, invalid("slot %s: product %s is not in this fleet's catalog", slot, fills[slot])
+		}
+		if services[fills[slot]] {
+			return systemplan.SystemPlan{}, invalid("slot %s: %s is a service, which fills a slot through its link to the system. Leave the slot empty, then link a record of the service to the system", slot, fills[slot])
 		}
 	}
 	return systemplan.PlanSystem(slots, ps, systemplan.Catalog{

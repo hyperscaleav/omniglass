@@ -14,7 +14,6 @@ import { ViewHub } from "../lib/live";
 import { SEEDED_LEVELS } from "../lib/testseverity";
 import { clickDelete } from "./configure.testkit";
 import { answerConfirms } from "../lib/confirm.testkit";
-import { fmtTime } from "../lib/format";
 import { reply, serve, type Req, type Table } from "../testing/server";
 import { idleWatch } from "../testing/idle_watch";
 import { revalidated } from "../lib/read";
@@ -71,7 +70,7 @@ const noGlance = { keys: [], properties: [], metrics: [], instances: [], members
 
 // What the API answers for this system and its place. A test that wants the page
 // to read something else passes it here (or sets a route on the server later).
-function world(over: { actions?: string[]; health?: unknown; slots?: unknown[]; fleet?: unknown; systems?: unknown[]; locations?: unknown[]; standards?: unknown[]; glance?: unknown; members?: unknown[]; rules?: unknown[]; relationships?: unknown; me?: Me } = {}): Table {
+function world(over: { actions?: string[]; components?: unknown[]; health?: unknown; slots?: unknown[]; fleet?: unknown; systems?: unknown[]; locations?: unknown[]; standards?: unknown[]; glance?: unknown; members?: unknown[]; rules?: unknown[]; relationships?: unknown; me?: Me } = {}): Table {
   return {
     "/auth/me": over.me ?? me,
     "/severity-levels": { severity_levels: SEEDED_LEVELS },
@@ -90,7 +89,7 @@ function world(over: { actions?: string[]; health?: unknown; slots?: unknown[]; 
     "/systems/{name}/system-event-rules": { system_event_rules: over.rules ?? [] },
     "/systems/{name}/relationships": over.relationships ?? { system: "boardroom", relationships: [], hidden: 0 },
     "/systems": { systems: over.systems ?? [{ id: SID, name: "boardroom", label: "Boardroom", standard: "huddle-room", location_id: room, actions: over.actions ?? ["update", "delete", "rename"] }] },
-    "/components": { components: [{ id: MIC, name: "mic-1", label: "", actions: [] }] },
+    "/components": { components: over.components ?? [{ id: MIC, name: "mic-1", label: "", actions: [] }] },
     "/component-types": { component_types: [] },
     "/system-types": { system_types: [] },
     "/locations": { locations: over.locations ?? [{ id: room, name: "boardroom-a", label: "Boardroom A", location_type: "room", actions: ["update"] }] },
@@ -747,16 +746,15 @@ describe("the page's range and the current report (#2741, #3097)", () => {
     await waitFor(() => expect(screen.getByTestId("time-range-trigger").textContent).toContain("Last 7 days"));
   });
 
-  // The header's since-when is the current report's last transition, whatever
-  // range the picker holds: an outage that began 3 h ago still reads "since
-  // then, 3h" with range=1h, though no transition falls inside that hour.
-  it("the header's since-when reads the current report, not the range", async () => {
+  // #4050: the header says no since-when, whatever the range. How long it has
+  // lasted is each alarm's age and the history strip.
+  it("the header says no since-when, whatever the range", async () => {
     const opened = NOW - 3 * HOUR;
     const bare = { ...hourly, carried_in: undefined, transitions: [{ ts: iso(NOW - 40 * 24 * HOUR), health: "healthy" }, { ts: iso(opened), health: "outage" }] };
     await mountPage(`/web/systems/${SID}?range=1h`, stubHealth(bare).table);
-    const line = await screen.findByTestId("since-line");
-    expect(line.textContent).toContain(fmtTime(iso(opened)));
-    expect(line.textContent).toContain("3h");
+    const header = await screen.findByTestId("system-header");
+    expect(within(header).queryByTestId("since-line")).toBeNull();
+    expect(header.textContent).not.toMatch(/since/);
   });
 
   // The current report follows the system's topic on every tab (#2731), never
@@ -803,7 +801,7 @@ describe("the Alarms box holds the system's own alarms", () => {
     await mountPage(undefined, seeded());
     const box = await screen.findByTestId("alarms-box");
     expect(ownRows(box).map((r) => r.getAttribute("data-alarm"))).toEqual(["sa-root"]);
-    expect(within(ownRows(box)[0]).getByTestId("alarm-on")).toHaveTextContent(/^This system$/);
+    expect(within(ownRows(box)[0]).getByTestId("alarm-on")).toHaveTextContent(/^This system/);
     // The folded one is worse than its cause, so the cause's row says how bad.
     expect(within(ownRows(box)[0]).getByTestId("alarm-worse")).toHaveTextContent("High");
     fireEvent.click(within(box).getByRole("button", { name: "caused 1 alarm" }));
@@ -824,7 +822,7 @@ describe("the Alarms box holds the system's own alarms", () => {
     expect(ownRows(box).map((r) => r.getAttribute("data-alarm"))).toEqual(["sa-bar"]);
     fireEvent.click(within(box).getByRole("button", { name: "caused 2 alarms" }));
     expect(ownRows(box).map((r) => r.getAttribute("data-alarm"))).toEqual(["sa-bar", "sa-panel", "sa-slot"]);
-    expect(ownRows(box).map((r) => within(r).getByTestId("alarm-on").textContent)).toEqual(["bar-1", "panel-1", "This system"]);
+    expect(ownRows(box).map((r) => within(r).getByTestId("alarm-on").textContent)).toEqual(["bar-1 · Room Microphone", "panel-1 · Room Microphone", "This system · display, source"]);
   });
 
   it("names the rule, the slots and the cause in the side panel, from the alarm's own record", async () => {
@@ -853,6 +851,38 @@ describe("the Alarms box holds the system's own alarms", () => {
 // At a glance (#3163, #3069): the system's own starred values and each
 // member's, from the one system glance view: the server picks them from each
 // value's provenance, so the page reads no endpoint list and no driver catalog.
+// What an alarm row says it is on (#4050): the component's label, its name in
+// the hint, and the slot only where the label does not already say it.
+describe("the Alarms card's on cell", () => {
+  const cell = async (components: unknown[]) => {
+    await mountPage(undefined, world({ components }));
+    const box = await screen.findByTestId("alarms-box");
+    return within(box.querySelector<HTMLElement>("[data-alarm=al-1]")!).getByTestId("alarm-on");
+  };
+
+  it("names the component by its label, then the slot", async () => {
+    expect(await cell([{ id: MIC, name: "hq-mic-1", label: "Wall Mic", actions: [] }])).toHaveTextContent(/^Wall Mic · Room Microphone$/);
+  });
+
+  it("falls back to the name when the component has no label", async () => {
+    expect(await cell([{ id: MIC, name: "mic-1", label: "", actions: [] }])).toHaveTextContent(/^mic-1 · Room Microphone$/);
+  });
+
+  it("leaves the slot out when the label says it, or says it with a number", async () => {
+    expect(await cell([{ id: MIC, name: "hq-mic-1", label: "Room Microphone", actions: [] }])).toHaveTextContent(/^Room Microphone$/);
+    cleanup();
+    expect(await cell([{ id: MIC, name: "hq-mic-1", label: "Room Microphone 2", actions: [] }])).toHaveTextContent(/^Room Microphone 2$/);
+  });
+
+  it("keeps the component's name for the hint", async () => {
+    const on = await cell([{ id: MIC, name: "hq-mic-1", label: "Wall Mic", actions: [] }]);
+    // jsdom hover is unreliable: a Tab keydown, then the focus (the kobalte skill).
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    on.querySelector("button")!.focus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("hq-mic-1");
+  });
+});
+
 describe("a system's At a glance", () => {
   const mute = { property_type_name: "mute", label: "Mute", value: "on", is_set: false, from_contract: true, observed_at: ago(0) };
   const callState = { property_type_name: "call-state", label: "Call State", value: "active", is_set: false, from_contract: false, observed_at: ago(0) };
@@ -884,7 +914,9 @@ describe("a system's At a glance", () => {
     await waitFor(() => expect(within(outer).getAllByTestId("at-a-glance")).toHaveLength(2));
     const [own, member] = within(outer).getAllByTestId("at-a-glance");
     expect(own.querySelector("[data-testid^=key-row-]")?.getAttribute("data-testid")).toBe("key-row-call-state");
-    expect(within(own).getByText("Boardroom")).toBeTruthy();
+    // The system's own values sit straight under the heading, with no card titled by the system's name.
+    expect(within(own).queryByText("Boardroom")).toBeNull();
+    expect(own.querySelector(".eyebrow")).toBeNull();
     expect(within(member).getByText("mic-1")).toBeTruthy();
   });
 
@@ -1002,21 +1034,72 @@ describe("a system's recorded health on its page (#3645)", () => {
   ];
   const mountParent = (over: object = {}, declared = slots) => mountPage(undefined, world({ health: { ...parent, ...over }, slots: declared, systems }));
 
-  it("reads the health, the server's reason and its root, linked", async () => {
+  // The header states the health and facts and stays the same size: what is
+  // wrong, on which slot, and what caused it are the Alarms card's.
+  it("states health and facts only: no reason, no cause, no since-when", async () => {
     await mountParent();
     const header = screen.getByTestId("system-header");
-    expect(within(header).getByTestId("health-reason")).toHaveTextContent(/^alarm on slot halves: A slot has fewer working members than it needs$/);
-    expect(within(header).getByTestId("impacted-by")).toHaveTextContent("caused by half-display");
-    expect(within(header).getByRole("link", { name: "half-display" })).toHaveAttribute("href", `/web/components/${root.component_id}`);
-    // What is wrong first, then where it starts.
-    expect(header.textContent).toMatch(/than it needs\W*caused by half-display/);
+    expect(within(header).queryByTestId("health-reason")).toBeNull();
+    expect(within(header).queryByTestId("impacted-by")).toBeNull();
+    expect(within(header).queryByTestId("since-line")).toBeNull();
+    expect(header.textContent).not.toMatch(/alarm on slot|caused by|impacted by|than it needs/);
   });
 
-  it("counts no filled slots of its own: the reason says what is short", async () => {
-    await mountParent({ health: "incomplete", reason: "slot halves is short 1 (never installed)", alarms: [], root_alarm: undefined });
+  it("reads the same healthy, degraded and out, apart from the health itself", async () => {
+    const facts = async (over: object) => {
+      await mountParent(over);
+      const header = screen.getByTestId("system-header");
+      const text = header.textContent!.replace(/healthy|degraded|outage/, "").replace(/\s+/g, " ");
+      cleanup();
+      return text;
+    };
+    const healthy = await facts({ health: "healthy", cause: undefined, reason: "", alarms: [], root_alarm: undefined });
+    expect(await facts({ health: "degraded", cause: "own" })).toBe(healthy);
+    expect(await facts({ health: "outage", cause: "impacted" })).toBe(healthy);
+  });
+
+  it("puts what is wrong, its slot and its cause in the Alarms card", async () => {
+    await mountParent({
+      alarms: [{
+        id: "al-own", severity: "high", message: "A slot has fewer working members than it needs", raised_at: "2026-08-15T14:20:00Z", acknowledged: false,
+        caused: true, root_alarm: { id: "al-root", component: "half-display", component_id: root.component_id, component_label: "Half Display", message: "Power supply failed" },
+        slots: [{ slot: "halves", system: "half-a", system_id: HALF }],
+      }],
+    });
+    const row = (await screen.findByTestId("alarms-box")).querySelector<HTMLElement>("[data-alarm=al-own]")!;
+    expect(row).toHaveTextContent("A slot has fewer working members than it needs");
+    expect(within(row).getByTestId("alarm-on")).toHaveTextContent("Halves");
+    expect(within(row).getByTestId("alarm-cause")).toHaveTextContent("Half Display");
+  });
+
+  it("names a cause the reader may not open as plain text, with no link", async () => {
+    await mountParent({
+      alarms: [{
+        id: "al-own", severity: "high", message: "A slot has fewer working members than it needs", raised_at: "2026-08-15T14:20:00Z", acknowledged: false,
+        caused: true, root_alarm: { component: "half-display", component_label: "Half Display" },
+        slots: [{ slot: "halves", system: "half-a", system_id: HALF }],
+      }],
+      root_alarm: { component: "half-display", component_label: "Half Display" },
+    });
+    const box = await screen.findByTestId("alarms-box");
+    const cause = within(box.querySelector<HTMLElement>("[data-alarm=al-own]")!).getByTestId("alarm-cause");
+    expect(cause).toHaveTextContent("Half Display");
+    expect(cause.querySelector("a")).toBeNull();
+    expect(screen.getByTestId("system-header").textContent).not.toMatch(/Half Display/);
+  });
+
+  it("shows a short slot in the Components list, not in the header", async () => {
+    // Not healthy with no open alarm: a seat nobody has filled. The list shows the gap.
+    await mountParent({
+      health: "incomplete", reason: "slot halves is short 1 (never installed)", alarms: [], root_alarm: undefined,
+      slots: [{ ...halves, alarms: [], down: [], satisfying: 1, short: 1, impaired: false }],
+      members: [{ kind: "system", id: HALF, name: "half-a", health: "healthy", outside_slot: false, slot: "halves", alarms: [] }],
+    });
     const header = screen.getByTestId("system-header");
-    expect(header).toHaveTextContent("slot halves is short 1 (never installed)");
+    expect(header).not.toHaveTextContent("never installed");
     expect(within(header).queryByTestId("slots-short")).toBeNull();
+    expect(screen.queryByTestId("alarms-box")).toBeNull();
+    expect(within(screen.getByTestId("slotgroup-halves")).getByTestId("empty-slot")).toBeTruthy();
   });
 
   it("opens a child system from its row as a system, by its label", async () => {
@@ -1034,7 +1117,7 @@ describe("a system's recorded health on its page (#3645)", () => {
     const row = strip.querySelector<HTMLElement>("[data-alarm=al-kid]")!;
     fireEvent.click(within(row).getByRole("button", { name: /^Acknowledge/ }));
     await waitFor(() => expect(server.callsTo("POST", `/systems/${HALF}/alarms/al-kid:acknowledge`)).toHaveLength(1));
-    fireEvent.click(within(strip).getByRole("button", { name: "half-a" }));
+    fireEvent.click(within(strip).getByRole("button", { name: "Half A" }));
     expect((await screen.findByRole("dialog")).getAttribute("aria-labelledby")).toBe(`blade-title-system-${HALF}`);
   });
 

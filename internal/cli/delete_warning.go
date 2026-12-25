@@ -22,7 +22,8 @@ var takesHistory = regexp.MustCompile(`^/api/v1/(component|outpost)s/[^/]+$`)
 var errNotDeleted = errors.New("not deleted")
 
 // warnOfHistory says, before a delete, how many components and systems lose
-// history with it, on stderr. A person at a terminal is asked whether to go on;
+// history with it, and how many systems it leaves with an empty slot (#3756), on
+// stderr. A person at a terminal is asked whether to go on;
 // a script is told and goes on, as it did before. Any other command, and a
 // delete that takes nothing, passes with nothing said. A preview the server
 // refuses, or one that says the delete would be, is left to the delete: its own
@@ -39,12 +40,13 @@ func warnOfHistory(cmd *cobra.Command, method, path string) error {
 	var lost struct {
 		Components int `json:"components_losing_history"`
 		Systems    int `json:"systems_losing_history"`
+		EmptySlots int `json:"systems_with_empty_slot"`
 		Refusal    string
 	}
-	if !res.OK() || json.Unmarshal(res.Body, &lost) != nil || lost.Components+lost.Systems == 0 || lost.Refusal != "" {
+	if !res.OK() || json.Unmarshal(res.Body, &lost) != nil || lost.Components+lost.Systems+lost.EmptySlots == 0 || lost.Refusal != "" {
 		return nil
 	}
-	fmt.Fprintln(cmd.ErrOrStderr(), historyWarning(lost.Components, lost.Systems, m[1]))
+	fmt.Fprintln(cmd.ErrOrStderr(), historyWarning(lost.Components, lost.Systems, lost.EmptySlots, m[1]))
 	if !asksAPerson(cmd.InOrStdin()) {
 		return nil
 	}
@@ -72,7 +74,7 @@ func asksAPerson(in io.Reader) bool {
 
 // historyWarning is what is said before such a delete, in the console's words
 // (web/src/lib/delete_warning.ts).
-func historyWarning(components, systems int, kind string) string {
+func historyWarning(components, systems, emptySlots int, kind string) string {
 	count := func(n int, one string) string {
 		if n == 1 {
 			return "1 " + one
@@ -86,10 +88,19 @@ func historyWarning(components, systems int, kind string) string {
 	if systems > 0 {
 		who = append(who, count(systems, "system"))
 	}
+	empty := count(emptySlots, "system") + " will have an empty slot"
+	if len(who) == 0 {
+		return empty + " if you delete this."
+	}
+	if emptySlots > 0 {
+		empty = " " + empty + "."
+	} else {
+		empty = ""
+	}
 	loses := "lose"
 	if components+systems == 1 {
 		loses = "loses"
 	}
-	return fmt.Sprintf("%s %s history if you delete this. Everything this %s reported about them goes with it. To keep that history, end the relationships and keep this %s.",
-		strings.Join(who, " and "), loses, kind, kind)
+	return fmt.Sprintf("%s %s history if you delete this. Everything this %s reported about them goes with it. To keep that history, end the relationships and keep this %s.%s",
+		strings.Join(who, " and "), loses, kind, kind, empty)
 }

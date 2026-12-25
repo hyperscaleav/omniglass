@@ -155,7 +155,9 @@ The standard's blade carries a **Slots** panel beside its contract. Each slot ha
   type; empty accepts any product of an accepted type. This is the **typed-slot guard**: a slot
   wanting `video-bar` accepts the lab's Kestrel VRoom and any other product classified under it,
   but not a display. A service is asked for the same way: a slot wanting `ucc-service` accepts a
-  meeting platform, but not a recording service.
+  meeting platform, but not a recording service. It is then filled by the service's
+  [link to the system](/concepts/fleet/relationships/#how-a-service-fills-a-slot), not by adding the service to
+  the system. Add such a slot to a standard, and every system already linked to a platform fills it at once.
 
 **A slot can hold systems.** Set **Holds** to **Systems** and the slot is filled by another system
 instead of a component: a codec system for a meeting system, say. It can be any system you may change; it
@@ -318,10 +320,10 @@ clear: slot["control-system"]["selected-source"][slot.projection.route_instance]
   of the system, marks the systems it changes due at once
   ([reading a variable](/concepts/rules/expressions/#reading-a-variable)).
 - **Lists** let a rule read the whole system at once:
-  - `members` lists every component in the system, in a slot or not, and each system that fills a
+  - `members` lists every component in the system, in a slot or not, and each system and service that fills a
     slot. Each has a `name`, a `slot` (empty when it fills none) and an `alarm_effect`, and reads its own
     values by key, `#["temperature"]`. A component that does not report a key is left out of a list read
-    by that key.
+    by that key. So is a service: a rule reads its `alarm_effect`, never its values.
   - `unslotted` lists the members in no slot.
   - `slots` lists the slots in use: those outside any choice, and those of a choice's active setup. Each
     has a `name`, a `quorum`, `satisfying` (how many members have no open alarm that means outage),
@@ -553,7 +555,8 @@ with where it came from.
    the rest with the reason, and assignment is idempotent. Staffing a slot
    makes the component a member of the system and writes onto it, so it takes `component:update` over
    the component as well as `system:update` over the system: a component you can see but not edit is
-   refused with the scope named, and the same holds for unassigning one.
+   refused with the scope named, and the same holds for unassigning one. A service is the exception: it
+   needs a [link to the system](/concepts/fleet/relationships/#how-a-service-fills-a-slot) first, and never becomes a member.
 3. **Read the understaffed count.** A slot wanting two components with one assigned reads as short by
    one, immediately, without any monitoring running: staffing is a fact about what you have entered. The
    system's **[health](/user-guide/daily-work/alarms/#health-on-a-system-or-location)** asks the second question,
@@ -611,7 +614,7 @@ component filling an inherited slot carries across to the new standard's slot of
 as it is still the kind of component that slot accepts and the slot has room. Anything else is
 released. A released component stays a member of the system with no slot, ready to be restaffed,
 unbound or deleted. A released system stops being a member, since a system is a member only while it
-fills a slot. Either way the
+fills a slot. A released service keeps its link. In all three cases the
 system's slots panel and health read the new standard at once. Clearing the Standard (making the system a
 one-off) releases every inherited slot's staffing; slots declared on the system itself keep theirs. Moving
 back later reactivates nothing, so restaff what you want back.

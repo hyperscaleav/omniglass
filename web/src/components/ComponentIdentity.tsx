@@ -3,7 +3,7 @@ import type { JSX } from "@solidjs/web";
 
 import EntityLink from "./EntityLink";
 import { TriangleAlert } from "./icons";
-import TapTooltip from "./ui/TapTooltip";
+import Tooltip from "./ui/Tooltip";
 import type { IdentityValueBody } from "../api/api.gen";
 import { entityLabel } from "../lib/entities";
 import type { Product } from "../lib/products";
@@ -88,7 +88,7 @@ function Value(props: { value: IdentityValueBody }): JSX.Element {
   const words = (v: unknown) => valueWords(v, props.value.unit);
   const differs = () => props.value.reported !== undefined;
   return (
-    <TapTooltip
+    <Tooltip
       as="span"
       tabIndex={0}
       data-testid="identity-value"
@@ -120,6 +120,6 @@ function Value(props: { value: IdentityValueBody }): JSX.Element {
           </span>
         </span>
       </Show>
-    </TapTooltip>
+    </Tooltip>
   );
 }

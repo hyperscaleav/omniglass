@@ -77,7 +77,7 @@ export default function AlarmsBox<T extends RowAlarm>(props: {
               trace. */}
           <h2 class="eyebrow px-3 pb-1.5 pt-3">Alarms ({shown().length})</h2>
           <div data-testid="alarms-box-list" class={capped() ? CAP : ""}>
-            <AlarmRows groups={groups()} folds={folds} now={props.now} on={props.on} onOpen={(a) => setOpened(() => a)} surface={surface} />
+            <AlarmRows groups={groups()} folds={folds} now={props.now} on={props.on} onOpen={(a) => setOpened(() => a)} surface={surface} causeName />
           </div>
         </section>
       </Show>

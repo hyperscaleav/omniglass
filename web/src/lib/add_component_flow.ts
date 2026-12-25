@@ -141,9 +141,10 @@ function typeLine(name: string, types: ComponentType[]): string[] {
 // slotsFor: the system's slots a component of this product may fill, as the
 // slot's typed guard decides (#626): an accepted type at or above the
 // product's, and the product among the pins when the slot pins any. A slot
-// that holds systems takes no component (#3645).
+// that holds systems takes no component (#3645). A service fills a slot through
+// its link to the system (#3756), so a new one is offered none.
 export function slotsFor(slots: EffectiveSlot[], product: Product | undefined, types: ComponentType[]): EffectiveSlot[] {
-  if (!product) return [];
+  if (!product || product.kind === "service") return [];
   const line = new Set(typeLine(product.component_type, types));
   return componentSlots(slots).filter(
     (s) =>

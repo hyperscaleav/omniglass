@@ -687,7 +687,7 @@
     {
       "table": "slot_fill",
       "shape": "id only",
-      "reason": "a member filling one of a system's slots at a position (#3636), keyed by its own id; read and addressed through the slot",
+      "reason": "a member, or a service through its link, filling one of a system's slots at a position (#3636, #3756), keyed by its own id; read and addressed through the slot",
       "labelled": false
     },
     {

@@ -77,6 +77,9 @@ refs: [2895, 3099, 3100, 3101, 3102, 3108, 2607, 1648, 1652, 2875, 1318, 2927]
   9. **The console.** The fleet queue groups consequences under their root, counted and opened in
      place; Why strips name the root ("upstream switch-1: Reachability lost since 14:02"); a health header reads
      "impacted by <root>", linked, within the reader's scope.
+     **Amended (2026-12-25, #4050):** the header
+     states health and facts only. The root is named on the alarm's row in the Alarms card, and the
+     alarm's side panel links it. The API keeps `cause` and `root_alarm`.
   10. **A shipped port rule** (architect, 2026-12-03). `port-link-down`, an official event rule on
       `link-state`: `value == "down" && instance in component.dependent_ports`, 15 s sustain,
       `average` (the architect, 2026-12-04: a dark port is the switch's problem, so the switch reads

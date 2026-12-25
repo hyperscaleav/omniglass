@@ -12,7 +12,6 @@ import RelationshipsPanel from "./RelationshipsPanel";
 import ServiceApprovals from "./ServiceApprovals";
 import SystemsStrip, { type StripSystem } from "./SystemsStrip";
 import HealthBadge from "./HealthBadge";
-import ImpactedBy from "./ImpactedBy";
 import CascadeSource from "./CascadeSource";
 import ComponentIdentity from "./ComponentIdentity";
 import { placementSource } from "../lib/placement";
@@ -46,7 +45,6 @@ import { componentAlarmsReadQuery, splitAlarms } from "../lib/alarms";
 import { lifecycleRows } from "../lib/lifecycle";
 import { effectivePropertiesQuery } from "../lib/component_properties";
 import { effectiveMetricsQuery } from "../lib/component_metrics";
-import { durationText } from "../lib/timeline";
 import TimelineOverlay from "./TimelineOverlay";
 import ReportedEvents from "./ReportedEvents";
 import ReportedValues from "./ReportedValues";
@@ -59,15 +57,15 @@ import { productsQuery } from "../lib/products";
 import { vendorsQuery } from "../lib/vendors";
 import { endpointsQuery } from "../lib/endpoints";
 import { propertiesQuery } from "../lib/properties";
-import { LEAF_OUTPOST_POLL_MS, LEAF_POLL_MS, collectionState, dotHealth, runningDriverIds, leafAlarmSince, membershipRows, probeRows } from "../lib/component_leaf";
+import { LEAF_OUTPOST_POLL_MS, LEAF_POLL_MS, collectionState, dotHealth, runningDriverIds, membershipRows, probeRows } from "../lib/component_leaf";
 import { componentGlanceQuery, starredOf } from "../lib/glance";
 import { entityLabel } from "../lib/entities";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { systemSlotsQuery, SYSTEM_SLOTS_PREFIX } from "../lib/system_slots";
-import { SYSTEM_HEALTH_PREFIX, systemHealthsQuery, componentHealthQuery } from "../lib/health";
+import { SYSTEM_HEALTH_PREFIX, systemHealthsQuery } from "../lib/health";
 import { slotsOf } from "../lib/detail";
 import { can, useMe } from "../lib/auth";
-import { describeError, fmtTime } from "../lib/format";
+import { describeError } from "../lib/format";
 import { useNavigate } from "../lib/base";
 
 // ComponentDetail (#637, reoriented in #872, one body for both hosts since
@@ -81,7 +79,7 @@ import { useNavigate } from "../lib/base";
 //
 // A component is a piece of a system. Its location is a card of context (its
 // own, or its system's standing in for one it does not have, and the card says
-// which); then the component itself: health, since-when (what took it down),
+// which); then the component itself: health,
 // and its four tabs (#3093). Overview reads its alarms, the systems it
 // serves and the slot it fills in each, and collection in context: the one
 // place an outpost appears to an operator, because the distinction that matters
@@ -190,12 +188,8 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   // neutral when every one declares no effect.
   const inOutage = createMemo(() => activeAlarms().some((a) => scale().outage(a.severity)));
   const affectsHealth = createMemo(() => activeAlarms().some((a) => scale().effect(a.severity) !== "none"));
-  const since = createMemo(() => leafAlarmSince(alarmsQ.data?.alarms ?? [], pageNow(), scale().levels));
   // The component's own health rides on its alarms read, polled; the fleet
   // view's dot (read once, for the location and the path) stands in until then.
-  // The cause beside the badge (#3102): an impacted component names the
-  // upstream outage behind it. Read only while something pulls it down.
-  const causeQ = useRead(componentHealthQuery, () => activeAlarms().some((a) => a.caused) && ([component()?.id ?? id()] as const), { refetchInterval: LEAF_POLL_MS, retry: false });
   const componentHealth = createMemo(() => alarmsQ.data?.health ?? (view.data ? dotHealth(view.data, component()?.id ?? "") : null));
   // Its ports (#3808), on the same poll, so a port going down shows.
   const portsQ = useRead(portsQuery, () => !!component() && ([id()] as const), { refetchInterval: LEAF_POLL_MS });
@@ -322,18 +316,12 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
         <SystemsStrip systems={stripSystems()} refused={stripRefused()} loading={view.isPending || memberships.isPending} onOpen={(id) => blades.push({ kind: "system", id })} />
         <LocationCard locationId={locationId() ?? undefined} plainName={plainLocation()} showName provenance={provenance()} path={props.host === "blade"} />
           <section data-testid="component-card" class="card overflow-hidden border border-base-300 bg-base-200 p-0">
-            {/* State, age, identity: the header every detail view opens with.
-                A component has no transitions read, so since-when is what
-                took it down: the worst active alarm's age (#786). */}
+            {/* Health and facts, the header every detail view opens with. What
+                is wrong, since when and what caused it are the Alarms card's
+                (#4050). */}
             <div data-testid="leaf-header" class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-base-300 px-4 py-2 text-sm">
               <Eyebrow label="Component" hint="A piece of a system. Its health is what its own checks and alarms say; the systems it serves read it through the slots it fills." />
               <HealthBadge health={componentHealth() ?? undefined} size="sm" />
-              <Show when={activeAlarms().some((a) => a.caused)}>
-                <ImpactedBy health={causeQ.data} />
-              </Show>
-              <Show when={since()}>
-                {(sc) => <span data-testid="since-line" class="tabular-nums text-base-content/70">since {fmtTime(sc().ts)} · {durationText(sc().ms)}</span>}
-              </Show>
               <SimFaultChipFor componentId={component()?.id ?? id()} name={component()?.name} />
               <span class="font-data text-xs text-muted">{component()?.name}</span>
               {/* Which component this is (#4039), on every tab: off the glance

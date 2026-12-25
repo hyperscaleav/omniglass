@@ -417,7 +417,10 @@ func (p *PG) ReconcileRelationshipTypes(ctx context.Context, types []relationshi
 // type. What else a type asks of its instance, and what it refuses, is
 // insertRecordRelationship's.
 func (p *PG) CreateRelationship(ctx context.Context, actorID string, spec RelationshipSpec, sc RelationshipScopes) (*Relationship, error) {
-	r, err := onceMoved(ctx, p, func() (*Relationship, error) { return p.createRelationship(ctx, actorID, spec, sc) })
+	// A slot that changed under the write runs it again (holdSlotFor).
+	r, err := retryDeadlock(ctx, func() (*Relationship, error) {
+		return onceMoved(ctx, p, func() (*Relationship, error) { return p.createRelationship(ctx, actorID, spec, sc) })
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -465,6 +468,13 @@ func (p *PG) createRelationship(ctx context.Context, actorID string, spec Relati
 	if err := holdToLink(ctx, tx, []linkEnds{{upID, spec.DownstreamKind, downID}}, sc); err != nil {
 		return nil, err
 	}
+	// A link to a system fills the slot there that asks for the service (#3756).
+	var slot *openSlot
+	if t.FillsSlots && spec.DownstreamKind == relationship.KindSystem {
+		if slot, err = holdSlotFor(ctx, tx, serviceSystem{upID, downID}); err != nil {
+			return nil, err
+		}
+	}
 	id, err := insertRecordRelationship(ctx, tx, t, upID, downID, spec)
 	if err != nil {
 		return nil, err
@@ -477,6 +487,9 @@ func (p *PG) createRelationship(ctx context.Context, actorID string, spec Relati
 		if err := writeAuditRes(ctx, tx, actorID, "create", "relationship", after.ID, nil, after.audit()); err != nil {
 			return nil, err
 		}
+	}
+	if err := p.fillByLink(ctx, tx, actorID, after, slot); err != nil {
+		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit create relationship: %w", err)
@@ -684,7 +697,7 @@ func (p *PG) endRelationship(ctx context.Context, actorID, id string, sc Relatio
 	if err != nil {
 		return "", err
 	}
-	if err := p.endLockedRelationship(ctx, tx, actorID, before, time.Time{}); err != nil {
+	if err := p.endLockedRelationship(ctx, tx, actorID, before, time.Time{}, false); err != nil {
 		return "", err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -696,8 +709,10 @@ func (p *PG) endRelationship(ctx context.Context, actorID, id string, sc Relatio
 // endLockedRelationship ends a relationship lockRelationshipToEnd holds,
 // as a person does: the row stays as history, a manages one is remembered so
 // the match never proposes it again, and one audit row says who ended it. It
-// ends now, or at the time given.
-func (p *PG) endLockedRelationship(ctx context.Context, tx pgx.Tx, actorID string, before *Relationship, at time.Time) error {
+// ends now, or at the time given. The slot it fills is left empty (#3756),
+// unless keepsFill: the caller then moves the fill to the link that replaces it
+// (moveLinkFill).
+func (p *PG) endLockedRelationship(ctx context.Context, tx pgx.Tx, actorID string, before *Relationship, at time.Time, keepsFill bool) error {
 	if before.EndedAt != nil {
 		return ErrRelationshipEnded
 	}
@@ -724,7 +739,13 @@ func (p *PG) endLockedRelationship(ctx context.Context, tx pgx.Tx, actorID strin
 	if err := noteRules(ctx, tx, record, before.DownstreamKind, before.DownstreamID); err != nil {
 		return err
 	}
-	return writeAuditRes(ctx, tx, actorID, "end", "relationship", before.ID, before.audit(), after.audit())
+	if err := writeAuditRes(ctx, tx, actorID, "end", "relationship", before.ID, before.audit(), after.audit()); err != nil {
+		return err
+	}
+	if keepsFill {
+		return nil
+	}
+	return p.endLinkFill(ctx, tx, actorID, before)
 }
 
 // keepEnded remembers a manages relationship a person ended, whoever made it,

@@ -24,3 +24,6 @@ const MatchCountedMost = matchCountedMost
 
 // ApprovalsMost is how many items the list holds, the newest.
 const ApprovalsMost = approvalsMost
+
+// ErrFillSlotBusy is a write that found the slot it fills changed under it.
+var ErrFillSlotBusy = errFillSlotBusy

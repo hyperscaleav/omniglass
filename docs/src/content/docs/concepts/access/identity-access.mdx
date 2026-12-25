@@ -283,12 +283,13 @@ the same filter.
 
 **If you can read a component or a system, you see the name of everything it points at and of everything
 that touched it** ([ADR-3869](/developer/architecture/decisions/adr-3869/)). Where you cannot open that
-thing, you get its name and label and nothing else of it: no id, no health, no location, no tags.
+thing, you get its name and label and nothing else of it: no id, no health, no location, no tags. A
+service in a system's slot is no exception: the slot's own counts say whether it works.
 
 | you read | you see the name of |
 | --- | --- |
 | a component | each system it is in, its location, its parent |
-| a system | its location, its parent |
+| a system | its location, its parent, each service that fills one of its slots |
 | an alarm on either | the component whose alarm caused it (`root_alarm`), and each component its values came through (`managed_by`, `scheduled_by`) |
 | a value, an event or a log line | the component it came through |
 | a command | the component that sent it (`via`) |
@@ -520,7 +521,8 @@ link. So whoever makes a link must hold rights on **both sides** of it
   `command:issue` on the service, and the same two on the component. This is so whether you make it by hand or
   decide a proposal, yes or no.
 - **A link to a system takes update on both ends**: `component:update` on the service and `system:update` on
-  the system. A system takes no commands itself.
+  the system. A system takes no commands itself. The same two rights cover the
+  [slot the link fills](/concepts/fleet/relationships/#how-a-service-fills-a-slot).
 - **Missing one is a 403 that names it**, and says what you are missing it on. An end you cannot see is a 404.
 - **Ending one takes update on either end**, the service or what it links to. If you see wrong data on your
   own component, you can stop it.

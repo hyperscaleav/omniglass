@@ -29,6 +29,10 @@ func TestADeleteSaysWhoLosesHistoryFirst(t *testing.T) {
 		{"a person says yes", "component", `{"components_losing_history":3,"systems_losing_history":1}`, 200, typed("y\n"), true, warned, ""},
 		{"a script", "component", `{"components_losing_history":3,"systems_losing_history":1}`, 200, piped, true, warned, "[y/N]"},
 		{"an outpost", "outpost", `{"components_losing_history":1,"systems_losing_history":0}`, 200, typed("yes\n"), true, "1 other component loses history if you delete this. Everything this outpost reported", ""},
+		{"a service in slots", "component", `{"components_losing_history":0,"systems_losing_history":2,"systems_with_empty_slot":2}`, 200, typed("y\n"), true,
+			"2 systems lose history if you delete this. Everything this component reported about them goes with it. To keep that history, end the relationships and keep this component. 2 systems will have an empty slot.", ""},
+		{"a service that only fills slots", "component", `{"components_losing_history":0,"systems_losing_history":0,"systems_with_empty_slot":1}`, 200, typed("n\n"), false,
+			"1 system will have an empty slot if you delete this.\nDelete the component? [y/N]", "history"},
 		{"nothing loses any", "component", `{"components_losing_history":0,"systems_losing_history":0}`, 200, typed(""), true, "", "history"},
 		{"the preview is refused, and so is the delete", "component", `{"detail":"no"}`, 404, typed(""), true, "", "history"},
 	} {

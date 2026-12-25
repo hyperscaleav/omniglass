@@ -84,7 +84,11 @@ func TestAKeptLabMovesItsServicesOntoTheServiceTypes(t *testing.T) {
 	if _, err := gw.SetSystemSlot(ctx, "", "system", "briefing", storage.SystemSlotSpec{Name: "platform", Quorum: &one, AcceptedTypes: []string{generic}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := gw.AssignSlot(ctx, "", "briefing", "platform", platform.Name, all, all, all, all); err != nil {
+	// That release made a service in a slot a member of the system.
+	if _, err := conn.Exec(ctx, `with s as (select id from system where name = 'briefing'),
+			m as (insert into membership_relationship (upstream_component_id, downstream_system_id, by) select $1::uuid, s.id, 'hand' from s returning id)
+		insert into slot_fill (system_id, slot_id, membership_relationship_id, position)
+		select s.id, r.id, m.id, 1 from s, m, system_slot r where r.system_id = s.id and r.name = 'platform'`, platform.ID); err != nil {
 		t.Fatal(err)
 	}
 	bindings := func() []string {
