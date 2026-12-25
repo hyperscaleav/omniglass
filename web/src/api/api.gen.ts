@@ -6602,7 +6602,7 @@ export type HealthMemberBody = {
 };
 
 /**
- * The service's own health, from its open alarms
+ * The service's own health, from its open alarms. Absent where the caller may not read the service (component:read)
  */
 export type HealthSlotServiceBodyHealth = typeof HealthSlotServiceBodyHealth[keyof typeof HealthSlotServiceBodyHealth];
 
@@ -6620,8 +6620,8 @@ export type HealthSlotServiceBody = {
   component_id?: string;
   /** What an operator reads for it; absent when it has no label */
   component_label?: string;
-  /** The service's own health, from its open alarms */
-  health: HealthSlotServiceBodyHealth;
+  /** The service's own health, from its open alarms. Absent where the caller may not read the service (component:read) */
+  health?: HealthSlotServiceBodyHealth;
 };
 
 export type HealthSlotBody = {

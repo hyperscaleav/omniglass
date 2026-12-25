@@ -284,9 +284,17 @@ func (p *PG) endLinkFill(ctx context.Context, tx pgx.Tx, actorID string, link *R
 	if link.Type != relationship.TypeManages || link.DownstreamKind != relationship.KindSystem {
 		return nil
 	}
+	// Another live link of the service to the system keeps it in the slot.
+	next, err := linkOf(ctx, tx, serviceSystem{link.UpstreamID, link.DownstreamID})
+	if err != nil {
+		return err
+	}
+	if next != "" {
+		return moveLinkFill(ctx, tx, link.ID, next)
+	}
 	var fillID, slot string
 	var position int
-	err := tx.QueryRow(ctx, `delete from slot_fill f using system_slot r where f.manages_relationship_id = $1::uuid and r.id = f.slot_id
+	err = tx.QueryRow(ctx, `delete from slot_fill f using system_slot r where f.manages_relationship_id = $1::uuid and r.id = f.slot_id
 		returning f.id::text, r.name, f.position`, link.ID).Scan(&fillID, &slot, &position)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil

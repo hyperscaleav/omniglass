@@ -629,3 +629,49 @@ func TestAFilledSlotWidensNoGrant(t *testing.T) {
 		t.Errorf("briefing has members %+v (%v), want its one component", members, err)
 	}
 }
+
+// A service linked twice to one system stays in its slot when the first link
+// ends, and leaves it when the last does.
+func TestAServiceStaysInItsSlotWhileAnyLinkStands(t *testing.T) {
+	t.Parallel()
+	r := newFillRig(t)
+	r.system("briefing", "")
+	r.slot("briefing", "meetings", 0, "ucc-service")
+	first := r.manage("ucc", "R1", "briefing")
+	second := r.manage("ucc", "R2", "briefing")
+	r.wantSlots("two links", "briefing", "meetings: ucc")
+	r.must(r.gw.EndRelationship(r.ctx, "", first.ID, allRelScopes()))
+	r.wantSlots("first link ended", "briefing", "meetings: ucc")
+	r.must(r.gw.EndRelationship(r.ctx, "", second.ID, allRelScopes()))
+	r.wantSlots("last link ended", "briefing", "")
+}
+
+// The health report names a service its reader cannot open by name and label
+// alone: its own health is not served (ADR-3869).
+func TestTheHealthReportServesNoHealthOfAServiceItsReaderCannotOpen(t *testing.T) {
+	t.Parallel()
+	r := newFillRig(t)
+	r.system("briefing", "")
+	r.slot("briefing", "meetings", 0, "ucc-service")
+	r.manage("ucc", "R1", "briefing")
+	for _, tc := range []struct {
+		name string
+		read scope.Set
+		want bool
+	}{{"may read", all, true}, {"may not", scope.Set{IDs: []string{r.ids["ucc-b"]}}, false}} {
+		rep, err := r.gw.SystemHealth(r.ctx, "briefing", storage.HealthRange{}, all, tc.read)
+		r.must(err)
+		var seen int
+		for _, s := range rep.Slots {
+			for _, sv := range s.Services {
+				seen++
+				if (sv.Health != "") != tc.want || (sv.ID != "") != tc.want {
+					t.Errorf("%s: service %+v", tc.name, sv)
+				}
+			}
+		}
+		if seen != 1 {
+			t.Errorf("%s: %d services", tc.name, seen)
+		}
+	}
+}

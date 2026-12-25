@@ -11175,7 +11175,7 @@
             "type": "string"
           },
           "health": {
-            "description": "The service's own health, from its open alarms",
+            "description": "The service's own health, from its open alarms. Absent where the caller may not read the service (component:read)",
             "enum": [
               "healthy",
               "degraded",
@@ -11185,8 +11185,7 @@
           }
         },
         "required": [
-          "component",
-          "health"
+          "component"
         ],
         "type": "object"
       },
