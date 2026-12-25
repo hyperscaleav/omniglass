@@ -377,11 +377,44 @@ type TypeShortfall struct {
 	ComponentType string
 	Slot          string
 	WantTypes     []string
+	// The same, by the labels a person sees.
+	ComponentLabel, ComponentTypeLabel string
+	WantTypeLabels                     []string
 }
 
 func (e *TypeShortfall) Error() string {
-	return fmt.Sprintf("storage: component %q is a %s; slot %q wants a %s",
-		e.Component, e.ComponentType, e.Slot, strings.Join(e.WantTypes, " or a "))
+	return "storage: " + e.Refusal()
+}
+
+// Refusal is what a person is told, by the names the console shows: "Lecture
+// Capture (Recording Service) can't fill Platform, which takes a UCC Service".
+func (e *TypeShortfall) Refusal() string {
+	wants := make([]string, len(e.WantTypeLabels))
+	for i, w := range e.WantTypeLabels {
+		wants[i] = withArticle(w)
+	}
+	return fmt.Sprintf("%s can't fill %s, which takes %s", labelAndKind(e.ComponentLabel, e.ComponentTypeLabel), e.Slot, strings.Join(wants, " or "))
+}
+
+// labelAndKind is a component's label with what it is beside it, unless the
+// label already says that ("UCC Service 1").
+func labelAndKind(label, kind string) string {
+	if strings.Contains(strings.ToLower(label), strings.ToLower(kind)) {
+		return label
+	}
+	return label + " (" + kind + ")"
+}
+
+// withArticle puts "a" or "an" before a label. An acronym in U is said "you",
+// so it takes "a", as in a UCC Service.
+func withArticle(label string) string {
+	if label == "" || !strings.ContainsRune("AEIOUaeiou", rune(label[0])) {
+		return "a " + label
+	}
+	if len(label) > 1 && label[0] == 'U' && label[1] >= 'A' && label[1] <= 'Z' {
+		return "a " + label
+	}
+	return "an " + label
 }
 
 // ProductPinShortfall is the assignment refusal when the slot pins the slot to
@@ -392,11 +425,18 @@ type ProductPinShortfall struct {
 	ComponentProduct string
 	Slot             string
 	WantProducts     []string
+	// The same, by the labels a person sees.
+	ComponentLabel, ProductLabel string
+	WantProductLabels            []string
 }
 
 func (e *ProductPinShortfall) Error() string {
-	return fmt.Sprintf("storage: component %q is product %q; slot %q wants product %s",
-		e.Component, e.ComponentProduct, e.Slot, strings.Join(e.WantProducts, " or "))
+	return "storage: " + e.Refusal()
+}
+
+// Refusal is what a person is told, by the names the console shows.
+func (e *ProductPinShortfall) Refusal() string {
+	return fmt.Sprintf("%s can't fill %s, which takes only %s", labelAndKind(e.ComponentLabel, e.ProductLabel), e.Slot, strings.Join(e.WantProductLabels, " or "))
 }
 
 // ComponentStaffedShortfall is the assignment refusal when the component
@@ -1368,10 +1408,17 @@ func (p *PG) slotShortfall(ctx context.Context, q querier, componentID, componen
 			}
 		}
 		if !within {
-			return &TypeShortfall{
+			short := &TypeShortfall{
 				Component: componentName, ComponentType: cls.TypeName,
 				Slot: slotDisplay, WantTypes: slotRefNames(acceptedTypes),
 			}
+			if short.ComponentLabel, short.ComponentTypeLabel, _, err = componentLabels(ctx, q, componentID); err != nil {
+				return err
+			}
+			if short.WantTypeLabels, err = catalogLabels(ctx, q, "component_type", componentTypeCatalog, acceptedTypes); err != nil {
+				return err
+			}
+			return short
 		}
 	}
 	if len(pinnedProducts) > 0 {
@@ -1383,13 +1430,49 @@ func (p *PG) slotShortfall(ctx context.Context, q querier, componentID, componen
 			}
 		}
 		if !pinned {
-			return &ProductPinShortfall{
+			short := &ProductPinShortfall{
 				Component: componentName, ComponentProduct: cls.ProductName,
 				Slot: slotDisplay, WantProducts: slotRefNames(pinnedProducts),
 			}
+			if short.ComponentLabel, _, short.ProductLabel, err = componentLabels(ctx, q, componentID); err != nil {
+				return err
+			}
+			if short.WantProductLabels, err = catalogLabels(ctx, q, "product", "product", pinnedProducts); err != nil {
+				return err
+			}
+			return short
 		}
 	}
 	return nil
+}
+
+// componentLabels is a component's label, its type's and its product's, each
+// as the console shows it: an operator's own label for a shipped type, and the
+// name of a row that has none.
+func componentLabels(ctx context.Context, q querier, componentID string) (component, componentType, product string, err error) {
+	err = q.QueryRow(ctx, `select coalesce(c.label, c.name), coalesce(s.image->>'label', ct.label, ct.name), coalesce(pr.label, pr.name)
+		from component c join product pr on pr.id = c.product_id join component_type ct on ct.id = pr.component_type_id
+		left join catalog_shadow s on s.catalog = '`+componentTypeCatalog+`' and s.row_id = ct.id
+		where c.id = $1::uuid`, componentID).Scan(&component, &componentType, &product)
+	if err != nil {
+		return "", "", "", fmt.Errorf("storage: read the labels of component %s: %w", componentID, err)
+	}
+	return component, componentType, product, nil
+}
+
+// catalogLabels is the labels of these rows of one catalog, in order.
+func catalogLabels(ctx context.Context, q querier, table, catalog string, refs []slotRef) ([]string, error) {
+	ids := make([]string, len(refs))
+	for i, r := range refs {
+		ids[i] = r.ID.String()
+	}
+	var out []string
+	if err := q.QueryRow(ctx, `select coalesce(array_agg(l order by l), '{}') from (
+			select coalesce(s.image->>'label', t.label, t.name) l from `+table+` t
+			left join catalog_shadow s on s.catalog = $2 and s.row_id = t.id where t.id = any($1::uuid[])) x`, ids, catalog).Scan(&out); err != nil {
+		return nil, fmt.Errorf("storage: read the %s labels: %w", table, err)
+	}
+	return out, nil
 }
 
 // componentClassification is the pair the typed-slot guard compares against a

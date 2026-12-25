@@ -19,7 +19,7 @@ import (
 // listingSpec is a service that lists component records and says each must be
 // reported every ten minutes. It declares no expect_every, so it raises no
 // not-heard alarm of its own in these tests.
-const listingSpec = `{"version": 1, "provides": [{"type": "manages", "serves": "booking", "instances": "records", "for": "component",
+const listingSpec = `{"version": 1, "provides": [{"type": "manages", "instances": "records", "for": "component",
 	"values": ["booking-count"], "record_key": {"key": "ucc-room-id", "unique": true}, "record_every": "10m"}]}`
 
 type presenceRig struct {

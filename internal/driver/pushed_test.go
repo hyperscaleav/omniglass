@@ -8,7 +8,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/driver"
 )
 
-const pushedOnly = `{"version": 1, "provides": [{"type": "manages", "serves": "booking", "instances": "records", "for": "system",
+const pushedOnly = `{"version": 1, "provides": [{"type": "manages", "instances": "records", "for": "system",
 	"values": ["call-state"], "record_key": {"key": "ucc-room-id", "unique": true}, "expect_every": "2m", "record_every": "10m"}]}`
 
 // A driver for a service that only pushes names no transport and no poll,
@@ -29,7 +29,7 @@ func TestAPushedOnlyDriverParsesAndValidates(t *testing.T) {
 	if got := s.ExpectEvery(); got != 2*time.Minute {
 		t.Errorf("expect every %v, want 2m", got)
 	}
-	if s.Provides[0].Serves != "booking" || s.Provides[0].RecordEvery != "10m" {
+	if s.Provides[0].RecordEvery != "10m" {
 		t.Errorf("provides = %+v", s.Provides[0])
 	}
 	if validSpec().PushedOnly() {
@@ -82,7 +82,6 @@ func TestAPushedOnlyDriverIsRefusedWhatNeedsAnEndpoint(t *testing.T) {
 		"a collector":      {func(s *driver.Spec) { s.Collector = "server" }, "collector"},
 		"unmatched":        {func(s *driver.Spec) { s.Unmatched = "log" }, "unmatched"},
 		"a health check":   {func(s *driver.Spec) { s.HealthCheck = &driver.HealthCheck{Poll: "api-health", Every: "5m"} }, "health_check"},
-		"a bad serves":     {func(s *driver.Spec) { s.Provides[0].Serves = "lunch" }, `serves "lunch"`},
 		"too short a time": {func(s *driver.Spec) { s.Provides[0].ExpectEvery = "29s" }, `expect_every "29s" is under 30s`},
 		"no expect time":   {func(s *driver.Spec) { s.Provides[0].ExpectEvery = "often" }, "expect_every"},
 	} {

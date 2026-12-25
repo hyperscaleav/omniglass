@@ -341,7 +341,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
         </Show>
         <span class="tnum shrink-0 text-[11px] text-faint">
           <Show when={h()} fallback={staffingLabel(r())}>
-            {(hr) => quorumLabel(hr())}
+            {(hr) => <>{quorumLabel(hr())}</>}
           </Show>
         </span>
       </div>

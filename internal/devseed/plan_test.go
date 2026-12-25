@@ -1169,7 +1169,7 @@ func TestSeedPlanOnboardsEveryComponentUnderTheWorldsName(t *testing.T) {
 // slot's components their ordinal in the label, as a dev fleet's read
 // "Display 1" and "Display 2", and leaves the name as the world gave it. A
 // slot holding one component reads bare. An account-wide service reads as the
-// manifest labels it, not as its component type's "Generic Service".
+// manifest labels it, not as its component type's "UCC Service".
 func TestSeedPlanLabelsComponentsWithTheirOrdinalAndServicesByManifest(t *testing.T) {
 	t.Parallel()
 	ctx, gw, conn := openSeededGateway(t)

@@ -104,12 +104,15 @@ func labNames(t *testing.T) []string {
 // TestSeedShipsNoLabBrand: the boot seed ships what every install needs and
 // nothing of the lab's fictional brand universe (ADR-3250). A lab writes its
 // vendors, products and drivers as local rows (internal/labcatalog); naming
-// one here would plant it in every production install again.
+// one here would plant it in every production install again. A component type
+// may share a lab product's name where its own row declares it: the lab's
+// booking-service is a booking-service (#3756), and the type is no brand.
 func TestSeedShipsNoLabBrand(t *testing.T) {
 	var alts []string
 	for _, n := range labNames(t) {
 		alts = append(alts, regexp.QuoteMeta(n))
 	}
+	typeRow := regexp.MustCompile(`^  - id: `)
 	lab := regexp.MustCompile(`(?i)(^|[^a-z0-9-])(` + strings.Join(alts, "|") + `)($|[^a-z0-9-])`)
 	for _, f := range shippedSeedFiles(t) {
 		raw, err := os.ReadFile(filepath.Clean(f))
@@ -117,6 +120,9 @@ func TestSeedShipsNoLabBrand(t *testing.T) {
 			t.Fatalf("read %s: %v", f, err)
 		}
 		for i, line := range strings.Split(string(raw), "\n") {
+			if f == "component_types.yaml" && typeRow.MatchString(line) {
+				continue
+			}
 			if m := lab.FindStringSubmatch(line); m != nil {
 				t.Errorf("%s:%d names the lab's %q; the lab's catalog is internal/labcatalog's, written as local rows (ADR-3250)", f, i+1, m[2])
 			}

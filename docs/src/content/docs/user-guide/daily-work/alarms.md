@@ -327,8 +327,8 @@ Once, in order, on a real system:
    quorum 1 and **Room Microphone** quorum 1, accepting `video-bar`. Every conforming system inherits
    both immediately.
 2. **Staff the system.** Assign a component to **Main Display** and two to **Room Microphone** from the
-   system's **Slots** panel. A component of the wrong type is refused by name (`component "panel-1" is a
-   display; slot "Room Microphone" wants a video-bar`), so a wrong assignment never becomes a wrong health.
+   system's **Slots** panel. A component of the wrong type is refused by name (`Lobby Display can't
+   fill Room Microphone, which takes a Video Bar`), so a wrong assignment never becomes a wrong health.
 3. **Raise an alarm.** On one of the mic pods, raise a `high` alarm. The system stays **healthy**: the
    other pod still meets the quorum, so the spare covers the fault. The pod's alarm shows on the system's page.
 4. **Watch the system move.** Raise a `high` alarm on the second pod. Within a second `component-outage`

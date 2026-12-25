@@ -581,7 +581,6 @@ A service that sends its own data needs no endpoint, since nothing connects to i
 version: 1
 provides:
   - type: schedules
-    serves: booking
     instances: records
     for: system
     record_key: { key: booking-room-id, unique: true }
@@ -592,11 +591,14 @@ provides:
 | Field | What it says |
 |---|---|
 | `type` | The relationship type: `manages` (the service manages what each record describes, and can send its commands when the entry says how) or `schedules` (a booking service and the systems it books) |
-| `serves` | What the records are about. One of three: `meeting`, `booking` or `recording` |
 | `record_key` | The key the service names its records by: a registered property type |
 | `values` | The catalog names a record carries |
 | `expect_every` | The longest the service should go without pushing, `30s` or more. Past it, the [Not heard](/concepts/fleet/relationships/#when-a-service-goes-quiet) alarm raises |
 | `record_every` | The longest a record can go without being reported. Past it, the record is [missing](/concepts/fleet/relationships/#when-a-service-stops-listing-something). Only on a `manages` entry: a schedules relationship keeps no time of when each record was last reported |
+
+The driver does not say what kind of service it is for. That is its product's
+[component type](/concepts/fleet/core-entities/#catalog-reference-data-component_type), such as
+`booking-service`, which is also what a slot asks for one by.
 
 The shortest `expect_every` counts when a driver declares more than one. Both times are durations, such as
 `90s` or `2m`. An `expect_every` under `30s` is refused: the server checks every 15 seconds, so it cannot
