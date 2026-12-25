@@ -1,0 +1,33 @@
+title: A system inside another shows where the outer one is
+description: An inner system with no location of its own is listed at the outer system's location, and follows it when it moves.
+setup:
+  - post: /locations
+    body: { name: arts-center, label: Arts Center, location_type: building, parent: branch-01 }
+  - post: /locations
+    body: { name: media-center, label: Media Center, location_type: building, parent: branch-01 }
+  - post: /systems
+    body: { name: show-control, label: Show Control, location: arts-center }
+  - post: /systems
+    body: { name: stage-audio, label: Stage Audio, parent: show-control }
+steps:
+  - goto: /explore
+    caption: Stage Audio is a system inside Show Control. It has no location of its own.
+  - click: { role: button, name: Expand Branch Office 01, exact: true }
+    caption: Show Control is in the Arts Center, at this branch office.
+  - click: { role: button, name: Expand Arts Center in Branch Office 01, exact: true }
+    caption: Open the Arts Center to see what is there.
+  - wait: { selector: '[role=treeitem]:has-text("Stage Audio")' }
+    caption: Stage Audio is listed here, beside Show Control. It used to sit under Not placed.
+  - click: '[role=treeitem]:has-text("Stage Audio")'
+    caption: Open Stage Audio.
+  - wait: { selector: '[data-testid="location-provenance"]' }
+    caption: Its Location card says the location comes from the system it is in.
+  - cli: { run: omniglass system move show-control --location media-center, shows: media-center }
+    caption: Now move only Show Control, to the Media Center.
+  - goto: /explore
+    caption: Back to Explore.
+  - click: { role: button, name: Expand Media Center in Branch Office 01, exact: true }
+    caption: Open the Media Center.
+  - wait: { selector: '[role=treeitem]:has-text("Stage Audio")' }
+    caption: Stage Audio moved with Show Control, with nothing else to change.
+    poster: true
