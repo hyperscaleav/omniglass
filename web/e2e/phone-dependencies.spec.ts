@@ -55,6 +55,22 @@ test.describe("a component's Relationships tab", () => {
         const b = (await add.boundingBox())!;
         expect(Math.abs(h.y + h.height / 2 - (b.y + b.height / 2))).toBeLessThan(4);
       }
+      if (!view.oneLine) {
+        // A finger on a row's hint opens the row, which says the same and more, and
+        // leaves no hint over it (#4043).
+        // By attribute, not role: a panel hides what lies outside it from the role tree.
+        const tip = page.locator('[role="tooltip"]');
+        await card.getByRole("row").getByText("unknown", { exact: true }).tap();
+        await expect(page.getByTestId("dependency-panel")).toBeVisible();
+        await page.waitForTimeout(400);
+        await expect(tip).toHaveCount(0);
+        // The (i) in there has no row under it, so a finger opens it.
+        await page.getByRole("button", { name: "More about Relationship" }).tap();
+        await expect(tip).toContainText("reached through it");
+        await page.getByRole("dialog").getByRole("button", { name: "Close" }).tap();
+        await expect(page.getByTestId("dependency-panel")).toHaveCount(0);
+        await expect(tip).toHaveCount(0);
+      }
       // The form opens in the same place, as wide as the rest.
       await add.click();
       const form = page.getByTestId("relationship-form");

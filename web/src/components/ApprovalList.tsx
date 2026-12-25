@@ -37,7 +37,7 @@ const KIND_PILL: Record<string, string> = {
 };
 
 export default function ApprovalList(props: { rows: Approval[] }): JSX.Element {
-  // Where each choice is, read from the lists the Relationships card reads: a
+  // Where each choice is, read from the lists the Relationships tab reads: a
   // platform's list holds many things of one name, told apart by their place.
   const need = () => props.rows.length > 0 && ([] as const);
   const components = useRead(componentsQuery, need);
@@ -53,7 +53,7 @@ export default function ApprovalList(props: { rows: Approval[] }): JSX.Element {
     return hit ? wherePath(hit, kind, systemById(), locationById()) : [];
   };
   // An item's candidates by uuid, each with its whole path, as the
-  // Relationships card's Location column reads it (#3835).
+  // Relationships tab's Location column reads it (#3835).
   const wheresOf = (a: Approval) =>
     wherePaths([...(a.choices ?? []), ...(movesFrom(a) ? [movesFrom(a)!] : [])].map((c) => ({ key: c.id, label: entityLabel(c), name: c.name, path: pathOf(c) })));
 

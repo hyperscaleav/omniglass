@@ -1362,6 +1362,27 @@ describe("RelationshipsPanel", () => {
       expect(screen.queryByRole("button", { name: /^(Approve|Reject)$/ })).toBeNull();
     });
 
+    // A link to a system may also fill a slot there (#3756): the panel says which, from the
+    // service's page and from the system's own.
+    it.each([["the platform's page", {}], ["the system's page", { kind: "system", id: uuidFor("boardroom-a") } as const]])("names the slot a system's link would fill, on %s", async (_, page) => {
+      const to = (name: string, slot?: object) => ({ kind: "system" as const, id: uuidFor(name), name, label: name === "annex" ? "Annex" : "Boardroom A", slot });
+      const item = approvalOf("zr-1", [], { choices: [to("boardroom-a", { name: "meetings", label: "Meeting service" })] } as Partial<Approval>);
+      const q = await mount({ ...page, approvals: [item] });
+      fireEvent.click(q.getByTestId("approval-first_match-zr-1"));
+      expect(flat(await screen.findByTestId("pending-panel"))).toContain("SlotMeeting service");
+    });
+
+    it("names no slot for a link that fills none, and that of a choice once it is chosen", async () => {
+      const to = (name: string, slot?: object) => ({ kind: "system" as const, id: uuidFor(name), name, label: name === "annex" ? "Annex" : "Boardroom A", slot });
+      const item = approvalOf("zr-1", ["a", "b"], { choices: [to("boardroom-a"), to("annex", { name: "meetings", label: "Meeting service" })] } as Partial<Approval>);
+      const q = await mount({ approvals: [item] });
+      fireEvent.click(q.getByTestId("approval-ambiguous_match-zr-1"));
+      const panel = await screen.findByTestId("pending-panel");
+      expect(flat(panel)).not.toContain("Slot");
+      fireEvent.click(within(panel).getByRole("radio", { name: /Annex/ }));
+      await waitFor(() => expect(flat(panel)).toContain("SlotMeeting service"));
+    });
+
     it("links an ambiguous match to the one chosen in its row's menu", async () => {
       let sent: unknown;
       const q = await mount({ approvals: [approvalOf("dev-9", ["codec-1", "panel-1"])], routes: { [APPROVE]: (req: Req) => ((sent = req.body), { results: [{ id: "item-dev-9", outcome: "approved" }] }) } });

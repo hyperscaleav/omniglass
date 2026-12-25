@@ -68,6 +68,7 @@ export default function PendingPanel(props: { row: ShownRow; ofOne: boolean; d: 
         <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5 text-xs">
           <Row k="Relationship">{joinedWords(r())}</Row>
           <Show when={!picks() && r().where}><Row k="Location">{r().where}</Row></Show>
+          <Show when={choices().find((c) => c.id === chosen())?.slot}>{(slot) => <Row k="Slot" hint="Approving also puts the service in this slot of the system. It does not make it one of the system's components.">{entityLabel(slot())}</Row>}</Show>
           <Show when={a() && linkedNow(a()!)}><Row k="Linked now"><LinkedNow item={a()!} wheres={props.wheres} /></Row></Show>
           <Show when={r().record}><Row k="Record"><span class="break-all font-data">{r().record}</span></Row></Show>
           <Show when={r().what}>{(w) => <Row k="Reported as">{w()}</Row>}</Show>

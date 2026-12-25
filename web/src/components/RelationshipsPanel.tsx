@@ -85,9 +85,9 @@ import { endRelationship, mayUpdateEnd, refusalWords, unmatchedRecordsQuery, typ
 
 const HINT: Record<SubjectKind, string> = {
   component:
-    "What this component is joined to, and what could be. A system's row counts the components of it that are linked here, not all it has, and holds them folded. Pending is a link that waits for someone to approve it: it brings a record's values in and lets commands out, so deciding it takes edit and command rights on both components, or edit rights on the component and the system. Unmatched is a record this component reports that is linked to nothing. Record is the ID a managing component knows a thing by. A row opens what is known of it.",
+    "What this component is linked to, and what it could be. A system holds the components of it that are linked here, and counts only those. Pending waits for someone to approve it. Unmatched is a record linked to nothing. Record is the ID a managing component knows a thing by.",
   system:
-    "What manages or schedules this system, and what could. Pending is a link that waits for someone to approve it, which takes edit rights on this system and on the component. Record is the ID the component knows this system by. A row opens what is known of it.",
+    "What manages or schedules this system, and what could. Pending waits for someone to approve it. Record is the ID the component knows this system by.",
 };
 
 export default function RelationshipsPanel(props: {

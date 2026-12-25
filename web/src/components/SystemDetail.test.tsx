@@ -600,7 +600,7 @@ describe("Overview's Uptime keeps time with the poll", () => {
   });
 });
 
-// #3097: a system page has the component page's four tabs. Activity is
+// #3097: a system page has the component page's five tabs. Activity is
 // retired: its events and logs are lanes on the Timeline (#3096), its health
 // history is the Timeline's Health lane, and Uptime (the fixed 30-day KPI,
 // with the strip behind it) is Overview's, since a figure that ignores the

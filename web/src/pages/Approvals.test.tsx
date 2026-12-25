@@ -135,7 +135,7 @@ describe("Approvals", () => {
     const row = await screen.findByTestId("approval-ambiguous_match-D-777");
     const pick = within(within(row).getByTestId("approval-choice")).getByRole("combobox");
     // Each option is the name, then its whole path on a line of its own, the
-    // way the Relationships card's Location column reads.
+    // way the Relationships tab's Location column reads.
     await waitFor(async () => expect(await typeInPicker(pick, "")).toEqual(["Spare BarHQ / Wilkins", "Spare BarHQ / Curie"]));
     const details = within(screen.getByRole("listbox")).getAllByRole("option").map((o) => o.lastElementChild?.textContent);
     expect(details).toEqual(["HQ / Wilkins", "HQ / Curie"]);
