@@ -27,6 +27,7 @@ const slots: EffectiveSlot[] = [
     pinned_products: [],
     holds: "components",
     accepted_standards: [],
+    accepted_standard_ids: [], accepted_type_ids: [], pinned_product_ids: [],
     position_labels: [],
     route_instances: [],
     from_standard: true,
@@ -45,6 +46,7 @@ const slots: EffectiveSlot[] = [
     pinned_products: [],
     holds: "components",
     accepted_standards: [],
+    accepted_standard_ids: [], accepted_type_ids: [], pinned_product_ids: [],
     position_labels: [],
     route_instances: [],
     from_standard: true,
@@ -63,6 +65,7 @@ const slots: EffectiveSlot[] = [
     pinned_products: [],
     holds: "components",
     accepted_standards: [],
+    accepted_standard_ids: [], accepted_type_ids: [], pinned_product_ids: [],
     position_labels: [],
     route_instances: [],
     from_standard: false,
@@ -279,6 +282,7 @@ describe("SlotsPanel", () => {
     const lectern: EffectiveSlot = {
       name: "lectern-mic", label: "Lectern mic", quorum: 1, quorum_default: 1,
       accepted_types: [], pinned_products: [], holds: "components", accepted_standards: [], position_labels: [], route_instances: [], from_standard: false,
+      accepted_type_ids: [], pinned_product_ids: [], accepted_standard_ids: [],
       assigned_to: [], positions: [], assigned: 0, understaffed: 1,
     };
 
@@ -392,8 +396,8 @@ describe("SlotsPanel", () => {
     // dedicated test below).
     const picker = getByLabelText("Component to fill table-mic");
     expect(await typeInPicker(picker, "")).toEqual([
-      expect.stringContaining("Display 1"),
       expect.stringContaining("Touch Panel 1"),
+      expect.stringContaining("Display 1"),
     ]);
 
     // The write carries the component's uuid, not its name (#627 review:
@@ -490,6 +494,44 @@ describe("SlotsPanel", () => {
     expect(option("Display 1").textContent).toContain("already fills Main display here");
     // panel-1 fills nothing anywhere in this system, so it stays selectable.
     expect(option("Touch Panel 1").getAttribute("aria-disabled")).not.toBe("true");
+  });
+
+  // The list steers to what the slot takes (#4009): what fits comes first, and
+  // the rest follow greyed, each saying why, still found by typing.
+  const catalogs: Table = {
+    "/component-types": { component_types: [
+      { id: uuidFor("t-bar"), name: "video-bar", label: "Video bar" },
+      { id: uuidFor("t-small-bar"), name: "small-bar", label: "Small bar", parent_id: uuidFor("t-bar") },
+      { id: uuidFor("t-booking"), name: "booking-service", label: "Booking service" },
+    ] },
+    "/products": { products: [
+      { id: uuidFor("p-bar"), name: "bar", label: "Kestrel Bar", component_type_id: uuidFor("t-small-bar") },
+      { id: uuidFor("p-booking"), name: "booking", label: "Booking", component_type_id: uuidFor("t-booking") },
+    ] },
+  };
+  const amplifier: EffectiveSlot = { ...slots[0], assigned_to: [], positions: [], assigned: 0, accepted_type_ids: [uuidFor("t-bar")] };
+  const mixed: Comp[] = [
+    { id: uuidFor("m-1"), name: "booking-1", label: "Booking Service", product_id: uuidFor("p-booking"), system_count: 0 },
+    { id: uuidFor("m-2"), name: "bar-1", label: "Front Bar", product_id: uuidFor("p-bar"), system_count: 0 },
+  ];
+
+  it("lists what the slot takes first, then the rest greyed with what it takes (#4009)", async () => {
+    const { getByLabelText } = await mount({ rows: [amplifier], parts: mixed, routes: catalogs });
+    const picker = getByLabelText("Component to fill table-mic");
+    expect(await typeInPicker(picker, "")).toEqual([
+      "Front Barbar-1 · no location",
+      "Booking Servicebooking-1 · no location · slot takes only Video bar",
+    ]);
+    const options = within(document.body).getAllByRole("option");
+    expect(options.map((o) => o.getAttribute("aria-disabled") === "true")).toEqual([false, true]);
+    // Typing still finds a greyed one, so a person sees why it is not offered.
+    expect(await typeInPicker(picker, "booking")).toEqual([expect.stringContaining("slot takes only Video bar")]);
+  });
+
+  it("offers everything where the slot takes anything (#4009)", async () => {
+    const { getByLabelText } = await mount({ rows: [{ ...amplifier, accepted_types: [], accepted_type_ids: [] }], parts: mixed, routes: catalogs });
+    await typeInPicker(getByLabelText("Component to fill table-mic"), "");
+    expect(within(document.body).getAllByRole("option").map((o) => o.getAttribute("aria-disabled") === "true")).toEqual([false, false]);
   });
 
   // The count beside a slot is the health read's, so it moves when an
@@ -819,14 +861,14 @@ describe("a slot that holds systems", () => {
   const self = uuidFor("s-1");
   const half: EffectiveSlot = {
     ...slots[0], name: "half", label: "Room half", quorum: 2, quorum_default: 2, accepted_types: [], holds: "systems",
-    accepted_standards: ["divisible-half"], assigned_to: ["half-a"], positions: [1], assigned: 1, understaffed: 1,
+    accepted_standards: ["divisible-half"], accepted_standard_ids: [uuidFor("std")], assigned_to: ["half-a"], positions: [1], assigned: 1, understaffed: 1,
   };
-  const sys = (n: string, over: Partial<System> = {}): System => ({ id: uuidFor(n), name: n, label: n.toUpperCase(), member_count: 1, parent_id: self, parent: "boardroom", standard: "divisible-half", actions: ["update"], ...over });
+  const sys = (n: string, over: Partial<System> = {}): System => ({ id: uuidFor(n), name: n, label: n.toUpperCase(), member_count: 1, parent_id: self, parent: "boardroom", standard: "divisible-half", standard_id: uuidFor("std"), actions: ["update"], ...over });
   const fleet: System[] = [
     system,
     sys("half-a"),
     sys("half-b"),
-    sys("half-c", { standard: "huddle" }),
+    sys("half-c", { standard: "huddle", standard_id: uuidFor("huddle") }),
     sys("half-d", { parent_id: uuidFor("s-9"), parent: "elsewhere" }),
   ];
   const ASSIGN = "/systems/{name}/slots/{slot}/system-assignments/{child}";
@@ -854,17 +896,18 @@ describe("a slot that holds systems", () => {
     return { ...result, server };
   }
 
-  it("offers any system built to an accepted standard and not in a slot here, its own children or not (#3636)", async () => {
+  it("offers any system built to an accepted standard and not in a slot here first, its own children or not (#3636), then the rest greyed with why (#4009)", async () => {
     const { getByLabelText, queryByLabelText } = await mountHalf();
     const picker = getByLabelText("System to fill half") as HTMLSelectElement;
-    expect(Array.from(picker.options).map((o) => o.value)).toEqual(["", uuidFor("half-b"), uuidFor("half-d")]);
+    expect(Array.from(picker.options).map((o) => [o.value, o.disabled])).toEqual([["", false], [uuidFor("half-b"), false], [uuidFor("half-d"), false], [uuidFor("half-c"), true]]);
+    expect(picker.options[3].textContent).toBe("HALF-C (slot takes only Divisible half)");
     // No component control on a slot that takes systems.
     expect(queryByLabelText("Component to fill half")).toBeNull();
     expect(queryByLabelText("Expected input for half")).toBeNull();
   });
 
   it("offers every other system where the slot names no standard", async () => {
-    const { getByLabelText } = await mountHalf({ slot: { ...half, accepted_standards: [] } });
+    const { getByLabelText } = await mountHalf({ slot: { ...half, accepted_standards: [], accepted_standard_ids: [] } });
     expect(Array.from((getByLabelText("System to fill half") as HTMLSelectElement).options).map((o) => o.value)).toEqual(["", uuidFor("half-b"), uuidFor("half-c"), uuidFor("half-d")]);
   });
 
@@ -904,11 +947,11 @@ describe("a slot that holds systems", () => {
   // Filling a slot changes the child too, so it takes update on both.
   it("offers a child the person cannot change greyed, with why, and no way to take one out", async () => {
     const { getByLabelText, getByRole, queryByLabelText } = await mountHalf({
-      slot: { ...half, accepted_standards: [] },
+      slot: { ...half, accepted_standards: [], accepted_standard_ids: [] },
       systems: [system, sys("half-a", { actions: [] }), sys("half-b", { actions: [] }), sys("half-c")],
     });
     const options = Array.from((getByLabelText("System to fill half") as HTMLSelectElement).options);
-    expect(options.map((o) => [o.textContent, o.disabled])).toEqual([["Assign a system…", false], ["HALF-B (you cannot change it)", true], ["HALF-C", false]]);
+    expect(options.map((o) => [o.textContent, o.disabled])).toEqual([["Assign a system…", false], ["HALF-C", false], ["HALF-B (you cannot change it)", true]]);
     expect(queryByLabelText("Unassign half-a from half")).toBeNull();
     const chip = getByRole("link", { name: "half-a" }).closest(".badge") as HTMLElement;
     expect(await tipOf(chip)).toContain("You cannot change it, so you cannot take it out of the slot");

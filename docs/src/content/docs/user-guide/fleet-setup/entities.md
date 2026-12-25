@@ -496,8 +496,10 @@ Each row is one slot with **where it came from**, **who fills it**, and **how ma
 - **Assign** picks a component to fill the slot; **unassign** takes it out and the slot goes back to
   understaffed. Assigning the same component twice changes nothing.
   The list opens as you type, and searches each component's label, name and location. Each entry shows
-  the name and location under the label, so two components with the same label can be told apart. A
-  component already in another slot of this system is greyed, and says which.
+  the name and location under the label, so two components with the same label can be told apart.
+  Components the slot takes come first. The rest follow, greyed, and say why: the types or products the
+  slot takes (`slot takes only Display`), or the other slot of this system the component already
+  fills. Typing still finds them.
 - **Deleting a component that fills a slot takes it out.** The delete ends its fills in the same step,
   each one audited, and the slot goes back to understaffed. You do not need any right on the system that
   holds the slot.
@@ -511,9 +513,10 @@ sign you picked the wrong component or that the slot needs widening.
 **A slot can hold systems instead of components.** A meeting system with a codec system can have a slot
 for that codec system. Any system you may change can fill it, not only one that sits inside this system, and
 the slot can name the standards a system must be built to. The system counts the way a component does: the
-slot is working unless it has an open alarm that means outage. Its picker lists the systems that fit and
-are not in one of this system's slots yet, and **Assign** puts the one you pick in. Filling a slot changes
-that system too, so one you may not change is greyed, and you cannot take it out. A system in a slot links
+slot is working unless it has an open alarm that means outage. Its picker lists the systems that are not in
+one of this system's slots yet, and **Assign** puts the one you pick in. The systems you can pick come
+first. The rest follow, greyed, and say why: built to a standard the slot does not take, or one you may
+not change (filling a slot changes that system too, so you also cannot take it out). A system in a slot links
 to its own page. Two systems cannot fill each other's slots: if system B is already a member of system A,
 directly or through other systems, putting system A in a slot of system B is refused, and the slot says why.
 From the CLI:
