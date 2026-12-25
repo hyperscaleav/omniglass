@@ -23,11 +23,12 @@ const (
 	// platformProductName and platformName are the service the platform fleet adds.
 	platformProductName = "evalbench-platform"
 	platformName        = "evalbench-platform"
-	// platformSlot is the slot it fills, which asks for its component type.
+	// platformSlot is the slot it fills on a standard that asks for none of its
+	// component type itself, as a lab's meeting rooms do.
 	platformSlot = "evalbench-meeting-service"
 	platformType = "ucc-service"
-	// platformRule is the shipped rule that takes a system down with it.
-	platformRule = "component-outage"
+	// platformRule is the shipped rule that says a system's service is down.
+	platformRule = "service-outage"
 	// platformEditEvery is how often one system is edited around the outage.
 	platformEditEvery = 250 * time.Millisecond
 )
@@ -140,10 +141,17 @@ func seedPlatform(ctx context.Context, dsn string) (PlatformSeed, error) {
 		}
 		links = append(links, time.Since(t))
 	}
+	// The platform reports each system it is linked to, as its first poll would:
+	// a link never reported fills nothing.
+	if _, err := conn.Exec(ctx, `insert into manages_relationship_live (relationship_id, last_reported_at, presence_written)
+		select id, now(), 'live' from manages_relationship where upstream_component_id = $1::uuid on conflict (relationship_id) do nothing`, platform); err != nil {
+		return PlatformSeed{}, fmt.Errorf("evalbench: report the platform's records: %w", err)
+	}
 	for _, o := range owners {
 		var there bool
-		if err := conn.QueryRow(ctx, `select exists (select 1 from system_slot where name = $1 and owner_kind = $2 and coalesce(standard_id, system_id) = $3::uuid)`,
-			platformSlot, o.kind, o.id).Scan(&there); err != nil {
+		if err := conn.QueryRow(ctx, `select exists (select 1 from system_slot l join system_slot_type a on a.slot_id = l.id join component_type t on t.id = a.component_type_id
+			where t.name = $1 and l.owner_kind = $2 and coalesce(l.standard_id, l.system_id) = $3::uuid)`,
+			platformType, o.kind, o.id).Scan(&there); err != nil {
 			return PlatformSeed{}, fmt.Errorf("evalbench: the platform's slots: %w", err)
 		}
 		if there {
@@ -190,12 +198,13 @@ func runPlatform(ctx context.Context, dsn string, from time.Time, window int) (*
 		return nil, err
 	}
 	defer func() { _ = conn.Close(context.Background()) }()
-	rows, err := conn.Query(ctx, `select f.system_id::text from slot_fill f join manages_relationship r on r.id = f.manages_relationship_id
+	rows, err := conn.Query(ctx, `select f.system_id::text, l.name from slot_fill f join system_slot l on l.id = f.slot_id join manages_relationship r on r.id = f.manages_relationship_id
 		join component c on c.id = r.upstream_component_id where c.name = $1 order by md5(f.system_id::text)`, platformName)
 	if err != nil {
 		return nil, fmt.Errorf("evalbench: the platform's systems: %w", err)
 	}
-	systems, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	type served struct{ ID, Slot string }
+	systems, err := pgx.CollectRows(rows, pgx.RowToStructByPos[served])
 	if err != nil {
 		return nil, fmt.Errorf("evalbench: the platform's systems: %w", err)
 	}
@@ -210,8 +219,9 @@ func runPlatform(ctx context.Context, dsn string, from time.Time, window int) (*
 	// the locks an edit of a system's slots takes and moves no alarm.
 	edit := func(into *[]time.Duration) error {
 		input := fmt.Sprintf("bench-%d", edits)
+		on := systems[edits%len(systems)]
 		t := time.Now()
-		if err := gw.SetSlotOverride(ctx, "", systems[edits%len(systems)], platformSlot, storage.SlotOverrideSpec{ExpectedInput: &input}, all, all); err != nil {
+		if err := gw.SetSlotOverride(ctx, "", on.ID, on.Slot, storage.SlotOverrideSpec{ExpectedInput: &input}, all, all); err != nil {
 			return fmt.Errorf("evalbench: edit a system the platform serves: %w", err)
 		}
 		*into = append(*into, time.Since(t))
@@ -238,7 +248,7 @@ func runPlatform(ctx context.Context, dsn string, from time.Time, window int) (*
 			join alarm_slot s on s.alarm_id = a.id join component c on c.id = s.component_id and c.name = $2
 			where a.cleared_at is null`, platformRule, platformName).Scan(&n)
 		if err != nil {
-			return 0, fmt.Errorf("evalbench: count the systems the platform took down: %w", err)
+			return 0, fmt.Errorf("evalbench: count the systems the platform's outage reached: %w", err)
 		}
 		return n, nil
 	}
