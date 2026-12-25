@@ -1701,9 +1701,11 @@ func (p *PG) explainSlot(ctx context.Context, q txQuerier, r resolvedSlot, activ
 			row.Hidden++
 		}
 		if r.AssignedService[i] {
-			s := SlotService{Name: c.Name, Label: r.AssignedLabel[i], Health: c.Value.String()}
+			// An unreadable service is named by name and label alone (ADR-3869):
+			// its own health is the slot's counts, the same for every reader.
+			s := SlotService{Name: c.Name, Label: r.AssignedLabel[i]}
 			if readable[r.AssignedIDs[i]] {
-				s.ID, s.Presence = r.AssignedIDs[i], r.AssignedPresence[i]
+				s.ID, s.Presence, s.Health = r.AssignedIDs[i], r.AssignedPresence[i], c.Value.String()
 				if unheard[r.AssignedIDs[i]] {
 					s.Presence = presenceUnknown
 				}

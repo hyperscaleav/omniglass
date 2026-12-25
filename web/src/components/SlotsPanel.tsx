@@ -277,7 +277,6 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
     // A service in the slot the reader may not open: what it is called, with
     // nothing to press (#3756). One they may open is among assigned_to.
     const unopened = () => (r().services ?? []).filter((s) => !s.component_id);
-    const inOutage = (name: string) => (h() ?? inactiveHealth())?.services?.some((s) => s.component === name && s.health === "outage") ?? false;
     // A service that dropped this system, or has not reported it yet, in the words
     // its relationship is given (Freshness).
     const recordOf = (name: string): "missing" | "never" | undefined => {
@@ -456,11 +455,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
         </Show>
         <For each={unopened()} keyed={(s) => s.component}>
           {(s) => (
-            <span class={`badge ${FITS_NAME} ${inOutage(s().component) ? "badge-error badge-soft" : "badge-ghost"}`}>
-              {entityLabel({ name: s().component, label: s().component_label })}
-              <Show when={inOutage(s().component)}> outage</Show>
-              <Show when={recordOf(s().component)}>{(record) => <Freshness state={record()} class="ml-1" />}</Show>
-            </span>
+            <span class={`badge ${FITS_NAME} badge-ghost`}>{entityLabel({ name: s().component, label: s().component_label })}</span>
           )}
         </For>
         <Show when={hidden()}><span class="text-[11px] italic text-muted">{hidden()} not visible to you</span></Show>

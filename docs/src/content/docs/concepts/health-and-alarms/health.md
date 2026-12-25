@@ -367,8 +367,8 @@ The explanation names only what its reader may open. Every component it names, a
 a slot's assigned components, the ones down and their alarms, is one the caller's component read scope
 admits. A system in a slot is named by the caller's system read scope the same way. The health, the reason and each slot's counts are the system's own, counted over every one
 assigned, so they are the same for everyone who may read the system. A service in a slot is the exception: it is
-listed apart, under the slot's `services`, by its name, label and health for every reader, with its id only for
-one who may read it. A reader who cannot open the
+listed apart, under the slot's `services`, by its name and label for every reader, with its id and its
+own health only for one who may read it. A reader who cannot open the
 component at fault sees the slot short with no name in `down`, and its `hidden` count says how many of those assigned the
 reader may not open: a number, never a name or an id, so the console draws those occupants as "N not
 visible to you" rather than as empty (#3021, #3033; the rule a

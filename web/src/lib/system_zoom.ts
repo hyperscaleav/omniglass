@@ -151,7 +151,7 @@ export function systemZoomVM(health: FleetHealth, declared: EffectiveSlot[], vie
     // A service the reader may not open is no part of assigned_to.
     for (const s of services) {
       if (s.component_id) continue;
-      occupants.push({ name: s.component, componentId: "", service: serviceOf(s), position: occupants.length + 1, down: s.health === "outage", sharedWith: [] });
+      occupants.push({ name: s.component, componentId: "", service: serviceOf(s), position: occupants.length + 1, down: false, sharedWith: [] });
     }
     return {
       name: r.name,

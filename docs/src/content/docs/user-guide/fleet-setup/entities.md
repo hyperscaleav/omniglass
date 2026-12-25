@@ -502,7 +502,7 @@ Each row is one slot with **where it came from**, **who fills it**, and **how ma
 - **A service fills a slot through its link.** A meeting platform goes in by itself when its record is linked to the
   system ([how](/concepts/fleet/relationships/#how-a-service-fills-a-slot)). You can assign one by hand
   too, once it has such a link. It does not become a member of the system. If you may not open the platform,
-  you still see its name and health in the slot, as plain text. One that no longer lists the system reads **missing**, and one
+  you still see its name in the slot, as plain text. If you may, one that no longer lists the system reads **missing**, and one
   that has yet to report it reads **not reported yet** and leaves the slot short.
 - **Deleting a component that fills a slot takes it out.** The delete ends its fills in the same step,
   each one audited, and the slot goes back to understaffed. You do not need any right on the system that

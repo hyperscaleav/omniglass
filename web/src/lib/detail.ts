@@ -128,7 +128,7 @@ export function memberModel(body: SystemBody, ctx: MemberContext): { rows: Membe
   const recordOf = { missing: "missing", never_reported: "never", live: undefined, unknown: undefined } as const;
   const serviceRow = (c: ComponentCard, service: NonNullable<ComponentCard["service"]>, slot: string): MemberRow => ({
     kind: "component", id: c.componentId, name: c.name, label: service.label, slot, service: true, record: service.presence && recordOf[service.presence],
-    product: ctx.product(c.componentId), icon: ctx.icon(c.componentId), health: service.health, alarm: ctx.alarm(c.componentId), also: [], noSlot: false,
+    product: ctx.product(c.componentId), icon: ctx.icon(c.componentId), health: service.health ?? null, alarm: ctx.alarm(c.componentId), also: [], noSlot: false,
   });
   const row = (c: ComponentCard, slot: string): MemberRow => (c.service ? serviceRow(c, c.service, slot) : c.systemId !== undefined ? childRow(c, c.systemId, slot) : {
     kind: "component",

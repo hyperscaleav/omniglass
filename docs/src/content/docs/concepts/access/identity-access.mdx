@@ -283,13 +283,13 @@ the same filter.
 
 **If you can read a component or a system, you see the name of everything it points at and of everything
 that touched it** ([ADR-3869](/developer/architecture/decisions/adr-3869/)). Where you cannot open that
-thing, you get its name and label and nothing else of it: no id, no health, no location, no tags. The one
-exception is a service in a system's slot, whose health you see, since the system depends on it.
+thing, you get its name and label and nothing else of it: no id, no health, no location, no tags. A
+service in a system's slot is no exception: the slot's own counts say whether it works.
 
 | you read | you see the name of |
 | --- | --- |
 | a component | each system it is in, its location, its parent |
-| a system | its location, its parent, each service that fills one of its slots (with the service's health) |
+| a system | its location, its parent, each service that fills one of its slots |
 | an alarm on either | the component whose alarm caused it (`root_alarm`), and each component its values came through (`managed_by`, `scheduled_by`) |
 | a value, an event or a log line | the component it came through |
 | a command | the component that sent it (`via`) |
