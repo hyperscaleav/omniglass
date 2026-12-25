@@ -219,11 +219,11 @@ Cause before arithmetic:
   than its quorum. Same arithmetic, different cause.
 - The build a system did not choose never renders; choices are the standard editor's
   vocabulary, not an operator's.
-- **Manages** and **Schedules** cards follow the components when the system has any: a row for each
-  component that manages or schedules it, with a **managed by** or **scheduled by** badge. One you
+- **Managed by** and **Scheduled by** cards follow the components when the system has any: a row for each
+  component that manages or schedules it. One you
   cannot read is left out, with nothing to say it was. A component reads by its label, or its name when
   it has none. The cards are absent when there are none. See
-  [relationships](/concepts/fleet/relationships/#the-manages-card).
+  [relationships](/concepts/fleet/relationships/#the-relationship-cards).
 - **Event rules** and **Calc rules** follow the components: the rules evaluated on the system, each
   reaching it through its standard or bound to the system itself, read and overridden field by field
   on this system alone with update on it, the same editor a
@@ -568,13 +568,13 @@ shows these parts, in this order, each only when it has something in it:
 
 1. **Waiting for approval**: links a driver's match proposes, to approve or reject. While something waits, the tab
    shows how many, as in **Relationships (3)**.
-2. **Manages** and **Schedules**: what manages this component, and what it manages or schedules.
+2. **Managed by**, **Manages** and **Schedules**: what manages this component, and what it manages or schedules.
 3. [**Dependencies**](#dependencies): what it needs, and what needs it.
 4. **Unmatched**: the records it reports that are linked to nothing yet.
 
 A component with none of them reads **No relationships.**, with **Add dependency** when you may update it.
 
-The **Manages** card lists what manages this component, and, on a **service**, the systems and
+The **Managed by** card lists what manages this component. On a **service**, the **Manages** card lists the systems and
 components it manages. A service is a component that reports on other things, such as a
 cloud platform reporting every system it runs or a controller in front of many components. A
 [manages relationship](/concepts/fleet/relationships/) says which system or component the service is
@@ -584,13 +584,12 @@ relationship lets the service send that component's commands, when its driver sa
 service **schedules** systems instead: its bookings land on them, and only values come through it. A
 component nothing manages, that manages or schedules nothing, shows no card.
 
-There is one card for each kind of relationship: **Manages**, and **Schedules** for a booking
-service and the systems it books. A card is the same table on both pages, the managed thing's and the
-service's. It has a search box and a tab for each kind of row, **Systems** and **Components**, each with how many rows you can view. A tab with no rows does not show, and a card with
-one kind shows its table with no tab bar. Each row is one thing: its name, its location (the whole
-path), the record (the ID the service knows it by), what comes through it (**Values and commands**, or
-**Values** for a booking service) and, on the right, a badge in this page's words: **managed by** on a
-codec, **manages** on the platform. Two things with one name are told apart by their location. A row shows a
+Each card is headed by what joins its rows to this page: **Managed by** on a codec, **Manages** on the
+platform, **Schedules** on a booking service and **Scheduled by** on a system it books. The table is the
+same in all four. It has a tab for each kind of row, **Systems** and **Components**, each with how many rows you can view. A tab with no rows does not show, and a card with
+one kind shows its table with no tab bar. From six rows on, a card has a search box. Each row is one thing: its name, its location (the whole
+path), the record (the ID the service knows it by), and what comes through it (**Values and commands**, or
+**Values** for a booking service). Two things with one name are told apart by their location. A row shows a
 time only when something is off: **missing 5m** when the service stopped listing it, or a clock and an
 age when the service itself has gone quiet. A relationship whose other end you cannot read is not in the
 card, and nothing says it was left out.
@@ -655,7 +654,7 @@ dependency edge is one of four kinds: **power** (fed from an outlet of the upstr
 **host** (hosted by the upstream, a codec and the peripheral it reboots), **path** (reached
 through the upstream, a gateway or a switch) or **signal** (its function depends on the upstream, a
 decoder on a video server, a speaker on an amplifier, read with its role: media, audio or control).
-A signal edge holds nothing; it says which component going down leaves this one with no signal. **Upstream** lists what this component depends on,
+A signal edge holds nothing; it says which component going down leaves this one with no signal. **Upstream** lists what this component depends on, with how many in its heading,
 each linked to its own Relationships tab, with its kind (and the outlet, on a power edge, the port, on a path edge to a switch, or the role, on a signal edge), its health, **port ge2 down** when
 the switch reports that port down (no link and no PoE through it, which explains this component being
 dark), **ge2: no link reported** when the switch reports no link on that port (not read yet, or not
@@ -670,7 +669,7 @@ in it is left out, and a component with no edges shows only **Add dependency**, 
 
 ::screenshot{#fleet-component-dependencies}
 
-**Add upstream** (with update on this component) opens a form in place: filter the fleet by label,
+**Add dependency** (with update on this component) opens a form in place: filter the fleet by label,
 name or product, pick the component it depends on (never the component itself), choose the kind,
 and for a power edge name the outlet that feeds it, for a path edge to a switch, optionally, the
 port it is plugged into, as the switch names it (`ge2`), or for a signal edge its role. The server stays the authority and says why in

@@ -137,7 +137,7 @@ describe("DependenciesPanel", () => {
 
   it("is read-only for a viewer: no add, no remove", async () => {
     const q = await mount({ canUpdate: false });
-    expect(q.queryByRole("button", { name: "Add upstream" })).toBeNull();
+    expect(q.queryByRole("button", { name: "Add dependency" })).toBeNull();
     expect(q.queryByRole("button", { name: /^Remove / })).toBeNull();
     expect(q.getByText("Power conditioner")).toBeTruthy();
   });
@@ -159,11 +159,27 @@ describe("DependenciesPanel", () => {
 
   it("draws only the side that has something", async () => {
     const q = await mount({ deps: { ...trio, upstreams: [] } });
-    expect(q.queryByText("Upstream")).toBeNull();
-    expect(q.getByText("Downstream")).toBeTruthy();
-    // Nor counted: a count of none says nothing.
-    expect(q.getByTestId("dep-counts").textContent).toBe("2 downstream");
-    expect(q.getByRole("button", { name: "Add upstream" })).toBeTruthy();
+    expect(q.queryByText(/^Upstream/)).toBeNull();
+    expect(q.getByText("Downstream (2)")).toBeTruthy();
+    expect(q.getByRole("button", { name: "Add dependency" })).toBeTruthy();
+  });
+
+  it("counts each side in its heading, those the caller cannot read among them", async () => {
+    const q = await mount({ deps: { ...trio, hidden: 3 } });
+    expect(q.getByText("Upstream (1)")).toBeTruthy();
+    expect(q.getByText("Downstream (5)")).toBeTruthy();
+    expect(q.getByTestId("leaf-dependencies").textContent).not.toMatch(/\d (up|down)stream/);
+  });
+
+  it("has one Add dependency at a time, and the focus follows it into the form and back", async () => {
+    const q = await mount();
+    fireEvent.click(q.getByRole("button", { name: "Add dependency" }));
+    const submit = q.getByRole("button", { name: "Add dependency" });
+    expect(q.getByTestId("dep-form").contains(submit)).toBe(true);
+    expect(submit.textContent).toBe("Add dependency");
+    await waitFor(() => expect(document.activeElement).toBe(q.getByLabelText("Filter components")));
+    fireEvent.click(q.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(document.activeElement).toBe(q.getByRole("button", { name: "Add dependency" })));
   });
 
   it("links to the other component's Relationships tab, from both sides", async () => {
@@ -174,7 +190,7 @@ describe("DependenciesPanel", () => {
 
   it("filters the picker and never offers the component itself", async () => {
     const q = await mount();
-    fireEvent.click(q.getByRole("button", { name: "Add upstream" }));
+    fireEvent.click(q.getByRole("button", { name: "Add dependency" }));
     const picker = q.getByLabelText("Upstream component") as HTMLSelectElement;
     const names = () => Array.from(picker.options).map((o) => o.textContent);
     expect(names()).not.toContain("Video bar A");
@@ -192,7 +208,7 @@ describe("DependenciesPanel", () => {
         },
       }),
     });
-    fireEvent.click(q.getByRole("button", { name: "Add upstream" }));
+    fireEvent.click(q.getByRole("button", { name: "Add dependency" }));
     fireEvent.change(q.getByLabelText("Upstream component"), { target: { value: SWITCH } });
     fireEvent.change(q.getByLabelText("Dependency kind"), { target: { value: "path" } });
     // A path edge has no outlet.
@@ -207,7 +223,7 @@ describe("DependenciesPanel", () => {
 
   it("holds Add until a power edge names its outlet", async () => {
     const q = await mount();
-    fireEvent.click(q.getByRole("button", { name: "Add upstream" }));
+    fireEvent.click(q.getByRole("button", { name: "Add dependency" }));
     fireEvent.change(q.getByLabelText("Upstream component"), { target: { value: SWITCH } });
     const add = q.getByRole("button", { name: "Add dependency" }) as HTMLButtonElement;
     expect(add.disabled).toBe(true);
@@ -221,7 +237,7 @@ describe("DependenciesPanel", () => {
         "POST /components/{name}/dependencies": reply({ status: 422, title: "Unprocessable Entity", detail: "the upstream already depends on this component through edges of this kind, so this edge would close a cycle" }, 422),
       }),
     });
-    fireEvent.click(q.getByRole("button", { name: "Add upstream" }));
+    fireEvent.click(q.getByRole("button", { name: "Add dependency" }));
     fireEvent.change(q.getByLabelText("Upstream component"), { target: { value: PANEL } });
     fireEvent.change(q.getByLabelText("Dependency kind"), { target: { value: "host" } });
     fireEvent.click(q.getByRole("button", { name: "Add dependency" }));
@@ -288,7 +304,7 @@ describe("DependenciesPanel", () => {
     const q = await mount({
       routes: () => ({ "POST /components/{name}/dependencies": reply({ ...edge("bar-a", "switch-1", "signal"), role: "audio" }, 201) }),
     });
-    fireEvent.click(q.getByRole("button", { name: "Add upstream" }));
+    fireEvent.click(q.getByRole("button", { name: "Add dependency" }));
     fireEvent.change(q.getByLabelText("Upstream component"), { target: { value: SWITCH } });
     fireEvent.change(q.getByLabelText("Dependency kind"), { target: { value: "signal" } });
     expect(q.queryByLabelText("Outlet")).toBeNull();
@@ -335,7 +351,7 @@ describe("DependenciesPanel", () => {
     const q = await mount({
       routes: () => ({ "POST /components/{name}/dependencies": reply({ ...edge("bar-a", "switch-1", "path"), port: "ge3" }, 201) }),
     });
-    fireEvent.click(q.getByRole("button", { name: "Add upstream" }));
+    fireEvent.click(q.getByRole("button", { name: "Add dependency" }));
     fireEvent.change(q.getByLabelText("Upstream component"), { target: { value: SWITCH } });
     fireEvent.change(q.getByLabelText("Dependency kind"), { target: { value: "path" } });
     const add = q.getByRole("button", { name: "Add dependency" }) as HTMLButtonElement;

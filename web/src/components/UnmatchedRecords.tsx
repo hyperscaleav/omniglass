@@ -9,7 +9,7 @@ import MatchFacts from "./MatchFacts";
 import FlatTable, { type FlatColumn } from "./FlatTable";
 import Truncate from "./ui/Truncate";
 import Tooltip from "./ui/Tooltip";
-import { CardSearch, PAGE, ShowMore } from "./CardList";
+import { CardSearch, PAGE, SEARCH_FROM, ShowMore } from "./CardList";
 import { Check, Plus, RefreshCw, X } from "./icons";
 import { withBase } from "../lib/base";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
@@ -209,7 +209,9 @@ export default function UnmatchedRecords(props: {
 
   const [filter, setFilter] = createSignal("");
   const [limit, setLimit] = createSignal(PAGE);
-  const kept = createMemo(() => unmatched().filter((u) => unmatchedHas(u, filter())));
+  // A short list has no search, so what was typed while it was long is let go.
+  const long = () => unmatched().length >= SEARCH_FROM;
+  const kept = createMemo(() => unmatched().filter((u) => unmatchedHas(u, long() ? filter() : "")));
   // What the component says a thing is, and why its driver did not link it
   // (#3760): one whose driver matches nothing has neither, and then no column.
   const described = () => unmatched().some((u) => whatItIs(u).length > 0);
@@ -313,7 +315,7 @@ export default function UnmatchedRecords(props: {
           label={any() ? `Unmatched (${unmatched().length})` : "Unmatched"}
           hint={HINT}
           right={
-            <Show when={any()}>
+            <Show when={long()}>
               <CardSearch label="Search Unmatched" placeholder="record, model, serial" value={filter()} onInput={(v) => { setFilter(v); setLimit(PAGE); }} />
             </Show>
           }

@@ -87,7 +87,6 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
   const dependents = createMemo(() => depsQ.data?.dependents ?? []);
   const downstream = createMemo(() => groupDependents(dependents()));
   const hidden = () => depsQ.data?.hidden ?? 0;
-  const counts = () => [[upstreams().length, "upstream"], [downstream().length + hidden(), "downstream"]].filter(([n]) => n).map((c) => c.join(" ")).join(" · ");
   const holds = createMemo(() => upstreamHolds(reach.data));
   const further = createMemo(() => distantHolders(holds(), upstreams()));
 
@@ -110,10 +109,19 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
 
   const choices = createMemo(() => dependencyChoices(components.data ?? [], props.component, query()));
   const refresh = () => revalidate(dependenciesQuery.keyFor(props.component));
+  // The one button that opens the form. It gives way to the form's own, so the
+  // focus goes to the form's first field, and comes back when the form closes.
+  const addId = `dep-add-${formId}`;
+  const AddButton = () => <div id={addId}><Button size="xs" icon={Plus} onClick={openForm}>Add dependency</Button></div>;
+  const closeForm = () => {
+    setAdding(false);
+    setTimeout(() => document.getElementById(addId)?.querySelector("button")?.focus(), 0);
+  };
   const canAdd = () => !!picked() && (kind() !== "power" || !!outlet().trim());
 
   const openForm = () => {
-    setAdding(!adding());
+    setAdding(true);
+    setTimeout(() => document.getElementById(`dep-form-${formId}`)?.querySelector("input")?.focus(), 0);
     setQuery("");
     setPicked("");
     setOutlet("");
@@ -127,7 +135,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
     setRefusal(null);
     try {
       await addDependency(props.component, picked(), kind(), outlet().trim(), port().trim(), role());
-      setAdding(false);
+      closeForm();
       setPicked("");
       setQuery("");
       setOutlet("");
@@ -255,7 +263,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
       when={shown()}
       fallback={
         <Show when={props.canUpdate && depsQ.data}>
-          <div><Button size="xs" icon={Plus} onClick={openForm}>Add dependency</Button></div>
+          <AddButton />
         </Show>
       }
     >
@@ -265,12 +273,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
           label="Dependencies"
           hint="What this component needs and what needs it, apart from where it sits. A power edge is fed from an outlet of the upstream, a host edge is hosted by it, a path edge is reached through it, and a signal edge needs what it sends (media, audio or control). When an upstream stops answering it holds the components reached through it, and it is named as the cause when one of them stops answering too, or has no signal."
           right={
-            <span class="flex items-center gap-3">
-              <span data-testid="dep-counts" class="text-xs tabular-nums text-muted">{counts()}</span>
-              <Show when={props.canUpdate}>
-                <Button size="xs" icon={Plus} expanded={adding()} controls={`dep-form-${formId}`} onClick={openForm}>Add upstream</Button>
-              </Show>
-            </span>
+            <Show when={props.canUpdate && !adding()}><AddButton /></Show>
           }
         />
         <Show when={failure()}>
@@ -332,8 +335,8 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
                   <For each={SIGNAL_ROLES}>{(r) => <option value={r.role}>{r.label}</option>}</For>
                 </select>
               </Show>
-              <Button size="sm" intent="action" icon={Check} label="Add dependency" loading={busy()} disabled={!canAdd()} onClick={() => void add()}>Add</Button>
-              <Button square size="sm" icon={X} label="Cancel" title="Cancel" disabled={busy()} onClick={() => setAdding(false)} />
+              <Button size="sm" intent="action" icon={Check} loading={busy()} disabled={!canAdd()} onClick={() => void add()}>Add dependency</Button>
+              <Button square size="sm" icon={X} label="Cancel" title="Cancel" disabled={busy()} onClick={closeForm} />
             </div>
             <Show when={refusal()}>
               {(r) => <div role="alert" class="rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">{r()}</div>}
@@ -345,7 +348,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
         <div class={["mt-3 grid gap-4", { "@3xl:grid-cols-2": upstreams().length > 0 && dependents().length + hidden() > 0 }]}>
           <Show when={upstreams().length > 0 || further().length > 0}>
           <div class="flex min-w-0 flex-col gap-1.5">
-            <Eyebrow label="Upstream" hint="What this component needs. If one of these is down, a power, host or path edge holds this component and explains why it stopped answering, and a signal edge explains why it has no signal. Its other alarms stand alone." />
+            <Eyebrow label={`Upstream${upstreams().length > 0 ? ` (${upstreams().length})` : ""}`} hint="What this component needs. If one of these is down, a power, host or path edge holds this component and explains why it stopped answering, and a signal edge explains why it has no signal. Its other alarms stand alone." />
             <Show when={upstreams().length > 0}>
               <ul data-testid="dep-upstream" class="divide-y divide-base-300 rounded-field border border-base-300">
                 <For each={upstreams()} keyed={edgeKey}>{(d) => <UpstreamRow d={d()} />}</For>
@@ -360,7 +363,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
           </Show>
           <Show when={dependents().length + hidden() > 0}>
           <div class="flex min-w-0 flex-col gap-1.5">
-            <Eyebrow label="Downstream" hint="What needs this component. If this one goes down, it holds those on power, host and path edges and explains why they stopped answering, and explains why those on signal edges have no signal. Their other alarms stand alone." />
+            <Eyebrow label={`Downstream (${downstream().length + hidden()})`} hint="What needs this component. If this one goes down, it holds those on power, host and path edges and explains why they stopped answering, and explains why those on signal edges have no signal. Their other alarms stand alone." />
             <ul data-testid="dep-downstream" class="divide-y divide-base-300 rounded-field border border-base-300">
               <For each={downstream()} keyed={(dep) => dep.id}>{(dep) => <DownstreamRow dep={dep()} />}</For>
               <Show when={hidden() > 0}>

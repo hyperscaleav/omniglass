@@ -525,16 +525,19 @@ an end, since every component is a member of some system: `?type=membership` wit
 read both of its ends. One whose other end is outside your read is left out, and the list says nothing
 about it: no name and no count.
 
-## The Manages card
+## The relationship cards
 
-A component's **Relationships** tab, and a system's page, list its live relationships in one card for each type: a **Manages**
-card, and a **Schedules** card for a booking service and the systems it books. A card is the same table on
-both pages, the managed thing's and the managing component's. A page with none shows no card.
+A component's **Relationships** tab, and a system's page, list its live relationships in one card for each verb, in
+the type's own words from this page's side: **Managed by** on a codec, **Manages** on the platform,
+**Schedules** on a booking service and **Scheduled by** on a system it books. What manages or schedules this
+page comes first. A card shows only when it has rows, and it is the same table on
+both pages, the managed thing's and the managing component's. Something that both manages and schedules a
+system is a row in each card.
 
-A card has a search box and a tab for each kind of row: **Systems (n)** and **Components (n)**. The number
+A card has a tab for each kind of row: **Systems (n)** and **Components (n)**. The number
 on a tab is how many rows you can view, whatever the search keeps. A tab
 shows only when it has rows, and a card with one kind shows its
-table with no tab bar. The search looks in each name, label, every step of the location and the record. A table starts with 25 rows, and **Show more** adds more.
+table with no tab bar. A card with six rows or more has a search box. It looks in each name, label, every step of the location and the record. A table starts with 25 rows, and **Show more** adds more.
 
 Each row is **one thing**:
 
@@ -549,8 +552,6 @@ Each row is **one thing**:
   records shows both, and is still one row.
 - **Comes through**: what the relationship passes on, from the type's behaviors: **Values and commands**
   for manages, **Values** for schedules. The API gives it as `comes_through`.
-- On the right, **a badge** in the type's own words from this page's side: **managed by** on a codec,
-  **manages** on the platform, **scheduled by** on a system. A row never starts with a verb.
 
 A relationship whose other end you cannot read is not in the card, and nothing says it was left out: no
 name and no count.

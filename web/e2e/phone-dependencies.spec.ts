@@ -1,7 +1,8 @@
 import { test, expect, devices } from "@playwright/test";
 
-// On a phone the Dependencies heading keeps its count and its Add upstream
-// button inside the card (#3668); on a desktop they stay on the heading's line.
+// On a phone the Dependencies card keeps its heading, its lists' headings and its
+// Add dependency button inside it (#3668); on a desktop the button is on the
+// heading's line.
 // Measured in a real browser (jsdom has no layout). Skips without the e2e login
 // (make test-e2e).
 const USER = process.env.OG_E2E_USER;
@@ -14,7 +15,7 @@ test.describe("a component's Dependencies heading", () => {
     { name: "a phone", context: { ...devices["iPhone 13"] }, oneLine: false },
     { name: "a desktop", context: { viewport: { width: 1280, height: 900 } }, oneLine: true },
   ]) {
-    test(`keeps its count and button inside the card on ${view.name}`, async ({ browser }) => {
+    test(`keeps its headings and button inside the card on ${view.name}`, async ({ browser }) => {
       const ctx = await browser.newContext(view.context);
       const page = await ctx.newPage();
       await page.goto("/web/login");
@@ -32,11 +33,11 @@ test.describe("a component's Dependencies heading", () => {
       expect((await page.request.post(`/api/v1/components/${id}/dependencies`, { data: { upstream: (await up.json()).id, kind: "path" } })).ok()).toBeTruthy();
       await page.goto(`/web/components/${id}?tab=relationships`);
 
-      const add = page.getByRole("button", { name: "Add upstream" });
+      const add = page.getByRole("button", { name: "Add dependency" });
       await expect(add).toBeVisible();
       const card = page.getByTestId("leaf-dependencies");
       const heading = card.getByText("Dependencies", { exact: true });
-      const count = card.getByText(/^\d+ upstream$/);
+      const count = card.getByText("Upstream (1)", { exact: true });
       const inside = async () => {
         const box = (await card.boundingBox())!;
         for (const el of [heading, count, add]) {

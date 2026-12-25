@@ -400,7 +400,7 @@ A booking count on a system names the booking service it came through, because t
 has no endpoint of its own: the service's one poll read every record, and each record's values landed on
 the system the service schedules by that room id. The word follows the relationship the value came
 through: **managed by** for a service that manages this one, **scheduled by** for one that schedules
-it. The service is named by its label, as on the Manages card, or by its name when it has no
+it. The service is named by its label, as on the Managed by card, or by its name when it has no
 label. An event row names the same way; one an event rule derived is
 named by its rule, as before. A sample records who observed it, not which function of the driver
 produced the value, so when several functions of one driver emit the same key the line names each of
@@ -414,7 +414,7 @@ landed on. A row you may not view is left out, and nothing counts it. A service 
 on others shows no list.
 
 On the Manages card, each thing a service manages is one row, in a Systems or a Components tab, with
-its location, its record, what comes through it and a **manages** badge. Click a row, or press Enter on
+its location, its record and what comes through it. Click a row, or press Enter on
 it, to open a side panel with the values, events and log lines the service reported on that thing and
 the records it uses. The button to end the relationship is at its foot. The same panel opens from the
 thing's own page. See [Relationships](/concepts/fleet/relationships/#the-side-panel).

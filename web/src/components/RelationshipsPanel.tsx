@@ -7,7 +7,7 @@ import Eyebrow from "./Eyebrow";
 import Freshness, { type FreshnessState } from "./Freshness";
 import { EndPanel } from "./RelatedPanel";
 import MatchFacts from "./MatchFacts";
-import { CardSearch, PAGE, ShowMore } from "./CardList";
+import { CardSearch, PAGE, SEARCH_FROM, ShowMore } from "./CardList";
 import { DEFAULT_RANGE, type TimeRange } from "../lib/time_range";
 import FlatTable, { type FlatColumn, type SortState } from "./FlatTable";
 import Tabs from "./ui/Tabs";
@@ -52,17 +52,17 @@ import { endRelationship, mayUpdateEnd, refusalWords, unmatchedRecordsQuery, typ
 
 // RelationshipsPanel is where a component or a system says what manages or
 // schedules it, and what it manages or schedules (#3633, #3739, Epic #3624).
-// The section is one card per relationship type: a Manages card, and a
-// Schedules card for a booking service and the systems it books. Each card is the
-// same table on both pages, the managed thing's and the managing component's.
+// The section is one card for each verb, headed by it in the API's own words
+// from this page's side (#4036): Managed by and Scheduled by, then Manages and
+// Schedules. A card shows only when it has rows, and each is the same table on
+// both pages, the managed thing's and the managing component's.
 //
-// A card has a search box and a tab for each kind of row it has: Systems and
-// Components. Each tab says how many rows the reader can view, and a tab with no
-// rows is not drawn; a card with one kind draws its table with no tab bar. A
-// row is one thing, never a sentence: its name, its location,
-// the record the managing component knows it by, what comes through it, and on
-// the right a badge in the type's own words from this page's side ("manages",
-// "managed by"). Two things with one name are told apart by their location.
+// A card has a tab for each kind of row it has, Systems and Components, with how
+// many rows the reader can view; a card with one kind draws its table with no
+// tab bar. From six rows on it has a search box. A row is one thing, never a
+// sentence: its name, its location, the record the managing component knows it
+// by and what comes through it. Two things with one name are told apart by
+// their location, and a thing with two verbs is once in each card.
 //
 // Rows carry no buttons. A click on a row, or Enter on its name, opens a side
 // panel with what the managing component reported on that one thing, and End.
@@ -77,18 +77,34 @@ import { endRelationship, mayUpdateEnd, refusalWords, unmatchedRecordsQuery, typ
 //
 // A quiet component renders nothing.
 
-// The cards, in the order they are drawn.
-const CARD_TYPES = ["manages", "schedules"] as const;
-type CardType = (typeof CARD_TYPES)[number];
-
 const capital = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 
-const HINTS: Record<CardType, string> = {
-  manages:
-    "A managing component, such as a meeting platform, reports on the systems and components it manages. Their values land on them, and a managed component's commands can go through it. Each row is one thing, with its location, the record the managing component knows it by, and what comes through. Open a row to see what was reported on that thing, or to end the relationship, which someone who can edit either end may do. A service matches at its own location and below.",
-  schedules:
-    "A booking service schedules systems: the bookings it reports land on the system it schedules. Each row is one thing, with its location and the calendar the booking service knows it by. Open a row to see what was reported on that thing, or to end the relationship, which someone who can edit either end may do.",
-};
+// The cards, in the order they are drawn: a type, and the side of it this page is
+// on, with a hint written for that side.
+const CARDS: { type: string; side: PanelRow["side"]; hint: string }[] = [
+  {
+    type: "manages",
+    side: "downstream",
+    hint: "What reports on this one, such as a meeting platform. The values it reports show here, and a component's commands can go through it. Record is the ID it knows this one by. Open a row to see what it reported, or to end the relationship.",
+  },
+  {
+    type: "schedules",
+    side: "downstream",
+    hint: "The booking service that schedules this system. The bookings it reports show here. Record is the calendar it knows this system by. Open a row to see what it reported, or to end the relationship.",
+  },
+  {
+    type: "manages",
+    side: "upstream",
+    hint: "The systems and components this one reports on. The values it reports show on them, and a component's commands can go through it. Record is the ID it knows each one by. Open a row to see what was reported on it, or to end the relationship.",
+  },
+  {
+    type: "schedules",
+    side: "upstream",
+    hint: "The systems this booking service schedules. The bookings it reports show on them. Record is the calendar it knows each one by. Open a row to see what was reported on it, or to end the relationship.",
+  },
+];
+const cardKey = (type: string, side: PanelRow["side"]) => `${type}:${side}`;
+const CARD_BY_KEY = new Map(CARDS.map((c) => [cardKey(c.type, c.side), c]));
 
 // A thing as a card's row sees it.
 type Thing = { end: PanelEnd; label: string; where: string; record: string; through: string };
@@ -143,9 +159,9 @@ export default function RelationshipsPanel(props: {
   const wheres = createMemo(() =>
     wherePaths(allEnds().map((e) => ({ key: e.key, label: otherLabel(e.rows[0]!), name: e.other.name, path: whereChain(e.rows[0]!) }))),
   );
-  // The things of one card: its type's rows, one per thing.
-  const thingsOf = (type: CardType): Thing[] =>
-    groupByEnd(ordered().filter((r) => r.rel.type === type)).map((end) => ({
+  // The things of one card: its rows, one per thing.
+  const thingsOf = (key: string): Thing[] =>
+    groupByEnd(ordered().filter((r) => cardKey(r.rel.type, r.side) === key)).map((end) => ({
       end,
       label: otherLabel(end.rows[0]!),
       where: wheres().get(end.key) ?? "",
@@ -237,7 +253,7 @@ export default function RelationshipsPanel(props: {
 
   const failure = () => relsQ.error;
   // The cards with anything in them, in order.
-  const cards = createMemo(() => CARD_TYPES.filter((t) => rows().some((r) => r.rel.type === t)));
+  const cards = createMemo(() => [...CARD_BY_KEY.keys()].filter((key) => rows().some((r) => cardKey(r.rel.type, r.side) === key)));
 
   return (
     <Show when={!!failure() || any()}>
@@ -251,15 +267,16 @@ export default function RelationshipsPanel(props: {
           )}
         </Show>
         <For each={cards()}>
-          {(type) => (
-            <TypeCard
-              type={type}
-              things={thingsOf(type)}
+          {(key) => (
+            <VerbCard
+              verb={rows().find((r) => cardKey(r.rel.type, r.side) === key)?.verb ?? ""}
+              hint={CARD_BY_KEY.get(key)!.hint}
+              things={thingsOf(key)}
               service={props.kind === "component" && props.canUpdate ? serviceRef() : undefined}
               now={now()}
               freshness={endFreshness}
               worstRow={worstRow}
-              quiet={type === "manages" && notHeard() ? lastOfAll() || "quiet" : ""}
+              quiet={key === cardKey("manages", "upstream") && notHeard() ? lastOfAll() || "quiet" : ""}
               onOpen={panel.open}
               list={props.list}
             />
@@ -293,10 +310,12 @@ export default function RelationshipsPanel(props: {
   );
 }
 
-// TypeCard is one relationship type's card: its search, its tabs and its
-// tables. It holds no action: a row opens the side panel, which does.
-function TypeCard(props: {
-  type: CardType;
+// VerbCard is the card of one verb: its search, its tabs and its tables. It
+// holds no action: a row opens the side panel, which does.
+function VerbCard(props: {
+  // In the API's words, from this page's side: "managed by".
+  verb: string;
+  hint: string;
   things: Thing[];
   // This page, when the reader may approve what waits on its records.
   service?: string;
@@ -320,11 +339,14 @@ function TypeCard(props: {
     setLimits({});
   };
 
+  const title = () => capital(props.verb);
+  // A short card has no search, so what was typed while it was long is let go.
+  const text = () => (props.things.length >= SEARCH_FROM ? filter() : "");
   // The search keeps a thing when any of its relationships matches, by name,
   // label, location or record.
   const ofKind = (kind: "system" | "component") => props.things.filter((t) => t.end.other.kind === kind);
   const kept = (kind: "system" | "component") =>
-    ofKind(kind).filter((t) => t.end.rows.some((r) => matches(r, filter(), t.where)));
+    ofKind(kind).filter((t) => t.end.rows.some((r) => matches(r, text(), t.where)));
   // A tab is drawn when it has rows at all, and says how many the reader can
   // view, whatever the search keeps.
   const tabs = createMemo(() =>
@@ -380,15 +402,6 @@ function TypeCard(props: {
       </span>
     );
   };
-  // The badge, in the API's words for this page's side. Two records of one type
-  // are one badge: the records are in their own column.
-  const badgeCell = (t: Thing): JSX.Element => (
-    <span class="inline-flex flex-wrap justify-end gap-1">
-      <For each={[...new Set(t.end.rows.map((r) => r.verb))]}>
-        {(verb) => <span data-testid="relationship-badge" class="badge badge-ghost badge-sm whitespace-nowrap">{verb}</span>}
-      </For>
-    </span>
-  );
   const tableColumns = (kind: "system" | "component"): FlatColumn<Thing>[] => [
     { key: "name", label: "Name", sortVal: (t) => t.label.toLowerCase(), cell: nameCell },
     ...(ofKind(kind).some((t) => t.where) ? [{
@@ -407,7 +420,6 @@ function TypeCard(props: {
     ...(ofKind(kind).some((t) => t.through)
       ? [{ key: "through", label: "Comes through", sortVal: (t: Thing) => t.through, cell: (t: Thing) => <span class="text-xs text-base-content/70 whitespace-nowrap">{t.through}</span> }]
       : []),
-    { key: "relationship", label: "Relationship", headClass: "text-right", cellClass: "text-right", cell: badgeCell },
   ];
   const sorted = (list: Thing[], cols: FlatColumn<Thing>[]) => {
     const by = sort() && cols.find((c) => c.key === sort()!.key)?.sortVal;
@@ -450,12 +462,14 @@ function TypeCard(props: {
     v === "systems" ? thingsTable("system", "Systems") : v === "components" ? thingsTable("component", "Components") : null;
 
   return (
-    <section data-testid={`relationships-${props.type}`} class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
+    <section data-testid={`relationships-${props.verb.replaceAll(" ", "-")}`} class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
       <Eyebrow
-        label={capital(props.type)}
-        hint={HINTS[props.type]}
+        label={title()}
+        hint={props.hint}
         right={
-          <CardSearch label={`Search ${capital(props.type)}`} placeholder="name, location, record" value={filter()} onInput={typing} />
+          <Show when={props.things.length >= SEARCH_FROM}>
+            <CardSearch label={`Search ${title()}`} placeholder="name, location, record" value={filter()} onInput={typing} />
+          </Show>
         }
       />
       <Show when={props.quiet}>
@@ -467,7 +481,7 @@ function TypeCard(props: {
       <Show when={tabs().length > 0}>
         <div class="mt-3">
           <Show when={tabs().length > 1} fallback={tabBody(activeTab())}>
-            <Tabs tabs={tabs()} value={activeTab()} onChange={setTab} label={capital(props.type)} variant="border" panelClass="mt-2 focus:outline-none">
+            <Tabs tabs={tabs()} value={activeTab()} onChange={setTab} label={title()} variant="border" panelClass="mt-2 focus:outline-none">
               {tabBody}
             </Tabs>
           </Show>

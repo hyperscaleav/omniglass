@@ -12,7 +12,7 @@ description: Try a dependency that would close a loop and read why it is refused
 steps:
   - goto: /components/hq-divisible-conference-1-power-1?tab=relationships
     caption: This power device feeds everything under Downstream.
-  - click: { role: button, name: Add upstream }
+  - click: { role: button, name: Add dependency }
     caption: Add something it depends on.
   - type: { target: 'input[aria-label="Filter components"]', text: hq-divisible-conference-1 }
     caption: Filter the list to one system.

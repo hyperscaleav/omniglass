@@ -6,7 +6,7 @@ summary: "An Overview only sums up. What a person filters, sorts, looks into or 
 refs: [4036, 3624, 3097, 3889]
 ---
 
-- **Date:** 2026-12-25 | **Status:** Accepted | **Pages:** [explore your fleet](/user-guide/basics/fleet/#relationships), [relationships](/concepts/fleet/relationships/#the-manages-card), [approvals](/admin-guide/approvals/), [rules](/admin-guide/automation/rules/#bindings-and-overrides-in-the-console)
+- **Date:** 2026-12-25 | **Status:** Accepted | **Pages:** [explore your fleet](/user-guide/basics/fleet/#relationships), [relationships](/concepts/fleet/relationships/#the-relationship-cards), [approvals](/admin-guide/approvals/), [rules](/admin-guide/automation/rules/#bindings-and-overrides-in-the-console)
 - **Context:** a platform's Overview opened on a table of waiting links, and every component's Overview ended with
   its dependencies, its rules and its relationships. How the component is doing was hard to find among them.
 - **Decision:** (#4036)
@@ -19,6 +19,8 @@ refs: [4036, 3624, 3097, 3889]
   4. **The Overview of a component that manages others has counts,** and each one opens its list.
   5. **Event and calc rules are on Configure,** where the rest of the setup is.
   6. **A tab's lists are read when it opens.** The page reads only what its counts need.
+  7. **A relationship card is headed by its verb,** from this page's side, on a component and on a system: Managed
+     by, Scheduled by, Manages, Schedules. No column repeats it.
 - **Rejected:** the tab only on components that report on others, since a page would then have a card or a tab of
   one name by a rule nobody can see. The waiting links inside the relationships card on the Overview, since
   approving is a job of its own.

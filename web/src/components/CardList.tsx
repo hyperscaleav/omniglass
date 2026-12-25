@@ -9,6 +9,9 @@ import { Search } from "./icons";
 // How many rows a list shows at first, and how many each press adds.
 export const PAGE = 25;
 
+// A shorter list is read whole, so it has no search box.
+export const SEARCH_FROM = 6;
+
 export function CardSearch(props: { label: string; placeholder: string; value: string; onInput: (v: string) => void }): JSX.Element {
   return (
     <label class="flex h-8 w-40 items-center sm:w-72 gap-1.5 rounded-field border border-[color-mix(in_oklch,var(--color-base-content)_14%,transparent)] bg-base-200 px-2.5 focus-within:border-primary/60">
