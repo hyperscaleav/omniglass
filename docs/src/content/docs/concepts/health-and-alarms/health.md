@@ -375,6 +375,7 @@ reads as the grey of an unknown health
 
 - **A half-built system reads healthy.** A system with empty slots reads `healthy` while the Warning from `system-incomplete` is open, and the Warning can notify anyone who asked to hear about Warnings. A "not in service" state will stop that. Tracked in [#3648](https://github.com/hyperscaleav/omniglass/issues/3648).
 - **Stale and unmeasured members.** A stale or never-measured member does not show in its system's health: `unknown` is a reading on the component's own reads and never enters the rollup. Tracked in [#2608](https://github.com/hyperscaleav/omniglass/issues/2608).
+- **A location counts only the systems placed in it.** A system inside another, with no location of its own, shows at the outer system's location but is not in that location's health. Tracked in [#4061](https://github.com/hyperscaleav/omniglass/issues/4061).
 - **No alarm belongs to a location.** An alarm is owned by a component or a system; a location's health comes only from the systems under it. Tracked in [#3659](https://github.com/hyperscaleav/omniglass/issues/3659).
 - **No fleet top, service levels or KPIs.** The rollup ends at a top location. There is no `global` owner, no service level target (SLO, SLA) and no KPI set; availability over a window is a system rule's fold of experienced availability, with no attributable availability or minutes lost by root. Tracked in [#2607](https://github.com/hyperscaleav/omniglass/issues/2607).
 
