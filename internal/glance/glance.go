@@ -5,6 +5,9 @@
 // owner it landed on, and no reader needs the driver catalog or the endpoint
 // list to know which values those are.
 //
+// It also says which component an owner is (#4039, Identify): the values its
+// drivers list as identity, which the first lines of its page show.
+//
 // The package is pure: the views tier hands it an owner's effective reads and
 // takes back the starred subset, in a fixed order.
 package glance

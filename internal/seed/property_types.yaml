@@ -501,11 +501,15 @@ property_types:
     description: The company that makes the device, as the device or the platform that manages it names it.
   # More of the identity a device reports of itself (#2754), beside the
   # serial, model and firmware above: slow-changing, read on a driver's identity poll and
-  # shown under the component's "Identity".
+  # shown on Telemetry; the ones its driver lists as identity head its page (#4039).
   - name: hardware-revision
     data_type: string
     label: Hardware revision
     description: The hardware revision of the device, as its manufacturer marks it.
+  - name: account-id
+    data_type: string
+    label: Account ID
+    description: The id a cloud service gives the account it serves. It is to a service what a serial number is to a device.
   - name: hostname
     data_type: string
     label: Hostname

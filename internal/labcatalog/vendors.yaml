@@ -4,50 +4,61 @@
 # Meridian signal distribution, Ferrite rack power), a rack network maker
 # (Gantry) and a computer maker (Basalt, the lectern PC, #3176). The demo fleet
 # is not sponsored, so the brands are fictional and the websites reserved
-# example domains. Written as local rows when a lab seeds (labcatalog.Seed,
+# example domains, the support phones numbers set aside for fiction. Written as local rows when a lab seeds (labcatalog.Seed,
 # ADR-3250), never by the boot seed.
 vendors:
   - id: basalt
     label: Basalt
     kind: manufacturer
     website: https://basalt.example
+    support_phone: "+1 303 555 0100"
   - id: boreal
     label: Boreal
     kind: manufacturer
     website: https://boreal.example
+    support_phone: "+1 303 555 0101"
   - id: ferrite
     label: Ferrite
     kind: manufacturer
     website: https://ferrite.example
+    support_phone: "+1 303 555 0102"
   - id: gantry
     label: Gantry
     kind: manufacturer
     website: https://gantry.example
+    support_phone: "+1 303 555 0103"
   - id: kestrel
     label: Kestrel
     kind: manufacturer
     website: https://kestrel.example
+    support_phone: "+1 303 555 0104"
   - id: lyra
     label: Lyra
     kind: manufacturer
     website: https://lyra.example
+    support_phone: "+1 303 555 0105"
   - id: meridian
     label: Meridian
     kind: manufacturer
     website: https://meridian.example
+    support_phone: "+1 303 555 0106"
   - id: newtron
     label: Newtron
     kind: manufacturer
     website: https://newtron.example
+    support_phone: "+1 303 555 0107"
   - id: polaris
     label: Polaris
     kind: manufacturer
     website: https://polaris.example
+    support_phone: "+1 303 555 0108"
   - id: shinra-cloud
     label: Shinra Cloud
     kind: developer
     website: https://shinra-cloud.example
+    support_phone: "+1 303 555 0109"
   - id: tessellate
     label: Tessellate
     kind: manufacturer
     website: https://tessellate.example
+    support_phone: "+1 303 555 0110"

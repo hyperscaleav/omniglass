@@ -1,6 +1,6 @@
 import { api } from "../api/client";
 import type { CatalogIdRef } from "./catalog_key";
-import type { DriverStarBody } from "../api/api.gen";
+import type { DriverKeyBody } from "../api/api.gen";
 import { query } from "@solidjs/router";
 
 // The drivers data layer: thin typed wrappers over the generated client for the
@@ -99,7 +99,9 @@ export type Driver = {
   // The declarative body; absent on a stub that cannot be attached yet.
   spec?: DriverSpec;
   // The keys the spec stars, resolved on read (#3069), in declared order.
-  stars?: DriverStarBody[] | null;
+  stars?: DriverKeyBody[] | null;
+  // The keys that say which component one is, resolved the same way (#4039).
+  identity?: DriverKeyBody[] | null;
 };
 
 // attachable: whether a driver can be attached to an endpoint. A stub has no

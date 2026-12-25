@@ -16,45 +16,54 @@ import (
 // driverBody is the wire shape of a driver catalog row. The catalog lists
 // alphabetically by label, like vendor.
 type driverBody struct {
-	ID        string           `json:"id" doc:"The driver's uuid, the stable handle that survives a rename"`
-	Name      string           `json:"name" doc:"The name an operator reads and types; renameable"`
-	Label     string           `json:"label"`
-	Version   string           `json:"version,omitempty"`
-	Namespace string           `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
-	Official  bool             `json:"official"`
-	Spec      json.RawMessage  `json:"spec,omitempty" doc:"The declarative spec body (#813): transports, inputs, poll functions, listeners, command bindings. Absent on a stub that cannot be attached yet"`
-	Stars     []driverStarBody `json:"stars" doc:"The keys the driver stars, worth seeing at a glance (#3069), in the spec's declared order, each resolved along the search path. Derived from the spec on read; empty when it stars nothing"`
+	ID              string          `json:"id" doc:"The driver's uuid, the stable handle that survives a rename"`
+	Name            string          `json:"name" doc:"The name an operator reads and types; renameable"`
+	Label           string          `json:"label"`
+	Version         string          `json:"version,omitempty"`
+	Namespace       string          `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
+	Official        bool            `json:"official"`
+	Spec            json.RawMessage `json:"spec,omitempty" doc:"The declarative spec body (#813): transports, inputs, poll functions, listeners, command bindings. Absent on a stub that cannot be attached yet"`
+	Stars           []driverKeyBody `json:"stars" doc:"The keys the driver stars, worth seeing at a glance (#3069), in the spec's declared order, each resolved along the search path. Derived from the spec on read; empty when it stars nothing"`
+	Identity        []driverKeyBody `json:"identity" doc:"The keys that say which component one is (#4039), such as a serial number, in the spec's declared order, each resolved along the search path. Derived from the spec on read. When the spec lists none, these are the default, and identity_default says so"`
+	IdentityDefault bool            `json:"identity_default" doc:"True when the driver lists no identity, so identity is the default: the serial number, then the hostname, or the IP address when there is no hostname. A driver's own list replaces the default and never adds to it"`
 }
 
-// driverStarBody is one starred key as a reader sees it: the key, and the lane
-// and namespace the search path resolves it to (ADR-0318).
-type driverStarBody struct {
-	Key       string `json:"key" doc:"The key, spelled as the spec's emits spell it; a star covers every instance"`
+// driverKeyBody is one key of a driver's stars or identity as a reader sees it:
+// the key, and the lane and namespace the search path resolves it to (ADR-0318).
+type driverKeyBody struct {
+	Key       string `json:"key" doc:"The key, spelled as the spec's emits spell it; it covers every instance"`
 	Lane      string `json:"lane" enum:"metric,property" doc:"The lane the key resolves to"`
 	Namespace string `json:"namespace" doc:"The namespace of the catalog row the key resolves to: local shadows builtin"`
+	InsteadOf string `json:"instead_of,omitempty" doc:"On a key of the default identity, the key it stands in for: it shows only when that one has no value"`
 }
 
-func toDriverBody(d *storage.Driver, stars []driver.Star) driverBody {
+func toDriverBody(d *storage.Driver, lists driver.KeyLists) driverBody {
 	body := driverBody{
 		ID: d.ID, Name: d.Name, Label: d.Label, Version: d.Version, Official: d.Official, Namespace: catalogNamespaceOf(d.Official),
-		Spec:  json.RawMessage(d.Spec),
-		Stars: make([]driverStarBody, 0, len(stars)),
-	}
-	for _, s := range stars {
-		body.Stars = append(body.Stars, driverStarBody{Key: s.Key, Lane: s.Lane, Namespace: s.Namespace})
+		Spec:     json.RawMessage(d.Spec),
+		Stars:    toDriverKeyBodies(lists.Stars),
+		Identity: toDriverKeyBodies(lists.Identity), IdentityDefault: lists.IdentityDefault,
 	}
 	return body
 }
 
-// driverOut is one driver's body with its stars resolved. It answers a write
-// that has already landed, so a failure to resolve the stars reads as none
+func toDriverKeyBodies(keys []driver.ListedKey) []driverKeyBody {
+	out := make([]driverKeyBody, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, driverKeyBody{Key: k.Key, Lane: k.Lane, Namespace: k.Namespace, InsteadOf: k.InsteadOf})
+	}
+	return out
+}
+
+// driverOut is one driver's body with its key lists resolved. It answers a write
+// that has already landed, so a failure to resolve them reads as none
 // (and is logged) rather than turning a committed write into a 500.
 func driverOut(ctx context.Context, gw storage.Gateway, d *storage.Driver) (*driverOutput, error) {
-	stars, err := gw.DriverStars(ctx, []storage.Driver{*d})
+	lists, err := gw.DriverKeyLists(ctx, []storage.Driver{*d})
 	if err != nil {
-		slog.Warn("driver: resolve stars", "driver", d.Name, "error", err)
+		slog.Warn("driver: resolve stars and identity", "driver", d.Name, "error", err)
 	}
-	return &driverOutput{Body: toDriverBody(d, stars[d.ID])}, nil
+	return &driverOutput{Body: toDriverBody(d, lists[d.ID])}, nil
 }
 
 type listDriversOutput struct {
@@ -107,14 +116,14 @@ func registerDriverRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list drivers")
 		}
-		stars, err := gw.DriverStars(ctx, drivers)
+		lists, err := gw.DriverKeyLists(ctx, drivers)
 		if err != nil {
-			return nil, huma.Error500InternalServerError("resolve driver stars")
+			return nil, huma.Error500InternalServerError("resolve driver stars and identity")
 		}
 		out := &listDriversOutput{}
 		out.Body.Drivers = make([]driverBody, 0, len(drivers))
 		for i := range drivers {
-			out.Body.Drivers = append(out.Body.Drivers, toDriverBody(&drivers[i], stars[drivers[i].ID]))
+			out.Body.Drivers = append(out.Body.Drivers, toDriverBody(&drivers[i], lists[drivers[i].ID]))
 		}
 		return out, nil
 	})

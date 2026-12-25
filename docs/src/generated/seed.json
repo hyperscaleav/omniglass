@@ -736,6 +736,12 @@
    "description": "The hardware revision of the device, as its manufacturer marks it."
   },
   {
+   "name": "account-id",
+   "data_type": "string",
+   "label": "Account ID",
+   "description": "The id a cloud service gives the account it serves. It is to a service what a serial number is to a device."
+  },
+  {
    "name": "hostname",
    "data_type": "string",
    "label": "Hostname",
@@ -4930,6 +4936,9 @@
     "service-state",
     "active-recording-count",
     "queue-depth"
+   ],
+   "identity": [
+    "account-id"
    ]
   },
   {
@@ -5006,10 +5015,13 @@
    "label": "Scheduling Service Rooms",
    "version": "1.0.0",
    "transport": "https",
-   "polls": 1,
+   "polls": 2,
    "stars": [
     "booking-state",
     "booking-count"
+   ],
+   "identity": [
+    "account-id"
    ]
   },
   {
@@ -5025,6 +5037,9 @@
    "polls": 1,
    "stars": [
     "service-state"
+   ],
+   "identity": [
+    "account-id"
    ]
   },
   {
@@ -5032,12 +5047,15 @@
    "label": "UCC Rooms and Devices",
    "version": "1.0.0",
    "transport": "https",
-   "polls": 5,
+   "polls": 6,
    "commands": 2,
    "stars": [
     "room-status",
     "call-state",
     "platform-health"
+   ],
+   "identity": [
+    "account-id"
    ]
   }
  ],

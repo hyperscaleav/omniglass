@@ -215,7 +215,9 @@
         "kestrel-api",
         "kestrel-gaze-api",
         "kestrel-relay-api",
-        "shinra-capture-api"
+        "scheduling-service-api",
+        "shinra-capture-api",
+        "ucc-rooms"
       ],
       "drivers": [
         "kestrel-gaze-api",
@@ -791,7 +793,8 @@
       "kind": "https",
       "product": "scheduling-service",
       "polls": [
-        "30s"
+        "30s",
+        "5m0s"
       ],
       "measured": false,
       "reason": "not yet measured"
@@ -868,7 +871,8 @@
         "30s",
         "30s",
         "30s",
-        "30s"
+        "30s",
+        "5m0s"
       ],
       "measured": false,
       "reason": "its polls changed since the sweep; not yet measured at its polls"

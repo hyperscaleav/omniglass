@@ -622,8 +622,8 @@ drivers:
                 facility: { extract: { jsonpath: facility } }
               message: { extract: { jsonpath: text } }
       polls:
-        # The bar's identity, slow-changing, on a slow poll: the
-        # rows the console shows under "Identity" (#2754).
+        # What the bar says of itself, slow-changing, on a slow poll (#2754).
+        # Its serial number and hostname head its page; the rest is on Telemetry.
         - name: system
           schedule: { every: 5m }
           request: { path: /api/system }
@@ -1321,6 +1321,7 @@ drivers:
       # on the system this component manages under that room id.
       transport: https
       stars: [service-state, active-recording-count, queue-depth]
+      identity: [account-id]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "443" }
@@ -1348,6 +1349,7 @@ drivers:
             - { name: service-state, extract: { jsonpath: status } }
             - { name: software-version, extract: { jsonpath: version } }
             - { name: uptime, extract: { jsonpath: uptime } }
+            - { name: account-id, extract: { jsonpath: account_id } }
         - name: work
           schedule: { every: 30s }
           request: { path: /api/work }
@@ -1700,6 +1702,7 @@ drivers:
       # pinned on first use, every request carrying its token.
       transport: https
       stars: [booking-state, booking-count]
+      identity: [account-id]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "443" }
@@ -1738,6 +1741,12 @@ drivers:
           emits:
             - { name: booking-state, extract: { jsonpath: state } }
             - { name: booking-count, extract: { jsonpath: remaining } }
+        # The account itself, which is what identifies this component.
+        - name: account
+          schedule: { every: 5m }
+          request: { path: /api/account }
+          emits:
+            - { name: account-id, extract: { jsonpath: id } }
   - id: booking-service-push
     label: Booking Service Push
     version: "1.0.0"
@@ -1769,6 +1778,7 @@ drivers:
       # its key in the X-Support-Key header.
       transport: https
       stars: [service-state]
+      identity: [account-id]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "443" }
@@ -1793,6 +1803,7 @@ drivers:
             - { name: service-state, extract: { jsonpath: status } }
             - { name: software-version, extract: { jsonpath: version } }
             - { name: uptime, extract: { jsonpath: uptime } }
+            - { name: account-id, extract: { jsonpath: account_id } }
   - id: ucc-rooms
     label: UCC Rooms and Devices
     version: "1.0.0"
@@ -1801,10 +1812,11 @@ drivers:
       # The account-wide UCC platform's room admin plane (#1282, #2790), in
       # the shapes a real platform's reference documents (#2865; the reference
       # fixtures sit beside the simulated platform, sim/component/uccplatform/
-      # reference). Five polls of one https endpoint, each walking a
-      # token-paged list and fanning each record out by its id to the system or
-      # component this component manages under that id. The match lines under
-      # provides make those links (#3760):
+      # reference). Six polls of one https endpoint. The last reads the account's
+      # own id, GET /api/account. Each of the others walks a token-paged list and
+      # fans each record out by its id to the system or component this component
+      # manages under that id. The match lines under provides make those links
+      # (#3760):
       #   rooms        GET /api/rooms: each room's status and call state
       #   dashboard    GET /api/metrics/rooms: each room's health, its first
       #                issue, and the meeting it holds (topic, host, headcount)
@@ -1825,6 +1837,7 @@ drivers:
       # every request carrying its token.
       transport: https
       stars: [room-status, call-state, platform-health]
+      identity: [account-id]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "443" }
@@ -1995,3 +2008,9 @@ drivers:
           record_key: { key: ucc-device-id, extract: { jsonpath: device_id } }
           emits:
             - { name: volume, extract: { jsonpath: volume }, transform: { scale: 0.01 } }
+        # The account itself, which is what identifies this component.
+        - name: account
+          schedule: { every: 5m }
+          request: { path: /api/account }
+          emits:
+            - { name: account-id, extract: { jsonpath: id } }

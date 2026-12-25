@@ -437,7 +437,7 @@ driver gives none. The remove's confirm and the alarm rule's field use the same 
 declare the same noun read one set of instances, matched by id; two nouns never merge. Last observed
 is when a complete read of the table last saw the row (for a value no table reads, when a number was
 last sampled). Live instances come first, in the order you count them (outlet 2 before outlet 10).
-The keys then leave **Identity** and the Timeline's **Metrics** charts, so they are read only on
+The keys then leave the first lines of the component's card and the Timeline's **Metrics** charts, so they are read only on
 Telemetry: one value for the whole component would be a single port's or outlet's, standing in for
 all of them. A probe's reading per endpoint (the round trip to each of a component's endpoints) is
 not a table: Telemetry lists it by endpoint the same way, as are the platform's own per-route

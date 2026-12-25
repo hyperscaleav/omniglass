@@ -29,7 +29,7 @@ steps:
   - click: "aside[data-blade] [data-testid=alarms-box] [data-alarm]:has-text('Video feed frozen') [data-testid=alarm-on] button:has-text('hq-mr86-1-video-bar-1')"
     caption: Open the video bar. Its panel stacks over the system's.
   - wait: { selector: 'aside[data-blade] [data-testid=leaf-collection]' }
-    caption: Its identity, the systems it serves and how it is collected.
+    caption: Which one it is, the system it serves and how it is collected.
     poster: true
   - click: { role: tab, name: Configure }
     caption: Configure has every setting.

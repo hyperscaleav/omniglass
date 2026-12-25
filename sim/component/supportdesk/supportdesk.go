@@ -16,7 +16,7 @@
 //
 // Polled datapoints (HTTPS, behind an api key header):
 //
-//	GET /api/health  the service's state, version and uptime
+//	GET /api/health  the service's state, version and uptime, and its account
 //
 // A ticket is open while a scripted problem on the lab calendar acts on the room.
 package supportdesk
@@ -50,6 +50,9 @@ const (
 	pathHealth    = "status.service.state"
 	pathVersion   = "configuration.software.version"
 )
+
+// account is the id of the account the service serves.
+const account = "support-lab-account"
 
 // recordKey is the key the service's records name themselves by.
 const recordKey = "support-space-id"
@@ -88,7 +91,7 @@ func Spec() spec.Spec {
 			"configuration": map[string]any{"software": map[string]any{"version": Rows[0].Version}},
 		},
 		HTTP: []spec.HTTPRoute{
-			{Match: "GET /api/health", Summary: "Service status, version and uptime", Handle: healthRoute},
+			{Match: "GET /api/health", Summary: "Service status, version, uptime and account", Handle: healthRoute},
 		},
 		// Uptime is read-derived: now minus the boot anchor, never a timer.
 		Elapsed: []spec.Elapsed{{Path: pathUptime, Since: pathBootEpoch}},
@@ -101,7 +104,8 @@ func healthRoute(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 		Status  string `json:"status"`
 		Version string `json:"version"`
 		Uptime  int64  `json:"uptime"`
-	}{spec.String(d, pathHealth), spec.String(d, pathVersion), spec.Int64(d, pathUptime)})}
+		Account string `json:"account_id"`
+	}{spec.String(d, pathHealth), spec.String(d, pathVersion), spec.Int64(d, pathUptime), account})}
 }
 
 // record is what the desk knows about one system: whether a ticket is open on it. A

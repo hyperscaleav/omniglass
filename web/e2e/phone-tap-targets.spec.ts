@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { signIn } from "./drive.mjs";
 import { gotoSettled } from "./settle.mjs";
 
@@ -22,7 +22,10 @@ const CASES = [
 ];
 
 async function missed(page: Page, name: string | RegExp) {
-  const el = page.getByRole("button", { name }).first();
+  return missedBy(page.getByRole("button", { name }).first());
+}
+
+async function missedBy(el: Locator) {
   await el.scrollIntoViewIfNeeded();
   return el.evaluate((node) => {
     node.scrollIntoView({ block: "center", inline: "center" });
@@ -59,5 +62,24 @@ test.describe("tap areas at a phone width @simulator", () => {
     await gotoSettled(page, `/web/systems/${systems[0].id}`);
     expect(await missed(page, "Show hidden path")).toEqual([]);
     expect(await missed(page, "More about Huddle")).toEqual([]);
+  });
+
+  // The values that identify a component (#4039) have a hint, and a phone has no
+  // hover: a finger must land on the value, and a tap must open what it says.
+  test("a component's page: the values and links that say which one it is", async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const page = await ctx.newPage();
+    await signIn(page);
+    const { components } = await (await page.request.get("/api/v1/components")).json();
+    const id = components.find((c: { name: string }) => c.name === "hq-huddle-room-1-main-display-1").id;
+    await gotoSettled(page, `/web/components/${id}`);
+    const row = page.getByTestId("component-identity");
+    const value = row.getByTestId("identity-serial-number").getByTestId("identity-value");
+    expect(await missedBy(value)).toEqual([]);
+    for (const link of await row.getByRole("link").all()) expect(await missedBy(link)).toEqual([]);
+    await value.tap();
+    await expect(page.getByRole("tooltip")).toContainText("SN-1183");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+    await ctx.close();
   });
 });

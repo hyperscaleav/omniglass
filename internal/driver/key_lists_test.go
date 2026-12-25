@@ -105,7 +105,7 @@ func TestResolveStars(t *testing.T) {
 		"video-input":  {"property", "local"},
 		"model-number": {"property", "builtin"},
 	})
-	want := []driver.Star{
+	want := []driver.ListedKey{
 		{Key: "uptime", Lane: "metric", Namespace: "builtin"},
 		{Key: "video-input", Lane: "property", Namespace: "local"},
 		{Key: "model-number", Lane: "property", Namespace: "builtin"},

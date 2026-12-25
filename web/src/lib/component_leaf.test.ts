@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collectionState, dotHealth, identityRows, instanceName, leafAlarmSince, runningDriverIds, runningDrivers, membershipRows, probeRows, vitalValueText } from "./component_leaf";
+import { collectionState, dotHealth, instanceName, leafAlarmSince, runningDriverIds, membershipRows, probeRows, vitalValueText } from "./component_leaf";
 import type { FleetView } from "./fleet";
 import type { Outpost } from "./outposts";
 import type { ReachEndpoint } from "./reachability";
@@ -240,38 +240,6 @@ describe("membershipRows", () => {
 });
 
 describe("the leaf's dispatch facts (#786)", () => {
-  it("identityRows keeps only the properties that resolve to a value, label first", () => {
-    const rows = identityRows([
-      { property_type_name: "serial-number", label: "Serial Number", value: "SN-1183", is_set: true, from_contract: true },
-      { property_type_name: "firmware-version", value: "2.1.4", is_set: false, from_contract: true },
-      { property_type_name: "mac-address", value: null, is_set: false, from_contract: true },
-    ] as never);
-    expect(rows).toEqual([
-      { name: "serial-number", label: "Serial Number", value: "SN-1183" },
-      { name: "firmware-version", label: "firmware-version", value: "2.1.4" },
-    ]);
-  });
-
-  it("identityRows shows what the component reports for a property only observed", () => {
-    const rows = identityRows([
-      { property_type_name: "video-input", label: "Video Input", is_set: false, from_contract: false, reconciliation: { want: null, told: null, is: "hdmi2", is_instance: "", drift: false } },
-      { property_type_name: "firmware-version", value: "2.1.4", is_set: false, from_contract: true, reconciliation: { want: "2.1.4", told: null, is: "2.2.0", is_instance: "", drift: true } },
-      { property_type_name: "power-state", is_set: false, from_contract: false, reconciliation: { want: null, told: null, is: null, is_instance: "", drift: false } },
-    ] as never);
-    expect(rows).toEqual([
-      { name: "video-input", label: "Video Input", value: "hdmi2" },
-      // A declared value still reads first; its drift is the Configure tab's to show.
-      { name: "firmware-version", label: "firmware-version", value: "2.1.4" },
-    ]);
-  });
-
-  it("identityRows names the calc rule a property's value was derived by (#999, #1018)", () => {
-    const rows = identityRows([
-      { property_type_name: "busy-flag", label: "Busy", value: true, is_set: false, from_contract: false, source_rule: "busy", source_rule_id: "11111111-1111-7111-8111-111111111111" },
-    ] as never);
-    expect(rows).toEqual([{ name: "busy-flag", label: "Busy", value: true, sourceRule: "busy", sourceRuleId: "11111111-1111-7111-8111-111111111111" }]);
-  });
-
   it("vitalValueText rounds a float to a sane precision, keeping a whole number whole", () => {
     expect(vitalValueText(0.1527895)).toBe("0.15");
     expect(vitalValueText(306)).toBe("306");
@@ -353,21 +321,5 @@ describe("runningDriverIds", () => {
       { component_id: "b", driver: "sw", driver_id: "builtin-sw" },
     ];
     expect(runningDriverIds(eps, "a")).toEqual(["local-sw"]);
-  });
-});
-
-describe("runningDrivers (#2901)", () => {
-  const eps = [
-    { component_id: "a", driver: "web" },
-    { component_id: "a", driver: "snmp" },
-    { component_id: "a", driver: "web" },
-    { component_id: "a" },
-    { component_id: "b", driver: "other" },
-  ];
-  it("lists the component's endpoint drivers once each, in order", () => {
-    expect(runningDrivers(eps, "a")).toEqual(["web", "snmp"]);
-  });
-  it("is empty when the component has no driver endpoint", () => {
-    expect(runningDrivers(eps, "z")).toEqual([]);
   });
 });

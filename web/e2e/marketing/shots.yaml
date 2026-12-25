@@ -139,7 +139,7 @@ shots:
     # 60: every beat holds long enough to read, and the story runs before and
     # after the fix (the architect's ruling, #2752).
     max_seconds: 60
-    alt: "Omniglass from the fleet to a fix: the fleet and the rooms that need attention, filtered to them; a headquarters boardroom, down, opened in the drawer to its Timeline, the outage ongoing as an alarm bar; the alarm opened to its history, hq-mr86-1-main-display-1 on the wrong input; the display itself, what it is, Video Input hdmi2, its alarm and its quick actions; Send command, Set input hdmi1, sent and settled; the display's alarm clearing, sped up under a clock; the room healthy again, and three minutes later its Overview with Uptime and the last hour's timeline: healthy, then down, then healthy again."
+    alt: "Omniglass from the fleet to a fix: the fleet and the rooms that need attention, filtered to them; a headquarters boardroom, down, opened in the drawer to its Timeline, the outage ongoing as an alarm bar; the alarm opened to its history, hq-mr86-1-main-display-1 on the wrong input; the display itself, Video Input hdmi2, its alarm and its quick actions; Send command, Set input hdmi1, sent and settled; the display's alarm clearing, sped up under a clock; the room healthy again, and three minutes later its Overview with Uptime and the last hour's timeline: healthy, then down, then healthy again."
     # The fault is a display switched to the wrong input, which the console
     # fixes itself (#2649): the boardroom displays carry their web admin beside
     # their SNMP agent, so they take Set input. The rule that names the fault
@@ -227,13 +227,13 @@ shots:
       - click: 'aside[data-blade] [data-testid=alarms-box] button:text-is("hq-mr86-1-main-display-1")'
         hold: 300
       # 8. Widen to the display's full drawer.
-      - wait: { selector: 'aside[data-blade] [data-testid=leaf-identity]' }
+      - wait: { selector: 'aside[data-blade] [data-testid=component-identity]' }
         focus: 'aside[data-blade] [data-testid=component-card]'
-        expect: ["Identity"]
+        expect: ["Serial number"]
         hold: 1400
-      # 9. Its identity, and what it reports: Video Input hdmi2.
-      - wait: { selector: 'aside[data-blade] [data-testid=leaf-identity] dt:text-is("Video Input") + dd:has-text("hdmi2")' }
-        focus: 'aside[data-blade] [data-testid=leaf-identity]'
+      # 9. What it reports, At a glance: Video Input hdmi2.
+      - wait: { selector: 'aside[data-blade] [data-testid=at-a-glance] [data-testid=key-row-video-input]:has-text("hdmi2")' }
+        focus: 'aside[data-blade] [data-testid=at-a-glance]'
         expect: ["Video Input", "hdmi2"]
         zoom: 2.4
         hold: 1700
@@ -276,7 +276,7 @@ shots:
       - click: '[role=dialog]:has([data-testid=alarm-full-message]) button[aria-label=Close]'
       - wait: { selector: 'aside[data-blade] [data-testid=leaf-header]' }
         focus: 'aside[data-blade] [data-testid=component-card]'
-        expect: ["Identity"]
+        expect: ["Serial number"]
         zoom: 1.4
         hold: 300
       - wait: { selector: 'aside[data-blade] [data-testid=component-card]:not(:has([data-testid=alarms-box]))', timeout: 120000 }
@@ -493,9 +493,9 @@ shots:
     kind: loop
     # 20: five beats, each closed in on (#2752).
     max_seconds: 20
-    alt: "Everything one device says in Omniglass: a conference room's video bar in a call, its identity (firmware, hardware revision, serial, MAC, IP, hostname, resolution), its values moving (packet loss, jitter, bitrate, frame rate, levels, CPU, temperature, fan), and its two endpoints over https and websocket, each reachable, responsive and authenticated."
+    alt: "Everything one device says in Omniglass: a conference room's video bar in a call, its vendor, product, serial number and hostname, its values moving (packet loss, jitter, bitrate, frame rate, levels, CPU, temperature, fan), and its two endpoints over https and websocket, each reachable, responsive and authenticated."
     start: '/components/{@hq-divisible-conference-1/hq-divisible-conference-1-video-bar-1}'
-    ready: { selector: '[data-testid=leaf-identity]' }
+    ready: { selector: '[data-testid=component-identity]' }
     steps:
       # 1. The device: healthy, a Kestrel VRoom.
       - wait: { selector: '[data-testid=leaf-header]' }
@@ -503,15 +503,15 @@ shots:
         expect: ["healthy", "hq-divisible-conference-1-video-bar-1"]
         zoom: 1.0
         hold: 1300
-      # 2. Who it is: the top of Identity, then down its identity.
-      - wait: { selector: '[data-testid=leaf-identity] dt:text-is("Firmware version")' }
-        focus: '[data-testid=leaf-identity]'
-        expect: ["Kestrel VRoom", "Firmware version"]
+      # 2. Which one it is: its vendor and product, then its own serial number and hostname.
+      - wait: { selector: '[data-testid=component-identity] dt:text-is("Serial number")' }
+        focus: '[data-testid=component-identity]'
+        expect: ["Kestrel VRoom", "Serial number"]
         zoom: 1.6
         hold: 1600
-      - hover: '[data-testid=leaf-identity] dt:text-is("MAC address")'
+      - hover: '[data-testid=component-identity] dt:text-is("Hostname")'
         focus: here
-        expect: ["MAC address", "Serial number"]
+        expect: ["Hostname", "Serial number"]
         zoom: 1.9
         hold: 1600
       # 3. What it measures: its Telemetry, moving (#3093). The pointer goes to

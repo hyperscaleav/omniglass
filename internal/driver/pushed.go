@@ -60,6 +60,7 @@ func (s *Spec) validatePushedOnly(cat Catalog) error {
 		{"a collector", s.Collector != ""},
 		{"an unmatched policy", s.Unmatched != ""},
 		{"stars", len(s.Stars) > 0},
+		{"identity", len(s.Identity) > 0},
 		{"a health_check", s.HealthCheck != nil},
 	} {
 		if f.set {
