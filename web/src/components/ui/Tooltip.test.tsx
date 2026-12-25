@@ -73,6 +73,13 @@ describe("empty and disabled triggers (#2486)", () => {
     expect(el.tagName).toBe("SPAN");
     expect(el.hasAttribute("tabindex")).toBe(false);
   });
+
+  it("still calls the caller's onClick when the tip is empty", () => {
+    const onClick = vi.fn();
+    render(() => <Tooltip content={undefined} onClick={onClick}>press</Tooltip>);
+    fireEvent.click(screen.getByText("press"));
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
 });
 
 // A tap (#4043): a touch screen has no hover, so the one hint opens on a tap.

@@ -113,7 +113,7 @@ export default function Tooltip(props: TooltipProps) {
       change(next);
     });
   };
-  const bare = omit(trigger, "tabIndex", "tabindex");
+  const bare = omit(props, "placement", "gutter", "openDelay", "closeDelay", "open", "onOpenChange", "content", "as", "contentClass", "contentTestId", "through", "children", "tabIndex", "tabindex");
   // An empty tip (a conditional that resolved to nothing) is no tooltip: the
   // trigger renders bare, without the tabIndex a tip would earn.
   return (
