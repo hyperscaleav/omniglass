@@ -154,6 +154,10 @@ type Config struct {
 	// bindings') in the seeded fleet: the package's wall-clock test, which
 	// cannot wait out the shipped 15 s.
 	sustainCap time.Duration
+	// platformWait, when set, is how much longer the platform outage waits for
+	// its last system than its turn of the window. Only a test sets it, so a slow
+	// host makes the test slow and never makes it fail.
+	platformWait time.Duration
 	// pastLag, when set, makes a capacity run take every step whether or not
 	// the one before held: the package's test of how the fleet grows, which
 	// must not depend on how fast the machine running it is.

@@ -308,7 +308,7 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			p, err := runPlatform(ctx, dsn, l.winFrom, l.cfg.SimSeconds)
+			p, err := runPlatform(ctx, dsn, l.winFrom, l.cfg.SimSeconds, l.cfg.platformWait)
 			if err != nil {
 				fail(err)
 				return

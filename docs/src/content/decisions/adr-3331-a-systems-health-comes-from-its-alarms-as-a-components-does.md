@@ -3,7 +3,7 @@ title: "A system's health comes from its alarms, as a component's does"
 date: 2026-12-16
 status: "Accepted"
 summary: "One path decides health for components and systems: rules raise alarms, and a system's health is its worst open alarm. Three shipped rules, `component-outage` (High), `component-degraded` (Average) and `system-incomplete` (Warning, no change to health), run once for a system and are bound at the platform. A slot's quorum decides when a fault matters, so a spare covers it; quorum 0 makes a slot optional; a component in no slot always counts. Warnings change no health. Slot impact and the `incomplete` health state are gone. What is installed decides which setup of a choice is in use. An upgraded install keeps each system's last health until the new rules have run."
-refs: [3331, 3756, 3645, 3656, 3657, 3697, 3648, 50, 1002, 2895, 3102, 3200, 3363, 3624]
+refs: [3331, 3645, 3656, 3657, 3697, 3648, 50, 1002, 2895, 3102, 3200, 3363, 3624, 3756]
 ---
 
 - **Date:** 2026-12-16 | **Status:** Accepted | **Pages:** [health](/concepts/health-and-alarms/health/), [alarms and actions](/concepts/health-and-alarms/alarms-actions/), [standards](/admin-guide/catalog/standards/), [core entities](/concepts/fleet/core-entities/#system-slots-what-a-system-needs-filled), [relationships](/concepts/fleet/relationships/#alarms)
@@ -82,6 +82,8 @@ refs: [3331, 3756, 3645, 3656, 3657, 3697, 3648, 50, 1002, 2895, 3102, 3200, 336
       **Amended (#3755):** a slot is filled through membership, and any system may fill a slot on any
       other, not only a child of it. The test above is unchanged: a system in a slot works unless it
       has an open alarm that means outage.
+      **Amended (#3756):** a service fills a slot through its manages relationship instead, and never
+      becomes a member ([ADR-3756](/developer/architecture/decisions/adr-3756/)).
 - **Listed changes on upgrade,** each proved by its own case in the before-and-after test over the lab
   fleet: a slot short because a component failed reads by that component's alarm, not by impact; a slot
   that had impact `none` no longer hides a fault until its quorum is set to 0; a component in no slot now
@@ -118,6 +120,8 @@ refs: [3331, 3756, 3645, 3656, 3657, 3697, 3648, 50, 1002, 2895, 3102, 3200, 336
   (the standard site reads the system as lists). Supersedes
   [ADR-0122](/developer/architecture/decisions/adr-0122/) (`incomplete`) and
   [ADR-2459](/developer/architecture/decisions/adr-2459/) (a component in no slot now counts). Built on
-  today's tables. **Amended (#3755):** slot fills now hang on membership rows (`slot_fill`). A system with empty slots reads
+  today's tables. **Amended (#3755):** slot fills now hang on membership rows (`slot_fill`).
+  **Amended (#3756):** or on a manages row, for a service
+  ([ADR-3756](/developer/architecture/decisions/adr-3756/)). A system with empty slots reads
   healthy while its Warning is open, until a "not in service" state arrives
   ([#3648](https://github.com/hyperscaleav/omniglass/issues/3648)).
