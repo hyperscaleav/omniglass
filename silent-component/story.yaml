@@ -1,0 +1,23 @@
+title: A component that stops answering no longer reads signed in
+description: The sign-in reads untried, and keeps its last answer, while nothing answers.
+setup:
+  - until: { get: /components/branch-01-huddle-room-1-conf-bar-1/reachability, contains: '"state":"up"', timeout: 120000 }
+steps:
+  - goto: /components/branch-01-huddle-room-1-conf-bar-1
+    caption: A conference bar that answers and is signed in
+  - wait: { role: button, name: "authenticated: pass", timeout: 20000 }
+    caption: Its sign-in passes
+  - cli: { run: "omniglass component impairment set branch-01-huddle-room-1-conf-bar-1 --unplugged", shows: '"unplugged": true' }
+    caption: Now pull its cable
+  - wait: { role: button, name: "authenticated: untried", timeout: 60000 }
+    caption: Nothing answers, so sign-in is untried
+  - cli:
+      run: "omniglass component reachability list branch-01-huddle-room-1-conf-bar-1 | grep -A5 '\"authenticated\"'"
+      shows: '"untried": true'
+    caption: The API says the same, and keeps the last yes
+  - cli:
+      run: "s=; until echo \"$s\" | grep -qE 'recovering|down'; do sleep 2; s=$(omniglass component reachability list branch-01-huddle-room-1-conf-bar-1 | grep -A1 '\"session\"'); done; echo \"$s\""
+      shows: '"state": "'
+    caption: In under a minute the session gives up too
+  - wait: { text: recovering, timeout: 20000 }
+    caption: No more up beside a dead component
