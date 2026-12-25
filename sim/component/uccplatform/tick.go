@@ -158,7 +158,9 @@ func calendarTick() spec.Tick {
 				if r, _ := rooms[out.room].(map[string]any); out.kind == "started" && r != nil {
 					m.topic, m.start = orText(r["topic"], ""), spec.Whole(r["start"])
 				}
-				post(d, "room.meeting."+out.kind, meetingBody("room.meeting."+out.kind, m, c.Now))
+				if !roomsLeftOut(d)[out.room] {
+					post(d, "room.meeting."+out.kind, meetingBody("room.meeting."+out.kind, m, c.Now))
+				}
 			}
 			issues := announceIssues(d, rooms, subscribed, c.Now)
 			return []surface.Change{{Path: pathRooms, Value: rooms}, {Path: pathAnnounce, Value: out.value()}, {Path: pathTold, Value: newTold}, {Path: pathIssues, Value: issues}}
@@ -175,6 +177,7 @@ func calendarTick() spec.Tick {
 func announceIssues(d spec.Component, rooms map[string]any, subscribed bool, now time.Time) map[string]any {
 	told, _ := d.Read(pathIssues).(map[string]any)
 	out := map[string]any{}
+	left := roomsLeftOut(d)
 	for _, r := range roomsFrom(d, rooms) {
 		was, known := told[r.id].([]any)
 		list := make([]any, len(r.issues))
@@ -192,12 +195,12 @@ func announceIssues(d spec.Component, rooms map[string]any, subscribed bool, now
 		has := map[string]bool{}
 		for _, s := range r.issues {
 			has[s] = true
-			if k, ok := issueKinds[s]; ok && !had[s] {
+			if k, ok := issueKinds[s]; ok && !had[s] && !left[r.id] {
 				post(d, eventIssue, issueBody(r, k, issueTriggered, now))
 			}
 		}
 		for _, v := range was {
-			if k, ok := issueKinds[fmt.Sprint(v)]; ok && !has[k.issue] {
+			if k, ok := issueKinds[fmt.Sprint(v)]; ok && !has[k.issue] && !left[r.id] {
 				post(d, eventIssue, issueBody(r, k, issueCleared, now))
 			}
 		}

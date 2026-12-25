@@ -73,7 +73,7 @@ func TestPlanSystemFromStandardStaffsTheChosenProducts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("plan: %v", err)
 	}
-	if len(sp.Pieces) != 0 || len(sp.EmptySlots) != 4 {
+	if len(sp.Pieces) != 0 || len(sp.EmptySlots) != 5 {
 		t.Fatalf("no choices = %+v, want no component and every slot empty", sp)
 	}
 	sp, err = plan("mr55", map[string]template.SlotChoice{"main-display": {Product: "boreal-edge-55"}, "video-bar": {Product: "kestrel-vroom"}})
@@ -83,8 +83,8 @@ func TestPlanSystemFromStandardStaffsTheChosenProducts(t *testing.T) {
 	if got := strings.Join(sortedCopy(strings.Split(slotsOf(sp), ",")), ","); got != "main-display=boreal-edge-55,video-bar=kestrel-vroom" {
 		t.Fatalf("pieces = %s, want the two chosen", got)
 	}
-	if got := strings.Join(sortedCopy(sp.EmptySlots), ","); got != "scheduling-panel,touch-control" {
-		t.Fatalf("empty slots = %s, want the two not chosen", got)
+	if got := strings.Join(sortedCopy(sp.EmptySlots), ","); got != "meeting-service,scheduling-panel,touch-control" {
+		t.Fatalf("empty slots = %s, want the two not chosen and the service's", got)
 	}
 	for _, tc := range []struct {
 		slots map[string]template.SlotChoice

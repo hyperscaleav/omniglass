@@ -85,8 +85,10 @@ func routes() []spec.HTTPRoute {
 			Example: "{\"device\": \"zd-spare-bar\", \"room\": \"zr-boardroom-b\", \"status\": \"offline\"}\n"},
 		// A fault: the managed list stops naming these components, though the
 		// platform still has them. An empty list lifts it (#3633).
-		{Match: "POST /api/devices/left-out", Summary: "Leave components out of the managed list (a fault; an empty list lifts it)", Handle: leftOutRoute,
+		{Match: "POST /api/devices/left-out", Summary: "Leave components out of the managed list (a fault; an empty list lifts it)", Handle: leftOutRoute("devices", pathLeftOut),
 			Example: "{\"devices\": \"zd-annex-codec\"}\n"},
+		{Match: "POST /api/rooms/left-out", Summary: "Leave rooms out of every room list (a fault; an empty list lifts it)", Handle: leftOutRoute("rooms", pathRoomsLeft),
+			Example: "{\"rooms\": \"zr-huddle-north\"}\n"},
 		// The batched report: one post naming every room on the account and its
 		// state, as a platform's periodic digest does (read as records).
 		{Match: "POST /api/rooms/report", Summary: "Post one batched state report naming every room (posts rooms.state)", Example: "{}\n",
@@ -192,20 +194,22 @@ func webhooksRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	return ack()
 }
 
-// leftOutRoute sets the ids the managed list leaves out, as one text of ids
-// separated by commas or spaces.
-func leftOutRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
-	if unreadable(r) {
-		return httpapi.Unreadable()
+// leftOutRoute sets the ids a list leaves out, as one text of ids separated by
+// commas or spaces: field is what the body calls them, and path where they are held.
+func leftOutRoute(field, path string) func(spec.Component, spec.HTTPRequest) spec.HTTPResponse {
+	return func(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
+		if unreadable(r) {
+			return httpapi.Unreadable()
+		}
+		ids, ok := r.Body[field].(string)
+		if truthy(r.Body[field]) && !ok {
+			return httpapi.Refuse(field + " must be text")
+		}
+		if err := d.Write(path, ids); err != nil {
+			return spec.Failure(500, err.Error())
+		}
+		return ack()
 	}
-	ids, ok := r.Body["devices"].(string)
-	if truthy(r.Body["devices"]) && !ok {
-		return httpapi.Refuse("devices must be text")
-	}
-	if err := d.Write(pathLeftOut, ids); err != nil {
-		return spec.Failure(500, err.Error())
-	}
-	return ack()
 }
 
 func contains(list []string, s string) bool {

@@ -790,6 +790,28 @@ func TestThePlatformsRecordsMatchWhatTheSeedLinked(t *testing.T) {
 	if len(left) != 1 {
 		t.Fatalf("the rooms left to approve are %v, want one", left)
 	}
+	// A link fills the slot its room's standard has for a meeting service (#3756),
+	// so the one room left is the one whose slot waits.
+	rows, err = conn.Query(ctx, `select s.name, exists (select 1 from slot_fill f join manages_relationship r on r.id = f.manages_relationship_id
+			where f.system_id = s.id and f.slot_id = l.id and r.upstream_component_id = $1::uuid)
+		from system_slot l join system s on s.standard_id = l.standard_id where l.name = 'meeting-service'`, ids[platform])
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked, waits := 0, map[string]bool{}
+	var name string
+	var filled bool
+	if _, err := pgx.ForEachRow(rows, []any{&name, &filled}, func() error {
+		if asked++; !filled {
+			waits[name] = true
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if asked < 2 || !maps.Equal(waits, left) {
+		t.Errorf("of %d rooms that ask for a meeting service, %v wait for one, want %v", asked, waits, left)
+	}
 	// A record the seed linked and its platform has not reported yet has a row
 	// (#3820) and nothing found for it.
 	var disagree int
