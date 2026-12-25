@@ -97,36 +97,3 @@ export function joinRows(kind: SubjectKind, subjectId: string, relationships: Re
     ...(dependencies?.dependents ?? []).map((d) => edgeRow(d, "down")),
   ];
 }
-
-// joinedCounts is how many rows each of the card's lists has, for the counts on
-// the Overview and on the card's own tabs, which are then the same.
-export const joinedCounts = (rows: Joined[]): { systems: number; components: number } => ({
-  systems: rows.filter((r) => r.other.kind === "system").length,
-  components: rows.filter((r) => r.other.kind !== "system").length,
-});
-
-// A row as the table shows it.
-export type ListedRow = Joined & { label: string; where: string; health?: string };
-
-const byText = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
-
-// orderRows puts what this page relies on first, then the rest, by name in each;
-// two that read the same go by where they are, and two rows of one thing by how
-// they are joined.
-export function orderRows<T extends ListedRow>(rows: T[]): T[] {
-  return [...rows].sort(
-    (a, b) =>
-      Number(b.relies) - Number(a.relies) ||
-      byText.compare(a.label, b.label) ||
-      byText.compare(a.where, b.where) ||
-      byText.compare(a.other.name, b.other.name) ||
-      byText.compare(joinedWords(a), joinedWords(b)),
-  );
-}
-
-// rowHas is the search: the text is looked for in the other end's name, label and
-// place, in the records, and in the words for how they are joined.
-export function rowHas(row: ListedRow, text: string): boolean {
-  const t = text.trim().toLowerCase();
-  return !t || [row.label, row.other.name, row.where, row.record, joinedWords(row)].some((s) => s.toLowerCase().includes(t));
-}

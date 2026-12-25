@@ -5,6 +5,7 @@ import Button from "./Button";
 import Eyebrow from "./Eyebrow";
 import Freshness, { type FreshnessState } from "./Freshness";
 import SystemName from "./SystemName";
+import MatchFacts from "./MatchFacts";
 import ReportedValues from "./ReportedValues";
 import { useOwnerAddress, useOwnerPath } from "../lib/owner_address";
 import ReportedEvents from "./ReportedEvents";
@@ -16,7 +17,7 @@ import { rel } from "../lib/format";
 import { revalidated, useRead } from "../lib/read";
 import { describeError } from "../lib/format";
 import { reportedEventsQuery, reportedLogsQuery, reportedValuesQuery } from "../lib/reported";
-import { carried, relationshipsHref, instanceTip, joinVerbs, otherLabel, sentence, worstFreshness, type PanelEnd, type PanelRow, type SubjectKind } from "../lib/relationships";
+import { carried, matchTip, relationshipsHref, instanceTip, joinVerbs, otherLabel, sentence, worstFreshness, type PanelEnd, type PanelRow, type SubjectKind } from "../lib/relationships";
 import type { TimeRange } from "../lib/time_range";
 import type { RecordValue, UnmatchedRecord } from "../lib/service_records";
 import FlatTable, { type FlatColumn } from "./FlatTable";
@@ -69,6 +70,8 @@ export type RelatedActions = {
 export function EndPanel(props: {
   end: PanelEnd;
   subject: { kind: SubjectKind; id: string };
+  // The icon of the thing at the other end, as its row has it.
+  icon?: JSX.Element;
   range: TimeRange;
   actions: RelatedActions;
   now: number;
@@ -106,7 +109,7 @@ export function EndPanel(props: {
       open={!props.closing}
       wide
       onClose={props.onClose}
-      title={<SystemName label={who().thing.label} address={address(who().thing.kind, who().thing.id)} />}
+      title={<span class="flex min-w-0 items-center gap-2">{props.icon}<SystemName label={who().thing.label} address={address(who().thing.kind, who().thing.id)} /></span>}
       headerExtra={
         <a
           class="link link-hover inline-flex items-center gap-1 text-sm"
@@ -181,6 +184,11 @@ export function EndPanel(props: {
                         why={state() === "late" ? `${otherLabel(first())} has gone quiet, so this may be out of date.` : undefined}
                         now={props.now}
                       />
+                      {/* What the driver's match says of a link: that it made it, or that it
+                          now finds something else, which is pending as a move. */}
+                      <Show when={line.rows.find((r) => r.rel.match?.differs_from_link)} fallback={<Show when={line.rows.find((r) => r.rel.by === "match")}>{(r) => <span class="block text-xs text-muted">{matchTip(r().rel)}</span>}</Show>}>
+                        {(r) => <span data-testid="match-facts" class="block text-xs"><MatchFacts match={r().rel.match!} approvals={r().side === "upstream" ? r().rel.upstream_id : undefined} /></span>}
+                      </Show>
                     </span>
                   </li>
                 );
@@ -239,7 +247,7 @@ function Rail(props: { end: PanelEnd; actions: RelatedActions }): JSX.Element {
 // each value's name, its latest value and when it was last observed (#3760). A
 // name that is not a value (an event) is listed below it, since no value is
 // kept for it.
-export function UnmatchedPanel(props: { record: UnmatchedRecord; now: number; relate: JSX.Element; closing?: boolean; onClose: () => void }): JSX.Element {
+export function UnmatchedPanel(props: { record: UnmatchedRecord; icon?: JSX.Element; now: number; relate: JSX.Element; closing?: boolean; onClose: () => void }): JSX.Element {
   const u = () => props.record;
   const values = () => u().values ?? [];
   const others = () => {
@@ -276,7 +284,7 @@ export function UnmatchedPanel(props: { record: UnmatchedRecord; now: number; re
     },
   ];
   return (
-    <Drawer open={!props.closing} wide onClose={props.onClose} title={<span class="font-data text-sm">{u().value}</span>}>
+    <Drawer open={!props.closing} wide onClose={props.onClose} title={<span class="flex min-w-0 items-center gap-2">{props.icon}<span class="truncate font-data text-sm">{u().value}</span></span>}>
       <div data-testid="related-panel" class="flex flex-col gap-4 text-sm">
         <p class="text-base-content/80">Not matched to a system or component yet. Its values are kept, and show there once it is matched.</p>
         <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-xs">
@@ -284,6 +292,10 @@ export function UnmatchedPanel(props: { record: UnmatchedRecord; now: number; re
           <dd class="font-data break-all">{u().value}</dd>
           <dt class="text-faint">Kind of ID</dt>
           <dd class="font-data">{u().key}</dd>
+          <Show when={u().match?.matched_on.field}>
+            <dt class="text-faint">Compared</dt>
+            <dd><MatchFacts match={u().match!} /></dd>
+          </Show>
           <dt class="text-faint">Heard</dt>
           <dd class="tabular-nums">{u().count} {u().count === 1 ? "time" : "times"}</dd>
           <dt class="text-faint">First heard</dt>

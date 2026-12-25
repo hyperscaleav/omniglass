@@ -57,8 +57,8 @@ func factsOf(m *storage.MatchFinding) string {
 			out += fmt.Sprintf(", %d hidden", m.AlsoOnHidden)
 		}
 	}
-	if m.Waiting {
-		out += "; waiting"
+	if m.Pending {
+		out += "; pending"
 	}
 	if m.Rejected {
 		out += "; rejected"
@@ -105,7 +105,7 @@ func TestAnUnmatchedRecordSaysWhatTheMatchFound(t *testing.T) {
 	r.matchAndApprove()
 
 	r.wantMatch("none", "cloud", "early", "none: Serial number SN1")
-	r.wantMatch("two", "cloud", "several", "several: Serial number SN2; waiting")
+	r.wantMatch("two", "cloud", "several", "several: Serial number SN2; pending")
 	r.wantMatch("a component with two", "cloud", "disagrees", "disagrees: Serial number SN3")
 	r.wantMatch("ended by a person", "cloud", "unlinked", "unlinked: Serial number SN4")
 	r.wantMatch("nothing to compare", "cloud", "bare", "no_field: Serial number or MAC address")
@@ -200,7 +200,7 @@ func TestALinkSaysWhenItsMatchNoLongerHolds(t *testing.T) {
 	r.olderMatch("cloud", "d1")
 
 	m := r.relationshipOf("cloud", "d1", full).Match
-	if m == nil || m.DiffersFromLink || m.Waiting || m.MatchedOn != (storage.LookedUp{Field: "Serial number", Value: "SN1"}) || !strings.Contains(m.Line, "serial-number") {
+	if m == nil || m.DiffersFromLink || m.Pending || m.MatchedOn != (storage.LookedUp{Field: "Serial number", Value: "SN1"}) || !strings.Contains(m.Line, "serial-number") {
 		t.Fatalf("a link that matches reads %+v", m)
 	}
 	if m := r.relationshipOf("cloud", "d2", full).Match; m != nil {
@@ -219,7 +219,7 @@ func TestALinkSaysWhenItsMatchNoLongerHolds(t *testing.T) {
 	r.says("codec-2", "mac-address", "02:00:00:00:00:02")
 	r.matchAndApprove()
 	m = r.relationshipOf("codec-1", "d1", full).Match
-	if m == nil || !m.DiffersFromLink || factsOf(m) != "matched: Serial number SN1; waiting" || len(m.Candidates) != 1 || m.Candidates[0].Name != "codec-2" {
+	if m == nil || !m.DiffersFromLink || factsOf(m) != "matched: Serial number SN1; pending" || len(m.Candidates) != 1 || m.Candidates[0].Name != "codec-2" {
 		t.Errorf("a link whose match moved reads %+v", m)
 	}
 	// Someone who may not view the other component is told there is one.
@@ -272,10 +272,10 @@ func TestARecordLinkedOutOfTheCallersReadIsCountedNotNamed(t *testing.T) {
 		t.Helper()
 		return factsOf(r.unmatched("cloud", value, read, scope.Set{}).Match)
 	}
-	if got, want := facts("d2", all), "shared: Serial number SN1; also on d1 of 1; waiting"; got != want {
+	if got, want := facts("d2", all), "shared: Serial number SN1; also on d1 of 1; pending"; got != want {
 		t.Errorf("a caller who may view both ends reads\n %q, want\n %q", got, want)
 	}
-	if got, want := facts("d2", blind), "shared: Serial number SN1; also on  of 1, 1 hidden; waiting"; got != want {
+	if got, want := facts("d2", blind), "shared: Serial number SN1; also on  of 1, 1 hidden; pending"; got != want {
 		t.Errorf("a caller who may not view codec-1 reads\n %q, want\n %q", got, want)
 	}
 	sc := storage.ApprovalScopes{LocationRead: all, RelationshipScopes: storage.RelationshipScopes{ComponentRead: blind, ComponentUpdate: blind}}
@@ -291,7 +291,7 @@ func TestARecordLinkedOutOfTheCallersReadIsCountedNotNamed(t *testing.T) {
 		Downstream: "codec-2", Key: "ucc-device-id", Value: "d4"}, allRelScopes())
 	r.must(err)
 	r.match()
-	if got, want := facts("d2", blind), "shared: Serial number SN1; also on d3 of 3, 2 hidden; waiting"; got != want {
+	if got, want := facts("d2", blind), "shared: Serial number SN1; also on d3 of 3, 2 hidden; pending"; got != want {
 		t.Errorf("with two more a caller who may not view the codecs reads\n %q, want\n %q", got, want)
 	}
 }
@@ -324,7 +324,7 @@ func TestARejectionAnswersItsOwnKind(t *testing.T) {
 		Downstream: "codec-2", Key: "ucc-device-id", Value: "d1"}, full)
 	r.must(err)
 	r.match()
-	if got, want := factsOf(r.relationshipOf("codec-2", "d1", full).Match), "matched: Serial number SN1; waiting"; got != want {
+	if got, want := factsOf(r.relationshipOf("codec-2", "d1", full).Match), "matched: Serial number SN1; pending"; got != want {
 		t.Errorf("linked elsewhere by hand it reads\n %q, want\n %q", got, want)
 	}
 	reject(storage.ApprovalLinkMove)

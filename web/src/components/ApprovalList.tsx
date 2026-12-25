@@ -17,16 +17,16 @@ import { componentsQuery } from "../lib/components";
 import { systemsQuery } from "../lib/systems";
 import { locationsQuery } from "../lib/locations";
 import { createDecisions } from "../lib/decisions";
-import { APPROVALS_PREFIX, KIND_HINTS, choiceOf, decideApprovals, kindWord, mayApprove, waitingCount, type Approval } from "../lib/approvals";
+import { APPROVALS_PREFIX, KIND_HINTS, choiceOf, decideApprovals, kindWord, mayApprove, countText, type Approval } from "../lib/approvals";
 
-// ApprovalList is what waits for an approver, to pick and approve or reject
+// ApprovalList is what is pending, to pick and approve or reject
 // together (#3761, #3889), on the Approvals page. An item with several choices is
 // approved once one is chosen in its row. A component's or a system's own page has
-// what waits on it in its Relationships tab's grid, by the same rules (#4036).
+// what is pending on it in its Relationships tab, by the same rules (#4036).
 //
 // The server holds each item to what a link takes on both ends (#3889): the list
 // only greys out what the reader may not approve and names what is missing, and after a batch it says what went
-// through and what was refused. It draws nothing when nothing waits, but for
+// through and what was refused. It draws nothing when nothing is pending, but for
 // what became of the last batch.
 
 const KIND_PILL: Record<string, string> = {
@@ -165,9 +165,9 @@ export default function ApprovalList(props: { rows: Approval[] }): JSX.Element {
       <Show when={props.rows.length > 0}>
         <section class="card overflow-hidden border border-base-300 bg-base-200 p-0" data-testid="approvals-list">
           <div class="flex flex-wrap items-center gap-2 border-b border-base-300 px-4 py-2.5 text-xs text-muted">
-            <Eyebrow label="Waiting" />
+            <Eyebrow label="Pending" />
             <span class="font-data tnum" data-testid="approvals-count">
-              {d.selected().length > 0 ? `${d.selected().length} of ${waitingCount(props.rows.length)} picked` : waitingCount(props.rows.length)}
+              {d.selected().length > 0 ? `${d.selected().length} of ${countText(props.rows.length)} picked` : countText(props.rows.length)}
             </span>
             <span class="flex-1" />
             <DecisionButtons of={d} />

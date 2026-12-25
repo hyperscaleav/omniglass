@@ -28,7 +28,7 @@ func TestAFirstMatchWaitsForApproval(t *testing.T) {
 	r.match()
 	r.wantLink("before anyone approved", "cloud", "d1", "")
 	r.wantFound("before anyone approved", "cloud", "d1", storage.MatchMatched, 1)
-	r.wantMatch("before anyone approved", "cloud", "d1", "matched: Serial number SN4; waiting")
+	r.wantMatch("before anyone approved", "cloud", "d1", "matched: Serial number SN4; pending")
 
 	a := r.only("before anyone approved")
 	if a.Kind != storage.ApprovalFirstMatch || a.Subject.Name != "d1" || a.Current != nil || a.CurrentHidden || a.Found != 1 {

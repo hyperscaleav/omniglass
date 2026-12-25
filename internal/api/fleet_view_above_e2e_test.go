@@ -101,7 +101,7 @@ func TestTheFleetViewNamesEveryLocationAboveWhatItsReaderSees(t *testing.T) {
 			who: "a location partway down", tok: on("location-reader", at("location", "hq-floor")),
 			locations:  map[string][]map[string]any{"hq-floor": {hq, hqMain}, "hq-room": nil, "hq-vault": nil},
 			systems:    map[string][]map[string]any{"boardroom": nil, "other": nil},
-			components: nil,
+			components: map[string][]map[string]any{"spare": nil},
 			refused:    []string{"hq", "hq-main"},
 		},
 		{
@@ -170,12 +170,13 @@ func TestTheFleetViewNamesEveryLocationAboveWhatItsReaderSees(t *testing.T) {
 		}
 	}
 
-	// Whoever reads every location gets the answer they always got: no field is
-	// added, so it does not grow. A system placed nowhere says nothing, which is
-	// how a client tells it from one at a location the reader may not open.
+	// Whoever reads every location is told of no location above anything. A system
+	// placed nowhere says nothing, which is how a client tells it from one at a
+	// location the reader may not open. The one component in no system is there for its
+	// health (#4036), which no dot says.
 	raw := c.do(owner, http.MethodGet, "/views/fleet", nil, http.StatusOK)
-	if strings.Contains(string(raw), `"above"`) || strings.Contains(string(raw), `"components"`) {
-		t.Errorf("the owner's answer grew: %s", raw)
+	if strings.Contains(string(raw), `"above"`) || !strings.Contains(string(raw), `"components":[{"component":"`+ids["spare"]+`","health":"`) || strings.Count(string(raw), ids["mic"]) != 1 {
+		t.Errorf("the owner's answer: %s, want the spare with its health and nothing above anything", raw)
 	}
 	floating := fleetAbove(t, c.do(on("floating-reader", at("system", "floating")), http.MethodGet, "/views/fleet", nil, http.StatusOK))
 	if above, ok := floating["systems"][ids["floating"]]; !ok || above != nil {

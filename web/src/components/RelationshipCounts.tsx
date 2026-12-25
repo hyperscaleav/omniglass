@@ -3,26 +3,21 @@ import type { JSX } from "@solidjs/web";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
 import { RefreshCw } from "./icons";
-import { waitingCount } from "../lib/approvals";
+import { countText } from "../lib/approvals";
 import { describeError } from "../lib/format";
-import type { GridFilterValue } from "../lib/grid_filter";
+import type { Chip } from "../lib/predicate";
+import { COUNTS, type countRows } from "../lib/relationship_tree";
 
-// RelationshipCounts is what a managing component's Overview says of its
-// Relationships tab (#4036): the systems and components it is linked to, and how many
-// rows still need a person. A count opens the tab's grid on the rows it counts, by the
-// same words as the grid's filters. A count of none is left out, and with none at all
-// nothing is drawn.
+// RelationshipCounts is what a managing component's Overview says of its Relationships
+// tab (#4036): the systems and components it is linked to, and how many rows still need a
+// person. A number opens the tab with the chips that leave just the rows it counts. A
+// count of none is left out, and with none at all nothing is drawn.
 
-const HINT = "How many systems and components it is linked to, how many links wait for someone to approve them, and how many of its records are linked to nothing. A number opens them.";
+const HINT = "How many systems and components it is linked to, how many links are pending approval, and how many of its records are linked to nothing. A number opens them.";
 
-export default function RelationshipCounts(props: { counts: { systems: number; components: number; pending: number; unmatched: number }; error?: unknown; onRetry: () => void; onOpen: (f: GridFilterValue) => void }): JSX.Element {
+export default function RelationshipCounts(props: { counts: ReturnType<typeof countRows>; error?: unknown; onRetry: () => void; onOpen: (chips: Chip[]) => void }): JSX.Element {
   const counts = () =>
-    [
-      { place: "systems", n: props.counts.systems, label: props.counts.systems === 1 ? "System" : "Systems", todo: false, opens: { state: "linked", kind: "system" } },
-      { place: "components", n: props.counts.components, label: props.counts.components === 1 ? "Component" : "Components", todo: false, opens: { state: "linked", kind: "component" } },
-      { place: "pending", n: props.counts.pending, label: "Pending", todo: true, opens: { state: "pending" } },
-      { place: "unmatched", n: props.counts.unmatched, label: "Unmatched", todo: true, opens: { state: "unmatched" } },
-    ].filter((c) => c.n > 0);
+    COUNTS.map((c) => ({ ...c, n: props.counts[c.place], label: props.counts[c.place] === 1 ? c.one : c.many, todo: c.place === "pending" || c.place === "unmatched" })).filter((c) => c.n > 0);
   return (
     <Show when={counts().length > 0 || props.error}>
       <section data-testid="relationship-counts" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
@@ -41,11 +36,11 @@ export default function RelationshipCounts(props: { counts: { systems: number; c
               <button
                 type="button"
                 data-testid={`count-${c().place}`}
-                aria-label={`${waitingCount(c().n)} ${c().label.toLowerCase()}`}
+                aria-label={`${countText(c().n)} ${c().label.toLowerCase()}`}
                 class="group flex cursor-pointer flex-col items-start rounded-field text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/60"
-                onClick={() => props.onOpen(c().opens)}
+                onClick={() => props.onOpen([...c().chips])}
               >
-                <span class={["font-data text-xl tabular-nums", { "text-warning": c().todo }]}>{waitingCount(c().n)}</span>
+                <span class={["font-data text-xl tabular-nums", { "text-warning": c().todo }]}>{countText(c().n)}</span>
                 <span class="text-xs text-muted group-hover:underline">{c().label}</span>
               </button>
             )}

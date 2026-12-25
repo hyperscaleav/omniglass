@@ -2,7 +2,7 @@ import { createMemo, createSignal } from "solid-js";
 import { DECIDE_MOST, resultWords, type ApprovalResult } from "./approvals";
 import { describeError } from "./format";
 
-// Picking items that wait and approving or rejecting them together (#3761, #4036),
+// Picking pending items and approving or rejecting them together (#3761, #4036),
 // for the Approvals page and for a Relationships tab. The server holds each item to
 // what it takes: this only keeps the page from offering what would be refused, and
 // says what became of a batch.

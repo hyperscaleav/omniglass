@@ -29,6 +29,7 @@ const matchVerb = (type: string) => capital(type.replace(/s$/, ""));
 export default function UnmatchedRecordPanel(props: {
   component: string;
   record: UnmatchedRecord;
+  icon?: JSX.Element;
   now: number;
   closing: boolean;
   onClose: () => void;
@@ -145,6 +146,7 @@ export default function UnmatchedRecordPanel(props: {
   return (
     <UnmatchedPanel
       record={u()}
+      icon={props.icon}
       now={props.now}
       closing={props.closing}
       onClose={props.onClose}
@@ -154,7 +156,7 @@ export default function UnmatchedRecordPanel(props: {
             <section data-testid="unmatched-candidates" class="flex flex-col gap-1.5">
               <Eyebrow
                 label="Found by the match"
-                hint="What the driver's match found for this record. The record also waits in Approvals."
+                hint="What the driver's match found for this record. It is pending in Approvals too, unless someone rejected it there."
               />
               <ul class="flex flex-col gap-1">
                 <For each={u().match?.candidates ?? []}>

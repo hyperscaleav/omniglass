@@ -57,9 +57,9 @@ for it: the strictest of the class, the caller's roles and an override on the to
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
 | [`list-alarms`](/reference/mcp/tools/other/#list-alarms) | List the fleet's alarms | `component:read` | read-only, idempotent |
-| [`list-approvals`](/reference/mcp/tools/approvals/#list-approvals) | List what waits for someone to approve or reject | `component:update` | read-only, idempotent |
-| [`approve-approvals`](/reference/mcp/tools/approvals/#approve-approvals) | Approve several waiting items at once | `component:update` | adds |
-| [`reject-approvals`](/reference/mcp/tools/approvals/#reject-approvals) | Reject several waiting items at once | `component:update` | adds |
+| [`list-approvals`](/reference/mcp/tools/approvals/#list-approvals) | List what is pending approval | `component:update` | read-only, idempotent |
+| [`approve-approvals`](/reference/mcp/tools/approvals/#approve-approvals) | Approve several pending items at once | `component:update` | adds |
+| [`reject-approvals`](/reference/mcp/tools/approvals/#reject-approvals) | Reject several pending items at once | `component:update` | adds |
 | [`list-audit-log`](/reference/mcp/tools/other/#list-audit-log) | List audit-trail events | `audit:read:admin` | read-only, idempotent |
 | [`get-auth-me`](/reference/mcp/tools/auth/#get-auth-me) | The authenticated user, its permissions, and grants | authn only | read-only, idempotent |
 | [`get-auth-me-agent-policy`](/reference/mcp/tools/auth/#get-auth-me-agent-policy) | What the install lets an agent do | authn only | read-only, idempotent |

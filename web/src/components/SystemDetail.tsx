@@ -2,8 +2,8 @@ import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
 
 import { revalidate } from "@solidjs/router";
 import { useRead } from "../lib/read";
-import { approvalsOnQuery, waitingCount } from "../lib/approvals";
-import { END_PARAM, STATE_PARAM, createGridFilter } from "../lib/grid_filter";
+import { approvalsOnQuery, countText } from "../lib/approvals";
+import { CHIPS_PARAM, createRelationshipFilter } from "../lib/relationship_filter";
 import { RELATED_PARAM } from "../lib/open_panel";
 import { RELATIONSHIPS_TAB } from "../lib/relationships";
 import HealthBadge from "./HealthBadge";
@@ -197,11 +197,11 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     return parseStandardMap(raw === undefined ? undefined : JSON.stringify(raw));
   });
 
-  // What waits for someone to approve it (#3889): a link that would join something to
+  // What is pending someone's approval (#3889): a link that would join something to
   // this system, for the count on its Relationships tab.
   const canDecide = () => can(me.data, "component", "update") && can(me.data, "system", "read");
-  const waitingQ = useRead(approvalsOnQuery, () => canDecide() && (["system", id()] as const), { refetchInterval: LEAF_POLL_MS });
-  const waiting = () => waitingQ.data?.length ?? 0;
+  const pendingQ = useRead(approvalsOnQuery, () => canDecide() && (["system", id()] as const), { refetchInterval: LEAF_POLL_MS });
+  const pendingLinks = () => pendingQ.data?.length ?? 0;
   // Five tabs, the component page's (#3097, #4036): Overview, Telemetry, Timeline,
   // Relationships, Configure. Activity is retired: its events and logs are lanes on the
   // Timeline (#3096), its health history is the Timeline's Health lane, and
@@ -212,14 +212,14 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     { key: "overview", label: "Overview" },
     { key: "telemetry", label: "Telemetry" },
     { key: "timeline", label: "Timeline" },
-    ...(can(me.data, "system", "read") ? [{ key: RELATIONSHIPS_TAB, label: waiting() > 0 ? `Relationships (${waitingCount(waiting())})` : "Relationships" }] : []),
+    ...(can(me.data, "system", "read") ? [{ key: RELATIONSHIPS_TAB, label: pendingLinks() > 0 ? `Relationships (${countText(pendingLinks())})` : "Relationships" }] : []),
     configureTab(me.data, "system"),
   ]);
   const tabState = createTabState(props.host, tabs, {
     legacy: SYSTEM_LEGACY_TABS,
-    opens: { [RELATED_PARAM]: RELATIONSHIPS_TAB, [STATE_PARAM]: RELATIONSHIPS_TAB, [END_PARAM]: RELATIONSHIPS_TAB },
+    opens: { [RELATED_PARAM]: RELATIONSHIPS_TAB, [CHIPS_PARAM]: RELATIONSHIPS_TAB },
   });
-  const grid = createGridFilter(props.host, tabState.select);
+  const linksFilter = createRelationshipFilter(props.host, tabState.select);
   const tab = tabState.active;
   // Uptime is the availability KPI over a fixed rolling 30 days (#2607,
   // health.md's service levels), not a troubleshooting readout: it reads the
@@ -446,7 +446,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
             range={range()}
           />
         </Show>
-        {/* What it is joined to, or could be (#4036); keyed, so another system is another grid. */}
+        {/* What it is joined to, or could be (#4036); keyed, so another system is another tree. */}
         <Show when={tab() === RELATIONSHIPS_TAB && id()} keyed>
           {(sid) => (
             <div data-testid="relationships-tab">
@@ -457,7 +457,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                 canDecide={canDecide()}
                 host={props.host}
                 range={range()}
-                filter={grid}
+                filter={linksFilter}
               />
             </div>
           )}

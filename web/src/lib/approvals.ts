@@ -2,7 +2,7 @@ import { query } from "@solidjs/router";
 import { api } from "../api/client";
 import type { ApprovalBody, ApprovalResultBody } from "../api/api.gen";
 
-// The approvals inbox (#3761): every change that waits for an approver, from
+// The approvals inbox (#3761): every change pending an approver, from
 // every source, in one list. Each item has a kind, a subject (what it is
 // about), and what the reader is missing to decide it.
 // The first kinds come from the driver's match. The server holds every item to
@@ -38,9 +38,9 @@ export const KIND_HINTS: Record<string, string> = {
 export const LIST_MOST = 1000;
 export const DECIDE_MOST = 500;
 
-// waitingCount is how many items a list of them says it has: one at the most a
+// countText is how many items a list of them says it has: one at the most a
 // read lists may have more.
-export const waitingCount = (n: number) => (n >= LIST_MOST ? `${LIST_MOST}+` : `${n}`);
+export const countText = (n: number) => (n >= LIST_MOST ? `${LIST_MOST}+` : `${n}`);
 
 export async function listApprovals(kind: string, location: string, upstream = ""): Promise<Approval[]> {
   const { data, error } = await api.GET("/approvals", {
@@ -52,7 +52,7 @@ export async function listApprovals(kind: string, location: string, upstream = "
 
 export const approvalsQuery = query(listApprovals, `${APPROVALS_PREFIX}/list`);
 
-// What waits on one component, at either end of the link, or on one system.
+// What is pending on one component, at either end of the link, or on one system.
 export async function listApprovalsOn(kind: "component" | "system", id: string): Promise<Approval[]> {
   const { data, error } = await api.GET("/approvals", { params: { query: { [kind]: id } } });
   if (error) throw error;

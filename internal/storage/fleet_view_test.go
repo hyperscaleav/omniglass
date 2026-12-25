@@ -2,6 +2,7 @@ package storage_test
 
 import (
 	"context"
+	"maps"
 	"strings"
 	"testing"
 
@@ -264,6 +265,57 @@ func TestFleetProjectionScopesEachTierOnItsOwn(t *testing.T) {
 		if len(s.Dots) != 0 {
 			t.Fatalf("system %q projected %d dots with no component read scope", s.Name, len(s.Dots))
 		}
+	}
+}
+
+// A platform, a booking service or a spare is in no system, so no dot says how it is
+// (#4036). The view lists each one its reader may read with its health, once, wherever
+// it sits, and says unknown only of one nothing has ever observed.
+func TestFleetProjectionCarriesTheHealthOfComponentsInNoSystem(t *testing.T) {
+	t.Parallel()
+	f := newFleetFixture(t)
+	ctx := context.Background()
+	ids := map[string]string{}
+	for _, name := range []string{"platform", "booking", "spare"} {
+		c, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, f.all, f.all, f.all, f.all, f.all)
+		if err != nil {
+			t.Fatalf("create %s: %v", name, err)
+		}
+		ids[name] = c.ID
+	}
+	conn, err := pgx.Connect(ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	for name, health := range map[string]string{"platform": "outage", "booking": "healthy"} {
+		if _, err := conn.Exec(ctx, `insert into property (ts, owner_kind, component_id, property_type_id, value, provenance, source_rule)
+			values (now(), 'component', $1, (select id from property_type where namespace = 'builtin' and name = 'health'), to_jsonb($2::text), 'calculated', 'health-rollup')`, ids[name], health); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(sys, comp scope.Set) map[string]string {
+		got := map[string]string{}
+		for _, c := range f.project(t, f.all, sys, comp).Components {
+			got[c.ID] = c.Verdict
+		}
+		return got
+	}
+	want := map[string]string{ids["platform"]: "outage", ids["booking"]: "healthy", ids["spare"]: "unknown"}
+	if got := read(f.all, f.all); !maps.Equal(got, want) {
+		t.Errorf("the view has %v in no system, want %v", got, want)
+	}
+	// One who may read the platform alone is told of it and of nothing else, and one
+	// with no component read of none.
+	if got := read(f.all, scope.Set{SelfIDs: []string{ids["platform"]}}); !maps.Equal(got, map[string]string{ids["platform"]: "outage"}) {
+		t.Errorf("the platform's reader sees %v, want the platform alone", got)
+	}
+	if got := read(f.all, scope.Set{}); len(got) != 0 {
+		t.Errorf("a reader of no component sees %v", got)
+	}
+	// A component whose systems its reader may not see is in none they know of.
+	if got := read(scope.Set{}, f.all); len(got) != 4 {
+		t.Errorf("a reader of no system sees %v, want all four components", got)
 	}
 }
 

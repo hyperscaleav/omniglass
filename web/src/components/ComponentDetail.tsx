@@ -5,7 +5,7 @@ import TabRail from "./TabRail";
 import ConfigureFace from "./ConfigureFace";
 import PortsCard from "./PortsCard";
 import { portsQuery } from "../lib/ports";
-import { approvalsOnQuery, waitingCount } from "../lib/approvals";
+import { approvalsOnQuery, countText } from "../lib/approvals";
 import { RELATIONSHIPS_TAB, subjectRelationshipsQuery } from "../lib/relationships";
 import { RELATED_PARAM } from "../lib/open_panel";
 import { dependenciesQuery, proposalsQuery } from "../lib/dependencies";
@@ -13,8 +13,8 @@ import { createLooseRecords } from "../lib/loose_records";
 import { unmatchedRecordsQuery } from "../lib/service_records";
 import RelationshipsPanel from "./RelationshipsPanel";
 import RelationshipCounts from "./RelationshipCounts";
-import { END_PARAM, STATE_PARAM, createGridFilter } from "../lib/grid_filter";
-import { gridCounts, gridRows, pendingCount } from "../lib/relationship_grid";
+import { CHIPS_PARAM, createRelationshipFilter } from "../lib/relationship_filter";
+import { countRows, gridRows, pendingCount } from "../lib/relationship_tree";
 import Button from "./Button";
 import { Plus, RefreshCw } from "./icons";
 import SystemsStrip, { type StripSystem } from "./SystemsStrip";
@@ -131,16 +131,16 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   // older ?tab=activity (or ?tab=events, ?tab=logs) address lands there. The lists
   // of what it is linked to moved off the Overview (#4036), so an older address
   // that opened one lands on Relationships, whose tab counts what is pending.
-  const [waiting, setWaiting] = createSignal(0);
+  const [pendingLinks, setPendingLinks] = createSignal(0);
   const leafTabs = createMemo(() => [
     { key: "overview", label: "Overview" },
     { key: "telemetry", label: "Telemetry" },
     { key: "timeline", label: "Timeline" },
-    { key: RELATIONSHIPS_TAB, label: waiting() > 0 ? `Relationships (${waitingCount(waiting())})` : "Relationships" },
+    { key: RELATIONSHIPS_TAB, label: pendingLinks() > 0 ? `Relationships (${countText(pendingLinks())})` : "Relationships" },
     configureTab(me.data, "component"),
   ]);
-  const tabState = createTabState(props.host, leafTabs, { legacy: { activity: "timeline", events: "timeline", logs: "timeline" }, opens: { [RELATED_PARAM]: RELATIONSHIPS_TAB, [STATE_PARAM]: RELATIONSHIPS_TAB, [END_PARAM]: RELATIONSHIPS_TAB } });
-  const grid = createGridFilter(props.host, tabState.select);
+  const tabState = createTabState(props.host, leafTabs, { legacy: { activity: "timeline", events: "timeline", logs: "timeline" }, opens: { [RELATED_PARAM]: RELATIONSHIPS_TAB, [CHIPS_PARAM]: RELATIONSHIPS_TAB } });
+  const linksFilter = createRelationshipFilter(props.host, tabState.select);
   const leafTab = tabState.active;
   // The time range (#2304): the metrics grid and the timeline read over it. A
   // blade opens on its page's range and keeps its own.
@@ -226,25 +226,25 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
     on: !!component()?.reports_on_others || (unmatchedQ.data?.records ?? []).length > 0 || (was?.id === id() && was.on),
   }));
   const reportsOnOthers = () => reports().on;
-  // What waits for someone to approve it (#3889, #2875), at either end of the link: on
+  // What is pending someone's approval (#3889, #2875), at either end of the link: on
   // its own records, and what a platform or a network switch would link to it. The tab
   // counts it on every component.
   const canDecide = () => can(me.data, "component", "update");
-  const waitingQ = useRead(approvalsOnQuery, () => !!component() && canDecide() && (["component", component()!.id] as const), { refetchInterval: LEAF_POLL_MS });
+  const pendingQ = useRead(approvalsOnQuery, () => !!component() && canDecide() && (["component", component()!.id] as const), { refetchInterval: LEAF_POLL_MS });
   const proposalsQ = useRead(proposalsQuery, () => !!component() && ([component()!.id] as const), { refetchInterval: LEAF_POLL_MS });
-  createEffect(() => pendingCount(waitingQ.data, proposalsQ.data), (n) => { setWaiting(n); });
-  // Its unmatched records, less the ones waiting: a record is in one state.
-  const loose = createLooseRecords(() => unmatchedQ.data && (unmatchedQ.data.records ?? []), () => (canDecide() && waitingQ.isPending ? undefined : (waitingQ.data ?? [])));
-  // The Overview's counts (#4036) are of the grid's own rows: read there alone, and
+  createEffect(() => pendingCount(pendingQ.data, proposalsQ.data), (n) => { setPendingLinks(n); });
+  // Its unmatched records, less the ones pending: a record is in one state.
+  const loose = createLooseRecords(() => unmatchedQ.data && (unmatchedQ.data.records ?? []), () => (canDecide() && pendingQ.isPending ? undefined : (pendingQ.data ?? [])));
+  // The Overview's counts (#4036) are of the tab's own rows: read there alone, and
   // never for a component that reports on nothing else.
   const counting = () => leafTab() === "overview" && reportsOnOthers();
   const relsQ = useRead(subjectRelationshipsQuery, () => !!component() && counting() && (["component", component()!.id] as const), { refetchInterval: LEAF_POLL_MS });
   const depsQ = useRead(dependenciesQuery, () => !!component() && counting() && ([component()!.id] as const), { refetchInterval: LEAF_POLL_MS });
   const counts = createMemo(() =>
-    gridCounts(
+    countRows(
       !counting() || relsQ.isPending || depsQ.isPending
         ? []
-        : gridRows({ kind: "component", id: component()?.id ?? id(), relationships: relsQ.data?.relationships, dependencies: depsQ.data, approvals: waitingQ.data, proposals: proposalsQ.data, unmatched: loose() }),
+        : gridRows({ kind: "component", id: component()?.id ?? id(), relationships: relsQ.data?.relationships, dependencies: depsQ.data, approvals: pendingQ.data, proposals: proposalsQ.data, unmatched: loose() }),
     ),
   );
   // An operator's remove (the audited soft DELETE): the instance leaves the table, and
@@ -274,7 +274,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
       portsQ.isSuccess && (portsQ.data?.ports ?? []).length === 0 &&
       lifecycle().length === 0 &&
       !unmatchedQ.isLoading && (!reportsOnOthers() || (relsQ.isSuccess && depsQ.isSuccess)) &&
-      counts().systems + counts().components + waiting() + (unmatchedQ.data?.records ?? []).length === 0,
+      counts().systems + counts().components + pendingLinks() + (unmatchedQ.data?.records ?? []).length === 0,
   );
 
   const product = createMemo(() => (products.data ?? []).find((p) => p.name === component()?.product));
@@ -454,7 +454,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
             <Show when={leafTab() === RELATIONSHIPS_TAB && component()?.id} keyed>
               {(cid) => (
                 <div data-testid="relationships-tab">
-                  <RelationshipsPanel kind="component" id={cid} canUpdate={canUpdate()} canDecide={canDecide()} host={props.host} range={range()} filter={grid} />
+                  <RelationshipsPanel kind="component" id={cid} canUpdate={canUpdate()} canDecide={canDecide()} host={props.host} range={range()} filter={linksFilter} />
                 </div>
               )}
             </Show>
@@ -469,7 +469,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                   record={(a) => activeAlarms().find((x) => x.id === a.id)}
                 />
                 {/* What it manages, in numbers; the lists are on the tab (#4036). */}
-                <RelationshipCounts counts={counts()} error={relsQ.error ?? depsQ.error} onRetry={() => { relsQ.refetch(); depsQ.refetch(); }} onOpen={grid.open} />
+                <RelationshipCounts counts={counts()} error={relsQ.error ?? depsQ.error} onRetry={() => { relsQ.refetch(); depsQ.refetch(); }} onOpen={linksFilter.open} />
                 {/* At a glance (#3162, #3069): its starred values, below Alarms. */}
                 <AtAGlance
                   id={id()}

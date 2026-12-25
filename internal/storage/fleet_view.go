@@ -65,14 +65,16 @@ type FleetAbove struct {
 	Label string
 }
 
-// FleetComponent is a component the caller may read that no system in the view
-// draws, at a location the caller may not read: the one case the component's own
-// row cannot place.
+// FleetComponent is a component the caller may read that no system in the view draws,
+// such as a platform or a spare: its health, which no dot says, and, when it sits at a
+// location the caller may not read, the locations above it.
 type FleetComponent struct {
-	ID    string
-	Above []FleetAbove
+	ID      string
+	Verdict string
+	Above   []FleetAbove
 
-	locationID string
+	// locationID is the location it sits at when the caller may not read it, else nil.
+	locationID *string
 }
 
 // FleetDot is one component's presence in one system: the whole payload behind
@@ -108,7 +110,7 @@ type FleetSystem struct {
 type FleetView struct {
 	Locations []FleetLocation
 	Systems   []FleetSystem
-	// Components is empty for a caller who may read every location.
+	// Components are those in no system in the view.
 	Components []FleetComponent
 	// OpenAlarms is the count of alarms open on the components the caller may
 	// read, wherever those components sit. Nil when the caller may read no
@@ -186,10 +188,10 @@ func (p *PG) FleetProjection(ctx context.Context, locRead, sysRead, compRead sco
 		return nil, err
 	}
 	view.Systems = systems
+	if view.Components, err = p.fleetComponentsInNoSystem(ctx, locRead, sysRead, compRead); err != nil {
+		return nil, err
+	}
 	if !locRead.All {
-		if view.Components, err = p.fleetComponentsOutOfSight(ctx, locRead, sysRead, compRead); err != nil {
-			return nil, err
-		}
 		if err := p.fleetPlacesAbove(ctx, view); err != nil {
 			return nil, err
 		}
@@ -215,10 +217,10 @@ func (p *PG) FleetProjection(ctx context.Context, locRead, sysRead, compRead sco
 	return view, nil
 }
 
-// fleetComponentsOutOfSight reads the components the caller may read that sit at
-// a location they may not and are in no system they may read, all three scopes
-// injected into the one statement.
-func (p *PG) fleetComponentsOutOfSight(ctx context.Context, locRead, sysRead, compRead scope.Set) ([]FleetComponent, error) {
+// fleetComponentsInNoSystem reads the components the caller may read that are in no
+// system they may read, each with its health and with its location when they may not
+// read that, all three scopes injected into the one statement.
+func (p *PG) fleetComponentsInNoSystem(ctx context.Context, locRead, sysRead, compRead scope.Set) ([]FleetComponent, error) {
 	if compRead.Empty() {
 		return nil, nil
 	}
@@ -226,18 +228,20 @@ func (p *PG) fleetComponentsOutOfSight(ctx context.Context, locRead, sysRead, co
 	sf := newNamedReadFilter(systemTable, sysRead, 1+len(cf.Args), "vis_sys")
 	lf := newNamedReadFilter(locationTable, locRead, 1+len(cf.Args)+len(sf.Args), "vis_loc")
 	args := append(append(append([]any{}, cf.Args...), sf.Args...), lf.Args...)
-	rows, err := p.pool.Query(ctx, joinReadFilters(cf, sf, lf)+` select c.id::text, c.location_id::text from component c
-		where c.location_id is not null and `+cf.Pred("c.id")+` and not `+lf.Pred("c.location_id")+`
+	rows, err := p.pool.Query(ctx, joinReadFilters(cf, sf, lf)+` select c.id::text, `+latestComponentHealth("c")+`,
+			case when c.location_id is not null and not `+lf.Pred("c.location_id")+` then c.location_id::text end
+		from component c
+		where `+cf.Pred("c.id")+`
 		  and not exists (select 1 from membership_relationship m where m.upstream_component_id = c.id and `+sf.Pred("m.downstream_system_id")+`)
 		order by c.name, c.id`, args...)
 	if err != nil {
-		return nil, fmt.Errorf("storage: fleet components out of sight: %w", err)
+		return nil, fmt.Errorf("storage: fleet components in no system: %w", err)
 	}
 	defer rows.Close()
 	var out []FleetComponent
 	for rows.Next() {
 		var c FleetComponent
-		if err := rows.Scan(&c.ID, &c.locationID); err != nil {
+		if err := rows.Scan(&c.ID, &c.Verdict, &c.locationID); err != nil {
 			return nil, fmt.Errorf("storage: scan fleet component: %w", err)
 		}
 		out = append(out, c)
@@ -268,7 +272,9 @@ func (p *PG) fleetPlacesAbove(ctx context.Context, view *FleetView) error {
 		}
 	}
 	for i := range view.Components {
-		from = append(from, view.Components[i].locationID)
+		if at := view.Components[i].locationID; at != nil {
+			from = append(from, *at)
+		}
 	}
 	if len(from) == 0 {
 		return nil
@@ -318,7 +324,9 @@ func (p *PG) fleetPlacesAbove(ctx context.Context, view *FleetView) error {
 		}
 	}
 	for i := range view.Components {
-		view.Components[i].Above = above(&view.Components[i].locationID)
+		if at := view.Components[i].locationID; at != nil {
+			view.Components[i].Above = above(at)
+		}
 	}
 	return nil
 }

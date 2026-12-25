@@ -1,0 +1,224 @@
+import type { Approval } from "./approvals";
+import type { Dependencies, Proposal } from "./dependencies";
+import { DEPENDENCY_WORDS, joinRows, joinedOn, joinedWords, type Joined } from "./joined";
+import { buildPredicate, type Chip, type FilterKey } from "./predicate";
+import type { Relationship, SubjectKind } from "./relationships";
+import { recordRowKey, whatItIs, type UnmatchedRecord } from "./service_records";
+
+// What a Relationships tab lists (#4036): everything a component or a system is joined
+// to, or could be. A row is one thing, in one state: linked, pending (someone has to
+// approve it) or unmatched (a record it reports that is linked to nothing and is not
+// pending). On a platform the systems are the top rows, and what of each is linked here
+// folds under it. The chips, the count on the tab and the numbers on the Overview all
+// read these rows, so none of them can disagree.
+
+export type GridState = "linked" | "pending" | "unmatched";
+export type GridKind = "system" | "component";
+
+export type GridRow = Omit<Joined, "other"> & {
+  state: GridState;
+  // What the thing at the other end is; undefined for a record whose driver does
+  // not say.
+  kind?: GridKind;
+  // The other end; undefined while nobody can say what it is: an ambiguous match
+  // with a choice to make, or a record linked to nothing.
+  other?: Joined["other"];
+  // What a record says it is: its make and model.
+  what?: string;
+  // What approving it links the record to, when this page settles it.
+  choice?: string;
+  approval?: Approval;
+  proposal?: Proposal;
+  unmatched?: UnmatchedRecord;
+};
+
+export type GridSource = {
+  kind: SubjectKind;
+  id: string;
+  relationships?: Relationship[];
+  dependencies?: Dependencies;
+  approvals?: Approval[];
+  proposals?: Proposal[];
+  unmatched?: UnmatchedRecord[];
+};
+
+const BARE = { on: "", relies: false, record: "", through: "" };
+
+function linkedRow(j: Joined): GridRow {
+  return { ...j, state: "linked", kind: j.other.kind === "system" ? "system" : "component" };
+}
+
+// A pending record, from this page's side. On its service's page the row is what it
+// would link to; on the page of a thing it would link to, the row is the service.
+function approvalRow(a: Approval, page: { kind: SubjectKind; id: string }): GridRow {
+  const base = { ...BARE, key: `pending:${a.id}`, state: "pending" as const, record: a.subject.name, what: a.subject.label, approval: a };
+  if (page.kind === "component" && a.upstream?.id === page.id) {
+    const only = a.kind === "ambiguous_match" ? undefined : a.choices?.[0];
+    const kind = a.choices?.[0]?.kind ?? (a.permissions?.some((p) => p.permission === "system:update") ? "system" : "component");
+    return { ...base, verb: "manages", kind: kind as GridKind, other: only, choice: only?.id };
+  }
+  return { ...base, verb: "managed by", relies: true, kind: "component", other: a.upstream, choice: page.id };
+}
+
+// A dependency discovery proposes, from this page's side.
+function proposalRow(p: Proposal, id: string): GridRow {
+  const up = p.component_id === id;
+  return {
+    ...BARE,
+    key: `pending:${p.id}`,
+    state: "pending",
+    kind: "component",
+    other: up ? { kind: "component", id: p.upstream_id, name: p.upstream } : { kind: "component", id: p.component_id, name: p.component },
+    ...DEPENDENCY_WORDS[p.kind][up ? "up" : "down"],
+    on: joinedOn(p),
+    relies: up,
+    proposal: p,
+  };
+}
+
+const unmatchedRow = (u: UnmatchedRecord): GridRow => ({
+  ...BARE,
+  key: `unmatched:${recordRowKey(u.key, u.value)}`,
+  state: "unmatched",
+  // A booking service's calendar is only ever about a system.
+  kind: u.relationship_type === "schedules" ? "system" : u.downstream_kind,
+  verb: "",
+  record: u.value,
+  what: whatItIs(u)[0],
+  unmatched: u,
+});
+
+// gridRows is every row, from whichever of the reads has answered. unmatched is
+// already less the records that are pending: a record is in one state (loose_records).
+export function gridRows(s: GridSource): GridRow[] {
+  return [
+    ...joinRows(s.kind, s.id, s.relationships, s.dependencies).map(linkedRow),
+    ...(s.approvals ?? []).map((a) => approvalRow(a, s)),
+    ...(s.proposals ?? []).map((p) => proposalRow(p, s.id)),
+    ...(s.unmatched ?? []).map(unmatchedRow),
+  ];
+}
+
+// A row as the list shows it. label is what its name reads. health is undefined when
+// the reader may not read it, and "unknown" when nothing has observed the thing.
+export type ShownRow = GridRow & { label: string; where: string; health?: string };
+
+const byText = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+const RANK: Record<GridState, number> = { pending: 0, unmatched: 1, linked: 2 };
+
+// orderShown puts what someone has to look at first: the pending, newest first as the
+// server lists them, then the unmatched. The links follow, what this page relies on
+// ahead of the rest, systems ahead of components, by name in each.
+export function orderShown(rows: ShownRow[]): ShownRow[] {
+  return rows
+    .map((r, at) => ({ r, at }))
+    .sort(
+      (a, b) =>
+        RANK[a.r.state] - RANK[b.r.state] ||
+        (a.r.state !== "linked" ? a.at - b.at : 0) ||
+        Number(b.r.relies) - Number(a.r.relies) ||
+        Number(b.r.kind === "system") - Number(a.r.kind === "system") ||
+        byText.compare(a.r.label, b.r.label) ||
+        byText.compare(a.r.where, b.r.where) ||
+        byText.compare(a.r.other?.name ?? "", b.r.other?.name ?? "") ||
+        byText.compare(joinedWords(a.r), joinedWords(b.r)),
+    )
+    .map((x) => x.r);
+}
+
+// The system a component is in, as the tree heads it.
+export type TreeSystem = { id: string; label: string; where: string };
+
+// One top row of the tree, with what folds under it. row is undefined for a system that
+// is not linked itself and is here for the components in it that are.
+export type TreeNode = {
+  key: string;
+  label: string;
+  where: string;
+  row?: ShownRow;
+  children: ShownRow[];
+  // What inside it needs a look, by name: what is pending, which is a row of its own at
+  // the top, and what is folded here and not healthy.
+  pending: string[];
+  unhealthy: string[];
+};
+
+const TROUBLE = new Set(["degraded", "outage"]);
+
+// relationshipTree folds the linked components of a platform under their systems. The
+// pending and the unmatched stay at the top, first, and a component in no system comes
+// last. What this page relies on is never folded: it is not one of its own.
+export function relationshipTree(rows: ShownRow[], systemsOf: (r: ShownRow) => TreeSystem[]): TreeNode[] {
+  const node = (r: ShownRow): TreeNode => ({ key: r.key, label: r.label, where: r.where, row: r, children: [], pending: [], unhealthy: [] });
+  const nodes = orderShown(rows).map(node);
+  // The row each system's components fold under: its link when it has one, else what
+  // is pending for it. A system joined in two ways still has a row for each.
+  const heads = new Map<string, TreeNode>();
+  for (const n of nodes) {
+    const id = n.row!.kind === "system" ? n.row!.other?.id : undefined;
+    if (id && (!heads.has(id) || (n.row!.state === "linked" && heads.get(id)!.row!.state !== "linked"))) heads.set(id, n);
+  }
+  const first: TreeNode[] = [];
+  const relied: TreeNode[] = [];
+  const systems: TreeNode[] = [];
+  const loose: TreeNode[] = [];
+  for (const n of nodes) {
+    const r = n.row!;
+    const [at, ...more] = r.kind === "system" ? [] : systemsOf(r);
+    if (r.state !== "linked") {
+      first.push(n);
+      // Only where it could not be in another system.
+      if (at && more.length === 0) heads.get(at.id)?.pending.push(r.label);
+    } else if (r.kind === "system") systems.push(n);
+    else if (at && r.end?.side === "upstream") {
+      let head = heads.get(at.id);
+      if (!head) {
+        head = { key: `system:${at.id}`, label: at.label, where: at.where, children: [], pending: [], unhealthy: [] };
+        heads.set(at.id, head);
+        systems.push(head);
+      }
+      head.children.push(r);
+      if (TROUBLE.has(r.health ?? "")) head.unhealthy.push(r.label);
+    } else (r.relies ? relied : loose).push(n);
+  }
+  systems.sort((a, b) => byText.compare(a.label, b.label) || byText.compare(a.where, b.where));
+  return [...first, ...relied, ...systems, ...loose];
+}
+
+// The statuses a row answers to: what it waits for, or that it is linked and how it is.
+const statuses = (r: ShownRow): string[] => (r.state === "linked" ? ["linked", ...(r.health ? [r.health] : [])] : [r.state]);
+const distinct = (all: (string | undefined)[]) => [...new Set(all.filter((x): x is string => !!x))].sort();
+const texts = (r: ShownRow): string[] => {
+  const u = r.unmatched;
+  return distinct([r.label, r.other?.name, r.what, r.record, joinedWords(r), r.approval?.matched_on.value, u?.key, u?.match?.matched_on.value, ...(u ? whatItIs(u) : []), ...(r.approval?.choices ?? []).flatMap((c) => [c.name, c.label])]);
+};
+
+// What the chips filter on. A plain word is looked for in all a row says of itself.
+export const FILTER_KEYS: FilterKey<ShownRow>[] = [
+  { key: "name", type: "string", hint: "substring", get: texts },
+  { key: "status", type: "string", hint: "exact", get: statuses, values: (rows) => distinct(rows.flatMap(statuses)) },
+  { key: "kind", type: "string", hint: "exact", get: (r) => r.kind ?? "", values: (rows) => distinct(rows.map((r) => r.kind)) },
+  { key: "relationship", type: "string", hint: "exact", get: (r) => r.verb, values: (rows) => distinct(rows.map((r) => r.verb)) },
+  { key: "location", type: "string", hint: "substring", get: (r) => r.where },
+  { key: "record", type: "string", hint: "substring", get: (r) => r.record },
+];
+
+const is = (key: string, value: string): Chip => ({ key, op: "eq", values: [value] });
+
+// What the Overview says, and the chips each number opens the tab with: the systems and
+// components it is linked to, and what needs a person.
+export const COUNTS = [
+  { place: "systems", one: "System", many: "Systems", chips: [is("status", "linked"), is("kind", "system")] },
+  { place: "components", one: "Component", many: "Components", chips: [is("status", "linked"), is("kind", "component")] },
+  { place: "pending", one: "Pending", many: "Pending", chips: [is("status", "pending")] },
+  { place: "unmatched", one: "Unmatched", many: "Unmatched", chips: [is("status", "unmatched")] },
+] as const;
+
+// countRows is how many rows each of those chips leaves, asked of the same filter.
+export function countRows(rows: GridRow[]): Record<(typeof COUNTS)[number]["place"], number> {
+  const shown = rows.map((r): ShownRow => ({ ...r, label: "", where: "" }));
+  const n = (i: number) => shown.filter(buildPredicate(FILTER_KEYS, [...COUNTS[i]!.chips])).length;
+  return { systems: n(0), components: n(1), pending: n(2), unmatched: n(3) };
+}
+
+export const pendingCount = (approvals: Approval[] | undefined, proposals: Proposal[] | undefined): number => (approvals?.length ?? 0) + (proposals?.length ?? 0);

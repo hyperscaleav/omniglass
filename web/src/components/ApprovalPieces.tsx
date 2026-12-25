@@ -11,7 +11,7 @@ import type { Decisions } from "../lib/decisions";
 import { entityLabel } from "../lib/entities";
 import { endHref, relationshipsHref } from "../lib/relationships";
 
-// The pieces of an item that waits for approval (#3761), shared by the Approvals
+// The pieces of a pending item (#3761), shared by the Approvals
 // page and a Relationships tab's grid (#4036): what it may link to, what the reader
 // is missing, and the buttons that decide the picked ones.
 
