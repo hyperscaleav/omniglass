@@ -7,7 +7,7 @@ import type { Placement } from "./ui/placement";
 import { withBase } from "../lib/base";
 
 // InfoTip: the small (i) affordance that sits next to a field label and reveals
-// help text on hover or keyboard focus, via the Tooltip wrapper (ui/). The content
+// help text on hover, keyboard focus or a tap, via the Tooltip wrapper (ui/). The content
 // portals to the body so it is never clipped by the form drawer (the escape the
 // column menu also needs). Replaces help text rendered muted under the field.
 // The trigger must sit OUTSIDE the field's <label> (a labelable button inside it
