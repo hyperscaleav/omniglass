@@ -14,10 +14,10 @@ import { answerConfirms } from "../lib/confirm.testkit";
 import { reply, serve, type Req, type Table } from "../testing/server";
 import { ago as agoMs, freezeClock } from "../testing/clock";
 
-// The Manages and Schedules cards on a component's or a system's page (#3633,
-// #3739, Epic #3624): one card per relationship type, the same table on both
-// pages, one row per thing, End and Manage in the side panel a row opens, and
-// nothing at all on a quiet page. A fake API server answers the reads and the
+// The Relationships card on a component's or a system's page (#3633, #3739,
+// #4036): one table for every way of being joined, the same on both pages, one
+// row per thing per way, End and Manage in the side panel a row opens, and only
+// the way to add one on a quiet page. A fake API server answers the reads and the
 // writes, and a write's refetch answers with the server's state after it, so a
 // test sees the row move the way an operator does.
 freezeClock();

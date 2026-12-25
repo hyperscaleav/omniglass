@@ -24,10 +24,10 @@ import Time from "./Time";
 import Tooltip from "./ui/Tooltip";
 import { displayUnit } from "../lib/value_format";
 
-// The side panel a row of a Manages or Schedules card opens (#3739). It says
-// what one managing component reports on one thing: its values, its events and
-// log lines, then the records it knows the thing by and the relationships that
-// join them, with End. It opens the same from both ends, the thing's page and
+// The side panel a managed or scheduled row of the Relationships table opens
+// (#3739, #4036). It says what one managing component reports on one thing: its
+// values, its events and log lines, then the records it knows the thing by and
+// the relationships that join them, with End. It opens the same from both ends, the thing's page and
 // the managing component's, since it is always "what this component reports on
 // this thing". A part with nothing in it takes no space; with nothing at all,
 // it says so in one plain line.
