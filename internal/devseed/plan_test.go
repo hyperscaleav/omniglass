@@ -565,13 +565,14 @@ func TestSeedPlanLeavesOutAServiceNobodyWouldPushFor(t *testing.T) {
 // holding one webhook endpoint (server hosted, so on no outpost), signing with a
 // secret minted for this seed. It sits at no location, since the account holds
 // every site's rooms and a service matches only at its location and below. With
-// no endpoints nothing polls it, so the seed makes none of its relationships.
-func TestSeedPlanSeedsTheMeetingPlatformAndNoneOfItsLinks(t *testing.T) {
+// no endpoints nothing polls it, so the seed links it to the systems it lists,
+// whose slot it fills (#3756), and to none of the components in them.
+func TestSeedPlanSeedsTheMeetingPlatformAndItsSystems(t *testing.T) {
 	t.Parallel()
 	ctx, gw, conn := openSeededGateway(t)
 	p := corporatePlan(t, 20)
 	wantSite, _ := senderSites(p)
-	for range 2 { // a second run of the seed makes none either
+	for range 2 { // a second run of the seed makes no more
 		res, err := devseed.SeedPlan(ctx, gw, "", p, devseed.PlanOptions{})
 		if err != nil {
 			t.Fatal(err)
@@ -596,14 +597,18 @@ func TestSeedPlanSeedsTheMeetingPlatformAndNoneOfItsLinks(t *testing.T) {
 	if !nowhere || !noOutpost || !tokened || secretType != "hmac-key" {
 		t.Errorf("platform at no location %v, no outpost %v, token %v, secret %q of type %q; want no location, no outpost, a token, an hmac-key", nowhere, noOutpost, tokened, secretName, secretType)
 	}
-	for _, table := range []string{"manages_relationship", "schedules_relationship"} {
-		var made int
-		if err := conn.QueryRow(ctx, `select count(*) from `+table+` where upstream_component_id = $1::uuid`, comp).Scan(&made); err != nil {
-			t.Fatal(err)
-		}
-		if made != 0 {
-			t.Errorf("the seed made %d rows of %s for the platform, want none", made, table)
-		}
+	var systems, heard, components, scheduled, short int
+	if err := conn.QueryRow(ctx, `select count(r.downstream_system_id), count(l.last_reported_at), count(r.downstream_component_id),
+			(select count(*) from schedules_relationship where upstream_component_id = $1::uuid),
+			(select count(*) from system_slot o join system s on s.standard_id = o.standard_id where o.name = 'meeting-service'
+				and not exists (select 1 from slot_fill f where f.slot_id = o.id and f.system_id = s.id))
+		from manages_relationship r left join manages_relationship_live l on l.relationship_id = r.id where r.upstream_component_id = $1::uuid`, comp).
+		Scan(&systems, &heard, &components, &scheduled, &short); err != nil {
+		t.Fatal(err)
+	}
+	if systems == 0 || heard != systems || components+scheduled != 0 || short != 1 {
+		t.Errorf("the platform is linked to %d systems (%d reported) and %d components, schedules %d, and %d systems wait for it; want systems alone, each reported, and one waiting",
+			systems, heard, components, scheduled, short)
 	}
 	// A membership is audited as a relationship too (#3636), and the seed
 	// puts components in systems, so only the manages and schedules rows count.
