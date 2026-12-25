@@ -331,7 +331,8 @@ Meeting Platform can't fill Meeting service: it has no record linked to this sys
 longer lists the system. Two [shipped rules](/admin-guide/catalog/standards/#the-rules-that-ship) decide it, and you can
 change either for one standard or one system. A link the service has never reported on does not count as in the slot yet,
 so the slot reads empty, with a Warning, until it does. That is the few seconds after you approve a link, or for as long as a
-record typed by hand is wrong.
+record typed by hand is wrong. A service can have two links to one system, as when its record was made again under a
+new ID. It has dropped the system only when it lists it under neither.
 
 **A service in a slot gives nobody more access.** Someone who can read the system and not the service sees
 its name there and nothing else of it. The slot's count and the system's own alarm still say what is wrong. A system rule reads its alarms, never its values, since those are
@@ -441,7 +442,8 @@ reported is never reported, and stays that way: there is nothing yet to lose.
 There is one value for each component and service, however many records the service has about that
 component. It reads `missing` if any live record is missing, else `live` if any is live, else `ended`.
 So a component with two records, one missing, reads missing until that one is reported again, and a
-record that ends while another stays live leaves the value live.
+record that ends while another stays live leaves the value live. A [slot](#how-a-service-fills-a-slot)
+asks something else, whether the service still lists the system at all, so one live record is enough there.
 
 - **A renamed service** keeps its old instance until the server notices, then writes `ended` there and
   the current value under the new name. An alarm open under the old name clears. If a record is still

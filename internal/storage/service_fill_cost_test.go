@@ -153,3 +153,38 @@ func TestQueryCostOfDeletingAPlatform(t *testing.T) {
 		Verify: func(t testing.TB, db *querycost.DB, items int) { filled(t, db, 0) },
 	})
 }
+
+// Every system the platform serves is linked twice, the older link gone from its
+// list, and all are due. The rules read each service's presence from one aggregate
+// over the links, so no system adds a statement, and none has been dropped.
+func TestQueryCostOfReadingAPlatformsLinksForTheRules(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name:         "the rules run on every system a platform serves by two links",
+		LocksPerItem: "each system is evaluated under a lock of its own, 200 systems to a transaction (defaultBatchSize)",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw := servedFleet(t, db, items, true)
+			db.Exec(t, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
+				select upstream_component_id, upstream_instance || '-again', downstream_system_id, key_id, value || '-again', by from manages_relationship`)
+			db.Exec(t, `update manages_relationship_live set missing_since = now(), presence_written = 'missing'`)
+			db.Exec(t, `insert into manages_relationship_live (relationship_id, last_reported_at, presence_written)
+				select id, now(), 'live' from manages_relationship where value like '%-again'`)
+			db.Exec(t, `analyze manages_relationship`)
+			db.Exec(t, `analyze manages_relationship_live`)
+			db.Exec(t, `insert into system_event_rule_due (system_id) select id from system where name like 'room-%'`)
+			return func() error {
+				_, err := gw.CalcTick(context.Background())
+				return err
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var due, alarms int
+			if err := db.Conn.QueryRow(context.Background(), `select (select count(*) from system_event_rule_due), (select count(*) from alarm where cleared_at is null)`).Scan(&due, &alarms); err != nil {
+				t.Fatal(err)
+			}
+			if due != 0 || alarms != 0 {
+				t.Errorf("%d systems still due and %d alarms open, want none", due, alarms)
+			}
+		},
+	})
+}

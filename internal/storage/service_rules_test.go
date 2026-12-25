@@ -340,3 +340,70 @@ func TestAMessageNamesTheServiceBehindASystemsAlarm(t *testing.T) {
 		}
 	}
 }
+
+// A service linked twice to one system, as when its record was made again under a
+// new id, has dropped the system only when it lists it under neither (#3756). The
+// rules, the slot and the health report agree, whichever link holds the fill, and
+// they still do once that link ends.
+func TestAServiceDropsASystemOnlyWhenNoLinkIsListed(t *testing.T) {
+	t.Parallel()
+	const dropped = "not-listed-by-needed-service[meetings/ucc]"
+	r := newFillRig(t)
+	r.system("briefing", "")
+	r.slot("briefing", "meetings", 0, "ucc-service")
+	first := r.manage("ucc", "R1", "briefing")
+	second := r.unheard("ucc", "R2", "briefing")
+	want := func(when, health, alarms, presence string) {
+		t.Helper()
+		r.settles()
+		r.want(when, "briefing", health, alarms)
+		slots, err := r.gw.EffectiveSlots(r.ctx, "briefing", all, all)
+		r.must(err)
+		rep, err := r.gw.SystemHealth(r.ctx, "briefing", storage.HealthRange{}, all, all)
+		r.must(err)
+		for from, s := range map[string][]storage.SlotService{"slots": slots[0].Services, "health": rep.Slots[0].Services} {
+			if len(s) != 1 || s[0].Presence != presence {
+				t.Errorf("%s: the %s read has %+v, want one service, %s", when, from, s, presence)
+			}
+		}
+	}
+	want("with one listed and one never reported", "healthy", "", "live")
+	r.lists("ucc")
+	want("the listed one gone, the other never reported", "degraded", dropped, "missing")
+	r.reports("ucc", "R2")
+	want("the other reported", "healthy", "", "live")
+	r.lists("ucc", "R1")
+	want("the first listed and the other gone", "healthy", "", "live")
+	r.lists("ucc")
+	want("neither listed", "degraded", dropped, "missing")
+	r.lists("ucc", "R1")
+	want("the first listed again", "healthy", "", "live")
+	r.must(r.gw.EndRelationship(r.ctx, "", first.ID, allRelScopes()))
+	want("the listed one ended", "degraded", dropped, "missing")
+	r.lists("ucc", "R2")
+	want("the one that is left listed", "healthy", "", "live")
+	r.must(r.gw.EndRelationship(r.ctx, "", second.ID, allRelScopes()))
+	r.settles()
+	r.want("both ended", "briefing", "healthy", "system-incomplete[meetings/]")
+}
+
+// The fill is the older link's. When the other one ends, or is heard for the first
+// time, the rules read it all the same.
+func TestALinkThatHoldsNoFillStillMarksItsSystem(t *testing.T) {
+	t.Parallel()
+	const dropped = "not-listed-by-needed-service[meetings/ucc]"
+	r := newFillRig(t)
+	r.system("briefing", "")
+	r.slot("briefing", "meetings", 0, "ucc-service")
+	r.manage("ucc", "R1", "briefing")
+	second := r.manage("ucc", "R2", "briefing")
+	r.lists("ucc", "R2")
+	r.settles()
+	r.want("only the second listed", "briefing", "healthy", "")
+	r.must(r.gw.EndRelationship(r.ctx, "", second.ID, allRelScopes()))
+	r.settles()
+	r.want("the second ended", "briefing", "degraded", dropped)
+	r.manage("ucc", "R3", "briefing")
+	r.settles()
+	r.want("a third linked and listed", "briefing", "healthy", "")
+}

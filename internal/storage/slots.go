@@ -1129,22 +1129,31 @@ func slotOccupantsImage(ctx context.Context, q txQuerier, systemID, slotID, syst
 // or the child system the fill's relationship names (#3636), so a read keeps
 // the shape it had when the fill row held them itself. A component fills through
 // its membership, or, a service, through its link to the system (#3756), and is
-// then no member: is_service says so, presence what the service says of this
-// system's record, and missing_since when it dropped it. One that never reported
-// the record is not counted as in the slot yet. Postgres folds the subquery into the outer
+// then no member: is_service says so, and presence what the service says of this
+// system's record. One that never reported the record is not counted as in the slot yet. Postgres folds the subquery into the outer
 // query, so the indexes on the tables still serve a read that names the system.
 const fillRows = `(select f.id, f.system_id, f.slot_id, f.position, f.route_instance, f.created_at, f.membership_relationship_id, f.manages_relationship_id,
 	coalesce(fm.upstream_component_id, fl.upstream_component_id) as component_id, fm.upstream_system_id as child_system_id,
-	f.manages_relationship_id is not null as is_service, ` + fillPresenceSQL + ` as presence, fr.missing_since
+	f.manages_relationship_id is not null as is_service, ` + fillPresenceSQL + ` as presence
 	from slot_fill f left join membership_relationship fm on fm.id = f.membership_relationship_id
-	left join manages_relationship fl on fl.id = f.manages_relationship_id
-	left join manages_relationship_live fr on fr.relationship_id = f.manages_relationship_id)`
+	left join manages_relationship fl on fl.id = f.manages_relationship_id)`
 
-// fillPresenceSQL is what the service in a slot f says of the system's record,
-// by its live row fr: never reported, missing or live, and empty for a member,
-// which fills the slot through no link.
-const fillPresenceSQL = `case when f.manages_relationship_id is null then '' when fr.last_reported_at is null then '` + presenceNeverReported + `'
-	when fr.missing_since is not null then '` + presenceMissing + `' else '` + presenceLive + `' end`
+// linksMissingSinceSQL is since when a service lists a system under none of its
+// links, an aggregate over the live rows v of the ones that stand: null while it
+// lists the system under any (#3756). A record made again under a new id leaves the
+// old link missing, and the service has not dropped the system. A live row is there
+// once the service has reported the record.
+const linksMissingSinceSQL = `case when bool_and(v.missing_since is not null) then max(v.missing_since) end`
+
+// fillPresenceSQL is what the service in a slot f says of the system, over every
+// link fl of its that stands: never reported, missing or live, and empty for a
+// member, which fills the slot through no link. A subquery, so a read that does not
+// ask for the presence never works it out. The rules' own read of many systems
+// takes it from one aggregate instead (systemRuleSlotsMany).
+const fillPresenceSQL = `case when f.manages_relationship_id is null then '' else (
+	select case when count(*) = 0 then '` + presenceNeverReported + `' when ` + linksMissingSinceSQL + ` is not null then '` + presenceMissing + `' else '` + presenceLive + `' end
+	from manages_relationship l join manages_relationship_live v on v.relationship_id = l.id
+	where l.downstream_system_id = f.system_id and l.upstream_component_id = fl.upstream_component_id and l.ended_at is null) end`
 
 // slotServicePresenceSQL is the presence a reader is shown of the service c in a
 // slot, ra its row of fillRows: unknown while the service is not heard, as on the

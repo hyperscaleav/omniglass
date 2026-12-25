@@ -98,6 +98,13 @@ func (p *PG) systemRuleSlots(ctx context.Context, q txQuerier, systemID string) 
 // slot in use, so the read that decides it is not made for it).
 func systemRuleSlotsMany(ctx context.Context, q txQuerier, systemIDs []string) (map[string]map[string]*ruleSlot, map[string]bool, error) {
 	rows, err := q.Query(ctx, `
+		-- what each service says of each system, over all its links to it: one that
+		-- never reported the system has no row
+		with listed as (
+			select l.downstream_system_id as system_id, l.upstream_component_id as service_id, `+linksMissingSinceSQL+` as missing_since
+			from manages_relationship l join manages_relationship_live v on v.relationship_id = l.id
+			where l.downstream_system_id = any($1::uuid[]) and l.ended_at is null
+			group by l.downstream_system_id, l.upstream_component_id)
 		select s.id::text, r.name, coalesce(o.expected_input, r.expected_input, ''), coalesce(o.quorum, r.quorum),
 			coalesce(array_agg(coalesce(c.id, cs.id)::text order by ra.position) filter (where coalesce(c.id, cs.id) is not null), '{}'),
 			coalesce(array_agg(coalesce(c.name, cs.name) order by ra.position) filter (where coalesce(c.id, cs.id) is not null), '{}'),
@@ -112,10 +119,10 @@ func systemRuleSlotsMany(ctx context.Context, q txQuerier, systemIDs []string) (
 		left join system_slot_override o on o.system_id = s.id and o.slot_id = r.id
 		left join (slot_fill ra left join membership_relationship ram on ram.id = ra.membership_relationship_id
 				left join manages_relationship ral on ral.id = ra.manages_relationship_id
-				left join manages_relationship_live fr on fr.relationship_id = ra.manages_relationship_id)
+				left join listed fr on fr.system_id = ra.system_id and fr.service_id = ral.upstream_component_id)
 			on ra.system_id = s.id and ra.slot_id = r.id
 				-- a service that never reported this system's record is not in the slot yet
-				and (ra.manages_relationship_id is null or fr.last_reported_at is not null)
+				and (ra.manages_relationship_id is null or fr.service_id is not null)
 		left join component c on c.id = coalesce(ram.upstream_component_id, ral.upstream_component_id)
 		left join product pk on pk.id = c.product_id
 		left join system cs on cs.id = ram.upstream_system_id

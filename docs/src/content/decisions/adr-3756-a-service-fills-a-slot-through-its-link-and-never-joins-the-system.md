@@ -34,7 +34,9 @@ refs: [3756, 3624, 3755, 3760, 3869, 3889, 3062]
      something different about each: wait for the platform or call its vendor, or put the system back on the platform's
      list. Components already have a rule for each (Not heard, and Not listed by its service). Two rules also let a customer raise
      one and leave the other. One cause never raises both: a service that is down can't be said to have dropped
-     anyone. The two component rules leave services out, so changing one of these touches no display.
+     anyone. It has dropped a system only when it lists it under none of its links there: a record made again under a
+     new ID leaves an old link behind, and nothing is wrong. The two component rules leave services out, so changing
+     one of these touches no display.
   10. **Degraded, not outage.** Most systems still work without the service. A standard that does not raises the
      severity in its own override.
   11. **A link never reported on fills nothing yet.** The slot stays short, with the Warning an empty slot has, so a
