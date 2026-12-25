@@ -198,9 +198,9 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
   });
 
   // What is pending someone's approval (#3889): a link that would join something to
-  // this system, for the count on its Relationships tab.
+  // this system, for the count on its Relationships tab, which polls it while it is open.
   const canDecide = () => can(me.data, "component", "update") && can(me.data, "system", "read");
-  const pendingQ = useRead(approvalsOnQuery, () => canDecide() && (["system", id()] as const), { refetchInterval: LEAF_POLL_MS });
+  const pendingQ = useRead(approvalsOnQuery, () => canDecide() && (["system", id()] as const));
   const pendingLinks = () => pendingQ.data?.length ?? 0;
   // Five tabs, the component page's (#3097, #4036): Overview, Telemetry, Timeline,
   // Relationships, Configure. Activity is retired: its events and logs are lanes on the

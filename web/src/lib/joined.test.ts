@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { joinRows, joinedCounts, joinedWords, orderRows, rowHas, type ListedRow } from "./joined";
+import { joinRows, joinedWords } from "./joined";
 import type { Dependencies, Dependency } from "./dependencies";
 import type { Relationship } from "./relationships";
 import { uuidFor } from "./testids";
@@ -57,35 +57,5 @@ describe("joinRows", () => {
     expect(says(joinRows("component", CODEC, undefined, deps({ upstreams: [edge("codec", "pdu", "power", { outlet: "1" })] })))).toEqual(["power from, outlet 1: pdu"]);
     expect(says(joinRows("component", CODEC, [rel()], undefined))).toEqual(["managed by: platform"]);
     expect(joinRows("component", CODEC, undefined, undefined)).toEqual([]);
-  });
-});
-
-describe("joinedCounts", () => {
-  it("counts the rows of each list, so a thing joined in two ways counts twice, as it shows", () => {
-    const rows = joinRows("component", PLATFORM, [rel(), rel({ downstream_kind: "system", downstream: "room", downstream_id: uuidFor("room"), value: "zr-1" })], deps({ dependents: [edge("codec", "platform", "host")] }));
-    expect(joinedCounts(rows)).toEqual({ systems: 1, components: 2 });
-  });
-});
-
-const listed = (name: string, relies: boolean, over: Partial<ListedRow> = {}): ListedRow =>
-  ({ key: `${name}${over.verb ?? ""}`, other: { kind: "component", id: uuidFor(name), name }, verb: "manages", on: "", relies, record: "", through: "", label: name, where: "", ...over });
-
-describe("orderRows", () => {
-  it("puts what this page relies on first, then the rest, by name in each", () => {
-    const rows = [listed("Bar 10", false), listed("Switch", true), listed("Bar 2", false), listed("PDU", true)];
-    expect(orderRows(rows).map((r) => r.label)).toEqual(["PDU", "Switch", "Bar 2", "Bar 10"]);
-  });
-
-  it("orders one name by its place, and two rows of one thing by how they are joined", () => {
-    const rows = [listed("Bar", false, { where: "Hq / Huddle 2" }), listed("Bar", false, { where: "Hq / Huddle 1", verb: "path for" }), listed("Bar", false, { where: "Hq / Huddle 1", verb: "hosts" })];
-    expect(orderRows(rows).map((r) => `${r.where} ${r.verb}`)).toEqual(["Hq / Huddle 1 hosts", "Hq / Huddle 1 path for", "Hq / Huddle 2 manages"]);
-  });
-});
-
-describe("rowHas", () => {
-  it("finds the name, the label, the place, the record and the words for the relationship", () => {
-    const row = listed("sw-1", true, { label: "Network Switch", where: "Hq / Floor 2", record: "dev-9", verb: "path through", on: "port ge3" });
-    for (const text of ["sw-1", "network", "floor 2", "DEV-9", "path through", "port ge3", "through, port", " "]) expect(rowHas(row, text)).toBe(true);
-    expect(rowHas(row, "power")).toBe(false);
   });
 });

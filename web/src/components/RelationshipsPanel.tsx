@@ -112,9 +112,10 @@ export default function RelationshipsPanel(props: {
   const relsQ = useRead(subjectRelationshipsQuery, () => [props.kind, props.id] as const, poll);
   const unmatchedQ = useRead(unmatchedRecordsQuery, () => seesUnmatched() && ([props.id] as const), poll);
   const depsQ = useRead(dependenciesQuery, () => isComponent() && ([props.id] as const), { refetchInterval: LEAF_POLL_MS });
-  // What is pending; the page polls both, for the count on the tab.
-  const approvalsQ = useRead(approvalsOnQuery, () => props.canDecide && ([props.kind, props.id] as const));
-  const proposalsQ = useRead(proposalsQuery, () => isComponent() && ([props.id] as const));
+  // What is pending, which the page reads too, for the count on the tab. While this tab is
+  // open it is this one that polls.
+  const approvalsQ = useRead(approvalsOnQuery, () => props.canDecide && ([props.kind, props.id] as const), { refetchInterval: LEAF_POLL_MS });
+  const proposalsQ = useRead(proposalsQuery, () => isComponent() && ([props.id] as const), { refetchInterval: LEAF_POLL_MS });
   const undecided = () => (props.canDecide && approvalsQ.isPending ? undefined : (approvalsQ.data ?? []));
   const loose = createLooseRecords(() => (seesUnmatched() ? unmatchedQ.data && (unmatchedQ.data.records ?? []) : []), undecided);
   createEffect(() => (relsQ.data?.relationships ?? []).length + (unmatchedQ.data?.records ?? []).length > 0, (v) => { setLive(v); });
@@ -322,8 +323,8 @@ export default function RelationshipsPanel(props: {
   const mayRemove = (r: ShownRow) => isComponent() && props.canUpdate && !!r.edge && r.relies;
 
   const [draft, setDraft] = createSignal<Chip | null>(null);
-  const filtering = () => props.filter.chips().length > 0 || !!draft();
-  const view = createMemo(() => rows().filter(buildPredicate(FILTER_KEYS, [...props.filter.chips(), ...(draft() ? [draft()!] : [])])));
+  const chips = createMemo(() => [...props.filter.chips(), ...(draft() ? [draft()!] : [])]);
+  const view = createMemo(() => rows().filter(buildPredicate(FILTER_KEYS, chips())));
 
   // Picking what is pending, among the rows the chips leave, and deciding it. A dependency that
   // discovery proposes is decided one at a time, by calls of its own.
@@ -408,7 +409,7 @@ export default function RelationshipsPanel(props: {
             <RelationshipTree
               rows={rows()}
               view={view()}
-              filtering={filtering()}
+              filter={chips().length > 0 ? JSON.stringify(chips()) : ""}
               chips={props.filter.chips()}
               onChips={props.filter.setChips}
               onDraft={(c) => { setDraft(c); }}

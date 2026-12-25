@@ -50,7 +50,7 @@ export function createOpenPanel(o: {
     setTimeout(() => {
       state.set(undefined);
       setClosing(false);
-      if (k) document.querySelector<HTMLElement>(`[data-panel-key="${CSS.escape(k)}"] button`)?.focus();
+      if (k) document.querySelector<HTMLElement>(`[data-panel-key="${CSS.escape(k)}"]`)?.focus();
     }, 0);
   };
   // A key that names nothing is dropped from the address (replacing, so Back

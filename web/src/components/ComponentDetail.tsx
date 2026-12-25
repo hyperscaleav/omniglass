@@ -230,8 +230,10 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   // its own records, and what a platform or a network switch would link to it. The tab
   // counts it on every component.
   const canDecide = () => can(me.data, "component", "update");
-  const pendingQ = useRead(approvalsOnQuery, () => !!component() && canDecide() && (["component", component()!.id] as const), { refetchInterval: LEAF_POLL_MS });
-  const proposalsQ = useRead(proposalsQuery, () => !!component() && ([component()!.id] as const), { refetchInterval: LEAF_POLL_MS });
+  // The Relationships tab polls the two itself while it is open.
+  const pendingPoll = { refetchInterval: () => (leafTab() === RELATIONSHIPS_TAB ? false : LEAF_POLL_MS) as number | false };
+  const pendingQ = useRead(approvalsOnQuery, () => !!component() && canDecide() && (["component", component()!.id] as const), pendingPoll);
+  const proposalsQ = useRead(proposalsQuery, () => !!component() && ([component()!.id] as const), pendingPoll);
   createEffect(() => pendingCount(pendingQ.data, proposalsQ.data), (n) => { setPendingLinks(n); });
   // Its unmatched records, less the ones pending: a record is in one state.
   const loose = createLooseRecords(() => unmatchedQ.data && (unmatchedQ.data.records ?? []), () => (canDecide() && pendingQ.isPending ? undefined : (pendingQ.data ?? [])));

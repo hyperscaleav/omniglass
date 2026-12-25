@@ -71,7 +71,7 @@ const noGlance = { keys: [], properties: [], metrics: [], instances: [], members
 
 // What the API answers for this system and its place. A test that wants the page
 // to read something else passes it here (or sets a route on the server later).
-function world(over: { actions?: string[]; health?: unknown; slots?: unknown[]; fleet?: unknown; systems?: unknown[]; locations?: unknown[]; standards?: unknown[]; glance?: unknown; members?: unknown[]; rules?: unknown[]; relationships?: unknown; me?: Me } = {}): Table {
+function world(over: { actions?: string[]; health?: unknown; slots?: unknown[]; fleet?: unknown; systems?: unknown[]; locations?: unknown[]; standards?: unknown[]; glance?: unknown; members?: unknown[]; rules?: unknown[]; relationships?: unknown; approvals?: unknown[]; me?: Me } = {}): Table {
   return {
     "/auth/me": over.me ?? me,
     "/severity-levels": { severity_levels: SEEDED_LEVELS },
@@ -88,6 +88,7 @@ function world(over: { actions?: string[]; health?: unknown; slots?: unknown[]; 
     },
     "/systems/{name}/members": { members: over.members ?? [] },
     "/systems/{name}/system-event-rules": { system_event_rules: over.rules ?? [] },
+    "/approvals": { approvals: over.approvals ?? [] },
     "/systems/{name}/relationships": over.relationships ?? { system: "boardroom", relationships: [], hidden: 0 },
     "/systems": { systems: over.systems ?? [{ id: SID, name: "boardroom", label: "Boardroom", standard: "huddle-room", location_id: room, actions: over.actions ?? ["update", "delete", "rename"] }] },
     "/components": { components: [{ id: MIC, name: "mic-1", label: "", actions: [] }] },
@@ -123,7 +124,6 @@ function world(over: { actions?: string[]; health?: unknown; slots?: unknown[]; 
     "/components/{name}/ports": { component: "x", ports: [] },
     "/components/{name}/relationships": { relationships: [], hidden_upstreams: 0, hidden_downstreams: 0 },
     "/components/{name}/unmatched": { records: [] },
-    "/approvals": { approvals: [] },
     "/components/{name}/instances": { keys: [] },
     "/components/{name}/memberships": { memberships: [] },
     "/components/{name}/metrics": { metrics: [] },
@@ -606,11 +606,11 @@ describe("Overview's Uptime keeps time with the poll", () => {
 // history is the Timeline's Health lane, and Uptime (the fixed 30-day KPI,
 // with the strip behind it) is Overview's, since a figure that ignores the
 // range picker does not belong on a tab the picker governs.
-describe("a system page has Overview, Telemetry, Timeline and Configure (#3097)", () => {
-  it("lists exactly those four tabs, Activity gone", async () => {
+describe("a system page has Overview, Telemetry, Timeline, Relationships and Configure (#3097, #4036)", () => {
+  it("lists exactly those five tabs, Activity gone", async () => {
     await mountPage();
     await screen.findByTestId("system-detail");
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Telemetry", "Timeline", "Configure"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Telemetry", "Timeline", "Relationships", "Configure"]);
     expect(screen.queryByRole("tab", { name: "Activity" })).toBeNull();
   });
 
@@ -960,23 +960,34 @@ describe("a system's Relationships panel (#3632)", () => {
     ],
   };
 
-  it("reads what manages the system as a row that says so", async () => {
+  it("lists on its own tab what manages the system, and no longer on the Overview", async () => {
     await mountPage(`/web/systems/${SID}`, world({ relationships: observed }));
-    const panel = await screen.findByTestId("relationships");
-    expect(panel.textContent).toContain("ucc-platform");
-    expect(within(panel).getByRole("columnheader", { name: "Relationship" })).toBeTruthy();
-    expect(within(panel).getByText("managed by")).toBeTruthy();
+    await screen.findByTestId("overview-tab");
+    expect(screen.queryByTestId("relationships")).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "Relationships" }));
+    const tree = await screen.findByTestId("relationship-tree");
+    expect(within(tree).getByText("ucc-platform")).toBeTruthy();
+    // The one way it is joined, and the record the managing component knows it by.
+    expect(tree.textContent).toContain("managed by");
+    expect(tree.textContent).toContain("R-415A");
+    expect(tree.textContent).toContain("not reported yet");
     // A system has no dependency of its own to add.
-    expect(within(panel).queryByRole("button", { name: "Add relationship" })).toBeNull();
-    // The record the managing component knows the system by is a column of its own.
-    expect(panel.textContent).toContain("R-415A");
-    expect(panel.textContent).toContain("not reported yet");
+    expect(screen.queryByRole("button", { name: "Add relationship" })).toBeNull();
   });
 
-  it("takes no space on a system with none", async () => {
-    await mountPage();
-    await screen.findByTestId("at-a-glance").catch(() => undefined);
-    expect(screen.queryByTestId("relationships")).toBeNull();
+  it("wears the count of what is pending on its tab, and lists it there", async () => {
+    const item = { id: "first_match~1", // an item's address, not a uuid
+      kind: "first_match", subject: { kind: "record", name: "R-9", key: "ucc-room-id" }, upstream: { kind: "component", id: uuidFor("sd-ucc"), name: "ucc", label: "UCC Platform" },
+      matched_on: { field: "UCC room id", value: "R-9", components: [] }, choices: [{ kind: "system", id: SID, name: "sys" }], found: 1, can_approve: true, permissions: [], missing: [], proposed_at: ago(60_000) };
+    await mountPage(`/web/systems/${SID}`, world({ approvals: [item] }));
+    const tab = await screen.findByRole("tab", { name: "Relationships (1)" });
+    fireEvent.click(tab);
+    expect((await screen.findByTestId("approval-first_match-R-9")).getAttribute("data-state")).toBe("pending");
+  });
+
+  it("says there are none on a system with none", async () => {
+    await mountPage(`/web/systems/${SID}?tab=relationships`);
+    expect(await screen.findByText("No relationships.")).toBeTruthy();
   });
 });
 

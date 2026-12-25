@@ -26,9 +26,9 @@ const rel = (over: Partial<Relationship> = {}): Relationship =>
   }) as Relationship;
 
 describe("relationshipsHref", () => {
-  it("opens a component on its Relationships tab, and a system on its page", () => {
+  it("opens a component or a system on its Relationships tab", () => {
     expect(relationshipsHref("component", CODEC)).toBe(`/components/${CODEC}?tab=relationships`);
-    expect(relationshipsHref("system", CODEC)).toBe(`/systems/${CODEC}`);
+    expect(relationshipsHref("system", CODEC)).toBe(`/systems/${CODEC}?tab=relationships`);
   });
 });
 

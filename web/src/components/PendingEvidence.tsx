@@ -3,23 +3,31 @@ import type { JSX } from "@solidjs/web";
 import Tooltip from "./ui/Tooltip";
 import { disagreeing, evidenceWords, type Proposal } from "../lib/dependencies";
 
-// PendingEvidence is what a proposed dependency rests on (#2875): the tables of the
-// network switch that say what is plugged into its port, each once, with every entry
-// on its tip, and the other ports its tables name when they disagree.
+// PendingEvidence is what a proposed dependency rests on (#2875): the network switch's
+// table entries that say what is plugged into its port, and the other ports its tables
+// name when they disagree.
 export default function PendingEvidence(props: { proposal: Proposal }): JSX.Element {
-  const words = () => (props.proposal.evidence ?? []).map(evidenceWords);
-  const sources = () => [...new Set(words().map((w) => w.source))];
-  const ports = () => disagreeing(props.proposal).map((e) => e.port).join(", ");
+  const p = () => props.proposal;
   return (
-    <>
-      <Show when={sources().length > 0}>
-        <Tooltip as="span" tabIndex={0} class="underline decoration-dotted" content={<span class="flex flex-col gap-0.5"><For each={words()}>{(w) => <span>{w.source}: {w.words}</span>}</For></span>}>
-          {sources().join(", ")}
-        </Tooltip>
+    <section data-testid="dep-proposal-evidence" class="flex flex-col gap-1.5 text-xs">
+      <ul class="flex flex-col gap-1">
+        <For each={p().evidence ?? []} keyed={(e) => `${e.table}:${e.row}:${e.field}`}>
+          {(e) => {
+            const w = evidenceWords(e());
+            return (
+              <li class="flex items-baseline gap-1.5">
+                <Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-xs flex-none font-data" content={`${e().table} row ${e().row}, ${e().field}`}>{w.source}</Tooltip>
+                <span>{w.words}</span>
+              </li>
+            );
+          }}
+        </For>
+      </ul>
+      <Show when={disagreeing(p()).length > 0}>
+        <p data-testid="dep-proposal-disagrees" class="text-warning">
+          The tables disagree: an entry puts it on {disagreeing(p()).map((e) => e.port).join(", ")}. LLDP, the neighbor's own word, names port {p().port}.
+        </p>
       </Show>
-      <Show when={ports()}>
-        <span data-testid="dep-proposal-disagrees" class="text-warning">also seen on {ports()}</span>
-      </Show>
-    </>
+    </section>
   );
 }

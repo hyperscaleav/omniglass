@@ -1,11 +1,12 @@
 import { For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { ItemNotes, ThingLink } from "./ApprovalPieces";
+import { DecisionSaid, ItemNotes, ThingLink } from "./ApprovalPieces";
 import Button from "./Button";
 import Drawer from "./Drawer";
 import PendingEvidence from "./PendingEvidence";
 import Time from "./Time";
 import { Check, X } from "./icons";
+import { mayApprove } from "../lib/approvals";
 import type { Decisions } from "../lib/decisions";
 import { entityLabel } from "../lib/entities";
 import { joinedWords } from "../lib/joined";
@@ -19,11 +20,20 @@ export default function PendingPanel(props: { row: ShownRow; ofOne: boolean; d: 
   const r = () => props.row;
   const a = () => r().approval;
   const choices = () => a()?.choices ?? [];
-  const picks = () => !!a() && !r().other;
+  // On its service's page an ambiguous match has a choice to make; on a candidate's own
+  // page it is settled, as that candidate.
+  const picks = () => !r().other && choices().length > 0;
   const chosen = () => r().choice ?? props.d.chosen(r());
   const target = () => (picks() ? choices().find((c) => c.id === props.d.chosen(r())) : r().other);
   const Row = (p: { k: string; children: JSX.Element }) => (<><dt class="text-faint">{p.k}</dt><dd class="min-w-0">{p.children}</dd></>);
-  const decide = async (which: "approve" | "reject") => { await props.d.decide(which, [r()]); props.onClose(); };
+  const ready = () => !a() || mayApprove(a()!, chosen());
+  // One that went through closes the panel; a refusal is said here, with the row still
+  // open. The values a system's link brings have no commands with them.
+  const decide = async (which: "approve" | "reject") => {
+    await props.d.decide(which, [r()]);
+    if (props.d.said()?.tone === "ok") props.onClose();
+  };
+  const toSystem = () => (a()?.permissions ?? []).some((p) => p.permission === "system:update") || target()?.kind === "system";
   return (
     <Drawer
       open={!props.closing}
@@ -33,12 +43,13 @@ export default function PendingPanel(props: { row: ShownRow; ofOne: boolean; d: 
         <Show when={props.decidable}>
           <div class="flex justify-end gap-2">
             <Button size="sm" icon={X} disabled={!!props.d.busy()} onClick={() => void decide("reject")}>Reject</Button>
-            <Button size="sm" intent="action" icon={Check} loading={props.d.busy() === "approve"} disabled={!!props.d.busy() || (picks() && !chosen())} onClick={() => void decide("approve")}>Approve</Button>
+            <Button size="sm" intent="action" icon={Check} loading={props.d.busy() === "approve"} disabled={!!props.d.busy() || !ready()} onClick={() => void decide("approve")}>Approve</Button>
           </div>
         </Show>
       }
     >
       <div data-testid="pending-panel" class="flex flex-col gap-4 text-sm">
+        <Show when={props.d.said()?.tone !== "ok"}><DecisionSaid of={props.d} class="py-2" /></Show>
         <span class="badge badge-sm badge-soft badge-warning self-start">pending</span>
         <Show when={picks()}>
           <fieldset class="flex flex-col gap-1">
@@ -66,10 +77,13 @@ export default function PendingPanel(props: { row: ShownRow; ofOne: boolean; d: 
               </Row>
             )}
           </Show>
-          <Show when={r().proposal}>{(p) => <Row k="Found in"><PendingEvidence proposal={p()} /></Row>}</Show>
           <Show when={a()?.proposed_at ?? r().proposal?.proposed_at}>{(at) => <Row k="Pending since"><Time iso={at()} now={props.now} /></Row>}</Show>
-          <Show when={a()}><Row k="Comes through">{r().kind === "system" || props.row.approval?.permissions?.some((p) => p.permission === "system:update") ? "Values" : "Values and commands"}</Row></Show>
+          <Show when={a()}><Row k="Comes through">{toSystem() ? "Values" : "Values and commands"}</Row></Show>
         </dl>
+        <Show when={r().proposal}>{(p) => <PendingEvidence proposal={p()} />}</Show>
+        <Show when={a()?.kind === "ambiguous_match" && !picks()}>
+          <p class="text-xs text-muted">This record fits {a()!.more ? `more than ${a()!.found - 1}` : a()!.found} things. Approving links it to this one, and rejecting turns it down for all of them.</p>
+        </Show>
         <Show when={a()}>{(x) => <div class="flex flex-col text-xs"><ItemNotes item={x()} wheres={props.wheres} chosen={chosen()} ofOne={props.ofOne} /></div>}</Show>
       </div>
     </Drawer>

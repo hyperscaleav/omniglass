@@ -512,11 +512,11 @@ describe("the map tab (#791)", () => {
     ] },
   }];
 
-  it("a standard with a map draws it inside Overview; without one there is no map, and the rail stays four tabs", async () => {
+  it("a standard with a map draws it inside Overview; without one there is no map, and the rail has no tab for one", async () => {
     await mount(undefined, health, [], MAPPED);
     expect(screen.getByTestId("system-map")).toBeTruthy();
     expect(screen.queryByRole("tab", { name: "Map" })).toBeNull();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Telemetry", "Timeline", "Configure"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Telemetry", "Timeline", "Relationships", "Configure"]);
     cleanup();
     await mount();
     expect(screen.getByTestId("tab-rail")).toBeTruthy();
@@ -1256,7 +1256,7 @@ describe("the lab's system page load", () => {
   it("makes exactly the reads a cold open of the page makes", async () => {
     const id = uuidFor("szp-sys");
     const open = serve({
-      ...Object.fromEntries(SYSTEM_PAGE_READS.map((r) => [r.replace("{system}", "{name}"), {}])),
+      ...Object.fromEntries(SYSTEM_PAGE_READS.map((r) => [r.split("?")[0]!.replace("{system}", "{name}"), {}])),
       "/views/fleet": view,
       "/auth/me": { username: "admin", permissions: ["*:*"], fleet_permissions: ["*:*"] },
       "/views:watch": idleWatch,
@@ -1269,7 +1269,7 @@ describe("the lab's system page load", () => {
     await open.settle();
     // The page's live stream is its one held connection, not a read the lab's load times.
     const reads = new Set(open.calls.filter((c) => c.path !== "/views:watch").map((c) => c.path.replace(id, "{system}")));
-    expect([...reads].sort()).toEqual([...SYSTEM_PAGE_READS].sort());
+    expect([...reads].sort()).toEqual(SYSTEM_PAGE_READS.map((r) => r.split("?")[0]).sort());
   });
 });
 

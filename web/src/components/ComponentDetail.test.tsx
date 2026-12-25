@@ -1003,7 +1003,7 @@ describe("what a service reported on others (#3739)", () => {
 // (#4036): what a component is linked to on Relationships, its rules on
 // Configure.
 describe("the Relationships tab (#4036)", () => {
-  const waits = { id: "first_match~1", // an item's address, not a uuid
+  const pending = { id: "first_match~1", // an item's address, not a uuid
     kind: "first_match", subject: { kind: "record", name: "dev-9", key: "ucc-device-id" }, matched_on: { field: "Serial number", value: "SN9", components: [] },
     choices: [{ kind: "component", id: uuidFor("cd-codec"), name: "codec-1" }], found: 1, can_approve: true, permission: "component:update", proposed_at: iso(60) };
   const heard = { relationship_type: "manages", key: "ucc-device-id", value: "dev-9", count: 1, first_heard_at: iso(60), last_heard_at: iso(60), keys_carried: [] };
@@ -1012,40 +1012,42 @@ describe("the Relationships tab (#4036)", () => {
     downstream_kind: kind, downstream: name, downstream_id: uuidFor(name), downstream_verb: "managed by", key: "ucc-device-id", value: `rec-${name}`, comes_through: ["values"], created_at: iso(3600),
   });
   const upstream = { component_id: CID, component: "videobar-1", upstream_id: uuidFor("cd-pdu"), upstream: "pdu-1", kind: "power", outlet: "3" };
-  const proposed = { id: uuidFor("cd-prop"), component: "videobar-1", component_id: CID, upstream: "switch-1", upstream_id: uuidFor("cd-sw"), kind: "path", port: "ge1", evidence: [], state: "open" };
+  const proposed = { id: uuidFor("cd-prop"), component: "videobar-1", component_id: CID, upstream: "switch-1", upstream_id: uuidFor("cd-sw"), kind: "path", port: "ge1", evidence: [], state: "open", proposed_at: iso(60) };
   const dependencies = { upstreams: [upstream], dependents: [], hidden: 0 };
   const TAB = `/web/components/${CID}?tab=relationships`;
   const LISTS = [`/components/${CID}/relationships`, `/components/${CID}/dependencies`, "/dependency-proposals"];
   const lost = { ...heard, value: "dev-lost" };
   // A platform: it manages a system and two components, and a PDU powers it. One of
-  // its records waits, and another matches nothing. The API's list has both.
+  // its records is pending, and another matches nothing. The API's list has both.
   const platform: World = { component: { reports_on_others: true }, over: {
     "/components/{name}/relationships": { relationships: [link("room-1", "system"), link("codec-1", "component"), link("panel-1", "component")] },
     "/components/{name}/unmatched": { component: "x", records: [heard, lost] },
     "/components/{name}/dependencies": dependencies,
-    "/approvals": { approvals: [waits] },
+    "/approvals": { approvals: [pending] },
   } };
   const railTab = (name: string | RegExp) => within(screen.getByTestId("tab-rail")).getByRole("tab", { name, hidden: true });
-  // The parts of the tab, in the order they are drawn.
-  const parts = () => [...screen.getByTestId("relationships-tab").querySelectorAll("[data-testid]")].map((e) => e.getAttribute("data-testid")!).filter((t) => ["approvals-list", "proposed", "relationships", "unmatched-card"].includes(t));
+  // The rows of the tab, by what state each is in, in the order they are drawn.
+  const lines = () => [...screen.getByTestId("relationships-tab").querySelectorAll("[role=row][data-key]")];
+  const states = () => lines().map((r) => r.getAttribute("data-state"));
 
-  it("holds what waits, what is proposed, the relationships and the unmatched records, in that order, and the Overview none of them", async () => {
+  it("holds what is pending, what is unmatched and the links in one list, and the Overview none of them", async () => {
     await mountPage(undefined, platform);
-    for (const id of ["approvals-list", "proposed", "relationships", "unmatched-card", "leaf-rules"]) expect(screen.queryByTestId(id)).toBeNull();
+    for (const id of ["relationship-tree", "relationships", "leaf-rules"]) expect(screen.queryByTestId(id)).toBeNull();
     cleanup();
     await mountPage(TAB, { ...platform, over: { ...platform.over, "/dependency-proposals": { proposals: [proposed] } } });
-    await waitFor(() => expect(parts()).toEqual(["approvals-list", "proposed", "relationships", "unmatched-card"]));
-    expect(screen.getAllByTestId("approvals-list")).toHaveLength(1);
+    await waitFor(() => expect(states()).toEqual(["pending", "pending", "unmatched", "linked", "linked", "linked", "linked"]));
+    expect(screen.getAllByTestId("relationship-tree")).toHaveLength(1);
+    expect(railTab("Relationships (2)")).toBeTruthy();
   });
 
-  it("draws only the parts that have something, and none of them for a component with nothing", async () => {
+  it("says there are none for a component with nothing, and lets someone who may add one", async () => {
     await mountPage(TAB, { over: { "/components/{name}/dependencies": dependencies } });
-    await waitFor(() => expect(parts()).toEqual(["relationships"]));
+    await waitFor(() => expect(states()).toEqual(["linked"]));
     expect(screen.queryByText("No relationships.")).toBeNull();
     cleanup();
     await mountPage(TAB);
     expect(await screen.findByText("No relationships.")).toBeTruthy();
-    expect(parts()).toEqual([]);
+    expect(screen.queryByTestId("relationship-tree")).toBeNull();
     // What the person may add, right there.
     fireEvent.click(within(screen.getByTestId("relationships-tab")).getByRole("button", { name: "Add relationship" }));
     expect(await screen.findByTestId("relationship-form")).toBeTruthy();
@@ -1068,43 +1070,45 @@ describe("the Relationships tab (#4036)", () => {
     expect(screen.queryByText("No relationships.")).toBeNull();
   });
 
-  it("reads its lists when it opens, never with the page", async () => {
+  it("reads its lists when it opens, and only what is pending with the page, for the count on the tab", async () => {
     const { server } = await mountPage();
-    const asked = () => server.calls.map((c) => c.path).filter((p) => LISTS.includes(p));
-    expect(asked()).toEqual([]);
+    const asked = () => server.calls.map((c) => c.path).filter((p) => [...LISTS, "/approvals"].includes(p));
+    expect(asked().sort()).toEqual(["/approvals", "/dependency-proposals"]);
+    expect(server.callsTo("GET", "/approvals")[0]!.query).toBe(`?component=${CID}`);
     fireEvent.click(railTab("Relationships"));
     await server.settle();
-    expect(asked().sort()).toEqual([...LISTS].sort());
+    expect(asked().sort()).toEqual([...LISTS, "/approvals"].sort());
   });
 
-  it("wears the count of what waits, on every tab, and none when nothing does", async () => {
+  it("wears the count of what is pending, on every tab, and none when nothing is", async () => {
     await mountPage(`/web/components/${CID}?tab=telemetry`, platform);
+    expect(await waitFor(() => railTab("Relationships (1)"))).toBeTruthy();
+    cleanup();
+    // A codec wears what a platform would link to it, too.
+    await mountPage(undefined, { over: { "/approvals": { approvals: [{ ...pending, upstream: { kind: "component", id: uuidFor("cd-ucc"), name: "ucc", label: "UCC Platform" } }] } } });
     expect(await waitFor(() => railTab("Relationships (1)"))).toBeTruthy();
     cleanup();
     await mountPage(undefined, { ...platform, over: { ...platform.over, "/approvals": { approvals: [] } } });
     expect(railTab("Relationships")).toBeTruthy();
-    expect(screen.queryByTestId("approvals-list")).toBeNull();
   });
 
-  it("approving there updates the other parts, the count and the Overview's counts, for a new platform too", async () => {
+  it("approving there makes the row a link, and updates the count and the Overview's counts, for a new platform too", async () => {
     let done = false;
     const { server } = await mountPage(TAB, { over: {
       "/components/{name}/unmatched": () => ({ component: "x", records: done ? [] : [heard] }),
       "/components/{name}/relationships": () => ({ relationships: done ? [link("codec-1", "component")] : [] }),
-      "/approvals": (req: Req) => ({ approvals: !done && req.query.get("upstream") === CID ? [waits] : [] }),
-      "POST /approvals:approve": () => ((done = true), { results: [{ id: waits.id, outcome: "approved" }] }),
+      "/approvals": (req: Req) => ({ approvals: !done && req.query.get("component") === CID ? [pending] : [] }),
+      "POST /approvals:approve": () => ((done = true), { results: [{ id: pending.id, outcome: "approved" }] }),
     } });
-    const list = await screen.findByTestId("approvals-list");
-    expect(within(list).getByText("Waiting for approval")).toBeTruthy();
+    await waitFor(() => expect(states()).toEqual(["pending"]));
     expect(railTab("Relationships (1)")).toBeTruthy();
-    // The record waits, so it is not under Unmatched too, now or on its way out.
-    expect(parts()).toEqual(["approvals-list"]);
-    const seen = new MutationObserver(() => { if (screen.queryByTestId("unmatched-card")) flashed = true; });
+    // The record is pending, so it is not unmatched too, now or on its way out.
+    const seen = new MutationObserver(() => { if (states().includes("unmatched")) flashed = true; });
     let flashed = false;
     seen.observe(document.body, { childList: true, subtree: true });
-    fireEvent.click(within(list).getByRole("checkbox", { name: "Pick every item" }));
-    fireEvent.click(within(list).getByRole("button", { name: /^Approve 1/ }));
-    await waitFor(() => expect(parts()).toEqual(["relationships"]));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Pick dev-9" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Approve 1/ }));
+    await waitFor(() => expect(states()).toEqual(["linked"]));
     seen.disconnect();
     expect(flashed).toBe(false);
     expect(screen.getByTestId("approvals-said").textContent).toContain("1 approved.");
@@ -1115,15 +1119,17 @@ describe("the Relationships tab (#4036)", () => {
     expect(within(counts).getAllByTestId(/^count-/).map((b) => b.getAttribute("aria-label"))).toEqual(["1 component"]);
   });
 
-  it("asks for nothing that waits on a component that reports on no other, or for a reader who cannot approve", async () => {
-    const quiet = await mountPage();
-    expect(quiet.server.calls.some((c) => c.path === "/approvals")).toBe(false);
-    cleanup();
-    const viewer = await mountPage(TAB, { ...platform, actions: ["read"] });
+  it("asks for no approvals for someone who may update no component, and for no unmatched records of one they may not update", async () => {
+    const viewer = await mountPage(TAB, { ...platform, actions: ["read"], me: { ...me, permissions: ["component:read", "system:read"] } });
     expect(viewer.server.calls.some((c) => c.path === "/approvals" || c.path.endsWith("/unmatched"))).toBe(false);
-    // They read the rest where it moved to, and may change none of it.
-    await waitFor(() => expect(parts()).toEqual(["relationships"]));
+    // They read the links, and may change none of it.
+    await waitFor(() => expect(states()).toEqual(["linked", "linked", "linked", "linked"]));
     expect(screen.queryByRole("button", { name: /^Add |^Remove/ })).toBeNull();
+    cleanup();
+    // One who may update another component may decide what links to theirs, and sees it here.
+    const editor = await mountPage(TAB, { ...platform, actions: ["read"] });
+    expect(editor.server.calls.some((c) => c.path === "/approvals")).toBe(true);
+    expect(editor.server.calls.some((c) => c.path.endsWith("/unmatched"))).toBe(false);
   });
 
   it("opens for an address that opened a list on the old card, keeps the tab once the panel closes, and forgets the panel on another tab", async () => {
@@ -1146,7 +1152,7 @@ describe("the Relationships tab (#4036)", () => {
     await mountBlade(undefined, platform);
     const blade = await screen.findByRole("dialog");
     fireEvent.click(await within(blade).findByRole("tab", { name: /^Relationships/ }));
-    fireEvent.click(await within(blade).findByRole("button", { name: /^Manages room-1: what it reports$/ }));
+    fireEvent.click(await within(blade).findByTestId(`relationship-${uuidFor("cd-rel-room-1")}`));
     expect(await screen.findByTestId("related-panel")).toBeTruthy();
     expect(window.location.search).toBe("?tab=configure");
   });
@@ -1154,15 +1160,15 @@ describe("the Relationships tab (#4036)", () => {
   describe("the counts on the Overview", () => {
     const counts = async () => within(await screen.findByTestId("relationship-counts")).getAllByTestId(/^count-/).map((b) => b.getAttribute("aria-label"));
 
-    it("say how many rows its lists have, and what waits or is unmatched", async () => {
+    it("say how many it is linked to, and what is pending or unmatched", async () => {
       await mountPage(undefined, platform);
-      expect(await counts()).toEqual(["1 system", "3 components", "1 waiting for approval", "1 unmatched"]);
+      expect(await counts()).toEqual(["1 system", "3 components", "1 pending", "1 unmatched"]);
       cleanup();
       // To a reader who may not update it: what they may see on the tab.
-      await mountPage(undefined, { ...platform, actions: ["read"] });
+      await mountPage(undefined, { ...platform, actions: ["read"], me: { ...me, permissions: ["component:read", "system:read"] } });
       expect(await counts()).toEqual(["1 system", "3 components"]);
       cleanup();
-      // To one who cannot see that a record waits, it is an unmatched one.
+      // To one who cannot see that a record is pending, it is an unmatched one.
       await mountPage(undefined, { ...platform, over: { ...platform.over, "/approvals": { approvals: [] } } });
       expect(await counts()).toEqual(["1 system", "3 components", "2 unmatched"]);
       cleanup();
@@ -1179,22 +1185,20 @@ describe("the Relationships tab (#4036)", () => {
       expect(alert.textContent).toContain("Could not read its relationships");
       fail = false;
       fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
-      await waitFor(async () => expect(await counts()).toEqual(["1 system", "1 component", "1 waiting for approval", "1 unmatched"]));
+      await waitFor(async () => expect(await counts()).toEqual(["1 system", "1 component", "1 pending", "1 unmatched"]));
       expect(screen.queryByRole("alert")).toBeNull();
     });
 
-    it.each([
-      ["1 system", () => screen.getByRole("tab", { name: "Systems (1)" }).getAttribute("aria-selected") === "true", "relationships"],
-      ["3 components", () => screen.getByRole("tab", { name: "Components (3)" }).getAttribute("aria-selected") === "true", "relationships"],
-      ["1 waiting for approval", () => !!screen.getByTestId("approvals-list"), "waiting"],
-      ["1 unmatched", () => !!screen.getByText("Unmatched (1)") && !!screen.getByTestId("unmatched-ucc-device-id-dev-lost"), "unmatched"],
-    ])("%s opens its place on the tab", async (name, there, part) => {
+    // Each number opens the tab on the rows it counts, and Back returns to the Overview.
+    it.each([["1 system", 1, "linked"], ["3 components", 3, "linked"], ["1 pending", 1, "pending"], ["1 unmatched", 1, "unmatched"]])("%s opens the tab on those rows", async (name, n, state) => {
       await mountPage(undefined, platform);
       fireEvent.click(within(await screen.findByTestId("relationship-counts")).getByRole("button", { name }));
-      await screen.findByTestId("relationships-tab");
-      await waitFor(() => expect(there()).toBe(true));
-      expect(window.location.search).toBe("?tab=relationships");
-      await waitFor(() => expect(document.activeElement?.getAttribute("data-part")).toBe(part));
+      await waitFor(() => expect(states()).toEqual(Array.from({ length: n }, () => state)));
+      expect(new URLSearchParams(window.location.search).get("tab")).toBe("relationships");
+      expect(JSON.parse(new URLSearchParams(window.location.search).get("chips")!)[0].key).toBe("status");
+      // The chips are the tab's own: another tab forgets them.
+      fireEvent.click(railTab("Overview"));
+      await waitFor(() => expect(window.location.search).toBe(""));
     });
   });
 });

@@ -313,7 +313,7 @@ describe("Approvals", () => {
     expect(server.callsTo("GET", "/approvals").some((c) => c.query.includes("location=branch-01"))).toBe(true);
   });
 
-  it("narrows to one service, by the ones that have something waiting (#3889)", async () => {
+  it("narrows to one service, by the ones that have something pending (#3889)", async () => {
     const second = { kind: "component" as const, id: uuidFor("cloud-2"), name: "cloud-2", label: "Second platform" };
     const other = item({
       id: "first_match~8", kind: "first_match", upstream: second,
@@ -346,7 +346,7 @@ describe("Approvals", () => {
   });
 
   it("addresses a service by its uuid when any component the reader sees has its name (#3889)", async () => {
-    // The other ucc-cloud has nothing waiting, so no item names it. The server
+    // The other ucc-cloud has nothing pending, so no item names it. The server
     // still answers a bare name that two components share with a 409.
     const second = { kind: "component" as const, id: uuidFor("cloud-2"), name: "cloud-2", label: "Second platform" };
     const other = item({
@@ -370,10 +370,10 @@ describe("Approvals", () => {
     expect(screen.queryByTestId("approvals-error")).toBeNull();
   });
 
-  it("teaches what lands here when nothing waits", async () => {
+  it("teaches what lands here when nothing is pending", async () => {
     await mount({ list: () => [] });
     expect(await screen.findByTestId("approvals-empty")).toBeTruthy();
-    expect(screen.getByText("Nothing waits for you")).toBeTruthy();
+    expect(screen.getByText("Nothing pending for you")).toBeTruthy();
   });
 
   it("reads the list again every 10 seconds, with no loading state, and keeps what a person picked", async () => {

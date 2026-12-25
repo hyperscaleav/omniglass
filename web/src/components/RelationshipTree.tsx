@@ -15,7 +15,7 @@ import { KIND_HINTS } from "../lib/approvals";
 import type { Decisions } from "../lib/decisions";
 import { evidenceWords } from "../lib/dependencies";
 import { entityLabel } from "../lib/entities";
-import { rel } from "../lib/format";
+import { fmtCount, rel } from "../lib/format";
 import { joinedWords } from "../lib/joined";
 import type { Chip } from "../lib/predicate";
 import { FILTER_KEYS, orderShown, relationshipTree, type ShownRow, type TreeNode, type TreeSystem } from "../lib/relationship_tree";
@@ -43,7 +43,8 @@ export type RelationshipTreeProps = {
   rows: ShownRow[];
   // Those the chips and what is being typed leave.
   view: ShownRow[];
-  filtering: boolean;
+  // What narrows the list, as text; empty when nothing does.
+  filter: string;
   chips: Chip[];
   onChips: (chips: Chip[]) => void;
   onDraft: (draft: Chip | null) => void;
@@ -88,7 +89,8 @@ export default function RelationshipTree(props: RelationshipTreeProps): JSX.Elem
   const folds = createMemo(() => nodes().some((n) => n.children.length > 0));
   const [open, setOpen] = createSignal<ReadonlySet<string>>(new Set());
   const [limit, setLimit] = createSignal(TOP_ROWS);
-  createEffect(() => props.view, () => { if (props.filtering) setLimit(TOP_ROWS); }, { defer: true });
+  // A new filter starts from the top again; a poll under one does not.
+  createEffect(() => props.filter, () => { setLimit(TOP_ROWS); }, { defer: true });
   const toggle = (key: string) =>
     setOpen((cur) => {
       const next = new Set(cur);
@@ -97,7 +99,7 @@ export default function RelationshipTree(props: RelationshipTreeProps): JSX.Elem
     });
 
   const top = createMemo((): Line[] =>
-    props.filtering
+    props.filter
       ? orderShown(props.view).map((row) => ({ key: row.key, depth: 0, row }))
       : nodes().map((node) => ({ key: node.key, depth: 0, node, row: node.row })),
   );
@@ -120,7 +122,7 @@ export default function RelationshipTree(props: RelationshipTreeProps): JSX.Elem
       relationship: joined.length > 0 && !same,
       record: props.rows.some((r) => r.record),
       pick: props.rows.some(props.decidable),
-      fold: folds() && !props.filtering,
+      fold: folds() && !props.filter,
     };
   });
 
@@ -206,7 +208,7 @@ export default function RelationshipTree(props: RelationshipTreeProps): JSX.Elem
           </For>
           <Show when={top().length > limit()}>
             <button type="button" class="ml-4 cursor-pointer px-6 py-2 text-xs text-muted hover:text-base-content hover:underline" onClick={() => setLimit(limit() + TOP_ROWS)}>
-              {`Show ${Math.min(TOP_ROWS, top().length - limit())} more of ${(top().length - limit()).toLocaleString("en-US")}`}
+              {`Show ${Math.min(TOP_ROWS, top().length - limit())} more of ${fmtCount(top().length - limit())}`}
             </button>
           </Show>
         </Show>
@@ -238,7 +240,7 @@ function TreeLine(props: {
 }): JSX.Element {
   const l = () => props.line();
   const r = () => l().row;
-  const label = () => r()?.label ?? l().node!.label;
+  const label = () => (r() ?? l().node!).label;
   const under = () => l().node?.children ?? [];
   const pending = () => r()?.state === "pending";
   // What is under a system is where the system is.
@@ -296,7 +298,7 @@ function TreeLine(props: {
             <Inside of={l().node?.pending} word="pending" />
             <Show when={!props.open}><Inside of={l().node?.unhealthy} word="not healthy" /></Show>
           </span>
-          <Show when={second()}><span class="hidden min-w-0 @max-[40rem]:block"><Truncate start class="text-xs text-muted" text={second()} /></span></Show>
+          <Show when={second()}><span data-testid="under" class="hidden min-w-0 @max-[40rem]:block"><Truncate start class="text-xs text-muted" text={second()} /></span></Show>
         </span>
       </span>
       <Show when={props.cols.location}>
