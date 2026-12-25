@@ -24,7 +24,7 @@ describe("historyWarning", () => {
   });
   it("counts the systems a service leaves with an empty slot", () => {
     expect(historyWarning(lost(2, 212, 212), "component")?.text).toBe(
-      "2 other components and 212 systems lose history if you delete this. Everything this component reported about them goes with it. 212 systems have a slot left empty. To keep that history, end the relationships and keep this component.",
+      "2 other components and 212 systems lose history if you delete this. Everything this component reported about them goes with it. To keep that history, end the relationships and keep this component. 212 systems have a slot left empty.",
     );
     expect(historyWarning(lost(0, 0, 1), "component")).toEqual({ text: "1 system has a slot left empty if you delete this." });
   });

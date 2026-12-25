@@ -105,6 +105,6 @@ func historyWarning(components, systems, emptySlots int, kind string) string {
 	if components+systems == 1 {
 		loses = "loses"
 	}
-	return fmt.Sprintf("%s %s history if you delete this. Everything this %s reported about them goes with it.%s To keep that history, end the relationships and keep this %s.",
-		strings.Join(who, " and "), loses, kind, empty, kind)
+	return fmt.Sprintf("%s %s history if you delete this. Everything this %s reported about them goes with it. To keep that history, end the relationships and keep this %s.%s",
+		strings.Join(who, " and "), loses, kind, kind, empty)
 }

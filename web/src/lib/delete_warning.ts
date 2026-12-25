@@ -22,8 +22,8 @@ export function historyWarning(lost: HistoryLost, kind: "component" | "outpost")
   const text =
     `${who.join(" and ")} ${components + systems === 1 ? "loses" : "lose"} history if you delete this. ` +
     `Everything this ${kind} reported about them goes with it. ` +
-    (emptied ? `${emptied}. ` : "") +
-    `To keep that history, end the relationships and keep this ${kind}.`;
+    `To keep that history, end the relationships and keep this ${kind}.` +
+    (emptied ? ` ${emptied}.` : "");
   return { text };
 }
 
