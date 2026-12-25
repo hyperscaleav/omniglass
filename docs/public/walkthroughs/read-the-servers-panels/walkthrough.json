@@ -1,0 +1,50 @@
+{
+  "id": "read-the-servers-panels",
+  "title": "Read the server's panels",
+  "description": "Open the server's panels on Platform health, read a key's name and follow the slowest route's figure to its series.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "Platform health.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "click",
+      "caption": "Open the server. Requests ranks the slowest routes.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "hover",
+      "caption": "Rest on a key's name to read what it measures.",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "wait",
+      "caption": "Its series is one link away.",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "click",
+      "caption": "Follow it.",
+      "still": "step-05.png"
+    },
+    {
+      "n": 6,
+      "kind": "wait",
+      "caption": "The same detail as any component, with history.",
+      "still": "step-06.png"
+    }
+  ],
+  "poster": "step-06.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 32.8,
+    "bytes": 406586,
+    "previewBytes": 345228
+  }
+}

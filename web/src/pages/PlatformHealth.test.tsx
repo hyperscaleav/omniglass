@@ -187,7 +187,7 @@ describe("PlatformHealth page", () => {
     expect(bravo.className).toContain("bg-error/5");
   });
 
-  // Where work is lost (#1646): the pipeline sits above the outpost table, and
+  // Lost work (#1646): the pipeline sits above the outpost table, and
   // each outpost's Loss group is its own hops' composed ratio, headed with a
   // tooltip that names those hops.
   it("draws the pipeline above the outpost table", async () => {
@@ -541,13 +541,13 @@ describe("PlatformHealth folded sections", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Outposts/ }));
     await waitFor(() => expect(screen.getByTestId("platform-outposts")).toBeInTheDocument());
     expect(window.location.search).toBe("?open=outposts");
-    fireEvent.click(screen.getByRole("button", { name: /^Where work is lost/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Lost work/ }));
     await waitFor(() => expect(screen.getByTestId("pipeline")).toBeInTheDocument());
     expect(decodeURIComponent(window.location.search)).toBe("?open=outposts,pipeline");
     fireEvent.click(screen.getByRole("button", { name: /^Outposts/ }));
     await waitFor(() => expect(screen.queryByTestId("platform-outposts")).toBeNull());
     expect(window.location.search).toBe("?open=pipeline");
-    fireEvent.click(screen.getByRole("button", { name: /^Where work is lost/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Lost work/ }));
     await waitFor(() => expect(screen.queryByTestId("pipeline")).toBeNull());
     expect(window.location.search).toBe("");
   });
@@ -557,7 +557,7 @@ describe("PlatformHealth folded sections", () => {
     expect(screen.getByTestId("platform-outposts")).toBeInTheDocument();
     expect(screen.queryByTestId("pipeline")).toBeNull();
     expect(screen.getByRole("button", { name: /^Outposts/ })).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("button", { name: /^Where work is lost/ })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: /^Lost work/ })).toHaveAttribute("aria-expanded", "false");
   });
 
   it("folds the simulator section too, with its own summary", async () => {

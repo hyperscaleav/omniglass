@@ -5,7 +5,7 @@ import { formProblems, type FormProblem } from "./form_problems";
 import { query } from "@solidjs/router";
 
 // The capacity page's data layer (#3281): the live read of every measured queue
-// and the what-if over volumes you name. Both return one shape, so the page
+// and the sizing over volumes you name. Both return one shape, so the page
 // renders the same layout for each. The page computes nothing: utilization,
 // headroom, the bottleneck, the ceiling and the scale action are the server's.
 
@@ -223,10 +223,10 @@ export function queueTip(queue: string): string {
   return QUEUE_TIP[queue] ?? "Counts the work waiting on this pool; bounded by its workers.";
 }
 
-// ---- the what-if form ----
+// ---- the sizing form ----
 
 export type TypeRow = { type: string; count: string };
-// Basis is the load per system a what-if sizes at: this install's own, or the
+// Basis is the load per system a sizing uses: this install's own, or the
 // evaluation bench's corporate fleet's.
 export type Basis = "install" | "bench";
 export type WhatIfDraft = { rows: TypeRow[]; standards: string; drivers: string; basis: Basis };

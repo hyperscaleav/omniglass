@@ -501,7 +501,7 @@ both keys: the **pinned** one and the one the component **offered** instead. Bot
 outpost's refusal as data, so what the console shows is exactly what the outpost refused.
 
 **Trust this key**, with `endpoint:retry`, makes the offered key the new pin. It confirms first:
-the confirm shows both keys again, and **Why a key changes** names the three causes, each
+the confirm shows both keys again, and **Reasons** names the three causes, each
 explained on hover, since only the first two are safe to trust. Compare the offered key with the
 one the component's own console shows before trusting a change nobody can account for. On
 confirming, the outpost redials onto the new pin once and the session comes up; the audit log records

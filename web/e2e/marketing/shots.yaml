@@ -229,9 +229,9 @@ shots:
       # 8. Widen to the display's full drawer.
       - wait: { selector: 'aside[data-blade] [data-testid=leaf-identity]' }
         focus: 'aside[data-blade] [data-testid=component-card]'
-        expect: ["What it is"]
+        expect: ["Identity"]
         hold: 1400
-      # 9. What it is, and what it reports: Video Input hdmi2.
+      # 9. Its identity, and what it reports: Video Input hdmi2.
       - wait: { selector: 'aside[data-blade] [data-testid=leaf-identity] dt:text-is("Video Input") + dd:has-text("hdmi2")' }
         focus: 'aside[data-blade] [data-testid=leaf-identity]'
         expect: ["Video Input", "hdmi2"]
@@ -276,7 +276,7 @@ shots:
       - click: '[role=dialog]:has([data-testid=alarm-full-message]) button[aria-label=Close]'
       - wait: { selector: 'aside[data-blade] [data-testid=leaf-header]' }
         focus: 'aside[data-blade] [data-testid=component-card]'
-        expect: ["What it is"]
+        expect: ["Identity"]
         zoom: 1.4
         hold: 300
       - wait: { selector: 'aside[data-blade] [data-testid=component-card]:not(:has([data-testid=alarms-box]))', timeout: 120000 }
@@ -503,7 +503,7 @@ shots:
         expect: ["healthy", "hq-divisible-conference-1-video-bar-1"]
         zoom: 1.0
         hold: 1300
-      # 2. Who it is: the top of What it is, then down its identity.
+      # 2. Who it is: the top of Identity, then down its identity.
       - wait: { selector: '[data-testid=leaf-identity] dt:text-is("Firmware version")' }
         focus: '[data-testid=leaf-identity]'
         expect: ["Kestrel VRoom", "Firmware version"]

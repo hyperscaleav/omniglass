@@ -122,7 +122,7 @@ export function telemetryItems(r: TelemetryReads): TelemetryItem[] {
 // (internal/valueorigin's Label and Summary). The reachability read that
 // carries the result names its endpoint but serves no origin of its own.
 export function probeOrigin(endpoint: string): ValueOriginBody {
-  return { kind: "probed", endpoint, label: `outpost, ${endpoint}`, summary: `Reported by the outpost itself over ${endpoint}, not by a driver's function.` };
+  return { kind: "probed", endpoint, label: `outpost, ${endpoint}`, summary: `Reported by the outpost itself over ${endpoint}.` };
 }
 
 // spreadGroup is the instances of a metric several endpoints collect: named

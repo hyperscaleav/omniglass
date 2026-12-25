@@ -2316,7 +2316,7 @@ components:
           format: double
           type: number
         evaluations_per_second_label:
-          description: "Where the evaluation rate came from: measured on this install (its pipeline's own evaluations, scaled to the tasks' cadence), projected from this install's rate per system (a what-if for a fleet other than this install's), the bench's rate per system (no rate of its own yet), or upper bound, every sample counted (no rate known at all)"
+          description: "Where the evaluation rate came from: measured on this install (its pipeline's own evaluations, scaled to the tasks' cadence), projected from this install's rate per system (a sizing for a fleet other than this install's), the bench's rate per system (no rate of its own yet), or upper bound, every sample counted (no rate known at all)"
           type: string
         falling_behind:
           description: "Queues whose backlog is growing now: not keeping up on this machine, whatever the forecast says"
@@ -12892,7 +12892,7 @@ components:
             - "null"
         pipeline:
           $ref: "#/components/schemas/PlatformPipelineBody"
-          description: "Where work is lost: each hop's in, out and loss per kind, newest window and last hour, and the end to end. Absent without a fleet-wide component read"
+          description: "Lost work: each hop's in, out and loss per kind, newest window and last hour, and the end to end. Absent without a fleet-wide component read"
         read_at:
           description: "The server's clock when the view was read: uptime and the liveness pill are both judged against it, so they read one clock"
           format: date-time
@@ -30214,7 +30214,7 @@ paths:
       x-omniglass-permission: platform:read
   /platform/capacity:size:
     post:
-      description: "The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A figure left out is the live fleet's: with no polls, the polls the fleet runs now, scaled to the systems asked for; with no standards, drivers or calc rules per system, the fleet's. With basis bench, the polls and evaluations left out are the evaluation bench's corporate fleet's per system instead, and the answer names its basis. Only then does it read the fleet; it writes nothing. Gated by platform:read, fleet-wide."
+      description: "Sizes a deployment: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A figure left out is the live fleet's: with no polls, the polls the fleet runs now, scaled to the systems asked for; with no standards, drivers or calc rules per system, the fleet's. With basis bench, the polls and evaluations left out are the evaluation bench's corporate fleet's per system instead, and the answer names its basis. Only then does it read the fleet; it writes nothing. Gated by platform:read, fleet-wide."
       operationId: size-platform-capacity
       requestBody:
         content:

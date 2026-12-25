@@ -20,7 +20,7 @@ import {
 import Tooltip from "./ui/Tooltip";
 import { withBase } from "../lib/base";
 
-// Where work is lost (#1646): the path an item takes from its run to the store,
+// Lost work (#1646): the path an item takes from its run to the store,
 // drawn as the hops the view returns, in the order an item crosses them. Each
 // hop is one reading of the same three keys every hop records (in, out, and
 // the loss ratio), so the operator learns the rule once and reads it anywhere:
@@ -55,7 +55,7 @@ export default function PipelineFlow(props: { pipeline: PlatformPipeline; bare?:
       <div class={props.bare ? "flex flex-col gap-4" : "card-body gap-4 p-5"}>
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex items-center gap-1.5">
-            <h2 class={["eyebrow", { "sr-only": props.bare }]}>Where work is lost</h2>
+            <h2 class={["eyebrow", { "sr-only": props.bare }]}>Lost work</h2>
             <InfoTip label="the loss ratio" text={RATIO_RULE} />
           </div>
           <div role="group" aria-label="Kind" class="tabs tabs-box tabs-sm w-fit">

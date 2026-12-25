@@ -129,14 +129,14 @@ func TestRatesCarryThroughSumsAndTheFleetMix(t *testing.T) {
 	want := live.Rates
 	want.From = EvaluationsProjected // another fleet size: the same rate, called a projection
 	if got := AtFleetMix(live, Volume{SystemsByType: map[string]int{"a": 500}}).Rates; got != want {
-		t.Errorf("a what-if left empty runs at the fleet's rate: %+v", got)
+		t.Errorf("a sizing left empty runs at the fleet's rate: %+v", got)
 	}
 }
 
 // The platform's own rules (a process's heap or goroutines growing, on the
 // server's and the outposts' platform components) do not grow with the
 // fleet (#3281). Measured apart, they leave the rate per system the fleet's
-// alone, and a what-if at ten times the systems scales only the fleet's part.
+// alone, and a sizing at ten times the systems scales only the fleet's part.
 func TestThePlatformsOwnEvaluationsStayAFixedLoad(t *testing.T) {
 	const systems = 20
 	fleet := []QueueReading{
@@ -189,11 +189,11 @@ func TestThePlatformsOwnEvaluationsStayAFixedLoad(t *testing.T) {
 	if a <= 0 || a-b < -1 || a-b > 1 {
 		t.Errorf("holds %d read at %d systems and %d read at %d", a, systems, b, 10*systems)
 	}
-	// A delta and a what-if left to the fleet keep the fixed load as it is.
+	// A delta and a sizing left to the fleet keep the fixed load as it is.
 	projected := both
 	projected.From = EvaluationsProjected
 	if got := AtFleetMix(v, Volume{SystemsByType: map[string]int{"a": 500}}).Rates; got != projected {
-		t.Errorf("a what-if left empty runs at %+v, want %+v", got, projected)
+		t.Errorf("a sizing left empty runs at %+v, want %+v", got, projected)
 	}
 }
 

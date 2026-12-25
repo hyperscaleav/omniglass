@@ -99,7 +99,7 @@ function TlsRows(p: { tls: ReachTLS; responsive?: boolean; refused: boolean }) {
         <Show when={p.tls.key}>
           <Tooltip as="span" tabIndex={0} class="font-data text-faint" content={p.tls.key}>· {shortKey(p.tls.key!)}</Tooltip>
         </Show>
-        <InfoTip label="how the endpoint verifies" text={mode().hint} />
+        <InfoTip label="Verification" text={mode().hint} />
       </div>
     </>
   );

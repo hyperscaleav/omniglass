@@ -501,7 +501,7 @@ property_types:
     description: The company that makes the device, as the device or the platform that manages it names it.
   # More of the identity a device reports of itself (#2754), beside the
   # serial, model and firmware above: slow-changing, read on a driver's identity poll and
-  # shown under the component's "What it is".
+  # shown under the component's "Identity".
   - name: hardware-revision
     data_type: string
     label: Hardware revision

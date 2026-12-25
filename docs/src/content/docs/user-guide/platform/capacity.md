@@ -36,7 +36,7 @@ model behind it is in [Capacity](/concepts/platform/capacity/).
   bigger host. The calc tick and the sweep run on rule evaluation's one worker, so their rows say *Part
   of evaluation* and are read through it. A row marked *Estimated* is not yet priced from a clean unit.
   The **Bottleneck** badge marks the queue nearest its target.
-- **Sizing**: the deployment that brings every queue under its target, in one line (how many servers,
+- **Hardware**: the deployment that brings every queue under its target, in one line (how many servers,
   the cores each needs, and the database's cores and pool), then the cores, memory and disk each role
   needs at the forecast load. A server's cores are each server's. When adding servers cannot bring a
   queue under its target, a warning says so and why: today rule evaluation runs on one worker on one
@@ -60,9 +60,9 @@ today](#limits-today).
 A forecast well above its actual means the configured volumes have grown past what has landed yet. An
 actual above its forecast means load the configuration does not explain.
 
-## Ask what if
+## Sizing
 
-**What if** opens a drawer. Enter systems by type, standards per system and drivers, then size. The
+**Sizing** opens a drawer. Enter systems by type, standards per system and drivers, then size. The
 result is laid out as the live page is, without actuals, and nothing is changed.
 
 **Load per system** chooses what each system brings:

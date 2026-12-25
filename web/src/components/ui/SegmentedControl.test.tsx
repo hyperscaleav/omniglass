@@ -9,7 +9,7 @@ function Harness() {
     <>
       <span data-testid="v">{v()}</span>
       <SegmentedControl
-        label="How to start"
+        label="Start from"
         value={v()}
         onChange={setV}
         options={[
@@ -26,7 +26,7 @@ const radio = (name: string) => screen.getByRole("radio", { name }) as HTMLInput
 describe("SegmentedControl keyboard contract", () => {
   it("is a named radio group with the chosen segment checked and drawn active", () => {
     render(() => <Harness />);
-    expect(screen.getByRole("radiogroup", { name: "How to start" })).toBeTruthy();
+    expect(screen.getByRole("radiogroup", { name: "Start from" })).toBeTruthy();
     expect(radio("From scratch").checked).toBe(true);
     expect(radio("From scratch").closest(".tab")!.classList.contains("tab-active")).toBe(true);
     expect(radio("From a template").checked).toBe(false);

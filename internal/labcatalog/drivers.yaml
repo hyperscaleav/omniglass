@@ -623,7 +623,7 @@ drivers:
               message: { extract: { jsonpath: text } }
       polls:
         # The bar's identity, slow-changing, on a slow poll: the
-        # rows the console shows under "What it is" (#2754).
+        # rows the console shows under "Identity" (#2754).
         - name: system
           schedule: { every: 5m }
           request: { path: /api/system }
