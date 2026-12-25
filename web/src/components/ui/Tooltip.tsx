@@ -60,7 +60,7 @@ export type TooltipProps = Omit<JSX.HTMLAttributes<HTMLElement>, "content"> & {
 export default function Tooltip(props: TooltipProps) {
   const root = props;
   const own = props;
-  const trigger = omit(props, "placement", "gutter", "openDelay", "closeDelay", "open", "onOpenChange", "content", "as", "contentClass", "contentTestId", "through", "children", "onClick", "onPointerDown");
+  const trigger = omit(props, "placement", "gutter", "openDelay", "closeDelay", "open", "onOpenChange", "content", "as", "contentClass", "contentTestId", "through", "children", "onClick", "onPointerDown", "onPointerCancel");
   // The tip's own state, for a tap; a caller that passes open owns it instead.
   const [inner, setInner] = createSignal(false);
   const isOpen = () => (root.open !== undefined ? root.open : inner());
@@ -93,10 +93,18 @@ export default function Tooltip(props: TooltipProps) {
     wasOpen = isOpen();
     dialogs = dialogCount();
   };
+  // A touch that became a scroll ends in a cancel and no click.
+  const onPointerCancel = (e: PointerEvent) => {
+    (root.onPointerCancel as ((e: PointerEvent) => void) | undefined)?.(e);
+    touching = false;
+  };
   const onClick = (e: MouseEvent) => {
     (root.onClick as ((e: MouseEvent) => void) | undefined)?.(e);
-    if (!touching) return;
+    // A key's click says it came from no pointer; a browser whose clicks don't
+    // say leaves it to the touch before.
+    const tapped = touching && ((e as Partial<PointerEvent>).pointerType ?? "touch") === "touch";
     touching = false;
+    if (!tapped) return;
     const next = !wasOpen;
     setTimeout(() => {
       // The tap did its own job and moved on (a row opened its panel, a link
@@ -126,7 +134,7 @@ export default function Tooltip(props: TooltipProps) {
         open={isOpen()}
         onOpenChange={change}
       >
-        <K.Trigger ref={(el: HTMLElement) => (triggerEl = el)} as={own.as ?? "button"} type={(own.as ?? "button") === "button" ? "button" : undefined} {...trigger} onPointerDown={onPointerDown} onClick={onClick}>
+        <K.Trigger ref={(el: HTMLElement) => (triggerEl = el)} as={own.as ?? "button"} type={(own.as ?? "button") === "button" ? "button" : undefined} {...trigger} onPointerDown={onPointerDown} onPointerCancel={onPointerCancel} onClick={onClick}>
           {own.children}
         </K.Trigger>
         <K.Portal>

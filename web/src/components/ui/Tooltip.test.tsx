@@ -94,6 +94,27 @@ describe("Tooltip on a tap", () => {
     await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
   });
 
+  it("forgets a touch that turned into a scroll, so a key press after it opens nothing", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      render(() => <Tooltip aria-label="Help" content="Body">i</Tooltip>);
+      const trigger = screen.getByRole("button", { name: "Help" });
+      // The browser takes the touch over to scroll: a cancel, and no click.
+      touch("pointerdown", trigger);
+      touch("pointercancel", trigger);
+      fireEvent.click(trigger);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(screen.queryByRole("tooltip")).toBeNull();
+      // One that ended off the trigger sends neither. A key's click has an empty pointer type.
+      touch("pointerdown", trigger);
+      fireEvent(trigger, Object.assign(new MouseEvent("click", { bubbles: true, cancelable: true }), { pointerType: "" }));
+      await vi.advanceTimersByTimeAsync(50);
+      expect(screen.queryByRole("tooltip")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("closes on a tap elsewhere and on Escape", async () => {
     render(() => (
       <>
