@@ -25,13 +25,18 @@ func isDeadlock(err error) bool {
 
 // waitForWaiters polls pg_locks from inside tx until at least n lock requests
 // are waiting, or done reports the write under test finished without waiting
-// (which is how the defect shows), whichever comes first.
+// (which is how the defect shows), whichever comes first. Inside a transaction
+// pg_stat_activity keeps the sessions of its first read, so each look clears
+// that copy: a writer that connects later is still counted (#4105).
 func waitForWaiters(t *testing.T, ctx context.Context, tx pgx.Tx, n int, done func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		if done != nil && done() {
 			return
+		}
+		if _, err := tx.Exec(ctx, `select pg_stat_clear_snapshot()`); err != nil {
+			t.Fatal(err)
 		}
 		var c int
 		if err := tx.QueryRow(ctx, `select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid where not l.granted and a.datname = current_database()`).Scan(&c); err != nil {
