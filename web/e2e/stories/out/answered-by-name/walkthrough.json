@@ -1,0 +1,68 @@
+{
+  "id": "answered-by-name",
+  "title": "Who answers for this one?",
+  "description": "A component that another one answers for now says which, even when you cannot open that other one.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "Riley can see one office and no other.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "click",
+      "caption": "Hand over to Riley.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "type",
+      "caption": "Riley signs in.",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "type",
+      "caption": "Viewer of one office.",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "press",
+      "caption": "Signed in.",
+      "still": "step-05.png"
+    },
+    {
+      "n": 6,
+      "kind": "goto",
+      "caption": "The spare bar borrows another office's address.",
+      "still": "step-06.png"
+    },
+    {
+      "n": 7,
+      "kind": "wait",
+      "caption": "The list now names the one that answers.",
+      "still": "step-07.png"
+    },
+    {
+      "n": 8,
+      "kind": "click",
+      "caption": "Open it.",
+      "still": "step-08.png"
+    },
+    {
+      "n": 9,
+      "kind": "wait",
+      "caption": "Its name, and nothing else about it.",
+      "still": "step-09.png"
+    }
+  ],
+  "poster": "step-07.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 56.9,
+    "bytes": 429136,
+    "previewBytes": 376790
+  }
+}
