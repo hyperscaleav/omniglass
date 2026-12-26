@@ -468,8 +468,9 @@ applied by the simulator beside its outpost. On its link it is
 and inside it, the named [device faults](#faults-inside-a-component) its family declares.
 
 `PUT /components/{name}/impairment` sets the whole impairment (a field left out reads as zero, so an
-empty set repairs the component) and `GET` reads it, gated by `simulation:update` and `simulation:read`
-in the caller's component scope, the write audited. The simulator applies it only when started with
+empty set repairs the component) and `GET` reads it. A person reads it with `simulation:read` for any
+component they can read. To set it they need `simulation:update` over the whole fleet, and the write is
+audited. The simulator applies it only when started with
 `--impairments` and holding `NET_ADMIN`: it rewrites its namespace's firewall and traffic shaping
 through netlink, owning one nftables table and one root qdisc on loopback, cleared when it stops. With
 them, ping tells the truth.
@@ -1154,6 +1155,7 @@ status, its impairment and its API surface ([simulation guide](/user-guide/platf
 
 ## Limits today
 
+- **Changing one takes the whole fleet.** An operator given one location or one component reads the simulations there and is refused when they break one, though the console still shows the controls. Tracked in [#4076](https://github.com/hyperscaleav/omniglass/issues/4076).
 - **Session and stream tally.** The outpost's tally covers http, snmp and tcp reachability requests only, so the outpost side of a held session or stream is not reconciled against the simulator. Tracked in [#1661](https://github.com/hyperscaleav/omniglass/issues/1661).
 - **No Helm sidecar.** The simulator does not run as a sidecar in a Kubernetes outpost pod, so a cluster deployment cannot give it the privilege and the real ports that ping needs. Tracked in [#892](https://github.com/hyperscaleav/omniglass/issues/892).
 - **No per-protocol refusal or free pin.** A simulated component cannot refuse one protocol while the others answer, and an operator can hold only the state its family's named faults declare, not any path. Tracked in [#909](https://github.com/hyperscaleav/omniglass/issues/909) and [#2528](https://github.com/hyperscaleav/omniglass/issues/2528).

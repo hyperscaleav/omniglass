@@ -227,6 +227,11 @@ func TestNoReadNamesARowItsReaderCannotOpen(t *testing.T) {
 				t.Errorf("%s: GET %s: %v", r.name, path, err)
 				continue
 			}
+			// A narrow reader is answered or refused, never failed: a 500 here
+			// is a route that checked the wrong scope (#4066).
+			if resp.StatusCode == http.StatusInternalServerError {
+				t.Errorf("%s: GET %s answers 500", r.name, path)
+			}
 			var body any
 			err = json.NewDecoder(resp.Body).Decode(&body)
 			resp.Body.Close()
