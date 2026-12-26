@@ -194,7 +194,14 @@ func TestSimulationOfOneComponentHoldsToScope(t *testing.T) {
 	}
 
 	// A component another one's simulation answers for says nothing of that
-	// one to a person who may not read it.
+	// one to a person who may not read it, and names it to one who may.
+	var served componentSimBody
+	if err := json.Unmarshal(s.c.do(s.tok["owner"], http.MethodGet, "/components/aimed/simulation", nil, ok), &served); err != nil {
+		t.Fatal(err)
+	}
+	if served.ServedBy != "panel-out" || served.ServedByID != s.ids["panel-out"] {
+		t.Fatalf("the owner reads aimed as %+v, want it served by panel-out", served)
+	}
 	raw := string(s.c.do(s.tok["viewer on aimed"], http.MethodGet, "/components/aimed/simulation", nil, ok))
 	if strings.Contains(raw, "panel-out") || strings.Contains(raw, s.ids["panel-out"]) {
 		t.Errorf("a viewer of aimed alone is told of panel-out, which they may not read: %s", raw)

@@ -474,10 +474,10 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 				if al.ComponentID != id {
 					continue
 				}
-				// The alias resolved, but what is acted on is the owner: the
-				// same check must pass on it, or a caller scoped to the alias
-				// alone could drive (fire at, read) a device it was never
-				// granted.
+				// The alias resolved, but what is acted on is the owner, so
+				// the owner takes the same check. The list above already holds
+				// only what the caller can read, so today this refuses no one:
+				// it keeps the two from drifting apart.
 				if _, err := simulationTarget(ctx, a, gw, d.ComponentID, action); err != nil {
 					return nil, err
 				}
