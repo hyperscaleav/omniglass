@@ -21,7 +21,7 @@ import {
 } from "../lib/standard_rules";
 import { systemsQuery } from "../lib/systems";
 import { entityLabel } from "../lib/entities";
-import { useMe, can } from "../lib/auth";
+import { useMe, can, canFleet } from "../lib/auth";
 import { effectiveQuery } from "../lib/rule_bindings";
 import { ErrorLine, RuleDraftFields, draftOf, specOf, type RuleDraft } from "./SystemEventRuleDraft";
 import { BladeEditContext } from "../lib/blades";
@@ -232,7 +232,7 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
           onChange={setSystem}
           aria-label="Preview against system"
           placeholder="Evaluate the rules against a conforming system…"
-          emptyText="No system is built to this standard."
+          emptyText={canFleet(me.data, "system", "read") ? "No system is built to this standard." : undefined}
         />
         <Show when={preview.error}><ErrorLine message={describeError(preview.error)} /></Show>
         <Show when={preview.data}>

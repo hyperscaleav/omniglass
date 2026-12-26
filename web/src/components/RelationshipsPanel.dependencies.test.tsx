@@ -65,7 +65,7 @@ const fleet = {
 
 type State = { deps: Dependencies; proposals: Proposal[] };
 
-async function mount(opts: { deps?: Dependencies; canUpdate?: boolean; canDecide?: boolean; holdBy?: string; holder?: { component?: string; component_label?: string }; proposals?: Proposal[]; routes?: (state: State) => Table } = {}) {
+async function mount(opts: { deps?: Dependencies; fleet?: string[]; canUpdate?: boolean; canDecide?: boolean; holdBy?: string; holder?: { component?: string; component_label?: string }; proposals?: Proposal[]; routes?: (state: State) => Table } = {}) {
   const state: State = { deps: opts.deps ?? trio, proposals: opts.proposals ?? [] };
   const server = serve({
     "/components/{name}/dependencies": () => state.deps,
@@ -78,7 +78,7 @@ async function mount(opts: { deps?: Dependencies; canUpdate?: boolean; canDecide
     "/components/{name}/unmatched": { component: "bar-a", records: [] },
     "/products": { products: [] },
     "/component-types": { component_types: [] },
-    "/auth/me": { user: { id: "p", kind: "person" }, permissions: [">"], grants: [] },
+    "/auth/me": { user: { id: "p", kind: "person" }, permissions: [">"], fleet_permissions: opts.fleet ?? [">"], grants: [] },
     "/views/fleet": fleet,
     "/components:health": { components: [] },
     "/components/{name}/reachability": {
@@ -191,6 +191,22 @@ describe("the dependencies on a Relationships tab", () => {
   it("counts edges the caller cannot read, never naming them", async () => {
     const q = await mount({ deps: { ...trio, hidden: 3 } });
     expect(q.getByText("and 3 more you cannot see")).toBeTruthy();
+  });
+
+  it("does not say it has none when an edge is hidden", async () => {
+    const q = await mount({ deps: { component: "bar-a", upstreams: [], dependents: [], hidden: 1 } });
+    expect(q.getByTestId("dep-hidden").textContent).toBe("1 more you cannot see");
+    expect(q.queryByText(/No relationships/)).toBeNull();
+  });
+
+  // Any other relationship out of the reader's reach is left out and not counted.
+  it.each([
+    ["every component and system", ["component:read", "system:read"], "No relationships."],
+    ["every component, but not every system", ["component:read"], "No relationships you can see."],
+    ["neither", [], "No relationships you can see."],
+  ])("says there are none only to a reader of them all: %s", async (_who, fleet, says) => {
+    const q = await mount({ canUpdate: false, fleet, deps: { component: "bar-a", upstreams: [], dependents: [], hidden: 0 } });
+    expect(q.container.textContent).toBe(says);
   });
 
   it("is read-only for a viewer: no add, no remove", async () => {

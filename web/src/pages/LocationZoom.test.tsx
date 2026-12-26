@@ -21,7 +21,7 @@ vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
 // location shared by several) shows its own card with its tabs: a brief card per
 // system it holds, then what is beneath it as the outline rooted here.
 
-const me: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
+const me: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 
 const loc = (handle: string, name: string, label: string, type: string, parent: string, health: string) => ({
   id: uuidFor(handle),

@@ -4,7 +4,7 @@ import { useRead } from "../lib/read";
 import EntityLink, { FleetLink } from "./EntityLink";
 import UsedBy, { type UsedByGroup, type UsedByRow } from "./UsedBy";
 import { entityLabel, type Labelled } from "../lib/entities";
-import { can, useMe } from "../lib/auth";
+import { can, canFleet, useMe } from "../lib/auth";
 import type { DrawerKind } from "../lib/drawer_address";
 import { productsQuery, type Product } from "../lib/products";
 import { driversQuery } from "../lib/drivers";
@@ -28,13 +28,18 @@ const link = (kind: DrawerKind, entity: Labelled & { id?: string }): UsedByRow =
   element: <EntityLink kind={kind} entity={entity} />,
 });
 
+// The list routes count only what the reader may read, so for one who may not
+// read them all a count of none is not known to be true, and the group is left out.
+const noneUnknown = (me: ReturnType<typeof useMe>, resource: string, total: number | undefined) =>
+  total === 0 && !canFleet(me.data, resource, "read");
+
 // What a fleet group reads: a component filter's count and first rows. Disabled
 // (no group at all) for a caller who cannot read components.
 function useComponentGroup(label: string, filter: () => ComponentFilter, seeAll: () => string | undefined): () => UsedByGroup | undefined {
   const me = useMe();
   const q = useRead(componentUsageQuery, () => can(me.data, "component", "read") && ([filter()] as const));
   return () =>
-    can(me.data, "component", "read")
+    can(me.data, "component", "read") && !noneUnknown(me, "component", q.data?.total)
       ? {
           label,
           count: q.data?.total ?? 0,
@@ -98,7 +103,7 @@ export function StandardUsedBy(p: { name: string; label: string }): JSX.Element 
   const me = useMe();
   const q = useRead(systemUsageQuery, () => can(me.data, "system", "read") && ([p.name] as const));
   const group = (): UsedByGroup | undefined =>
-    can(me.data, "system", "read")
+    can(me.data, "system", "read") && !noneUnknown(me, "system", q.data?.total)
       ? {
           label: "Systems",
           count: q.data?.total ?? 0,

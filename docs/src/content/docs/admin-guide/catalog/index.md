@@ -36,7 +36,8 @@ row is not found.
 
 The **Used by** section lists, for each kind of user, a count and the first few rows as links. A longer
 list folds behind **Show all**, and a fleet list (components, systems) shows the first few with **See all**,
-which opens Explore filtered to the same set.
+which opens Explore filtered to the same set. A count covers only what you may read, so when it is
+zero and you may not read every one of them, the drawer leaves components or systems out.
 
 | Drawer | Used by |
 |---|---|

@@ -89,7 +89,7 @@ const components: Comp[] = [
 ];
 // The same components to someone who may update none of them.
 const readOnly: Comp[] = components.map((c) => ({ ...c, actions: ["read"] }));
-const admin: Me = { user: { id: "p", kind: "person" }, permissions: [">"], grants: [] };
+const admin: Me = { user: { id: "p", kind: "person" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 
 const COMPONENT_RELS = "/components/{name}/relationships";
 const SYSTEM_RELS = "/systems/{name}/relationships";
