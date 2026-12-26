@@ -489,7 +489,7 @@ func TestSimAddressHasOneSpelling(t *testing.T) {
 	}
 	for target, transport := range map[string]string{
 		"[127.60.0.2]:22": "ssh", "[::ffff:127.60.0.2]:22": "ssh", "[::ffff:7f3c:2]:22": "ssh",
-		"[127.60.0.2]": "snmp", "::ffff:127.60.0.2": "icmp", "x@127.60.0.2:80": "http",
+		"[127.60.0.2]": "snmp", "::ffff:127.60.0.2": "icmp", "x@127.60.0.2:80": "http", "127.60.0.2/a:80": "http",
 	} {
 		if err := create(transport, target); !errors.Is(err, storage.ErrEndpointParamsInvalid) {
 			t.Errorf("%s aimed at %s: err = %v, want ErrEndpointParamsInvalid", transport, target, err)
@@ -522,11 +522,16 @@ func TestSimAddressHasOneSpelling(t *testing.T) {
 		"[0:0:0:0:0:ffff:7f3c:6]:22": "127.60.0.6:22", "::ffff:127.60.0.7": "127.60.0.7", "[127.60.0.8]": "127.60.0.8",
 		"127.60.0.9:22": "127.60.0.9:22", "[::ffff:10.0.0.5]:22": "[::ffff:10.0.0.5]:22", "[fd12::5]:22": "[fd12::5]:22",
 		"[::zz]:22": "[::zz]:22", "a:b:c": "a:b:c", "codec.example:22": "codec.example:22",
+		"::ffff:7f3c:b": "127.60.0.11", "[::ffff:127.60.0.12%eth0]:22": "127.60.0.12:22",
+		"x@127.60.0.10:80": "127.60.0.10:80", "x:y@[127.60.0.13]:80/a?b=c@d": "127.60.0.13:80/a?b=c@d",
+		"127.60.0.14/a:80": "127.60.0.14:80/a:80", "127.60.0.15:80/a": "127.60.0.15:80/a",
+		"[127.60.0.16]:ssh": "127.60.0.16:ssh",
+		"x@10.0.0.5:80":     "x@10.0.0.5:80", "10.0.0.5:80/x@127.60.0.2": "10.0.0.5:80/x@127.60.0.2", "127.60.5:22": "127.60.5:22",
 	}
 	ids := map[string]string{}
 	for target := range stored {
 		var id string
-		if err := conn.QueryRow(ctx, `insert into endpoint (name, transport, params) values ('ssh', 'ssh', jsonb_build_object('target', $1::text, 'timeout', '2s')) returning id::text`, target).Scan(&id); err != nil {
+		if err := conn.QueryRow(ctx, `insert into endpoint (name, transport, params) values ('http', 'http', jsonb_build_object('target', $1::text, 'timeout', '2s')) returning id::text`, target).Scan(&id); err != nil {
 			t.Fatal(err)
 		}
 		ids[target] = id
