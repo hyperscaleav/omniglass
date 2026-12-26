@@ -167,3 +167,21 @@ func TestListKeysKeepToTheListTheyWalk(t *testing.T) {
 		t.Fatalf("list reads = %v", got)
 	}
 }
+
+// A rule that fires on what a service lists never has a member's alarm behind it.
+// One that reads the alarms too may, so it is left to the alarms.
+func TestWhichRulesFireOnWhatAServiceLists(t *testing.T) {
+	t.Parallel()
+	for fire, want := range map[string]bool{
+		`any(slots, .satisfying < .quorum && any(.members, .presence == "missing"))`:    true,
+		`any(slot.meetings.members, .presence == "missing")`:                            true,
+		`any(members, .presence == "missing" || .alarm_effect == "outage")`:             false,
+		`any(slots, .satisfying < .quorum && any(.members, .alarm_effect == "outage"))`: false,
+		`any(slots, len(.members) < .quorum)`:                                           false,
+		`slot.display["power-state"] == "off"`:                                          false,
+	} {
+		if got := rules.FiresOnListing(fire); got != want {
+			t.Errorf("%s: %v, want %v", fire, got, want)
+		}
+	}
+}

@@ -223,15 +223,16 @@ already wrong. The full list, with the values each cause reads, is in
 A [system event rule](/admin-guide/catalog/standards/#system-event-rules) evaluates a system as a whole,
 and the alarm it opens is **the system's**, not a component's. Its line in the queue names the system, with
 **system** where a component's alarm names the system it is in. Its side panel names the faults behind it
-with their slots, for example **projection (proj-1), control-system (cp-1)** (a member you may not read leaves its slot named and the
-member unnamed). It names only the faults that raise it, so a dead spare in another slot is not named. The rule that raised it is named and linked to **Event rules**, which lists both
+with their slots, for example **projection (Main Projector)** and **control-system (Room Controller)**, each a link where you may
+open it. A component you may not read is left out and its slot still named; a service, such as a meeting platform, is always named. It names only the faults that raise it, so a dead spare in another slot is not named. The rule that raised it is named and linked to **Event rules**, which lists both
 tiers: a component event rule, or a system event rule (**Raised by system rule** in the side panel), its
 blade open where its bindings and a preview sit. **Acknowledge** and **Snooze** act on the system's
 alarm; there is no omnibot or command button on it, since it has no component, and its panel shows the
 system and the slots in place of a component timeline.
 
-On the system's page the same alarm is in the **Alarms** box, on **This system**. When something in the
-system caused it, it is folded under its cause like any other: a routing mismatch and the no-picture alarm
+On the system's page the same alarm is in the **Alarms** box, on **This system**. The line ends with what the alarm is
+about: **A service this system needs no longer lists it on UCC Platform**. The message people are sent names the service too. When something in the
+system caused it, or a service it needs did, it is folded under its cause like any other: a routing mismatch and the no-picture alarm
 it explains read as **Routing mismatch**, **caused 1 alarm**.
 
 ### Cleared alarms and how long each lasted
@@ -284,10 +285,11 @@ the Warning replaced it.
 A location's health is the **worst** of every system placed anywhere beneath it, so a top-level location reads red
 when one system anywhere beneath it is out. It lists only the systems you can open, so when your access
 reaches the location but not the system at fault, the location reads worse than every system it lists. A system's health is the worst of its **own open alarms**.
-The **Alarms** card on its page lists them, each with its slot and under the alarm that caused it. Three shipped rules raise those alarms. A fault in a slot matters only when
+The **Alarms** card on its page lists them, each with its slot and under the alarm that caused it. [Shipped rules](/admin-guide/catalog/standards/#the-rules-that-ship) raise those alarms. A fault in a slot matters only when
 the slot has fewer working components than its quorum, so a spare covers for a failure: a High or Disaster
 alarm on a component then raises a High alarm on the system (**outage**), and an Average alarm raises an
-Average one (**degraded**). A component in the system that fills **no slot** always counts, since nothing
+Average one (**degraded**). A service the system needs, such as a meeting platform, raises an Average one
+(**degraded**) when it is down or no longer lists the system. A component in the system that fills **no slot** always counts, since nothing
 covers for it. A slot with fewer components in it than its quorum raises a Warning, which changes no
 health. A system-level rule such as "more than one microphone has failed" or "the lecture hall
 is too hot" is a [system event rule](/admin-guide/catalog/standards/#system-event-rules) somebody writes

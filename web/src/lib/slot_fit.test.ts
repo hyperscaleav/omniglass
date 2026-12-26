@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import cases from "./slot_fit.fixture.json";
 import { uuidFor } from "./testids";
-import { componentMisfit, systemMisfit, type FitCatalog } from "./slot_fit";
+import { componentMisfit, serviceUnlinked, systemMisfit, type FitCatalog } from "./slot_fit";
 
 // The table is shared with internal/storage/slot_fit_test.go, which asks the
 // server's own guard the same questions.
@@ -61,5 +61,35 @@ describe("systemMisfit", () => {
 
   it("says which standards the slot takes", () => {
     expect(systemMisfit(slotOf({ standards: ["fit-half"] }), {}, standards)).toBe("slot takes only fit-half");
+  });
+});
+
+// A service fills a slot only through its link to the system (#3756), which the
+// server checks last. The table is shared with the server's own test.
+describe("serviceUnlinked", () => {
+  const withServices: FitCatalog = {
+    ...catalog,
+    products: [...catalog.products!, ...cases.services.map((s) => ({ id: `p-${s.name}`, name: `p-${s.name}`, label: s.name, component_type_id: "fit-screen", kind: "service" as const }))],
+  };
+  const linked = new Set(cases.services.filter((s) => s.linked).map((s) => s.name));
+  for (const s of cases.services) {
+    it(`agrees with the server on the ${s.name} service`, () => {
+      const why = serviceUnlinked({ id: s.name, product_id: `p-${s.name}` }, withServices, linked);
+      expect(why === null).toBe(s.fits);
+    });
+  }
+
+  it("says there is no link to this system", () => {
+    expect(serviceUnlinked({ id: "x", product_id: "p-fit-unlinked" }, withServices, new Set())).toBe("no link to this system");
+  });
+
+  it("holds only a service to it", () => {
+    expect(serviceUnlinked({ id: "x", product_id: "fit-horn" }, withServices, new Set())).toBeNull();
+  });
+
+  it("greys nothing until the links are known, or the product is", () => {
+    expect(serviceUnlinked({ id: "x", product_id: "p-fit-unlinked" }, withServices, undefined)).toBeNull();
+    expect(serviceUnlinked({ id: "x", product_id: "p-fit-unlinked" }, {}, new Set())).toBeNull();
+    expect(serviceUnlinked({ id: "x" }, withServices, new Set())).toBeNull();
   });
 });

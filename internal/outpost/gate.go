@@ -228,7 +228,8 @@ func hostOf(target string) string {
 // refusal's evidence (#1078), published with the gate and adopted with it.
 // adopted marks a gate taken from the worklist after a restart: its reason is
 // the outpost's placeholder, not the refusal's, so it is never published (#1110).
-// since is when this outpost recorded or adopted it.
+// since is when this outpost recorded or adopted it. probe is what the
+// endpoint has said while the refusal holds a rung nothing is sent at (held.go).
 type gate struct {
 	since       time.Time
 	fingerprint string
@@ -238,6 +239,7 @@ type gate struct {
 	pinned      string
 	offered     string
 	adopted     bool
+	probe       heldState
 }
 
 // value renders the gate as its endpoint-rejection value.
@@ -433,8 +435,10 @@ func (g *gates) recordAt(endpointID, fingerprint string, terr *collection.Termin
 	if fingerprint != g.current[endpointID] {
 		return false
 	}
+	since := time.Now().UTC()
 	g.held[endpointID] = gate{fingerprint: fingerprint, rung: at, class: terr.Class, reason: terr.Error(),
-		pinned: terr.Pinned, offered: terr.Offered, since: time.Now().UTC()}
+		pinned: terr.Pinned, offered: terr.Offered, since: since,
+		probe: heldState{known: true, up: true, at: since}} // the refusal was an answer
 	g.propagateLocked()
 	return true
 }
@@ -614,43 +618,6 @@ func (g *gates) retain(endpoints, taskIDs map[string]bool) {
 		}
 	}
 	g.propagateLocked()
-}
-
-// heldReason prefixes the reason a held rung's responsive reading carries:
-// the rung is not run beneath a refusal, so the reading is the last proof the
-// refusal itself gave (the agent answered), not a fresh observation.
-const heldReason = "held: "
-
-// heldReading is the reason a held rung reads responsive up with: the class
-// that holds it and when the hold began.
-func heldReading(gt gate) string {
-	return heldReason + gt.class + " since " + gt.since.UTC().Format(time.RFC3339)
-}
-
-// probeReachability is the verdict a probe's samples give the gate (#1650):
-// EndpointReachability, less a held rung's reading. A rung held by a refusal
-// sent nothing, so its up says nothing of whether the endpoint can be reached
-// now: it neither adds to the unreachable streak nor resets it, as an
-// inconclusive probe does not.
-func probeReachability(dps []collection.Sample) (up, ok bool) {
-	up, ok = collection.EndpointReachability(dps)
-	if !ok {
-		return up, ok
-	}
-	for _, d := range dps {
-		if _, isResult := collection.ProbeReached(d); isResult {
-			return up, ok // a port opened or not is the endpoint's own
-		}
-	}
-	for _, d := range dps {
-		if d.Name == collection.SignalEndpointResponsive && d.IsText {
-			if strings.HasPrefix(d.Labels[collection.ReasonLabel], heldReason) {
-				return false, false
-			}
-			break
-		}
-	}
-	return up, ok
 }
 
 // verdict takes the endpoint's probe verdict, at the time its probe began:

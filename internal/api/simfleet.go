@@ -449,10 +449,10 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		// profile's otherwise.
 		identity spec.Identity
 	}
-	resolve := func(ctx context.Context, name string, action scope.Set) (*simulated, error) {
-		id, err := gw.ResolveActionTarget(ctx, "component", name, a.scopeFor(ctx, "component", "read"), action)
+	resolve := func(ctx context.Context, name, action string) (*simulated, error) {
+		id, err := simulationTarget(ctx, a, gw, name, action)
 		if err != nil {
-			return nil, mapComponentErr(err)
+			return nil, err
 		}
 		outpost, err := gw.ComponentSimOutpost(ctx, id)
 		if err != nil {
@@ -474,12 +474,12 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 				if al.ComponentID != id {
 					continue
 				}
-				// The alias resolved within the caller's action scope, but
-				// what is acted on is the owner: the same scope check must
-				// pass on it, or a caller scoped to the alias alone could
-				// drive (fire at, read) a device it was never granted.
-				if _, err := gw.ResolveActionTarget(ctx, "component", d.ComponentID, a.scopeFor(ctx, "component", "read"), action); err != nil {
-					return nil, mapComponentErr(err)
+				// The alias resolved, but what is acted on is the owner, so
+				// the owner takes the same check. The list above already holds
+				// only what the caller can read, so today this refuses no one:
+				// it keeps the two from drifting apart.
+				if _, err := simulationTarget(ctx, a, gw, d.ComponentID, action); err != nil {
+					return nil, err
 				}
 				s.device, s.id, s.servedBy = d, d.ComponentID, d.Name
 			}
@@ -501,7 +501,7 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		Summary:     "Get a component's simulation",
 		Description: "Whether a component is simulated (it has an endpoint on an outpost and a product a simulator profile simulates) and, when it is, its outpost, address, live hits and impairment, the products its profile simulates, and its full API surface: every protocol surface, with its HTTP routes, commands and SNMP OIDs. A component that is not simulated reads simulated false. Gated by simulation:read; the component resolves within the caller's component read scope.",
 	}, "simulation", "read"), func(ctx context.Context, in *impairmentPathInput) (*componentSimOutput, error) {
-		s, err := resolve(ctx, in.Name, a.scopeFor(ctx, "simulation", "read"))
+		s, err := resolve(ctx, in.Name, "read")
 		if err != nil {
 			return nil, err
 		}
@@ -529,9 +529,9 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		Method:      http.MethodPost,
 		Path:        "/components/{name}/simulation:fire",
 		Summary:     "Fire an operation at a simulated component",
-		Description: "Asks the simulator beside the component's outpost to run one operation against the simulated component, on one of its protocol surfaces: an HTTP call, a command line (SSH, Telnet, TCP) or an SNMP get, and returns its answer. The simulator answers from the component's live state in process, as its listeners would, so a command's change sticks and the collector sees it; an impairment does not stop it. Audited. Gated by simulation:update, resolved on the component tier. A component that is not simulated is a 409, a surface it does not serve a 422, and no simulator answering a 503.",
+		Description: "Asks the simulator beside the component's outpost to run one operation against the simulated component, on one of its protocol surfaces: an HTTP call, a command line (SSH, Telnet, TCP) or an SNMP get, and returns its answer. The simulator answers from the component's live state in process, as its listeners would, so a command's change sticks and the collector sees it; an impairment does not stop it. Audited. Gated by simulation:update, which must be held over the whole fleet: a component outside the caller's component:read is a non-disclosing 404, and one it can read with simulation:update on less than the fleet is a 403. A component that is not simulated is a 409, a surface it does not serve a 422, and no simulator answering a 503.",
 	}, "simulation", "update"), func(ctx context.Context, in *fireSimInput) (*fireSimOutput, error) {
-		s, err := resolve(ctx, in.Name, a.scopeFor(ctx, "simulation", "update"))
+		s, err := resolve(ctx, in.Name, "update")
 		if err != nil {
 			return nil, err
 		}

@@ -164,6 +164,27 @@ export function readMs(caption, output = '') {
   return Math.round(text + out);
 }
 
+// How a step opens (#4074). A goto loads its page first and lets it settle, and
+// only then puts the caption up: a page load replaces the document, so a caption
+// drawn before it (on the title card, or on the page being left) is thrown away
+// and drawn again, which the viewer sees as a blink. Every other step puts the
+// caption up and gives a beat to read it before acting. The recorder passes what
+// each beat does; this only orders them.
+/**
+ * @param {{ kind: string }} step
+ * @param {{ caption: () => Promise<unknown>, read: () => Promise<unknown>, load: () => Promise<unknown>, settle: () => Promise<unknown> }} beats
+ */
+export async function openStep(step, { caption, read, load, settle }) {
+  if (step.kind !== 'goto') {
+    await caption();
+    await read();
+    return;
+  }
+  await load();
+  await settle();
+  await caption();
+}
+
 // How long the title card holds (#3360): long enough to read its title and
 // description once, at a quicker pace than a caption (it is read at the start,
 // with nothing else moving), never under TITLE_HOLD_MS.

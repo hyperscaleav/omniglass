@@ -18,6 +18,10 @@
     { "name": "one-product", "types": [], "products": ["fit-beam"], "fits": ["fit-beam"] },
     { "name": "type-and-product", "types": ["fit-screen"], "products": ["fit-beam", "fit-horn"], "fits": ["fit-beam"] }
   ],
+  "services": [
+    { "name": "fit-linked", "linked": true, "fits": true },
+    { "name": "fit-unlinked", "linked": false, "fits": false }
+  ],
   "standards": ["fit-half", "fit-huddle"],
   "children": [
     { "name": "fit-child-half", "standard": "fit-half" },

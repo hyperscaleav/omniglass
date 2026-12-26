@@ -10,8 +10,10 @@ import (
 
 // The shipped rules' criteria, as the seed writes them.
 const (
-	fireOutage     = `any(slots, .satisfying < .quorum && any(.members, .alarm_effect == "outage")) || any(unslotted, .alarm_effect == "outage")`
-	fireDegraded   = `any(slots, .healthy < .quorum && any(.members, .alarm_effect == "degraded")) || any(unslotted, .alarm_effect == "degraded")`
+	fireOutage     = `any(slots, .satisfying < .quorum && any(.members, .product_kind != "service" && .alarm_effect == "outage")) || any(unslotted, .product_kind != "service" && .alarm_effect == "outage")`
+	fireDegraded   = `any(slots, .healthy < .quorum && any(.members, .product_kind != "service" && .alarm_effect == "degraded")) || any(unslotted, .product_kind != "service" && .alarm_effect == "degraded")`
+	fireService    = `any(slots, .satisfying < .quorum && any(.members, .product_kind == "service" && .alarm_effect == "outage")) || any(unslotted, .product_kind == "service" && .alarm_effect == "outage")`
+	fireNotListed  = `any(slots, .satisfying < .quorum && any(.members, .presence == "missing"))`
 	fireIncomplete = `any(slots, len(.members) < .quorum)`
 )
 
@@ -245,5 +247,90 @@ func TestTheShippedRulesReachALargeSystem(t *testing.T) {
 	}
 	if got := behind(j, system(loose)); got != "/outpost-4999" {
 		t.Fatalf("names %q, want the dead one", got)
+	}
+}
+
+// serving is a slot in use with one service in it, that has the alarm effect
+// and says the presence given.
+func serving(slot string, quorum int, effect, presence string) rules.SlotState {
+	n := slot + "-platform"
+	return rules.SlotState{Name: slot, Quorum: quorum, Members: []rules.ListMember{
+		{ID: "id-" + n, Member: n, Slot: slot, Effect: effect, Kind: rules.KindService, Presence: presence}}}
+}
+
+// fired is which of the shipped rules fire on a system, by the words a test
+// says them in.
+func fired(t *testing.T, f rules.Fill) string {
+	t.Helper()
+	var out []string
+	for _, r := range []struct{ name, fire string }{{"outage", fireOutage}, {"degraded", fireDegraded}, {"service", fireService},
+		{"not listed", fireNotListed}, {"incomplete", fireIncomplete}} {
+		if j := mustCompile(t, r.fire); decide(t, j, f) == rules.Fire {
+			out = append(out, r.name+" "+behind(j, f))
+		}
+	}
+	return strings.Join(out, ", ")
+}
+
+// A service has rules of its own (#3756): one that is down, and one that
+// dropped the system. An outage never opens the second, and neither moves what a
+// display's fault raises.
+func TestAServiceHasRulesOfItsOwn(t *testing.T) {
+	t.Parallel()
+	display := func(effect string) rules.SlotState { return slotOf("display", 1, effect) }
+	two := serving("meetings", 1, "outage", "live")
+	two.Members = append(two.Members, rules.ListMember{ID: "id-b", Member: "b", Slot: "meetings", Kind: rules.KindService, Presence: "live"})
+	loose := []rules.ListMember{{ID: "id-old", Member: "old", Effect: "outage", Kind: rules.KindService}}
+	for _, c := range []struct {
+		name string
+		f    rules.Fill
+		want string
+	}{
+		{"it works", system(nil, display("none"), serving("meetings", 1, "none", "live")), ""},
+		{"it is down", system(nil, display("none"), serving("meetings", 1, "outage", "live")), "service meetings/meetings-platform"},
+		{"it dropped the system", system(nil, display("none"), serving("meetings", 1, "none", "missing")), "not listed meetings/meetings-platform"},
+		{"it dropped the system, then went down", system(nil, serving("meetings", 1, "outage", "missing")), "service meetings/meetings-platform"},
+		{"it is only degraded", system(nil, serving("meetings", 1, "degraded", "live")), ""},
+		{"the slot is optional", system(nil, serving("meetings", 0, "outage", "missing")), ""},
+		{"another covers for it", system(nil, two), ""},
+		{"a display is down beside it", system(nil, display("outage"), serving("meetings", 1, "none", "live")), "outage display/display-1"},
+		{"both are down", system(nil, display("outage"), serving("meetings", 1, "outage", "live")), "outage display/display-1, service meetings/meetings-platform"},
+		{"a member in no slot, from before a service filled through its link", system(loose, display("none")), "service /old"},
+	} {
+		if got := fired(t, c.f); got != c.want {
+			t.Errorf("%s fires %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// What the setup not in use holds changes nothing of what a service's outage
+// raises: a dead video bar there is no fault of the system.
+func TestTheSetupNotInUseDoesNotMoveAServicesOutage(t *testing.T) {
+	t.Parallel()
+	f := system(nil, slotOf("codec", 1, "none"), serving("meetings", 1, "outage", "live"))
+	want := fired(t, f)
+	idle := slotOf("video-bar", 1, "outage")
+	f.All = append(f.All, idle.Members...)
+	if got := fired(t, f); got != want || want != "service meetings/meetings-platform" {
+		t.Errorf("with a dead video bar in the setup not in use it fires %q, and %q without", got, want)
+	}
+}
+
+// A slot's counts leave out a service that dropped the system, and what a rule
+// reads of one that is down is that nothing is known.
+func TestASlotCountsAServiceThatDroppedTheSystemAsNotWorking(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		effect, presence string
+		satisfying       int
+		reads            string
+	}{{"none", "live", 1, "live"}, {"none", "missing", 0, "missing"}, {"outage", "missing", 0, "unknown"}, {"outage", "live", 0, "unknown"}, {"degraded", "missing", 0, "missing"}, {"none", "", 1, ""}} {
+		s := serving("meetings", 1, c.effect, c.presence)
+		if s.Satisfying() != c.satisfying {
+			t.Errorf("%s and %q: %d work, want %d", c.effect, c.presence, s.Satisfying(), c.satisfying)
+		}
+		if j := mustCompile(t, fmt.Sprintf(`any(members, .presence == %q)`, c.reads)); decide(t, j, system(nil, s)) != rules.Fire {
+			t.Errorf("%s and %q does not read %q", c.effect, c.presence, c.reads)
+		}
 	}
 }

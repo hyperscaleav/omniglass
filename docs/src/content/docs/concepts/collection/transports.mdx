@@ -274,7 +274,8 @@ polls:
   recovers, since a rebooted device forgot its subscriber.
 
 Text payloads only, unicast only. A reply the driver declares terminal gates the endpoint at the
-transport rung, since nothing logs in over udp.
+transport rung, since nothing logs in over udp. The request is then not sent, and
+[ping watches the endpoint](/concepts/collection/#a-held-refusal-is-watched-by-ping).
 
 ## snmp
 
@@ -289,12 +290,14 @@ input references. Any response is an answer, `noSuchObject` included: the rung r
 not responsive and retryable, indistinguishable from a stopped agent. Only an agent that answers
 `authorizationError` refuses detectably: a terminal `auth` at the session rung, and since v2c has no
 request without the community, nothing more is sent under that fingerprint. Beneath that gate the rung
-reads up with the reason `held: auth since <ts>`, never a down it did not observe.
+reads up with the reason `held: auth since <ts>`, until a ping that was answering stops
+([a held refusal](/concepts/collection/#a-held-refusal-is-watched-by-ping)).
 
 A datagram rung (udp and snmp) stores why it read as it did beside its reachability reading, as
 `endpoint-responsive-reason`: `timeout` for silence, `refused` for a port that answered ICMP
 port-unreachable (a closed port, not a silent one), `responded` for an answer. The console reads
-`refused` as **port closed** and `timeout` as **no answer** (#2567).
+`refused` as **port closed** and `timeout` as **no answer** (#2567). While a refusal holds and nothing
+is sent, the reason starts with `held:` and says since when.
 
 A poll reads scalars by `get` and a table by **`walk`** (#2853): the columns of one table, each walked
 by GETBULK from its column OID to the end of its subtree, `max_repetitions` OIDs a request (25 by
@@ -363,6 +366,7 @@ kept.
 
 ## Limits today
 
+- **A held refusal is watched by ping alone.** While a refused snmp or udp endpoint is held, an agent that stops on a component that still answers ping keeps reading up, and so does a component that never answered ping. Tracked in [#2295](https://github.com/hyperscaleav/omniglass/issues/2295).
 - **No credentialed probe.** The probe sends no credential, so a driver with commands and no polls has no session rung of its own, and OAuth2 client credentials has no seeded proof. Tracked in [#1120](https://github.com/hyperscaleav/omniglass/issues/1120) and [#1119](https://github.com/hyperscaleav/omniglass/issues/1119).
 - **Held transports.** Beyond the line family, the http stream and the websocket there is no mqtt, modbus/tcp, bacnet/ip or knxnet/ip transport. Tracked in [#1036](https://github.com/hyperscaleav/omniglass/issues/1036), [#1039](https://github.com/hyperscaleav/omniglass/issues/1039), [#1040](https://github.com/hyperscaleav/omniglass/issues/1040) and [#1041](https://github.com/hyperscaleav/omniglass/issues/1041).
 - **No snmp v3.** Only snmp v2c is built, so an agent that drops a wrong community is indistinguishable from a stopped one. Tracked in [#1083](https://github.com/hyperscaleav/omniglass/issues/1083).

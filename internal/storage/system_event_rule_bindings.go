@@ -509,7 +509,8 @@ func standardDisplay(ctx context.Context, q querier, standardID, system string) 
 // holdCriteriaToMemberRead holds overriding criteria to the members they read
 // (holdOverrideToMemberRead): those filling the slots the criteria name, or,
 // for criteria reading a list over the system (members, unslotted, slots),
-// every member of it (ErrSystemEventRuleCriteriaForbidden).
+// every member of it, and every service in a slot of it
+// (ErrSystemEventRuleCriteriaForbidden).
 func holdCriteriaToMemberRead(ctx context.Context, q querier, pt systemPoint, ov SystemEventRuleOverrides, read memberRead) error {
 	if ov.FireCriteria == nil && ov.ClearCriteria == nil {
 		return nil
@@ -526,7 +527,7 @@ func holdCriteriaToMemberRead(ctx context.Context, q querier, pt systemPoint, ov
 	if whole {
 		slots = nil
 	}
-	return holdOverrideToMemberRead(ctx, q, pt.kind != bindSystem, pt.systemID, slots, whole, read, ErrSystemEventRuleCriteriaForbidden)
+	return holdOverrideToMemberRead(ctx, q, pt.kind != bindSystem, pt.systemID, slots, whole, true, read, ErrSystemEventRuleCriteriaForbidden)
 }
 
 // systemsReached is the systems a point reaches, in id order.
@@ -803,7 +804,7 @@ func (p *PG) settleSystemSeverity(ctx context.Context, tx pgx.Tx, actorID string
 			}
 		case r.Severity != "" && h.alarmID == "" && h.firing:
 			slots := identitySlots(h.identity)
-			root, err := systemAlarmRoot(ctx, tx, rootAsk{systemID, r.Name, h.identity, slots})
+			root, err := systemAlarmRoot(ctx, tx, rootAsk{systemID, r.Name, h.identity, r.FireCriteria, slots})
 			if err != nil {
 				return err
 			}
