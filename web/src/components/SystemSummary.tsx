@@ -6,7 +6,7 @@ import HealthBadge from "./HealthBadge";
 import SeverityBadge from "./SeverityBadge";
 import { useSeverity } from "../lib/severity";
 import { fleetViewQuery } from "../lib/fleet";
-import { hiddenNote, systemHealthQuery } from "../lib/health";
+import { hiddenCount, hiddenNote, systemHealthQuery } from "../lib/health";
 import { standardsQuery } from "../lib/standards";
 import { systemsQuery } from "../lib/systems";
 import { alarmRows, sinceOf } from "../lib/system_zoom";
@@ -43,6 +43,7 @@ export default function SystemSummary(props: { systemId: string; onOpen?: (id: s
   const alarms = createMemo(() => (health.data ? alarmRows(health.data, scale().levels) : []));
   // Counted as the system's own page counts them.
   const components = () => (system()?.dots ?? []).length;
+  const allVisible = () => !!health.data && hiddenCount(health.data) === 0;
   const children = () => (health.data?.members ?? []).filter((m) => m.kind === "system").length;
   return (
     <button
@@ -60,11 +61,12 @@ export default function SystemSummary(props: { systemId: string; onOpen?: (id: s
       </span>
       <span class="flex flex-wrap items-center gap-x-2 text-muted">
         <Show when={standard()}><span>{standard()}</span><span class="text-faint">·</span></Show>
-        <Show when={components() > 0 || children() === 0}>
+        {/* A count the reader may only see part of would be wrong, so it is left out. */}
+        <Show when={allVisible() && (components() > 0 || children() === 0)}>
           <span class="tabular-nums">{components()} {components() === 1 ? "component" : "components"}</span>
         </Show>
-        <Show when={components() > 0 && children() > 0}><span class="text-faint">·</span></Show>
-        <Show when={children() > 0}>
+        <Show when={allVisible() && components() > 0 && children() > 0}><span class="text-faint">·</span></Show>
+        <Show when={allVisible() && children() > 0}>
           <span class="tabular-nums">{children()} {children() === 1 ? "system" : "systems"}</span>
         </Show>
         <Show when={hiddenNote(health.data)}>

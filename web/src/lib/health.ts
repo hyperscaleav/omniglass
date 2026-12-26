@@ -144,7 +144,10 @@ export function quorumLabel(r: Pick<HealthSlot, "satisfying" | "quorum"> & Parti
 
 // hiddenNote counts the members in its slots the reader may not open (#3033):
 // how many, never who. Empty when there are none.
+export function hiddenCount(h: FleetHealth | undefined): number {
+  return activeSlots(h).reduce((sum, r) => sum + (r.hidden ?? 0), 0);
+}
 export function hiddenNote(h: FleetHealth | undefined): string {
-  const n = activeSlots(h).reduce((sum, r) => sum + (r.hidden ?? 0), 0);
+  const n = hiddenCount(h);
   return n > 0 ? `${n} not visible to you` : "";
 }

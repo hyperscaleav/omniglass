@@ -48,6 +48,16 @@ async function mount() {
 describe("SystemSummary", () => {
   afterEach(() => vi.restoreAllMocks());
 
+  it("leaves the counts out when some occupants are hidden, and says how many (#4069)", async () => {
+    const hid = { ...health, slots: [{ ...(health as { slots: object[] }).slots[0], hidden: 2 }] } as unknown as FleetHealth;
+    const server = serve({ "/views/fleet": view, "/systems/{name}/health": hid, "/systems": { systems: [] }, "/standards": { standards: [] }, "/severity-levels": { severity_levels: [...SEEDED_LEVELS, MAJOR_LEVEL] } });
+    render(() => <SystemSummary systemId={sys} />);
+    await server.settle();
+    const card = screen.getByTestId(`system-summary-${sys}`);
+    expect(card.textContent).not.toMatch(/\d+ components?/);
+    expect(within(card).getByTestId("summary-hidden-occupants")).toHaveTextContent("2 not visible to you");
+  });
+
   it("renders each alarm's severity by the catalog's label and color, worst first", async () => {
     await mount();
     const card = screen.getByTestId(`system-summary-${sys}`);
