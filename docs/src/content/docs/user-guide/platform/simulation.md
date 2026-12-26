@@ -74,8 +74,8 @@ simulation drawer a row on the Simulation page opens.
 The drawer lists the component's whole **API surface**, read from its profile, as **Operations**: each
 protocol surface it serves (its protocol and the port the simulator binds) is a group, and each HTTP route,
 command and SNMP OID it answers is one row. A row is a disclosure: it opens in place to its target, the
-state paths a route writes, the request (edit any of it), a **Send** button (with `simulation:update`, which
-operators hold) and, beneath it, the answer: the HTTP status and body, a command's response, an OID's
+state paths a route writes, the request (edit any of it), a **Send** button (with `simulation:update` over the
+whole fleet, which an operator of every site holds) and, beneath it, the answer: the HTTP status and body, a command's response, an OID's
 value. One row is open at a time and nothing scrolls. The last row of each surface, **send your own
 request**, takes a request no profile lists.
 
@@ -163,8 +163,9 @@ tabs, the last one chosen being remembered for the session.
 ## Break it in one click
 
 Every simulated component has a **Break** menu on its row and a **Faults** section in its drawer, with the
-named ways to break it and **Restore** (with `simulation:update`, which operators hold; a viewer sees
-what is broken and gets no controls). The actions are generated from what the component's profile can
+named ways to break it and **Restore** (with `simulation:update` over the whole fleet; a viewer sees
+what is broken and gets no controls, and an operator of one site
+[is refused](/concepts/collection/simulation/#limits-today)). The actions are generated from what the component's profile can
 do, so a display and a microphone get different menus:
 
 - **Power off**, **Power on** and **Standby**, for a profile whose API sets its power.

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"unicode"
 
@@ -329,6 +330,27 @@ func ReadsWholeSystem(fire, clear string) bool {
 	return false
 }
 
+// firesOnListing caches FiresOnListing by the criteria's text: the alarms open
+// on a system ask on every evaluation of it.
+var firesOnListing sync.Map
+
+// FiresOnListing reports whether a rule fires on what a service lists: it reads
+// a member's presence and no member's alarm. A member's alarm is then never why
+// it fired. A service that is down reads unknown, so its outage raises nothing
+// here, and one that opens later says nothing of the drop (#3756).
+func FiresOnListing(fire string) bool {
+	if v, ok := firesOnListing.Load(fire); ok {
+		return v.(bool)
+	}
+	uses, _, _ := extraUses(fire)
+	reads := func(field string) bool {
+		return slices.ContainsFunc(uses, func(u extraUse) bool { return u.kind == "member" && u.field == field })
+	}
+	is := reads(MemberPresence) && !reads(MemberAlarmEffect)
+	firesOnListing.Store(fire, is)
+	return is
+}
+
 // CompileStandard compiles a standard rule's criteria against the
 // environment its standard generates. fire is required; clear empty clears
 // on the negation of fire, !(fire). A refusal is a *CriteriaError naming the
@@ -449,7 +471,7 @@ func CompileStandard(spec StandardEnvSpec, fire, clear string) (*StandardEvaluat
 				}
 				j.types[u.field] = dt
 			case "member":
-				if u.field == MemberAlarmEffect {
+				if u.field == MemberAlarmEffect || u.field == MemberPresence {
 					j.readsAlarms = true
 				}
 				if slices.Contains(memberFields, u.field) {
@@ -457,7 +479,7 @@ func CompileStandard(spec StandardEnvSpec, fire, clear string) (*StandardEvaluat
 				}
 				dt, metric, ok := keyType(u.field)
 				if !ok {
-					return nil, &CriteriaError{Field: s.field, Err: posError(src, u.node, "%q is not a property or a metric in the catalog: a member's key is written by its exact name, for example #[\"temperature\"], and its fields are name, slot and alarm_effect", u.field)}
+					return nil, &CriteriaError{Field: s.field, Err: posError(src, u.node, "%q is not a property or a metric in the catalog: a member's key is written by its exact name, for example #[\"temperature\"], and its fields are name, slot, alarm_effect, product_kind and presence", u.field)}
 				}
 				k := [2]string{u.source, u.field}
 				if !listKeys[k] {
@@ -868,7 +890,7 @@ func (j *StandardEvaluator) memberList(source string, rs []SlotRead, slot string
 members:
 	for _, m := range ms {
 		mr := reflect.New(rt).Elem()
-		for f, v := range map[string]string{MemberName: m.Member, MemberSlot: m.Slot, MemberAlarmEffect: m.effect()} {
+		for f, v := range map[string]string{MemberName: m.Member, MemberSlot: m.Slot, MemberAlarmEffect: m.effect(), MemberProductKind: m.Kind, MemberPresence: m.presence()} {
 			mr.Field(j.recField[[2]string{source, f}]).SetString(v)
 		}
 		for _, r := range rs {

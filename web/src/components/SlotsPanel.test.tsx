@@ -126,6 +126,7 @@ async function mount(opts: { rows?: EffectiveSlot[]; canUpdate?: boolean; health
     "/component-types": { component_types: [] },
     "/products": { products: [] },
     "/standards": { standards: [] },
+    "/systems/{name}/relationships": { system: "boardroom", relationships: [] },
     "/systems/{name}/health": opts.health === null ? never : (opts.health ?? health),
     "PUT /systems/{name}/slots/{slot}/assignments/{component}": () => reply(null, 204),
     "DELETE /systems/{name}/slots/{slot}/assignments/{component}": () => reply(null, 204),
@@ -534,6 +535,70 @@ describe("SlotsPanel", () => {
     expect(within(document.body).getAllByRole("option").map((o) => o.getAttribute("aria-disabled") === "true")).toEqual([false, false]);
   });
 
+  // A service fills a slot only through its link to the system (#3756). The
+  // links are the ones the console already reads for the system's relationships.
+  const kinds: Table = {
+    "/component-types": catalogs["/component-types"],
+    "/products": { products: [
+      { id: uuidFor("p-bar"), name: "bar", label: "Kestrel Bar", kind: "device", component_type_id: uuidFor("t-small-bar") },
+      { id: uuidFor("p-booking"), name: "booking", label: "Booking", kind: "service", component_type_id: uuidFor("t-booking") },
+    ] },
+  };
+  const anyType: EffectiveSlot = { ...amplifier, accepted_types: [], accepted_type_ids: [] };
+  const services: Comp[] = [
+    { id: uuidFor("m-3"), name: "ucc-b", label: "UCC Platform B", product_id: uuidFor("p-booking"), system_count: 0 },
+    { id: uuidFor("m-1"), name: "booking-1", label: "Booking Service", product_id: uuidFor("p-booking"), system_count: 0 },
+    mixed[1]!,
+  ];
+  const link = (upstream: Comp, over: object = {}) => ({
+    id: uuidFor(`link-${upstream.name}`), type: "manages", by: "hand", upstream_kind: "component", upstream: upstream.name, upstream_id: upstream.id,
+    downstream_kind: "system", downstream: "boardroom", downstream_id: system.id, ...over,
+  });
+
+  it("greys a service with no link to the system, after what fits (#4068)", async () => {
+    const { getByLabelText } = await mount({
+      rows: [anyType], parts: services,
+      routes: { ...kinds, "/systems/{name}/relationships": { system: "boardroom", relationships: [link(services[1]!)] } },
+    });
+    const picker = getByLabelText("Component to fill table-mic");
+    expect(await typeInPicker(picker, "")).toEqual([
+      "Booking Servicebooking-1 · no location",
+      "Front Barbar-1 · no location",
+      "UCC Platform Bucc-b · no location · no link to this system",
+    ]);
+    expect(within(document.body).getAllByRole("option").map((o) => o.getAttribute("aria-disabled") === "true")).toEqual([false, false, true]);
+  });
+
+  it("states the slot's own refusal before the missing link, as the server does (#4068)", async () => {
+    const { getByLabelText } = await mount({
+      rows: [amplifier], parts: services,
+      routes: { ...kinds, "/systems/{name}/relationships": { system: "boardroom", relationships: [] } },
+    });
+    const shown = await typeInPicker(getByLabelText("Component to fill table-mic"), "");
+    expect(shown.filter((o) => o.includes("slot takes only Video bar"))).toHaveLength(2);
+    expect(shown.some((o) => o.includes("no link"))).toBe(false);
+  });
+
+  it("ignores an ended link and one to another system, and a link of another type (#4068)", async () => {
+    const { getByLabelText } = await mount({
+      rows: [anyType], parts: [services[1]!],
+      routes: { ...kinds, "/systems/{name}/relationships": { system: "boardroom", relationships: [
+        link(services[1]!, { ended_at: "2026-12-01T00:00:00Z" }),
+        link(services[1]!, { type: "schedules" }),
+        link(services[1]!, { downstream_kind: "component" }),
+      ] } },
+    });
+    expect(await typeInPicker(getByLabelText("Component to fill table-mic"), "")).toEqual(["Booking Servicebooking-1 · no location · no link to this system"]);
+  });
+
+  it("greys nothing while the links are unread or refused, and the server decides (#4068)", async () => {
+    for (const rels of [never, () => reply({ detail: "no" }, 403)]) {
+      const { getByLabelText, unmount } = await mount({ rows: [anyType], parts: [services[1]!], routes: { ...kinds, "/systems/{name}/relationships": rels } });
+      expect(await typeInPicker(getByLabelText("Component to fill table-mic"), "")).toEqual(["Booking Servicebooking-1 · no location"]);
+      unmount();
+    }
+  });
+
   // The count beside a slot is the health read's, so it moves when an
   // assignment refreshes that read, without opening the page again.
   it("counts the component once an assignment puts it to work", async () => {
@@ -564,6 +629,15 @@ describe("SlotsPanel", () => {
     expect(within(row).getByText(/UCC Platform/).textContent).toBe("UCC Platform");
     expect(within(row).queryByText("none yet")).toBeNull();
     expect(queryByLabelText("Unassign ucc from spare-panel")).toBeNull();
+  });
+
+  it("marks a service that dropped the system, or has not reported it yet", async () => {
+    const { getByText } = await mount({
+      rows: [slots[0], slots[1], { ...slots[2], label: "Meeting service", assigned: 1, understaffed: 0, assigned_to: ["ucc", "ucc-b"], positions: [1, 2], services: [
+        { component: "ucc", component_id: uuidFor("ucc"), presence: "missing" }, { component: "ucc-b", component_label: "Other Platform", component_id: uuidFor("ucc-b"), presence: "never_reported" }] }],
+    });
+    const row = within(slotRow(getByText("Meeting service")));
+    expect(row.getAllByTestId("freshness").map((e) => e.textContent)).toEqual(["missing", "not reported yet"]);
   });
 
   // The refusal is the lesson: a component may fill a slot only if its product's

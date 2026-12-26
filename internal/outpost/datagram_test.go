@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -308,14 +309,15 @@ func TestAUDPTerminalReplyGatesTheEndpoint(t *testing.T) {
 		t.Fatalf("gate = %+v, %v; want the transport rung gated, class auth", gt, ok)
 	}
 	sent := peer.requests.Load()
-	dps, err := collectProbe(t.Context(), runner, task, m)
-	if err != nil {
-		t.Fatal(err)
+	_, err = collectProbe(t.Context(), runner, task, m)
+	var held *heldError
+	if !errors.As(err, &held) {
+		t.Fatalf("a rung beneath the gate = %v, want it held", err)
 	}
 	if peer.requests.Load() != sent {
 		t.Fatal("a request went out beneath the gate")
 	}
-	if r := samplesByName(dps)[collection.SignalEndpointResponsive]; r.Text != "up" || !strings.HasPrefix(r.Labels[collection.ReasonLabel], "held: auth since ") {
+	if r := samplesByName(heldSamples(held.gate))[collection.SignalEndpointResponsive]; r.Text != "up" || !strings.HasPrefix(r.Labels[collection.ReasonLabel], "held: auth since ") {
 		t.Fatalf("gated responsive = %+v, want up, held: auth since <ts> (#2294)", r)
 	}
 	// A poll and a command beneath the gate fail fast, sending nothing.

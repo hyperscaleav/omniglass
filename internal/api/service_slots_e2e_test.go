@@ -166,8 +166,9 @@ func TestAPlatformFillsASlotByItsLinkAPI(t *testing.T) {
 	type slotWire struct {
 		AssignedTo []string `json:"assigned_to"`
 		Services   []struct {
-			Label string `json:"component_label"`
-			ID    string `json:"component_id"`
+			Label    string `json:"component_label"`
+			ID       string `json:"component_id"`
+			Presence string `json:"presence"`
 		} `json:"services"`
 		Assigned int `json:"assigned"`
 		Hidden   int `json:"hidden"`
@@ -183,13 +184,19 @@ func TestAPlatformFillsASlotByItsLinkAPI(t *testing.T) {
 		}
 		return w.Slots[0]
 	}
-	if s := read(f.owner, "/systems/room-a/slots"); len(s.AssignedTo) != 1 || s.AssignedTo[0] != "platform" || len(s.Services) != 1 || s.Services[0].ID != platform {
+	// It fills the slot once the platform reports the record.
+	if s := read(f.owner, "/systems/room-a/slots"); s.Assigned != 0 || len(s.Services) != 1 || s.Services[0].Presence != "never_reported" {
+		t.Errorf("before the platform reports, the slot reads %+v", s)
+	}
+	_, err = f.gw.ResolveRecordOwners(f.ctx, map[string][]storage.IdentityKey{platform: {{Key: "ucc-room-id", Value: "R-A"}}})
+	must(err)
+	if s := read(f.owner, "/systems/room-a/slots"); s.Assigned != 1 || len(s.AssignedTo) != 1 || s.AssignedTo[0] != "platform" || len(s.Services) != 1 || s.Services[0].ID != platform {
 		t.Errorf("the owner reads the slot as %+v", s)
 	}
 	inRoom := f.user("room-viewer", grant{role: "viewer", scopeKind: "system", scopeID: f.ids["room-a"]})
 	f.c.do(inRoom, http.MethodGet, "/components/platform", nil, http.StatusNotFound)
 	for _, path := range []string{"/systems/room-a/slots", "/systems/room-a/health"} {
-		if s := read(inRoom, path); len(s.AssignedTo) != 0 || len(s.Services) != 1 || s.Services[0].Label != "UCC Platform" || s.Services[0].ID != "" || s.Hidden != 0 {
+		if s := read(inRoom, path); len(s.AssignedTo) != 0 || len(s.Services) != 1 || s.Services[0].Label != "UCC Platform" || s.Services[0].Presence != "" || s.Services[0].ID != "" || s.Hidden != 0 {
 			t.Errorf("someone with the system alone reads %s as %+v, want the platform's name", path, s)
 		}
 		if body := string(f.c.do(inRoom, http.MethodGet, path, nil, http.StatusOK)); strings.Contains(body, platform) {
@@ -204,6 +211,38 @@ func TestAPlatformFillsASlotByItsLinkAPI(t *testing.T) {
 	must(json.Unmarshal(f.c.do(f.owner, http.MethodGet, "/systems/room-a/members", nil, http.StatusOK), &members))
 	if len(members.Members) != 1 || members.Members[0].Name != "panel-1" {
 		t.Errorf("room-a has members %+v, want its panel alone", members.Members)
+	}
+
+	// Once the platform no longer lists the room, the room's alarm names it, on
+	// every read of the alarm, in the same way.
+	_, err = f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: "rooms-2", Groups: []storage.IngestGroup{{
+		Writer: storage.OutpostWriter(platform, "ep"), RecordRead: &storage.RecordReadWrite{Key: "ucc-room-id", Values: []string{}}}}})
+	must(err)
+	_, err = f.gw.CalcTick(f.ctx)
+	must(err)
+	for _, path := range []string{"/systems/room-a/health", "/systems/room-a/alarms", "/alarms"} {
+		for who, id := range map[string]string{f.owner: platform, inRoom: ""} {
+			var w struct {
+				Alarms []struct {
+					Slots []struct {
+						Component string `json:"component"`
+						Label     string `json:"component_label"`
+						ID        string `json:"component_id"`
+					} `json:"slots"`
+				} `json:"alarms"`
+			}
+			body := f.c.do(who, http.MethodGet, path, nil, http.StatusOK)
+			must(json.Unmarshal(body, &w))
+			found := false
+			for _, a := range w.Alarms {
+				for _, s := range a.Slots {
+					found = found || s.Component == "platform" && s.Label == "UCC Platform" && s.ID == id
+				}
+			}
+			if !found || id == "" && strings.Contains(string(body), platform) {
+				t.Errorf("%s (platform readable: %v) = %s, want an alarm that names UCC Platform", path, id != "", body)
+			}
+		}
 	}
 
 	var preview struct {

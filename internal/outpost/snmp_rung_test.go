@@ -143,26 +143,22 @@ func TestAnSNMPAuthorizationErrorGatesTheSessionRungAndHoldsTheGet(t *testing.T)
 	// Beneath the gate no get is sent under the fingerprint, by the probe or
 	// a poll, since every v2c request carries the community.
 	sent := fake.count()
-	dps, err = collectProbe(t.Context(), runner, task, m)
-	if err != nil {
-		t.Fatal(err)
+	_, err = collectProbe(t.Context(), runner, task, m)
+	var held *heldError
+	if !errors.As(err, &held) || held.gate.class != driver.ClassAuth {
+		t.Fatalf("a rung beneath the auth gate = %v, want it held", err)
 	}
 	if fake.count() != sent {
 		t.Fatal("a get went out beneath the auth gate")
 	}
-	held := samplesByName(dps)
-	if a := held[collection.SignalEndpointAuthenticated]; a.Text != "no" {
+	// The refusal was an answer, so it reads up, held, with the no beside it
+	// (#2294); held_test.go has what a ping may change.
+	got = samplesByName(heldSamples(held.gate))
+	if a := got[collection.SignalEndpointAuthenticated]; a.Text != "no" {
 		t.Fatalf("held authenticated = %+v, want no", a)
 	}
-	// Beneath the gate the endpoint is not collectable under its
-	// fingerprint, and the agent's state is unobserved: the rung reads down,
-	// rejected, so the verdict follows rather than freezing at the last
-	// answer (review of #821, finding 1).
-	if r := held[collection.SignalEndpointResponsive]; r.Text != "up" || !strings.HasPrefix(r.Labels[collection.ReasonLabel], "held: auth since ") {
+	if r := got[collection.SignalEndpointResponsive]; r.Text != "up" || !strings.HasPrefix(r.Labels[collection.ReasonLabel], "held: auth since ") {
 		t.Fatalf("held responsive = %+v, want up, held: auth since <ts> (#2294)", r)
-	}
-	if _, ok := probeReachability(dps); ok {
-		t.Fatal("a held rung gave the gate a verdict")
 	}
 	poll := collection.TaskSpec{ID: "p1", Mode: "poll", Transport: "snmp", EndpointID: "ep-s", EndpointName: "snmp", Fingerprint: "fp-1",
 		EndpointParams: json.RawMessage(`{"target":"10.0.0.9:161"}`),

@@ -13,7 +13,7 @@ import { entityLabel } from "./entities";
 
 export type FitCatalog = {
   types?: Pick<ComponentType, "id" | "name" | "label" | "parent_id">[];
-  products?: Pick<Product, "id" | "name" | "label" | "component_type_id">[];
+  products?: (Pick<Product, "id" | "name" | "label" | "component_type_id"> & Partial<Pick<Product, "kind">>)[];
 };
 
 type Guard = Partial<Pick<EffectiveSlot, "accepted_types" | "accepted_type_ids" | "pinned_products" | "pinned_product_ids" | "accepted_standards" | "accepted_standard_ids">>;
@@ -57,4 +57,15 @@ export function systemMisfit(slot: Guard, system: { standard_id?: string }, stan
   const wanted = slot.accepted_standard_ids ?? [];
   if (!wanted.length || (system.standard_id && wanted.includes(system.standard_id))) return null;
   return takesOnly(wanted, slot.accepted_standards ?? [], standards);
+}
+
+// serviceUnlinked is the last thing the server checks: a service (a component
+// whose product's kind is service) fills a slot only through its live link to
+// the system (#3756). Any other component is not held to it. linked holds the
+// ids of the services with such a link; where it is not known (not read yet, or
+// not readable) or the product is not, nothing is greyed and the server decides.
+export function serviceUnlinked(component: { id: string; product_id?: string }, catalog: FitCatalog, linked: ReadonlySet<string> | undefined): string | null {
+  if (!linked || !component.product_id) return null;
+  const product = catalog.products?.find((p) => p.id === component.product_id);
+  return product?.kind === "service" && !linked.has(component.id) ? "no link to this system" : null;
 }

@@ -14,8 +14,8 @@ type Behind struct {
 // slots, and the members in no slot, that fire the rule on their own, with
 // every other slot's members free of faults. So a dead spare in one slot is
 // not named for an outage another slot raised. In a slot that fires the
-// rule, a faulty member (one with an open alarm that affects health) is
-// named when the rule fires on its fault alone or stops firing without it;
+// rule, a faulty member (one with an open alarm that affects health, or a
+// service that dropped the system) is named when the rule fires on its fault alone or stops firing without it;
 // when no single one decides, each of them is named; and when the slot fires
 // with every fault cleared, the slot is named alone. A rule nothing fires on
 // its own (one that counts across slots) names every faulty member it reads.
@@ -161,6 +161,9 @@ func cleared(ms []ListMember, which func(ListMember) bool) []ListMember {
 	for i := range out {
 		if which(out[i]) {
 			out[i].Effect = effectNone
+			if out[i].Presence != "" {
+				out[i].Presence = PresenceLive
+			}
 		}
 	}
 	return out

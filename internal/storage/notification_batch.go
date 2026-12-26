@@ -334,7 +334,7 @@ func actionInputRanked(platform bool, f sandbox.Data, rank int) rules.ActionInpu
 		Component: f["Component"], ComponentLabel: f["ComponentLabel"], ComponentType: f["ComponentType"], Location: f["Location"],
 		Severity: f["Severity"], SeverityLabel: f["SeverityLabel"], Message: f["Message"], Transition: f["Transition"],
 		RaisedAt: f["RaisedAt"], ClearedAt: f["ClearedAt"], Rule: f["Rule"], Link: f["Link"],
-		System: f["System"], SystemLabel: f["SystemLabel"], Slots: f["Slots"], SeverityRank: rank,
+		System: f["System"], SystemLabel: f["SystemLabel"], Slots: f["Slots"], Services: f["Services"], SeverityRank: rank,
 	}
 }
 
@@ -368,7 +368,9 @@ func (p *PG) factsMany(ctx context.Context, q querier, kind string, asks []notif
 		rs, err := q.Query(ctx, `
 			select a.id::text, s.id::text, s.name, coalesce(s.label, ''),
 				a.severity, coalesce(sl.label, ''), a.message, a.raised_at, a.cleared_at, coalesce(`+alarmRuleNameSQL+`, ''),
-				coalesce((select string_agg(x.slot_name, ', ' order by x.slot_name) from alarm_slot x where x.alarm_id = a.id and x.slot_name <> ''), '')
+				coalesce((select string_agg(x.slot_name, ', ' order by x.slot_name) from alarm_slot x where x.alarm_id = a.id and x.slot_name <> ''), ''),
+				coalesce((select string_agg(distinct coalesce(nullif(c.label, ''), c.name), ', ') from alarm_slot x
+					join component c on c.id = x.component_id join product p on p.id = c.product_id and p.kind = 'service' where x.alarm_id = a.id), '')
 			from unnest($1::uuid[], $2::uuid[]) as t(a, o)
 			join alarm a on a.id = t.a and a.system_id = t.o
 			join system s on s.id = a.system_id
@@ -380,7 +382,7 @@ func (p *PG) factsMany(ctx context.Context, q querier, kind string, asks []notif
 		for rs.Next() {
 			var f alarmFactRow
 			if err := rs.Scan(&f.alarmID, &f.systemID, &f.system, &f.systemLabel,
-				&f.severity, &f.severityLabel, &f.message, &f.raisedAt, &f.clearedAt, &f.rule, &f.slots); err != nil {
+				&f.severity, &f.severityLabel, &f.message, &f.raisedAt, &f.clearedAt, &f.rule, &f.slots, &f.services); err != nil {
 				rs.Close()
 				return nil, fmt.Errorf("storage: read system alarm facts: %w", err)
 			}

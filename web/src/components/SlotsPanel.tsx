@@ -3,17 +3,19 @@ import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { createStore } from "solid-js";
 import { revalidated, useRead } from "../lib/read";
+import { subjectRelationshipsQuery } from "../lib/relationships";
 import Button from "./Button";
 import { Check, GripVertical, Pencil, Trash, X } from "./icons";
 import { SlotDeclareRow, SlotEditForm, accepts, type SlotOwner } from "./SlotEditor";
 import SlotOverrides from "./SlotOverrides";
 import CatalogRef from "./CatalogRef";
+import Freshness from "./Freshness";
 import { describeError } from "../lib/format";
 import { componentsQuery, type Component as Comp } from "../lib/components";
 import { systemsQuery } from "../lib/systems";
 import { standardsQuery } from "../lib/standards";
 import { childChangeable, childInSlot, childRefusal, holdsSystems, offeredChildren } from "../lib/child_slots";
-import { componentMisfit, systemMisfit, type FitCatalog } from "../lib/slot_fit";
+import { componentMisfit, serviceUnlinked, systemMisfit, type FitCatalog } from "../lib/slot_fit";
 import { componentTypesQuery } from "../lib/component_types";
 import { canFleet, useMe } from "../lib/auth";
 import { productsQuery } from "../lib/products";
@@ -80,8 +82,8 @@ const FITS_NAME = "badge-sm h-auto min-h-5 max-w-full leading-4 [overflow-wrap:a
 // Both pickers steer to what the server will take (#4009). What fits comes
 // first; the rest follow, disabled, each saying why: the slot takes another
 // type, product or standard (lib/slot_fit), the component already fills another
-// slot here (at most one per system, #626), or the person may not change the
-// child system. They are listed rather than dropped, so typing still finds one
+// slot here (at most one per system, #626), a service has no link to this system
+// (#4068), or the person may not change the child system. They are listed rather than dropped, so typing still finds one
 // and the reader learns why it is not offered.
 //
 // The ad hoc group is also where a system's own slots are authored: in edit, an
@@ -119,6 +121,14 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
   const assigns = () => props.canUpdate && (q.data ?? []).some((r) => !holdsSystems(r));
   const types = useRead(componentTypesQuery, () => (assigns() ? ([] as const) : false));
   const products = useRead(productsQuery, () => (assigns() ? ([] as const) : false));
+  // The services with a live link to this system, from the relationships read the
+  // system's page already makes. Unknown until that read has answered, and when
+  // it is refused: then nothing is greyed for it and the server decides (#4068).
+  const links = useRead(subjectRelationshipsQuery, () => (assigns() ? (["system", props.system] as const) : false));
+  const linked = createMemo<Set<string> | undefined>(() => {
+    if (!links.data || links.error) return undefined;
+    return new Set(links.data.relationships.filter((r) => r.type === "manages" && r.upstream_kind === "component" && r.downstream_kind === "system" && !r.ended_at).map((r) => r.upstream_id));
+  });
   const catalog = (): FitCatalog => ({ types: types.data, products: products.data });
   // The health read carries the occupancy-aware arithmetic (short, spare,
   // satisfying, healthy, down) this panel needs; the slots read alone is
@@ -181,7 +191,8 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
   // staffedHere's hits are DIFFERENT slots, since candidates() drops this one's.
   const blocked = (slot: EffectiveSlot, c: Comp): string | null => {
     const holder = staffedHere().get(c.name);
-    return componentMisfit(slot, c, catalog()) ?? (holder ? `already fills ${holder} here` : null);
+    // The server's order: what the slot takes, the slot held already, then the link.
+    return componentMisfit(slot, c, catalog()) ?? (holder ? `already fills ${holder} here` : null) ?? serviceUnlinked(c, catalog(), linked());
   };
   // What can be picked first, then the rest; each group keeps its order.
   const openFirst = <T extends { disabled?: boolean }>(options: T[]): T[] => [...options].sort((a, b) => Number(!!a.disabled) - Number(!!b.disabled));
@@ -211,7 +222,8 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
   const canTakeOut = (slot: EffectiveSlot, name: string) =>
     !holdsSystems(slot) || childChangeable((systems.data ?? []).find((s) => s.id === childId(slot.name, name)));
   // What a chip's tooltip says of who is in the slot.
-  const occupantWords = (slot: EffectiveSlot, name: string, inOutage: boolean) => {
+  const occupantWords = (slot: EffectiveSlot, name: string, inOutage: boolean, record?: "missing" | "never") => {
+    if (record && !inOutage) return record === "missing" ? "This service no longer lists the system" : "This service has not reported the system yet";
     if (!holdsSystems(slot)) return inOutage ? "An open alarm has put this component in outage" : "Occupying its slot";
     const state = inOutage ? "This system is in outage" : "This system fills the slot";
     return props.canUpdate && systems.data && !canTakeOut(slot, name) ? `${state}. You cannot change it, so you cannot take it out of the slot` : state;
@@ -297,6 +309,12 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
     // A service in the slot the reader may not open: what it is called, with
     // nothing to press (#3756). One they may open is among assigned_to.
     const unopened = () => (r().services ?? []).filter((s) => !s.component_id);
+    // A service that dropped this system, or has not reported it yet, in the words
+    // its relationship is given (Freshness).
+    const recordOf = (name: string): "missing" | "never" | undefined => {
+      const presence = (r().services ?? []).find((s) => s.component === name)?.presence;
+      return presence === "missing" ? "missing" : presence === "never_reported" ? "never" : undefined;
+    };
     // Occupants the reader may not open: counted, never named (#3033).
     const hidden = () => h()?.hidden ?? inactiveHealth()?.hidden ?? 0;
     // Drag-to-reorder the occupant list: only worth wiring, and only sound to
@@ -433,7 +451,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
             {(c, i) => (
               <Tooltip as="span" tabIndex={0}
                 class={[`badge ${FITS_NAME} gap-1 font-data ${down().has(c) ? "badge-error badge-soft" : "badge-outline"}`, { "cursor-grab": canReorder(), "opacity-40": canReorder() && dragIdx() === i() }]}
-                content={occupantWords(r(), c, down().has(c))}
+                content={occupantWords(r(), c, down().has(c), recordOf(c))}
                 draggable={canReorder() ? "true" : "false"}
                 onDragStart={() => canReorder() && setDragIdx(i())}
                 onDragOver={(e) => { if (canReorder()) e.preventDefault(); }}
@@ -451,6 +469,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
                   {(cid) => <a href={withBase(`/systems/${cid()}`)} class="underline-offset-2 hover:underline">{c}</a>}
                 </Show>
                 <Show when={down().has(c)}> outage</Show>
+                <Show when={recordOf(c)}>{(record) => <Freshness state={record()} />}</Show>
                 <Show when={props.canUpdate && canTakeOut(r(), c)}>
                   <button
                     type="button"

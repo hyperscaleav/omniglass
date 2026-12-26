@@ -566,7 +566,13 @@ func (p *PG) updateProductOnce(ctx context.Context, actorID, id string, patch Pr
 		return nil, err
 	}
 	// Rules are bound, not selected by type (#3252, #3256), so a
-	// reclassification moves none of them.
+	// reclassification moves none of them. A system's rules read what kind of
+	// thing each member is, so a new kind marks the systems that hold one.
+	if patch.Kind != nil && before["kind"] != m.Kind {
+		if err := p.markSystemsOf(ctx, tx, `select id from component where product_id = $1::uuid`, m.ID); err != nil {
+			return nil, err
+		}
+	}
 	if err := commitWrite(ctx, tx); err != nil {
 		return nil, fmt.Errorf("storage: commit update product: %w", err)
 	}

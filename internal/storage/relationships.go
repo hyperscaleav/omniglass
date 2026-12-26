@@ -272,6 +272,28 @@ func upstreamTypeSQL(upstream string) string {
 	return relationship.UpstreamTypeSQL(relationship.Catalog(), upstream)
 }
 
+// servicesUnheard is which of the services given are not heard now
+// (serviceUnheardSQL).
+func servicesUnheard(ctx context.Context, q querier, ids []string) (map[string]bool, error) {
+	unheard := map[string]bool{}
+	if len(ids) == 0 {
+		return unheard, nil
+	}
+	rows, err := q.Query(ctx, `select s.id::text from unnest($1::uuid[]) s(id) where `+serviceUnheardSQL("s.id"), ids)
+	if err != nil {
+		return nil, fmt.Errorf("storage: which services are not heard: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("storage: which services are not heard: %w", err)
+		}
+		unheard[id] = true
+	}
+	return unheard, rows.Err()
+}
+
 // readUnheardPresence reads live or missing as unknown on each relationship
 // whose service is not heard: the outage is the service's, so what it lists
 // cannot be told. It asks once for all the services of the list, not once for
@@ -285,23 +307,8 @@ func readUnheardPresence(ctx context.Context, q querier, rels []*Relationship) e
 			ids = append(ids, r.UpstreamID)
 		}
 	}
-	if len(ids) == 0 {
-		return nil
-	}
-	rows, err := q.Query(ctx, `select s.id::text from unnest($1::uuid[]) s(id) where `+serviceUnheardSQL("s.id"), ids)
+	unheard, err := servicesUnheard(ctx, q, ids)
 	if err != nil {
-		return fmt.Errorf("storage: which services are not heard: %w", err)
-	}
-	defer rows.Close()
-	unheard := map[string]bool{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return fmt.Errorf("storage: which services are not heard: %w", err)
-		}
-		unheard[id] = true
-	}
-	if err := rows.Err(); err != nil {
 		return err
 	}
 	for _, r := range rels {

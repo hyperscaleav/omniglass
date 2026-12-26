@@ -36,6 +36,7 @@ func servedFleet(t testing.TB, db *querycost.DB, items int, slotted bool) *stora
 	db.Exec(t, `insert into system (name, standard_id) select 'room-' || n, (select id from standard where name = 'served') from generate_series(1, $1::int) n`, items)
 	db.Exec(t, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
 		select (select id from component where name = 'ucc'), s.name, s.id, (select id from property_type where name = 'ucc-room-id'), s.name, 'seed' from system s where s.name like 'room-%'`)
+	db.Exec(t, `insert into manages_relationship_live (relationship_id, last_reported_at, presence_written) select id, now(), 'live' from manages_relationship`)
 	if slotted {
 		if _, err := gw.SetSystemSlot(ctx, "", "standard", "served", askForPlatform); err != nil {
 			t.Fatal(err)
@@ -101,6 +102,37 @@ func TestQueryCostOfAPlatformGoingDown(t *testing.T) {
 	})
 }
 
+// The platform reads its whole list and it is empty, so it dropped every system
+// it fills: each is marked for its rules by the statement that notes it.
+func TestQueryCostOfAPlatformDroppingEverySystem(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name:         "a platform that fills a slot on every system lists none of them any more",
+		LocksPerItem: "the presence is written on each system in batches of 1,000 (recordPresenceWrite), and each write locks what it writes on",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw := servedFleet(t, db, items, true)
+			return func() error {
+				var ucc string
+				if err := db.Conn.QueryRow(context.Background(), `select id::text from component where name = 'ucc'`).Scan(&ucc); err != nil {
+					return err
+				}
+				_, err := gw.LandBatch(context.Background(), storage.IngestBatch{BatchID: "drops", Groups: []storage.IngestGroup{{
+					Writer: storage.OutpostWriter(ucc, "ep"), RecordRead: &storage.RecordReadWrite{Key: "ucc-room-id", Values: []string{}}}}})
+				return err
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var n int
+			if err := db.Conn.QueryRow(context.Background(), `select count(distinct system_id) from system_event_rule_due`).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n != items {
+				t.Errorf("%d systems are due, want %d", n, items)
+			}
+		},
+	})
+}
+
 func TestQueryCostOfDeletingAPlatform(t *testing.T) {
 	t.Parallel()
 	edits := storage.Edits{Components: all, Systems: all}
@@ -122,6 +154,72 @@ func TestQueryCostOfDeletingAPlatform(t *testing.T) {
 		},
 		Verify: func(t testing.TB, db *querycost.DB, items int) { filled(t, db, 0) },
 	})
+}
+
+// The rules run on one batch of systems, 200 at the most (defaultBatchSize), in a
+// fleet that grows: a pass over 5,000 systems is 25 of these, so what one reads
+// must be its own systems' and never the fleet's. Every system is linked twice to
+// the platform, the older link gone from its list, and has three members, one of
+// them in a slot. The platform has dropped none, so nothing opens.
+func TestQueryCostOfReadingAPlatformsLinksForTheRules(t *testing.T) {
+	t.Parallel()
+	const batch, fleet = 200, 10 // the systems due, and the systems for each item
+	r := querycost.Check(t, querycost.Path{
+		LogEveryPlan: true,
+		Name:         "the rules run on one batch of the systems a platform serves by two links",
+		LocksPerItem: "each system is evaluated under a lock of its own, 200 systems to a transaction (defaultBatchSize)",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw := servedFleet(t, db, fleet*items, true)
+			db.Exec(t, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
+				select upstream_component_id, upstream_instance || '-again', downstream_system_id, key_id, value || '-again', by from manages_relationship`)
+			db.Exec(t, `update manages_relationship_live set missing_since = now(), presence_written = 'missing'`)
+			db.Exec(t, `insert into manages_relationship_live (relationship_id, last_reported_at, presence_written)
+				select id, now(), 'live' from manages_relationship where value like '%-again'`)
+			db.Exec(t, `insert into component (name, product_id) select 'm-' || n, (select id from product where name = 'generic-device') from generate_series(1, 3 * $1::int) n`, fleet*items)
+			db.Exec(t, `insert into membership_relationship (upstream_component_id, downstream_system_id, by)
+				select c.id, s.id, 'hand' from generate_series(1, 3 * $1::int) n join component c on c.name = 'm-' || n join system s on s.name = 'room-' || ((n - 1) / 3 + 1)`, fleet*items)
+			db.Exec(t, `insert into system_slot (owner_kind, standard_id, name) select 'standard', id, 'screen' from standard where name = 'served'`)
+			db.Exec(t, `insert into slot_fill (system_id, slot_id, membership_relationship_id, position)
+				select m.downstream_system_id, (select id from system_slot where name = 'screen'), min(m.id::text)::uuid, 1 from membership_relationship m group by m.downstream_system_id`)
+			db.Exec(t, `insert into system_event_rule_due (system_id) select id from system where name like 'room-%' order by name limit $1`, batch)
+			for _, table := range []string{"manages_relationship", "manages_relationship_live", "component", "membership_relationship", "slot_fill", "system_event_rule_due"} {
+				db.Exec(t, `analyze `+table)
+			}
+			return func() error {
+				_, err := gw.CalcTick(context.Background())
+				return err
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var due, alarms int
+			if err := db.Conn.QueryRow(context.Background(), `select (select count(*) from system_event_rule_due), (select count(*) from alarm where cleared_at is null)`).Scan(&due, &alarms); err != nil {
+				t.Fatal(err)
+			}
+			if due != 0 || alarms != 0 {
+				t.Errorf("%d systems still due and %d alarms open, want none", due, alarms)
+			}
+		},
+	})
+	found := false
+	for sql, large := range r.Large.Costs {
+		if !strings.Contains(sql, "component_id as service_id") {
+			continue
+		}
+		found = true
+		small := r.Small.Costs[sql]
+		t.Logf("the slots of a batch read %d rows and %d pages among %d systems, and %d rows and %d pages among %d", small.Read, small.Pages, fleet*r.Small.Items, large.Read, large.Pages, fleet*r.Large.Items)
+		if large.Read < 0 {
+			t.Fatal("no plan was logged")
+		}
+		// A system here has 14 rows of its own: two fills, two links and their live
+		// rows, three members and their components, and itself.
+		if most := int64(30 * batch); large.Read > most {
+			t.Errorf("a batch of %d systems read %d rows among %d, want %d or fewer: it must read its own systems and not the fleet's\n%s", batch, large.Read, fleet*r.Large.Items, most, large.Plan)
+		}
+	}
+	if !found {
+		t.Error("the read of a batch's slots did not run")
+	}
 }
 
 // askingFleet is five rooms, each with one record of the platform "ucc" waiting
