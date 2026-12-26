@@ -38,10 +38,17 @@ func TestHealthReadsFollowTheListAndGetVerbs(t *testing.T) {
 		}
 	}
 
-	// The one-item reads of a location and a component are no longer lists.
-	for _, noun := range []string{"location", "component"} {
-		if c, _, _ := root.Find([]string{noun, "health", "list"}); c != nil && c.Name() == "list" {
-			t.Errorf("%s health list still exists; the item read is health get", noun)
-		}
+	// The one-item read of a location is not a list, and there is no list of them.
+	if c, _, _ := root.Find([]string{"location", "health", "list"}); c != nil && c.Name() == "list" {
+		t.Error("location health list still exists; the item read is health get")
+	}
+
+	// A component's list is of the ones its flag names (#4036), never one by its name.
+	of, _, err := root.Find([]string{"component", "health", "list"})
+	if err != nil || of.Name() != "list" || of.Flags().Lookup("component") == nil {
+		t.Fatalf("component health list: found %q, err %v; want the read of the components its flag names", of.CommandPath(), err)
+	}
+	if err := of.Args(of, []string{"x"}); err == nil {
+		t.Error("component health list x: accepted, want a name to be health get's")
 	}
 }

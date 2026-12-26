@@ -198,6 +198,22 @@ a location holding none or several renders its own subject card,
   line above a detail view: the subject card's header carries its facts. A list whose items hold
   their own queries iterates stable ids, never the objects a fresh read hands back: iterating
   objects rebuilt each card on every read, and each rebuilt card refetched, a request storm.
+- **An Overview only sums up (#4036).** The architect's rule: "Overview is for summarizing things. If
+  significant configuration or drill down or filtering and sorting is required, it belongs on a different
+  tab." A component's Overview keeps its alarms, its starred values, how it is collected and counts. A system's still
+  holds its components, map and rules. Each
+  count (`RelationshipCounts`) opens the tab with the filter that leaves just the rows it counted, so the
+  number and the list cannot differ. A tab with something pending wears the count, as in **Relationships (3)**.
+- **What a thing is joined to is one tree (#4036).** `RelationshipTree` lists what is linked, pending and
+  unmatched together, with one Status column, systems as top rows and their linked components folded under
+  them. It is the same tree as Explore's: both take the arrow keys from `lib/tree_keys.ts` and the row, header,
+  guide lines and folding arrow from `components/TreeRow.tsx`, and each keeps its own columns. What you can do to a row
+  is in its side panel. A list like this is not a table with a tab for each state.
+- **The word is pending (#4036).** It is what a link is until someone approves it, in the console, the API, the
+  CLI and the docs. No other word for it.
+- **A tab rail is one line at every width (#4036).** `TabRail` never wraps: on a phone the tabs scroll
+  sideways under a fade on the side that holds more, the active one is kept in view, and the page's control
+  stays beside them, with a short name when there is no room for the long one (`24h` for Last 24 hours).
 - **A fleet blade is its detail page, reflowed.** A component, system or location opened in a
   blade renders the body its page renders (`ComponentDetail`, `SystemDetail`, `LocationDetail`,
   each `{ id, host: "page" | "blade" }`, ADR-2423): the same sections, tabs and actions. The page

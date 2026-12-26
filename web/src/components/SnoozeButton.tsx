@@ -6,7 +6,7 @@ import Button from "./Button";
 import ActionFailure from "./ActionFailure";
 import { Moon } from "./icons";
 import { ALARM_TIMELINE_PREFIX, COMPONENT_ALARMS_PREFIX, FLEET_ALARMS_PREFIX, SNOOZE_PRESETS, SYSTEM_ALARMS_PREFIX, snoozeAlarm, snoozedUntilWords, unsnoozeAlarm, type AlarmOwner } from "../lib/alarms";
-import { SYSTEM_HEALTH_PREFIX } from "../lib/health";
+import { SYSTEM_HEALTH_PREFIX, componentHealthsQuery } from "../lib/health";
 import { fleetViewQuery } from "../lib/fleet";
 import { can, useMe } from "../lib/auth";
 import { describeError, fmtTime } from "../lib/format";
@@ -100,6 +100,7 @@ export function SnoozeControl(props: { componentId: string; owner?: AlarmOwner; 
       await revalidated([
         COMPONENT_ALARMS_PREFIX,
         fleetViewQuery.key,
+        componentHealthsQuery.key,
         FLEET_ALARMS_PREFIX,
         ALARM_TIMELINE_PREFIX,
         // A system's own alarms ride its health report (#3200).

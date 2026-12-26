@@ -57,6 +57,7 @@ export default function SimFaultMenu(props: {
 
   const item = (a: () => FaultAction) => (
     <Tooltip
+      through
       type="button"
       class={[inline() ? "btn btn-quiet btn-sm" : "w-full px-2 py-1.5 text-left text-[12px]", { "btn-danger": inline() && a().group === "restore" }]}
       content={a().hint}

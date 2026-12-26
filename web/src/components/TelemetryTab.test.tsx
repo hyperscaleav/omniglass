@@ -340,7 +340,7 @@ describe("TelemetryTab", () => {
       expect(await screen.findByRole("columnheader", { name: "Source" })).toBeInTheDocument();
       const seen = within(await screen.findByTestId("key-row-meeting-active")).getByTestId("upstream-link");
       expect(seen.textContent).toBe("managed by UCC Platform");
-      expect(within(seen).getByRole("link").getAttribute("href")).toMatch(new RegExp(`/components/${PID}$`));
+      expect(within(seen).getByRole("link").getAttribute("href")).toMatch(new RegExp(`/components/${PID}\\?tab=relationships$`));
       const hidden = within(screen.getByTestId("key-row-room-booked")).getByTestId("upstream-link");
       expect(hidden.textContent).toBe("managed by Hidden Platform");
       expect(within(hidden).queryByRole("link")).toBeNull();

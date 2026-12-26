@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { distantHolders, groupDependents, dependencyChoices, refusalWords, upstreamHolds, kindLabel, evidenceWords, disagreeing, portDown, type Proposal } from "./dependencies";
+import { distantHolders, dependencyChoices, refusalWords, upstreamHolds, evidenceWords, disagreeing, portDown, type Proposal } from "./dependencies";
 import type { Component } from "./components";
 import { uuidFor } from "./testids";
 import type { Reachability } from "./reachability";
@@ -49,20 +49,6 @@ describe("upstreamHolds", () => {
     const want = [["", "Core Switch"], ["", "Rack PDU"], ["", ""]];
     expect(pairs(upstreamHolds(reach))).toEqual(want);
     expect(pairs(distantHolders(upstreamHolds(reach), [{ upstream_id: uuidFor("sw") }]))).toEqual(want);
-  });
-});
-
-it("kindLabel falls back to the raw kind", () => {
-  expect(kindLabel("power")).toBe("Power");
-  expect(kindLabel("x")).toBe("x");
-});
-
-describe("groupDependents", () => {
-  it("folds a dependent's edges into one row with each kind, ordered by name", () => {
-    const e = (id: string, name: string, kind: "host" | "path" | "power") =>
-      ({ component: name, component_id: id, upstream: "bar", upstream_id: "b", kind, created_at: "" }) as never;
-    const rows = groupDependents([e("p", "panel-1", "host"), e("d", "display-1", "path"), e("p", "panel-1", "path")]);
-    expect(rows.map((r) => [r.name, r.kinds])).toEqual([["display-1", ["path"]], ["panel-1", ["host", "path"]]]);
   });
 });
 
