@@ -2116,3 +2116,38 @@ func TestQueryCostOfDeliveringTheNextMessage(t *testing.T) {
 		},
 	})
 }
+
+// A system's slots are read with each one's guard, names and ids both (#4009).
+// The read is one statement, for one system of ten slots in a fleet whose other
+// systems declare slots of their own.
+func TestQueryCostOfReadingASystemsSlots(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "read a system's ten slots with what each one takes, in a growing fleet",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into system (name) select 'cost-' || n from generate_series(0, $1::int) n`, items)
+			db.Exec(t, `insert into system_slot (owner_kind, system_id, name, label)
+				select 'system', y.id, 'slot-' || n, 'Slot ' || n from generate_series(1, 10) n, system y where y.name = 'cost-0'`)
+			db.Exec(t, `insert into system_slot (owner_kind, system_id, name, label)
+				select 'system', y.id, 'other', 'Other' from system y where y.name like 'cost-%' and y.name <> 'cost-0'`)
+			db.Exec(t, `insert into system_slot_type (slot_id, component_type_id) select s.id, t.id from system_slot s, component_type t where t.name = 'display' and t.namespace = 'builtin'`)
+			db.Exec(t, `insert into system_slot_product (slot_id, product_id) select s.id, p.id from system_slot s, product p where p.name = 'generic-device' and p.namespace = 'builtin'`)
+			db.Exec(t, `analyze`)
+			return func() error {
+				got, err := gw.EffectiveSlots(ctx, "cost-0", all, all)
+				if err != nil {
+					return err
+				}
+				if len(got) != 10 || len(got[0].AcceptedTypeIDs) != 1 || len(got[0].PinnedProductIDs) != 1 {
+					return fmt.Errorf("%d slots read, want 10, each with its type and product", len(got))
+				}
+				return nil
+			}
+		},
+	})
+}

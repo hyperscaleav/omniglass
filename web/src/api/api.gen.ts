@@ -5616,10 +5616,20 @@ export type SlotServiceBody = {
 
 export type EffectiveSlotBody = {
   /**
+     * accepted_standards' ids, index for index
+     * @nullable
+     */
+  accepted_standard_ids: string[] | null;
+  /**
      * For a slot that holds systems: the standards a filling system must be built to; empty accepts any system, built to a standard or not
      * @nullable
      */
   accepted_standards: string[] | null;
+  /**
+     * accepted_types' ids, index for index: what the assignment check compares, since an operator's type may share a shipped type's name
+     * @nullable
+     */
+  accepted_type_ids: string[] | null;
   /**
      * The component_types a filling component's product must be classified within (self or a descendant); empty accepts any type
      * @nullable
@@ -5648,6 +5658,11 @@ export type EffectiveSlotBody = {
   holds: EffectiveSlotBodyHolds;
   label: string;
   name: string;
+  /**
+     * pinned_products' ids, index for index
+     * @nullable
+     */
+  pinned_product_ids: string[] | null;
   /**
      * If set, a filling component's product must be one of these; empty accepts any product of an accepted type
      * @nullable

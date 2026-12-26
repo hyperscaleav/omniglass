@@ -76,18 +76,21 @@ func toSystemSlotBody(r *storage.SystemSlot) systemSlotBody {
 // came from, and its staffing today. assigned and understaffed are served rather
 // than left to the client so every surface reads staffing the same way.
 type effectiveSlotBody struct {
-	Name              string   `json:"name"`
-	Label             string   `json:"label"`
-	Quorum            int      `json:"quorum" doc:"How many working members the slot needs in this system: the system's override when it has one, else the declaration's. 0 makes the slot optional"`
-	Capacity          *int     `json:"capacity,omitempty" doc:"The most components the slot will accept; null means no upper bound beyond quorum"`
-	PositionLabels    []string `json:"position_labels" doc:"Human labels for each position within the slot, by index; empty when unlabeled"`
-	AcceptedTypes     []string `json:"accepted_types" doc:"The component_types a filling component's product must be classified within (self or a descendant); empty accepts any type"`
-	PinnedProducts    []string `json:"pinned_products" doc:"If set, a filling component's product must be one of these; empty accepts any product of an accepted type"`
-	Holds             string   `json:"holds" enum:"components,systems" doc:"What fills the slot: components, or systems. Any system the caller may update can fill it, not only one that sits inside this system. A system in a slot counts as satisfying unless it has an outage-level alarm"`
-	AcceptedStandards []string `json:"accepted_standards" doc:"For a slot that holds systems: the standards a filling system must be built to; empty accepts any system, built to a standard or not"`
-	Alternate         string   `json:"alternate,omitempty" doc:"The choice/alternate this slot joins, addressed as \"choice-name/alternate-name\" (#626); absent when the slot is unconditional. The same form the write body takes, so a read round-trips into a write"`
-	FromStandard      bool     `json:"from_standard" doc:"True when the slot is inherited from the system's standard; false when declared on the system"`
-	ExpectedInput     string   `json:"expected_input,omitempty" doc:"The input this slot is expected to show in this system: the system's override when it has one, else the declaration's; absent when neither declares one"`
+	Name                string   `json:"name"`
+	Label               string   `json:"label"`
+	Quorum              int      `json:"quorum" doc:"How many working members the slot needs in this system: the system's override when it has one, else the declaration's. 0 makes the slot optional"`
+	Capacity            *int     `json:"capacity,omitempty" doc:"The most components the slot will accept; null means no upper bound beyond quorum"`
+	PositionLabels      []string `json:"position_labels" doc:"Human labels for each position within the slot, by index; empty when unlabeled"`
+	AcceptedTypes       []string `json:"accepted_types" doc:"The component_types a filling component's product must be classified within (self or a descendant); empty accepts any type"`
+	PinnedProducts      []string `json:"pinned_products" doc:"If set, a filling component's product must be one of these; empty accepts any product of an accepted type"`
+	AcceptedTypeIDs     []string `json:"accepted_type_ids" doc:"accepted_types' ids, index for index: what the assignment check compares, since an operator's type may share a shipped type's name"`
+	PinnedProductIDs    []string `json:"pinned_product_ids" doc:"pinned_products' ids, index for index"`
+	Holds               string   `json:"holds" enum:"components,systems" doc:"What fills the slot: components, or systems. Any system the caller may update can fill it, not only one that sits inside this system. A system in a slot counts as satisfying unless it has an outage-level alarm"`
+	AcceptedStandards   []string `json:"accepted_standards" doc:"For a slot that holds systems: the standards a filling system must be built to; empty accepts any system, built to a standard or not"`
+	AcceptedStandardIDs []string `json:"accepted_standard_ids" doc:"accepted_standards' ids, index for index"`
+	Alternate           string   `json:"alternate,omitempty" doc:"The choice/alternate this slot joins, addressed as \"choice-name/alternate-name\" (#626); absent when the slot is unconditional. The same form the write body takes, so a read round-trips into a write"`
+	FromStandard        bool     `json:"from_standard" doc:"True when the slot is inherited from the system's standard; false when declared on the system"`
+	ExpectedInput       string   `json:"expected_input,omitempty" doc:"The input this slot is expected to show in this system: the system's override when it has one, else the declaration's; absent when neither declares one"`
 	// The declaration's own value and whether this system overrides it
 	// (#3206), so a surface can say the room differs from its standard.
 	ExpectedInputDefault    string `json:"expected_input_default,omitempty" doc:"The declaration's own expected input, whatever this system overrides it to"`
@@ -160,6 +163,9 @@ func toEffectiveSlotBody(e *storage.EffectiveSlot) effectiveSlotBody {
 		PositionLabels:          labels,
 		AcceptedTypes:           types,
 		PinnedProducts:          products,
+		AcceptedTypeIDs:         nonNil(e.AcceptedTypeIDs),
+		PinnedProductIDs:        nonNil(e.PinnedProductIDs),
+		AcceptedStandardIDs:     nonNil(e.AcceptedStandardIDs),
 		Holds:                   slotHoldsOf(e.Holds),
 		AcceptedStandards:       nonNil(e.AcceptedStandards),
 		Alternate:               e.Alternate,

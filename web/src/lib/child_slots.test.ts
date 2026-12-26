@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { childInSlot, offeredChildren } from "./child_slots";
-import type { EffectiveSlot } from "./system_slots";
 import type { System } from "./systems";
 import type { FleetHealth } from "./health";
 import { uuidFor } from "./testids";
@@ -8,11 +7,9 @@ import { uuidFor } from "./testids";
 const sys = (key: string, name: string, extra: Partial<System> = {}): System =>
   ({ id: uuidFor(key), name, label: name, actions: ["update"], ...extra }) as unknown as System;
 
-const slot = (extra: Partial<EffectiveSlot> = {}): EffectiveSlot =>
-  ({ name: "codecs", holds: "systems", accepted_standards: [], ...extra }) as unknown as EffectiveSlot;
-
 // A slot that holds systems takes any system the person may write, not only
-// this system's own children (#3636): membership says who fills it.
+// this system's own children (#3636): membership says who fills it. Which
+// standards it takes is slot_fit's to judge (#4009).
 describe("offeredChildren", () => {
   const room = sys("room", "room-101");
   const child = sys("child", "codec-a", { parent_id: uuidFor("room") } as Partial<System>);
@@ -20,38 +17,33 @@ describe("offeredChildren", () => {
   const top = sys("top", "codec-c");
 
   it("offers systems from anywhere, not only this system's children", () => {
-    const got = offeredChildren(uuidFor("room"), slot(), [], [room, child, elsewhere, top], undefined).map((s) => s.name);
+    const got = offeredChildren(uuidFor("room"), [], [room, child, elsewhere, top], undefined).map((s) => s.name);
     expect(got).toEqual(["codec-a", "codec-b", "codec-c"]);
   });
 
   it("never offers the platform system, which fills no slot", () => {
     const platform = sys("platform", "platform", { system_type: "platform" } as Partial<System>);
-    const got = offeredChildren(uuidFor("room"), slot(), [], [room, platform, top], undefined).map((s) => s.name);
+    const got = offeredChildren(uuidFor("room"), [], [room, platform, top], undefined).map((s) => s.name);
     expect(got).toEqual(["codec-c"]);
   });
 
   it("offers nothing for the platform system's own slots, which take no fill", () => {
     const platform = sys("platform", "platform", { system_type: "platform" } as Partial<System>);
-    const got = offeredChildren(uuidFor("platform"), slot(), [], [platform, room, top], undefined);
+    const got = offeredChildren(uuidFor("platform"), [], [platform, room, top], undefined);
     expect(got).toEqual([]);
   });
 
   it("never offers the system its own slot", () => {
-    const got = offeredChildren(uuidFor("room"), slot(), [], [room], undefined);
+    const got = offeredChildren(uuidFor("room"), [], [room], undefined);
     expect(got).toEqual([]);
   });
 
   it("leaves out a system already in one of this system's slots", () => {
     const health = { members: [{ kind: "system", id: uuidFor("elsewhere"), name: "codec-b", slot: "codecs" }] } as unknown as FleetHealth;
-    const got = offeredChildren(uuidFor("room"), slot(), [], [room, child, elsewhere], health).map((s) => s.name);
+    const got = offeredChildren(uuidFor("room"), [], [room, child, elsewhere], health).map((s) => s.name);
     expect(got).toEqual(["codec-a"]);
   });
 
-  it("keeps to the standards the slot names", () => {
-    const built = sys("built", "codec-d", { standard: "codec-kit" } as Partial<System>);
-    const got = offeredChildren(uuidFor("room"), slot({ accepted_standards: ["codec-kit"] } as Partial<EffectiveSlot>), [], [room, child, built], undefined).map((s) => s.name);
-    expect(got).toEqual(["codec-d"]);
-  });
 });
 
 describe("childInSlot", () => {

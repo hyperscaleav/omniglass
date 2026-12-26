@@ -6541,8 +6541,22 @@ components:
     EffectiveSlotBody:
       additionalProperties: false
       properties:
+        accepted_standard_ids:
+          description: accepted_standards' ids, index for index
+          items:
+            type: string
+          type:
+            - array
+            - "null"
         accepted_standards:
           description: "For a slot that holds systems: the standards a filling system must be built to; empty accepts any system, built to a standard or not"
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        accepted_type_ids:
+          description: "accepted_types' ids, index for index: what the assignment check compares, since an operator's type may share a shipped type's name"
           items:
             type: string
           type:
@@ -6595,6 +6609,13 @@ components:
           type: string
         name:
           type: string
+        pinned_product_ids:
+          description: pinned_products' ids, index for index
+          items:
+            type: string
+          type:
+            - array
+            - "null"
         pinned_products:
           description: If set, a filling component's product must be one of these; empty accepts any product of an accepted type
           items:
@@ -6653,8 +6674,11 @@ components:
         - position_labels
         - accepted_types
         - pinned_products
+        - accepted_type_ids
+        - pinned_product_ids
         - holds
         - accepted_standards
+        - accepted_standard_ids
         - from_standard
         - quorum_default
         - route_instances
