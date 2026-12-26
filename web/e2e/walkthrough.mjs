@@ -36,7 +36,8 @@
 // a highlight ring on the target, and a caption bar at the bottom carrying the
 // step's caption. A title card (title and description) opens the video. The
 // pace is a person's: a beat to read the caption, the glide, the action, a beat
-// to see its result; typing is keyed at a readable speed.
+// to see its result; typing is keyed at a readable speed. A goto is the other
+// way round: the page loads first and the caption goes up on it (#4074).
 //
 // Env: OG_E2E_BASE, OG_E2E_USER, OG_E2E_PASSWORD, and OG_TOKEN for a script's
 // setup (set by lab_pw). With LAB_SANDBOX, the console is a sandbox's
@@ -54,6 +55,7 @@ import {
   describeTarget,
   idProblem,
   locate,
+  openStep,
   parseWalkthrough,
   readMs,
   titleMs,
@@ -230,12 +232,21 @@ async function record(file, out) {
       // what was being waited on and that wait's own timeout.
       const phase = { name: 'act', timeoutMs: ACT_TIMEOUT };
       try {
-        // The caption goes up as play() starts; it stays until a person has
-        // had time to read it (readMs, #3360), and what a cli step printed.
-        const shownAt = Date.now();
-        Object.assign(bar, { index: step.n, start: shownAt, ms: readMs(step.caption) + step.hold });
-        await redraw();
-        const printed = await play(page, base, step, w.steps.length, cursor, phase, redraw);
+        // The caption stays until a person has had time to read it (readMs,
+        // #3360), and what a cli step printed, counted from when it goes up.
+        // play() says when that is (a goto loads first), and the bar moves to
+        // this step at the same moment.
+        // Called again (a reload is a new document), it only redraws.
+        let shownAt = 0;
+        const show = async () => {
+          if (!shownAt) {
+            shownAt = Date.now();
+            Object.assign(bar, { index: step.n, start: shownAt, ms: readMs(step.caption) + step.hold });
+          }
+          await redraw();
+          await overlay(page, 'caption', { text: step.caption, n: step.n, total: w.steps.length });
+        };
+        const printed = await play(page, base, step, cursor, phase, show, redraw);
         Object.assign(phase, { name: 'still', timeoutMs: null });
         await page.waitForTimeout(PACE.after);
         const name = stillName(step.n);
@@ -308,9 +319,11 @@ async function awaitReady(browser, base, storageState, ready) {
   }
 }
 
-// One step: the caption first, then the action with the cursor drawn to it.
-// Each phase is recorded in `phase` (its name and timeout) before it starts.
-async function play(page, base, step, total, cursor, phase, redraw = async () => {}) {
+// One step: the caption and the action, in openStep's order, with the cursor
+// drawn to it. `show` puts the caption up; `redraw` puts the bar back on a new
+// document. Each phase is recorded in `phase` (its name and timeout) before it
+// starts.
+async function play(page, base, step, cursor, phase, show, redraw) {
   const at = (name, timeoutMs) => Object.assign(phase, { name, timeoutMs });
   await overlay(page, 'ring', null);
   if (step.kind !== 'cli') {
@@ -320,8 +333,18 @@ async function play(page, base, step, total, cursor, phase, redraw = async () =>
     const wasDim = await overlay(page, 'dim', null);
     if (wasDim) await page.waitForTimeout(DIM_MS);
   }
-  await overlay(page, 'caption', { text: step.caption, n: step.n, total });
-  await page.waitForTimeout(PACE.read);
+  await openStep(step, {
+    caption: show,
+    read: () => page.waitForTimeout(PACE.read),
+    load: async () => {
+      at('load', ACT_TIMEOUT);
+      await page.goto(`${base}/web${step.path}`, { waitUntil: 'load', timeout: ACT_TIMEOUT });
+      // The new document's bar and cursor, as they stood before the load.
+      await redraw();
+      await overlay(page, 'cursor', { ...cursor, ms: 0 });
+    },
+    settle: () => page.waitForTimeout(PACE.load),
+  });
   switch (step.kind) {
     case 'cli': {
       // Run first, off camera, so a failure fails the step before anything is
@@ -341,21 +364,14 @@ async function play(page, base, step, total, cursor, phase, redraw = async () =>
       return shown.join('\n');
     }
     case 'goto':
-      at('load', ACT_TIMEOUT);
-      await page.goto(`${base}/web${step.path}`, { waitUntil: 'load', timeout: ACT_TIMEOUT });
-      await overlay(page, 'caption', { text: step.caption, n: step.n, total });
-      await redraw();
-      await overlay(page, 'cursor', { ...cursor, ms: 0 });
-      await page.waitForTimeout(PACE.load);
-      return;
+      return; // openStep loaded it
     case 'back':
     case 'reload':
-      // Like goto, a reload is a new document: the caption and cursor go up again.
+      // A reload is a new document: the caption and cursor go up again.
       at('act', ACT_TIMEOUT);
       if (step.kind === 'back') await page.goBack({ timeout: ACT_TIMEOUT });
       else await page.reload({ waitUntil: 'load', timeout: ACT_TIMEOUT });
-      await overlay(page, 'caption', { text: step.caption, n: step.n, total });
-      await redraw();
+      await show();
       await overlay(page, 'cursor', { ...cursor, ms: 0 });
       await page.waitForTimeout(PACE.load);
       return;
