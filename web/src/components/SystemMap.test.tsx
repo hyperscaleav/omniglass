@@ -108,6 +108,15 @@ describe("the system map's labels fit and do not collide (#1072)", () => {
     expect(await tipOf(screen.getByTestId("mapmarker-codec-1"))).not.toContain("nobody staffs");
   });
 
+  it.each([
+    ["says a dashed ring is unstaffed when every slot is in view", false, true],
+    ["does not say it when an occupant may be hidden", true, false],
+  ])("its hint %s", async (_title, unknown, says) => {
+    const empty = { ...markers[0], occupant: undefined, unknown };
+    render(() => <SystemMap decl={decl} markers={[empty]} member={member} />);
+    expect((await tipOf(screen.getByRole("button", { name: /Map/ }))).includes("nobody staffed")).toBe(says);
+  });
+
   it("a wide map keeps every label; a phone-width one collapses the labels that cannot fit to their icons", () => {
     const wide = within(mount(1280)).getAllByTestId(/^mapmarker-/);
     expect(wide.every((el) => el.querySelector("[data-maplabel]"))).toBe(true);
