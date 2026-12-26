@@ -8,6 +8,7 @@ import { argSummary, stepFailed, type Step } from "../lib/assistant";
 import { ChevronRight, TriangleAlert, Wrench } from "./icons";
 import type { Reachability } from "../lib/reachability";
 import { withBase } from "../lib/base";
+import { canFleet, useMe } from "../lib/auth";
 
 // OmnibotStep is one tool call in the omnibot panel (#1167): the tool, its
 // arguments, and its result. A tool in STEP_RENDERERS shows its result the way
@@ -71,6 +72,13 @@ function ComponentRows(p: { list: Placed[] }) {
   );
 }
 
+// The tool lists only what the person may read, so for one who may not read
+// every component an empty answer speaks for their scope alone (#4101).
+function NoComponents() {
+  const me = useMe();
+  return <p class="text-sm text-muted">{canFleet(me.data, "component", "read") ? "No components." : "No components in your scope."}</p>;
+}
+
 export const STEP_RENDERERS: Record<string, StepRenderer> = {
   "get-component": (r) =>
     isRef(r) ? (
@@ -85,7 +93,7 @@ export const STEP_RENDERERS: Record<string, StepRenderer> = {
     const list = (r as { components?: unknown })?.components;
     if (!Array.isArray(list) || !list.every(isRef)) return null;
     return (
-      <Show when={list.length > 0} fallback={<p class="text-sm text-muted">No components.</p>}>
+      <Show when={list.length > 0} fallback={<NoComponents />}>
         <ComponentRows list={list as Placed[]} />
       </Show>
     );

@@ -15,6 +15,7 @@ import { standardsQuery } from "../lib/standards";
 import { childChangeable, childInSlot, childRefusal, holdsSystems, offeredChildren } from "../lib/child_slots";
 import { componentMisfit, systemMisfit, type FitCatalog } from "../lib/slot_fit";
 import { componentTypesQuery } from "../lib/component_types";
+import { canFleet, useMe } from "../lib/auth";
 import { productsQuery } from "../lib/products";
 import { withBase } from "../lib/base";
 import {
@@ -108,6 +109,7 @@ const FITS_NAME = "badge-sm h-auto min-h-5 max-w-full leading-4 [overflow-wrap:a
 // system by uuid now, since its name is scoped to placement, not reliably
 // unique; systemSlots/systemHealth dual-accept either, ADR-0062).
 export default function SlotsPanel(props: { system: string; canUpdate: boolean }): JSX.Element {
+  const me = useMe();
   const q = useRead(systemSlotsQuery, () => [props.system] as const, { refetchOnFocus: false });
   const components = useRead(componentsQuery);
   const systems = useRead(systemsQuery);
@@ -506,9 +508,13 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
         <Show
           when={childrenFor(r()).length}
           fallback={
-            <p class="text-[11px] text-muted">
-              No system left to fill it{standardWords(r()) ? `, built to ${standardWords(r())}` : ""}.
-            </p>
+            // A child the person may not read is not in the list, so only a
+            // reader of every system is told none is left (#4101).
+            <Show when={canFleet(me.data, "system", "read")}>
+              <p class="text-[11px] text-muted">
+                No system left to fill it{standardWords(r()) ? `, built to ${standardWords(r())}` : ""}.
+              </p>
+            </Show>
           }
         >
           <div class="flex items-center gap-1.5">

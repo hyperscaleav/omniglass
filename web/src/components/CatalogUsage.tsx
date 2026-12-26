@@ -33,6 +33,9 @@ const link = (kind: DrawerKind, entity: Labelled & { id?: string }): UsedByRow =
 const noneUnknown = (me: ReturnType<typeof useMe>, resource: string, total: number | undefined) =>
   total === 0 && !canFleet(me.data, resource, "read");
 
+// A read that failed with nothing in hand has no count to show (#4104).
+const failed = (...reads: { isError: boolean; data: unknown }[]) => reads.some((r) => r.isError && r.data === undefined);
+
 // What a fleet group reads: a component filter's count and first rows. Disabled
 // (no group at all) for a caller who cannot read components.
 function useComponentGroup(label: string, filter: () => ComponentFilter, seeAll: () => string | undefined): () => UsedByGroup | undefined {
@@ -44,6 +47,7 @@ function useComponentGroup(label: string, filter: () => ComponentFilter, seeAll:
           label,
           count: q.data?.total ?? 0,
           loading: q.isPending,
+          failed: failed(q),
           rows: (q.data?.rows ?? []).map((c) => ({ key: c.id, element: <FleetLink kind="component" row={c} /> })),
           seeAll: seeAll() ? { href: seeAll()! } : undefined,
         }
@@ -68,7 +72,7 @@ export function ProductUsedBy(p: { name: string }): JSX.Element {
 export function VendorUsedBy(p: { name: string }): JSX.Element {
   const products = useProducts();
   const mine = createMemo(() => (products.data ?? []).filter((x) => x.vendor === p.name));
-  return <UsedBy groups={[{ label: "Products", count: mine().length, loading: products.isPending, rows: mine().map((x) => link("product", x)) }]} />;
+  return <UsedBy groups={[{ label: "Products", count: mine().length, loading: products.isPending, failed: failed(products), rows: mine().map((x) => link("product", x)) }]} />;
 }
 
 export function DriverUsedBy(p: { name: string }): JSX.Element {
@@ -78,7 +82,7 @@ export function DriverUsedBy(p: { name: string }): JSX.Element {
   return (
     <UsedBy
       groups={present([
-        { label: "Products", count: mine().length, loading: products.isPending, rows: mine().map((x) => link("product", x)) },
+        { label: "Products", count: mine().length, loading: products.isPending, failed: failed(products), rows: mine().map((x) => link("product", x)) },
         components(),
       ])}
     />
@@ -92,7 +96,7 @@ export function ComponentTypeUsedBy(p: { name: string }): JSX.Element {
   return (
     <UsedBy
       groups={present([
-        { label: "Products", count: mine().length, loading: products.isPending, rows: mine().map((x) => link("product", x)) },
+        { label: "Products", count: mine().length, loading: products.isPending, failed: failed(products), rows: mine().map((x) => link("product", x)) },
         components(),
       ])}
     />
@@ -108,6 +112,7 @@ export function StandardUsedBy(p: { name: string; label: string }): JSX.Element 
           label: "Systems",
           count: q.data?.total ?? 0,
           loading: q.isPending,
+          failed: failed(q),
           rows: (q.data?.rows ?? []).map((s) => ({ key: s.id, element: <FleetLink kind="system" row={s} /> })),
           seeAll: { href: exploreHref("standard", [p.label]) },
         }
@@ -133,10 +138,10 @@ export function KeyUsedBy(p: { lane: "metric" | "property"; name: string }): JSX
   return (
     <UsedBy
       groups={present([
-        { label: "Products that declare it", count: (declaring.data ?? []).length, loading: declaring.isPending, rows: (declaring.data ?? []).map((x) => link("product", x)) },
-        { label: "Drivers that collect it", count: collectors().length, loading: drivers.isPending, rows: collectors().map((d) => link("driver", d)) },
+        { label: "Products that declare it", count: (declaring.data ?? []).length, loading: declaring.isPending, failed: failed(declaring), rows: (declaring.data ?? []).map((x) => link("product", x)) },
+        { label: "Drivers that collect it", count: collectors().length, loading: drivers.isPending, failed: failed(drivers), rows: collectors().map((d) => link("driver", d)) },
         canRules()
-          ? { label: "Rules that read it", count: ruleRows().length, loading: eventRules.isPending || calcRules.isPending, rows: ruleRows() }
+          ? { label: "Rules that read it", count: ruleRows().length, loading: eventRules.isPending || calcRules.isPending, failed: failed(eventRules, calcRules), rows: ruleRows() }
           : undefined,
       ])}
     />
@@ -146,7 +151,7 @@ export function KeyUsedBy(p: { lane: "metric" | "property"; name: string }): JSX
 export function CommandTypeUsedBy(p: { name: string }): JSX.Element {
   const drivers = useDrivers();
   const mine = createMemo(() => driversOffering(drivers.data ?? [], p.name));
-  return <UsedBy groups={[{ label: "Drivers that offer it", count: mine().length, loading: drivers.isPending, rows: mine().map((d) => link("driver", d)) }]} />;
+  return <UsedBy groups={[{ label: "Drivers that offer it", count: mine().length, loading: drivers.isPending, failed: failed(drivers), rows: mine().map((d) => link("driver", d)) }]} />;
 }
 
 export function SeverityUsedBy(p: { name: string }): JSX.Element {
@@ -155,7 +160,7 @@ export function SeverityUsedBy(p: { name: string }): JSX.Element {
   const mine = createMemo(() => (eventRules.data ?? []).filter((r) => r.severity === p.name));
   return (
     <Show when={can(me.data, "rule", "read")}>
-      <UsedBy groups={[{ label: "Rules", count: mine().length, loading: eventRules.isPending, rows: mine().map((r) => link("event_rule", r)) }]} />
+      <UsedBy groups={[{ label: "Rules", count: mine().length, loading: eventRules.isPending, failed: failed(eventRules), rows: mine().map((r) => link("event_rule", r)) }]} />
     </Show>
   );
 }
@@ -166,7 +171,7 @@ export function NotificationTypeUsedBy(p: { name: string }): JSX.Element {
   const mine = createMemo(() => (actionRules.data ?? []).filter((r) => r.notification_type === p.name));
   return (
     <Show when={can(me.data, "rule", "read")}>
-      <UsedBy groups={[{ label: "Action rules", count: mine().length, loading: actionRules.isPending, rows: mine().map((r) => link("action_rule", r)) }]} />
+      <UsedBy groups={[{ label: "Action rules", count: mine().length, loading: actionRules.isPending, failed: failed(actionRules), rows: mine().map((r) => link("action_rule", r)) }]} />
     </Show>
   );
 }

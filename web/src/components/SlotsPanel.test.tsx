@@ -83,7 +83,7 @@ const components: Comp[] = [
   { id: uuidFor("c-3"), name: "disp-1", label: "Display 1", system: "boardroom", system_count: 1 },
 ];
 
-const owner: Me = { user: { id: "p", kind: "person" }, permissions: [">"], grants: [] };
+const owner: Me = { user: { id: "p", kind: "person" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 
 // The health read's own arithmetic for the same three slots above, the
 // occupancy-aware counterpart of the slots read's understaffed: satisfying,
@@ -890,9 +890,9 @@ describe("a slot that holds systems", () => {
     members: [{ kind: "system", id: uuidFor("half-a"), name: "half-a", health: "outage", slot: "half", outside_slot: false, alarms: [] }],
     slots: [{ ...health.slots![0], name: "half", label: "Room half", assigned_to: ["half-a"], down: ["half-a"] }],
   };
-  async function mountHalf(opts: { slot?: EffectiveSlot; systems?: System[]; health?: FleetHealth; canUpdate?: boolean; routes?: Table } = {}) {
+  async function mountHalf(opts: { slot?: EffectiveSlot; systems?: System[]; health?: FleetHealth; canUpdate?: boolean; routes?: Table; me?: Me } = {}) {
     const server = serve({
-      "/auth/me": owner,
+      "/auth/me": opts.me ?? owner,
       "/systems/{name}/slots": { system: "boardroom", slots: [opts.slot ?? half] },
       "/components": { components },
       "/systems": { systems: opts.systems ?? fleet },
@@ -955,6 +955,14 @@ describe("a slot that holds systems", () => {
     const { getByText, queryByLabelText } = await mountHalf({ systems: [system, sys("half-a")] });
     expect(queryByLabelText("System to fill half")).toBeNull();
     expect(getByText("No system left to fill it, built to Divisible half.")).toBeTruthy();
+  });
+
+  // A child system the person may not read is not in the list, so none offered
+  // is not known to be none left (#4101).
+  it("does not say there is no system left to a person who may not read them all", async () => {
+    const { queryByText, queryByLabelText } = await mountHalf({ systems: [system, sys("half-a")], me: { ...owner, fleet_permissions: [] } });
+    expect(queryByLabelText("System to fill half")).toBeNull();
+    expect(queryByText(/No system left/)).toBeNull();
   });
 
   // Filling a slot changes the child too, so it takes update on both.

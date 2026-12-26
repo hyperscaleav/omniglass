@@ -24,7 +24,7 @@ import { systemHealthQuery } from "../lib/health";
 import { canHoldChildren } from "../lib/location_type_graph";
 import { ancestorsOf, buildOutline, entriesOf, rootAt, type OutlineEntry, type LocationNode } from "../lib/outline";
 import { buildPredicate, parseChips, tagFilterKeys, type Chip, type FilterKey } from "../lib/predicate";
-import { ATTENTION, ATTENTION_CHIP, attentionCount, attentionParts } from "../lib/attention";
+import { ATTENTION, ATTENTION_CHIP, attentionCount, attentionParts, calmWords } from "../lib/attention";
 import OutlineName, { type NameKind } from "./OutlineName";
 import { describeError } from "../lib/format";
 import { entityLabel } from "../lib/entities";
@@ -351,7 +351,7 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
                   <Button size="sm" intent={attentionOn() ? "action" : "quiet"} pressed={attentionOn()} onClick={toggleAttention} title="Show only what needs attention">
                     <span data-testid="attention-dot" class="h-[7px] w-[7px] rounded-full bg-warning" aria-hidden="true" />
                     <span>
-                      <Show when={needing().total > 0} fallback="Nothing needs attention">
+                      <Show when={needing().total > 0} fallback={calmWords(seesEvery("system") && seesEvery("component"))}>
                         <For each={attentionParts(needing())}>
                           {(p, i) => <>{i() > 0 ? ", " : ""}<span class="font-data">{p.n}</span> {p.noun}</>}
                         </For>

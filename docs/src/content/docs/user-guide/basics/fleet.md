@@ -114,7 +114,8 @@ itself the filter: it keeps what is in outage or degraded, and it is the same
 health chip the bar shows. Its words are what it counts (**2 systems, 3 components need
 attention**) and its number is the number of rows pressing it leaves, from one count that
 Home's **Need attention** card reads too, so the two cannot disagree. The chip keeps its amber
-dot while pressed.
+dot while pressed. When nothing does, both say **Nothing needs attention**, and add **in your
+scope** for someone who may not read every system and component.
 
 What the filter bar does **not** offer is a location facet. Filtering on live state (a
 health, a standard, a type, a name) is exploring; naming the part of your fleet to include

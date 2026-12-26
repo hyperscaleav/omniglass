@@ -40,8 +40,13 @@ export function attentionParts(c: AttentionCount): { n: number; noun: string }[]
   return out;
 }
 
-export function attentionPhrase(c: AttentionCount): string {
-  if (c.total === 0) return "Nothing needs attention";
+// What a count of none says. The fleet view holds only what the reader may
+// read, so for one who may not read every system and component it speaks for
+// their scope alone (#4101).
+export const calmWords = (seesAll: boolean): string => (seesAll ? "Nothing needs attention" : "Nothing needs attention in your scope");
+
+export function attentionPhrase(c: AttentionCount, seesAll: boolean): string {
+  if (c.total === 0) return calmWords(seesAll);
   return `${attentionParts(c).map((p) => `${p.n} ${p.noun}`).join(", ")} ${c.total === 1 ? "needs" : "need"} attention`;
 }
 

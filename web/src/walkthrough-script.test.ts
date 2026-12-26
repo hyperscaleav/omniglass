@@ -566,7 +566,7 @@ describe("waits on count-dependent copy", () => {
   const wait = (target: unknown) => [{ goto: "/", caption: "a" }, { wait: target, caption: "b" }];
   it("matches the attention phrase in each of its forms, so a rewording cannot slip past", () => {
     for (const [systems, components] of [[0, 0], [1, 0], [0, 1], [2, 0], [1, 1], [3, 2]]) {
-      const phrase = attentionPhrase({ systems, components, total: systems + components });
+      const phrase = attentionPhrase({ systems, components, total: systems + components }, true);
       expect(countCopyIn(phrase), phrase).toBe(true);
     }
   });

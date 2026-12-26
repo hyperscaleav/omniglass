@@ -828,6 +828,19 @@ describe("the need-attention chip", () => {
     expect(results()).toHaveLength(4);
   });
 
+  // The button shows with nothing to count only while its filter is on. The
+  // fleet view lists only what the person may read (#4101).
+  it.each([
+    ["may read every system and component", ["system:read", "component:read"], "Nothing needs attention"],
+    ["may not", [], "Nothing needs attention in your scope"],
+  ])("says so in words true for a person who %s", async (_who, fleetPerms, words) => {
+    const calm = { locations: [loc("quiet", "Quiet Room", "room")], systems: [sys("s-quiet", "Quiet", "quiet", "healthy")] } as unknown as FleetView;
+    const me: Me = { ...owner, permissions: ["system:read", "component:read"], fleet_permissions: fleetPerms };
+    const chips = encodeURIComponent(JSON.stringify([{ key: "health", op: "eq", values: ["outage", "degraded"] }]));
+    await mount(`/web/explore?chips=${chips}`, me, calm, false, []);
+    await waitFor(() => expect(within(screen.getByTestId("explore-counts")).getByRole("button", { name: /attention/ }).textContent).toBe(words));
+  });
+
   it("keeps its amber dot while pressed", async () => {
     await mount();
     await screen.findByRole("tree");
