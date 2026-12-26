@@ -70,6 +70,11 @@ export function toggleFault(faults: readonly DeviceFault[], name: string, on: bo
 // faultWords is one planted fault as the summary says it.
 const faultWords = (f: DeviceFault) => (f.input ? `${f.name} on ${f.input}` : f.name);
 
+// mayChangeSim is whether the caller may break, repair and send to a simulated
+// component: the row's own answer, by the checks the routes make. The bare
+// permission says only that it is held somewhere (ADR-4076).
+export const mayChangeSim = (sim: Pick<SimComponent, "actions"> | undefined): boolean => sim?.actions?.includes("update") ?? false;
+
 // Every simulation read is named under this prefix, so one revalidate reaches them all.
 export const SIMULATION_KEY = "simulation";
 export const simulationQuery = query(getSimulation, SIMULATION_KEY);

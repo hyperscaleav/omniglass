@@ -3,12 +3,16 @@ package storage
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/netip"
+	"net/url"
+	"slices"
+	"strings"
 	"sync"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/hyperscaleav/omniglass/internal/scope"
 )
 
 // ComponentSimOutpost is the outpost whose simulator would serve a component (by
@@ -16,17 +20,70 @@ import (
 // on one. Empty when no endpoint of the component is placed on an outpost, so
 // nothing simulates it.
 func (p *PG) ComponentSimOutpost(ctx context.Context, componentID string) (string, error) {
-	var outpost string
-	err := p.pool.QueryRow(ctx, `select n.name from endpoint i `+placementForSQL("i", "pl", `select id from endpoint where component = $1`)+`
+	outposts, err := p.simOutposts(ctx, []string{componentID})
+	if err != nil || len(outposts) == 0 {
+		return "", err
+	}
+	return outposts[0], nil
+}
+
+// simOutposts is every outpost the components' endpoints are placed on, the one
+// the first-named endpoint is on first.
+func (p *PG) simOutposts(ctx context.Context, ids []string) ([]string, error) {
+	rows, err := p.pool.Query(ctx, `select n.name from endpoint i `+placementForSQL("i", "pl", `select id from endpoint where component = any($1::uuid[])`)+`
 		join outpost n on n.user_id = pl.outpost_id
-		where i.component = $1 order by i.name limit 1`, componentID).Scan(&outpost)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
-	}
+		group by n.name order by min(i.name), n.name`, ids)
 	if err != nil {
-		return "", fmt.Errorf("storage: sim outpost of %s: %w", componentID, err)
+		return nil, fmt.Errorf("storage: sim outposts: %w", err)
 	}
-	return outpost, nil
+	outposts, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("storage: sim outposts: %w", err)
+	}
+	return outposts, nil
+}
+
+// SplitSimDevices is, for those of the components (by already-resolved id) whose
+// endpoints are on more than one outpost, every simulation that answers for one
+// of them on any. It is read over everything, to check a change against and
+// never to hand a caller. A component has one placement of its own, so its
+// endpoints are apart only where they name different outposts, and for the rest,
+// nearly every component, this is one read of their endpoints.
+func (p *PG) SplitSimDevices(ctx context.Context, ids []string) ([]SimDevice, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := p.pool.Query(ctx, `
+		select component::text from endpoint
+		where component = any($1::uuid[]) and transport not in (`+pushTransportsSQL+`)
+		group by component having count(distinct (coalesce(outpost_id::text, ''), pinned_to_server)) > 1`, ids)
+	if err != nil {
+		return nil, fmt.Errorf("storage: split sim devices: %w", err)
+	}
+	split, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("storage: split sim devices: %w", err)
+	}
+	if len(split) == 0 {
+		return nil, nil
+	}
+	outposts, err := p.simOutposts(ctx, split)
+	if err != nil {
+		return nil, err
+	}
+	placed, err := p.placedSimDevices(ctx, outposts)
+	if err != nil {
+		return nil, err
+	}
+	var out []SimDevice
+	for _, name := range outposts {
+		for _, d := range foldAliases(placed[name], func(string) bool { return true }) {
+			if slices.ContainsFunc(split, d.AnswersFor) {
+				out = append(out, d)
+			}
+		}
+	}
+	return out, nil
 }
 
 // SimAddressesInUse is every host an endpoint targets, so a new simulated
@@ -184,4 +241,121 @@ func claimSimAddress(ctx context.Context, tx pgx.Tx, outpostID string, component
 		}
 	}
 	return rows.Err()
+}
+
+// SimAddressOutOfReachError is ErrSimAddressOutOfReach with the address. It
+// carries nothing of the component that uses it, which the caller may not know.
+type SimAddressOutOfReachError struct{ Address string }
+
+func (e *SimAddressOutOfReachError) Error() string {
+	return fmt.Sprintf("%s: %s", ErrSimAddressOutOfReach.Error(), e.Address)
+}
+
+func (e *SimAddressOutOfReachError) Is(target error) bool { return target == ErrSimAddressOutOfReach }
+
+// simReach is what a caller aiming an endpoint may do: endpoints is the scope of
+// the write itself (endpoint:create or endpoint:update), simulations their
+// simulation:update.
+type simReach struct{ endpoints, simulations scope.Set }
+
+// simulatedHost is the simulated address an endpoint's params target, in its one
+// plain spelling, or "" when they target none. The target is read every way a
+// collector dials it: as host[:port], and as the authority of a URL.
+func simulatedHost(params []byte) string {
+	target := endpointTargetText(params)
+	hosts := []string{strings.Trim(TargetHost(target), "[]")}
+	if u, err := url.Parse("//" + target); err == nil {
+		hosts = append(hosts, u.Hostname())
+	}
+	for _, h := range hosts {
+		if addr, err := netip.ParseAddr(h); err == nil && simBlock.Contains(addr.Unmap()) {
+			return addr.Unmap().String()
+		}
+	}
+	return ""
+}
+
+// endpointTargetText is the target an endpoint's params name, or "".
+func endpointTargetText(params []byte) string {
+	var p struct {
+		Target string `json:"target"`
+	}
+	if err := json.Unmarshal(params, &p); err != nil {
+		return ""
+	}
+	return p.Target
+}
+
+// checkSimAddressSpelling refuses a simulated address written any other way than
+// plainly ([127.60.0.2]:22 or ::ffff:127.60.0.2, say), so each has one spelling
+// and the checks and reads that compare them by text cannot miss one. It reads
+// the target as stored, since splitting off a port drops the brackets.
+func checkSimAddressSpelling(params []byte) error {
+	host := simulatedHost(params)
+	if got, _, _ := strings.Cut(endpointTargetText(params), ":"); host == "" || got == host {
+		return nil
+	}
+	return fmt.Errorf("params.target: write the simulated address as %s", host)
+}
+
+// simAddressUsersSQL is the components, other than $2, with an endpoint aimed at
+// the simulated address $1, read by endpoint_sim_host_idx, whose condition it
+// repeats.
+const simAddressUsersSQL = `
+	select distinct component::text from endpoint
+	where params->>'target' ~ '^127\.60\.[0-9]{1,3}\.[0-9]{1,3}(:|$)' and split_part(params->>'target', ':', 1) = $1
+	  and component is not null and ($2::uuid is null or component <> $2::uuid)`
+
+// checkSimAddressReach refuses an endpoint aimed at a simulated address that a
+// component outside the caller's reach already uses (ADR-4076), since one
+// simulation answers for every component at an address. Another component there
+// is in reach when the caller's endpoint scope covers it and, for a caller who
+// may change the simulation of the component they aim, their simulation:update
+// covers it too. Every endpoint counts, a probe as much as an attach, and
+// wherever it is placed, since a placement can change later. An address off the
+// simulated block is never refused: real components may share one.
+func checkSimAddressReach(ctx context.Context, tx pgx.Tx, component *string, params []byte, reach simReach) error {
+	host := simulatedHost(params)
+	if host == "" || (reach.endpoints.All && (reach.simulations.All || reach.simulations.Empty())) {
+		return nil
+	}
+	for _, set := range []scope.Set{reach.endpoints, reach.simulations} {
+		if err := checkScopeWiring(set, componentConfig.resource); err != nil {
+			return err
+		}
+	}
+	// The lock a claim takes, so two writes at once see each other's row.
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext($1))`, simAddressClaimKey); err != nil {
+		return fmt.Errorf("storage: take sim address claim lock: %w", err)
+	}
+	rows, err := tx.Query(ctx, simAddressUsersSQL, host, component)
+	if err != nil {
+		return fmt.Errorf("storage: components at sim address: %w", err)
+	}
+	others, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return fmt.Errorf("storage: components at sim address: %w", err)
+	}
+	if len(others) == 0 {
+		return nil
+	}
+	ids := slices.Clone(others)
+	if component != nil {
+		ids = append(ids, *component)
+	}
+	attach, err := inScopeIDs(ctx, tx, componentTable, others, reach.endpoints)
+	if err != nil {
+		return err
+	}
+	change, err := inScopeIDs(ctx, tx, componentTable, ids, reach.simulations)
+	if err != nil {
+		return err
+	}
+	changesOwn := component != nil && change[*component]
+	for _, id := range others {
+		if !attach[id] || (changesOwn && !change[id]) {
+			return &SimAddressOutOfReachError{Address: host}
+		}
+	}
+	return nil
 }

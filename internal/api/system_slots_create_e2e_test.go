@@ -343,3 +343,43 @@ func sortedStrings(xs []string) []string {
 	sort.Strings(out)
 	return out
 }
+
+// TestCreateSystemAimsOnlyAtASimulationInReach: a system create attaches its
+// components under the caller's own simulation:update, as POST /endpoints does
+// (ADR-4076), so an address a component outside their reach uses is refused with
+// nothing landing, and a free one lands.
+func TestCreateSystemAimsOnlyAtASimulationInReach(t *testing.T) {
+	t.Parallel()
+	f := newInstFixture(t)
+	all := scope.Set{All: true}
+	hq, outpost := "hq", "edge-1"
+	other, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "other-panel", LocationName: &hq}, all, all, all, all, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &other.ID, Outpost: &outpost,
+		Params: []byte(`{"target":"127.60.0.2:51325"}`)}, all); err != nil {
+		t.Fatal(err)
+	}
+	f.c.do(f.owner, http.MethodPost, "/standards", map[string]any{"name": "huddle", "label": "Huddle"}, http.StatusCreated)
+	f.c.do(f.owner, http.MethodPatch, "/standards/local/huddle/slots/touch", map[string]any{
+		"label": "Touch", "quorum": 1, "accepted_types": []string{"touch-panel"}, "pinned_products": []string{"newtron-panel-7"},
+	}, http.StatusOK)
+	system := func(host string) map[string]any {
+		return map[string]any{"standard_id": "huddle", "location": "annex", "system_type_id": "meeting", "outpost": outpost,
+			"slots": map[string]any{"touch": map[string]any{"product": "newtron-panel-7", "attach": []map[string]string{{"host": host}}}}}
+	}
+	// Creates systems and endpoints everywhere, and changes simulations in the annex.
+	who := userWithGrants(t, f.ctx, f.dsn, "aims", []grant{{role: "no-bind", scopeKind: "all"},
+		{role: "operator", scopeKind: "location", scopeID: entityID(t, f.c, f.owner, "/locations", "annex")}})
+	const landed = `select (select count(*) from system) + (select count(*) from component) + (select count(*) from endpoint)`
+	before := f.count(landed)
+	body := string(f.c.do(who, http.MethodPost, "/systems", system("127.60.0.2"), http.StatusForbidden))
+	if !strings.Contains(body, "simulated address 127.60.0.2") || strings.Contains(body, "other-panel") || strings.Contains(body, other.ID) {
+		t.Errorf("the refusal must name the address and no component: %s", body)
+	}
+	if n := f.count(landed); n != before {
+		t.Errorf("a refused system left %d rows", n-before)
+	}
+	f.c.do(who, http.MethodPost, "/systems", system("127.60.0.3"), http.StatusCreated)
+}

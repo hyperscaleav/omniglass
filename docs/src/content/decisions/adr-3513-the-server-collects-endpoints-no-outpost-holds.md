@@ -25,7 +25,8 @@ refs: [3513, 3511]
   private address ranges (`server_private_ranges_allowed`, default allowed). The server's engine
   always dials through an address guard: loopback, link-local and cloud metadata addresses and the
   server's own interface addresses (read at each engine start) are never dialed, and the private ranges follow `server_private_ranges_allowed`, which applies to a running
-  server within about 15 seconds. An outpost has no guard.
+  server within about 15 seconds. An outpost has no guard, but for one rule
+  both keep since [ADR-4076](/developer/architecture/decisions/adr-4076/): no host name for a simulated address.
 - **In a cluster:** the engine runs on one server at a time, the holder of the `server-collection`
   lease. Command health is read on a separate lease (`command-health`), so with more than one server
   its figures can land on the platform component of a server that is not running the engine. This is

@@ -107,7 +107,7 @@ func TestCreateSimSystem(t *testing.T) {
 	if n := count(`select count(*) from slot_fill where system_id = (select id from system where name = '` + got.System.Name + `')`); n != 3 {
 		t.Fatalf("%d slot assignments, want 3", n)
 	}
-	devs, err := gw.OutpostSimDevices(ctx, "edge", all)
+	devs, err := gw.OutpostSimDevices(ctx, "edge", all, all)
 	if err != nil || len(devs) != 3 {
 		t.Fatalf("outpost lists %d simulated components (%v), want 3", len(devs), err)
 	}

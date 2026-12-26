@@ -984,15 +984,18 @@ type Gateway interface {
 	RecordCommandExecution(ctx context.Context, name string, commandID int64, execErr, reply string) error
 	// SweepCommandSettlements judges issued commands whose settle window has passed.
 	SweepCommandSettlements(ctx context.Context) error
-	// OutpostSimDevices lists the components a simulator beside the outpost serves,
-	// within the component read scope.
 	// EnsureMachine and SetMachineToken are the trusted lane's
 	// (#1370): a service user found or created by name, and its one
 	// token, replacing any before it.
 	EnsureMachine(ctx context.Context, actorID, name string) (string, error)
 	EnsureRole(ctx context.Context, actorID string, r Role) error
 	SetMachineToken(ctx context.Context, actorID, name string, hash []byte, prefix string) (bool, error)
-	OutpostSimDevices(ctx context.Context, name string, read scope.Set) ([]SimDevice, error)
+	// OutpostSimDevices lists the components a simulator beside the outpost
+	// serves that both the caller's component:read and simulation:read reach.
+	OutpostSimDevices(ctx context.Context, name string, read, simRead scope.Set) ([]SimDevice, error)
+	// OutpostsSimDevices is OutpostSimDevices for many outposts, keyed by name,
+	// with the caller's reach checked once for them all.
+	OutpostsSimDevices(ctx context.Context, names []string, read, simRead scope.Set) (map[string][]SimDevice, error)
 	// ComponentPlaces reads each component's primary system and place names, keyed
 	// by id (#1724): the Platform health simulation table's tiebreak between
 	// devices that share a name.
@@ -1010,12 +1013,14 @@ type Gateway interface {
 	// GetSimImpairment and SetSimImpairment read and record what is broken on
 	// a simulated component (by resolved id; the caller checks scope).
 	GetSimImpairment(ctx context.Context, componentID string) (impair.Impairment, error)
-	SetSimImpairment(ctx context.Context, actorID, componentID string, imp impair.Impairment) (impair.Impairment, error)
-	// ComponentSimOutpost, SimAddressesInUse and AuditSimOperation back the
+	SetSimImpairment(ctx context.Context, actorID, componentID string, imp impair.Impairment, also ...SimAlso) (impair.Impairment, error)
+	// ComponentSimOutpost, SplitSimDevices, SimAddressesInUse and AuditSimOperation back the
 	// console's simulation surfaces: the outpost whose simulator serves a
-	// component, the addresses a new simulated device must avoid, and the
+	// component, what answers for a component on more than one outpost, the
+	// addresses a new simulated device must avoid, and the
 	// audit row for an operation fired at one.
 	ComponentSimOutpost(ctx context.Context, componentID string) (string, error)
+	SplitSimDevices(ctx context.Context, ids []string) ([]SimDevice, error)
 	SimAddressesInUse(ctx context.Context) (map[string]bool, error)
 	AuditSimOperation(ctx context.Context, actorID, componentID string, op any) error
 	WithSimAddressLock(ctx context.Context, fn func() error) error

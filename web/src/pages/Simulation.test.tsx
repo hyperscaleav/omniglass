@@ -43,8 +43,16 @@ const DSP = uuidFor("sim-dsp");
 
 const simRow = (id: string, name: string, hits: number, extra: Partial<SimComponent> = {}): SimComponent => ({
   component_id: id, component: name, product: "boreal-edge-55", address: "127.60.0.2", serving: true, status: "running",
-  hits, hits_by_protocol: hits ? { snmp: hits } : {}, impaired: false, last_protocol: hits ? "snmp" : undefined, ...extra,
+  hits, hits_by_protocol: hits ? { snmp: hits } : {}, impaired: false, last_protocol: hits ? "snmp" : undefined, actions: ["update"], ...extra,
 });
+
+// An operator of one location: the permission is held somewhere, so only each
+// row's actions say where (#4076).
+const localOperator: Me = { user: { id: "u-op", kind: "person" }, person: { username: "operator-hq" }, permissions: ["*:read", "simulation:update"], grants: [] };
+// readOnly is an answer as the server gives it to one who may not change it.
+const readOnly = (row: SimComponent): SimComponent => ({ ...row, actions: undefined });
+const readOnlyFleet = (f: SimFleet): SimFleet => ({ ...f, outposts: (f.outposts ?? []).map((o) => ({ ...o, components: (o.components ?? []).map(readOnly) })) });
+const readOnlySim = (c: ComponentSim): ComponentSim => ({ ...c, activity: c.activity && readOnly(c.activity) });
 
 const fleet = (hits: [number, number], connected = true): SimFleet => ({
   connected,
@@ -553,9 +561,11 @@ describe("the simulated component drawer", () => {
     expect((screen.getByRole("button", { name: "Save impairment" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("gives a reader the facts and no controls", async () => {
-    stubFetch();
-    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />, viewer);
+  it.each([["a viewer", viewer], ["an operator of another location", localOperator]] as const)("gives %s the facts and no controls", async (_who, me) => {
+    stubFetch({ [`GET /components/${DISPLAY}/simulation`]: readOnlySim(componentSim) });
+    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />, me);
+    await screen.findByTestId("sim-faults");
+    expect(screen.queryByTestId("sim-fault-actions")).toBeNull();
     await openTab("Impairments");
     await screen.findByTestId("sim-impairment");
     expect(screen.queryByRole("button", { name: "Save impairment" })).toBeNull();
@@ -748,7 +758,7 @@ describe("the simulated component drawer's writes", () => {
   });
 
   it("gives a user who may remove but not impair a Remove-only rail", async () => {
-    stubFetch();
+    stubFetch({ [`GET /components/${DISPLAY}/simulation`]: readOnlySim(componentSim) });
     await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />, remover);
     expect(await screen.findByRole("button", { name: "Remove" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Save impairment" })).toBeNull();
@@ -1295,10 +1305,39 @@ describe("one-click faults on the Simulation page", () => {
     expect(within(menu).getAllByRole("button").map((b) => b.textContent)).toEqual(["Power on", "Standby", "Unplug", "Input: hdmi2", "Restore"]);
   });
 
+  it("offers an operator of one location Break and Clear on its rows and on no other (#4076)", async () => {
+    const f = fleet([0, 0]);
+    f.outposts![0].components = [
+      simRow(DISPLAY, "display-1", 0, { faults: [poweredOff] }),
+      readOnly(simRow(DSP, "dsp-1", 0, { faults: [poweredOff] })),
+    ];
+    current = { fleet: f };
+    stubFetch();
+    await mount(() => <Simulation />, localOperator);
+    const [mine, other] = await screen.findAllByTestId("sim-row");
+    expect(within(mine).getByRole("button", { name: "Break display-1" })).toBeTruthy();
+    expect(within(mine).getByRole("button", { name: /Clear the fault/ })).toBeTruthy();
+    expect(within(other).getByTestId("sim-fault-label").textContent).toBe("powered off");
+    expect(within(other).queryByRole("button", { name: /^Break/ })).toBeNull();
+    expect(within(other).queryByRole("button", { name: /Clear the fault/ })).toBeNull();
+  });
+
+  it("offers an operator of one location the drawer's controls inside it (#4076)", async () => {
+    stubFetch({ [`GET /components/${DISPLAY}/simulation`]: withSurface(simRow(DISPLAY, "display-1", 7)) });
+    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />, localOperator);
+    expect(await screen.findByTestId("sim-fault-actions")).toBeTruthy();
+    await openTab("Impairments");
+    expect(await screen.findByLabelText("Latency (ms)")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Save impairment" })).toBeTruthy();
+    await openTab("Operations");
+    fireEvent.click((await screen.findAllByRole("button", { name: /\/api\// }))[0]);
+    expect(within(await screen.findByTestId("op-detail")).getByRole("button", { name: "Send" })).toBeTruthy();
+  });
+
   it("gives a viewer the fault and no way to set or clear it", async () => {
     const f = fleet([0, 0]);
     f.outposts![0].components = [simRow(DISPLAY, "display-1", 0, { faults: [poweredOff] })];
-    current = { fleet: f };
+    current = { fleet: readOnlyFleet(f) };
     stubFetch();
     await mount(() => <Simulation />, viewer);
     const rows = await screen.findAllByTestId("sim-row");
@@ -1355,10 +1394,10 @@ describe("the fault chip on the component's page", () => {
     expect(screen.queryByTestId("sim-fault-chip")).toBeNull();
   });
 
-  it("shows a viewer the fault and no clear", async () => {
+  it.each([["a viewer", viewer], ["an operator of another location", localOperator]] as const)("shows %s the fault and no clear", async (_who, me) => {
     stubFetch();
-    await mount(() => <SimFaultChipFor componentId={DISPLAY} />, viewer);
-    await seedSurface(simRow(DISPLAY, "display-1", 7, { faults: [poweredOff] }));
+    await mount(() => <SimFaultChipFor componentId={DISPLAY} />, me);
+    await seedSurface(readOnly(simRow(DISPLAY, "display-1", 7, { faults: [poweredOff] })));
     const chip = await screen.findByTestId("sim-fault-chip");
     expect(within(chip).queryByRole("button", { name: /Clear the fault/ })).toBeNull();
   });
@@ -1491,7 +1530,7 @@ describe("the drawer's tabs", () => {
   });
 
   it("says no behaviors are declared when the profile has none, and leaves a viewer's state read-only", async () => {
-    stubFetch({ [`GET /components/${DISPLAY}/simulation`]: withSurface(simRow(DISPLAY, "display-1", 7)) });
+    stubFetch({ [`GET /components/${DISPLAY}/simulation`]: readOnlySim(withSurface(simRow(DISPLAY, "display-1", 7))) });
     await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />, viewer);
     const state = await screen.findByTestId("sim-state-form");
     expect((within(state).getAllByRole("combobox")[0] as HTMLSelectElement).disabled).toBe(true);

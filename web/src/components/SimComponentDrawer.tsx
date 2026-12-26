@@ -34,6 +34,7 @@ import {
   hitsByProtocol,
   impairmentQuery,
   isImpaired,
+  mayChangeSim,
   parseImpairment,
   sameImpairment,
   setImpairment,
@@ -125,13 +126,13 @@ const KV_GRID = "grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3";
 
 function ComponentBody(props: { id: string; onRemoved: () => void }): JSX.Element {
   const me = useMe();
-  const canImpair = () => can(me.data, "simulation", "update");
   const canReclassify = () => can(me.data, "component", "update");
   const canRemove = () => can(me.data, "component", "delete");
 
   // Status refreshes on its own so hits climb while the drawer is open.
   const sim = useRead(componentSimQuery, () => [props.id] as const, { refetchInterval: 2_000, retry: false });
   const imp = useRead(impairmentQuery, () => [props.id] as const, { retry: false });
+  const canImpair = () => mayChangeSim(sim.data?.activity);
 
   const [err, setErr] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
