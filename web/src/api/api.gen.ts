@@ -6808,7 +6808,7 @@ export type FleetViewOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * Each component the caller may read that is in no system they may read and that its own location does not place: it is at a location they may not read, or has none of its own and is where a component above it is. Absent when there is none
+     * Each component the caller may read that is in no system they may read and whose own row does not say where it is: it is at a location they may not read, or has none of its own and is where a component above it is. Absent when there is none
      * @nullable
      */
   components?: FleetComponentBody[] | null;

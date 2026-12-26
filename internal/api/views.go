@@ -74,7 +74,7 @@ type fleetViewOutput struct {
 	Body struct {
 		Locations  []fleetLocationBody  `json:"locations" doc:"Every location the caller may read, flat: each carries its parent, and the client builds the tree. Flat rather than nested so the fleet can be gathered into bands by something other than location without a second read"`
 		Systems    []fleetSystemBody    `json:"systems" doc:"Every system the caller may read, each carrying its dots"`
-		Components []fleetComponentBody `json:"components,omitempty" doc:"Each component the caller may read that is in no system they may read and that its own location does not place: it is at a location they may not read, or has none of its own and is where a component above it is. Absent when there is none"`
+		Components []fleetComponentBody `json:"components,omitempty" doc:"Each component the caller may read that is in no system they may read and whose own row does not say where it is: it is at a location they may not read, or has none of its own and is where a component above it is. Absent when there is none"`
 		OpenAlarms *int                 `json:"open_alarms,omitempty" doc:"How many alarms are open (not cleared) on the components the caller may read, wherever they sit; absent without a component read, never zero"`
 	}
 }
