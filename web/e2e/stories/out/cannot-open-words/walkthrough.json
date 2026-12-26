@@ -1,0 +1,110 @@
+{
+  "id": "cannot-open-words",
+  "title": "A page you cannot open says why it might be",
+  "description": "A person given one system opens pages outside it.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "Sam was given one system. Sign in as Sam.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "click",
+      "caption": "First, sign out of the admin.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "type",
+      "caption": "Sam types their name,",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "type",
+      "caption": "and their password.",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "press",
+      "caption": "Sam is in.",
+      "still": "step-05.png"
+    },
+    {
+      "n": 6,
+      "kind": "wait",
+      "caption": "Sam can open one system.",
+      "still": "step-06.png"
+    },
+    {
+      "n": 7,
+      "kind": "goto",
+      "caption": "Their system names the place it is in.",
+      "still": "step-07.png"
+    },
+    {
+      "n": 8,
+      "kind": "wait",
+      "caption": "Sam can read that name, not open it.",
+      "still": "step-08.png"
+    },
+    {
+      "n": 9,
+      "kind": "goto",
+      "caption": "Now Sam opens that location.",
+      "still": "step-09.png"
+    },
+    {
+      "n": 10,
+      "kind": "wait",
+      "caption": "It may not exist, or Sam may lack access.",
+      "still": "step-10.png"
+    },
+    {
+      "n": 11,
+      "kind": "goto",
+      "caption": "Another system says the same.",
+      "still": "step-11.png"
+    },
+    {
+      "n": 12,
+      "kind": "wait",
+      "caption": "And it says who to ask.",
+      "still": "step-12.png"
+    },
+    {
+      "n": 13,
+      "kind": "goto",
+      "caption": "A component too.",
+      "still": "step-13.png"
+    },
+    {
+      "n": 14,
+      "kind": "wait",
+      "caption": "Same words, new noun.",
+      "still": "step-14.png"
+    },
+    {
+      "n": 15,
+      "kind": "goto",
+      "caption": "A place that does not exist reads the same.",
+      "still": "step-15.png"
+    },
+    {
+      "n": 16,
+      "kind": "wait",
+      "caption": "So the page never gives away what exists.",
+      "still": "step-16.png"
+    }
+  ],
+  "poster": "step-10.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 64.2,
+    "bytes": 529596,
+    "previewBytes": 587690
+  }
+}
