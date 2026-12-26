@@ -24,7 +24,7 @@ var errNoCommunity = errors.New("no community credential was delivered for the s
 // the agent refusing a community it knows: responsive, timed, authenticated
 // no, and a terminal auth refusal that gates the session rung, beneath which
 // no get is sent under that fingerprint (every v2c request carries the
-// community) and the rung reads down, rejected, the verdict with it. Silence
+// community) and the rung answers a heldError (held.go). Silence
 // reads timeout and says nothing of the community: a
 // wrong v2c community is dropped silently and cannot be told from a stopped
 // agent. No tcp-open lands, and the rung decides the verdict.
@@ -49,12 +49,9 @@ func collectSNMPRung(ctx context.Context, runner *collection.Runner, task collec
 	}
 	if gt, ok := sessions.refusedAt(task.EndpointID, rungAuthenticated); ok {
 		// Held: the community is refused under this fingerprint, and v2c
-		// has no request without it, so nothing is sent. The get is the
-		// only transport probe snmp has, so beneath the gate the agent is
-		// unobserved but the refusal that holds it was an answer: the rung
-		// reads up, held since the refusal began, never a down it did not
-		// observe. The gate takes no verdict from it (probeReachability).
-		return []collection.Sample{responsive("up", heldReading(gt)), authenticated("no", "held: "+gt.class)}, nil
+		// has no request without it, so nothing is sent. What the rung
+		// reads is the held rule's (held.go).
+		return nil, &heldError{gt}
 	}
 	community, ok := task.Secrets["community"]["community"]
 	if !ok || community == "" {

@@ -371,7 +371,8 @@ verified bottom up on one ladder
 ([ADR-0158](/developer/architecture/decisions/adr-0158/)):
 
 - **reachable**: a ping, **informational only**. A device that blocks ping never reads down for it,
-  and a cloud API is never pinged.
+  and a cloud API is never pinged. A ping changes the reading in one case only:
+  [a held refusal](#a-held-refusal-is-watched-by-ping).
 - **responsive**: the transport rung and the gate. A TCP connect, the protocol's handshake (ssh, tls),
   or, where no open port can be detected (udp, snmp), the driver's named request answered. A wrong host
   or port fails here, retryably, and never reads as auth.
@@ -393,6 +394,25 @@ its plaintext), the session block, the ladder, any declared pins, and the `:retr
 refusal gates its rung and every rung above it for as long as the fingerprint is unchanged. The rungs
 below keep running, so reachability stays observed while auth is rejected, except where the transport
 rung itself carries the credential (an snmp get carries the community).
+
+### A held refusal is watched by ping
+
+Some endpoints have nothing left to ask once they are refused. Every snmp get carries the refused
+community, and a udp endpoint's request is what drew the refusal, so the outpost stops sending both. It
+still needs to notice when the component goes away, and a ping needs no credential
+([ADR-4062](/developer/architecture/decisions/adr-4062/)):
+
+- **The component refused, so it is there.** The endpoint reads up, with the reason
+  `held: auth since <ts>`.
+- **Ping answered since the refusal, then missed twice in a row.** The endpoint reads down, and the
+  reason adds `, and ping stopped answering at <ts>`. With the default 30 second probe that is 30 to 60
+  seconds after the component goes away.
+- **Ping answers again.** The endpoint reads up, held, as before. The refused request is not sent again.
+- **Ping has not answered since the refusal.** Ping says nothing about this component, so the last answer
+  stands.
+
+A check that sent nothing and heard nothing does not move the time beside the answer. If the outpost
+restarts while a refusal holds, the last answer stands until a ping answers.
 
 **The gate is a set of reasons**
 ([ADR-1650](/developer/architecture/decisions/adr-1650/)), each with its

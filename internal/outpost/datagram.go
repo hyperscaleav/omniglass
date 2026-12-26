@@ -497,7 +497,7 @@ func collectDatagramRung(ctx context.Context, task collection.TaskSpec, req *dri
 			Labels: map[string]string{collection.ReasonLabel: reason}}
 	}
 	if gt, ok := sessions.refusedAt(task.EndpointID, rungResponsive); ok {
-		return []collection.Sample{responsive(collection.VerdictUp, heldReading(gt))}, nil
+		return nil, &heldError{gt}
 	}
 	var timeout time.Duration
 	var p endpointParams

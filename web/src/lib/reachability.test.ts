@@ -194,6 +194,24 @@ describe("reason", () => {
     expect(reason(iface, now)).toMatch(/refused/i);
     expect(reason(iface, now)).not.toMatch(/does not answer/i);
   });
+  // Nothing is sent while a refusal holds, so the ping is what noticed the
+  // component leaving, and the why says so (ADR-4062).
+  it.each([
+    ["snmp", "authenticated", /refused sign-in/i],
+    ["udp", "responsive", /refused request/i],
+  ] as const)("says ping stopped answering on a held %s endpoint", (transport, rung, what) => {
+    const iface: ReachEndpoint = {
+      ...base,
+      endpoint: transport,
+      transport,
+      responsive: { value: "down", ts: ago(5_000), reason: "held: auth since 2026-07-07T11:00:00Z, and ping stopped answering at 2026-07-07T11:59:00Z" },
+      rejection: { rung, class: "auth", ts: ago(3_600_000) },
+      layers: [{ layer: "ping", check: "icmp-reachable", value: "down", ts: ago(35_000) }],
+    };
+    expect(reason(iface, now)).toMatch(/ping stopped answering/i);
+    expect(reason(iface, now)).toMatch(what);
+    expect(reason(iface, now)).toMatch(/not sent again/i);
+  });
   // A gated udp endpoint's request was answered with a refusal retrying
   // cannot fix, and the outpost sends nothing more (review of #1037, finding 5):
   // the why says that, never "unanswered".

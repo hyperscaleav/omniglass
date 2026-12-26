@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/nettest"
 	"github.com/hyperscaleav/omniglass/sim"
@@ -70,12 +71,12 @@ func TestAPlatformManagesAComponentAnotherSimulatorServes(t *testing.T) {
 	hq, branch := twoSites(t)
 	srv := httptest.NewServer(peerHandler(branch, "lab-peer-token"))
 	defer srv.Close()
-	hq.SetRemoteManaged(remoteManaged(func(outpost string) string {
+	reachPeers(hq, func(outpost string) string {
 		if outpost != "edge-branch" {
 			t.Errorf("asked %q, want the outpost that serves the branch", outpost)
 		}
 		return srv.URL
-	}, "lab-peer-token"))
+	}, "lab-peer-token", time.Now)
 	platform := componentNamed(t, hq, "ucc-hq")
 	bar, panel := componentNamed(t, branch, "branch-r1-bar-1"), componentNamed(t, branch, "branch-r1-panel-1")
 
@@ -136,7 +137,7 @@ func TestAPlatformCannotReachASimulatorThatDoesNotAnswer(t *testing.T) {
 			if tc.down {
 				url = "http://" + nettest.RefusedAddr(t)
 			}
-			hq.SetRemoteManaged(remoteManaged(func(string) string { return url }, tc.token))
+			reachPeers(hq, func(string) string { return url }, tc.token, time.Now)
 			code, body := platformCall(t, componentNamed(t, hq, "ucc-hq"), http.MethodPost, "/api/devices/dev-panel/reboot", "{}")
 			if code != 409 || !strings.Contains(body, "cannot reach") {
 				t.Errorf("reboot: %d %s, want 409 cannot reach", code, body)

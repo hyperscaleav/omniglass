@@ -33,6 +33,7 @@ type Engine struct {
 	diffPub    DiffPublisher
 	hit        func(Hit)
 	remote     RemoteManaged
+	remoteDown RemoteUnplugged
 	sessionPub SessionEventPublisher
 	// obs counts what every component's faces were sent and how each request
 	// settled, kept by component id so a rebuilt component counts on.
@@ -707,6 +708,24 @@ func (e *Engine) remoteManaged(outpost, component string) (spec.Managed, bool) {
 	return f(outpost, component)
 }
 
+// remoteUnplugged asks the seam SetRemoteUnplugged set.
+func (e *Engine) remoteUnplugged(outpost, component string) (int64, bool) {
+	e.seamMu.RLock()
+	f := e.remoteDown
+	e.seamMu.RUnlock()
+	if f == nil {
+		return 0, false
+	}
+	return f(outpost, component)
+}
+
+// hasRemoteUnplugged says whether another simulator can be asked.
+func (e *Engine) hasRemoteUnplugged() bool {
+	e.seamMu.RLock()
+	defer e.seamMu.RUnlock()
+	return e.remoteDown != nil
+}
+
 // installSeams points a component's observer fields at adapters that read the
 // engine's current seams, so a seam set after a component starts serving reaches
 // it without writing fields its listeners are reading.
@@ -718,6 +737,7 @@ func (e *Engine) installSeams(dev *Component) {
 	dev.addrSrc = e.hostAddrs
 	dev.peerSrc = e.byHostname
 	dev.remoteSrc = e.remoteManaged
+	dev.remoteDownSrc, dev.hasRemoteDown = e.remoteUnplugged, e.hasRemoteUnplugged
 	dev.memo = &e.rooms
 	dev.observe = e.obs.component(dev.ComponentID, dev.Hostname)
 	dev.Logger = func(l RequestLog) {

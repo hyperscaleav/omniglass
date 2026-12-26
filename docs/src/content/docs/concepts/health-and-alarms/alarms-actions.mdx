@@ -308,7 +308,8 @@ command's last delivery plus its type's `hold_seconds`, so an outpost gone silen
 an alarm past the backstop. A command [sent through another
 component](/concepts/telemetry/commands/#what-it-holds) is held from the server's own record, so it
 holds whichever outpost reads the endpoint. Nothing else is held: a refusal beside the disruption (the component answered
-and refused), every other key, every other endpoint, and a clear.
+and refused, unless its down is a [lost ping](/concepts/collection/#a-held-refusal-is-watched-by-ping), which a
+reboot explains), every other key, every other endpoint, and a clear.
 
 Only a **material** edit (key, criteria, sustains) restarts a rule's streaks. Creating,
 enabling or materially editing a rule **primes** it from each bound series' newest sample, so

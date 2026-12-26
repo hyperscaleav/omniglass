@@ -48,6 +48,14 @@ Either way the simulator runs unprivileged, and each privilege it is given buys 
   `net.ipv4.ping_group_range` (with Docker, `--sysctl net.ipv4.ping_group_range="0 65535"`). Keep the
   range inside the groups the container's user namespace maps: rootless Docker maps 65537 of them, and
   a wider range is refused, so the container never starts.
+- **Ports the outpost must not take.** An outpost beside the simulator opens a UDP socket for each UDP
+  endpoint, on a free port Linux picks. If Linux picks a port a simulated component needs, that component
+  cannot start until the outpost restarts. The Newtron touch panels use 51325 to 51327, inside the range
+  Linux picks from, so keep them out of it (with Docker,
+  `--sysctl net.ipv4.ip_local_reserved_ports=51325-51327` on the outpost's container, whose network the
+  simulator shares). The lab does this for you; its
+  [topology table](/developer/contributing/lab/running/#what-runs-with-which-privilege) lists every port it
+  keeps free.
 - **Impairments and truthful ping** need `--impairments` and `NET_ADMIN`
   (`docker run --cap-add NET_ADMIN`), because they rewrite the firewall and traffic shaping of the
   network namespace the simulator runs in. Grant it only in a namespace of the simulator's own (a

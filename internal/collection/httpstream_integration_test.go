@@ -93,7 +93,6 @@ func (c *sseComponent) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if c.gate != nil && !c.gate(w, r) {
 		return
 	}
-	c.connects.Add(1)
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.WriteHeader(http.StatusOK)
 	fl := w.(http.Flusher)
@@ -117,6 +116,9 @@ func (c *sseComponent) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		replay = append(replay, id)
 	}
 	c.subs[ch] = stop
+	// Counted once it listens: a test that waits for the count and then pushes
+	// would otherwise lose the event sent in between (#4093).
+	c.connects.Add(1)
 	c.mu.Unlock()
 	write := func(id int) {
 		c.mu.Lock()

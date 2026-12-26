@@ -718,30 +718,3 @@ func TestARefusedUDPEndpointNeverReadsUnreachable(t *testing.T) {
 		t.Fatalf("the refusal's own readings added %+v", r)
 	}
 }
-
-// probeReachability drops only a refusal's echo: a responsive rung that reads up,
-// held, with no probe result beside it. A port that did not open is the
-// endpoint's own down, and so is a rung that timed out.
-func TestProbeVerdictDropsOnlyARefusalsEcho(t *testing.T) {
-	t.Parallel()
-	responsive := func(verdict, why string) collection.Sample {
-		return collection.Sample{Name: collection.SignalEndpointResponsive, Text: verdict, IsText: true, TS: gateT0,
-			Labels: map[string]string{collection.ReasonLabel: why}}
-	}
-	closedPort := collection.ProbeResult(collection.SignalTCPOpen, false, gateT0, collection.Refused)
-	for _, tc := range []struct {
-		name   string
-		dps    []collection.Sample
-		up, ok bool
-	}{
-		{"a held rung", []collection.Sample{responsive(collection.VerdictUp, heldReason+driver.ClassAuth+" since "+gateT0.Format(time.RFC3339))}, false, false},
-		{"a silent rung", []collection.Sample{responsive(collection.VerdictDown, string(collection.Timedout))}, false, true},
-		{"an answered rung", []collection.Sample{responsive(collection.VerdictUp, string(collection.Responded))}, true, true},
-		{"a closed port beside a held rung", []collection.Sample{closedPort, responsive(collection.VerdictUp, heldReason+driver.ClassAuth)}, false, true},
-		{"nothing", nil, false, false},
-	} {
-		if up, ok := probeReachability(tc.dps); up != tc.up || ok != tc.ok {
-			t.Errorf("%s: probeReachability = %v, %v; want %v, %v", tc.name, up, ok, tc.up, tc.ok)
-		}
-	}
-}

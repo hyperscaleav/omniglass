@@ -46,6 +46,7 @@
         "NET_ADMIN"
       ],
       "sysctls": [
+        "net.ipv4.ip_local_reserved_ports=1710,5000,5001,8085,9000,9443,51325,51326,51327",
         "net.ipv4.ping_group_range=0 65535"
       ],
       "publish": "",
@@ -62,6 +63,7 @@
         "NET_ADMIN"
       ],
       "sysctls": [
+        "net.ipv4.ip_local_reserved_ports=1710,5000,5001,8085,9000,9443,51325,51326,51327",
         "net.ipv4.ping_group_range=0 65535"
       ],
       "publish": "",
@@ -78,6 +80,7 @@
         "NET_ADMIN"
       ],
       "sysctls": [
+        "net.ipv4.ip_local_reserved_ports=1710,5000,5001,8085,9000,9443,51325,51326,51327",
         "net.ipv4.ping_group_range=0 65535"
       ],
       "publish": "",
