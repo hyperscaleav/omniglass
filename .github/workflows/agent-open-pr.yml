@@ -42,6 +42,12 @@ concurrency:
   group: agent-open-pr-${{ inputs.branch }}
   cancel-in-progress: false
 
+env:
+  # git gives up on a fetch that stalls for a minute, and the checkout tries
+  # again, instead of sitting there until the job's limit (#4095).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 60
+
 jobs:
   open:
     if: vars.AGENT_CI_ENABLED == 'true'

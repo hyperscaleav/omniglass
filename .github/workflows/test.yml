@@ -44,6 +44,12 @@ concurrency:
   group: test-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # git gives up on a fetch that stalls for a minute, and the checkout tries
+  # again, instead of sitting there until the job's limit (#4095).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 60
+
 jobs:
   # What this push needs (scripts/ci-changes.sh holds the policy and its tests).
   # A pull request's files come from the API, so no checkout of the PR's tree

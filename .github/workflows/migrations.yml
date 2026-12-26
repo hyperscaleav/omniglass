@@ -43,6 +43,12 @@ concurrency:
   group: migrations-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || github.event.action == 'labeled' && 'label' || 'pr' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # git gives up on a fetch that stalls for a minute, and the checkout tries
+  # again, instead of sitting there until the job's limit (#4095).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 60
+
 jobs:
   versions:
     # A draft runs none of this (#2309): marking it ready runs it on the current

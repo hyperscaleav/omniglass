@@ -194,6 +194,10 @@ The jobs that publish an image (`build-push`, `preview` and the release) still u
 
 ## Every job has a time limit
 
+A checkout that stalls does not wait for that limit: every workflow that checks out the code sets
+`GIT_HTTP_LOW_SPEED_LIMIT` and `GIT_HTTP_LOW_SPEED_TIME`, so git gives up after a silent minute and the
+checkout step tries again (#4095). `scripts/stalled_fetch_test.go` holds every workflow to it.
+
 Every job sets `timeout-minutes` (#3415), so a stuck job fails in minutes and says so, rather than
 holding a PR or the merge queue for GitHub's 6-hour default. The limit is about twice the job's
 slowest recent successful run, at least 5 minutes, and above any bounded wait inside the job (the
