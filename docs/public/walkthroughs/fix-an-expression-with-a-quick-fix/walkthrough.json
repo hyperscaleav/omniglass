@@ -66,27 +66,27 @@
     {
       "n": 11,
       "kind": "wait",
-      "caption": "Now it compiles and yields a number, as the metric needs.",
+      "caption": "Now it works, and gives a number, as the metric needs.",
       "still": "step-11.png"
     },
     {
       "n": 12,
       "kind": "click",
-      "caption": "Save it. The rule computes whenever an endpoint's time changes.",
+      "caption": "Save it. It computes nothing yet, until you bind it to a product or component.",
       "still": "step-12.png"
     },
     {
       "n": 13,
       "kind": "wait",
-      "caption": "Its blade shows the expression it computes by.",
+      "caption": "The saved rule shows the expression it will use.",
       "still": "step-13.png"
     }
   ],
   "poster": "step-09.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 50.5,
-    "bytes": 780979,
-    "previewBytes": 549362
+    "seconds": 81.1,
+    "bytes": 1033414,
+    "previewBytes": 851008
   }
 }

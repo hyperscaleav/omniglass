@@ -5,12 +5,12 @@
 # the system hq-mr86-1 (Hubble), which fills its Touch Control slot, so the
 # shipped rule component-outage takes that system to outage.
 #
-# The wait is real time, and the 60s budget counts it. From the unplug to the
+# The wait is real time, and the video budget counts it. From the unplug to the
 # open alarm took 25 to 41s over 48 runs, a median of 31s (#3645): the outpost
 # has to find the panel down, the rule then holds for its seeded 15s fire
 # sustain (internal/seed/event_rules.yaml), and the alarm opens on the server's
 # next sweep. So the panel is unplugged in setup, off camera: with the clicks
-# that unplug it on camera the recording ran past 60s most times. Those clicks
+# that unplug it on camera the recording ran past the old 60s limit. Those clicks
 # are break-a-device-in-one-click's to show.
 #
 # The system's view refreshes on its own (#940), so it is opened in the page,

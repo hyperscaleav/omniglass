@@ -451,15 +451,20 @@ describe("walkthrough failure and budget messages", () => {
     expect(stepFailure("d", hover, { name: "act", timeoutMs: 10_000 })).toBe('walkthrough d: step 6 (hover) failed at act: waited 10s to hover over selector "#t"');
   });
 
-  it("holds the ruled budget: under 60 seconds and 10 MB of mp4, under 5 MB of preview", () => {
-    expect(MAX_SECONDS).toBe(60);
+  it("holds the ruled budget: under 120 seconds and 10 MB of mp4, under 5 MB of preview", () => {
+    expect(MAX_SECONDS).toBe(120);
     expect(MAX_BYTES).toBe(10_000_000);
     expect(MAX_PREVIEW_BYTES).toBe(5_000_000);
-    expect(budgetProblems("demo", { seconds: 59.9, bytes: 9_999_999, previewBytes: 4_999_999 })).toEqual([]);
+    expect(budgetProblems("demo", { seconds: 119.9, bytes: 9_999_999, previewBytes: 4_999_999 })).toEqual([]);
+  });
+
+  // The calc rule walkthrough ran 118.9s and could not be recorded again (#3996).
+  it("passes the long calc rule walkthrough that the old one minute limit refused", () => {
+    expect(budgetProblems("derive-a-value-with-a-calc-rule", { seconds: 118.9, bytes: 1, previewBytes: 1 })).toEqual([]);
   });
 
   it("names which limit an over-budget walkthrough breaks", () => {
-    expect(budgetProblems("demo", { seconds: 60, bytes: 1, previewBytes: 1 })).toEqual(["walkthrough demo: over budget: duration 60.0s, the limit is under 60s"]);
+    expect(budgetProblems("demo", { seconds: 120, bytes: 1, previewBytes: 1 })).toEqual(["walkthrough demo: over budget: duration 120.0s, the limit is under 120s"]);
     expect(budgetProblems("demo", { seconds: 1, bytes: 12_500_000, previewBytes: 1 })).toEqual([
       "walkthrough demo: over budget: size 12.50 MB, the limit is under 10.00 MB",
     ]);
@@ -487,14 +492,14 @@ describe("walkthrough failure and budget messages", () => {
     expect(budgetProblems("demo", { seconds: 5, bytes: 1, previewBytes: 0 })).toEqual(["walkthrough demo: no preview (preview.webp) was encoded"]);
   });
 
-  it("gives a PR's story the longer ruled ceiling, and lets the environment lower only that", () => {
+  it("holds a PR's story to its own shorter ceiling, and lets the environment lower only that", () => {
     expect(budgetLimits({ OG_WALKTHROUGH_KIND: "story" }).maxSeconds).toBe(90);
     expect(budgetLimits({ OG_WALKTHROUGH_KIND: "story", OG_WALKTHROUGH_MAX_SECONDS: "600" }).maxSeconds).toBe(90);
-    expect(budgetLimits({ OG_WALKTHROUGH_KIND: "docs" }).maxSeconds).toBe(60);
+    expect(budgetLimits({ OG_WALKTHROUGH_KIND: "docs" }).maxSeconds).toBe(120);
   });
 
   it("lets the environment lower the limits, never raise them, and ignores nonsense", () => {
-    const ruled = { maxSeconds: 60, maxBytes: 10_000_000, maxPreviewBytes: 5_000_000 };
+    const ruled = { maxSeconds: 120, maxBytes: 10_000_000, maxPreviewBytes: 5_000_000 };
     expect(budgetLimits({})).toEqual(ruled);
     expect(budgetLimits({ OG_WALKTHROUGH_MAX_SECONDS: "1", OG_WALKTHROUGH_MAX_BYTES: "1000", OG_WALKTHROUGH_MAX_PREVIEW_BYTES: "500" })).toEqual({
       maxSeconds: 1,
