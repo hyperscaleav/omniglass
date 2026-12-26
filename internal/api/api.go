@@ -532,7 +532,7 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 	registerWebhookRoutes(api, gw, o.telemetryPub, o.trustedProxies, o.reportEvery)
 	registerUnclaimedRoutes(api, a, gw)
 	registerSimulationRoutes(api, a, gw, o.simStatus)
-	registerSimFleetRoutes(api, a, gw, o.simHub)
+	registerSimFleetRoutes(api, a, gw, o.simHub, newRunLimiter(o.outpostRuns, o.outpostRunsPerUser))
 	registerSimSystemRoutes(api, a, gw, o.simHub, adm)
 	registerImpairmentRoutes(api, a, gw)
 	registerLabCalendarRoutes(api, a, gw, o.labCalendar)

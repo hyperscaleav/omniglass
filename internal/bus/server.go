@@ -764,7 +764,7 @@ func (s *Server) subscribeSim() error {
 		_ = json.Unmarshal(msg.Data, &req) // an empty request states no capabilities
 		ctx, cancel := context.WithTimeout(context.Background(), callbackDeadline)
 		defer cancel()
-		devices, err := s.store.OutpostSimDevices(ctx, outpost, scope.Set{All: true})
+		devices, err := s.store.OutpostSimDevices(ctx, outpost, scope.Set{All: true}, scope.Set{All: true})
 		if err != nil {
 			return // read failed; the simulator re-pulls
 		}
@@ -787,7 +787,7 @@ func (s *Server) subscribeSim() error {
 		// The outpost's own simulator sees everything placed on its outpost.
 		ctx, cancel := context.WithTimeout(context.Background(), callbackDeadline)
 		defer cancel()
-		devices, err := s.store.OutpostSimDevices(ctx, outpost, scope.Set{All: true})
+		devices, err := s.store.OutpostSimDevices(ctx, outpost, scope.Set{All: true}, scope.Set{All: true})
 		if err != nil {
 			return // read failed; drop, the simulator re-pulls
 		}

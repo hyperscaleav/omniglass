@@ -22,7 +22,7 @@ type Store interface {
 	AuthenticateOutpost(ctx context.Context, name, tokenHashHex string) (bool, error)
 	OutpostWorklist(ctx context.Context, name string) (storage.Worklist, error)
 	// OutpostSimDevices lists the components a simulator beside the outpost serves.
-	OutpostSimDevices(ctx context.Context, name string, read scope.Set) ([]storage.SimDevice, error)
+	OutpostSimDevices(ctx context.Context, name string, read, simRead scope.Set) ([]storage.SimDevice, error)
 	// OutpostSimWebhooks reads the webhook subscriptions of the components the
 	// simulator serves (ADR-1370), for its device list alone.
 	OutpostSimWebhooks(ctx context.Context, name string) (map[string]storage.SimWebhook, error)

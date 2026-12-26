@@ -3,18 +3,17 @@ import type { JSX } from "@solidjs/web";
 import { useRead } from "../lib/read";
 import Popover from "./ui/Popover";
 import { Zap } from "./icons";
-import { can, useMe } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { pushToast } from "../lib/toast";
 import { FAULT_GROUPS, FAULT_GROUP_LABEL, applyFaultSteps, faultActions, type FaultAction, type HeldFault } from "../lib/simfaults";
-import { componentSimQuery, toImpairment, type SimComponent, type SimSurface } from "../lib/simulation";
+import { componentSimQuery, mayChangeSim, toImpairment, type SimComponent, type SimSurface } from "../lib/simulation";
 import Tooltip from "./ui/Tooltip";
 
 // SimFaultMenu: the named ways to break a simulated component, and Restore (#2462),
 // generated from what its profile can do (lib/simfaults). One button opens the
 // menu; choosing an action runs it, with no JSON typed. It renders nothing for
-// a caller who may not update the simulation (the routes' own permission): a
-// viewer sees faults and cannot set them.
+// a caller who may not change this component's simulation (the row's own
+// actions, #4076): a viewer sees faults and cannot set them.
 //
 // The surface (which routes can be fired) is read when the menu opens, so 200
 // rows on the Simulation page do not each read it; a host that already holds it
@@ -22,17 +21,16 @@ import Tooltip from "./ui/Tooltip";
 // the "pinned" group, empty until they land.
 export default function SimFaultMenu(props: {
   componentId: string;
-  sim: Pick<SimComponent, "impairment" | "faults"> | undefined;
+  sim: Pick<SimComponent, "impairment" | "faults" | "actions"> | undefined;
   name?: string;
   surfaces?: readonly SimSurface[];
   // "button" (the default) is the labelled menu button; "inline" lays every
   // action out as buttons, for the drawer.
   layout?: "button" | "inline";
 }): JSX.Element {
-  const me = useMe();
   const [open, setOpen] = createSignal(false);
   const [busy, setBusy] = createSignal<string | null>(null);
-  const allowed = () => can(me.data, "simulation", "update");
+  const allowed = () => mayChangeSim(props.sim);
   const inline = () => props.layout === "inline";
   // Read the surface only when it is wanted and not already held.
   const read = useRead(componentSimQuery, () => allowed() && !props.surfaces && (open() || inline()) && ([props.componentId] as const), { staleTime: 30_000, retry: false });

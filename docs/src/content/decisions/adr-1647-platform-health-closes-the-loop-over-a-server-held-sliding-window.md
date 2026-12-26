@@ -46,6 +46,8 @@ refs: [1647, 1639, 1644, 1662, 1249, 1634, 1720, 1721, 1722, 1723, 1724]
      caller without `simulation:read` gets 403, where the ticket asked for 404: the permission is
      checked by the gate every route shares, which answers 403, and the route's existence is no secret
      (it is in the published OpenAPI), so a one-off 404 there would hide nothing.
+     **Amended (#4076):** the read needs `simulation:read` over the whole fleet too, since the permission now
+     counts only over what its grant covers ([ADR-4076](/developer/architecture/decisions/adr-4076/)).
   7. **Connect-not-accepted pools every listener.** A connection is counted where a face accepts it, and
      the node tallies the dial, not the listener it reached, so the gap is one row per node, labelled
      `any listener`. A dial that never opens is not tallied, so kernel loss on tcp opens no connect gap

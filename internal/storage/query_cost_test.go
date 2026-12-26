@@ -2284,3 +2284,89 @@ func TestQueryCostOfReadingASystemsSlots(t *testing.T) {
 		},
 	})
 }
+
+// An operator of one location reads the simulated components beside an outpost
+// that serves many locations (#4076): the devices, who answers for whom, and
+// which of them the operator's grants reach.
+func TestQueryCostOfListingAnOutpostsSimulatedComponents(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "list an outpost's simulated components for an operator of one location",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "edge"}, all, all); err != nil {
+				t.Fatal(err)
+			}
+			mine, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "mine", LocationType: "building"}, all, all)
+			if err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id, location_id) select 'panel-' || n, (select id from product limit 1), case when n % 2 = 0 then $2::uuid end from generate_series(1, $1::int) n`, items, mine.ID)
+			db.Exec(t, `insert into endpoint (name, transport, component, outpost_id, params)
+				select 'tcp', 'tcp', c.id, (select user_id from outpost where name = 'edge'), jsonb_build_object('target', '127.60.' || (row_number() over ()) / 250 || '.' || (row_number() over ()) % 250 || ':80')
+				from component c where c.name like 'panel-%'`)
+			db.Exec(t, `analyze`)
+			reach := scope.Set{LocationIDs: []string{mine.ID}}
+			return func() error {
+				got, err := gw.OutpostSimDevices(ctx, "edge", reach, reach)
+				if err != nil {
+					return err
+				}
+				if len(got) != items/2 {
+					return fmt.Errorf("%d devices read, want the %d in the operator's location", len(got), items/2)
+				}
+				return nil
+			}
+		},
+	})
+}
+
+// The simulator asks for what is broken on the services that hold no endpoint,
+// each found through the component its own user pushes as (#4076).
+func TestQueryCostOfReadingWhatIsBrokenOnPushingServices(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "read what is broken on four pushing services, in a growing fleet",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			if err := gw.EnsureRole(ctx, "", storage.Role{Name: "pusher", Permissions: []string{"telemetry:push"}}); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'panel-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+			names := []string{"push-1", "push-2", "push-3", "push-4"}
+			for _, n := range names {
+				c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: n}, all, all, all, all, all)
+				if err != nil {
+					t.Fatal(err)
+				}
+				user, err := gw.EnsureMachine(ctx, "", n)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := gw.CreateGrant(ctx, "", user, storage.GrantSpec{Role: "pusher", ScopeKind: "component", ScopeID: c.ID, ScopeOp: scope.OpSelf}, all); err != nil {
+					t.Fatal(err)
+				}
+			}
+			db.Exec(t, `insert into sim_impairment (component_id, latency_ms) select id, 40 from component`)
+			db.Exec(t, `analyze`)
+			return func() error {
+				got, err := gw.PusherSimImpairments(ctx, names)
+				if err != nil {
+					return err
+				}
+				if len(got) != len(names) {
+					return fmt.Errorf("%d services read as broken, want %d", len(got), len(names))
+				}
+				return nil
+			}
+		},
+	})
+}
