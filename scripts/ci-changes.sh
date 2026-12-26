@@ -55,6 +55,7 @@ while IFS= read -r f; do
       web/src/lib/catalog.ts | \
       web/src/lib/groups.ts | \
       web/src/lib/label_order.fixture.json | \
+      web/src/lib/slot_fit.fixture.json | \
       web/src/lib/nav.ts | \
       web/src/lib/products.ts | \
       web/src/lib/routemanifest.ts | \

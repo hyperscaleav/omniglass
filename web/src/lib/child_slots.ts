@@ -17,20 +17,19 @@ export const holdsSystems = (r: { holds?: string }): boolean => r.holds === "sys
 // component offers these alone.
 export const componentSlots = <T extends { holds?: string }>(slots: T[]): T[] => slots.filter((r) => !holdsSystems(r));
 
-// offeredChildren is the systems a slot can be given: any system but this one,
-// built to a standard the slot accepts (any, where it names none), and in none
-// of this system's slots yet. The server refuses a loop of members. The health read says which are in a slot by id; until it
+// offeredChildren is the systems a slot lists: any system but this one, in none
+// of this system's slots yet, by label. Which of them the slot's standards take
+// is lib/slot_fit's to say, so the list can show the rest with why (#4009). The
+// server refuses a loop of members. The health read says which are in a slot by id; until it
 // answers, the slots' own names do.
-export function offeredChildren(system: string, slot: EffectiveSlot, slots: EffectiveSlot[], systems: System[], health: FleetHealth | undefined): System[] {
+export function offeredChildren(system: string, slots: EffectiveSlot[], systems: System[], health: FleetHealth | undefined): System[] {
   // The platform system neither fills a slot nor takes a fill: the server refuses both.
   const isPlatform = (s: System) => s.system_type === PLATFORM_SYSTEM_TYPE;
   if (systems.some((s) => (s.id === system || s.name === system) && isPlatform(s))) return [];
-  const accepted = slot.accepted_standards ?? [];
   const held = new Set((health?.members ?? []).filter((m) => m.kind === "system" && m.slot).map((m) => m.id));
   const names = new Set(health ? [] : slots.filter(holdsSystems).flatMap((r) => r.assigned_to ?? []));
   return systems
     .filter((s) => s.id !== system && s.name !== system && !isPlatform(s) && !held.has(s.id) && !names.has(s.name))
-    .filter((s) => !accepted.length || (!!s.standard && accepted.includes(s.standard)))
     .sort((a, b) => entityLabel(a).localeCompare(entityLabel(b)));
 }
 

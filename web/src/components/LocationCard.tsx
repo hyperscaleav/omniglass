@@ -33,7 +33,8 @@ export default function LocationCard(props: {
   showName: boolean;
   contents?: string;
   // Where the location comes from, when that is worth saying: a component's own
-  // placement, or its system's location standing in for one it does not have.
+  // placement, or its system's location standing in for one it does not have; the
+  // same for a system inside another.
   provenance?: string;
   // The locations above it, for a host with no breadcrumb of its own (a drawer):
   // where it sits, the one fact the title does not already say.

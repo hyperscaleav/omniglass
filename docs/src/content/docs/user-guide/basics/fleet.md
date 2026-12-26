@@ -55,7 +55,14 @@ counts, it opens no panel, and it does not say what else is in it. A system ther
 beneath it. These rows start open each time you come, and clicking one closes or opens it. To find what
 sits in such a location, filter by `path:` with its name.
 
-**Not placed** collects what has no location at all: a system or a component created without one. The
+**A system inside another shows where the outer one is.** Give a system a parent system and no location
+of its own, and Explore lists it at its parent's location, or at the nearest one above that has a
+location. When the outer system moves, it moves too. Its page marks that location **from the system it
+is in**. If your access reaches only the inner system, you still see the locations above it by name, and
+nothing new about the outer one.
+
+**Not placed** collects what has no location at all: a system or a component created without one. A
+system inside another is here only when none of the systems above it has a location. The
 one exception is the reserved
 **platform** system that holds Omniglass's own parts (its servers and outposts): it is placed
 nowhere by design and cannot be moved, so Explore leaves it out rather than list it as a system
@@ -713,5 +720,5 @@ A location with nothing of yours beneath it does not show at all.
 - **A half-built system reads healthy.** A system with empty slots reads healthy while its Warning is open, and the Warning can notify anyone who asked to hear about Warnings. A "not in service" state will stop that. Tracked in [#3648](https://github.com/hyperscaleav/omniglass/issues/3648).
 - **No dashboards.** The fleet page is the one view of your scope; there is no grid of draggable widgets you choose a part of the fleet for. Tracked in [#1833](https://github.com/hyperscaleav/omniglass/issues/1833).
 - **A system's At a glance can trail its values.** The system's cards re-read when the system's health is recomputed (as a member's health is), not when a value changes, so on a system page left open a value can lag its owner's own page and come to read as stale. Open the member for its current values. Tracked in [#2781](https://github.com/hyperscaleav/omniglass/issues/2781).
-- **A system inside another can read as not placed.** A system with no location of its own sits under Not placed, even when the system it belongs to has a location. Tracked in [#4030](https://github.com/hyperscaleav/omniglass/issues/4030).
+- **A location's health leaves out a system inside another.** A system with no location of its own is listed at the outer system's location, but that location's health does not count it, so the location can read healthy while the system is down. Tracked in [#4061](https://github.com/hyperscaleav/omniglass/issues/4061).
 - **Other pages name fewer locations than Explore.** The path at the top of a page, and the Location card on it, leave out the locations above a thing that you may not open. Tracked in [#4029](https://github.com/hyperscaleav/omniglass/issues/4029).

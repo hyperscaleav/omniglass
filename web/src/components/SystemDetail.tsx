@@ -355,7 +355,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     >
       <div data-testid="system-detail" data-host={props.host} class="@container flex flex-col gap-3">
           <Show when={locationId()} fallback={<Show when={plainLocation()}>{(name) => <LocationCard plainName={name()} showName />}</Show>}>
-            {(pid) => <LocationCard locationId={pid()} showName={!sole()} path={props.host === "blade"} />}
+            {(pid) => <LocationCard locationId={pid()} showName={!sole()} provenance={system()?.location_inherited ? "from the system it is in" : undefined} path={props.host === "blade"} />}
           </Show>
           <section data-testid="system-card" class="card overflow-hidden border border-base-300 bg-base-200 p-0">
             <div data-testid="system-header" class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-base-300 px-4 py-3 text-sm">

@@ -72,7 +72,9 @@ type reachReadingBody struct {
 	TS    time.Time `json:"ts" doc:"When the reachability last changed: one is stored only on a transition, so an endpoint's freshness is last_seen, not this"`
 	// Reason is set on the responsive reading of a udp or snmp endpoint.
 	Reason     string     `json:"reason,omitempty" doc:"Why the transport rung reads as it does (endpoint-responsive-reason), on a udp or snmp endpoint's responsive reading: refused (the port answered ICMP port-unreachable, so it is closed), timeout (silence, which proves nothing about the host), or responded. Absent on a reading stored before the outpost wrote a reason"`
-	ObservedAt *time.Time `json:"observed_at,omitempty" required:"false" doc:"When the reading was last observed: the last probe run that delivered it, which advances while the reading stands still (ts is when it last changed). Absent until a probe run delivers it, and on the responsive reading while a refusal holds that rung, which the probe then no longer climbs"`
+	ObservedAt *time.Time `json:"observed_at,omitempty" required:"false" doc:"When the reading was last observed: the last run that delivered it, which advances while the reading stands still (ts is when it last changed). On the authenticated reading it is when that answer was last given. Absent until a run delivers it, on the responsive reading while a refusal holds that rung, which the probe then no longer climbs, and on the authenticated reading while the sign-in itself is refused, which is then not sent again"`
+	// Untried is set on the authenticated reading alone (#4021).
+	Untried bool `json:"untried,omitempty" doc:"On the authenticated reading only: true while the sign-in is not being tried, because the transport rung under it is down (the responsive reading, else the tcp connect) or a refusal holds that rung. value, ts and observed_at then carry the last answer given, not a current one. A refusal of the sign-in itself does not set it: that answer stands"`
 }
 
 type reachLayerBody struct {
@@ -346,7 +348,7 @@ func composeEndpoint(ctx context.Context, gw storage.Gateway, comp string, it st
 		return row, err
 	}
 	if authed != nil {
-		row.Authenticated = &reachReadingBody{Value: authed.Value, TS: authed.TS}
+		row.Authenticated = &reachReadingBody{Value: authed.Value, TS: authed.TS, ObservedAt: authed.ObservedAt}
 	}
 	// A session is served only while the endpoint is configured to hold one:
 	// teardown publishes no state (ADR-0150), so a session nobody holds keeps
@@ -387,6 +389,11 @@ func composeEndpoint(ctx context.Context, gw storage.Gateway, comp string, it st
 		// freezes, and a probe run times nothing about it (#3091).
 		if row.Responsive != nil && row.Rejection.Rung == "responsive" {
 			row.Responsive.ObservedAt = nil
+		}
+		// A refused sign-in is not sent again, so a run that restates the
+		// held answer is no new one (#4021): ts says when it was given.
+		if row.Authenticated != nil && row.Rejection.Rung == "authenticated" {
+			row.Authenticated.ObservedAt = nil
 		}
 		row.Rejection.TS = gate.TS
 		why, err := gw.LatestProperty(ctx, comp, rejectionReasonKey, it.Name)
@@ -430,6 +437,10 @@ func composeEndpoint(ctx context.Context, gw storage.Gateway, comp string, it st
 		row.Layers = append(row.Layers, lb)
 	}
 
+	if row.Authenticated != nil {
+		row.Authenticated.Untried = signInUntried(row)
+	}
+
 	transitions, err := gw.PropertyTransitions(ctx, comp, verdictKey, it.Name, window)
 	if err != nil {
 		return row, err
@@ -438,6 +449,27 @@ func composeEndpoint(ctx context.Context, gw storage.Gateway, comp string, it st
 		row.History = append(row.History, reachHistoryBody{TS: tr.TS, Value: tr.Value})
 	}
 	return row, nil
+}
+
+// signInUntried reports a sign-in that is not being tried (#4021): it is
+// attempted only once the transport answers (ADR-0158), so above a down
+// transport rung the stored answer is an earlier one. The rung is the
+// responsive verdict where one landed, else the tcp connect. A refusal rules
+// first: one at the sign-in keeps its answer standing, one below it holds the
+// sign-in untried whatever the rung last read.
+func signInUntried(row reachEndpointBody) bool {
+	if gate := row.Rejection; gate != nil {
+		return gate.Rung != "authenticated"
+	}
+	if row.Responsive != nil {
+		return row.Responsive.Value != collection.VerdictUp
+	}
+	for _, l := range row.Layers {
+		if l.Check == probekeys.TCPOpen {
+			return l.Value != collection.PortOpen
+		}
+	}
+	return false
 }
 
 // pendingReason says why an endpoint has no verdict yet: nothing collecting it

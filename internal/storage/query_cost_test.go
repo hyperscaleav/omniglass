@@ -1862,6 +1862,50 @@ func TestQueryCostOfNamingTheLocationsAboveInTheFleetView(t *testing.T) {
 	})
 }
 
+// A system inside another with no location of its own is where the nearest
+// system above it with one is (#4030). Every placed system here has two such
+// systems, one inside the other, and the reader may open every system and no
+// location: the one statement that lists the systems works out where they all
+// are, however many there are.
+func TestQueryCostOfPlacingSystemsInsideOthersInTheFleetView(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "read the fleet view with two systems inside each placed one",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into location (name, label, location_type) select 'top', 'Top', id from location_type where name = 'campus'`)
+			db.Exec(t, `insert into location (name, label, location_type, parent_id) select 'b-' || n, 'Building ' || n, t.id, l.id
+				from generate_series(1, $1::int) n, location_type t, location l where t.name = 'building' and l.name = 'top'`, items)
+			db.Exec(t, `insert into system (name, location_id) select 'outer-' || name, id from location where name like 'b-%'`)
+			db.Exec(t, `insert into system (name, parent_id) select 'mid-' || name, id from system where name like 'outer-%'`)
+			db.Exec(t, `insert into system (name, parent_id) select 'inner-' || name, id from system where name like 'mid-%'`)
+			db.Exec(t, `analyze`)
+			return func() error {
+				v, err := gw.FleetProjection(ctx, scope.Set{}, all, scope.Set{})
+				if err != nil {
+					return err
+				}
+				if want := 3*items + 1; len(v.Systems) != want { // the platform system too
+					return fmt.Errorf("%d systems, want %d", len(v.Systems), want)
+				}
+				for _, s := range v.Systems {
+					if s.Name == storage.PlatformSystemName {
+						continue
+					}
+					if s.LocationInherited == strings.HasPrefix(s.Name, "outer-") || len(s.Above) != 2 || s.Above[0].Name != "top" {
+						return fmt.Errorf("system %s sits under %v, want the two locations above the outer system", s.Name, s.Above)
+					}
+				}
+				return nil
+			}
+		},
+	})
+}
+
 // An admin opens Approvals in a fleet where every record is linked and none
 // waits (#3761). The list reads the records that wait, by their partial
 // index, so what it reads does not grow with the linked records.
@@ -2068,6 +2112,41 @@ func TestQueryCostOfDeliveringTheNextMessage(t *testing.T) {
 					return storage.SendResult{OK: true, Status: 250}
 				})
 				return err
+			}
+		},
+	})
+}
+
+// A system's slots are read with each one's guard, names and ids both (#4009).
+// The read is one statement, for one system of ten slots in a fleet whose other
+// systems declare slots of their own.
+func TestQueryCostOfReadingASystemsSlots(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "read a system's ten slots with what each one takes, in a growing fleet",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into system (name) select 'cost-' || n from generate_series(0, $1::int) n`, items)
+			db.Exec(t, `insert into system_slot (owner_kind, system_id, name, label)
+				select 'system', y.id, 'slot-' || n, 'Slot ' || n from generate_series(1, 10) n, system y where y.name = 'cost-0'`)
+			db.Exec(t, `insert into system_slot (owner_kind, system_id, name, label)
+				select 'system', y.id, 'other', 'Other' from system y where y.name like 'cost-%' and y.name <> 'cost-0'`)
+			db.Exec(t, `insert into system_slot_type (slot_id, component_type_id) select s.id, t.id from system_slot s, component_type t where t.name = 'display' and t.namespace = 'builtin'`)
+			db.Exec(t, `insert into system_slot_product (slot_id, product_id) select s.id, p.id from system_slot s, product p where p.name = 'generic-device' and p.namespace = 'builtin'`)
+			db.Exec(t, `analyze`)
+			return func() error {
+				got, err := gw.EffectiveSlots(ctx, "cost-0", all, all)
+				if err != nil {
+					return err
+				}
+				if len(got) != 10 || len(got[0].AcceptedTypeIDs) != 1 || len(got[0].PinnedProductIDs) != 1 {
+					return fmt.Errorf("%d slots read, want 10, each with its type and product", len(got))
+				}
+				return nil
 			}
 		},
 	})

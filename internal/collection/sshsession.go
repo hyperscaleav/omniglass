@@ -41,7 +41,7 @@ func (sd sshSessionDialer) Connect(ctx context.Context, target string, timeout t
 	if timeout <= 0 {
 		timeout = defaultSessionTimeout
 	}
-	d := newDialer(sd.guard, timeout, SessionKeepAlive)
+	d := newHeldDialer(sd.guard, timeout)
 	c, err := d.DialContext(ctx, "tcp", target)
 	if err != nil {
 		return nil, fmt.Errorf("collection: ssh session dial %s: %w", target, err)
