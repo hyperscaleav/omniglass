@@ -1,0 +1,22 @@
+title: A target names the system it sent a message about
+steps:
+  - goto: /notification-targets
+    caption: Each notification target keeps a list of what it sent.
+  - click: 'tbody tr:has-text("ops-inbox") >> nth=0'
+    caption: Open a target to see its recent notifications.
+  - wait: { selector: '[data-testid=recent-notification] a >> text=hq-auditorium-1' }
+    caption: A message about a system now names the system.
+    poster: true
+  - click: '[data-testid=recent-notification] a >> text=hq-auditorium-1 >> nth=0'
+    caption: Select the name to open the system.
+  - wait: { selector: 'h1:has-text("hq-auditorium-1"), h2:has-text("hq-auditorium-1")' }
+    caption: The system's page shows what is wrong there.
+setup:
+  - until: { get: /systems/hq-auditorium-1/alarms, contains: component-outage, timeout: 180000 }
+  - post: /notification-targets
+    body: { name: ops-inbox, kind: user, user: dev, channels: [inbox] }
+  - post: /action-rules
+    body: { name: page-ops, label: Page ops, on: [raised, cleared], targets: [ops-inbox] }
+  - post: /system-event-rules/builtin/component-outage/bindings
+    body: { system: hq-auditorium-1, enabled: false }
+  - until: { get: '/notifications?target=ops-inbox', contains: hq-auditorium-1, timeout: 120000 }
