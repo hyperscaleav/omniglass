@@ -866,7 +866,7 @@ describe("the miss face (#800)", () => {
 
   it("an address matching no component renders the explicit miss, not a silent fallback", async () => {
     await mount("/web/components/no-such-widget");
-    expect(await screen.findByText(/No component answers this address/)).toBeTruthy();
+    expect(await screen.findByText("You can't open this component. It may not exist, or you may not have access. If you think you should, ask an admin.")).toBeTruthy();
     expect(screen.queryByText("Reachability")).toBeNull();
   });
 });
