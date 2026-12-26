@@ -8,7 +8,7 @@ import ListShell from "./ListShell";
 import Button from "./Button";
 import Outline, { DetailText, HealthSlots, OUTLINE_COLS, NARROW_HIDDEN, OUTLINE_FRAME, WIDE_ONLY, type AddKind, type OpenTarget } from "./Outline";
 import { LayoutDashboard, Plus, resolveIcon } from "./icons";
-import { can, useMe } from "../lib/auth";
+import { can, canFleet, useMe } from "../lib/auth";
 import { useBlades } from "../lib/blades";
 import { useDrawerAddress } from "../lib/drawer_address";
 import { EXPANDED_PARAM, expandedFromParam, expandedParam } from "../lib/explore_address";
@@ -124,6 +124,7 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
       components: components.data ?? [],
       systems: systems.data ?? [],
       types: types.data ?? [],
+      seesEveryComponent: canFleet(me.data, "component", "read"),
       standardLabel: (h) => standardLabel.get(h) ?? h,
       productLabel: (h) => entityLabel(product.get(h) ?? { name: h }),
       componentIcon: (h) => resolveComponentTypeIcon(product.get(h)?.component_type, ctypes),
