@@ -1,0 +1,9 @@
+title: A video's first caption waits for the app
+description: The title screen leaves first. The app appears, and then the first caption.
+steps:
+  - goto: /alarms
+    caption: The title screen left before this caption appeared.
+  - goto: /components
+    caption: Later page changes work the same way.
+  - wait: { text: Branch Office 01 }
+    caption: Each caption appears once, on the page it is about.

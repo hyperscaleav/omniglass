@@ -1,0 +1,32 @@
+{
+  "id": "first-caption",
+  "title": "A video's first caption waits for the app",
+  "description": "The title screen leaves first. The app appears, and then the first caption.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "The title screen left before this caption appeared.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "goto",
+      "caption": "Later page changes work the same way.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "wait",
+      "caption": "Each caption appears once, on the page it is about.",
+      "still": "step-03.png"
+    }
+  ],
+  "poster": "step-03.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 21.5,
+    "bytes": 151707,
+    "previewBytes": 115234
+  }
+}
