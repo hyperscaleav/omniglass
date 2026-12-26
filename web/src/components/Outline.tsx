@@ -4,7 +4,7 @@ import { Dynamic } from "@solidjs/web";
 import Popover from "./ui/Popover";
 import { ChevronRight, CircleCheck, LayoutDashboard, OctagonX, Plus, TriangleAlert, resolveIcon } from "./icons";
 import type { ComponentGroup, ComponentRow, Lights, LocationNode } from "../lib/outline";
-import { isOpenable, NO_COMPONENTS, wornSystem } from "../lib/outline";
+import { isOpenable, NO_COMPONENTS, looseOf, wornSystem } from "../lib/outline";
 import { HEALTH_HUE, type HealthState } from "../lib/health";
 import OutlineName from "./OutlineName";
 import Tooltip from "./ui/Tooltip";
@@ -134,6 +134,9 @@ export default function Outline(props: {
   onAdd: (locationId: string, kind: AddKind) => void;
   // The active alarm behind a component's light, when the caller has read one.
   issueOf?: (componentId: string) => string | undefined;
+  // The location the roots sit under, on its own page: its components in no
+  // system are rows too (#4099).
+  own?: LocationNode | null;
 }) {
   // What the row's + offers: a section per location the row stands for. A folded
   // row is several locations, and the outer ones must stay reachable, or a campus
@@ -160,6 +163,8 @@ export default function Outline(props: {
       }
     };
     for (const r of props.roots) walk(r, 0, null, "");
+    const own = props.own;
+    if (own) for (const c of looseOf(own)) out.push({ kind: "component", key: `${own.id}:-:${c.id}`, depth: 0, row: c, location: own, parent: "" });
     return out;
   });
   // The rows are rebuilt whenever anything changes (a toggle, a health read),

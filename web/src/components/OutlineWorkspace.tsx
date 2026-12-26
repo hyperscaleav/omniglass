@@ -5,6 +5,7 @@ import { useNavigate } from "../lib/base";
 import { useRead, useReads } from "../lib/read";
 import Popover from "./ui/Popover";
 import ListShell from "./ListShell";
+import Eyebrow from "./Eyebrow";
 import Button from "./Button";
 import Outline, { DetailText, HealthSlots, OUTLINE_COLS, NARROW_HIDDEN, OUTLINE_FRAME, WIDE_ONLY, type AddKind, type OpenTarget } from "./Outline";
 import { LayoutDashboard, Plus, resolveIcon } from "./icons";
@@ -22,7 +23,7 @@ import { productsQuery } from "../lib/products";
 import { componentTypesQuery, resolveComponentTypeIcon } from "../lib/component_types";
 import { systemHealthQuery } from "../lib/health";
 import { canHoldChildren } from "../lib/location_type_graph";
-import { ancestorsOf, buildOutline, entriesOf, rootAt, type OutlineEntry, type LocationNode } from "../lib/outline";
+import { ancestorsOf, buildOutline, entriesOf, rootAt, type OutlineEntry, type LocationNode, looseOf } from "../lib/outline";
 import { buildPredicate, parseChips, tagFilterKeys, type Chip, type FilterKey } from "../lib/predicate";
 import { ATTENTION, ATTENTION_CHIP, attentionCount, attentionParts } from "../lib/attention";
 import OutlineName, { type NameKind } from "./OutlineName";
@@ -58,7 +59,7 @@ function readOpen(): Set<string> {
 // `host` "blade" (#2423): a rooted outline inside a blade keeps its filter in
 // a signal of its own, so filtering it never rewrites (or reads) the page's
 // address, the Explore outline beneath it included.
-export default function OutlineWorkspace(props: { rootId?: string; host?: "page" | "blade" }) {
+export default function OutlineWorkspace(props: { rootId?: string; cards?: boolean; host?: "page" | "blade" }) {
   const navigate = useNavigate();
   const me = useMe();
   const [urlSearch, setUrlSearch] = useSearchParams();
@@ -140,6 +141,8 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
     if (props.rootId) return root()?.children ?? [];
     return outline().unplaced ? [...outline().roots, outline().unplaced!] : outline().roots;
   });
+  // Rooted, the location's own components in no system are rows too (#4099).
+  const hasLoose = () => looseOf(root()).length > 0;
   const plainIds = createMemo(() => {
     const out = new Set<string>();
     const walk = (n: LocationNode) => { if (n.plain) out.add(n.id); n.children.forEach(walk); };
@@ -155,7 +158,7 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
     setClosedPlain(new Set([...plainIds()].filter((id) => !next.has(id))));
     setOpen(new Set([...next].filter((id) => !plainIds().has(id))), along);
   };
-  const entries = createMemo(() => entriesOf(outline(), props.rootId ? roots() : undefined));
+  const entries = createMemo(() => entriesOf(outline(), props.rootId ? roots() : undefined, root()));
 
   const filterKeys = createMemo<FilterKey<OutlineEntry>[]>(() => {
     const tagNames = [...new Set(entries().flatMap((e) => Object.keys(e.tags)))].sort();
@@ -322,14 +325,15 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
   // Empty means nothing to show at all: a component placed nowhere still has
   // a row, so a fleet with no locations is not empty while one exists. Words
   // saying so are only for a reader who could see what is there (#4087).
-  const empty = () => (props.rootId ? roots().length === 0 : outline().roots.length === 0 && !outline().unplaced);
+  const empty = () => (props.rootId ? roots().length === 0 && !hasLoose() : outline().roots.length === 0 && !outline().unplaced);
   const emptyWords = () => {
-    if (props.rootId) return seesWholeFleet() ? "Nothing here yet." : "";
+    // Nor while the components, which may be here, are unread.
+    if (props.rootId) return seesWholeFleet() && !components.isPending && !components.isError ? "Nothing here yet." : "";
     return seesEvery("location") ? "No locations yet." : "";
   };
   const emptyHasSomething = () => emptyWords() !== "" || (props.rootId ? newKinds().length > 0 : can(me.data, "location", "create"));
 
-  return (
+  const content = () => (
     <>
         <Show when={!view.isPending} fallback={<div class="skeleton h-64 w-full" />}>
           <Show
@@ -344,7 +348,7 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
             <div class="flex flex-col gap-3">
               <div data-testid="explore-counts" class="flex flex-wrap items-center gap-4 text-sm">
                 {/* A 0 is left out for a reader who may not read every system. */}
-                <Show when={systemCount() > 0 || seesEvery("system")}>
+                <Show when={(systemCount() > 0 || seesEvery("system")) && !(props.cards && roots().length === 0)}>
                   <span class="text-base-content/75"><span class="mr-1.5 font-data font-medium text-base-content">{systemCount()}</span>{systemCount() === 1 ? "system" : "systems"}</span>
                 </Show>
                 <Show when={needing().total > 0 || attentionOn()}>
@@ -407,6 +411,7 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
                       fallback={
                         <Outline
                           roots={roots()}
+                          own={root()}
                           expanded={expanded()}
                           selected={selected()}
                           onToggle={onToggle}
@@ -434,6 +439,21 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
           </Show>
         </Show>
     </>
+  );
+
+  // Rooted, this is a section of the location's page. Under the system cards it
+  // is drawn only when it has a row to show.
+  return (
+    <Show when={props.rootId} fallback={content()}>
+      <Show when={!props.cards || !empty()}>
+        <section data-testid="beneath" class="flex flex-col gap-2">
+          <Show when={props.cards}>
+            <Eyebrow label="Beneath" hint="The locations inside this one and its components in no system, as Explore draws them. Locations are counted by the systems they hold." />
+          </Show>
+          {content()}
+        </section>
+      </Show>
+    </Show>
   );
 }
 

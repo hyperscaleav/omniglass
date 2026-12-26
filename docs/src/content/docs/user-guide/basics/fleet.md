@@ -187,6 +187,10 @@ contents lines, health counts, chip filter, **need attention** and **+** as Expl
 over this subtree. A location holding two or more systems shows a brief card per system first
 (health, since when, standard, size, why), each opening that system's view.
 
+A component in the location that is in no system is listed too, below the smaller locations.
+Click it to open it. Where the location has systems and no smaller location, the list sits under
+the system cards, headed **Beneath**.
+
 ::screenshot{#fleet-location-systems}
 
 A location holding one system has no view of its own even to be configured: its location is

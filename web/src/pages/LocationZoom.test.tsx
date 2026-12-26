@@ -464,3 +464,70 @@ describe("the locations above one, for a reader who may not open them (#4029)", 
     expect(within(trail).getAllByRole("link").map((a) => a.textContent)).toEqual(["Explore", "Floor 1"]);
   });
 });
+
+// A component in no system is a row of the location it sits in, as Explore
+// draws it: without it the page of a store room said "Nothing here yet." (#4099).
+describe("a location's loose components (#4099)", () => {
+  const spare = (handle: string, label: string, at: string) => ({ id: uuidFor(handle), name: handle, label, location_id: uuidFor(at), system_count: 0 });
+  // Boardroom A with a second system, so it keeps its own page and has nothing beneath.
+  const twoSystems = { ...view, systems: [...view.systems!, { id: uuidFor("lz-s-second"), name: "second", label: "Second", location: uuidFor("lz-room"), health: "healthy", dots: [] }] } as unknown as FleetView;
+  const rows = () => within(screen.getByTestId("beneath")).getAllByRole("treeitem").map((r) => r.querySelector("[data-label]")?.textContent);
+
+  it("lists the one component of a location that holds nothing else, and does not say there is nothing", async () => {
+    await mount(`/web/locations/${uuidFor("lz-shed")}`, { over: { "/components": { components: [spare("lz-c-spare", "Spare Display", "lz-shed")] } } });
+    expect(rows()).toEqual(["Spare Display"]);
+    expect(screen.queryByText("Nothing here yet.")).toBeNull();
+  });
+
+  it("lists it after the locations beneath, on a location that has systems too", async () => {
+    await mount(`/web/locations/${uuidFor("lz-hq")}`, { over: { "/components": { components: [spare("lz-c-spare", "Spare Display", "lz-hq")] } } });
+    expect(rows()).toEqual(["The Shed", "The Yard", "Boardroom A", "Spare Display"]);
+  });
+
+  it("lists it under the system cards where there is no location beneath, and counts no systems there", async () => {
+    await mount(`/web/locations/${uuidFor("lz-room")}`, { fleet: twoSystems, over: { "/components": { components: [spare("lz-c-spare", "Spare Display", "lz-room")] } } });
+    expect(rows()).toEqual(["Spare Display"]);
+    expect(within(screen.getByTestId("beneath")).getByTestId("explore-counts").textContent).not.toMatch(/systems?/);
+  });
+
+  it("draws no outline under the system cards when there is nothing to put in it", async () => {
+    await mount(`/web/locations/${uuidFor("lz-room")}`, { fleet: twoSystems });
+    expect(screen.getByTestId("location-systems")).toBeTruthy();
+    expect(screen.queryByTestId("beneath")).toBeNull();
+  });
+
+  it("is found by the outline's filter", async () => {
+    const chips = encodeURIComponent(JSON.stringify([{ key: "name", op: "contains", values: ["spare"] }]));
+    await mount(`/web/locations/${uuidFor("lz-shed")}?chips=${chips}`, { over: { "/components": { components: [spare("lz-c-spare", "Spare Display", "lz-shed")] } } });
+    expect(within(screen.getByRole("list", { name: "Matches" })).getAllByRole("listitem").map((r) => r.textContent).join()).toContain("Spare Display");
+  });
+
+  // The panel makes reads of its own, and only its opening is under test here.
+  const gone = reply({ title: "Not Found", status: 404 }, 404);
+  const panelReads: Table = Object.fromEntries(
+    [
+      "/property-types", "/auth/status", "/dependency-proposals", "/event-rules", "/calc-rules",
+      ...["memberships", "reachability", "alarms", "properties", "metrics", "ports", "unmatched", "simulation", "dependencies", "relationships"].map((r) => `/components/{id}/${r}`),
+      ...["glance", "event-rules", "calc-rules"].map((r) => `/views/components/{id}/${r}`),
+    ].map((path) => [path, gone]),
+  );
+
+  it("opens the component's panel", async () => {
+    await mount(`/web/locations/${uuidFor("lz-shed")}`, { over: { ...panelReads, "/components": { components: [spare("lz-c-spare", "Spare Display", "lz-shed")] } } });
+    fireEvent.click(within(screen.getByTestId("beneath")).getByRole("treeitem", { name: /Spare Display/ }));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
+
+  it("tells a reader who may not read components nothing about it", async () => {
+    const places: Me = { ...me, permissions: ["location:read", "system:read"], fleet_permissions: [] };
+    const { server } = await mount(`/web/locations/${uuidFor("lz-shed")}`, { over: { "/auth/me": places, "/components": { components: [spare("lz-c-spare", "Spare Display", "lz-shed")] } } });
+    expect(screen.queryByText("Spare Display")).toBeNull();
+    expect(screen.queryByText("Nothing here yet.")).toBeNull();
+    expect(server.callsTo("GET", "/components")).toHaveLength(0);
+  });
+
+  it("does not say there is nothing while the components could not be read", async () => {
+    await mount(`/web/locations/${uuidFor("lz-shed")}`, { over: { "/components": reply({ title: "Bad Gateway", status: 502 }, 502) } });
+    expect(screen.queryByText("Nothing here yet.")).toBeNull();
+  });
+});
