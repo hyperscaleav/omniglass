@@ -1,0 +1,43 @@
+title: A page you cannot open says why it might be
+description: A person given one system opens pages outside it.
+setup:
+  - post: /users
+    body: { username: sam, label: Sam Rivera, password: one-huddle-only-26 }
+  - post: /users/sam/grants
+    body: { role: viewer, scope_kind: system, scope_id: hq-huddle-room-1 }
+steps:
+  - goto: /
+    caption: Sam was given one system. Sign in as Sam.
+  - click: { role: button, name: Sign out }
+    caption: First, sign out of the admin.
+  - type: { target: '#login-username', text: sam }
+    caption: Sam types their name,
+  - type: { target: '#login-password', text: one-huddle-only-26 }
+    caption: and their password.
+  - press: Enter
+    caption: Sam is in.
+  - wait: { text: Sam Rivera }
+    caption: Sam can open one system.
+  - goto: /systems/hq-huddle-room-1
+    caption: Their system names the place it is in.
+  - wait: { text: Floor 5 }
+    caption: Sam can read that name, not open it.
+  - goto: /locations/hq-tower-5-01
+    caption: Now Sam opens that location.
+  - wait: { text: "You can't open this location." }
+    caption: It may not exist, or Sam may lack access.
+    poster: true
+    hold: 2000
+  - goto: /systems/hq-huddle-room-2
+    caption: Another system says the same.
+  - wait: { text: "You can't open this system." }
+    caption: And it says who to ask.
+  - goto: /components/hq-huddle-room-2-conf-bar-1
+    caption: A component too.
+  - wait: { text: "You can't open this component." }
+    caption: Same words, new noun.
+  - goto: /locations/no-such-place
+    caption: A place that does not exist reads the same.
+  - wait: { text: "You can't open this location." }
+    caption: So the page never gives away what exists.
+    hold: 1500
