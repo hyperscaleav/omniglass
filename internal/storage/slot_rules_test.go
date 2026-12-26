@@ -9,20 +9,21 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// Three shipped rules read every system, and a system's health is the worst of
+// The shipped rules read every system, and a system's health is the worst of
 // its open alarms (#3697).
 
-// The boot seed writes builtin/component-outage, builtin/component-degraded
-// and builtin/system-incomplete: official, at high, average and warning, with
-// zero sustains, each bound at the platform. A fresh install starts switched.
-func TestTheBootSeedShipsTheThreeRulesBoundAtThePlatform(t *testing.T) {
+// The boot seed writes five rules, each official, with zero sustains and bound at
+// the platform: component-outage at high, component-degraded and the two a
+// service has at average, and system-incomplete at warning. A fresh install starts switched.
+func TestTheBootSeedShipsTheRulesBoundAtThePlatform(t *testing.T) {
 	t.Parallel()
 	f := newSysAlarmFixture(t)
 	got := f.rows(t, `select r.namespace || '/' || r.name || ' ' || r.official || ' ' || coalesce(r.severity, '') || ' '
 			|| extract(epoch from r.fire_sustain)::int || ' ' || extract(epoch from r.clear_sustain)::int || ' '
 			|| exists (select 1 from system_event_rule_binding b where b.rule_id = r.id and b.platform and b.official)
 		from system_event_rule r where r.namespace = 'builtin' order by r.name`)
-	want := []string{"builtin/component-degraded true average 0 0 true", "builtin/component-outage true high 0 0 true", "builtin/system-incomplete true warning 0 0 true"}
+	want := []string{"builtin/component-degraded true average 0 0 true", "builtin/component-outage true high 0 0 true",
+		"builtin/not-listed-by-needed-service true average 0 0 true", "builtin/service-outage true average 0 0 true", "builtin/system-incomplete true warning 0 0 true"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("shipped system rules = %q, want %q", got, want)
 	}
@@ -474,7 +475,7 @@ func TestAStandardListsTheShippedRules(t *testing.T) {
 	for _, r := range got {
 		names = append(names, r.Rule.Name+"@"+strings.Join(r.BoundVia, ","))
 	}
-	if want := "component-degraded@platform,component-outage@platform,system-incomplete@platform"; strings.Join(names, ",") != want {
+	if want := "component-degraded@platform,component-outage@platform,not-listed-by-needed-service@platform,service-outage@platform,system-incomplete@platform"; strings.Join(names, ",") != want {
 		t.Fatalf("classroom-std lists %v, want %s", names, want)
 	}
 }

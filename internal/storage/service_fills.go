@@ -291,13 +291,17 @@ func (p *PG) endLinkFill(ctx context.Context, tx pgx.Tx, actorID string, link *R
 	if link.Type != relationship.TypeManages || link.DownstreamKind != relationship.KindSystem {
 		return nil
 	}
-	// Another live link of the service to the system keeps it in the slot.
+	// Another live link of the service to the system keeps it in the slot. The
+	// system is due: whether the service lists it is read over the links that are left.
 	next, err := linkOf(ctx, tx, serviceSystem{link.UpstreamID, link.DownstreamID})
 	if err != nil {
 		return err
 	}
 	if next != "" {
-		return moveLinkFill(ctx, tx, link.ID, next)
+		if err := moveLinkFill(ctx, tx, link.ID, next); err != nil {
+			return err
+		}
+		return p.markSystemsChanged(ctx, tx, link.DownstreamID)
 	}
 	var fillID, slot string
 	var position int

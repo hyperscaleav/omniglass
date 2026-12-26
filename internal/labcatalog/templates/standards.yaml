@@ -5,7 +5,8 @@
 # A size is a variant of one design (#3391): the large classroom is the
 # classroom's projection chain with more speakers and microphones, beside the
 # shipped small and medium variants. Everything the shipped standards.yaml says
-# of a standard template holds here.
+# of a standard template holds here. The meeting rooms and the training room also
+# ask for a meeting service (#3756), which the lab's UCC platform fills.
 templates:
   - kind: standard_template
     name: mr55
@@ -30,6 +31,9 @@ templates:
         - name: scheduling-panel
           label: Scheduling Panel
           accepted_types: [scheduling-panel]
+        - name: meeting-service
+          label: Meeting Service
+          accepted_types: [ucc-service]
       metrics:
         - { name: room-temperature }
         - { name: occupancy-count }
@@ -71,6 +75,9 @@ templates:
         - name: scheduling-panel
           label: Scheduling Panel
           accepted_types: [scheduling-panel]
+        - name: meeting-service
+          label: Meeting Service
+          accepted_types: [ucc-service]
       metrics:
         - { name: room-temperature }
         - { name: occupancy-count }
@@ -105,6 +112,9 @@ templates:
         - name: scheduling-panel
           label: Scheduling Panel
           accepted_types: [scheduling-panel]
+        - name: meeting-service
+          label: Meeting Service
+          accepted_types: [ucc-service]
       metrics:
         - { name: room-temperature }
         - { name: occupancy-count }
@@ -139,6 +149,9 @@ templates:
         - name: scheduling-panel
           label: Scheduling Panel
           accepted_types: [scheduling-panel]
+        - name: meeting-service
+          label: Meeting Service
+          accepted_types: [ucc-service]
       metrics:
         - { name: room-temperature }
         - { name: occupancy-count }
@@ -173,6 +186,9 @@ templates:
         - name: scheduling-panel
           label: Scheduling Panel
           accepted_types: [scheduling-panel]
+        - name: meeting-service
+          label: Meeting Service
+          accepted_types: [ucc-service]
       metrics:
         - { name: room-temperature }
         - { name: occupancy-count }
@@ -240,6 +256,9 @@ templates:
           label: Camera
           quorum: 2
           accepted_types: [camera]
+        - name: meeting-service
+          label: Meeting Service
+          accepted_types: [ucc-service]
       metrics:
         - { name: room-temperature }
         - { name: occupancy-count }

@@ -495,7 +495,7 @@ Every endpoint with a host address gets reachability for free: the outpost's **p
 endpoint's ladder on its own interval (`--probe-every`, 30 s by default; keep it under the console's
 150 s staleness window). Its rungs and their samples are on
 [collection](/concepts/collection/#the-connection-fingerprint-and-the-layered-gate): the ping is
-**informational** and shared once per host per probe slot, the transport rung (a connect, a handshake,
+**informational** (except [while a refusal is held](/concepts/collection/#a-held-refusal-is-watched-by-ping)) and shared once per host per probe slot, the transport rung (a connect, a handshake,
 or for udp and snmp a request answered) is the gate, and the session rung is the login. The endpoint's
 `endpoint-reachable` is their AND.
 

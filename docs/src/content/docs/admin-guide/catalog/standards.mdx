@@ -267,7 +267,7 @@ over the member.
 ## System event rules
 
 A system's health comes from its alarms, so every fault that matters to a system is a rule's alarm on it.
-Three shipped rules pass component faults up to the system (see [the rules that ship](#the-rules-that-ship)).
+Shipped rules pass the faults of components and services up to the system (see [the rules that ship](#the-rules-that-ship)).
 You write a **system event rule** for what they cannot say. Some problems are true of no single box: the
 control processor routes `hdmi1` to the projection slot while the projector sits on `hdmi3`, or the
 projector is on, on the input its standard expects, and shows no picture. Neither component is broken on its own,
@@ -321,16 +321,23 @@ clear: slot["control-system"]["selected-source"][slot.projection.route_instance]
   ([reading a variable](/concepts/rules/expressions/#reading-a-variable)).
 - **Lists** let a rule read the whole system at once:
   - `members` lists every component in the system, in a slot or not, and each system and service that fills a
-    slot. Each has a `name`, a `slot` (empty when it fills none) and an `alarm_effect`, and reads its own
+    slot. Each has a `name`, a `slot` (empty when it fills none), an `alarm_effect`, a `product_kind` and a
+    `presence`, and reads its own
     values by key, `#["temperature"]`. A component that does not report a key is left out of a list read
-    by that key. So is a service: a rule reads its `alarm_effect`, never its values.
+    by that key. So is a service that fills a slot through its link: a rule never reads its values.
   - `unslotted` lists the members in no slot.
   - `slots` lists the slots in use: those outside any choice, and those of a choice's active setup. Each
-    has a `name`, a `quorum`, `satisfying` (how many members have no open alarm that means outage),
-    `healthy` (how many have no open alarm that means outage or degraded) and `members`.
+    has a `name`, a `quorum`, `satisfying` (how many members work: no open alarm that means outage, and, for a
+    service, still listing the system), `healthy` (how many of those have no open alarm that means degraded) and `members`.
   - `slot.<name>` reads one slot the same way: `slot.sensors.quorum`, `slot.sensors.members`.
   - `alarm_effect` is the strongest health effect among a member's open alarms: `outage`, `degraded` or
     `none`. It reads the effect, not the level's name, so a severity level you add counts too.
+  - `product_kind` is what a member's product is: `device`, `app` or `service`. Use it to treat a cloud service
+    apart from the gear on site: `any(slot.meetings.members, .product_kind == "service" && .alarm_effect == "outage")`.
+    It is empty for a system in the slot.
+  - `presence` is what a service in a slot says of this system: `live` while it lists it, `missing` once it
+    no longer does, and `unknown` while the service is down. It is empty for every other member. A service that never
+    reported the system is in no list: it does not count as in the slot yet.
   - Fold a list with the list functions: `any`, `all`, `count`, `filter`, `sum` and `len`.
     `sum(slot.sensors.members, #["temperature"]) / len(slot.sensors.members) > 30` is the average of the
     slot's sensors, and `count(slot.mics.members, .alarm_effect == "outage") > 1` fires when more than one
@@ -437,7 +444,7 @@ evaluated for you, so a draft cannot read it back.
 
 **The Rules panel.** A standard's blade lists the rules that apply to it under **Rules**, in three lists.
 **Health rules** are the event rules that decide the health of a system built to this standard, because
-their alarm's severity moves it; [the three rules that ship](#the-rules-that-ship) are among them.
+their alarm's severity moves it; [the rules that ship](#the-rules-that-ship) are among them.
 **Other event rules** move no health, and **Calc rules** work out values. Each rule says what it checks and
 where it is bound: **every system**, this standard, or both. A rule this
 standard disabled reads **disabled here**; any other disabled rule reads **disabled**. Each is shown as the standard's binding makes it, with its label, its severity
@@ -509,25 +516,38 @@ system it is bound to, now and later, and a member can be a system that fills a 
 `standard:update` on any grant, and `system:update` on an all-scope grant, since it reaches every system
 built to the standard wherever it sits;
 binding to a system needs `rule:read` and `system:update` over that system, and an overriding criteria
-there also needs `component:read` over every component, and `system:read` over every system
+there also needs `component:read` over every component and service, and `system:read` over every system
 filling a slot it reads, since it evaluates them (on a standard binding, with all-scope grants, as the
 rule's own criteria do).
 Every binding write is audited.
 
 ### The rules that ship
 
-Three official rules pass component faults up to every system, so a standard needs nothing written to have
+The official rules pass the faults of components and services up to every system, so a standard needs nothing written to have
 a health model. Each runs once for a system and opens at most one alarm on it. Rendered from the seed:
 
 <SeededSet kind="system_event_rules" />
 
-- `component-outage` raises a High alarm when a component has a High or Disaster alarm and its slot has
+- `component-outage` raises an alarm when a component has a High or Disaster alarm and its slot has
   fewer working components than its quorum. The system reads as an outage.
-- `component-degraded` raises an Average alarm when a component has an Average alarm and its slot has fewer
+- `component-degraded` raises an alarm when a component has an Average alarm and its slot has fewer
   healthy components than its quorum. The system reads as degraded.
+- `service-outage` raises an alarm when a service, such as a meeting platform, has a High or Disaster
+  alarm and its slot has fewer working services than its quorum. The system reads as degraded, impacted by the service.
+  A service that an older version made a member of the system counts too, in a slot or in none.
+- `not-listed-by-needed-service` raises an alarm when a service works but
+  [no longer lists the system](/concepts/fleet/relationships/#when-a-service-stops-listing-something), and its slot has
+  fewer working services than its quorum. The system reads as degraded, and the trouble is its own. It never
+  opens while the service is down. One already open stays open until the service is back and lists the system, the
+  service leaves the slot, or the slot has enough working services without it.
 - `system-incomplete` raises a Warning when any slot has fewer components in it than its quorum. A Warning
   changes no health. It counts the components put in a slot, working or not, so one fault never raises both
   kinds of alarm.
+
+The two component rules leave services out, so you can change what losing a service means and touch nothing else.
+Say a standard is for webcasts, and is no use without its platform: on that standard, override the severity of `service-outage`
+to High. Its systems then read as an outage when the platform goes down, and every other system still reads degraded.
+Do the same on one system to change that system alone.
 
 A component in no slot always counts, since nothing covers for it. The rules read alarms, never `health`.
 They check only the slots in use, so a fault in a setup that is not in use moves nothing.

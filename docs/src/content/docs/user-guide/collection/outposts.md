@@ -538,7 +538,10 @@ the gate at its next check-in and tries once, and a refusal met again sets it an
 `endpoint:retry` the button is greyed and its tooltip says so, while the reason still reads. Where
 the gate holds the endpoint's polls too (any refusal at the transport rung, and a credential every
 poll carries: an snmp community, or an http or https driver's credential), the Collection card reads
-**polls stopped** beside it. An **http** or **https** endpoint holds no session unless its driver
+**polls stopped** beside it. A refused snmp or udp endpoint is watched by ping instead: if ping was
+answering and stops, the endpoint reads down and its why line says ping stopped answering while the
+refused sign-in is held
+([how it decides](/concepts/collection/#a-held-refusal-is-watched-by-ping)). An **http** or **https** endpoint holds no session unless its driver
 holds the component's event stream (above; a login's session lives in its outpost's memory, never as a
 held connection), and its refusals read the same with or without one: a 401 to a request carrying its
 credential gates it, class `auth`, with the reason `auth: the component refused the credential

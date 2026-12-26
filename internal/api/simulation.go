@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"sort"
 	"time"
@@ -59,6 +60,29 @@ type simulationOutput struct {
 		Impairments  collection.SimImpairmentStatus `json:"impairments" doc:"Whether the simulator can apply impairments (and why not), its last apply error, and the devices it impairs."`
 		Devices      []simDeviceBody                `json:"devices"`
 	}
+}
+
+// simulationTarget resolves the component a route reads or changes the
+// simulation of, and returns its id. The component is resolved within the
+// caller's component:read, the scope that can be checked against a component:
+// simulation is a fleet-wide resource (internal/scope), so its own set names no
+// component, and the gateway refuses to compare the two (#4066). One the caller
+// cannot read is the 404 a missing one is.
+//
+// A read asks nothing more: the route's gate already holds simulation:read. A
+// change takes the action over the whole fleet, the one shape of grant that
+// confers an action on a fleet-wide resource, so a caller who can read the
+// component and holds the action on less is refused with a 403.
+func simulationTarget(ctx context.Context, a *authenticator, gw storage.Gateway, ref, action string) (string, error) {
+	read := a.scopeFor(ctx, "component", "read")
+	id, err := gw.ResolveActionTarget(ctx, "component", ref, read, read)
+	if err != nil {
+		return "", mapComponentErr(err)
+	}
+	if action != "read" && !a.scopeFor(ctx, "simulation", action).All {
+		return "", huma.Error403Forbidden(fmt.Sprintf("changing a simulated component takes simulation:%s over the whole fleet: a grant on one component, system or location does not carry it", action))
+	}
+	return id, nil
 }
 
 func registerSimulationRoutes(api huma.API, a *authenticator, gw storage.Gateway, status SimStatusFunc) {

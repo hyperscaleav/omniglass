@@ -724,16 +724,20 @@ export type AlarmRootBody = {
 };
 
 export type AlarmSlotBody = {
-  /** The component in it the rule evaluated, by name; absent when the member is a child system or the caller may not read it */
+  /** The component in it the rule evaluated, by name; absent when the member is a child system or the caller may not read it. A service the caller may not read is still named, by component and component_label alone (ADR-3869) */
   component?: string;
-  /** That component's uuid; absent when the member is a child system */
+  /** That component's uuid; absent when the member is a child system, and for a service the caller may not read */
   component_id?: string;
+  /** That component's current label; absent when it has none */
+  component_label?: string;
   /** The slot, by name; empty when the alarm names a member that fills no slot */
   slot: string;
   /** The child system in it the rule evaluated, for a slot that holds systems (#3657), by name; absent when the member is a component or the caller may not read it */
   system?: string;
   /** That child system's uuid; absent when the member is a component */
   system_id?: string;
+  /** That child system's current label; absent when it has none */
+  system_label?: string;
 };
 
 /**
@@ -5626,6 +5630,19 @@ export const EffectiveSlotBodyHolds = {
   systems: 'systems',
 } as const;
 
+/**
+ * What the service says of this system's record, as on their relationship; absent where the caller may not read the service: live while it lists the system, missing once it no longer does, never_reported before it has (the service does not count as in the slot yet), unknown while the service is not heard
+ */
+export type SlotServiceBodyPresence = typeof SlotServiceBodyPresence[keyof typeof SlotServiceBodyPresence];
+
+
+export const SlotServiceBodyPresence = {
+  live: 'live',
+  missing: 'missing',
+  never_reported: 'never_reported',
+  unknown: 'unknown',
+} as const;
+
 export type SlotServiceBody = {
   /** The service's name */
   component: string;
@@ -5633,6 +5650,8 @@ export type SlotServiceBody = {
   component_id?: string;
   /** What an operator reads for it; absent when it has no label */
   component_label?: string;
+  /** What the service says of this system's record, as on their relationship; absent where the caller may not read the service: live while it lists the system, missing once it no longer does, never_reported before it has (the service does not count as in the slot yet), unknown while the service is not heard */
+  presence?: SlotServiceBodyPresence;
 };
 
 export type EffectiveSlotBody = {
@@ -5658,7 +5677,7 @@ export type EffectiveSlotBody = {
   accepted_types: string[] | null;
   /** The choice/alternate this slot joins, addressed as "choice-name/alternate-name" (#626); absent when the slot is unconditional. The same form the write body takes, so a read round-trips into a write */
   alternate?: string;
-  /** How many components fill the slot, including any the caller may not read */
+  /** How many components fill the slot, including any the caller may not read. A service that never reported this system's record does not count yet */
   assigned: number;
   /**
      * The members filling this slot in this system that the caller may read, by name: components (component:read) in a slot that holds components, systems (system:read) in one that holds systems; assigned and understaffed count every one
@@ -6644,6 +6663,19 @@ export const HealthSlotServiceBodyHealth = {
   outage: 'outage',
 } as const;
 
+/**
+ * What the service says of this system's record, as on their relationship; absent where the caller may not read the service: live while it lists the system, missing once it no longer does, never_reported before it has (the service does not count as in the slot yet), unknown while the service is not heard
+ */
+export type HealthSlotServiceBodyPresence = typeof HealthSlotServiceBodyPresence[keyof typeof HealthSlotServiceBodyPresence];
+
+
+export const HealthSlotServiceBodyPresence = {
+  live: 'live',
+  missing: 'missing',
+  never_reported: 'never_reported',
+  unknown: 'unknown',
+} as const;
+
 export type HealthSlotServiceBody = {
   /** The service's name */
   component: string;
@@ -6653,6 +6685,8 @@ export type HealthSlotServiceBody = {
   component_label?: string;
   /** The service's own health, from its open alarms. Absent where the caller may not read the service (component:read) */
   health?: HealthSlotServiceBodyHealth;
+  /** What the service says of this system's record, as on their relationship; absent where the caller may not read the service: live while it lists the system, missing once it no longer does, never_reported before it has (the service does not count as in the slot yet), unknown while the service is not heard */
+  presence?: HealthSlotServiceBodyPresence;
 };
 
 export type HealthSlotBody = {
@@ -6677,7 +6711,7 @@ export type HealthSlotBody = {
      * @nullable
      */
   down: string[] | null;
-  /** How many of those assigned are healthy: no open alarm that means outage or degraded */
+  /** How many of those assigned are healthy: working, with no open alarm that means degraded */
   healthy: number;
   /** How many of those assigned the caller may not read (component:read, or system:read for a child system): counted, never named, so a reader sees that an occupant is outside its scope without learning which. A service is named in services instead, and not counted here. Zero for a caller who may read every occupant */
   hidden: number;
@@ -6686,14 +6720,14 @@ export type HealthSlotBody = {
   label: string;
   name: string;
   quorum: number;
-  /** How many of those assigned are working: no open alarm that means outage. A degraded one still counts */
+  /** How many of those assigned are working: no open alarm that means outage, and, for a service, still listing this system. A degraded one still counts */
   satisfying: number;
   /**
      * The services that fill the slot through their link to the system, each with its own health. One the caller may not read is named here too, with no component_id (ADR-3869). Absent when the slot has none
      * @nullable
      */
   services?: HealthSlotServiceBody[] | null;
-  /** How many more occupants the slot needs to reach quorum, counting only those currently occupying (own health not outage); zero once it does. Diverges from the slots read's understaffed when an assigned component is down */
+  /** How many more occupants the slot needs to reach quorum, counting only those working; zero once it does. Diverges from the slots read's understaffed when an assigned component is down */
   short: number;
   /** How many occupants the slot has beyond quorum; zero at or below quorum */
   spare: number;
@@ -8965,7 +8999,7 @@ export type SystemEventRuleBody = {
      * @nullable
      */
   explains: string[] | null;
-  /** When the rule fires, {expr}: an expression over a system's slots, reading slot.<name>["<key>"] (one member's current value, by the property's exact name, the rule then running once for each member), slot.<name>["<key>"][<instance>] (one instance of it), slot.<name>.expected_input, .route_instance and .member; the slot as a whole as slot.<name>.members, .quorum, .satisfying (members with no open alarm that means outage) and .healthy (members with no open alarm that means outage or degraded); every slot in use as the list slots, each with .name, .quorum, .satisfying, .healthy and .members; every member of the system as the list members, and the ones in no slot as unslotted, each member with .name, .slot, .alarm_effect (outage, degraded or none, the strongest effect of its open alarms) and its values as m["<key>"]; and the system's own values as system["<key>"]. No rule reads health */
+  /** When the rule fires, {expr}: an expression over a system's slots, reading slot.<name>["<key>"] (one member's current value, by the property's exact name, the rule then running once for each member), slot.<name>["<key>"][<instance>] (one instance of it), slot.<name>.expected_input, .route_instance and .member; the slot as a whole as slot.<name>.members, .quorum, .satisfying (members that work: no open alarm that means outage, and, for a service, still listing this system) and .healthy (those of them with no open alarm that means degraded); every slot in use as the list slots, each with .name, .quorum, .satisfying, .healthy and .members; every member of the system as the list members, and the ones in no slot as unslotted, each member with .name, .slot, .alarm_effect (outage, degraded or none, the strongest effect of its open alarms), .product_kind (device, app or service), .presence (for a service in a slot, live, missing once it no longer lists this system, or unknown while it is down; else empty) and its values as m["<key>"]; and the system's own values as system["<key>"]. No rule reads health */
   fire_criteria: CriteriaBody;
   /** The event type the rule writes on the system when it fires, by name */
   fire_event_type: string;
@@ -10931,7 +10965,7 @@ export const ReachEndpointBodyPending = {
 export type ReachReadingBody = {
   /** When the reading was last observed: the last run that delivered it, which advances while the reading stands still (ts is when it last changed). On the authenticated reading it is when that answer was last given. Absent until a run delivers it, on the responsive reading while a refusal holds that rung, which the probe then no longer climbs, and on the authenticated reading while the sign-in itself is refused, which is then not sent again */
   observed_at?: string;
-  /** Why the transport rung reads as it does (endpoint-responsive-reason), on a udp or snmp endpoint's responsive reading: refused (the port answered ICMP port-unreachable, so it is closed), timeout (silence, which proves nothing about the host), or responded. Absent on a reading stored before the outpost wrote a reason */
+  /** Why the transport rung reads as it does (endpoint-responsive-reason), on a udp or snmp endpoint's responsive reading: refused (the port answered ICMP port-unreachable, so it is closed), timeout (silence, which proves nothing about the host), or responded. While a refusal holds and nothing is sent it starts with held: and names the class and since when; once ping stops answering the reading is down and the reason says so (held: auth since T, and ping stopped answering at T). Absent on a reading stored before the outpost wrote a reason */
   reason?: string;
   /** When the reachability last changed: one is stored only on a transition, so an endpoint's freshness is last_seen, not this */
   ts: string;
@@ -19928,7 +19962,7 @@ export const getSetComponentImpairmentUrl = (name: string,) => {
 }
 
 /**
- * Sets what is broken on a simulated component: unplugged, or a link with added latency, jitter, loss or a rate limit, and named faults inside it that its simulated family declares (a lamp near the end of its life, a filter due, no signal on an input), which the simulator holds on the component's state until they are cleared. It replaces the whole impairment, so a field left out reads as zero (setting a latency on an unplugged device plugs it back in); an empty body repairs it. Returns the impairment as stored, loss rounded to hundredths. Audited. The simulator beside the component's outpost applies it on its next pull. Gated by simulation:update, whose scope is resolved on the component tier; a component outside the caller's component:read is a non-disclosing 404, and one it can read but not impair is a 403. Jitter above latency, a value outside its range, a fault the component's family does not declare, a fault twice, or an input its fault does not offer is a 422.
+ * Sets what is broken on a simulated component: unplugged, or a link with added latency, jitter, loss or a rate limit, and named faults inside it that its simulated family declares (a lamp near the end of its life, a filter due, no signal on an input), which the simulator holds on the component's state until they are cleared. It replaces the whole impairment, so a field left out reads as zero (setting a latency on an unplugged device plugs it back in); an empty body repairs it. Returns the impairment as stored, loss rounded to hundredths. Audited. The simulator beside the component's outpost applies it on its next pull. Gated by simulation:update, which must be held over the whole fleet: a component outside the caller's component:read is a non-disclosing 404, and one it can read with simulation:update on less than the fleet is a 403. Jitter above latency, a value outside its range, a fault the component's family does not declare, a fault twice, or an input its fault does not offer is a 422.
  * @summary Break or repair a simulated component
  */
 export const setComponentImpairment = async (name: string,
@@ -20896,7 +20930,7 @@ export const getFireComponentSimulationUrl = (name: string,) => {
 }
 
 /**
- * Asks the simulator beside the component's outpost to run one operation against the simulated component, on one of its protocol surfaces: an HTTP call, a command line (SSH, Telnet, TCP) or an SNMP get, and returns its answer. The simulator answers from the component's live state in process, as its listeners would, so a command's change sticks and the collector sees it; an impairment does not stop it. Audited. Gated by simulation:update, resolved on the component tier. A component that is not simulated is a 409, a surface it does not serve a 422, and no simulator answering a 503.
+ * Asks the simulator beside the component's outpost to run one operation against the simulated component, on one of its protocol surfaces: an HTTP call, a command line (SSH, Telnet, TCP) or an SNMP get, and returns its answer. The simulator answers from the component's live state in process, as its listeners would, so a command's change sticks and the collector sees it; an impairment does not stop it. Audited. Gated by simulation:update, which must be held over the whole fleet: a component outside the caller's component:read is a non-disclosing 404, and one it can read with simulation:update on less than the fleet is a 403. A component that is not simulated is a 409, a surface it does not serve a 422, and no simulator answering a 503.
  * @summary Fire an operation at a simulated component
  */
 export const fireComponentSimulation = async (name: string,
@@ -25767,7 +25801,7 @@ export const getCreateNotificationTypeUrl = () => {
 }
 
 /**
- * Registers an operator notification type (official=false). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link, System, SystemLabel, Slots; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422, and is never stored. A taken name is a 409. Audited. Gated by notification_type:create.
+ * Registers an operator notification type (official=false). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link, System, SystemLabel, Slots, Services; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422, and is never stored. A taken name is a 409. Audited. Gated by notification_type:create.
  * @summary Create a notification type
  */
 export const createNotificationType = async (createNotificationTypeInputBody: NonReadonly<CreateNotificationTypeInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createNotificationTypeResponse> => {
@@ -25947,7 +25981,7 @@ export const getUpdateNotificationTypeUrl = (namespace: string,
 }
 
 /**
- * Patches an operator type's label, description, subject or text (an absent field is unchanged). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link, System, SystemLabel, Slots; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422. An official type is read-only (409). The name moves only through :rename. Audited. Gated by notification_type:update.
+ * Patches an operator type's label, description, subject or text (an absent field is unchanged). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link, System, SystemLabel, Slots, Services; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422. An official type is read-only (409). The name moves only through :rename. Audited. Gated by notification_type:update.
  * @summary Update a notification type
  */
 export const updateNotificationType = async (namespace: string,
@@ -31920,7 +31954,7 @@ export const getGetSystemHealthUrl = (name: string,
 }
 
 /**
- * The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, and healthy when none affects health. Three shipped rules raise them from its components: component-outage (a slot has fewer working components than its quorum, or a component in no slot is down), component-degraded (the same for healthy ones) and system-incomplete (a slot has fewer components than its quorum, a Warning that moves no health). Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its quorum (0 for an optional slot), who fills it, how many are working and healthy, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot counts too, since nothing covers for it. Cause and root_alarm say whether the trouble started outside the system. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits, but for a service in a slot, which is named in its services with no id; the health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, and healthy when none affects health. Each is raised by a system event rule bound to the system, its standard or the platform; GET /system-event-rules lists the shipped ones, which pass the faults of its components and services up to it. Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its quorum (0 for an optional slot), who fills it, how many are working and healthy, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot counts too, since nothing covers for it. Cause and root_alarm say whether the trouble started outside the system. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits, but for a service in a slot, which is named in its services with no id; the health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary Read a system's health
  */
 export const getSystemHealth = async (name: string,

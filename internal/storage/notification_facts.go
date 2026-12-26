@@ -42,9 +42,9 @@ type alarmFactRow struct {
 	rule                                            string
 	transition                                      string
 	consoleURL                                      string
-	// A system's alarm (#3204): its system, by name and label, and the
-	// slots it names; the component facts are empty.
-	systemID, system, systemLabel, slots string
+	// A system's alarm (#3204): its system, by name and label, the slots it
+	// names, and the services in them (#3756); the component facts are empty.
+	systemID, system, systemLabel, slots, services string
 }
 
 func factTime(t *time.Time) string {
@@ -103,6 +103,9 @@ var alarmFactKeys = []labelKey[alarmFactRow]{
 		return f.system
 	}},
 	{Name: "Slots", Summary: "The slots a system's alarm names, comma-separated (for example control-system, projection); empty on a component's alarm.", value: func(f alarmFactRow) string { return f.slots }},
+	// Services alone, never a component: whoever is told may read the system and
+	// not the component, and a service's name is all they may see of it (ADR-3869).
+	{Name: "Services", Summary: "The services a system's alarm is about, such as a meeting platform that is down, by label (else name), comma-separated; empty when it is about none, and on a component's alarm.", value: func(f alarmFactRow) string { return f.services }},
 }
 
 // AlarmFactKeys are the keys a notification's subject and text and an action rule's

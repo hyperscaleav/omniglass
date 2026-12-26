@@ -27,7 +27,9 @@ on GitHub-hosted runners and have a page of their own, [Agents in CI](https://gi
   sorted order (`go_pkgs_part`); `test-netadmin`'s image is pinned to go.mod's Go and it mounts the
   runner's Go module and build caches, so it does not compile cold. The rest shard's package list is derived from `go list ./...`
   minus the named shards, and `make test-go-shards-check` fails if a package is in no shard or in
-  two. The jobs run on runners with a Docker daemon, so the testcontainers-backed integration and
+  two. The tests only compile for Linux, so the last part of `test-go-rest` also runs `make cross-build`,
+  which builds `./cmd/...` for Windows and macOS, amd64 and arm64, without cgo (#4060).
+  The jobs run on runners with a Docker daemon, so the testcontainers-backed integration and
   e2e tiers actually execute; only `test-go-rest` widens `net.ipv4.ping_group_range` (the
   collection tier's unprivileged ICMP probe needs it), and `TEST_PARALLEL` is raised to the
   runner's core count. Each Go shard runs under `cmd/gotestreport`: the log reads as a plain
