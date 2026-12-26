@@ -30,8 +30,8 @@ export default function AddRelationship(props: { component: string; onClose: () 
   const choices = createMemo(() => dependencyChoices(components.data ?? [], props.component, query()));
   const ready = () => !!picked() && (kind() !== "power" || !!outlet().trim());
 
-  let first!: HTMLSelectElement;
-  onSettled(() => first.focus());
+  let first: HTMLSelectElement | undefined;
+  onSettled(() => first?.focus());
 
   async function add() {
     if (!ready()) return;
