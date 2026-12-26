@@ -7,6 +7,8 @@ import Button from "./Button";
 // once the reads are current (the create handoff lands on a new row's address
 // while the cached view predates it), a read in flight holds the layout with
 // a skeleton, and a failed read says why and offers Retry rather than a blank.
+// The miss face is one message for "not there" and "not yours" (#4073): the
+// server answers both the same way, so the words cover both.
 export default function DetailGate(props: {
   noun: string;
   missing: boolean;
@@ -29,7 +31,7 @@ export default function DetailGate(props: {
             <span>
               {props.ambiguous
                 ? `More than one ${props.noun} has this name; ${props.candidates ? "pick the one you mean" : "open it from Explore"}.`
-                : `No ${props.noun} answers this address. It may have been deleted, or the link is stale.`}
+                : `You can't open this ${props.noun}. It may not exist, or you may not have access. If you think you should, ask an admin.`}
             </span>
           </div>
           <Show when={props.ambiguous && props.candidates}>{props.candidates}</Show>

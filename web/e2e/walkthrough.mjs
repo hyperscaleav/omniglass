@@ -327,8 +327,8 @@ async function awaitReady(browser, base, storageState, ready) {
 
 // One step: the caption and the action, in openStep's order, with the cursor
 // drawn to it. `show` puts the caption up; `redraw` puts the bar back on a new
-// document; `drawn` is what a reload or a back carries to its new one. Each phase is recorded in `phase` (its name and timeout) before it
-// starts.
+// document; `drawn` is what a reload or a back carries to its new one. Each
+// phase is recorded in `phase` (its name and timeout) before it starts.
 async function play(page, base, step, cursor, phase, show, redraw, drawn) {
   const at = (name, timeoutMs) => Object.assign(phase, { name, timeoutMs });
   await overlay(page, 'ring', null);
