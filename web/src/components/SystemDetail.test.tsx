@@ -442,6 +442,16 @@ describe("a system with no components (#2464)", () => {
     expect(await screen.findByTestId("hidden-occupants")).toHaveTextContent("2 not visible to you");
     expect(screen.queryByTestId("system-empty")).toBeNull();
   });
+  it("leaves the counts out of the header when some occupants are hidden, and keeps them when none are (#4069)", async () => {
+    await mountPage(undefined, blank({ ...health, slots: [{ ...health.slots![0], assigned_to: [], down: [], alarms: [], hidden: 2, impaired: false, satisfying: 2 }], alarms: [] } as FleetHealth));
+    await screen.findByTestId("hidden-occupants");
+    const header = screen.getByTestId("system-header");
+    expect(within(header).queryByTestId("component-count")).toBeNull();
+    expect(within(header).queryByTestId("child-system-count")).toBeNull();
+    cleanup();
+    await mountPage(undefined, world());
+    expect(within(await screen.findByTestId("system-header")).getByTestId("component-count")).toBeTruthy();
+  });
   it("a system with members shows no empty state", async () => {
     await mountPage(undefined, world());
     await screen.findByTestId("system-detail");

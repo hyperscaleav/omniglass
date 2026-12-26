@@ -20,7 +20,7 @@ import SystemEmpty from "./SystemEmpty";
 import RelationshipsPanel from "./RelationshipsPanel";
 import OutlineWorkspace from "./OutlineWorkspace";
 import { fleetViewQuery, childrenIndex } from "../lib/fleet";
-import { systemHealthLive, healthOf } from "../lib/health";
+import { systemHealthLive, healthOf, hiddenCount } from "../lib/health";
 import { systemSlotsLive } from "../lib/system_slots";
 import { standardsQuery } from "../lib/standards";
 import { mapMarkers, parseStandardMap } from "../lib/system_map";
@@ -303,6 +303,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
   // Nothing staffs any slot and no component sits loose: the empty state's cue (#2464).
   const noMembers = createMemo(() => !!bodyOf() && members().rows.length === 0 && members().groups.every((g) => g.members.length === 0 && g.hidden === 0));
   const componentCount = () => (system()?.dots ?? []).length;
+  const someHidden = () => !health.data || hiddenCount(health.data) > 0;
   const childCount = () => (health.data?.members ?? []).filter((m) => m.kind === "system").length;
 
   // The ambient stack (the page's own, or the stack this blade sits on):
@@ -364,11 +365,12 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                 <span class="text-faint">·</span>
                 <span data-testid="standard" class="text-base-content/70">{standardRow() ? entityLabel(standardRow()!) : standard()}</span>
               </Show>
-              <Show when={componentCount() > 0 || childCount() === 0}>
+              {/* A count the reader may only see part of would be wrong, so it is left out. */}
+              <Show when={!someHidden() && (componentCount() > 0 || childCount() === 0)}>
                 <span class="text-faint">·</span>
                 <span data-testid="component-count" class="tabular-nums text-base-content/70">{componentCount()} {componentCount() === 1 ? "component" : "components"}</span>
               </Show>
-              <Show when={childCount() > 0}>
+              <Show when={!someHidden() && childCount() > 0}>
                 <span class="text-faint">·</span>
                 <span data-testid="child-system-count" class="tabular-nums text-base-content/70">{childCount()} {childCount() === 1 ? "system" : "systems"}</span>
               </Show>
