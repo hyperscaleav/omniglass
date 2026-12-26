@@ -43,7 +43,8 @@ rules:
     clear_event_type: rule-cleared
   # A service that works but dropped this system from its list. A service that is
   # down lists nothing, so its outage never raises this. An alarm already open
-  # waits: nobody can say it is listed again until the service answers.
+  # waits: nobody can say it is listed again until the service answers. It ends
+  # sooner if the service leaves the slot or another one covers it.
   - name: not-listed-by-needed-service
     label: Not listed by a service it needs
     description: A service in a slot no longer lists this system among its records, and the slot has fewer working services than it needs.

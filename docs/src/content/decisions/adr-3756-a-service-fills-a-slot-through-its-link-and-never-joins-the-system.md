@@ -34,7 +34,8 @@ refs: [3756, 3624, 3755, 3760, 3869, 3889, 3062]
      something different about each: wait for the platform or call its vendor, or put the system back on the platform's
      list. Components already have a rule for each (Not heard, and Not listed by its service). Two rules also let a customer raise
      one and leave the other. An outage never opens the second: a service that is down can't be said to have dropped
-     anyone. Nor can it be said to list a system again, so a drop already open waits until the service is back, and
+     anyone. Nor can it be said to list a system again, so a drop already open waits until the service is back, leaves the slot, or is
+     covered there by another service, and
      nobody is told of a recovery that did not happen. A system dropped before the outage then has both alarms, and both
      are true. The outage is not the cause of the drop, so the drop stands on its own. A service has dropped a system only when it lists it under none of its links there: a record made again under a
      new ID leaves an old link behind, and nothing is wrong. The two component rules leave services out, so changing
