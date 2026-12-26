@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -25,10 +26,12 @@ type effectiveSlotWire struct {
 	Alternate      string   `json:"alternate"`
 	AcceptedTypes  []string `json:"accepted_types"`
 	PinnedProducts []string `json:"pinned_products"`
-	FromStandard   bool     `json:"from_standard"`
-	AssignedTo     []string `json:"assigned_to"`
-	Assigned       int      `json:"assigned"`
-	Understaffed   int      `json:"understaffed"`
+	// The ids the assignment check compares, which the console greys by (#4009).
+	AcceptedTypeIDs []string `json:"accepted_type_ids"`
+	FromStandard    bool     `json:"from_standard"`
+	AssignedTo      []string `json:"assigned_to"`
+	Assigned        int      `json:"assigned"`
+	Understaffed    int      `json:"understaffed"`
 }
 
 type systemSlotsWire struct {
@@ -119,6 +122,24 @@ func TestSystemSlotsAPI(t *testing.T) {
 	mic := got.find(t, "table-mic")
 	if !mic.FromStandard || mic.Quorum != 2 || mic.Assigned != 0 || mic.Understaffed != 2 {
 		t.Fatalf("inherited table-mic = %+v, want from-standard, quorum 2, two short", mic)
+	}
+	var types struct {
+		Types []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"component_types"`
+	}
+	if err := json.Unmarshal(c.do(ownerTok, http.MethodGet, "/component-types", nil, http.StatusOK), &types); err != nil {
+		t.Fatalf("decode component types: %v", err)
+	}
+	var barID string
+	for _, ct := range types.Types {
+		if ct.Name == "video-bar" {
+			barID = ct.ID
+		}
+	}
+	if barID == "" || !slices.Equal(mic.AcceptedTypeIDs, []string{barID}) {
+		t.Fatalf("table-mic accepted type ids = %v, want the video-bar's %q", mic.AcceptedTypeIDs, barID)
 	}
 
 	// An ad-hoc slot declared straight on the system sits beside the inherited

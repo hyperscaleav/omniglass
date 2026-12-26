@@ -13,6 +13,9 @@ import { componentsQuery, type Component as Comp } from "../lib/components";
 import { systemsQuery } from "../lib/systems";
 import { standardsQuery } from "../lib/standards";
 import { childChangeable, childInSlot, childRefusal, holdsSystems, offeredChildren } from "../lib/child_slots";
+import { componentMisfit, systemMisfit, type FitCatalog } from "../lib/slot_fit";
+import { componentTypesQuery } from "../lib/component_types";
+import { productsQuery } from "../lib/products";
 import { withBase } from "../lib/base";
 import {
   assignChildSystem,
@@ -73,11 +76,12 @@ const FITS_NAME = "badge-sm h-auto min-h-5 max-w-full leading-4 [overflow-wrap:a
 // slot until someone takes it out. An alarm on it changes whether it counts as
 // working or healthy there, not where it sits.
 //
-// A component fills at most one slot per system (#626). The picker offers every
-// component, but one already staffing a DIFFERENT slot here renders disabled
-// with the reason: dropping it silently would let an operator pick it, submit,
-// and hit a 422 they could not have anticipated, which throws away the same
-// lesson the typed-slot refusal above teaches.
+// Both pickers steer to what the server will take (#4009). What fits comes
+// first; the rest follow, disabled, each saying why: the slot takes another
+// type, product or standard (lib/slot_fit), the component already fills another
+// slot here (at most one per system, #626), or the person may not change the
+// child system. They are listed rather than dropped, so typing still finds one
+// and the reader learns why it is not offered.
 //
 // The ad hoc group is also where a system's own slots are authored: in edit, an
 // add row declares one (a one-off system has no other source of slots, so the
@@ -108,6 +112,12 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
   const components = useRead(componentsQuery);
   const systems = useRead(systemsQuery);
   const standards = useRead(standardsQuery);
+  // The catalogs the typed-slot guard reads, wanted only where there is a
+  // component to assign.
+  const assigns = () => props.canUpdate && (q.data ?? []).some((r) => !holdsSystems(r));
+  const types = useRead(componentTypesQuery, () => (assigns() ? ([] as const) : false));
+  const products = useRead(productsQuery, () => (assigns() ? ([] as const) : false));
+  const catalog = (): FitCatalog => ({ types: types.data, products: products.data });
   // The health read carries the occupancy-aware arithmetic (short, spare,
   // satisfying, healthy, down) this panel needs; the slots read alone is
   // health-blind. See the header note above and health.ts's own warning
@@ -147,12 +157,9 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
     return held;
   });
 
-  // The components a slot can be offered, by label: those already filling it are
-  // dropped (re-offering a current occupant is a no-op), and the ones in this
-  // system lead, since that is where an operator staffs from. Everything else
-  // is still offered, including a component staffed by a DIFFERENT slot here,
-  // rendered disabled rather than dropped: the disabled reason is what teaches,
-  // the same principle behind showing the server's 422 verbatim.
+  // The components a slot can be offered: those already filling it are dropped
+  // (re-offering a current occupant is a no-op), and the ones in this system
+  // lead, then by label, since that is where an operator staffs from.
   const label = (c: Comp) => entityLabel(c);
   const candidates = (slot: EffectiveSlot): Comp[] => {
     const taken = new Set(slot.assigned_to ?? []);
@@ -167,24 +174,37 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
         return mine || label(a).localeCompare(label(b));
       });
   };
-  // The slot a candidate already holds elsewhere in this system, if any; null
-  // when it is free to pick. staffedHere already excludes this slot's own
-  // occupants from candidates(), so any hit here is necessarily a DIFFERENT slot.
-  const heldElsewhere = (c: Comp): string | null => staffedHere().get(c.name) ?? null;
+  // Why a candidate cannot be picked, if it cannot. The slot's own rule comes
+  // first: freeing a component would not help one the slot will not take.
+  // staffedHere's hits are DIFFERENT slots, since candidates() drops this one's.
+  const blocked = (slot: EffectiveSlot, c: Comp): string | null => {
+    const holder = staffedHere().get(c.name);
+    return componentMisfit(slot, c, catalog()) ?? (holder ? `already fills ${holder} here` : null);
+  };
+  // What can be picked first, then the rest; each group keeps its order.
+  const openFirst = <T extends { disabled?: boolean }>(options: T[]): T[] => [...options].sort((a, b) => Number(!!a.disabled) - Number(!!b.disabled));
   // A fleet holds many components with one label (#3905), so each option says its
   // name and where it is on a second line, and typing searches both.
   const componentOptions = (slot: EffectiveSlot): PickerOption[] =>
-    candidates(slot).map((c) => {
-      const holder = heldElsewhere(c);
-      const detail = [c.name, c.location_label || c.location || "no location"];
-      if (holder) detail.push(`already fills ${holder} here`);
-      // The value is the uuid, not the name (#627 review): assignSlot resolves
-      // the component within the caller's component:read scope (ADR-0510), which
-      // takes a uuid unambiguously (ADR-0062) but 404s a shared name.
-      return { value: c.id, label: label(c), detail: detail.join(" · "), disabled: !!holder };
-    });
+    openFirst(
+      candidates(slot).map((c) => {
+        const why = blocked(slot, c);
+        const detail = [c.name, c.location_label || c.location || "no location"];
+        if (why) detail.push(why);
+        // The value is the uuid, not the name (#627 review): assignSlot resolves
+        // the component within the caller's component:read scope (ADR-0510), which
+        // takes a uuid unambiguously (ADR-0062) but 404s a shared name.
+        return { value: c.id, label: label(c), detail: detail.join(" · "), disabled: !!why };
+      }),
+    );
 
-  const childrenFor = (slot: EffectiveSlot) => offeredChildren(props.system, slot, slots(), systems.data ?? [], healthQ.data);
+  const childrenFor = (slot: EffectiveSlot) =>
+    openFirst(
+      offeredChildren(props.system, slots(), systems.data ?? [], healthQ.data).map((c) => {
+        const why = systemMisfit(slot, c, standards.data) ?? (childChangeable(c) ? null : "you cannot change it");
+        return { id: c.id, label: why ? `${entityLabel(c)} (${why})` : entityLabel(c), disabled: !!why };
+      }),
+    );
   const childId = (slot: string, name: string) => childInSlot(props.system, slot, name, systems.data ?? [], healthQ.data);
   const canTakeOut = (slot: EffectiveSlot, name: string) =>
     !holdsSystems(slot) || childChangeable((systems.data ?? []).find((s) => s.id === childId(slot.name, name)));
@@ -500,7 +520,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
             >
               <option value="">Assign a system…</option>
               <For each={childrenFor(r())} keyed={(c) => c.id}>
-                {(c) => <option value={c().id} disabled={!childChangeable(c())}>{entityLabel(c())}{childChangeable(c()) ? "" : " (you cannot change it)"}</option>}
+                {(c) => <option value={c().id} disabled={c().disabled}>{c().label}</option>}
               </For>
             </select>
             <Button

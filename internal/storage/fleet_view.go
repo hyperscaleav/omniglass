@@ -20,8 +20,9 @@ import (
 // and is the drill-down read's job.
 //
 // The shape is FLAT on purpose: locations carry their parent id rather than
-// nesting, and systems carry their location id. The client builds the tree, and
-// more to the point it builds the BANDS, which is what lets the fleet be
+// nesting, and systems carry the id of the location they are at. The client
+// builds the tree, and more to the point it builds the BANDS, which is what
+// lets the fleet be
 // grouped by something other than place later without a second endpoint. The
 // server says what exists and how it is placed; the view model decides how it
 // is gathered.
@@ -93,12 +94,16 @@ type FleetDot struct {
 
 // FleetSystem is one system and the dots inside it.
 type FleetSystem struct {
-	ID         string
-	Name       string
-	Label      string
-	LocationID *string
-	Verdict    string
-	Dots       []FleetDot
+	ID    string
+	Name  string
+	Label string
+	// LocationID is where the system is (systemPlaceSQL): its own location or,
+	// where LocationInherited, that of the nearest system above it that has one,
+	// the system having none of its own. Nil when no system above it has one.
+	LocationID        *string
+	LocationInherited bool
+	Verdict           string
+	Dots              []FleetDot
 	// Above is set only when the caller may not read the system's location (see
 	// FleetAbove).
 	Above []FleetAbove
@@ -164,8 +169,8 @@ var fleetLocationCols = `id, name, coalesce(label, '') as label,
 	location.location_type as location_type_id,
 	parent_id, ` + latestHealth("location_id", "location") + ` as verdict`
 
-var fleetSystemCols = `id, name, coalesce(label, '') as label, location_id, ` +
-	latestHealth("system_id", "system") + ` as verdict`
+var fleetSystemCols = `id, name, coalesce(label, '') as label, ` + systemPlaceSQL("system") + ` as place,
+	location_id is null as unplaced, ` + latestHealth("system_id", "system") + ` as verdict`
 
 // FleetProjection reads the whole in-scope fleet as the canvas draws it.
 func (p *PG) FleetProjection(ctx context.Context, locRead, sysRead, compRead scope.Set) (*FleetView, error) {
@@ -417,9 +422,11 @@ func (p *PG) fleetSystems(ctx context.Context, read scope.Set) ([]FleetSystem, e
 	out := []FleetSystem{}
 	for rows.Next() {
 		var s FleetSystem
-		if err := rows.Scan(&s.ID, &s.Name, &s.Label, &s.LocationID, &s.Verdict); err != nil {
+		var unplaced bool
+		if err := rows.Scan(&s.ID, &s.Name, &s.Label, &s.LocationID, &unplaced, &s.Verdict); err != nil {
 			return nil, fmt.Errorf("storage: scan fleet system: %w", err)
 		}
+		s.LocationInherited = unplaced && s.LocationID != nil
 		out = append(out, s)
 	}
 	return out, rows.Err()

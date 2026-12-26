@@ -75,8 +75,12 @@ var SessionStates = []SessionState{SessionEstablishing, SessionUp, SessionRecove
 // failures before it, so a healthy device's rare timeout never adds up to
 // down; a connection that outlives SessionStableAfter and drops for another
 // reason forgives them too, and redials at once.
-// SessionKeepAlive is the TCP keepalive on a held connection, which is what
-// notices a peer that vanished without closing.
+// SessionKeepAlive and SessionSilenceLimit are how a held connection notices
+// a peer that vanished without closing. The keepalive probes an idle one. The
+// limit (TCP_USER_TIMEOUT, Linux only) ends one that has gone that long with
+// nothing acknowledged: the kernel sends no keepalive while data waits to be
+// acknowledged, and its own retry limit is about 15 minutes (#4021). A healthy
+// peer acknowledges however little it has to say, so a quiet one stays up.
 const (
 	SessionBackoffBase   = 250 * time.Millisecond
 	SessionBackoffMax    = 30 * time.Second
@@ -84,6 +88,7 @@ const (
 	SessionAttemptBudget = 5
 	SessionStableAfter   = 10 * time.Second
 	SessionKeepAlive     = 15 * time.Second
+	SessionSilenceLimit  = 45 * time.Second
 )
 
 // defaultSessionTimeout bounds a dial or an exchange when the endpoint sets
