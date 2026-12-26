@@ -208,7 +208,9 @@ the values the platform already recorded, so two surfaces cannot disagree about 
 caller may not read a row's location, the fleet view names every location above the row in `above`, by
 name and label alone ([ADR-3888](/developer/architecture/decisions/adr-3888/)). A component, an alarm and an
 outpost carry the same list. One gateway method, `LocationPaths`, answers it for a whole page of rows in one
-walk up the tree and one scope check, and an id the caller may not read never leaves the gateway.
+walk up the tree and one scope check, and an id the caller may not read never leaves the gateway. A component
+with no location of its own is given where the nearest component above it with one is, and says
+`location_inherited`; `InheritedLocations` works that out for the page and never says which component it was.
 
 Capacity has two routes beside them. `GET /platform/capacity` is the live read: each measured queue's
 actual utilization from the latest window of the `queue-*` platform metrics, its forecast from the

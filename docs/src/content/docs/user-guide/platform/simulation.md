@@ -50,7 +50,7 @@ components: a technician scoped to one location sees the simulated components un
 hits and components, what it may do where it runs (**Low ports**: bind ports below 1024; **Port offset**:
 the lift it applies when it cannot; **NET_ADMIN**), and whether it can apply impairments (and if not,
 why). Under it, a table lists every simulated component with where it is, its product, address, status, hits and
-last hit. Under its name are its location and every location above that, the ones you may not open as
+last hit. Under its name are its location (or that of the component it sits inside) and every location above that, the ones you may not open as
 plain text. The **status** says what the simulator is doing with it: **running**; **starting** (added since
 the simulator's last pull, so it begins within about ten seconds); **failed** (handed to the simulator,
 which could not start it: a port it cannot bind, or an address that is not loopback); or **offline** (the

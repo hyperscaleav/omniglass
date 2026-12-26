@@ -1527,7 +1527,7 @@ export type ComponentBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * Given only with location_withheld: every location above the component, outermost first and the one it sits at last. One the caller may not read is its name and label alone, with no id (ADR-3888)
+     * Given only with location_withheld or location_inherited: every location above the component, outermost first and the one it sits at last. One the caller may not read is its name and label alone, with no id (ADR-3888)
      * @nullable
      */
   above?: FleetAboveBody[] | null;
@@ -1546,6 +1546,8 @@ export type ComponentBody = {
   location?: string;
   /** The location's id, the canonical handle; absent when the component has no location of its own, and where the caller may not read the location (location:read) */
   location_id?: string;
+  /** True when the component has no location of its own and is where the nearest component above it with one is: above says where. Absent otherwise */
+  location_inherited?: boolean;
   /** The location's label; absent when it has none */
   location_label?: string;
   /** True when the component is placed at a location the caller may not read (location:read): location and location_label name it, above names every location over it, and location_id is absent */
@@ -6518,12 +6520,16 @@ export type FireSimInputBody = {
 
 export type FleetComponentBody = {
   /**
-     * The locations above the component, outermost first and the one it sits at last, starting at the nearest one the caller may read, else at the top of the tree. One the caller may not read is its name and label alone
+     * Given only when the caller may not read the location: the locations above the component, outermost first and the one it sits at last, starting at the nearest one the caller may read, else at the top of the tree. One the caller may not read is its name and label alone
      * @nullable
      */
-  above: FleetAboveBody[] | null;
+  above?: FleetAboveBody[] | null;
   /** The component's uuid */
   component: string;
+  /** The uuid of the location the component is at, given only with location_inherited; absent when the caller may not read it (above then says where it is) */
+  location?: string;
+  /** True when the component has no location of its own, and location or above is where the nearest component above it with one is. Absent otherwise */
+  location_inherited?: boolean;
 };
 
 export type FleetDotBody = {
@@ -6802,7 +6808,7 @@ export type FleetViewOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * Each component the caller may read that sits at a location they may not and is in no system they may read, with the locations above it. Absent when there is none, as it is for a caller who may read every location
+     * Each component the caller may read that is in no system they may read and that its own location does not place: it is at a location they may not read, or has none of its own and is where a component above it is. Absent when there is none
      * @nullable
      */
   components?: FleetComponentBody[] | null;
@@ -36791,7 +36797,7 @@ export const getGetFleetViewUrl = () => {
 }
 
 /**
- * Returns every in-scope location (flat, with parent and health), every in-scope system (with location and health), and one dot per component in each system. A dot carries the component id, its health, and the primary/shared flags, not a full component row. A row whose location the caller may not read says where it is in above: every location over it, outermost first, each one the caller may not read by its name and label alone. The open_alarms count is the alarms open on the components the caller may read. Each tier is scoped on its own read permission: a caller who can read locations but not components gets locations with empty systems, and a caller with no scope gets an empty result, not an error. Gated by location:read.
+ * Returns every in-scope location (flat, with parent and health), every in-scope system (with location and health), and one dot per component in each system. A dot carries the component id, its health, and the primary/shared flags, not a full component row. A row whose location the caller may not read says where it is in above: every location over it, outermost first, each one the caller may not read by its name and label alone. A component in no system, with no location of its own, is given where the nearest component above it with one is, and says location_inherited. The open_alarms count is the alarms open on the components the caller may read. Each tier is scoped on its own read permission: a caller who can read locations but not components gets locations with empty systems, and a caller with no scope gets an empty result, not an error. Gated by location:read.
  * @summary Read the whole in-scope fleet in one call
  */
 export const getFleetView = async ( options?: Parameters<typeof ogFetch>[1]): Promise<getFleetViewResponse> => {

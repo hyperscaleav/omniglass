@@ -43,8 +43,10 @@ type fleetAboveBody struct {
 }
 
 type fleetComponentBody struct {
-	Component string           `json:"component" doc:"The component's uuid"`
-	Above     []fleetAboveBody `json:"above" doc:"The locations above the component, outermost first and the one it sits at last, starting at the nearest one the caller may read, else at the top of the tree. One the caller may not read is its name and label alone"`
+	Component         string           `json:"component" doc:"The component's uuid"`
+	Location          string           `json:"location,omitempty" doc:"The uuid of the location the component is at, given only with location_inherited; absent when the caller may not read it (above then says where it is)"`
+	LocationInherited bool             `json:"location_inherited,omitempty" doc:"True when the component has no location of its own, and location or above is where the nearest component above it with one is. Absent otherwise"`
+	Above             []fleetAboveBody `json:"above,omitempty" doc:"Given only when the caller may not read the location: the locations above the component, outermost first and the one it sits at last, starting at the nearest one the caller may read, else at the top of the tree. One the caller may not read is its name and label alone"`
 }
 
 type fleetSystemBody struct {
@@ -72,7 +74,7 @@ type fleetViewOutput struct {
 	Body struct {
 		Locations  []fleetLocationBody  `json:"locations" doc:"Every location the caller may read, flat: each carries its parent, and the client builds the tree. Flat rather than nested so the fleet can be gathered into bands by something other than location without a second read"`
 		Systems    []fleetSystemBody    `json:"systems" doc:"Every system the caller may read, each carrying its dots"`
-		Components []fleetComponentBody `json:"components,omitempty" doc:"Each component the caller may read that sits at a location they may not and is in no system they may read, with the locations above it. Absent when there is none, as it is for a caller who may read every location"`
+		Components []fleetComponentBody `json:"components,omitempty" doc:"Each component the caller may read that is in no system they may read and that its own location does not place: it is at a location they may not read, or has none of its own and is where a component above it is. Absent when there is none"`
 		OpenAlarms *int                 `json:"open_alarms,omitempty" doc:"How many alarms are open (not cleared) on the components the caller may read, wherever they sit; absent without a component read, never zero"`
 	}
 }
@@ -130,9 +132,11 @@ func toFleetViewOutput(v *storage.FleetView) *fleetViewOutput {
 		out.Body.Systems = append(out.Body.Systems, body)
 	}
 	for _, c := range v.Components {
-		if above := toFleetAbove(c.Above); above != nil {
-			out.Body.Components = append(out.Body.Components, fleetComponentBody{Component: c.ID, Above: above})
+		body := fleetComponentBody{Component: c.ID, LocationInherited: c.LocationInherited, Above: toFleetAbove(c.Above)}
+		if readable[c.LocationID] {
+			body.Location = c.LocationID
 		}
+		out.Body.Components = append(out.Body.Components, body)
 	}
 	return out
 }
@@ -416,7 +420,7 @@ func registerViewRoutes(api huma.API, a *authenticator, gw storage.Gateway, log 
 		Method:      http.MethodGet,
 		Path:        "/views/fleet",
 		Summary:     "Read the whole in-scope fleet in one call",
-		Description: "Returns every in-scope location (flat, with parent and health), every in-scope system (with location and health), and one dot per component in each system. A dot carries the component id, its health, and the primary/shared flags, not a full component row. A row whose location the caller may not read says where it is in above: every location over it, outermost first, each one the caller may not read by its name and label alone. The open_alarms count is the alarms open on the components the caller may read. Each tier is scoped on its own read permission: a caller who can read locations but not components gets locations with empty systems, and a caller with no scope gets an empty result, not an error. Gated by location:read.",
+		Description: "Returns every in-scope location (flat, with parent and health), every in-scope system (with location and health), and one dot per component in each system. A dot carries the component id, its health, and the primary/shared flags, not a full component row. A row whose location the caller may not read says where it is in above: every location over it, outermost first, each one the caller may not read by its name and label alone. A component in no system, with no location of its own, is given where the nearest component above it with one is, and says location_inherited. The open_alarms count is the alarms open on the components the caller may read. Each tier is scoped on its own read permission: a caller who can read locations but not components gets locations with empty systems, and a caller with no scope gets an empty result, not an error. Gated by location:read.",
 	}, "location", "read"), func(ctx context.Context, _ *struct{}) (*fleetViewOutput, error) {
 		// Three scopes, three permissions. Resolving them separately is what
 		// makes the tiers independent: Explore is a location-rooted surface,

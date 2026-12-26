@@ -110,9 +110,10 @@ type Alarm struct {
 	// ListFleetAlarms alone and empty on every other read. PlacedBy is what says
 	// where the alarm is, best first: its component, or the nearest one it sits
 	// in that has a location, else each system it is in that has one. Whoever may
-	// read that row is told where it is, even at a location they may not open
-	// (ADR-3888), and nobody else is. Systems are the names of the systems the
-	// component is a member of.
+	// read the alarm's own component is told where it is, even by one above it they
+	// may not open; a system says it only to whoever may read that system
+	// (ADR-3888). Systems are the names of the systems the component is a member
+	// of.
 	PlacedBy []AlarmPlacement
 	Systems  []string
 	// SystemIDs are those systems' uuids, parallel to Systems, so a console link

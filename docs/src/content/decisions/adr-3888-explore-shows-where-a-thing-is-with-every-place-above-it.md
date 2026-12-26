@@ -45,9 +45,12 @@ refs: [3888, 4029, 3869, 3886, 861]
      `GET /alarms` and the outpost reads give it on every row with a location. In these it starts at the top, and
      only a location the caller may read carries its `id`. An outpost's `location_id` is now left out where the
      caller may not read that location; before, it was always sent.
-  2. **Whose location it is.** An alarm on a component with no location of its own takes the location of the
-     nearest one it sits in that has one, or of a system it is in. It is told only when the caller may read that
-     component or system, even where they may open the location itself, so an alarm never says where a thing is
-     that its reader does not know about.
+  2. **Whose location it is.** The architect, 2026-12-26: a component with no location of its own, inside
+     another component, is where the nearest one above it with a location is. Whoever may open the inner one is
+     told that location by rule 2, even when they may not open the outer one, on its page, in Explore, in
+     Simulation and on its alarms. The component reads and the fleet view say `location_inherited`, and
+     `location` and `location_id` stay the component's own. Nothing else about the outer component is given.
+     A component placed only through a system is told that system's location only when the caller may read the
+     system; the ruling does not cover that case.
   3. **One walk.** The fleet view and these reads share the walk up the tree in the Storage Gateway, and the
      pages share one drawing of the path.

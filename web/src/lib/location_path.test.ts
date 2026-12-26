@@ -73,6 +73,9 @@ describe("a component's path", () => {
     // A server from before the run was sent still names the one location.
     expect(componentPath(v, { location_withheld: true, location: "vault", location_label: "Vault" }, "s")).toEqual([{ label: "Vault" }]);
   });
+  it("is that of the component it sits in before its system's, when it has none of its own", () => {
+    expect(componentPath(v, { location_inherited: true, above: [hq, hall] }, "s")).toEqual([{ label: "Headquarters" }, { label: "hq-hall" }]);
+  });
   it("is its system's when it has none of its own", () => {
     expect(componentPath(v, {}, "s").map((p) => p.label)).toEqual(["Headquarters", "Room"]);
     expect(componentPath(v, {}, "closed")).toEqual([{ label: "Headquarters" }, { label: "hq-hall" }]);

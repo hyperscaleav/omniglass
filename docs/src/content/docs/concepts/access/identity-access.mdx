@@ -310,7 +310,7 @@ In the API this is a list named `above`, outermost first:
 | read | when a row carries `above` |
 | --- | --- |
 | `GET /views/fleet` | only where the caller may not read the row's location. It starts at the nearest location above that they may read, or at the top |
-| `GET /components`, `GET /components/{name}` | only where the caller may not read the component's location, from the top |
+| `GET /components`, `GET /components/{name}` | where the caller may not read the component's location, or the location is not the component's own (below), from the top |
 | `GET /alarms` | whenever the alarm has a location, from the top |
 | `GET /outposts`, `GET /outposts/{name}` | whenever the outpost has a location, from the top |
 
@@ -323,9 +323,14 @@ A location the caller may read carries its `id` too. One they may not is its nam
              { "name": "hq-room", "label": "Room 301" } ] }
 ```
 
-An alarm is told where it is only through a row you can read. A part inside a rack sits where the rack
-does, so someone given the part and not the rack is told no location for it. The same goes for a component
-that is placed only through a system you cannot read.
+A component inside another, with no location of its own, is where the nearest component above it with a
+location is. Take a card in a rack. Someone given only the card sees the names of the locations the rack is
+in: on the card's page, in Explore, in Simulation and on its alarms. The component reads and the fleet view
+say the location is not the card's own (`location_inherited`). They say nothing new about the rack: not its
+id, its health, or what else is in it.
+
+A component placed only through a system you cannot read is different. It is told no location, because where
+that system is, is not yours to know.
 
 Every other field that names a row beside the one a read serves carries it only where the caller's read
 on that row's tier admits it, and is absent otherwise: a location's own `parent`, a cascade band's owner, an

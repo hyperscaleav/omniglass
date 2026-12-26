@@ -55,6 +55,10 @@ counts, it opens no panel, and it does not say what else is in it. A system ther
 beneath it. These rows start open each time you come, and clicking one closes or opens it. To find what
 sits in such a location, filter by `path:` with its name.
 
+**A component inside another shows where the outer one is.** A card in a rack, with no location of its own,
+is listed at the rack's location, or at the nearest one above that has a location. If your access reaches
+only the card, you still see the locations above it by name, and nothing new about the rack.
+
 **Not placed** collects what has no location at all: a system or a component created without one. The
 one exception is the reserved
 **platform** system that holds Omniglass's own parts (its servers and outposts): it is placed
@@ -371,8 +375,8 @@ still has the card, and it reads **None**. Every system it is in is named, so yo
 component is part of. One you may not open is plain text, with no link, no health and no slot.
 
 Under it is the **Location** card, which is always there. It names the location and says whether
-the location is the component's own (**set here**) or its system's standing in for one it does not
-have (**from its system**). A component with no location reads **None**. A location you may
+the location is the component's own (**set here**), that of the component it sits inside (**from the
+component it is in**), or its system's standing in for one it does not have (**from its system**). A component with no location reads **None**. A location you may
 not open is named as plain text, with every location above it, and with no link and nothing else about it. The title does not repeat the system.
 Then the component card: the health, [which component it is](#which-component-it-is), and its four tabs: **Overview**, **Telemetry**, **Timeline** and
 **Configure**.

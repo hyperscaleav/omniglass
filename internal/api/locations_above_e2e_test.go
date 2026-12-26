@@ -101,6 +101,8 @@ func TestEveryReadThatSaysWhereAThingIsNamesTheLocationsAbove(t *testing.T) {
 	closed := []map[string]any{ref("hq", "Headquarters"), ref("hq-main", "Main"), ref("hq-floor", "Floor 3"), ref("hq-room", "Room 301")}
 	partway := []map[string]any{ref("hq", "Headquarters"), ref("hq-main", "Main"), open("hq-floor", "Floor 3"), open("hq-room", "Room 301")}
 	all := []map[string]any{open("hq", "Headquarters"), open("hq-main", "Main"), open("hq-floor", "Floor 3"), open("hq-room", "Room 301")}
+	// The room alone is one this reader may open.
+	inRoom := append(closed[:3:3], open("hq-room", "Room 301"))
 	at := func(kind, name string) grant { return grant{role: "viewer", scopeKind: kind, scopeID: ids[name]} }
 
 	type places map[string][]map[string]any
@@ -111,6 +113,11 @@ func TestEveryReadThatSaysWhereAThingIsNamesTheLocationsAbove(t *testing.T) {
 		components, alarms, outposts places
 		// refused are the locations the reader may not open.
 		refused []string
+		// The components the fleet view places by itself: in no system the reader
+		// sees, at a location that is hidden or not the component's own.
+		fleet places
+		// outer are the components the reader is told nothing new about.
+		outer []string
 		// words of a sibling, a type, a tag or a health no answer may hold.
 		words bool
 	}{
@@ -125,22 +132,25 @@ func TestEveryReadThatSaysWhereAThingIsNamesTheLocationsAbove(t *testing.T) {
 			refused: []string{"hq", "hq-main", "hq-floor", "hq-room", "hq-annex", "hq-vault"}, words: true,
 		},
 		{
-			// The module sits where the rack does, and this reader may read the
-			// rack, whose own row says where that is.
+			// The module has no location of its own: it sits where the rack does.
 			who: "a-rack", grants: []grant{at("component", "rack")},
-			components: places{"rack": closed, "module": nil, "card": closed[:3]}, alarms: places{"module": closed, "card": closed[:3]},
+			components: places{"rack": closed, "module": closed, "card": closed[:3]}, alarms: places{"module": closed, "card": closed[:3]},
+			fleet:   places{"rack": closed, "module": closed, "card": closed[:3]},
 			refused: []string{"hq", "hq-main", "hq-floor", "hq-room"}, words: true,
 		},
 		{
-			// This one may not read the rack, so where the rack is stays unsaid.
+			// Whoever may open the module is told where it is, and nothing new about
+			// the rack (the architect, 2026-12-26).
 			who: "a-module", grants: []grant{at("component", "module")},
-			components: places{"module": nil}, alarms: places{"module": nil},
+			components: places{"module": closed}, alarms: places{"module": closed},
+			fleet: places{"module": closed}, outer: []string{"rack", "card"},
 			refused: []string{"hq", "hq-main", "hq-floor", "hq-room"}, words: true,
 		},
 		{
-			// Nor is it said where the reader may open the location but not the rack.
+			// A location this reader may open carries its id, wherever it was found.
 			who: "a-module-and-the-room-alone", grants: []grant{at("component", "module"), {role: "viewer", scopeKind: "location", scopeID: ids["hq-room"], scopeOp: "self"}},
-			components: places{"module": nil}, alarms: places{"module": nil},
+			components: places{"module": inRoom}, alarms: places{"module": inRoom},
+			fleet: places{"module": {open("hq-room", "Room 301")}}, outer: []string{"rack", "card"},
 			refused: []string{"hq", "hq-main", "hq-floor"}, words: true,
 		},
 		{
@@ -159,7 +169,7 @@ func TestEveryReadThatSaysWhereAThingIsNamesTheLocationsAbove(t *testing.T) {
 		{
 			// Placed only through a system this reader may not read.
 			who: "loose-alone", grants: []grant{at("component", "loose")},
-			components: places{"loose": nil}, alarms: places{"loose": nil},
+			components: places{"loose": nil}, alarms: places{"loose": nil}, fleet: places{},
 			refused: []string{"hq", "hq-main", "hq-floor", "hq-room"}, words: true,
 		},
 		{
@@ -171,7 +181,7 @@ func TestEveryReadThatSaysWhereAThingIsNamesTheLocationsAbove(t *testing.T) {
 			// Whoever may read a component's location gets no more on its row than
 			// before: the location's own row places it.
 			who: "partway", grants: []grant{at("location", "hq-room")},
-			components: places{"mic": nil, "rack": nil, "module": nil, "card": closed[:3], "loose": nil},
+			components: places{"mic": nil, "rack": nil, "module": inRoom, "card": closed[:3], "loose": nil},
 			alarms:     nil,
 			refused:    []string{"hq", "hq-main", "hq-floor", "hq-annex", "hq-vault"}, words: true,
 		},
@@ -194,6 +204,7 @@ func TestEveryReadThatSaysWhereAThingIsNamesTheLocationsAbove(t *testing.T) {
 			who: "an-owner", grants: []grant{{role: "owner", scopeKind: "all"}},
 			alarms:   places{"mic": all, "module": all, "loose": all, "boardroom": all, "card": all[:3], "shared": append(all[:3:3], open("hq-vault", "Secret Vault")), "a-inner": append(all[:3:3], open("hq-vault", "Secret Vault")), "spare": append(all[:3:3], open("hq-vault", "Secret Vault"))},
 			outposts: places{"edge": all, "adrift": nil},
+			fleet:    places{"module": {open("hq-room", "Room 301")}},
 		},
 	} {
 		t.Run(tc.who, func(t *testing.T) {
@@ -216,6 +227,15 @@ func TestEveryReadThatSaysWhereAThingIsNamesTheLocationsAbove(t *testing.T) {
 					// The older fields keep their rule: an id, a name or a path of names
 					// for a location the reader may open.
 					mayOpen := above != nil && above[len(above)-1]["id"] != nil
+					if inherited := list != "alarms" && name == "module"; row.LocationInherited != inherited {
+						t.Errorf("%s: %s location_inherited = %v, want %v", what, name, row.LocationInherited, inherited)
+					} else if inherited {
+						// location and location_id stay the component's own.
+						mayOpen = false
+						if row.Location != "" {
+							t.Errorf("%s: %s says %q is its own location", what, name, row.Location)
+						}
+					}
 					if above != nil && (row.LocationID != "") != (mayOpen) {
 						t.Errorf("%s: %s location_id = %q, want one only where the reader may open it", what, name, row.LocationID)
 					}
@@ -223,6 +243,11 @@ func TestEveryReadThatSaysWhereAThingIsNamesTheLocationsAbove(t *testing.T) {
 				for _, name := range tc.refused {
 					if strings.Contains(string(raw), ids[name]) {
 						t.Errorf("%s: the answer holds the id of %s, which its reader may not open: %s", what, name, raw)
+					}
+				}
+				for _, name := range tc.outer {
+					if strings.Contains(string(raw), ids[name]) {
+						t.Errorf("%s: the answer holds the id of %s, a component its reader may not open: %s", what, name, raw)
 					}
 				}
 				if tc.words {
@@ -251,6 +276,9 @@ func TestEveryReadThatSaysWhereAThingIsNamesTheLocationsAbove(t *testing.T) {
 					check("get-component "+name, tool("get-component", map[string]any{"name": name}), "", places{name: above})
 				}
 			}
+			if tc.fleet != nil {
+				checkFleet(t, c.do(tok, http.MethodGet, "/views/fleet", nil, http.StatusOK), ids, tc.fleet, append(tc.outer, tc.refused...))
+			}
 			if tc.alarms != nil {
 				check("GET /alarms", c.do(tok, http.MethodGet, "/alarms", nil, http.StatusOK), "alarms", tc.alarms)
 				check("list-alarms", tool("list-alarms", nil), "alarms", tc.alarms)
@@ -273,19 +301,68 @@ func TestEveryReadThatSaysWhereAThingIsNamesTheLocationsAbove(t *testing.T) {
 		})
 	}
 
-	// An owner's component list does not grow: every location is in the tree.
-	if raw := c.do(s.owner, http.MethodGet, "/components", nil, http.StatusOK); strings.Contains(string(raw), `"above"`) {
-		t.Errorf("the owner's component list grew: %s", raw)
+	// An owner's component list grows by the one row whose own fields do not say
+	// where it is.
+	for name, row := range rowsAbove(t, c.do(s.owner, http.MethodGet, "/components", nil, http.StatusOK), "components") {
+		if want := name == "module"; (row.Above != nil) != want || row.LocationInherited != want {
+			t.Errorf("the owner's row of %s = %+v, want the locations above it: %v", name, row, want)
+		}
+	}
+}
+
+// checkFleet reads the components the fleet view places by itself. A location
+// its reader may open is the uuid, any other the run of names above it.
+func checkFleet(t *testing.T, raw []byte, ids map[string]string, want map[string][]map[string]any, hidden []string) {
+	t.Helper()
+	var view struct {
+		Components []struct {
+			Component         string           `json:"component"`
+			Location          string           `json:"location"`
+			LocationInherited bool             `json:"location_inherited"`
+			Above             []map[string]any `json:"above"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(raw, &view); err != nil {
+		t.Fatalf("decode the fleet view: %v: %s", err, raw)
+	}
+	if len(view.Components) != len(want) {
+		t.Errorf("fleet view places %+v, want %v", view.Components, want)
+	}
+	for name, above := range want {
+		found := false
+		for _, got := range view.Components {
+			if got.Component != ids[name] {
+				continue
+			}
+			found = true
+			location, _ := above[len(above)-1]["id"].(string)
+			if location != "" {
+				above = nil
+			}
+			if got.Location != location || !reflect.DeepEqual(got.Above, above) || got.LocationInherited != (name == "module") {
+				t.Errorf("fleet view: %s = %+v, want location %q above %v", name, got, location, above)
+			}
+		}
+		if !found {
+			t.Errorf("fleet view does not place %s: %s", name, raw)
+		}
+	}
+	for _, name := range hidden {
+		if strings.Contains(string(raw), ids[name]) {
+			t.Errorf("the fleet view holds the id of %s, which its reader may not open: %s", name, raw)
+		}
 	}
 }
 
 type placedRow struct {
-	Name          string           `json:"name"`
-	ComponentName string           `json:"component"`
-	SystemName    string           `json:"system"`
-	LocationID    string           `json:"location_id"`
-	LocationPath  string           `json:"location_path"`
-	Above         []map[string]any `json:"above"`
+	Name              string           `json:"name"`
+	ComponentName     string           `json:"component"`
+	SystemName        string           `json:"system"`
+	Location          string           `json:"location"`
+	LocationID        string           `json:"location_id"`
+	LocationInherited bool             `json:"location_inherited"`
+	LocationPath      string           `json:"location_path"`
+	Above             []map[string]any `json:"above"`
 }
 
 // rowsAbove is what each row of an answer says is above it, by the name of the

@@ -1809,9 +1809,10 @@ func TestQueryCostOfListingSystemsWaiting(t *testing.T) {
 
 // The fleet view names every location above what its reader sees, even the ones
 // they may not open (#3888). The reader here may read half of the systems, each
-// in a room of its own, half of the components in no system, and no location at
-// all, so every row has its locations to name: one statement reads them,
-// however many rows.
+// in a room of its own, half of the components in no system, each with a module
+// inside it that has no location of its own (#4029), and no location at all, so
+// every row has its locations to name: one statement reads them, however many
+// rows.
 func TestQueryCostOfNamingTheLocationsAboveInTheFleetView(t *testing.T) {
 	t.Parallel()
 	querycost.Check(t, querycost.Path{
@@ -1820,6 +1821,7 @@ func TestQueryCostOfNamingTheLocationsAboveInTheFleetView(t *testing.T) {
 			ctx := context.Background()
 			gw := db.Gateway(t)
 			seedLocationsAbove(t, db, gw, items)
+			db.Exec(t, modulesInside)
 			db.Exec(t, `analyze`)
 			half := func(table, prefix string) scope.Set {
 				var set scope.Set
@@ -1834,8 +1836,8 @@ func TestQueryCostOfNamingTheLocationsAboveInTheFleetView(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				if len(v.Systems) != items/2 || len(v.Components) != items/2 {
-					return fmt.Errorf("%d systems and %d components, want %d of each", len(v.Systems), len(v.Components), items/2)
+				if len(v.Systems) != items/2 || len(v.Components) != items {
+					return fmt.Errorf("%d systems and %d components, want %d and %d", len(v.Systems), len(v.Components), items/2, items)
 				}
 				for _, s := range v.Systems {
 					if len(s.Above) != 3 || s.Above[0].Name != "top" {
@@ -1868,6 +1870,9 @@ func seedLocationsAbove(t testing.TB, db *querycost.DB, gw *storage.PG, items in
 	db.Exec(t, `insert into system (name, location_id) select 'sys-' || name, id from location where name like 'r-%'`)
 	db.Exec(t, `insert into component (name, product_id, location_id) select 'comp-' || l.name, p.id, l.id from location l, product p where l.name like 'r-%' and p.name = 'generic-device'`)
 }
+
+// modulesInside puts a module with no location of its own in each component.
+const modulesInside = `insert into component (name, product_id, parent_id) select 'mod-' || name, product_id, id from component where name like 'comp-r-%'`
 
 // rowsLocated checks that a page of rows, each at a location of its own, got the
 // three locations above each, the campus by name alone.
@@ -1919,18 +1924,35 @@ func locationsAboveCost(t *testing.T, name, more string, at func(ctx context.Con
 }
 
 // A person given many components, and not the locations they sit at, opens the
-// component list, which every page that says where a component is reads.
+// component list, which every page that says where a component is reads. Half of
+// them are modules, each at the location of the component it is in.
 func TestQueryCostOfNamingTheLocationsAboveComponents(t *testing.T) {
 	t.Parallel()
-	locationsAboveCost(t, "list components and the locations above them", "", func(ctx context.Context, gw *storage.PG, items int) ([]string, error) {
+	locationsAboveCost(t, "list components and the locations above them", modulesInside, func(ctx context.Context, gw *storage.PG, items int) ([]string, error) {
 		rows, err := gw.ListComponents(ctx, scope.Set{All: true})
-		var at []string
+		if err != nil {
+			return nil, err
+		}
+		own := map[string]bool{}
+		var at, modules []string
 		for i := range rows {
 			if rows[i].LocationID != nil {
-				at = append(at, *rows[i].LocationID)
+				own[*rows[i].LocationID] = true
+			} else if rows[i].ParentID != nil {
+				modules = append(modules, rows[i].ID)
 			}
 		}
-		return at, err
+		inherited, err := gw.InheritedLocations(ctx, modules)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range inherited {
+			if !own[id] {
+				return nil, fmt.Errorf("a module sits at %s, where no component is", id)
+			}
+			at = append(at, id)
+		}
+		return at, nil
 	})
 }
 

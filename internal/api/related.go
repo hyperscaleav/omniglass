@@ -164,15 +164,51 @@ func (a *authenticator) componentOut(ctx context.Context, gw storage.Gateway, c 
 	if err != nil {
 		return nil, err
 	}
-	b := r.componentBody(c)
-	if b.LocationWithheld {
-		above, err := a.locationsAbove(ctx, gw, []string{*c.LocationID})
-		if err != nil {
-			return nil, err
-		}
-		b.Above = above[*c.LocationID]
+	bodies := []componentBody{r.componentBody(c)}
+	if err := a.placeComponents(ctx, gw, []*storage.Component{c}, bodies); err != nil {
+		return nil, err
 	}
-	return &componentOutput{Body: b}, nil
+	return &componentOutput{Body: bodies[0]}, nil
+}
+
+// placeComponents fills in where each component is when its own location fields do
+// not say: its location is one the caller may not read, or it has none and is
+// where the nearest component above it with one is. bodies is cs, index for index.
+// Two walks however many rows.
+func (a *authenticator) placeComponents(ctx context.Context, gw storage.Gateway, cs []*storage.Component, bodies []componentBody) error {
+	var unplaced []string
+	for _, c := range cs {
+		if c.LocationID == nil && c.ParentID != nil {
+			unplaced = append(unplaced, c.ID)
+		}
+	}
+	inherited := map[string]string{}
+	if len(unplaced) > 0 {
+		var err error
+		if inherited, err = gw.InheritedLocations(ctx, unplaced); err != nil {
+			return huma.Error500InternalServerError("read where a component is")
+		}
+	}
+	at := make([]string, len(cs))
+	var ids []string
+	for i, c := range cs {
+		if bodies[i].LocationWithheld {
+			at[i] = *c.LocationID
+		} else {
+			at[i], bodies[i].LocationInherited = inherited[c.ID]
+		}
+		if at[i] != "" {
+			ids = append(ids, at[i])
+		}
+	}
+	above, err := a.locationsAbove(ctx, gw, ids)
+	if err != nil {
+		return err
+	}
+	for i := range bodies {
+		bodies[i].Above = above[at[i]]
+	}
+	return nil
 }
 
 // locationsAbove is every location above and including each of ids, for the rows

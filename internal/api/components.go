@@ -13,25 +13,28 @@ import (
 )
 
 type componentBody struct {
-	ID               string           `json:"id"`
-	Name             string           `json:"name"`
-	Label            string           `json:"label,omitempty"`
-	ParentID         *string          `json:"parent_id,omitempty" doc:"The parent component's id, the canonical handle; absent for a root component, and where the caller may not read the parent (component:read)"`
-	Parent           *string          `json:"parent,omitempty" doc:"The parent component's name, for display; absent for a root component. A caller who may not read the parent still sees its name and label, with no parent_id"`
-	ParentLabel      string           `json:"parent_label,omitempty" doc:"The parent component's label; absent when it has none"`
-	SystemID         *string          `json:"system_id,omitempty" doc:"The primary system's id, the canonical handle; absent when it is in no system, and where the caller may not read the system (system:read)"`
-	System           *string          `json:"system,omitempty" doc:"Name of the component's primary system, its default when no system is named. A component may belong to several; read /components/{name}/memberships for each one. A caller who may not read the system still sees its name and label, with no system_id"`
-	SystemLabel      string           `json:"system_label,omitempty" doc:"The primary system's label; absent when it has none"`
-	ReportsOnOthers  bool             `json:"reports_on_others" doc:"True when this component manages or schedules anything, or did, so it may have reported values, events or log lines on others (the reported reads). A relationship that has ended still counts"`
-	SystemCount      int              `json:"system_count" doc:"How many systems this component belongs to; more than one means it is shared."`
-	LocationID       *string          `json:"location_id,omitempty" doc:"The location's id, the canonical handle; absent when the component has no location of its own, and where the caller may not read the location (location:read)"`
-	Location         *string          `json:"location,omitempty" doc:"The location's name, for display; absent when the component has no location of its own. A caller who may not read the location still sees its name and label, with no location_id"`
-	LocationLabel    string           `json:"location_label,omitempty" doc:"The location's label; absent when it has none"`
-	LocationWithheld bool             `json:"location_withheld,omitempty" doc:"True when the component is placed at a location the caller may not read (location:read): location and location_label name it, above names every location over it, and location_id is absent"`
-	Above            []fleetAboveBody `json:"above,omitempty" doc:"Given only with location_withheld: every location above the component, outermost first and the one it sits at last. One the caller may not read is its name and label alone, with no id (ADR-3888)"`
-	ProductID        *string          `json:"product_id,omitempty" doc:"The product (catalog SKU) this component is an instance of, if any; the stable handle that survives a rename."`
-	Product          *string          `json:"product,omitempty" doc:"The product's name, for display; the form a body round-trips."`
-	NameGenerated    bool             `json:"name_generated" doc:"Whether the platform picked this name (a server-side generator) rather than an operator typing it."`
+	ID               string  `json:"id"`
+	Name             string  `json:"name"`
+	Label            string  `json:"label,omitempty"`
+	ParentID         *string `json:"parent_id,omitempty" doc:"The parent component's id, the canonical handle; absent for a root component, and where the caller may not read the parent (component:read)"`
+	Parent           *string `json:"parent,omitempty" doc:"The parent component's name, for display; absent for a root component. A caller who may not read the parent still sees its name and label, with no parent_id"`
+	ParentLabel      string  `json:"parent_label,omitempty" doc:"The parent component's label; absent when it has none"`
+	SystemID         *string `json:"system_id,omitempty" doc:"The primary system's id, the canonical handle; absent when it is in no system, and where the caller may not read the system (system:read)"`
+	System           *string `json:"system,omitempty" doc:"Name of the component's primary system, its default when no system is named. A component may belong to several; read /components/{name}/memberships for each one. A caller who may not read the system still sees its name and label, with no system_id"`
+	SystemLabel      string  `json:"system_label,omitempty" doc:"The primary system's label; absent when it has none"`
+	ReportsOnOthers  bool    `json:"reports_on_others" doc:"True when this component manages or schedules anything, or did, so it may have reported values, events or log lines on others (the reported reads). A relationship that has ended still counts"`
+	SystemCount      int     `json:"system_count" doc:"How many systems this component belongs to; more than one means it is shared."`
+	LocationID       *string `json:"location_id,omitempty" doc:"The location's id, the canonical handle; absent when the component has no location of its own, and where the caller may not read the location (location:read)"`
+	Location         *string `json:"location,omitempty" doc:"The location's name, for display; absent when the component has no location of its own. A caller who may not read the location still sees its name and label, with no location_id"`
+	LocationLabel    string  `json:"location_label,omitempty" doc:"The location's label; absent when it has none"`
+	LocationWithheld bool    `json:"location_withheld,omitempty" doc:"True when the component is placed at a location the caller may not read (location:read): location and location_label name it, above names every location over it, and location_id is absent"`
+	// Only the component's own missing location, which its own row already says; it
+	// names no component above it.
+	LocationInherited bool             `json:"location_inherited,omitempty" doc:"True when the component has no location of its own and is where the nearest component above it with one is: above says where. Absent otherwise"`
+	Above             []fleetAboveBody `json:"above,omitempty" doc:"Given only with location_withheld or location_inherited: every location above the component, outermost first and the one it sits at last. One the caller may not read is its name and label alone, with no id (ADR-3888)"`
+	ProductID         *string          `json:"product_id,omitempty" doc:"The product (catalog SKU) this component is an instance of, if any; the stable handle that survives a rename."`
+	Product           *string          `json:"product,omitempty" doc:"The product's name, for display; the form a body round-trips."`
+	NameGenerated     bool             `json:"name_generated" doc:"Whether the platform picked this name (a server-side generator) rather than an operator typing it."`
 	// The LABEL's pen (#682), read-only for the same reason name_generated is:
 	// an operator claims it by writing label and returns it by clearing
 	// label, so there is exactly one way to say who owns the label.
@@ -322,27 +325,14 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		out.Body.Total = total
 		out.Body.NextPageToken = nextToken
 		out.Body.Components = make([]componentBody, 0, len(comps))
-		var withheld []string
 		for i := range comps {
 			b := rel.componentBody(&comps[i])
 			b.Actions = acts[comps[i].ID]
 			b.EffectiveTags = effTags[comps[i].ID]
 			out.Body.Components = append(out.Body.Components, b)
-			if b.LocationWithheld {
-				withheld = append(withheld, *comps[i].LocationID)
-			}
 		}
-		if len(withheld) == 0 {
-			return out, nil
-		}
-		above, err := a.locationsAbove(ctx, gw, withheld)
-		if err != nil {
-			return nil, huma.Error500InternalServerError("list components")
-		}
-		for i := range comps {
-			if out.Body.Components[i].LocationWithheld {
-				out.Body.Components[i].Above = above[*comps[i].LocationID]
-			}
+		if err := a.placeComponents(ctx, gw, rows, out.Body.Components); err != nil {
+			return nil, err
 		}
 		return out, nil
 	})

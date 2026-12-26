@@ -157,7 +157,8 @@ above it, when it is in none), and how long ago it was **raised** (hover for the
 somebody has acknowledged the alarm (hover for who and when), and a snoozed one wears a **snoozed** chip
 (hover for until when). It is the page to triage from, so an operator does not open a component at a time. Click a line to
 open the alarm in the side panel, the same one a component's and a system's page open. Opened from here, the
-panel's **Location** names every location above the alarm, up to the top. One you may not open is plain text.
+panel's **Location** names every location above the alarm, up to the top. One you may not open is plain text. A
+component inside another, with no location of its own, is where the outer one is.
 
 ::screenshot{#alarm-queue}
 

@@ -3390,7 +3390,7 @@ components:
           readOnly: true
           type: string
         above:
-          description: "Given only with location_withheld: every location above the component, outermost first and the one it sits at last. One the caller may not read is its name and label alone, with no id (ADR-3888)"
+          description: "Given only with location_withheld or location_inherited: every location above the component, outermost first and the one it sits at last. One the caller may not read is its name and label alone, with no id (ADR-3888)"
           items:
             $ref: "#/components/schemas/FleetAboveBody"
           type:
@@ -3421,6 +3421,9 @@ components:
         location_id:
           description: The location's id, the canonical handle; absent when the component has no location of its own, and where the caller may not read the location (location:read)
           type: string
+        location_inherited:
+          description: "True when the component has no location of its own and is where the nearest component above it with one is: above says where. Absent otherwise"
+          type: boolean
         location_label:
           description: The location's label; absent when it has none
           type: string
@@ -7748,7 +7751,7 @@ components:
       additionalProperties: false
       properties:
         above:
-          description: The locations above the component, outermost first and the one it sits at last, starting at the nearest one the caller may read, else at the top of the tree. One the caller may not read is its name and label alone
+          description: "Given only when the caller may not read the location: the locations above the component, outermost first and the one it sits at last, starting at the nearest one the caller may read, else at the top of the tree. One the caller may not read is its name and label alone"
           items:
             $ref: "#/components/schemas/FleetAboveBody"
           type:
@@ -7757,9 +7760,14 @@ components:
         component:
           description: The component's uuid
           type: string
+        location:
+          description: The uuid of the location the component is at, given only with location_inherited; absent when the caller may not read it (above then says where it is)
+          type: string
+        location_inherited:
+          description: True when the component has no location of its own, and location or above is where the nearest component above it with one is. Absent otherwise
+          type: boolean
       required:
         - component
-        - above
       type: object
     FleetDotBody:
       additionalProperties: false
@@ -7951,7 +7959,7 @@ components:
           readOnly: true
           type: string
         components:
-          description: Each component the caller may read that sits at a location they may not and is in no system they may read, with the locations above it. Absent when there is none, as it is for a caller who may read every location
+          description: "Each component the caller may read that is in no system they may read and that its own location does not place: it is at a location they may not read, or has none of its own and is where a component above it is. Absent when there is none"
           items:
             $ref: "#/components/schemas/FleetComponentBody"
           type:
@@ -37465,7 +37473,7 @@ paths:
       x-omniglass-permission: rule:read
   /views/fleet:
     get:
-      description: "Returns every in-scope location (flat, with parent and health), every in-scope system (with location and health), and one dot per component in each system. A dot carries the component id, its health, and the primary/shared flags, not a full component row. A row whose location the caller may not read says where it is in above: every location over it, outermost first, each one the caller may not read by its name and label alone. The open_alarms count is the alarms open on the components the caller may read. Each tier is scoped on its own read permission: a caller who can read locations but not components gets locations with empty systems, and a caller with no scope gets an empty result, not an error. Gated by location:read."
+      description: "Returns every in-scope location (flat, with parent and health), every in-scope system (with location and health), and one dot per component in each system. A dot carries the component id, its health, and the primary/shared flags, not a full component row. A row whose location the caller may not read says where it is in above: every location over it, outermost first, each one the caller may not read by its name and label alone. A component in no system, with no location of its own, is given where the nearest component above it with one is, and says location_inherited. The open_alarms count is the alarms open on the components the caller may read. Each tier is scoped on its own read permission: a caller who can read locations but not components gets locations with empty systems, and a caller with no scope gets an empty result, not an error. Gated by location:read."
       operationId: get-fleet-view
       responses:
         "200":

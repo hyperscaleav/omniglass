@@ -264,16 +264,17 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
       primary: r.primary,
     })),
   );
-  // Its own location, or (when it has none) its primary system's standing in
-  // (lib/location_path).
+  // Its own location, or (when it has none) that of the component it sits in, or
+  // its primary system's standing in (lib/location_path).
   const steps = createMemo(() => componentPath(view.data, component(), primary()?.systemId));
   const systemLocation = createMemo(() => {
     const sid = primary()?.systemId;
     if (!sid || component()?.location_withheld) return null;
     return (view.data?.systems ?? []).find((s) => s.id === sid)?.location ?? null;
   });
-  const locationId = () => component()?.location_id ?? systemLocation();
-  const provenance = () => (component()?.location_id ? "set here" : steps().length > 0 && !component()?.location_withheld ? "from its system" : undefined);
+  const inherited = () => component()?.location_inherited;
+  const locationId = () => component()?.location_id ?? (inherited() ? steps().at(-1)?.id : systemLocation());
+  const provenance = () => (component()?.location_id ? "set here" : inherited() ? "from the component it is in" : steps().length > 0 && !component()?.location_withheld ? "from its system" : undefined);
 
   // Delete leaves by the host's own way out. A blade is page-level, so it may
   // sit over a system workspace whose slot cards and health read their own

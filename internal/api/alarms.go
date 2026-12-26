@@ -461,15 +461,18 @@ func optBool(v string) *bool {
 }
 
 // registerAlarmRoutes wires the component alarm surface.
-// alarmsPlaced is every location above each alarm, by its index: that of the
-// first row it takes a location from that the caller may read, since where a row
-// they may not read sits is not theirs to know, even at a location they may open
-// (#3040, ADR-3888). One check a tier and one walk for the page.
+// alarmsPlaced is every location above each alarm, by its index. A component's own
+// chain always says where it is, by the names of the locations alone (ADR-3888). A
+// system says it only to a caller who may read that system, since where one they
+// may not read is, is not theirs to know (#3040). One check and one walk for the
+// page.
 func (a *authenticator) alarmsPlaced(ctx context.Context, gw storage.Gateway, alarms []storage.Alarm) (map[int][]fleetAboveBody, error) {
 	var from []relatedRef
 	for i := range alarms {
 		for j := range alarms[i].PlacedBy {
-			from = append(from, relatedRef{alarms[i].PlacedBy[j].Kind, &alarms[i].PlacedBy[j].ID})
+			if by := &alarms[i].PlacedBy[j]; by.Kind == "system" {
+				from = append(from, relatedRef{"system", &by.ID})
+			}
 		}
 	}
 	rel, err := a.relatedReadsFor(ctx, gw, from)
@@ -480,7 +483,7 @@ func (a *authenticator) alarmsPlaced(ctx context.Context, gw storage.Gateway, al
 	var ids []string
 	for i := range alarms {
 		for _, by := range alarms[i].PlacedBy {
-			if rel.admits(by.Kind, &by.ID) {
+			if by.Kind == "component" || rel.admits("system", &by.ID) {
 				at[i] = by.LocationID
 				ids = append(ids, by.LocationID)
 				break

@@ -60,15 +60,16 @@ export function systemTrail(view: FleetView, systemId: string): PathStep[] {
   return at && systemsAtLocation(view, at).length === 1 ? steps.slice(0, -1) : steps;
 }
 
-type LocatedComponent = { location_id?: string | null; location?: string | null; location_label?: string; location_withheld?: boolean; above?: FleetAboveBody[] | null };
+type LocatedComponent = { location_id?: string | null; location?: string | null; location_label?: string; location_withheld?: boolean; location_inherited?: boolean; above?: FleetAboveBody[] | null };
 
-// A component's path: its own location, or its primary system's standing in
-// for one it does not have. A location of its own that the reader may not open
-// is still its own, and nothing stands in for it (#3869).
+// A component's path: its own location, or the one the server says it inherits
+// from the component it sits in, or its primary system's standing in for one it
+// does not have. A location of its own that the reader may not open is still its
+// own, and nothing stands in for it (#3869).
 export function componentPath(view: FleetView | undefined, c: LocatedComponent | undefined, primarySystemId: string | null | undefined): PathStep[] {
   if (!c) return [];
+  if (c.above?.length) return pathOf(view, { above: c.above });
   if (!c.location_withheld) return c.location_id ? pathOf(view, { location: c.location_id }) : systemPath(view, primarySystemId);
-  if (c.above?.length) return pathOf(view, c);
   return c.location ? [{ label: entityLabel({ name: c.location, label: c.location_label }) }] : [];
 }
 

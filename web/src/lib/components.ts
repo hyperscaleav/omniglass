@@ -28,6 +28,9 @@ export type Component = {
   // True when the component is placed at a location the reader may not open:
   // location and location_label name it, and location_id is absent (#3869).
   location_withheld?: boolean;
+  // True when it has no location of its own and is where the nearest component above
+  // it with one is: above says where, and no field names that component (#4029).
+  location_inherited?: boolean;
   parent?: string;
   parent_id?: string;
   parent_label?: string;
