@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/collection"
+	"github.com/hyperscaleav/omniglass/internal/collection/rejection"
 )
 
 // What a held rung reads (ADR-4062). An snmp get carries the refused
@@ -17,10 +18,6 @@ import (
 // missesToLose is how many missed pings in a row read a held rung down: one
 // is a blip, two is the component, as for a probe's own downs (downsToClose).
 const missesToLose = 2
-
-// heldReason prefixes the reason a held rung's responsive reading carries: the
-// rung is not run beneath a refusal, so the reading is not a fresh answer.
-const heldReason = "held: "
 
 // heldPing is one check's ping as the held rung hears it: ran is false when
 // none was sent (the ladder asks for none, or the outpost cannot ping).
@@ -93,7 +90,7 @@ func (e *heldError) Error() string { return heldWhy(e.gate) }
 // and since when, and, once it is lost, that the ping stopped answering. It
 // changes only when the reading does, so it lands once.
 func heldWhy(gt gate) string {
-	why := heldReason + gt.class + " since " + gt.since.UTC().Format(time.RFC3339)
+	why := rejection.HeldReason + gt.class + " since " + gt.since.UTC().Format(time.RFC3339)
 	if gt.probe.known && !gt.probe.up {
 		why += ", and ping stopped answering at " + gt.probe.firstMiss.UTC().Format(time.RFC3339)
 	}
@@ -119,7 +116,7 @@ func heldSamples(gt gate) []collection.Sample {
 	}
 	if gt.rung == rungAuthenticated {
 		dps = append(dps, collection.Sample{Name: collection.SignalEndpointAuthenticated, Text: "no", IsText: true, TS: gt.since,
-			Labels: map[string]string{collection.ReasonLabel: heldReason + gt.class}})
+			Labels: map[string]string{collection.ReasonLabel: rejection.HeldReason + gt.class}})
 	}
 	return dps
 }
@@ -137,4 +134,37 @@ func (g *gates) hearPing(endpointID string, was gate, p heldPing) (gate, bool) {
 	gt.probe = judgeHeld(gt.since, gt.probe, p)
 	g.held[endpointID] = gt
 	return gt, true
+}
+
+// heldRung is the rung whose refusal leaves a transport nothing to send: a
+// udp request's own, and the sign-in for snmp, whose every get carries it.
+func heldRung(transport string) (rung, bool) {
+	switch transport {
+	case "udp":
+		return rungResponsive, true
+	case "snmp":
+		return rungAuthenticated, true
+	}
+	return "", false
+}
+
+// refusedMeanwhile settles a check that ran its rung and ends with a refusal
+// holding it. The refusal is the check's own (its reading is up), and the
+// check's ping counts if it came back after it. Or something else drew it
+// while the check waited in silence: a refusal is an answer, so the check is
+// a held one, and that silence never lands as a down.
+func (m *sessionManager) refusedMeanwhile(task collection.TaskSpec, dps, pings []collection.Sample) error {
+	at, ok := heldRung(task.Transport)
+	if !ok {
+		return nil
+	}
+	gt, ok := m.refusedAt(task.EndpointID, at)
+	if !ok {
+		return nil
+	}
+	if up, judged := collection.EndpointReachability(dps); judged && !up {
+		return &heldError{gt}
+	}
+	m.hearPing(task.EndpointID, gt, heldPingOf(pings))
+	return nil
 }

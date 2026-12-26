@@ -26,10 +26,13 @@ refs: [4062, 4022, 4078, 2295]
      <ts>`, and the console says the same in words.
   6. **A restarted outpost starts over.** It knows the refusal but not the pings, so the last answer stands, with
      its old time, until a ping answers.
+  7. **A planned reboot still holds the alarm.** A refused endpoint used to read up through a reboot. Now it can
+     read down, from a lost ping, so the hold of [ADR-2927](/developer/architecture/decisions/adr-2927/) covers
+     that down too.
 - **What the rule misses:** an agent that stops while its component still answers ping reads up. So does a
-  component that never answers ping, or one that left before a restarted outpost heard a ping, though its time
-  stops moving. A network that starts to block ping during a refusal reads the endpoint down when the component is
-  still there.
+  component that never answers ping, one that leaves after it refuses and before a ping answers, and one that
+  left before a restarted outpost heard a ping. In the last three the time beside the answer stops moving. A
+  network that starts to block ping during a refusal reads the endpoint down when the component is still there.
 - **Next:** an SNMPv3 hello (#2295) asks the agent itself and carries no credential, so it can tell a stopped agent
   from a live one. The architect wants it. It is its own change.
 - **Rejected:** sending the refused community again now and then, which is what the hold exists to stop. Reading the

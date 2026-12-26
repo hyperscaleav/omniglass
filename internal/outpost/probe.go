@@ -191,6 +191,9 @@ func (c *collector) runProbe(ctx context.Context, task collection.TaskSpec) erro
 	go func() { pinged <- c.sharedPing(ctx, task) }()
 	dps, err := collectProbe(ctx, c.runner, task, c.sessions)
 	pings := <-pinged // joined here, before any path leaves
+	if err == nil {
+		err = c.sessions.refusedMeanwhile(task, dps, pings)
+	}
 	if held := (*heldError)(nil); errors.As(err, &held) {
 		// A refusal holds the only rung the transport has and nothing was
 		// sent: the ping alone may say the component left (ADR-4062). It is

@@ -24,11 +24,13 @@ type scriptPinger struct {
 	mu     sync.Mutex
 	answer bool
 	off    bool
+	delay  time.Duration
 }
 
 func (p *scriptPinger) Ping(context.Context, string, int, time.Duration) (collection.PingResult, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	time.Sleep(p.delay)
 	switch {
 	case p.off:
 		return collection.PingResult{}, context.DeadlineExceeded
@@ -246,4 +248,39 @@ func TestARestartedOutpostReadsAHeldRefusalFromItsNextPing(t *testing.T) {
 			r.want("gone", r.check(), collection.VerdictDown)
 		})
 	}
+}
+
+// The check that drew the refusal pinged too: an answer that came back after
+// the refusal counts, so a component unplugged before the next check is
+// still noticed.
+func TestAComponentUnpluggedRightAfterItsRefusalStopsReadingUp(t *testing.T) {
+	t.Parallel()
+	ping := &scriptPinger{answer: true, delay: 30 * time.Millisecond}
+	r := newLossRig(t, &collection.Runner{SNMP: refusingGetter(), Ping: ping}, snmpProbeTask("fp-1"))
+	r.want("the refusal itself", r.check(), collection.VerdictUp)
+	ping.set(false)
+	r.want("one missed ping", r.check(), collection.VerdictUp)
+	r.want("two missed pings", r.check(), collection.VerdictDown)
+}
+
+// refusedMeanwhile is a get that goes unanswered while something else on the
+// endpoint draws the refusal.
+type refusedMeanwhile struct{ refuse func() }
+
+func (g refusedMeanwhile) Get(context.Context, string, string, []string, time.Duration) (map[string]string, error) {
+	g.refuse()
+	return nil, context.DeadlineExceeded
+}
+
+// A check already under way when a refusal lands may time out after it. The
+// refusal was an answer, so that silence is not a down: a later held reading,
+// dated from the refusal, could never replace it.
+func TestACheckOverlappingARefusalLandsNoDown(t *testing.T) {
+	t.Parallel()
+	task := snmpProbeTask("fp-1")
+	var r *lossRig
+	r = newLossRig(t, &collection.Runner{Ping: &scriptPinger{}, SNMP: refusedMeanwhile{func() {
+		r.loop.sessions.gates.recordAt(task.EndpointID, "fp-1", &collection.TerminalError{Class: driver.ClassAuth, Reason: "refused"}, rungAuthenticated)
+	}}}, task)
+	r.want("the overlapped check", r.check(), collection.VerdictUp)
 }
