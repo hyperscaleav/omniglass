@@ -3,6 +3,7 @@ import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { createStore } from "solid-js";
 import { revalidated, useRead } from "../lib/read";
+import { subjectRelationshipsQuery } from "../lib/relationships";
 import Button from "./Button";
 import { Check, GripVertical, Pencil, Trash, X } from "./icons";
 import { SlotDeclareRow, SlotEditForm, accepts, type SlotOwner } from "./SlotEditor";
@@ -13,7 +14,7 @@ import { componentsQuery, type Component as Comp } from "../lib/components";
 import { systemsQuery } from "../lib/systems";
 import { standardsQuery } from "../lib/standards";
 import { childChangeable, childInSlot, childRefusal, holdsSystems, offeredChildren } from "../lib/child_slots";
-import { componentMisfit, systemMisfit, type FitCatalog } from "../lib/slot_fit";
+import { componentMisfit, serviceUnlinked, systemMisfit, type FitCatalog } from "../lib/slot_fit";
 import { componentTypesQuery } from "../lib/component_types";
 import { productsQuery } from "../lib/products";
 import { withBase } from "../lib/base";
@@ -79,8 +80,8 @@ const FITS_NAME = "badge-sm h-auto min-h-5 max-w-full leading-4 [overflow-wrap:a
 // Both pickers steer to what the server will take (#4009). What fits comes
 // first; the rest follow, disabled, each saying why: the slot takes another
 // type, product or standard (lib/slot_fit), the component already fills another
-// slot here (at most one per system, #626), or the person may not change the
-// child system. They are listed rather than dropped, so typing still finds one
+// slot here (at most one per system, #626), a service has no link to this system
+// (#4068), or the person may not change the child system. They are listed rather than dropped, so typing still finds one
 // and the reader learns why it is not offered.
 //
 // The ad hoc group is also where a system's own slots are authored: in edit, an
@@ -117,6 +118,14 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
   const assigns = () => props.canUpdate && (q.data ?? []).some((r) => !holdsSystems(r));
   const types = useRead(componentTypesQuery, () => (assigns() ? ([] as const) : false));
   const products = useRead(productsQuery, () => (assigns() ? ([] as const) : false));
+  // The services with a live link to this system, from the relationships read the
+  // system's page already makes. Unknown until that read has answered, and when
+  // it is refused: then nothing is greyed for it and the server decides (#4068).
+  const links = useRead(subjectRelationshipsQuery, () => (assigns() ? (["system", props.system] as const) : false));
+  const linked = createMemo<Set<string> | undefined>(() => {
+    if (!links.data || links.error) return undefined;
+    return new Set(links.data.relationships.filter((r) => r.type === "manages" && r.upstream_kind === "component" && r.downstream_kind === "system" && !r.ended_at).map((r) => r.upstream_id));
+  });
   const catalog = (): FitCatalog => ({ types: types.data, products: products.data });
   // The health read carries the occupancy-aware arithmetic (short, spare,
   // satisfying, healthy, down) this panel needs; the slots read alone is
@@ -179,7 +188,8 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
   // staffedHere's hits are DIFFERENT slots, since candidates() drops this one's.
   const blocked = (slot: EffectiveSlot, c: Comp): string | null => {
     const holder = staffedHere().get(c.name);
-    return componentMisfit(slot, c, catalog()) ?? (holder ? `already fills ${holder} here` : null);
+    // The server's order: what the slot takes, the slot held already, then the link.
+    return componentMisfit(slot, c, catalog()) ?? (holder ? `already fills ${holder} here` : null) ?? serviceUnlinked(c, catalog(), linked());
   };
   // What can be picked first, then the rest; each group keeps its order.
   const openFirst = <T extends { disabled?: boolean }>(options: T[]): T[] => [...options].sort((a, b) => Number(!!a.disabled) - Number(!!b.disabled));
