@@ -57,5 +57,8 @@ refs: [3888, 4029, 3869, 3886, 861]
      `location` and `location_id` stay the component's own. Nothing else about the outer component is given.
      A component placed only through a system is told that system's location only when the caller may read the
      system; the ruling does not cover that case.
-  3. **One walk.** The fleet view and these reads share the walk up the tree in the Storage Gateway, and the
+  3. **Everyone's fleet view.** Someone who reads every location still gets no `above`. They now get
+     `components` too, for each component that is in no system and is placed only through the component it is
+     in. Before, those sat under **Not placed**.
+  4. **One walk.** The fleet view and these reads share the walk up the tree in the Storage Gateway, and the
      pages share one drawing of the path.

@@ -312,12 +312,11 @@ of the outer system: not its id, its health, or what else is in it.
 
 In the API this is a list named `above`, outermost first:
 
-| read | when a row carries `above` |
-| --- | --- |
-| `GET /views/fleet` | only where the caller may not read the row's location. It starts at the nearest location above that they may read, or at the top |
-| `GET /components`, `GET /components/{name}` | where the caller may not read the component's location, or the location is not the component's own (below), from the top |
-| `GET /alarms` | whenever the alarm has a location, from the top |
-| `GET /outposts`, `GET /outposts/{name}` | whenever the outpost has a location, from the top |
+- An alarm in the fleet's queue and an outpost carry it whenever they have a location. It starts at the top.
+- A component carries it where the caller may not read its location, or where the location is not the
+  component's own (below). It starts at the top.
+- A row of the fleet view carries it only where the caller may not read the row's location. It starts at the
+  nearest location above that they may read, or at the top.
 
 A location the caller may read carries its `id` too. One they may not is its name and label:
 

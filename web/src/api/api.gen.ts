@@ -743,7 +743,7 @@ export type AlarmBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * Every location above the alarm, outermost first and the one its component (or its system) sits at last. One the caller may not read is its name and label alone, with no id, and location, location_path and location_id are then absent (ADR-3888). Absent when it is placed nowhere, and when the location is that of a component or a system the caller may not read; only on the fleet queue
+     * Every location above the alarm, outermost first and the one its component (or its system) sits at last. One the caller may not read is its name and label alone, with no id, and location, location_path and location_id are then absent (ADR-3888). Absent when it is placed nowhere, and when its only location is that of a system the caller may not read; only on the fleet queue
      * @nullable
      */
   above?: FleetAboveBody[] | null;

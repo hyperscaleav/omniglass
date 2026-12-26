@@ -70,7 +70,7 @@ type alarmBody struct {
 	// The fleet queue's context (#2333): present on GET /alarms only.
 	Location     string                  `json:"location,omitempty" doc:"The name of the location the alarm's component sits in (its own, else that of the nearest component it is inside, else a system it is in); absent when the component is unplaced or the caller may not read that location (location:read), and on every read but the fleet queue"`
 	LocationPath string                  `json:"location_path,omitempty" doc:"That location's dotted ancestor path, root first (for example boi.17c)"`
-	Above        []fleetAboveBody        `json:"above,omitempty" doc:"Every location above the alarm, outermost first and the one its component (or its system) sits at last. One the caller may not read is its name and label alone, with no id, and location, location_path and location_id are then absent (ADR-3888). Absent when it is placed nowhere, and when the location is that of a component or a system the caller may not read; only on the fleet queue"`
+	Above        []fleetAboveBody        `json:"above,omitempty" doc:"Every location above the alarm, outermost first and the one its component (or its system) sits at last. One the caller may not read is its name and label alone, with no id, and location, location_path and location_id are then absent (ADR-3888). Absent when it is placed nowhere, and when its only location is that of a system the caller may not read; only on the fleet queue"`
 	Systems      []string                `json:"systems,omitempty" doc:"The names of the systems the alarm's component is a member of; only on the fleet queue"`
 	LocationID   string                  `json:"location_id,omitempty" doc:"That location's uuid, the stable form of location; only on the fleet queue"`
 	SystemIDs    []string                `json:"system_ids,omitempty" doc:"Those systems' uuids, in the same order as systems; only on the fleet queue"`
@@ -460,7 +460,6 @@ func optBool(v string) *bool {
 	return &b
 }
 
-// registerAlarmRoutes wires the component alarm surface.
 // alarmsPlaced is every location above each alarm, by the uuid of the one it is
 // at: whoever may read an alarm is told where it is, by name alone for a location
 // they may not open (ADR-3888). One walk for the page.
@@ -488,6 +487,7 @@ func (b *alarmBody) placeAt(above []fleetAboveBody) {
 	b.Location, b.LocationPath, b.LocationID = names[len(names)-1], strings.Join(names, "."), above[len(above)-1].ID
 }
 
+// registerAlarmRoutes wires the component alarm surface.
 func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 	huma.Register(api, a.gatedEither(huma.Operation{
 		OperationID: "list-alarms",
