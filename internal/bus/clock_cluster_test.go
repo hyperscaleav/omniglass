@@ -3,6 +3,7 @@ package bus_test
 import (
 	"context"
 	"fmt"
+	"net"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -72,10 +73,19 @@ type countedCluster struct {
 	alive  []bool
 }
 
-func startCountedCluster(t *testing.T, store bus.Store, n int) *countedCluster {
+// Every attempt at the start gets a database of its own, returned with the
+// cluster: the servers that did start in a failed attempt have already taken
+// jobs' leases and recorded their runs, so a second start over the same
+// database would find those jobs not due (#4011). beforeNode, when set, runs
+// on each node's goroutine just before that node starts.
+func startCountedCluster(t *testing.T, n int, beforeNode func(r ledgerRig, attempt, node int, ports []int)) (ledgerRig, *countedCluster) {
 	t.Helper()
+	var r ledgerRig
 	var cc *countedCluster
+	attempt := 0
 	onFreshPorts(t, n, func(ports []int) error {
+		attempt++
+		r = newLedgerRig(t)
 		var routes []string
 		for _, p := range ports {
 			routes = append(routes, fmt.Sprintf("127.0.0.1:%d", p))
@@ -88,6 +98,9 @@ func startCountedCluster(t *testing.T, store bus.Store, n int) *countedCluster {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
+				if beforeNode != nil {
+					beforeNode(r, attempt, i, ports)
+				}
 				cc.srvs[i], errs[i] = bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: t.TempDir(),
 					NodeName: fmt.Sprintf("node-%d", i),
 					Cluster:  bus.ClusterConfig{Name: "og-test", Host: "127.0.0.1", Port: ports[i], Routes: routes, Secret: clusterSecret},
@@ -96,7 +109,7 @@ func startCountedCluster(t *testing.T, store bus.Store, n int) *countedCluster {
 							cc.counts[i].extra.Add(1)
 							return 0
 						}}}
-					}}, jobCountingStore{Store: store, n: cc.counts[i]})
+					}}, jobCountingStore{Store: r.gw, n: cc.counts[i]})
 			}()
 		}
 		wg.Wait()
@@ -122,7 +135,7 @@ func startCountedCluster(t *testing.T, store bus.Store, n int) *countedCluster {
 			}
 		}
 	})
-	return cc
+	return r, cc
 }
 
 // total sums one figure across the servers; of reads it from one server's tally.
@@ -157,8 +170,52 @@ func waitFor(t *testing.T, within time.Duration, what string, cond func() bool) 
 // queue health, the rule reconcile, and a job another package handed in. The
 // shared queue ticks stay competing consumers on every server.
 func TestEachClockJobRunsOnOneOfThreeServers(t *testing.T) {
-	r := newLedgerRig(t)
-	cc := startCountedCluster(t, r.gw, 3)
+	_, cc := startCountedCluster(t, 3, nil)
+	assertEachClockJobRunsOnce(t, cc)
+}
+
+// A start that fails after the other servers have run their jobs, because a
+// port was taken before the last one bound it (#4011), is started again from
+// nothing: each job still runs, once, on the second cluster.
+func TestEachClockJobRunsOnceAfterAClusterStartsAgain(t *testing.T) {
+	attempts := 0
+	_, cc := startCountedCluster(t, 3, func(r ledgerRig, attempt, node int, ports []int) {
+		// One node only, so these are written and read on one goroutine at a time.
+		if node != 2 {
+			return
+		}
+		attempts = attempt
+		if attempt != 1 {
+			return
+		}
+		// Hold this node's port only once the other two have recorded a run of
+		// each job checked below.
+		deadline := time.Now().Add(60 * time.Second)
+		for n := 0; n < 5; time.Sleep(50 * time.Millisecond) {
+			err := r.conn.QueryRow(r.ctx, `select count(*) from lease where ran_at is not null and name in
+				('sample-retention', 'receipt-prune', 'checkin-age', 'command-health', 'rule-reconcile')`).Scan(&n)
+			if err != nil || time.Now().After(deadline) {
+				t.Errorf("the first attempt recorded %d of 5 jobs: %v", n, err)
+				return
+			}
+		}
+		held, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", ports[node]))
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		t.Cleanup(func() { _ = held.Close() })
+	})
+	if attempts != 2 {
+		t.Fatalf("the cluster started on attempt %d, want 2: the first was not made to fail", attempts)
+	}
+	assertEachClockJobRunsOnce(t, cc)
+}
+
+// assertEachClockJobRunsOnce waits for each job on the clock to run on cc and
+// fails if any ran on more than one of its three servers.
+func assertEachClockJobRunsOnce(t *testing.T, cc *countedCluster) {
+	t.Helper()
 	jobs := []struct {
 		name string
 		of   func(*jobCounts) *atomic.Int64
@@ -209,8 +266,7 @@ func TestEachClockJobRunsOnOneOfThreeServers(t *testing.T) {
 // handover reaches the outpost once.
 func TestAJobMovesToASurvivorWhenItsHolderStops(t *testing.T) {
 	defer bus.SetClockLease(3 * time.Second)()
-	r := newLedgerRig(t)
-	cc := startCountedCluster(t, r.gw, 3)
+	r, cc := startCountedCluster(t, 3, nil)
 
 	waitFor(t, 60*time.Second, "the extra job never ran", func() bool { return cc.total(func(c *jobCounts) *atomic.Int64 { return &c.extra }) > 0 })
 	holder := -1
