@@ -241,10 +241,13 @@ func checkSimAddressReach(ctx context.Context, tx pgx.Tx, component *string, par
 	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext($1))`, simAddressClaimKey); err != nil {
 		return fmt.Errorf("storage: take sim address claim lock: %w", err)
 	}
+	// The pattern is every spelling of an address simulatedHost can read as a
+	// simulated one, and is endpoint_sim_target_idx's own, so the read never walks
+	// the endpoints of real components. simulatedHost then decides.
 	rows, err := tx.Query(ctx, `
 		select component::text, params from endpoint
-		where component is not null and ($2::uuid is null or component <> $2::uuid)
-		  and strpos(params->>'target', $1) > 0`, host, component)
+		where component is not null and ($1::uuid is null or component <> $1::uuid)
+		  and params->>'target' ~* '127\.60\.|ffff:'`, component)
 	if err != nil {
 		return fmt.Errorf("storage: components at sim address: %w", err)
 	}
