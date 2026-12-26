@@ -869,6 +869,7 @@ describe("the location is context, the system the subject (#872)", () => {
   it("names a location the reader cannot open as plain text", async () => {
     const other = uuidFor("szp-other");
     await mount(`/web/systems/${other}`, undefined, undefined, undefined, undefined, undefined, {
+      "/views/fleet": { ...view, systems: view.systems!.map((s) => (s.id === other ? { ...s, above: [{ name: "vault", label: "Records Vault" }] } : s)) },
       "/systems": { systems: [{ id: other, name: "overflow", label: "Overflow Room", location: "vault", location_label: "Records Vault", member_count: 0 }] },
     });
     const card = await screen.findByTestId("location-card");
@@ -1304,5 +1305,29 @@ describe("ambiguous name addresses (#853)", () => {
       expect(screen.getByText(/More than one system/i)).toBeTruthy();
       expect(window.location.pathname).toBe(`/web/systems/boardroom`);
     });
+  });
+});
+
+// Whoever may open a system and not its location reads every location above it,
+// each a name and no more (#4029, ADR-3888).
+describe("where a system is, for a reader who may not open its location (#4029)", () => {
+  const above = [{ name: "hq", label: "Headquarters" }, { name: "hq-tower", label: "Tower" }, { name: "hq-hall", label: "Hall" }];
+  const closed = { locations: [], systems: [{ id: SYS, name: "boardroom", label: "Boardroom", above, health: "healthy", dots: [] }] };
+  const over = {
+    "/views/fleet": closed,
+    "/systems": { systems: [{ id: SYS, name: "boardroom", label: "Boardroom", location: "hq-hall", location_label: "Hall" }] },
+    "/locations": { locations: [] },
+  };
+
+  it("names them in order in the path and on the Location card, as plain text", async () => {
+    await mount(undefined, { ...health, slots: [], transitions: [] } as FleetHealth, [], [], me, [], over);
+    const trail = await screen.findByTestId("breadcrumb");
+    expect(trail.textContent).toBe("Explore/Headquarters/Tower/Hall");
+    expect(within(trail).getAllByRole("link").map((a) => a.textContent)).toEqual(["Explore"]);
+    const card = screen.getByTestId("location-card");
+    expect(within(card).getByTestId("location-path").textContent).toBe("Headquarters / Tower / Hall");
+    expect(within(card).queryByRole("link")).toBeNull();
+    expect(within(card).queryByRole("button", { name: /Location details/ })).toBeNull();
+    expect(card.textContent).not.toMatch(/healthy|degraded|outage|None/);
   });
 });

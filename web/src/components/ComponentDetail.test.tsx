@@ -226,6 +226,36 @@ describe("a location the reader may not open (#3040, #3869)", () => {
     expect(within(screen.getByTestId("location-card")).getByText("Records Vault")).toBeTruthy();
     expect(within(screen.getByTestId("location-card")).queryByRole("link")).toBeNull();
   });
+
+  it("a component inside another reads that one's location, and says it is not its own", async () => {
+    const above = [{ name: "hq", label: "Headquarters" }, { name: "vault", label: "Records Vault" }];
+    await mountPage(undefined, unplaced({ location_inherited: true, above }));
+    let card = await screen.findByTestId("location-card");
+    expect(within(card).getByTestId("location-path").textContent).toBe("Headquarters / Records Vault");
+    expect(within(card).getByTestId("location-provenance").textContent).toBe("from the component it is in");
+    expect(within(card).queryByRole("link")).toBeNull();
+    cleanup();
+    // One the reader may open is a link, as it is anywhere else.
+    await mountPage(undefined, unplaced({ location_inherited: true, above: [{ id: uuidFor("cd-room"), name: "room", label: "Room" }] }));
+    card = await screen.findByTestId("location-card");
+    expect(within(card).getAllByRole("link")[0].getAttribute("href")).toContain(`/locations/${uuidFor("cd-room")}`);
+    expect(within(card).getByTestId("location-provenance").textContent).toBe("from the component it is in");
+  });
+
+  // Its system's location stands in for one it does not have, whether or not
+  // the reader may open that (#4029).
+  it("in a blade, names every location above, its own or its system's, one the reader may not open as text", async () => {
+    const above = [{ name: "hq", label: "Headquarters" }, { name: "vault", label: "Records Vault" }];
+    await mountBlade(undefined, unplaced({ location: "vault", location_label: "Records Vault", location_withheld: true, above }));
+    let card = await within(await screen.findByRole("dialog")).findByTestId("location-card");
+    expect(within(card).getByTestId("location-path").textContent).toBe("Headquarters / Records Vault");
+    cleanup();
+    await mountBlade(undefined, { ...unplaced({}), view: { locations: [], systems: [{ ...view.systems![0], location: undefined, above }] } as unknown as FleetView });
+    card = await within(await screen.findByRole("dialog")).findByTestId("location-card");
+    expect(within(card).getByTestId("location-path").textContent).toBe("Headquarters / Records Vault");
+    expect(within(card).getByTestId("location-provenance").textContent).toBe("from its system");
+    expect(within(card).queryByRole("link")).toBeNull();
+  });
 });
 
 describe("one body in two hosts", () => {

@@ -164,7 +164,76 @@ func (a *authenticator) componentOut(ctx context.Context, gw storage.Gateway, c 
 	if err != nil {
 		return nil, err
 	}
-	return &componentOutput{Body: r.componentBody(c)}, nil
+	bodies := []componentBody{r.componentBody(c)}
+	if err := a.placeComponents(ctx, gw, []*storage.Component{c}, bodies); err != nil {
+		return nil, err
+	}
+	return &componentOutput{Body: bodies[0]}, nil
+}
+
+// placeComponents fills in where each component is when its own location fields do
+// not say: its location is one the caller may not read, or it has none and is
+// where the nearest component above it with one is. bodies is cs, index for index.
+// Two walks however many rows.
+func (a *authenticator) placeComponents(ctx context.Context, gw storage.Gateway, cs []*storage.Component, bodies []componentBody) error {
+	var unplaced []string
+	for _, c := range cs {
+		if c.LocationID == nil && c.ParentID != nil {
+			unplaced = append(unplaced, c.ID)
+		}
+	}
+	inherited := map[string]string{}
+	if len(unplaced) > 0 {
+		var err error
+		if inherited, err = gw.InheritedLocations(ctx, unplaced); err != nil {
+			return huma.Error500InternalServerError("read where a component is")
+		}
+	}
+	at := make([]string, len(cs))
+	var ids []string
+	for i, c := range cs {
+		if bodies[i].LocationWithheld {
+			at[i] = *c.LocationID
+		} else {
+			at[i], bodies[i].LocationInherited = inherited[c.ID]
+		}
+		if at[i] != "" {
+			ids = append(ids, at[i])
+		}
+	}
+	above, err := a.locationsAbove(ctx, gw, ids)
+	if err != nil {
+		return err
+	}
+	for i := range bodies {
+		bodies[i].Above = above[at[i]]
+	}
+	return nil
+}
+
+// locationsAbove is every location above and including each of ids, for the rows
+// of an answer that sit there: outermost first, one the caller may not read
+// (location:read) by name and label alone. One walk however many rows, so an
+// answer calls it once.
+func (a *authenticator) locationsAbove(ctx context.Context, gw storage.Gateway, ids []string) (map[string][]fleetAboveBody, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	paths, err := gw.LocationPaths(ctx, ids, a.scopeFor(ctx, "location", "read"))
+	if err != nil {
+		return nil, huma.Error500InternalServerError("read the locations above")
+	}
+	out := make(map[string][]fleetAboveBody, len(paths))
+	for id, run := range paths {
+		out[id] = toFleetAbove(run)
+	}
+	return out, nil
+}
+
+// mayOpen reports whether the last location of a run, the one the row sits at,
+// is one the caller may read: it alone then carries an id.
+func mayOpen(above []fleetAboveBody) bool {
+	return len(above) > 0 && above[len(above)-1].ID != ""
 }
 
 func (a *authenticator) systemOut(ctx context.Context, gw storage.Gateway, s *storage.System) (*systemOutput, error) {

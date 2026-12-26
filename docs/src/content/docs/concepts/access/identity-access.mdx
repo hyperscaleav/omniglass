@@ -298,9 +298,10 @@ service in a system's slot is no exception: the slot's own counts say whether it
 A missing id is how a client knows: the console draws such a name as plain text, with no link. A
 component whose location you cannot open also says `location_withheld`.
 
-**Explore goes further: it names every location above what you can open, up to the top**
+**Wherever a page says where a thing is, it names every location above it, up to the top**
 ([ADR-3888](/developer/architecture/decisions/adr-3888/)). Someone given a single system sees which room,
-floor and building it is in. A location they may not open is its name as plain text. They get no id,
+floor and building it is in: in Explore, in the path at the top of its page, on its Location card, and in
+Alarms. Outposts and Simulation say it the same way. A location they may not open is its name as plain text. They get no id,
 health, count, tag or type for it, and nothing about what else is in it, and opening it is still refused.
 This means that giving someone one system tells them the names of the locations above it.
 
@@ -309,8 +310,15 @@ location is. Someone given only the inner system sees the names of the locations
 same rule. The answer says the location is not the system's own (`location_inherited`). It says nothing
 of the outer system: not its id, its health, or what else is in it.
 
-In the API this is the `above` list of `GET /views/fleet`, given only for a row whose location the caller
-may not read:
+In the API this is a list named `above`, outermost first:
+
+- An alarm in the fleet's queue and an outpost carry it whenever they have a location. It starts at the top.
+- A component carries it where the caller may not read its location, or where the location is not the
+  component's own (below). It starts at the top.
+- A row of the fleet view carries it only where the caller may not read the row's location. It starts at the
+  nearest location above that they may read, or at the top.
+
+A location the caller may read carries its `id` too. One they may not is its name and label:
 
 ```json
 { "name": "boardroom", "label": "Boardroom AV",
@@ -319,9 +327,18 @@ may not read:
              { "name": "hq-room", "label": "Room 301" } ] }
 ```
 
+A component inside another, with no location of its own, is where the nearest component above it with a
+location is. Take a card in a rack. Someone given only the card sees the names of the locations the rack is
+in: on the card's page, in Explore, in Simulation and on its alarms. The component reads and the fleet view
+say the location is not the card's own (`location_inherited`). They say nothing new about the rack: not its
+id, its health, or what else is in it.
+
+A component placed only through a system you cannot read is different. It is told no location, because where
+that system is, is not yours to know.
+
 Every other field that names a row beside the one a read serves carries it only where the caller's read
 on that row's tier admits it, and is absent otherwise: a location's own `parent`, a cascade band's owner, an
-alarm's location and a search hit's system. A cascade keeps every value that reaches a component the
+alarm's `location` and a search hit's system. A cascade keeps every value that reaches a component the
 caller reads; it drops only the owner it cannot name. A list of relationships leaves out each one whose
 other end the reader cannot read, with no count; a slot still counts the occupants it hides (`hidden`).
 `TestNoReadNamesARowItsReaderCannotOpen` sweeps every GET route with readers

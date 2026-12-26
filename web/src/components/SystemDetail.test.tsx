@@ -238,6 +238,17 @@ describe("one body in two hosts", () => {
     expect(blade.getAttribute("data-blade-width")).toBe("wide");
   });
 
+  // A reader of the system alone reads every location above it here too (#4029).
+  it("the blade names every location above a system whose location the reader may not open", async () => {
+    const above = [{ name: "hq", label: "Headquarters" }, { name: "level-2", label: "Level 2" }, { name: "boardroom-a", label: "Boardroom A" }];
+    await mountBlade(undefined, world({ fleet: { locations: [], systems: [{ ...view.systems![0], location: undefined, above }] }, systems: [{ id: SID, name: "boardroom", label: "Boardroom", location: "boardroom-a", location_label: "Boardroom A" }], locations: [] }));
+    const blade = await screen.findByRole("dialog");
+    const card = await within(blade).findByTestId("location-card");
+    expect(within(card).getByTestId("location-path").textContent).toBe("Headquarters / Level 2 / Boardroom A");
+    expect(within(card).queryByRole("link")).toBeNull();
+    expect(within(card).queryByRole("button", { name: /Location details/ })).toBeNull();
+  });
+
   it("an alarm's row opens its slot, its timeline and Troubleshoot in the side panel, over the blade too", async () => {
     const r = await mountBlade();
     const blade = await screen.findByRole("dialog");
@@ -442,6 +453,16 @@ describe("a system with no components (#2464)", () => {
     await mountPage(undefined, blank({ ...health, slots: [{ ...health.slots![0], assigned_to: [], down: [], alarms: [], hidden: 2, impaired: false, satisfying: 2 }], alarms: [] } as FleetHealth));
     expect(await screen.findByTestId("hidden-occupants")).toHaveTextContent("2 not visible to you");
     expect(screen.queryByTestId("system-empty")).toBeNull();
+  });
+  it("leaves the counts out of the header when some occupants are hidden, and keeps them when none are (#4069)", async () => {
+    await mountPage(undefined, blank({ ...health, slots: [{ ...health.slots![0], assigned_to: [], down: [], alarms: [], hidden: 2, impaired: false, satisfying: 2 }], alarms: [] } as FleetHealth));
+    await screen.findByTestId("hidden-occupants");
+    const header = screen.getByTestId("system-header");
+    expect(within(header).queryByTestId("component-count")).toBeNull();
+    expect(within(header).queryByTestId("child-system-count")).toBeNull();
+    cleanup();
+    await mountPage(undefined, world());
+    expect(within(await screen.findByTestId("system-header")).getByTestId("component-count")).toBeTruthy();
   });
   it("a system with members shows no empty state", async () => {
     await mountPage(undefined, world());

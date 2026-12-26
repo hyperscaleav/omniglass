@@ -452,3 +452,15 @@ describe("ambiguous name addresses (#853)", () => {
     });
   });
 });
+
+// The path starts at the top of the tree, not at the highest location the
+// reader may open (#4029, ADR-3888).
+describe("the locations above one, for a reader who may not open them (#4029)", () => {
+  it("names each as plain text, then links the ones the reader may open", async () => {
+    const floor = { ...loc("lz-floor", "floor-1", "Floor 1", "floor", "", "healthy"), above: [{ name: "hq", label: "Headquarters" }, { name: "west", label: "West Building" }] };
+    await mount(`/web/locations/${uuidFor("lz-den")}`, { fleet: { locations: [floor, loc("lz-den", "den", "The Den", "room", "lz-floor", "healthy")], systems: [] } });
+    const trail = await screen.findByTestId("breadcrumb");
+    expect(trail.textContent).toBe("Explore/Headquarters/West Building/Floor 1");
+    expect(within(trail).getAllByRole("link").map((a) => a.textContent)).toEqual(["Explore", "Floor 1"]);
+  });
+});

@@ -17,11 +17,13 @@ import { useBlades } from "../lib/blades";
 import { createLeaveGuard } from "../lib/leave_guard";
 import { configureTab, createTabState, type DetailHost } from "../lib/tabstate";
 import { useEntityDelete } from "../lib/entity_delete";
-import { ancestors, childrenIndex, fleetViewQuery, locationIndex } from "../lib/fleet";
+import { childrenIndex, fleetViewQuery, locationIndex } from "../lib/fleet";
 import { deleteLocation, locationsQuery } from "../lib/locations";
 import { locationTypesQuery } from "../lib/location_types";
 import { locationHealthQuery } from "../lib/health";
 import { contentsOf, systemsAtLocation } from "../lib/detail";
+import { pathOf } from "../lib/location_path";
+import LocationPath from "./LocationPath";
 import { entityLabel } from "../lib/entities";
 import { useMe } from "../lib/auth";
 import { describeError } from "../lib/format";
@@ -63,7 +65,7 @@ export default function LocationDetail(props: { id: string; host: DetailHost }) 
   });
   const hasBeneath = createMemo(() => (view.data ? (childrenIndex(view.data).get(id()) ?? []).length > 0 : false));
   const contents = () => (view.data ? contentsOf(view.data, id(), types.data ?? []) : "");
-  const path = () => (view.data ? ancestors(id(), locationIndex(view.data)).slice(0, -1).map((l) => entityLabel(l)).join(" / ") : "");
+  const above = createMemo(() => pathOf(view.data, { location: id() }).slice(0, -1));
 
   const tabs = createMemo(() => [
     { key: "overview", label: "Overview" },
@@ -101,9 +103,7 @@ export default function LocationDetail(props: { id: string; host: DetailHost }) 
             </span>
             {/* Where it sits: the page says so in its breadcrumb; a blade has
                 none, so its header names the locations above it. */}
-            <Show when={props.host === "blade" && path()}>
-              <span data-testid="location-path" class="text-muted">{path()}</span>
-            </Show>
+            <Show when={props.host === "blade"}><LocationPath steps={above()} data-testid="location-path" /></Show>
             <HealthBadge health={health.data?.health ?? location()?.health ?? undefined} size="sm" />
             <Show when={Object.keys(tags()).length > 0}><TagPills tags={tags()} wrap /></Show>
           </div>

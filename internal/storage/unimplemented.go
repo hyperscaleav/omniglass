@@ -248,6 +248,12 @@ func (UnimplementedGateway) UpdateLocationType(context.Context, string, string, 
 	return nil, nil
 }
 func (UnimplementedGateway) DeleteLocationType(context.Context, string, string) error { return nil }
+func (UnimplementedGateway) LocationPaths(context.Context, []string, scope.Set) (map[string][]FleetAbove, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) InheritedLocations(context.Context, []string) (map[string]string, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) InScopeIDs(context.Context, string, []string, scope.Set) (map[string]bool, error) {
 	return nil, nil
 }

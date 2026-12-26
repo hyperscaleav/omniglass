@@ -357,6 +357,18 @@ describe("the component leaf", () => {
       expect(card.textContent).not.toMatch(/hidden from you|None/i);
     });
 
+    // Every location above it is named too, in the path and on the card (#4029).
+    it("names every location above it, in order, as plain text", async () => {
+      const above = [{ name: "hq", label: "Headquarters" }, { name: "hq-tower", label: "Tower" }, { name: "vault", label: "Records Vault" }];
+      await mount(undefined, one, { ...bar, location: "vault", location_label: "Records Vault", location_id: undefined, location_withheld: true, above } as unknown as Component);
+      const trail = await screen.findByTestId("breadcrumb");
+      expect(trail.textContent).toBe("Explore/Headquarters/Tower/Records Vault");
+      expect(within(trail).getAllByRole("link").map((a) => a.textContent)).toEqual(["Explore"]);
+      const card = screen.getByTestId("location-card");
+      expect(within(card).getByTestId("location-path").textContent).toBe("Headquarters / Tower / Records Vault");
+      expect(within(card).queryByRole("link")).toBeNull();
+    });
+
     it("names its only system as plain text when the reader cannot open it", async () => {
       await mount(undefined, [{ component: "videobar-1", system: "vault-av", system_label: "Vault AV", primary: true, system_count: 1 }], { ...bar, system_count: 1 } as unknown as Component);
       const strip = screen.getByTestId("strip-systems");

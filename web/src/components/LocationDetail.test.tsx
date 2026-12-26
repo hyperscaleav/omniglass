@@ -9,7 +9,7 @@ import { type FleetHealth } from "../lib/health";
 import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
 import { SEEDED_LEVELS } from "../lib/testseverity";
-import { reply, serve, type Req } from "../testing/server";
+import { reply, serve, type Req, type Table } from "../testing/server";
 import { clickDelete } from "./configure.testkit";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { tipOf } from "../testing/tip";
@@ -46,7 +46,7 @@ let server!: ReturnType<typeof serve>;
 let bindings: { id: string; owner_kind: string; owner_id?: string; owner_name?: string; outpost?: string }[] = [];
 
 // What the API answers for these locations.
-function api(as: Me = me) {
+function api(as: Me = me, over: Table = {}) {
   server = serve({
     "/auth/me": as,
     "/severity-levels": { severity_levels: SEEDED_LEVELS },
@@ -101,6 +101,7 @@ function api(as: Me = me) {
       bindings = bindings.filter((b) => b.owner_id !== req.params.name);
       return reply(null, 204);
     },
+    ...over,
   });
   return server;
 }
@@ -118,9 +119,9 @@ async function mountPage(id: string, as: Me = me) {
   await server.settle();
 }
 
-async function mountBlade(id: string, path = "/web/explore", as: Me = me) {
+async function mountBlade(id: string, path = "/web/explore", as: Me = me, over: Table = {}) {
   window.history.pushState({}, "", path);
-  const server = api(as);
+  const server = api(as, over);
   let controller!: BladeController;
   renderRoutes(
     [
@@ -288,6 +289,17 @@ describe("one body in two hosts", () => {
     await mountPage(HALL);
     await screen.findByTestId("location-detail");
     expect(screen.queryByTestId("location-path")).toBeNull();
+  });
+});
+
+// The names above the highest location the reader may open are in the blade's
+// header too (#4029).
+describe("a location under ones the reader may not open", () => {
+  it("names them in the blade's header as plain text", async () => {
+    await mountBlade(ROOM, undefined, undefined, { "/views/fleet": { ...view, locations: view.locations!.map((l) => (l.id === FLOOR ? { ...l, parent: "", above: [{ name: "hq", label: "Headquarters" }, { name: "hq-tower", label: "Tower" }] } : l)) } });
+    const path = await within(await screen.findByRole("dialog")).findByTestId("location-path");
+    expect(path.textContent).toBe("Headquarters / Tower / Level 2");
+    expect(within(path).getAllByRole("link").map((a) => a.textContent)).toEqual(["Level 2"]);
   });
 });
 

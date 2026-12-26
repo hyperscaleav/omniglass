@@ -225,7 +225,9 @@ a location holding none or several renders its own subject card,
   sections out by container query (the body root is `@container`; use `@3xl:` and the like,
   never `md:`), so the wide fleet blade (`BladeDef.width: "wide"`, about 720 px) reads one
   column and the page two. A body opens related entities on the ambient stack (`useBlades`),
-  never its own. Where a blade has no breadcrumb, its `LocationCard` takes `path`. A new section
+  never its own. Where a blade has no breadcrumb, its `LocationCard` takes `path`. Any surface
+  that says where a thing is draws `LocationPath` over `lib/location_path`: every location above it, a link only on
+  the ones the reader may open (ADR-3888). A new section
   goes into the shared body, once; `fleetBlades.guard.test.ts` fails if a kind forks a blade
   body of its own.
 - **The Name column has a floor, and the card scrolls before it gives it up.** A list table is
