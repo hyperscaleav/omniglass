@@ -993,6 +993,9 @@ type Gateway interface {
 	// OutpostSimDevices lists the components a simulator beside the outpost
 	// serves that both the caller's component:read and simulation:read reach.
 	OutpostSimDevices(ctx context.Context, name string, read, simRead scope.Set) ([]SimDevice, error)
+	// OutpostsSimDevices is OutpostSimDevices for many outposts, keyed by name,
+	// with the caller's reach checked once for them all.
+	OutpostsSimDevices(ctx context.Context, names []string, read, simRead scope.Set) (map[string][]SimDevice, error)
 	// ComponentPlaces reads each component's primary system and place names, keyed
 	// by id (#1724): the Platform health simulation table's tiebreak between
 	// devices that share a name.

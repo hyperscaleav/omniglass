@@ -397,18 +397,15 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		}
 		read, simRead := a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "simulation", "read")
 		outposts := hub.Outposts()
-		byOutpost := make(map[string][]storage.SimDevice, len(outposts))
+		byOutpost, err := gw.OutpostsSimDevices(ctx, outposts, read, simRead)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("get simulation")
+		}
 		var every []storage.SimDevice
-		for _, outpost := range outposts {
-			devices, err := gw.OutpostSimDevices(ctx, outpost, read, simRead)
-			if err != nil {
-				return nil, huma.Error500InternalServerError("get simulation")
-			}
-			byOutpost[outpost] = devices
+		for _, devices := range byOutpost {
 			every = append(every, devices...)
 		}
-		// Once for the whole list: the console polls it, and a check per outpost
-		// would grow with the fleet.
+		// Once for the whole list, since the console polls it.
 		may, err := simChangeable(ctx, a, gw, every)
 		if err != nil {
 			return nil, err

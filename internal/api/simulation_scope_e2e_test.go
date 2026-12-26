@@ -648,7 +648,13 @@ func TestTheSimulationListChecksItsActionsOnce(t *testing.T) {
 	if _, err := s.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &cmp.ID, Outpost: &outpost, Params: []byte(`{"target":"127.60.0.9:51325"}`)}, all); err != nil {
 		t.Fatal(err)
 	}
-	s.hub.Pulled(outpost, collection.SimCapabilities{}, []string{cmp.ID})
+	// aimed is served by both outposts: panel-out answers for it on site-a, where
+	// a change to it lands, and it answers for itself on site-b.
+	aimed := s.ids["aimed"]
+	if _, err := s.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "udp", Component: &aimed, Outpost: &outpost, Params: []byte(`{"target":"127.60.0.8:51325"}`)}, all); err != nil {
+		t.Fatal(err)
+	}
+	s.hub.Pulled(outpost, collection.SimCapabilities{}, []string{cmp.ID, aimed})
 	gw := &scopeCounter{PG: s.gw}
 	srv := httptest.NewServer(api.NewHandler(gw, api.WithSimHub(s.hub)))
 	t.Cleanup(srv.Close)
@@ -657,9 +663,10 @@ func TestTheSimulationListChecksItsActionsOnce(t *testing.T) {
 	gw.n.Store(0)
 	body := string(c.do(s.tok["operator on the location"], http.MethodGet, "/simulation", nil, http.StatusOK))
 	if !strings.Contains(body, `"site-a"`) || !strings.Contains(body, `"site-b"`) || strings.Count(body, `"actions":["update"]`) != 2 {
-		t.Fatalf("want both outposts, and a change offered on panel-in and panel-b: %s", body)
+		t.Errorf("want both outposts, and a change offered on panel-in and panel-b alone: %s", body)
 	}
 	if n := gw.n.Load(); n != 2 {
 		t.Errorf("%d scope checks over two outposts, want 2 however many there are", n)
 	}
+	c.do(s.tok["operator on the location"], http.MethodPut, "/components/aimed/impairment", map[string]any{"unplugged": true}, http.StatusForbidden)
 }
