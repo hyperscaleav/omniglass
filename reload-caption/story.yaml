@@ -1,0 +1,14 @@
+title: A caption stays up through a page reload
+description: A step reloads the page. Its caption goes up first, and stays up on the new page.
+steps:
+  - goto: /alarms
+    caption: These are the alarms.
+  - reload: true
+    caption: Reload the page.
+  - goto: /variables
+    caption: Now open the variables.
+  - back: true
+    caption: Go back to the alarms.
+    poster: true
+  - wait: { text: "Alarms" }
+    caption: The alarms page is back.
