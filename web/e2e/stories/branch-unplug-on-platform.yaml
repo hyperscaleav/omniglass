@@ -1,0 +1,21 @@
+title: An unplug at a branch reads offline on the meeting platform
+description: Unplug a branch scheduling panel and watch what the headquarters meeting platform reports of it.
+steps:
+  - goto: /components/branch-01-mr65-1-scheduling-panel-1?tab=telemetry
+    caption: A panel at a branch office. Platform State is what HQ's platform says.
+  - wait: { selector: '[data-testid="key-row-platform-state"] >> text=online', timeout: 45000 }
+    caption: The platform at headquarters says online.
+  - goto: /simulation?chips=%5B%7B%22key%22%3A%22search%22%2C%22op%22%3A%22contains%22%2C%22values%22%3A%5B%22branch-01-mr65-1-scheduling-panel-1%22%5D%7D%5D
+    caption: The branch has its own simulator.
+  - click: { role: button, name: Break branch-01-mr65-1-scheduling-panel-1, exact: true }
+    caption: Open the panel's Break menu.
+  - click: { role: button, name: Unplug }
+    caption: Unplug it.
+  - wait: { selector: '[data-testid="sim-row"] [data-testid="sim-fault-chip"]', timeout: 15000 }
+    caption: The panel is now unplugged.
+  - goto: /components/branch-01-mr65-1-scheduling-panel-1?tab=telemetry
+    caption: Back to the panel. The platform is read every 30 seconds.
+  - wait: { selector: '[data-testid="key-row-platform-state"] >> text=offline', timeout: 60000 }
+    caption: Now the platform at headquarters says offline too.
+    poster: true
+    hold: 2000

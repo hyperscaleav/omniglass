@@ -1,0 +1,62 @@
+{
+  "id": "branch-unplug-on-platform",
+  "title": "An unplug at a branch reads offline on the meeting platform",
+  "description": "Unplug a branch scheduling panel and watch what the headquarters meeting platform reports of it.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "A panel at a branch office. Platform State is what HQ's platform says.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "wait",
+      "caption": "The platform at headquarters says online.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "goto",
+      "caption": "The branch has its own simulator.",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "click",
+      "caption": "Open the panel's Break menu.",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "click",
+      "caption": "Unplug it.",
+      "still": "step-05.png"
+    },
+    {
+      "n": 6,
+      "kind": "wait",
+      "caption": "The panel is now unplugged.",
+      "still": "step-06.png"
+    },
+    {
+      "n": 7,
+      "kind": "goto",
+      "caption": "Back to the panel. The platform is read every 30 seconds.",
+      "still": "step-07.png"
+    },
+    {
+      "n": 8,
+      "kind": "wait",
+      "caption": "Now the platform at headquarters says offline too.",
+      "still": "step-08.png"
+    }
+  ],
+  "poster": "step-08.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 61.3,
+    "bytes": 813826,
+    "previewBytes": 687166
+  }
+}
