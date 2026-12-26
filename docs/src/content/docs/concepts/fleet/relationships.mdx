@@ -328,7 +328,7 @@ Meeting Platform can't fill Meeting service: it has no record linked to this sys
 ```
 
 **When the service fails, the system reads degraded.** That is so when the service is down, and when it works but no
-longer lists the system. Two [shipped rules](/admin-guide/catalog/standards/#the-rules-that-ship) decide it, and you can
+longer lists the system. A [shipped rule](/admin-guide/catalog/standards/#the-rules-that-ship) decides each, and you can
 change either for one standard or one system. A link the service has never reported on does not count as in the slot yet,
 so the slot reads empty, with a Warning, until it does. That is the few seconds after you approve a link, or for as long as a
 record typed by hand is wrong. A service can have two links to one system, as when its record was made again under a

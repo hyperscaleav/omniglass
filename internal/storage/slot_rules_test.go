@@ -9,7 +9,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// Three shipped rules read every system, and a system's health is the worst of
+// The shipped rules read every system, and a system's health is the worst of
 // its open alarms (#3697).
 
 // The boot seed writes five rules, each official, with zero sustains and bound at

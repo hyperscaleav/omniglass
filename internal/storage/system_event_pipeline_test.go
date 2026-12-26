@@ -141,7 +141,7 @@ func statementsPerSystem(t *testing.T, readsVariable bool) {
 	stmts := r.counter.Summary()
 	after, _ := r.acct.counts()
 	// Each system's rule is evaluated once per projector in its slot, and
-	// the five shipped rules once each on the system (#3697, #3756).
+	// the shipped rules once each on the system (#3697, #3756).
 	if fills := after - before; fills != systems*2+systems*5 {
 		t.Fatalf("the tick evaluated %d fills, want %d", fills, systems*2+systems*5)
 	}
@@ -442,7 +442,7 @@ func TestTheSystemEventPassRunsOnATickWhoseCalcDrainSpendsItsBudget(t *testing.T
 	if d.Served != 1 || d.Depth != 5 {
 		t.Fatalf("the first tick served %d calc marks and left %d, want 1 and 5: the budget did not end the drain", d.Served, d.Depth)
 	}
-	// Three systems, two projectors each, and the five shipped rules
+	// Three systems, two projectors each, and the shipped rules
 	// once each on every system (#3697, #3756).
 	if got, _ := sys.counts(); got != 21 {
 		t.Fatalf("the tick evaluated %d system fills, want 21: the calc drain held the system event pass back", got)
