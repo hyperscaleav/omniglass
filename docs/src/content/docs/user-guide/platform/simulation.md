@@ -120,7 +120,9 @@ A component you build by hand and aim at a simulated component's address (an end
 outpost targeting that host) is not a second simulation. The simulation list keeps the one component, with
 its own profile and status, and the component's Simulation card says which simulated component serves
 it (`served_by` on the component's simulation read) and shows that component's state. The earlier
-component keeps the address; a later one aimed at it is served by it.
+component keeps the address; a later one aimed at it is served by it. The aim is refused with a 403 when
+the simulated component is outside your reach; see
+[who may break a simulation](/concepts/access/identity-access/#who-may-break-a-simulation).
 
 ## Add a whole system
 

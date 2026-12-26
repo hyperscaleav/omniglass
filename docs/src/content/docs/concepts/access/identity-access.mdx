@@ -543,8 +543,11 @@ is safe to hand to the person who runs one site, as long as it stops at that sit
   component it is. Someone whose grant covers the one that answers may break it, and every component given its
   address goes with it, as real gear would.
 - **You may not aim an endpoint at a simulation outside your reach.** A new endpoint, or an edit that changes
-  the address, is refused with a 403 when the simulated address belongs to a component your grants do not
-  cover. The refusal names the address and no component.
+  the address, is refused with a 403 when the simulated address belongs to another component that your
+  `endpoint:create` (or `endpoint:update`) does not cover. When you may also change the simulation of the
+  component you aim, your `simulation:update` must cover the other one too. A system built from a plan is held
+  to the same rule. The refusal names the address and no component. The rule is checked when the endpoint is
+  aimed, not when a component later moves.
 - **A list shows your part.** The simulated components of an outpost, and of the fleet, are those you may both
   open and read the simulation of. A total that spans every component takes both permissions over the whole
   fleet.

@@ -99,6 +99,8 @@ component of its own, with its address.
 The plan reserves nothing: another add in between can take the same address. The server settles it
 when the endpoint is created: a driver attach aimed at a simulated address that another component's
 attach on the same outpost already holds is refused with a 409 naming the address and its holder when you can read that component,
-and the flow plans again and commits on the next free address without you retyping anything. From the CLI or the
+and the flow plans again and commits on the next free address without you retyping anything. An endpoint aimed at a simulated address
+that a component outside your reach already uses is refused with a 403 instead (see
+[who may break a simulation](/concepts/access/identity-access/#who-may-break-a-simulation)). From the CLI or the
 API the plan is `omniglass simulation plan-component <outpost> --product <product>`
 (`GET /outposts/{name}/simulation/components:plan`); see [simulation](/user-guide/platform/simulation/).
