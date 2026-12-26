@@ -374,7 +374,7 @@ func simProfileBodies(cat *spec.Catalog) []simProfileBody {
 // first, a Go family's model products only (never its wire-API name).
 func variantsOf(p spec.Definition) []string { return p.Products() }
 
-func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, hub SimHub) {
+func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, hub SimHub, fires *waitLimiter) {
 	status := func(outpost string) (simhub.Status, bool) {
 		if hub == nil {
 			return simhub.Status{}, false
@@ -529,7 +529,7 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		Method:      http.MethodPost,
 		Path:        "/components/{name}/simulation:fire",
 		Summary:     "Fire an operation at a simulated component",
-		Description: "Asks the simulator beside the component's outpost to run one operation against the simulated component, on one of its protocol surfaces: an HTTP call, a command line (SSH, Telnet, TCP) or an SNMP get, and returns its answer. The simulator answers from the component's live state in process, as its listeners would, so a command's change sticks and the collector sees it; an impairment does not stop it. Audited. Gated by simulation:update, which must reach the component: one outside the caller's component:read is a non-disclosing 404, and one it can open but holds simulation:update on nothing covering is a 403. When another component's simulation answers for this one, the caller needs the same on that one too, or it is a 403. A component that is not simulated is a 409, a surface it does not serve a 422, and no simulator answering a 503.",
+		Description: "Asks the simulator beside the component's outpost to run one operation against the simulated component, on one of its protocol surfaces: an HTTP call, a command line (SSH, Telnet, TCP) or an SNMP get, and returns its answer. The simulator answers from the component's live state in process, as its listeners would, so a command's change sticks and the collector sees it; an impairment does not stop it. Audited. Gated by simulation:update, which must reach the component: one outside the caller's component:read is a non-disclosing 404, and one it can open but holds simulation:update on nothing covering is a 403. When another component's simulation answers for this one, the caller needs the same on that one too, or it is a 403. A component that is not simulated is a 409, a surface it does not serve a 422, too many operations in flight at once (the caller's own, or everyone's) a 429, and no simulator answering a 503.",
 	}, "simulation", "update"), func(ctx context.Context, in *fireSimInput) (*fireSimOutput, error) {
 		target, err := simulationChange(ctx, a, gw, in.Name)
 		if err != nil {
@@ -556,6 +556,13 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		if !ok {
 			return nil, huma.Error422UnprocessableEntity(fmt.Sprintf("the console cannot fire on a %s surface", iface.Protocol))
 		}
+		// One person holds only so many open, so they cannot keep a simulator from
+		// the others who share it. Nothing refused here is audited or sent.
+		user := actorID(ctx)
+		if !fires.acquire(user) {
+			return nil, huma.Error429TooManyRequests("too many simulated operations are in flight; retry in a moment")
+		}
+		defer fires.release(user)
 		op := collection.SimOperation{ComponentID: s.id, Kind: kind, Method: in.Body.Method, Path: in.Body.Path,
 			Body: in.Body.Body, Command: in.Body.Command, Protocol: iface.Protocol, OID: in.Body.OID}
 		if err := gw.AuditSimOperation(ctx, actorID(ctx), s.id, op); err != nil {

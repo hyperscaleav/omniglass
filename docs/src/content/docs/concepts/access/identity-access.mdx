@@ -533,8 +533,8 @@ is safe to hand to the person who runs one site, as long as it stops at that sit
 
 - **A grant covers the simulations of the components it covers.** One on a component covers that component and
   what it contains. One on a location covers every component placed in it or below, and an **under only** grant
-  there covers the same ones. So an operator of one
-  location breaks what is there and nothing else, and a viewer breaks nothing.
+  there covers the same ones. So an operator of one location breaks what is there and nothing else, and a viewer
+  breaks nothing.
 - **One grant carries both the action and the reach.** `simulation:read` or `simulation:update` counts only for
   the components that same grant covers. Seeing every component through one grant, and holding
   `simulation:update` for one component through another, lets you break that one component.
@@ -545,6 +545,8 @@ is safe to hand to the person who runs one site, as long as it stops at that sit
 - **A list shows your part.** The simulated components of an outpost, and of the fleet, are those you may both
   open and read the simulation of. A total that spans every component takes both permissions over the whole
   fleet.
+- **One person cannot hog a simulator.** Sending an operation to a simulated component (`simulation:fire`) is
+  refused with a 429 while two of the same person's are still running, or sixteen of everyone's.
 
 A component you cannot open is a 404. One you can open, but not break or read the simulation of, is a 403.
 
