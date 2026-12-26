@@ -470,29 +470,16 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		if err != nil {
 			return nil, err
 		}
-		outpost, err := gw.ComponentSimOutpost(ctx, id)
+		outpost, device, err := simulationDevice(ctx, gw, id, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "simulation", "read"))
 		if err != nil {
 			return nil, huma.Error500InternalServerError("get component simulation")
 		}
 		if outpost == "" {
 			return &simulated{own: id, id: id}, nil
 		}
-		devices, err := gw.OutpostSimDevices(ctx, outpost, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "simulation", "read"))
-		if err != nil {
-			return nil, huma.Error500InternalServerError("get component simulation")
-		}
-		s := &simulated{own: id, id: id, outpost: outpost}
-		for _, d := range devices {
-			if d.ComponentID == id {
-				s.device = d
-			}
-			for _, al := range d.Aliases {
-				// The list holds only what the caller may read, so the device
-				// that answers is one they may see.
-				if al.ComponentID == id {
-					s.device, s.id, s.servedBy = d, d.ComponentID, d.Name
-				}
-			}
+		s := &simulated{own: id, id: id, outpost: outpost, device: device}
+		if device.ComponentID != "" && device.ComponentID != id {
+			s.id, s.servedBy = device.ComponentID, device.Name
 		}
 		return s, profile(s)
 	}

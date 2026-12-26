@@ -193,6 +193,17 @@ func TestAPushingServiceIsBrokenOnlyThroughItsOwnComponent(t *testing.T) {
 	if _, err := gw.SetSimImpairment(ctx, "", ids["other"], impair.Impairment{Unplugged: true}); err != nil {
 		t.Fatal(err)
 	}
+	// A grant on another component does not make that one the service.
+	display, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "display"}, all, all, all, all, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.CreateGrant(ctx, "", service, storage.GrantSpec{Role: "viewer", ScopeKind: "component", ScopeID: display.ID, ScopeOp: scope.OpSelf}, all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.SetSimImpairment(ctx, "", display.ID, impair.Impairment{Unplugged: true}); err != nil {
+		t.Fatal(err)
+	}
 	if got, err := gw.PusherSimImpairments(ctx, []string{name}); err != nil || len(got) != 0 {
 		t.Errorf("breaking another location's component broke the service: %v (%v)", got, err)
 	}

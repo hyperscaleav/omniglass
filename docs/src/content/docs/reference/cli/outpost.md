@@ -280,7 +280,7 @@ Get an outpost's simulator
 omniglass outpost simulation <name>
 ```
 
-The devices a simulator beside the outpost serves (each component with an endpoint placed on the outpost, for the components one of the caller's grants both opens and carries simulation:read for), joined to the hits the server has seen and the simulator's capabilities. Hits are live and per server process, not stored. Requires an all-scope outpost read. Gated by outpost:read.
+The devices a simulator beside the outpost serves (each component with an endpoint placed on the outpost, for the components the caller can open and holds simulation:read on a grant covering), joined to the hits the server has seen and the simulator's capabilities. Hits are live and per server process, not stored. Requires an all-scope outpost read. Gated by outpost:read.
 
 A value equal to a subcommand name (observation) runs that subcommand; put -- before it to pass it as <name>, e.g. `outpost simulation -- observation`.
 

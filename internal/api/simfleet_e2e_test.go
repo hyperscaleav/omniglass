@@ -645,9 +645,7 @@ func TestComponentAimedAtASimulatedDeviceIsServedByIt(t *testing.T) {
 
 	// A caller who may read everything but holds no simulation:update must not
 	// drive the owning device through the alias: 403, whichever component the
-	// request names. (simulation is a fleet-wide resource, so only an
-	// all-scoped grant confers an action on it; the owner re-check in resolve
-	// is defense in depth for the day a tier can contain it.)
+	// request names.
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)

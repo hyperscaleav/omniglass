@@ -173,7 +173,8 @@ func Resolve(grants []Grant, idx rbac.RoleIndex, resource, action string) Set {
 			continue
 		}
 		if crossTier && g.ScopeKind == "location" && g.ScopeID != "" && g.ScopeOp != OpSelf {
-			// Both subtree ops keep the root for read and create, so either
+			// Both subtree ops keep the root for the actions that cross (an
+			// update of a simulation too, which edits no component), so either
 			// places beneath the location itself. self grows nothing on any
 			// tier, so it reaches no system or component.
 			if !locSeen[g.ScopeID] {

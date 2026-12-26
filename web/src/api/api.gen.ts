@@ -19889,7 +19889,7 @@ export const getGetComponentImpairmentUrl = (name: string,) => {
 }
 
 /**
- * The impairment an operator set on a simulated component (unplugged, or a degraded link, and the named faults planted inside it), applied by the simulator beside its outpost when that simulator runs with impairments and NET_ADMIN. A healthy device reads all zero. Gated by simulation:read, which must reach the component: one outside the caller's component:read is a non-disclosing 404, and one it can open without simulation:read covering it is a 403.
+ * The impairment an operator set on a simulated component (unplugged, or a degraded link, and the named faults planted inside it), applied by the simulator beside its outpost when that simulator runs with impairments and NET_ADMIN. A healthy device reads all zero. Gated by simulation:read, which must reach the component: one outside the caller's component:read is a non-disclosing 404, and one it can open without simulation:read covering it is a 403. When another component's simulation answers for this one, what is broken on that one, for a caller who may read it.
  * @summary Get what is broken on a simulated component
  */
 export const getComponentImpairment = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getComponentImpairmentResponse> => {
@@ -19933,7 +19933,7 @@ export const getSetComponentImpairmentUrl = (name: string,) => {
 }
 
 /**
- * Sets what is broken on a simulated component: unplugged, or a link with added latency, jitter, loss or a rate limit, and named faults inside it that its simulated family declares (a lamp near the end of its life, a filter due, no signal on an input), which the simulator holds on the component's state until they are cleared. It replaces the whole impairment, so a field left out reads as zero (setting a latency on an unplugged device plugs it back in); an empty body repairs it. Returns the impairment as stored, loss rounded to hundredths. Audited. The simulator beside the component's outpost applies it on its next pull. Gated by simulation:update, which must reach the component: one outside the caller's component:read is a non-disclosing 404, and one it can open but holds simulation:update on nothing covering is a 403. When another component's simulation answers for this one, the caller needs the same on that one too, or it is a 403. Jitter above latency, a value outside its range, a fault the component's family does not declare, a fault twice, or an input its fault does not offer is a 422.
+ * Sets what is broken on a simulated component: unplugged, or a link with added latency, jitter, loss or a rate limit, and named faults inside it that its simulated family declares (a lamp near the end of its life, a filter due, no signal on an input), which the simulator holds on the component's state until they are cleared. It replaces the whole impairment, so a field left out reads as zero (setting a latency on an unplugged device plugs it back in); an empty body repairs it. Returns the impairment as stored, loss rounded to hundredths. Audited. The simulator beside the component's outpost applies it on its next pull. Gated by simulation:update, which must reach the component: one outside the caller's component:read is a non-disclosing 404, and one it can open but holds simulation:update on nothing covering is a 403. When another component's simulation answers for this one, the caller needs the same on that one too, or it is a 403, and the change is stored on that one. Jitter above latency, a value outside its range, a fault the component's family does not declare, a fault twice, or an input its fault does not offer is a 422.
  * @summary Break or repair a simulated component
  */
 export const setComponentImpairment = async (name: string,
@@ -26529,7 +26529,7 @@ export const getGetOutpostSimulationUrl = (name: string,) => {
 }
 
 /**
- * The devices a simulator beside the outpost serves (each component with an endpoint placed on the outpost, for the components one of the caller's grants both opens and carries simulation:read for), joined to the hits the server has seen and the simulator's capabilities. Hits are live and per server process, not stored. Requires an all-scope outpost read. Gated by outpost:read.
+ * The devices a simulator beside the outpost serves (each component with an endpoint placed on the outpost, for the components the caller can open and holds simulation:read on a grant covering), joined to the hits the server has seen and the simulator's capabilities. Hits are live and per server process, not stored. Requires an all-scope outpost read. Gated by outpost:read.
  * @summary Get an outpost's simulator
  */
 export const getOutpostSimulation = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getOutpostSimulationResponse> => {

@@ -127,6 +127,7 @@ func newSimScopeStack(t *testing.T) *simScopeStack {
 		"operator on aimed":              {on("operator", "component", s.ids["aimed"])},
 		"operator on aimed and its host": {on("operator", "component", s.ids["aimed"]), on("operator", "component", s.ids["panel-out"])},
 		"viewer everywhere, operator on": {on("viewer", "all", ""), on("operator", "component", s.ids["panel-in"])},
+		"viewer everywhere, on the host": {on("viewer", "all", ""), on("operator", "component", s.ids["panel-out"])},
 		"operator everywhere":            {on("operator", "all", "")},
 		"admin on the location":          {on("admin", "location", locs["tower"])},
 		"no simulation permission":       {on("no-simulation", "component", s.ids["panel-in"])},
@@ -190,6 +191,7 @@ var simPeople = map[string]map[string]simReach{
 	"operator on aimed":                  {"panel-in": {404, 404}, "panel-out": {404, 404}, "aimed": {200, 403}},
 	"operator on aimed and its host":     {"panel-in": {404, 404}, "panel-out": {200, 200}, "aimed": {200, 200}},
 	"viewer everywhere, operator on":     {"panel-in": {200, 200}, "panel-out": {200, 403}, "aimed": {200, 403}},
+	"viewer everywhere, on the host":     {"panel-in": {200, 403}, "panel-out": {200, 200}, "aimed": {200, 403}},
 	"operator everywhere":                {"panel-in": {200, 200}, "panel-out": {200, 200}, "aimed": {200, 200}},
 	"admin on the location":              {"panel-in": {200, 200}, "panel-out": {404, 404}, "aimed": {200, 403}},
 	"owner":                              {"panel-in": {200, 200}, "panel-out": {200, 200}, "aimed": {200, 200}},
@@ -281,6 +283,26 @@ func TestSimulationOfOneComponentHoldsToScope(t *testing.T) {
 		}
 	}
 
+	// Each read says whether they may change it, as the change routes decide.
+	for who, reach := range simPeople {
+		for name, r := range reach {
+			if r.read != http.StatusOK {
+				continue
+			}
+			var sim struct {
+				Activity struct {
+					Actions []string `json:"actions"`
+				} `json:"activity"`
+			}
+			if err := json.Unmarshal(s.c.do(s.tok[who], http.MethodGet, "/components/"+name+"/simulation", nil, http.StatusOK), &sim); err != nil {
+				t.Fatal(err)
+			}
+			if got := slices.Contains(sim.Activity.Actions, "update"); got != (r.write == http.StatusOK) {
+				t.Errorf("%s: %s's simulation offers a change: %v, and the change answers %d", who, name, got, r.write)
+			}
+		}
+	}
+
 	// What they read is the component's own simulation.
 	for _, who := range []string{"owner", "viewer on the component", "viewer on the location"} {
 		var sim componentSimBody
@@ -318,7 +340,16 @@ func TestAnAllowedChangeLandsOnceAndIsAudited(t *testing.T) {
 	if len(s.hub.fired) != 2 || s.hub.fired[1].op.ComponentID != s.ids["panel-out"] {
 		t.Fatalf("fired %+v, want the second on panel-out", s.hub.fired)
 	}
+	// And a fault set through it is stored on, and read back from, the one that
+	// answers: on aimed itself it would break nothing.
+	s.c.do(s.tok["operator on aimed and its host"], http.MethodPut, "/components/aimed/impairment", map[string]any{"latency_ms": 40}, http.StatusOK)
+	for _, name := range []string{"aimed", "panel-out"} {
+		if body := s.c.do(s.tok["owner"], http.MethodGet, "/components/"+name+"/impairment", nil, http.StatusOK); !strings.Contains(string(body), `"latency_ms":40`) {
+			t.Errorf("%s reads %s, want panel-out's 40 ms", name, body)
+		}
+	}
 	for _, q := range []struct{ verb, resource, id string }{
+		{"update", "sim_impairment", s.ids["panel-out"]},
 		{"fire", "sim_operation", s.ids["panel-in"]}, {"update", "sim_impairment", s.ids["panel-in"]}, {"fire", "sim_operation", s.ids["panel-out"]},
 	} {
 		if n := s.audited(q.verb, q.resource, q.id); n != 1 {
@@ -328,8 +359,8 @@ func TestAnAllowedChangeLandsOnceAndIsAudited(t *testing.T) {
 }
 
 // TestSimulationListsShowOnlyTheReachersPart holds the lists: the fleet-wide
-// read and the outpost's own show a person the simulated components one grant
-// lets them both open and read the simulation of, and nothing that gives away
+// read and the outpost's own show a person the simulated components they can
+// open and hold simulation:read on a grant covering, and nothing that gives away
 // the rest: no name, id, address, count or error naming another. Each row says
 // whether they may change it, as the change routes decide.
 func TestSimulationListsShowOnlyTheReachersPart(t *testing.T) {

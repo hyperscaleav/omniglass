@@ -84,12 +84,41 @@ func simulationTarget(ctx context.Context, a *authenticator, gw storage.Gateway,
 	return id, nil
 }
 
+// simulationDevice is the outpost that simulates a component and the device
+// whose simulation answers for it, among those the scopes show: its own, or
+// another component's when its endpoint is aimed at that one's address (#2461).
+// No outpost means it is not simulated; no device, that the scopes show none.
+func simulationDevice(ctx context.Context, gw storage.Gateway, id string, read, simRead scope.Set) (string, storage.SimDevice, error) {
+	outpost, err := gw.ComponentSimOutpost(ctx, id)
+	if err != nil || outpost == "" {
+		return "", storage.SimDevice{}, err
+	}
+	devices, err := gw.OutpostSimDevices(ctx, outpost, read, simRead)
+	if err != nil {
+		return "", storage.SimDevice{}, err
+	}
+	for _, d := range devices {
+		if d.ComponentID == id || slices.ContainsFunc(d.Aliases, func(al storage.SimAlias) bool { return al.ComponentID == id }) {
+			return outpost, d, nil
+		}
+	}
+	return outpost, storage.SimDevice{}, nil
+}
+
 // simChange is a simulated component a caller may change: the component they
 // named, and the device whose simulation answers for it, which is another
 // component's when its endpoint is aimed at that one's address (#2461).
 type simChange struct {
 	id, outpost string
 	device      storage.SimDevice
+}
+
+// lands is the component the change is made to: the one that answers.
+func (c *simChange) lands() string {
+	if c.device.ComponentID != "" {
+		return c.device.ComponentID
+	}
+	return c.id
 }
 
 // simulationChange resolves what a change to ref lands on and checks the caller
@@ -103,33 +132,21 @@ func simulationChange(ctx context.Context, a *authenticator, gw storage.Gateway,
 	if err != nil {
 		return nil, err
 	}
-	outpost, err := gw.ComponentSimOutpost(ctx, id)
+	all := scope.Set{All: true}
+	outpost, device, err := simulationDevice(ctx, gw, id, all, all)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("resolve component simulation")
 	}
-	c := &simChange{id: id, outpost: outpost}
-	if outpost == "" {
+	c := &simChange{id: id, outpost: outpost, device: device}
+	if c.lands() == id {
 		return c, nil
 	}
-	all := scope.Set{All: true}
-	devices, err := gw.OutpostSimDevices(ctx, outpost, all, all)
+	may, err := simChangeable(ctx, a, gw, []storage.SimDevice{device})
 	if err != nil {
-		return nil, huma.Error500InternalServerError("resolve component simulation")
+		return nil, err
 	}
-	for _, d := range devices {
-		if d.ComponentID == id {
-			c.device = d
-			break
-		}
-		if slices.ContainsFunc(d.Aliases, func(al storage.SimAlias) bool { return al.ComponentID == id }) {
-			c.device = d
-			if may, err := simChangeable(ctx, a, gw, []storage.SimDevice{d}); err != nil {
-				return nil, err
-			} else if !may[d.ComponentID] {
-				return nil, huma.Error403Forbidden("another component's simulation answers for this one, and no grant of yours carries simulation:update for that one")
-			}
-			break
-		}
+	if !may[device.ComponentID] {
+		return nil, huma.Error403Forbidden("another component's simulation answers for this one, and no grant of yours carries simulation:update for that one")
 	}
 	return c, nil
 }
@@ -198,7 +215,7 @@ func registerSimulationRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		Method:      http.MethodGet,
 		Path:        "/outposts/{name}/simulation",
 		Summary:     "Get an outpost's simulator",
-		Description: "The devices a simulator beside the outpost serves (each component with an endpoint placed on the outpost, for the components one of the caller's grants both opens and carries simulation:read for), joined to the hits the server has seen and the simulator's capabilities. Hits are live and per server process, not stored. Requires an all-scope outpost read. Gated by outpost:read.",
+		Description: "The devices a simulator beside the outpost serves (each component with an endpoint placed on the outpost, for the components the caller can open and holds simulation:read on a grant covering), joined to the hits the server has seen and the simulator's capabilities. Hits are live and per server process, not stored. Requires an all-scope outpost read. Gated by outpost:read.",
 	}, "outpost", "read"), func(ctx context.Context, in *outpostPathInput) (*simulationOutput, error) {
 		if _, err := gw.GetOutpost(ctx, in.Name, a.scopeFor(ctx, "outpost", "read")); err != nil {
 			return nil, mapOutpostErr(err)

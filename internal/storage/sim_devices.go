@@ -135,7 +135,8 @@ func (p *PG) OutpostSimDevices(ctx context.Context, name string, read, simRead s
 // no endpoint and so are on no outpost's list. A component that holds an
 // endpoint is never answered, since its own outpost's list says it; nor is a
 // healthy one. The service's component is the one its own user is granted to
-// push as (devseed.GrantPusher), never whichever component has the name: names
+// push as and that has its name (devseed.GrantPusher), never whichever component
+// has the name: names
 // repeat between locations, so an operator of one could otherwise break another
 // location's service through a component of the same name (ADR-4076).
 func (p *PG) PusherSimImpairments(ctx context.Context, names []string) (map[string]impair.Impairment, error) {
@@ -143,12 +144,13 @@ func (p *PG) PusherSimImpairments(ctx context.Context, names []string) (map[stri
 		return nil, nil
 	}
 	rows, err := p.pool.Query(ctx, `
-		select m.name, si.unplugged, si.latency_ms, si.jitter_ms, si.loss_pct::float8, si.rate_kbit, si.faults
+		select distinct on (m.name) m.name, si.unplugged, si.latency_ms, si.jitter_ms, si.loss_pct::float8, si.rate_kbit, si.faults
 		from machine m
 		join user_grant g on g.user_id = m.user_id and g.scope_kind = 'component'
-		join component c on c.id::text = g.scope_id::text
+		join component c on c.id::text = g.scope_id::text and c.name = m.name
 		join sim_impairment si on si.component_id = c.id
-		where m.name = any($1) and not exists (select 1 from endpoint e where e.component = c.id)`, names)
+		where m.name = any($1) and not exists (select 1 from endpoint e where e.component = c.id)
+		order by m.name, c.id`, names)
 	if err != nil {
 		return nil, fmt.Errorf("storage: pusher sim impairments: %w", err)
 	}
