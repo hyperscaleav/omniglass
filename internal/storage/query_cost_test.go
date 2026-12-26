@@ -1932,42 +1932,68 @@ func TestQueryCostOfNamingTheLocationsAboveInTheFleetView(t *testing.T) {
 	})
 }
 
-// The fleet view says the health of each component in no system (#4036), such as a
-// platform or a spare, to everyone who may read it: one statement, however many there are.
-func TestQueryCostOfTheHealthOfComponentsInNoSystem(t *testing.T) {
+// spareFleet is items components in no system, every other one in outage and the rest
+// never observed.
+func spareFleet(t testing.TB, db *querycost.DB, items int) *storage.PG {
+	gw := db.Gateway(t)
+	if err := seed.Run(context.Background(), gw); err != nil {
+		t.Fatal(err)
+	}
+	db.Exec(t, `insert into component (name, product_id) select 'spare-' || n, p.id from generate_series(1, $1::int) n, product p where p.name = 'generic-device'`, items)
+	db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, value, provenance, source_rule)
+		select now(), 'component', id, (select id from property_type where namespace = 'builtin' and name = 'health'), to_jsonb('outage'::text), 'calculated', 'health-rollup'
+		from component where name ~ '^spare-.*[02468]$'`)
+	db.Exec(t, `analyze`)
+	return gw
+}
+
+// Explore polls the fleet view all day and shows nothing of a component in no system
+// (#4036), so for a reader of everything, thousands of spares add no row to it.
+func TestQueryCostOfTheFleetViewAmongSpares(t *testing.T) {
 	t.Parallel()
 	querycost.Check(t, querycost.Path{
-		Name: "read the fleet view with components in no system",
+		Name: "read the fleet view in a fleet of components in no system",
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
-			ctx := context.Background()
-			gw := db.Gateway(t)
-			if err := seed.Run(ctx, gw); err != nil {
-				t.Fatal(err)
-			}
-			db.Exec(t, `insert into component (name, product_id) select 'spare-' || n, p.id from generate_series(1, $1::int) n, product p where p.name = 'generic-device'`, items)
-			// Every other one has a health, and the rest have never been observed.
-			db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, value, provenance, source_rule)
-				select now(), 'component', id, (select id from property_type where namespace = 'builtin' and name = 'health'), to_jsonb('outage'::text), 'calculated', 'health-rollup'
-				from component where name ~ '^spare-.*[02468]$'`)
-			db.Exec(t, `analyze`)
+			gw := spareFleet(t, db, items)
 			return func() error {
-				v, err := gw.FleetProjection(ctx, all, all, all)
-				if err != nil {
-					return err
+				v, err := gw.FleetProjection(context.Background(), all, all, all)
+				if err == nil && len(v.Components) != 0 {
+					err = fmt.Errorf("it carries %d components in no system, want none", len(v.Components))
 				}
-				out := 0
-				for _, c := range v.Components {
-					if c.Verdict == "outage" {
-						out++
-					}
-				}
-				if len(v.Components) != items || out != items/2 {
-					return fmt.Errorf("%d components, %d of them in outage, want %d and %d", len(v.Components), out, items, items/2)
-				}
-				return nil
+				return err
 			}
 		},
 	})
+}
+
+// A Relationships tab asks for the health of the few it shows (#4036): what that reads
+// does not grow with the fleet they are in.
+func TestQueryCostOfTheHealthOfAFewComponents(t *testing.T) {
+	t.Parallel()
+	r := querycost.Check(t, querycost.Path{
+		Name: "read the health of 20 components",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw := spareFleet(t, db, items)
+			var ids []string
+			if err := db.Conn.QueryRow(context.Background(), `select array_agg(id::text) from (select id from component where name like 'spare-%' order by id limit 20) c`).Scan(&ids); err != nil {
+				t.Fatal(err)
+			}
+			return func() error {
+				hs, err := gw.ComponentHealths(context.Background(), ids, all)
+				if err == nil && len(hs) != 20 {
+					err = fmt.Errorf("%d answered, want 20", len(hs))
+				}
+				return err
+			}
+		},
+	})
+	for sql, large := range r.Large.Costs {
+		small := r.Small.Costs[sql]
+		t.Logf("%d pages among %d components, %d among %d", small.Pages, r.Small.Items, large.Pages, r.Large.Items)
+		if large.Pages > 2*small.Pages {
+			t.Errorf("it read %d pages among %d components and %d among %d, want no growth with the fleet", small.Pages, r.Small.Items, large.Pages, r.Large.Items)
+		}
+	}
 }
 
 // An admin opens Approvals in a fleet where every record is linked and none

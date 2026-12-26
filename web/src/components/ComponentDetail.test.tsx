@@ -81,6 +81,7 @@ function world(w: World = {}): Table {
     "/auth/me": w.me ?? me,
     "/severity-levels": { severity_levels: SEEDED_LEVELS },
     "/views/fleet": w.view ?? view,
+    "/components:health": { components: [] },
     "/components": { components: [{ id: CID, name: "videobar-1", label: "Video Bar 1", location_id: uuidFor("cd-room"), product: "kestrel-vroom", actions: w.actions ?? ["update", "delete"], ...w.component }] },
     "/products": { products: [{ id: uuidFor("cd-p"), name: "kestrel-vroom", label: "Kestrel VRoom", vendor: "kestrel", vendor_id: uuidFor("cd-v"), driver: "kestrel-http" }] },
     "/vendors": { vendors: [{ id: uuidFor("cd-v"), name: "kestrel", label: "Kestrel", support_phone: "+1 303 555 0104" }] },

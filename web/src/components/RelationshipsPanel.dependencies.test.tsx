@@ -80,6 +80,7 @@ async function mount(opts: { deps?: Dependencies; canUpdate?: boolean; canDecide
     "/component-types": { component_types: [] },
     "/auth/me": { user: { id: "p", kind: "person" }, permissions: [">"], grants: [] },
     "/views/fleet": fleet,
+    "/components:health": { components: [] },
     "/components/{name}/reachability": {
       component: "bar-a",
       endpoints: opts.holdBy !== undefined ? [{ endpoint: "tcp", gate_reasons: [{ kind: "upstream", source: opts.holdBy, since: new Date(now).toISOString(), ...(opts.holder ?? { component: "power-1" }) }] }] : [],

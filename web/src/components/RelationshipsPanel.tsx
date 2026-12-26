@@ -29,11 +29,12 @@ import { createDecisions } from "../lib/decisions";
 import type { RelationshipFilter } from "../lib/relationship_filter";
 import { FILTER_KEYS, gridRows, orderShown, type GridRow, type ShownRow, type TreeSystem } from "../lib/relationship_tree";
 import { createLooseRecords } from "../lib/loose_records";
-import { useMe } from "../lib/auth";
+import { can, useMe } from "../lib/auth";
 import { componentsQuery } from "../lib/components";
 import { systemsQuery } from "../lib/systems";
 import { locationsQuery } from "../lib/locations";
 import { fleetViewQuery } from "../lib/fleet";
+import { componentHealthsQuery } from "../lib/health";
 import { reachabilityQuery } from "../lib/reachability";
 import { wherePath } from "../lib/system_name";
 import { createOpenPanel } from "../lib/open_panel";
@@ -163,15 +164,17 @@ export default function RelationshipsPanel(props: {
   // A relationship names the other end by its label; a dependency only by its name.
   const componentLabel = (id: string, name: string) => entityLabel(componentById().get(id) ?? { name });
   const named = (r: GridRow) => (!r.other ? "" : r.edge || r.proposal ? componentLabel(r.other.id, r.other.name) : entityLabel(r.other));
-  // The health of each thing, from the one read of the fleet: a system's own, a dot's, or
-  // that of a component in no system. One the reader may not read is not in it.
-  const health = createMemo(() => {
-    const v = fleet.data;
-    return new Map([
-      ...(v?.components ?? []).map((c) => [c.component, c.health] as const),
-      ...(v?.systems ?? []).flatMap((x) => [...(x.dots ?? []).map((dot) => [dot.component, dot.health] as const), [x.id, x.health] as const]),
-    ]);
+  // The health of each thing, from the one read of the fleet: a system's own, or a dot's.
+  // A component in no system there, such as a platform, has none in it, so those shown
+  // here are asked for by name, all at once. One the reader may not read is in neither.
+  const drawn = createMemo(() => new Map((fleet.data?.systems ?? []).flatMap((x) => [...(x.dots ?? []).map((dot) => [dot.component, dot.health] as const), [x.id, x.health] as const])));
+  const undrawn = createMemo(() => {
+    if (!fleet.data || !can(me.data, "component", "read")) return "";
+    const ids = [...linked(), ...pending()].flatMap((r) => (r.other?.kind === "component" && !drawn().has(r.other.id) ? [r.other.id] : []));
+    return [...new Set(ids)].sort().join(" ");
   });
+  const loners = useRead(componentHealthsQuery, () => !!undrawn() && ([undrawn()] as const), { keepPrevious: true });
+  const health = (id: string) => drawn().get(id) ?? loners.data?.get(id);
 
   // Each thing once, for the side panel, which holds every managed relationship with
   // it, and for the paths, which add a name where two things read alike.
@@ -188,7 +191,7 @@ export default function RelationshipsPanel(props: {
     }
     return wherePaths([...things.values()].map((t) => ({ key: t.id, label: entityLabel(t), name: t.name, path: whereChain(t) })));
   });
-  const asShown = (r: GridRow): ShownRow => ({ ...r, label: named(r) || r.what || r.record, where: (r.other && wheres().get(r.other.id)) ?? "", health: r.other && health().get(r.other.id) });
+  const asShown = (r: GridRow): ShownRow => ({ ...r, label: named(r) || r.what || r.record, where: (r.other && wheres().get(r.other.id)) ?? "", health: r.other && health(r.other.id) });
   const shownLinked = createMemo(() => orderShown(linked().map(asShown)));
   const shownPending = createMemo(() => pending().map(asShown));
   const shownUnmatched = createMemo(() => unmatched().map(asShown));

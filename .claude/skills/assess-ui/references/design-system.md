@@ -200,7 +200,8 @@ a location holding none or several renders its own subject card,
   objects rebuilt each card on every read, and each rebuilt card refetched, a request storm.
 - **An Overview only sums up (#4036).** The architect's rule: "Overview is for summarizing things. If
   significant configuration or drill down or filtering and sorting is required, it belongs on a different
-  tab." A component's Overview keeps its alarms, its starred values, how it is collected and counts. Each
+  tab." A component's Overview keeps its alarms, its starred values, how it is collected and counts. A system's still
+  holds its components, map and rules. Each
   count (`RelationshipCounts`) opens the tab with the filter that leaves just the rows it counted, so the
   number and the list cannot differ. A tab with something pending wears the count, as in **Relationships (3)**.
 - **What a thing is joined to is one tree (#4036).** `RelationshipTree` lists what is linked, pending and

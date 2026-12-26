@@ -4841,6 +4841,52 @@
         ],
         "type": "object"
       },
+      "ComponentHealthEntryBody": {
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "description": "The component's uuid",
+            "type": "string"
+          },
+          "health": {
+            "description": "healthy, degraded or outage: the component's own health. unknown when nothing has ever observed it",
+            "type": "string"
+          }
+        },
+        "required": [
+          "component",
+          "health"
+        ],
+        "type": "object"
+      },
+      "ComponentHealthListOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/ComponentHealthListOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "components": {
+            "description": "One entry for each component asked for that the caller may read, in no particular order. One they may not read, or that does not exist, is left out",
+            "items": {
+              "$ref": "#/components/schemas/ComponentHealthEntryBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "components"
+        ],
+        "type": "object"
+      },
       "ComponentMetricsOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -10292,7 +10338,7 @@
         "additionalProperties": false,
         "properties": {
           "above": {
-            "description": "Given only when the caller may not read the component's location: the locations above the component, outermost first and the one it sits at last, starting at the nearest one the caller may read, else at the top of the tree. One the caller may not read is its name and label alone",
+            "description": "The locations above the component, outermost first and the one it sits at last, starting at the nearest one the caller may read, else at the top of the tree. One the caller may not read is its name and label alone",
             "items": {
               "$ref": "#/components/schemas/FleetAboveBody"
             },
@@ -10304,15 +10350,11 @@
           "component": {
             "description": "The component's uuid",
             "type": "string"
-          },
-          "health": {
-            "description": "healthy, degraded or outage: the component's own health, the one a dot says of a component in a system. unknown when nothing has ever observed it",
-            "type": "string"
           }
         },
         "required": [
           "component",
-          "health"
+          "above"
         ],
         "type": "object"
       },
@@ -10572,7 +10614,7 @@
             "type": "string"
           },
           "components": {
-            "description": "Each component the caller may read that is in no system they may read, such as a platform or a spare, with its health. Absent when there is none",
+            "description": "Each component the caller may read that sits at a location they may not and is in no system they may read, with the locations above it. Absent when there is none, as it is for a caller who may read every location",
             "items": {
               "$ref": "#/components/schemas/FleetComponentBody"
             },
@@ -36358,6 +36400,57 @@
         "x-omniglass-permission": "component:update"
       }
     },
+    "/components:health": {
+      "get": {
+        "description": "The current health of each component named, in one call. The fleet view says the health of a component in a system; this is the read for a list that shows components in none, such as a platform or a spare, and it answers only for the ones it is asked for. One outside the caller's read scope is left out, as one that does not exist is. A component nothing has ever observed reads unknown. Gated by component:read; an empty scope is an empty list, not a 403.",
+        "operationId": "list-component-health",
+        "parameters": [
+          {
+            "description": "The uuid of a component to read the health of; repeat the parameter for several, 200 at most",
+            "explode": true,
+            "in": "query",
+            "name": "component",
+            "required": true,
+            "schema": {
+              "description": "The uuid of a component to read the health of; repeat the parameter for several, 200 at most",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 200,
+              "minItems": 1,
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComponentHealthListOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read the health of several components",
+        "x-omniglass-permission": "component:read"
+      }
+    },
     "/components:previewLabels": {
       "post": {
         "description": "Lists exactly the rows a recompute would change, and leaves the fleet as it found it. Use it before :recomputeLabels to see the blast radius of a rule edit. Every generated label in the caller's read and update scope is re-rendered from its current rules and compared with what is stored; a label an operator typed by hand is never a candidate. Bounded by the same two scopes the apply is, so it never lists a row the apply would then refuse to touch. A location preview also lists the components and systems placed at every location whose label would move, because those go stale the moment it does. Gated by component:update, the same permission the apply needs: a preview is half of an edit rather than a report, and an operator who cannot apply has no use for it.",
@@ -53211,7 +53304,7 @@
     },
     "/views/fleet": {
       "get": {
-        "description": "Returns every in-scope location (flat, with parent and health), every in-scope system (with location and health), and one dot per component in each system. A dot carries the component id, its health, and the primary/shared flags, not a full component row. A component in no system is in components, with its health. A row whose location the caller may not read says where it is in above: every location over it, outermost first, each one the caller may not read by its name and label alone. The open_alarms count is the alarms open on the components the caller may read. Each tier is scoped on its own read permission: a caller who can read locations but not components gets locations with empty systems, and a caller with no scope gets an empty result, not an error. Gated by location:read.",
+        "description": "Returns every in-scope location (flat, with parent and health), every in-scope system (with location and health), and one dot per component in each system. A dot carries the component id, its health, and the primary/shared flags, not a full component row. A row whose location the caller may not read says where it is in above: every location over it, outermost first, each one the caller may not read by its name and label alone. The open_alarms count is the alarms open on the components the caller may read. Each tier is scoped on its own read permission: a caller who can read locations but not components gets locations with empty systems, and a caller with no scope gets an empty result, not an error. Gated by location:read.",
         "operationId": "get-fleet-view",
         "responses": {
           "200": {

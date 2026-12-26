@@ -97,6 +97,8 @@ const UNMATCHED = "/components/{name}/unmatched";
 const MAKE = "POST /relationships";
 const END = "DELETE /relationships/{id}";
 
+const HEALTHS = "/components:health";
+const asked = (query: string | URLSearchParams) => new URLSearchParams(query).getAll("component");
 async function mount(opts: {
   kind?: "component" | "system";
   id?: string;
@@ -107,7 +109,9 @@ async function mount(opts: {
   canDecide?: boolean;
   approvals?: Approval[];
   proposals?: Proposal[];
+  // The health of components in no system the fleet view draws, and the systems it does.
   health?: Record<string, string>;
+  fleet?: unknown[];
   settle?: boolean;
   systems?: System[];
   components?: Comp[];
@@ -125,7 +129,9 @@ async function mount(opts: {
     "/auth/me": admin,
     "/components/{name}/dependencies": { component: "x", upstreams: [], dependents: [], hidden: 0 },
     "/components/{name}/reachability": { component: "x", endpoints: [] },
-    "/views/fleet": { locations: [], systems: [], components: Object.entries(opts.health ?? {}).map(([component, health]) => ({ component, health })) },
+    "/views/fleet": { locations: [], systems: opts.fleet ?? [] },
+    // The health of the ones asked for that the reader may read.
+    [HEALTHS]: (req: Req) => ({ components: asked(req.query).filter((id) => opts.health?.[id]).map((component) => ({ component, health: opts.health![component] })) }),
     "/approvals": { approvals: opts.approvals ?? [] },
     "/dependency-proposals": { proposals: opts.proposals ?? [] },
     "/products": { products: [] },
@@ -239,6 +245,20 @@ describe("RelationshipsPanel", () => {
       const three = ["codec-1", "panel-1", "booking-calendar"].map((name, i) => rel(`dev-${i}`, { downstream: name, downstream_id: uuidFor(name), downstream_label: name }));
       const q = await mount({ rels: { relationships: three }, health: { [CODEC]: "outage", [uuidFor("panel-1")]: "unknown" } });
       expect(three.map((r) => cell(row(q, r), "Status"))).toEqual(["outage", "unknown", ""]);
+    });
+
+    it("asks for the health of only those the fleet view does not have, once for them all", async () => {
+      const inRoom = { id: uuidFor("boardroom-a"), name: "boardroom-a", health: "degraded", dots: [{ component: CODEC, name: "codec-1", health: "outage", primary: true, shared: false }] };
+      const three = ["codec-1", "panel-1", "booking-calendar"].map((name, i) => rel(`dev-${i}`, { downstream: name, downstream_id: uuidFor(name), downstream_label: name }));
+      const health = { [uuidFor("panel-1")]: "healthy", [uuidFor("booking-calendar")]: "degraded" };
+      const q = await mount({ rels: { relationships: [boardroom, ...three] }, fleet: [inRoom], health });
+      const calls = q.server.callsTo("GET", HEALTHS);
+      expect(calls.map((c) => asked(c.query).sort())).toEqual([Object.keys(health).sort()]);
+      expect([boardroom, ...three].map((r) => q.queryByTestId(`relationship-${r.id}`) && cell(row(q, r), "Status"))).toEqual(["degraded", "outage", "healthy", "degraded"]);
+      cleanup();
+      // Nothing to ask for when the view has them all.
+      const all = await mount({ rels: { relationships: [boardroom, three[0]!] }, fleet: [inRoom] });
+      expect(all.server.callsTo("GET", HEALTHS)).toHaveLength(0);
     });
 
     it("folds a system's components under it, and says on it that something inside needs a look (#4036)", async () => {
@@ -996,6 +1016,11 @@ describe("RelationshipsPanel", () => {
         const q = await mount({ rels: { relationships: many }, unmatched: inbox(...lost), systems: manySystems });
         fireEvent.click(q.getByRole("button", { name: "Show 50 more of 50" }));
         type(q, "zr-");
+        await waitFor(() => expect(things(q)).toHaveLength(50));
+        // From one filter to the next too, not only from none.
+        fireEvent.click(q.getByRole("button", { name: "Show 50 more of 50" }));
+        expect(things(q)).toHaveLength(100);
+        type(q, "zr");
         await waitFor(() => expect(things(q)).toHaveLength(50));
         type(q, "zr-room-060");
         expect(things(q)).toHaveLength(1);

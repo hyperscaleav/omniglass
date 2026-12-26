@@ -1196,6 +1196,9 @@ func (UnimplementedGateway) ComponentHealthReport(context.Context, string, Healt
 func (UnimplementedGateway) SystemHealths(context.Context, scope.Set) ([]SystemHealthEntry, error) {
 	return nil, nil
 }
+func (UnimplementedGateway) ComponentHealths(context.Context, []string, scope.Set) ([]ComponentHealthEntry, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) LocationHealth(context.Context, string, HealthRange, scope.Set, scope.Set) (*HealthReport, error) {
 	return nil, nil
 }

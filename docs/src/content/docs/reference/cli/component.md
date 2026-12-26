@@ -639,6 +639,26 @@ Example:
 omniglass component health get 'hq.west.level-2.boardroom-a.$comp.videobar-1'
 ```
 
+#### `omniglass component health list`
+
+Read the health of several components
+
+```
+omniglass component health list [flags]
+```
+
+The current health of each component named, in one call. The fleet view says the health of a component in a system; this is the read for a list that shows components in none, such as a platform or a spare, and it answers only for the ones it is asked for. One outside the caller's read scope is left out, as one that does not exist is. A component nothing has ever observed reads unknown. Gated by component:read; an empty scope is an empty list, not a 403.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--component` | stringSlice | `[]` | The uuid of a component to read the health of; repeat the parameter for several, 200 at most |
+
+Example:
+
+```sh
+omniglass component health list
+```
+
 ### `omniglass component impairment`
 
 Commands for the impairment resource

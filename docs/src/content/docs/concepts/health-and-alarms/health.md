@@ -326,6 +326,9 @@ explanation it does not render**.
   column from (#653). A system with nothing recorded reads `healthy`, which is not a guess: health is
   written only on a transition, and a system that has never been recomputed has no open alarm. The
   console's `HealthBadge` takes a health from its caller and fetches only when nobody has one.
+- **The health of a few components**: `GET /components:health` (`omniglass component health list` from the CLI) returns
+  one `{component, health}` entry for each `component` you name, up to 200 at once. One you may not read is left out. A
+  component's Relationships tab reads it for the ones that are in no system, such as a platform.
 
 Every read is scope-injected, and an owner outside the caller's scope is a non-disclosing 404
 ([API](/developer/architecture/api/)).

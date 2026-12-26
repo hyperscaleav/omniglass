@@ -75,6 +75,7 @@ function world(over: { actions?: string[]; components?: unknown[]; health?: unkn
     "/auth/me": over.me ?? me,
     "/severity-levels": { severity_levels: SEEDED_LEVELS },
     "/views/fleet": over.fleet ?? view,
+    "/components:health": { components: [] },
     "/systems/{name}/health": over.health ?? health,
     "/systems/{name}/slots": { slots: over.slots ?? defaultSlots },
     "/systems/{name}/metrics": {

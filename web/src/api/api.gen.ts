@@ -3453,6 +3453,23 @@ export type ComponentGlanceBody = {
   properties: EffectivePropertyBody[] | null;
 };
 
+export type ComponentHealthEntryBody = {
+  /** The component's uuid */
+  component: string;
+  /** healthy, degraded or outage: the component's own health. unknown when nothing has ever observed it */
+  health: string;
+};
+
+export type ComponentHealthListOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * One entry for each component asked for that the caller may read, in no particular order. One they may not read, or that does not exist, is left out
+     * @nullable
+     */
+  components: ComponentHealthEntryBody[] | null;
+};
+
 export type ComponentMetricsOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -6508,14 +6525,12 @@ export type FleetAboveBody = {
 
 export type FleetComponentBody = {
   /**
-     * Given only when the caller may not read the component's location: the locations above the component, outermost first and the one it sits at last, starting at the nearest one the caller may read, else at the top of the tree. One the caller may not read is its name and label alone
+     * The locations above the component, outermost first and the one it sits at last, starting at the nearest one the caller may read, else at the top of the tree. One the caller may not read is its name and label alone
      * @nullable
      */
-  above?: FleetAboveBody[] | null;
+  above: FleetAboveBody[] | null;
   /** The component's uuid */
   component: string;
-  /** healthy, degraded or outage: the component's own health, the one a dot says of a component in a system. unknown when nothing has ever observed it */
-  health: string;
 };
 
 export type FleetDotBody = {
@@ -6794,7 +6809,7 @@ export type FleetViewOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * Each component the caller may read that is in no system they may read, such as a platform or a spare, with its health. Absent when there is none
+     * Each component the caller may read that sits at a location they may not and is in no system they may read, with the locations above it. Absent when there is none, as it is for a caller who may read every location
      * @nullable
      */
   components?: FleetComponentBody[] | null;
@@ -14260,6 +14275,16 @@ export const ListComponentReportedValuesOwnerKind = {
   system: 'system',
 } as const;
 
+export type ListComponentHealthParams = {
+  /**
+   * The uuid of a component to read the health of; repeat the parameter for several, 200 at most
+   * @minItems 1
+   * @maxItems 200
+   * @nullable
+   */
+  component: string[] | null;
+};
+
 export type ListDependencyProposalsParams = {
   /** Only proposals in this state; absent, every state (open first) */
   state?: ListDependencyProposalsState;
@@ -21322,6 +21347,57 @@ export const checkComponentName = async (checkNameInputBody: NonReadonly<CheckNa
   {
     ...options,
     ...jsonRequestOptions('POST', checkNameInputBody, options?.headers)
+  }
+);}
+
+
+
+export type listComponentHealthResponse200 = {
+  data: ComponentHealthListOutputBody
+  status: 200
+}
+
+export type listComponentHealthResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listComponentHealthResponseSuccess = (listComponentHealthResponse200) & {
+  headers: Headers;
+};
+export type listComponentHealthResponseError = (listComponentHealthResponseDefault) & {
+  headers: Headers;
+};
+
+export type listComponentHealthResponse = (listComponentHealthResponseSuccess | listComponentHealthResponseError)
+
+export const getListComponentHealthUrl = (params: ListComponentHealthParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/components:health?${stringifiedParams}` : `/components:health`
+}
+
+/**
+ * The current health of each component named, in one call. The fleet view says the health of a component in a system; this is the read for a list that shows components in none, such as a platform or a spare, and it answers only for the ones it is asked for. One outside the caller's read scope is left out, as one that does not exist is. A component nothing has ever observed reads unknown. Gated by component:read; an empty scope is an empty list, not a 403.
+ * @summary Read the health of several components
+ */
+export const listComponentHealth = async (params: ListComponentHealthParams, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentHealthResponse> => {
+
+  return ogFetch<listComponentHealthResponse>(getListComponentHealthUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
   }
 );}
 
@@ -36795,7 +36871,7 @@ export const getGetFleetViewUrl = () => {
 }
 
 /**
- * Returns every in-scope location (flat, with parent and health), every in-scope system (with location and health), and one dot per component in each system. A dot carries the component id, its health, and the primary/shared flags, not a full component row. A component in no system is in components, with its health. A row whose location the caller may not read says where it is in above: every location over it, outermost first, each one the caller may not read by its name and label alone. The open_alarms count is the alarms open on the components the caller may read. Each tier is scoped on its own read permission: a caller who can read locations but not components gets locations with empty systems, and a caller with no scope gets an empty result, not an error. Gated by location:read.
+ * Returns every in-scope location (flat, with parent and health), every in-scope system (with location and health), and one dot per component in each system. A dot carries the component id, its health, and the primary/shared flags, not a full component row. A row whose location the caller may not read says where it is in above: every location over it, outermost first, each one the caller may not read by its name and label alone. The open_alarms count is the alarms open on the components the caller may read. Each tier is scoped on its own read permission: a caller who can read locations but not components gets locations with empty systems, and a caller with no scope gets an empty result, not an error. Gated by location:read.
  * @summary Read the whole in-scope fleet in one call
  */
 export const getFleetView = async ( options?: Parameters<typeof ogFetch>[1]): Promise<getFleetViewResponse> => {
