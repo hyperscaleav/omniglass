@@ -1,0 +1,44 @@
+{
+  "id": "recent-messages-system",
+  "title": "A target names the system it sent a message about",
+  "description": "",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "Each notification target keeps a list of what it sent.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "click",
+      "caption": "Open a target to see its recent notifications.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "wait",
+      "caption": "A message about a system now names the system.",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "click",
+      "caption": "Select the name to open the system.",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "wait",
+      "caption": "The system's page shows what is wrong there.",
+      "still": "step-05.png"
+    }
+  ],
+  "poster": "step-03.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 24.9,
+    "bytes": 371285,
+    "previewBytes": 318232
+  }
+}
