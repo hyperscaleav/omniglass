@@ -1,0 +1,44 @@
+{
+  "id": "held-refusal-unplugged",
+  "title": "A refused component that goes away reads down",
+  "description": "A touch panel refused its SNMP sign-in, so the outpost stopped asking. Unplug the panel, and the endpoint now reads down because ping stopped answering.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "This touch panel refused its SNMP sign-in, so the outpost stopped sending it.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "click",
+      "caption": "The panel answers ping, so its endpoint reads responding.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "wait",
+      "caption": "Before this fix it stayed that way for good, even with the panel gone.",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "cli",
+      "caption": "Now unplug the panel.",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "wait",
+      "caption": "After two missed pings the endpoint reads down, and it says why. The refused sign-in was never sent again.",
+      "still": "step-05.png"
+    }
+  ],
+  "poster": "step-05.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 42.9,
+    "bytes": 743901,
+    "previewBytes": 681008
+  }
+}
