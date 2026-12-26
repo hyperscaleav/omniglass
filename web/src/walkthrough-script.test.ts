@@ -29,6 +29,7 @@ import {
   READ_MIN_MS,
   READ_OUTPUT_MAX_MS,
   countCopyIn,
+  openStep,
 } from "../e2e/walkthroughlib.mjs";
 import { attentionPhrase } from "./lib/attention";
 
@@ -185,6 +186,44 @@ describe("reading time", () => {
     const caption = "It can show the command line.";
     expect(readMs(caption, "ok")).toBeGreaterThan(readMs(caption));
     expect(readMs(caption, "x".repeat(10_000)) - readMs(caption)).toBe(READ_OUTPUT_MAX_MS);
+  });
+});
+
+// The title card is a page of its own, so a caption drawn on it is thrown away
+// by the first page load and drawn again: the viewer sees a blink (#4074).
+describe("how a step opens", () => {
+  // A screen that shows what `first` names until a page load replaces it.
+  const open = async (kind: string, first: string) => {
+    let screen = first;
+    const beats: string[] = [];
+    const beat = (name: string) => async () => void beats.push(`${name} on ${screen}`);
+    await openStep(
+      { kind },
+      {
+        caption: beat("caption"),
+        read: beat("read"),
+        load: async () => {
+          screen = "the app";
+          beats.push("load");
+        },
+        settle: beat("settle"),
+      },
+    );
+    return beats;
+  };
+
+  it("draws no caption while the title card is on screen", async () => {
+    expect(await open("goto", "the title card")).toEqual(["load", "settle on the app", "caption on the app"]);
+  });
+
+  it("puts a later page load's caption up once, on the new page", async () => {
+    expect(await open("goto", "the last page")).toEqual(["load", "settle on the app", "caption on the app"]);
+  });
+
+  it("puts the caption up and gives it a beat before any other action", async () => {
+    for (const kind of ["click", "wait", "cli", "reload"]) {
+      expect(await open(kind, "the app")).toEqual(["caption on the app", "read on the app"]);
+    }
   });
 });
 

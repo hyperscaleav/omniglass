@@ -3,6 +3,7 @@ package uccplatform
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -482,6 +483,48 @@ func TestAnOfflineRoomKeepsTheIssuesItHad(t *testing.T) {
 	if len(f.Posts) != 2 {
 		t.Errorf("posts = %d, want the camera's issue and the room's", len(f.Posts))
 	}
+}
+
+// A room left out of every list posts nothing. What changed in it meanwhile is
+// posted once it is back, so no issue stays open for good (#3756).
+func TestARoomLeftOutPostsItsIssueChangesOnceItIsBack(t *testing.T) {
+	f := spectest.NewFake(Spec(), Name)
+	leave := func(rooms string) { call(t, f, "POST /api/rooms/left-out", `{"rooms": "`+rooms+`"}`) }
+	tick := func(offline ...string) {
+		f.RoomsRead = healthWorld(map[string]bool{}, offline...)
+		runCalendar(f)
+	}
+	tick()
+	call(t, f, "POST /api/webhooks", `{"url": "https://hooks.example/ucc", "scheme": "hmac", "secret": "k"}`)
+	posted := func(when string, want ...string) {
+		t.Helper()
+		var got []string
+		for _, p := range f.Posts {
+			for _, word := range []string{"has disconnected", "reconnected"} {
+				if strings.Contains(string(p.Body), word) {
+					got = append(got, word)
+				}
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: the camera's posts are %q, want %q", when, got, want)
+		}
+	}
+	tick("dev-cam")
+	posted("the camera unplugged", "has disconnected")
+	leave("sys-a")
+	tick()
+	tick()
+	posted("plugged in again while the room is left out", "has disconnected")
+	leave("")
+	tick()
+	posted("the room is back", "has disconnected", "reconnected")
+
+	leave("sys-a")
+	tick("dev-cam")
+	leave("")
+	tick("dev-cam")
+	posted("unplugged while it was left out", "has disconnected", "reconnected", "has disconnected")
 }
 
 // The dashboard page carries every room's peripherals (#2865, the extension the

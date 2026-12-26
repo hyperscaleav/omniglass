@@ -91,6 +91,11 @@
        "doc": "The slots a system's alarm names, comma-separated; empty on a component's alarm"
       },
       {
+       "name": "services",
+       "type": "string",
+       "doc": "The services a system's alarm is about, by label (else name), comma-separated; empty when it is about none"
+      },
+      {
        "name": "platform",
        "type": "bool",
        "doc": "Whether the component is one of Omniglass's own parts (a server's or an outpost's), a member of the reserved platform system"

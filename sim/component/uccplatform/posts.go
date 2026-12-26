@@ -158,8 +158,11 @@ func componentBody(room any, component, status string, ts int64) string {
 func reportBody(d spec.Component, ts int64) string {
 	rooms, _ := d.Read(pathRooms).(map[string]any)
 	ids := make([]string, 0, len(rooms))
+	left := roomsLeftOut(d)
 	for id := range rooms {
-		ids = append(ids, id)
+		if !left[id] {
+			ids = append(ids, id)
+		}
 	}
 	sort.Strings(ids)
 	var b strings.Builder

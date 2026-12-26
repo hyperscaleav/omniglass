@@ -1,4 +1,4 @@
-import { isSystemAlarm, type Alarm } from "./alarms";
+import { isSystemAlarm, memberWords, type Alarm } from "./alarms";
 import type { AlarmRoot } from "./caused";
 
 // RowAlarm is one alarm as the console's alarm rows read it (#3671), whatever
@@ -9,6 +9,8 @@ export type RowAlarm = {
   severity: string;
   message: string;
   instance?: string;
+  // What a system's alarm is about: the members it names, by label (#3756).
+  members?: string;
   raisedAt: string;
   clearedAt?: string | null;
   // What it is on. Its actions are written to the component, or to the system
@@ -36,6 +38,7 @@ export function rowOfAlarm(a: Alarm): RowAlarm {
     severity: a.severity,
     message: a.message,
     instance: a.instance,
+    members: sys ? memberWords(a.slots) : undefined,
     raisedAt: a.raised_at,
     clearedAt: a.cleared_at,
     component: (sys ? a.system : a.component) ?? "",

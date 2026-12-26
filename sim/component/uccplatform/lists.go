@@ -366,7 +366,7 @@ func notFound(id string) spec.HTTPResponse {
 // roomsRoute lists the account's rooms a page at a time: a token names the last room
 // of the page before, a size caps the page. A room is Available, InMeeting or Offline.
 func roomsRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
-	all := roomsOf(d)
+	all := listedRooms(d)
 	ids, byID := make([]string, len(all)), map[string]roomRecord{}
 	for i, rm := range all {
 		ids[i], byID[rm.id] = rm.id, rm.record()
@@ -382,7 +382,7 @@ func roomsRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 // dashboardRoomsRoute is the dashboard's room list, token-paged like the room list,
 // with the page's number, the count of pages and the total the account holds.
 func dashboardRoomsRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
-	all := roomsOf(d)
+	all := listedRooms(d)
 	ids, byID := make([]string, len(all)), map[string]dashboardRecord{}
 	for i, rm := range all {
 		ids[i], byID[rm.id] = rm.id, rm.dashboard(d.Now())
@@ -517,9 +517,22 @@ func components(d spec.Component) []listed {
 
 // leftOut is the ids the left_out fault names: components the platform still
 // has and no longer lists, in any list it serves.
-func leftOut(d spec.Component) map[string]bool {
+func leftOut(d spec.Component) map[string]bool { return idsAt(d, pathLeftOut) }
+
+// roomsLeftOut is the rooms the platform still has and no longer names, in any
+// list it serves and any post it sends by itself.
+func roomsLeftOut(d spec.Component) map[string]bool { return idsAt(d, pathRoomsLeft) }
+
+// listedRooms is the rooms the account's lists name.
+func listedRooms(d spec.Component) []room {
+	left := roomsLeftOut(d)
+	return slices.DeleteFunc(roomsOf(d), func(r room) bool { return left[r.id] })
+}
+
+// idsAt is the ids held at a path as one text, separated by commas or spaces.
+func idsAt(d spec.Component, path string) map[string]bool {
 	out := map[string]bool{}
-	for _, id := range strings.FieldsFunc(spec.String(d, pathLeftOut), func(r rune) bool { return r == ',' || r == ' ' }) {
+	for _, id := range strings.FieldsFunc(spec.String(d, path), func(r rune) bool { return r == ',' || r == ' ' }) {
 		out[id] = true
 	}
 	return out

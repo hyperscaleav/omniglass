@@ -2,7 +2,7 @@
 title: "A service fills a slot through its link and never joins the system"
 date: 2026-12-24
 status: Accepted
-summary: "A meeting platform fills a system's slot through the manages relationship that links its record to the system, so one approval links it and fills the slot. It never becomes a member of the system. A slot asks for it by its component type, like any other. A system rule reads its alarms and never its values. Everyone who can read the system sees its name in the slot."
+summary: "A meeting platform fills a system's slot through the manages relationship that links its record to the system, so one approval links it and fills the slot. It never becomes a member of the system. A slot asks for it by its component type, like any other. A system rule reads its alarms and never its values: one shipped rule for a service that is down, and one for a service that no longer lists the system, both degrading it. Everyone who can read the system sees its name in the slot."
 refs: [3756, 3624, 3755, 3760, 3869, 3889, 3062]
 ---
 
@@ -27,15 +27,36 @@ refs: [3756, 3624, 3755, 3760, 3869, 3889, 3062]
      none of them says anything of this one. What a record says of the system lands on the system itself.
   8. **The slot names it to every reader of the system**, by name and label, with its id and its own health only for
      someone who may read it ([ADR-3869](/developer/architecture/decisions/adr-3869/)). A person whose
-     system is down because of a platform still sees that: the slot's counts and the system's own alarm say so. No grant reaches further because of a fill.
-  9. **One lock stands for every fill of a service.** Each write that puts a service in a slot shares it, and a
+     system is down because of a platform still sees that: the slot's counts and the system's own alarm say so. The
+     alarm names the service to them too, and so does the message about that alarm. No grant reaches further because of a fill.
+  9. **Two shipped rules say what it means, both at Average.** `service-outage`: a service this system needs is down.
+     `not-listed-by-needed-service`: it works, but no longer lists this system. They are two facts, and a person does
+     something different about each: wait for the platform or call its vendor, or put the system back on the platform's
+     list. Components already have a rule for each (Not heard, and Not listed by its service). Two rules also let a customer raise
+     one and leave the other. An outage never opens the second: a service that is down can't be said to have dropped
+     anyone. Nor can it be said to list a system again, so a drop already open waits until the service is back, leaves the slot, or is
+     covered there by another service, and
+     nobody is told of a recovery that did not happen. A system dropped before the outage then has both alarms, and both
+     are true. The outage is not the cause of the drop, so the drop stands on its own. A service has dropped a system only when it lists it under none of its links there: a record made again under a
+     new ID leaves an old link behind, and nothing is wrong. The two component rules leave services out, so changing
+     one of these touches no display.
+  10. **Degraded, not outage.** Most systems still work without the service. A standard that does not raises the
+     severity in its own override.
+  11. **A link never reported on fills nothing yet.** The slot stays short, with the Warning an empty slot has, so a
+     record typed wrong by hand does not read as a working platform.
+  12. **One lock stands for every fill of a service.** Each write that puts a service in a slot shares it, and a
      write that changes what a slot asks for takes it alone. A slot of a standard is one row for every system
      built to it, so one edit can fill thousands, and a lock for each system would fill the database's lock table.
+     With one platform on 3,000 systems, all of them read its outage within 15 seconds, and editing one was no slower
+     meanwhile. Evaluating values costs about 3% more than with three shipped rules.
 - **Rejected:**
   - The service as a member of each system it serves. See the context; it would also have to be left out of every
     list of what is in a system.
   - A kind of slot of its own for services, or a "services this system needs" list beside the slots. Both are a
     second way to say what a system needs.
   - Filling the first slot that fits when several do. It would be right by luck, and nobody would look again.
+  - One rule for both failures. An alarm has one message, so it would have to say "is down, or no longer lists it", and
+    a customer could not change one alone.
+  - A setting on the slot for how much losing it matters. A rule already says that, and is changed per standard and per system.
   - Counting the service among the ones a reader may not open, as for a hidden component. "1 not visible to you"
     beside a red system tells the reader nothing about what is wrong.

@@ -3,7 +3,7 @@
 # #1193). Production deploy is BYO Postgres; tests use ephemeral testcontainer
 # Postgres.
 
-.PHONY: preflight all lab test-lab test-lab-image scale-lab scale-measure perf-check perf-baseline query-cost fetch-build footprint lab-footprint compress-bench state-bench eval-bench eval-bench-merge build build-web web image gen gen-twice gen-proto gen-web adr-renumber migration migration-check test test-web test-short test-go test-go-storage test-go-devseed test-go-rest test-go-shards-check test-e2e bench clean-testcontainers tidy dev release-snapshot docs-shots docs-shots-check docs-shots-verify docs-walkthroughs bench-sim test-netadmin walkthroughs test-walkthroughs marketing-shots test-marketing-shots demo test-demos probe probe-replay story story-publish test-go-bus test-go-evalbench
+.PHONY: preflight all lab test-lab test-lab-image scale-lab scale-measure perf-check perf-baseline query-cost fetch-build footprint lab-footprint compress-bench state-bench eval-bench eval-bench-merge build build-web web image gen gen-twice gen-proto gen-web adr-renumber migration migration-check test test-web test-short test-go test-go-storage test-go-devseed test-go-rest test-go-shards-check cross-build test-e2e bench clean-testcontainers tidy dev release-snapshot docs-shots docs-shots-check docs-shots-verify docs-walkthroughs bench-sim test-netadmin walkthroughs test-walkthroughs marketing-shots test-marketing-shots demo test-demos probe probe-replay story story-publish test-go-bus test-go-evalbench
 
 # The bare `make` (#1196) needs only Docker. From one Dockerfile and one tree
 # it builds the image and exports this machine's own binary to
@@ -415,8 +415,20 @@ test-go-bus: test-go-shards-check
 test-go-evalbench: test-go-shards-check
 	$(call go_test_parts,TESTCONTAINERS_RYUK_DISABLED=true,github.com/hyperscaleav/omniglass/internal/evalbench,$(GO_PKGS_EVALBENCH))
 
-test-go-rest: test-go-shards-check
+test-go-rest: test-go-shards-check $(if $(filter $(GO_TEST_PARTS),$(GO_TEST_PART)),cross-build)
 	TESTCONTAINERS_RYUK_DISABLED=true $(GO_TEST_SHARD) $(call go_pkgs_part,$(GO_PKGS_REST))
+
+# The release builds the binary for Windows and macOS too (.goreleaser.yaml),
+# which the tests, run on Linux, never compile (#4060). This compiles ./cmd/...
+# for each, without cgo as the release does. The last part of test-go-rest runs
+# it, so CI and make test both do: part 1 is CI's slowest job, with little room
+# under its timeout.
+CROSS_PLATFORMS ?= windows/amd64 windows/arm64 darwin/amd64 darwin/arm64
+cross-build:
+	@set -e; for p in $(CROSS_PLATFORMS); do \
+		echo "cross-build $$p"; \
+		CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go build ./cmd/...; \
+	done
 
 # Fails if any package go list reports is in no shard or in two. The rest is
 # derived, so this guards the day someone hand-lists it or names a shard that

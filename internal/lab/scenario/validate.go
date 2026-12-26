@@ -3,6 +3,7 @@ package scenario
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -92,7 +93,7 @@ func compile(m *Manifest, cat Catalog) (*compiled, error) {
 			continue
 		}
 		declared[name] = s.Name.Line
-		cs, sprobs := compileStandard(s, cat)
+		cs, sprobs := compileStandard(s, m.Services, cat)
 		probs = append(probs, sprobs...)
 		if len(sprobs) == 0 {
 			out.standards[name] = cs
@@ -123,8 +124,10 @@ func compile(m *Manifest, cat Catalog) (*compiled, error) {
 // compileStandard checks one standard and plans the components a system of
 // it takes, through the shared system planner (internal/systemplan) with
 // each slot's one candidate the product the manifest names for it, the way
-// a system created from a standard is planned.
-func compileStandard(s Standard, cat Catalog) (compiledStandard, []Problem) {
+// a system created from a standard is planned. A slot that asks for a service
+// takes one of the scenario's own services, through its link to the system
+// (#3756), so the standard names no product for it.
+func compileStandard(s Standard, services []Service, cat Catalog) (compiledStandard, []Problem) {
 	var probs []Problem
 	add := func(line int, format string, args ...any) {
 		probs = append(probs, Problem{Line: line, Message: fmt.Sprintf(format, args...)})
@@ -188,6 +191,19 @@ func compileStandard(s Standard, cat Catalog) (compiledStandard, []Problem) {
 	for slot := range s.Products {
 		filled = append(filled, slot)
 	}
+	served := map[string]bool{}
+	for _, r := range st.Slots {
+		if !asksForService(r, cat) {
+			continue
+		}
+		served[r.Name] = true
+		if ref := s.Products[r.Name]; ref.Name != "" {
+			add(ref.Line, "slot %s of standard %q takes a service, which fills it by its link: name none under products", r.Name, name)
+		} else if !slices.ContainsFunc(services, func(sv Service) bool { return fitsSlot(r, sv.Profile.Name, cat) }) {
+			add(s.Line, "slot %s of standard %q takes %s, and the scenario runs no such service", r.Name, name, strings.Join(append(r.PinnedProducts, r.AcceptedTypes...), " or "))
+		}
+		filled = append(filled, r.Name)
+	}
 	staffed, err := template.StaffedSlots(st, name, filled)
 	if err != nil {
 		add(s.Line, "standard %q: the products %v", name, err)
@@ -199,6 +215,9 @@ func compileStandard(s Standard, cat Catalog) (compiledStandard, []Problem) {
 
 	planSlots := make([]systemplan.Slot, 0, len(staffed))
 	for _, r := range staffed {
+		if served[r.Name] {
+			continue
+		}
 		alt := ""
 		if r.Choice != "" {
 			alt = r.Choice + "/" + r.Alternate
@@ -254,6 +273,27 @@ func compileStandard(s Standard, cat Catalog) (compiledStandard, []Problem) {
 		cs.slots = append(cs.slots, SlotFill{Slot: member, Product: ref.Name, Count: 1, Member: true, Platform: PlatformDeviceType(cat, ref.Name), Passive: cat.passive(ref.Name)})
 	}
 	return cs, probs
+}
+
+// serviceGroup is the component type every kind of service is under.
+const serviceGroup = "service"
+
+// asksForService says whether a slot takes services alone: every type it accepts,
+// or the type of every product it pins, is a kind of service.
+func asksForService(r template.Slot, cat Catalog) bool {
+	types := r.AcceptedTypes
+	for _, p := range r.PinnedProducts {
+		ct, _ := cat.Product(p)
+		types = append(types[:len(types):len(types)], ct)
+	}
+	return len(types) > 0 && !slices.ContainsFunc(types, func(t string) bool { return !cat.Within(t, serviceGroup) })
+}
+
+// fitsSlot says whether a slot takes a product: one it pins, of a type it accepts.
+func fitsSlot(r template.Slot, product string, cat Catalog) bool {
+	ct, ok := cat.Product(product)
+	return ok && (len(r.PinnedProducts) == 0 || slices.Contains(r.PinnedProducts, product)) &&
+		(len(r.AcceptedTypes) == 0 || slices.ContainsFunc(r.AcceptedTypes, func(a string) bool { return cat.Within(ct, a) }))
 }
 
 // passive says whether the catalog calls the product passive (Catalog.Passive).

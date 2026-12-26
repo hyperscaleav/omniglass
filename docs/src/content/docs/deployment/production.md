@@ -92,6 +92,11 @@ component can send one through the platform. Making such a link today takes
 [command rights on both ends](/concepts/access/identity-access/#who-decides-a-link), and these were never
 asked for that. So open each platform's own page, read the **Manages** card, and end any link you do not want.
 
+**A service in a slot now degrades its system.** A service, such as a meeting platform, that you put in a system's slot before this
+upgrade keeps its place and stays a member of that system. When it goes down, the system reads **degraded**, where it read
+**outage** before. To keep the outage, raise the `service-outage` rule to High on the standard or on the system
+([the rules that ship](/admin-guide/catalog/standards/#the-rules-that-ship)).
+
 **Values a platform reported before the upgrade may not name their record.** From this release a value names the
 [record it came from](/concepts/fleet/relationships/#who-reported-a-value-and-what-it-is-about), so purging a wrong
 link takes its values back. The upgrade moves no stored value and changes none. It names the record of a metric

@@ -187,8 +187,8 @@ func TestCreateSystemWithSlotsAPI(t *testing.T) {
 	}, http.StatusCreated), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Standard != "mr55" || len(got.Components) != 2 || strings.Join(sortedStrings(got.EmptySlots), ",") != "scheduling-panel,touch-control" {
-		t.Fatalf("create with slots = %+v, want two components and two slots empty", got)
+	if got.Standard != "mr55" || len(got.Components) != 2 || strings.Join(sortedStrings(got.EmptySlots), ",") != "meeting-service,scheduling-panel,touch-control" {
+		t.Fatalf("create with slots = %+v, want two components, and the two slots not given and the service's empty", got)
 	}
 	var slots struct {
 		Slots []struct {
