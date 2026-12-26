@@ -1,0 +1,74 @@
+{
+  "id": "hidden-is-not-empty",
+  "title": "A system is no longer called empty when its components are hidden",
+  "description": "The owner is told which system has no components. Someone who may not see a system's components is told nothing about them.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "Spare AV has no components, and the owner is told so.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "wait",
+      "caption": "No components yet.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "goto",
+      "caption": "Loft AV has one display. It fills no slot.",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "wait",
+      "caption": "The owner sees it counted.",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "click",
+      "caption": "Now a person who may see Loft AV, but not its display.",
+      "still": "step-05.png"
+    },
+    {
+      "n": 6,
+      "kind": "type",
+      "caption": "They sign in.",
+      "still": "step-06.png"
+    },
+    {
+      "n": 7,
+      "kind": "type",
+      "caption": "With their own password.",
+      "still": "step-07.png"
+    },
+    {
+      "n": 8,
+      "kind": "click",
+      "caption": "Sign in.",
+      "still": "step-08.png"
+    },
+    {
+      "n": 9,
+      "kind": "goto",
+      "caption": "They open Loft AV.",
+      "still": "step-09.png"
+    },
+    {
+      "n": 10,
+      "kind": "wait",
+      "caption": "No count of 0, and no \"No components yet\". The page does not know.",
+      "still": "step-10.png"
+    }
+  ],
+  "poster": "step-10.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 54.4,
+    "bytes": 530765,
+    "previewBytes": 505838
+  }
+}

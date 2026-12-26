@@ -1,0 +1,42 @@
+title: A system is no longer called empty when its components are hidden
+description: The owner is told which system has no components. Someone who may not see a system's components is told nothing about them.
+setup:
+  - post: /locations
+    body: { name: spare, label: Spare Room, location_type: room, parent: hq-tower-1 }
+  - post: /systems
+    body: { name: spare-av, label: Spare AV, location: spare }
+  - post: /locations
+    body: { name: loft, label: Loft, location_type: room, parent: hq-tower-1 }
+  - post: /systems
+    body: { name: loft-av, label: Loft AV, location: loft }
+  - post: /components
+    body: { name: loft-display, label: Loft Display, product: boreal-edge-55, system: loft-av }
+  - post: /users
+    body: { username: frontdesk, password: Lobby-Quartz-4086! }
+  - post: /users/frontdesk/grants
+    body: { role: viewer, scope_kind: system, scope_id: loft-av }
+steps:
+  - goto: /systems/spare-av
+    caption: Spare AV has no components, and the owner is told so.
+  - wait: { text: No components yet }
+    caption: No components yet.
+    hold: 1000
+  - goto: /systems/loft-av
+    caption: Loft AV has one display. It fills no slot.
+  - wait: { selector: '[data-testid=component-count]' }
+    caption: The owner sees it counted.
+    hold: 1000
+  - click: { role: button, name: Sign out }
+    caption: Now a person who may see Loft AV, but not its display.
+  - type: { target: '#login-username', text: frontdesk }
+    caption: They sign in.
+  - type: { target: '#login-password', text: Lobby-Quartz-4086! }
+    caption: With their own password.
+  - click: { role: button, name: Sign in, exact: true }
+    caption: Sign in.
+  - goto: /systems/loft-av
+    caption: They open Loft AV.
+  - wait: { selector: '[data-testid=system-empty]' }
+    caption: No count of 0, and no "No components yet". The page does not know.
+    hold: 2500
+    poster: true
