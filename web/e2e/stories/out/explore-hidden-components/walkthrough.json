@@ -1,0 +1,80 @@
+{
+  "id": "explore-hidden-components",
+  "title": "Explore no longer calls a hidden system empty",
+  "description": "The owner sees which system has no components. Someone who may see the system but not its components is told nothing about them.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "The owner opens Explore and goes down to Floor 1.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "click",
+      "caption": "Headquarters.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "click",
+      "caption": "The Tower.",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "click",
+      "caption": "Floor 1.",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "wait",
+      "caption": "Hall has 18 components. Spare AV has none, and the owner is told so.",
+      "still": "step-05.png"
+    },
+    {
+      "n": 6,
+      "kind": "click",
+      "caption": "Now a person who may see the Hall system, but not its components.",
+      "still": "step-06.png"
+    },
+    {
+      "n": 7,
+      "kind": "type",
+      "caption": "They sign in.",
+      "still": "step-07.png"
+    },
+    {
+      "n": 8,
+      "kind": "type",
+      "caption": "With their own password.",
+      "still": "step-08.png"
+    },
+    {
+      "n": 9,
+      "kind": "click",
+      "caption": "Sign in.",
+      "still": "step-09.png"
+    },
+    {
+      "n": 10,
+      "kind": "goto",
+      "caption": "They open Explore.",
+      "still": "step-10.png"
+    },
+    {
+      "n": 11,
+      "kind": "wait",
+      "caption": "Hall no longer says it has no components. It has some they may not see.",
+      "still": "step-11.png"
+    }
+  ],
+  "poster": "step-11.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 59.5,
+    "bytes": 535934,
+    "previewBytes": 466626
+  }
+}
