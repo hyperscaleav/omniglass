@@ -504,14 +504,20 @@ those leans on Linux networking that a bare binary on a workstation does not get
   process's group, macOS allows it, and Windows offers no unprivileged ICMP socket. Even with the
   grant, every loopback address answers ping, component or not, until a firewall rule drops echoes
   to addresses that are no component, and that rule needs `NET_ADMIN`.
+- **The outpost must not take a component's port.** The outpost opens a UDP socket for each UDP endpoint
+  on a free port Linux picks, and holds it. A few simulated components use ports in the range Linux picks
+  from (the touch panels' 51325 to 51327). If the outpost got one of those first, no panel at that site
+  could start (#3414), so the lab puts every simulated port in `net.ipv4.ip_local_reserved_ports`, the
+  list Linux never picks from.
 - **Impairments rewrite the network namespace.** Unplug, latency, jitter, loss and rate are an
   nftables table and traffic shaping on `lo`, applied with `NET_ADMIN`, and Linux only. On a
   workstation's own namespace they would reshape the whole machine's loopback.
 
 Every container runs on a Linux kernel: natively on Linux, and inside Docker Desktop's VM on macOS
 and on Windows (WSL2). So all of the above holds the same way on all three. Each container gets a
-namespace of its own; Docker lets any user bind ports below 1024 inside one; the ping sysctl is set
-per container, to a range that fits the groups rootless Docker maps, so the lab runs there too; and `NET_ADMIN` goes to the outpost's container alone, where it reaches only that
+namespace of its own; Docker lets any user bind ports below 1024 inside one; the ping
+and reserved-port sysctls are set per container, the ping one to a range that fits the groups rootless
+Docker maps, so the lab runs there too; and `NET_ADMIN` goes to the outpost's container alone, where it reaches only that
 container. A native lab without Docker would need an admin prompt per address and a second
 impairment backend on macOS, a privileged pinger and a third backend on Windows, its own namespace
 plumbing on Linux, and an embedded Postgres everywhere, and would still behave differently on two of
