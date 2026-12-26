@@ -345,7 +345,7 @@ func generatedCommands() []*cobra.Command {
 				var fItems string
 				cmd := &cobra.Command{
 					Use:     "approve",
-					Short:   "Approve several waiting items at once",
+					Short:   "Approve several pending items at once",
 					Long:    "Approves each item, each on its own: one refused leaves the rest to go through, and the results say what became of each. Approving a record's item makes the manages relationship it proposes, made by proposal: a first_match links to its one choice, an ambiguous_match to the choice named, a link_move and a re_point end the link they replace (its row kept as history, and the driver's match never makes it again) and link to their one choice. Linking a service to a system also fills the slot the choice names, in the same transaction; the service does not become a member of the system. A re_point keeps the service in the slot it was in. Each approval writes its audit rows in the same transaction: the approval, and each relationship it ends or makes. Approving makes a link, so it takes what a link does: component:update and command:issue on both the service and the component it links to, or, for a system, component:update on the service and system:update on the system. An item that lacks one is refused with a 403 that says which, and on what. Ending the link a move or a re-point replaces asks nothing more. Gated by component:update. An item that changed since it was read is refused, also when the slot it would fill changed, and the list read again shows what waits now.",
 					Example: "  omniglass approval approve --items <json>",
 					Args:    pathArgs(0),
@@ -368,11 +368,13 @@ func generatedCommands() []*cobra.Command {
 			cmd := func() *cobra.Command {
 				var qKind string
 				var qUpstream string
+				var qComponent string
+				var qSystem string
 				var qLocation string
 				cmd := &cobra.Command{
 					Use:     "list",
-					Short:   "List what waits for someone to approve or reject",
-					Long:    "The approvals inbox: every change that waits for someone who may approve it, newest first, each with its kind, its subject, what it matched on, what approving it links to, and the permissions that takes. Today its items come from the driver's match: a record with no link that fits one thing (first_match; a match never links by itself), a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update. An item about a record lists when the caller may update the service that reports it, or may read that service and update one of the things it would link to. Its choices and current link are named only within the caller's read. A choice that is a system says which of its slots the service would fill. missing says which of the permissions the caller does not have, and on what, and can_approve whether it may approve or reject the item; POST /approvals:approve and :reject refuse one it may not.",
+					Short:   "List what is pending approval",
+					Long:    "The approvals inbox: every change that is pending until someone approves or rejects it, newest first, each with its kind, its subject, what it matched on, what approving it links to, and the permissions that takes. Today its items come from the driver's match: a record with no link that fits one thing (first_match; a match never links by itself), a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update. An item about a record lists when the caller may update the service that reports it, or may read that service and update one of the things it would link to. Its choices and current link are named only within the caller's read. A choice that is a system says which of its slots the service would fill. missing says which of the permissions the caller does not have, and on what, and can_approve whether it may approve or reject the item; POST /approvals:approve and :reject refuse one it may not.",
 					Example: "  omniglass approval list",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -384,6 +386,12 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("upstream") {
 							q.Set("upstream", fmt.Sprintf("%v", qUpstream))
 						}
+						if cmd.Flags().Changed("component") {
+							q.Set("component", fmt.Sprintf("%v", qComponent))
+						}
+						if cmd.Flags().Changed("system") {
+							q.Set("system", fmt.Sprintf("%v", qSystem))
+						}
 						if cmd.Flags().Changed("location") {
 							q.Set("location", fmt.Sprintf("%v", qLocation))
 						}
@@ -394,7 +402,9 @@ func generatedCommands() []*cobra.Command {
 					},
 				}
 				cmd.Flags().StringVar(&qKind, "kind", "", "Only items of this kind, as an item's kind names it. A kind no item can have is refused with the kinds there are")
-				cmd.Flags().StringVar(&qUpstream, "upstream", "", "Only items on this component, by name, uuid or dotted address: the first matches, moves and the rest that wait on one service's records")
+				cmd.Flags().StringVar(&qUpstream, "upstream", "", "Only items on this component, by name, uuid or dotted address: the first matches, moves and the rest that are pending on one service's records")
+				cmd.Flags().StringVar(&qComponent, "component", "", "Only items with this component at either end, by name, uuid or dotted address: those on its own records, and those that would link another service's record to it")
+				cmd.Flags().StringVar(&qSystem, "system", "", "Only items that would link a record to this system, by name, uuid or dotted address")
 				cmd.Flags().StringVar(&qLocation, "location", "", "Only items whose choices or current link sit at this location or below it, by name, uuid or dotted address")
 				return cmd
 			}()
@@ -405,7 +415,7 @@ func generatedCommands() []*cobra.Command {
 				var fIds string
 				cmd := &cobra.Command{
 					Use:     "reject",
-					Short:   "Reject several waiting items at once",
+					Short:   "Reject several pending items at once",
 					Long:    "Rejects each item, each on its own, as :approve approves them. Rejecting changes nothing in the fleet: a record stays as it is, linked or not, and its item stays gone until the driver's match finds something else for it. Each rejection writes an audit row in the same transaction. Rejecting takes what approving does, on both ends of the link the item proposes; for an ambiguous_match, on the service and at least one of its choices. An item that lacks one is refused with a 403 that says which, and on what. Gated by component:update.",
 					Example: "  omniglass approval reject --ids <json>",
 					Args:    pathArgs(0),
@@ -2950,6 +2960,35 @@ func generatedCommands() []*cobra.Command {
 				}()
 				return cmd
 			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var qComponent []string
+					cmd := &cobra.Command{
+						Use:     "list",
+						Short:   "Read the health of several components",
+						Long:    "The current health of each component named, in one call. The fleet view says the health of a component in a system; this is the read for a list that shows components in none, such as a platform or a spare, and it answers only for the ones it is asked for. One outside the caller's read scope is left out, as one that does not exist is. A component nothing has ever observed reads unknown. Gated by component:read; an empty scope is an empty list, not a 403.",
+						Example: "  omniglass component health list",
+						Args:    pathArgs(0),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/components:health")
+							q := url.Values{}
+							if cmd.Flags().Changed("component") {
+								for _, v := range qComponent {
+									q.Add("component", v)
+								}
+							}
+							if enc := q.Encode(); enc != "" {
+								path += "?" + enc
+							}
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
+					cmd.Flags().StringSliceVar(&qComponent, "component", nil, "The uuid of a component to read the health of; repeat the parameter for several, 200 at most")
+					_ = cmd.MarkFlagRequired("component")
+					return cmd
+				}()
+				return cmd
+			}())
 			return parent
 		}())
 		parent.AddCommand(func() *cobra.Command {
@@ -4023,7 +4062,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "list <name>",
 						Short:   "List the records a service reported that no relationship names",
-						Long:    "A service reports records about other systems and components. A record's values land on the system or component its relationship (manages or schedules) names. A record with no relationship is about none of them yet: its values are kept, and it is listed here, one row per key and value, with how many samples named it, when it was first and last heard, what its samples carried, what the service says the thing is, the latest value of each metric and property it sent, and, when the service's driver matches records to components and systems, what it found for this one: one that fits waits in GET /approvals. A component or system it found that the caller cannot read is counted, never named. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making a relationship for a record (POST /relationships) takes it off this list, and the values it sent since the relationship starts show on what it names. Only someone who may update the service sees the list, its values included: gated by component:update on it. Making a relationship takes more, on both of its ends: POST /relationships says what. A service outside the caller's read is a non-disclosing 404, and one it reads but cannot update a 403.\n\nArguments:\n  <name>  The service's name, or a dotted address (e.g. hq.$comp.ucc-platform); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Long:    "A service reports records about other systems and components. A record's values land on the system or component its relationship (manages or schedules) names. A record with no relationship is about none of them yet: its values are kept, and it is listed here, one row per key and value, with how many samples named it, when it was first and last heard, what its samples carried, what the service says the thing is, the latest value of each metric and property it sent, and, when the service's driver matches records to components and systems, what it found for this one: one that fits is pending in GET /approvals. A component or system it found that the caller cannot read is counted, never named. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making a relationship for a record (POST /relationships) takes it off this list, and the values it sent since the relationship starts show on what it names. Only someone who may update the service sees the list, its values included: gated by component:update on it. Making a relationship takes more, on both of its ends: POST /relationships says what. A service outside the caller's read is a non-disclosing 404, and one it reads but cannot update a 403.\n\nArguments:\n  <name>  The service's name, or a dotted address (e.g. hq.$comp.ucc-platform); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass component unmatched list 'hq.$comp.ucc-platform'",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -4317,7 +4356,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "list",
 					Short:   "List the dependency edges discovery proposes",
-					Long:    "The edges a discovery source found evidence for, waiting for an operator or already decided: today, a component plugged into a network switch's port, proposed as a path dependency on the switch at that port from the switch's LLDP neighbor table and forwarding table, with the table entries that say so. A proposal is never applied on its own: :accept records its edge, :dismiss turns it down. Gated by component:read; a proposal is listed only when the caller reads both its dependent and its upstream.",
+					Long:    "The edges a discovery source found evidence for, pending or already decided: today, a component plugged into a network switch's port, proposed as a path dependency on the switch at that port from the switch's LLDP neighbor table and forwarding table, with the table entries that say so. A proposal is never applied on its own: :accept records its edge, :dismiss turns it down. Gated by component:read; a proposal is listed only when the caller reads both its dependent and its upstream.",
 					Example: "  omniglass dependency-proposal list",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -12907,7 +12946,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "push",
 					Short:   "Push telemetry for a component",
-					Long:    "Accepts per-lane observations (metrics, properties, events) and raw log lines for one component and publishes them onto the ingest lane. Each lane validates against its own catalog: an unregistered name is rejected and reported in the response rather than silently dropped, and a property or event payload violating its type's schema refuses the batch with a 422. Every key has one writer class, and a push writes only a collected key: a built-in key an outpost writes (a reachability or rung, a probe metric or timing, a held session's state, collection-failed, an endpoint's collection telemetry) is an outpost's own observation and a platform key (health, the webhook receiver's counts) is the platform's, each rejected by name on every lane; a key a calc rule outputs is rejected naming the rule. The owner is the component that sends the batch. A system as the owner is refused with a 422: what a service knows about a system goes in its records. Each record names itself with a record_key, and the service's manages relationship for that key and value says where its values land. A record no relationship matches is kept, about no system or component, and waits in the service's unmatched records, and the sender never chooses where a record goes. Only a component whose product is a service may send records. The batch's source is its observer: a source naming a transport claims one of the owner's endpoints, so one naming no endpoint on the owner refuses the batch with a 422 naming it and listing the owner's endpoints, while a sender's own name or no source lands. A batch that carries records may not name an endpoint as its source at all (a 422): a record is observed by the push, not by an endpoint. An observation's instance names which value of the key it is (a port, an outlet), or none for the owner's own value; one naming a transport is read as that endpoint's, so it too must name an endpoint of the owner. Gated by telemetry:push, whose scope must cover the component (one check per batch): the push scope alone is enough to see it (no component:read is needed), a component outside both the push scope and the caller's component:read is a non-disclosing 404, and one the caller can read but may not push to is a 403.",
+					Long:    "Accepts per-lane observations (metrics, properties, events) and raw log lines for one component and publishes them onto the ingest lane. Each lane validates against its own catalog: an unregistered name is rejected and reported in the response rather than silently dropped, and a property or event payload violating its type's schema refuses the batch with a 422. Every key has one writer class, and a push writes only a collected key: a built-in key an outpost writes (a reachability or rung, a probe metric or timing, a held session's state, collection-failed, an endpoint's collection telemetry) is an outpost's own observation and a platform key (health, the webhook receiver's counts) is the platform's, each rejected by name on every lane; a key a calc rule outputs is rejected naming the rule. The owner is the component that sends the batch. A system as the owner is refused with a 422: what a service knows about a system goes in its records. Each record names itself with a record_key, and the service's manages relationship for that key and value says where its values land. A record no relationship matches is kept, about no system or component, and listed with the service's unmatched records, and the sender never chooses where a record goes. Only a component whose product is a service may send records. The batch's source is its observer: a source naming a transport claims one of the owner's endpoints, so one naming no endpoint on the owner refuses the batch with a 422 naming it and listing the owner's endpoints, while a sender's own name or no source lands. A batch that carries records may not name an endpoint as its source at all (a 422): a record is observed by the push, not by an endpoint. An observation's instance names which value of the key it is (a port, an outlet), or none for the owner's own value; one naming a transport is read as that endpoint's, so it too must name an endpoint of the owner. Gated by telemetry:push, whose scope must cover the component (one check per batch): the push scope alone is enough to see it (no component:read is needed), a component outside both the push scope and the caller's component:read is a non-disclosing 404, and one the caller can read but may not push to is a 403.",
 					Example: "  omniglass telemetry push --owner <json>",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -12946,7 +12985,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fOwner, "owner", "", "The component that sent the batch. Its own values and log lines land on it, and its records on what it manages")
 				_ = cmd.MarkFlagRequired("owner")
 				cmd.Flags().StringVar(&fProperties, "properties", "", "Categorical observations, validated against property_type and each type's validation schema (a JSON array)")
-				cmd.Flags().StringVar(&fRecords, "records", "", "What a service says about the systems and components it manages, one record each. Only a component whose product is a service may send them. A record that matches no relationship is kept with its history, about no system or component, and waits in the service's unmatched records (a JSON array)")
+				cmd.Flags().StringVar(&fRecords, "records", "", "What a service says about the systems and components it manages, one record each. Only a component whose product is a service may send them. A record that matches no relationship is kept with its history, about no system or component, and listed with the service's unmatched records (a JSON array)")
 				cmd.Flags().StringVar(&fSource, "source", "", "Who observed this batch, recorded as the source on every row: an endpoint of the owner by name (an endpoint is named by its transport), or the sender's own name (a cloud service). A source naming a transport the owner has no endpoint of refuses the batch with a 422, and so does one naming any endpoint when the batch carries records")
 				cmd.Flags().StringVar(&fTs, "ts", "", "Batch timestamp; a per-item timestamp overrides it")
 				return cmd

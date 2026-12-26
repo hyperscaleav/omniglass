@@ -50,10 +50,13 @@ type UnmatchedRecord struct {
 	// RelationshipType is the type that would match the record: the one the
 	// service's driver provides for its key, else manages.
 	RelationshipType string
-	Count            int64
-	FirstHeardAt     time.Time
-	LastHeardAt      time.Time
-	Keys             []string
+	// DownstreamKind is what the service's driver says the record is about,
+	// component or system. Empty when it does not say.
+	DownstreamKind string
+	Count          int64
+	FirstHeardAt   time.Time
+	LastHeardAt    time.Time
+	Keys           []string
 	// Says is what the service says of the thing, its make and model first,
 	// beside the ID: a person cannot tell what it is by the ID alone (#3760).
 	Says []RecordField
@@ -212,7 +215,8 @@ func (p *PG) ListUnmatchedRecords(ctx context.Context, serviceRef string, read, 
 		return nil, err
 	}
 	rows, err := p.pool.Query(ctx, `
-		select t.name, u.value, coalesce(`+recordTypeSQL("u.upstream_component_id", "t.name")+`, '`+relationship.TypeManages+`'), u.heard_count, u.first_heard_at, u.last_heard_at,
+		with `+recordKeysSQL+`
+		select t.name, u.value, coalesce(t.type, '`+relationship.TypeManages+`'), coalesce(t.kind, ''), u.heard_count, u.first_heard_at, u.last_heard_at,
 			array(select coalesce(mt.name, pt.name, et.name) from unnest(u.carried_type_ids) as k(id)
 				left join metric_type mt on mt.id = k.id
 				left join property_type pt on pt.id = k.id
@@ -226,7 +230,7 @@ func (p *PG) ListUnmatchedRecords(ctx context.Context, serviceRef string, read, 
 				left join property_type pt on pt.id = f.property_type_id
 				where f.service_id = u.upstream_component_id and f.key_id = u.key_id and f.value = u.value
 				order by coalesce(mt.name, pt.name), mt.id is null)
-		from unmatched_record u join property_type t on t.id = u.key_id
+		from unmatched_record u join record_key t on t.id = u.key_id
 		where u.upstream_component_id = $1 and u.last_heard_at >= now() - $2::interval
 			and not exists (select 1 from `+recordRows+` r
 				where r.upstream_component_id = u.upstream_component_id and r.key_id = u.key_id and r.value = u.value and r.ended_at is null)
@@ -237,7 +241,7 @@ func (p *PG) ListUnmatchedRecords(ctx context.Context, serviceRef string, read, 
 	us, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (UnmatchedRecord, error) {
 		var u UnmatchedRecord
 		var values [][]string
-		err := r.Scan(&u.Key, &u.Value, &u.RelationshipType, &u.Count, &u.FirstHeardAt, &u.LastHeardAt, &u.Keys, &values)
+		err := r.Scan(&u.Key, &u.Value, &u.RelationshipType, &u.DownstreamKind, &u.Count, &u.FirstHeardAt, &u.LastHeardAt, &u.Keys, &values)
 		for _, v := range values {
 			at, perr := time.Parse(time.RFC3339Nano, v[5])
 			if perr != nil {
@@ -256,15 +260,19 @@ func (p *PG) ListUnmatchedRecords(ctx context.Context, serviceRef string, read, 
 	return us, nil
 }
 
-// recordTypeSQL is the relationship type a service's driver provides for a
-// record key (each an SQL expression), or null when it names none: the driver
-// of the service's product, which a pushing service has, or of any of its
-// endpoints, which a polled one has.
-func recordTypeSQL(service, key string) string {
-	return `(select pv->>'type' from driver d
-		cross join jsonb_array_elements(case when jsonb_typeof(d.spec->'provides') = 'array' then d.spec->'provides' else '[]'::jsonb end) pv
-		where (d.id = (select p.driver_id from component c join product p on p.id = c.product_id where c.id = ` + service + `)
-			or d.id in (select e.driver_id from endpoint e where e.component = ` + service + `))
-		  and pv->'record_key'->>'key' = ` + key + `
-		order by pv->>'type' limit 1)`
-}
+// recordKeysSQL is each key service $1 has unmatched records of, with what the service's
+// driver provides for it: the relationship type, and the kind of thing it is for. Both
+// are null when the driver names none. The driver is that of the service's product, which
+// a pushing service has, or of any of its endpoints, which a polled one has. A service has
+// a key or two and up to a thousand records, so a driver is read for a key, not a record.
+const recordKeysSQL = `record_key as materialized (
+		select t.id, t.name, provides.type, provides.kind
+		from (select distinct key_id from unmatched_record where upstream_component_id = $1) k
+		join property_type t on t.id = k.key_id
+		left join lateral (
+			select pv->>'type' as type, pv->>'for' as kind from driver d
+			cross join jsonb_array_elements(case when jsonb_typeof(d.spec->'provides') = 'array' then d.spec->'provides' else '[]'::jsonb end) pv
+			where (d.id = (select p.driver_id from component c join product p on p.id = c.product_id where c.id = $1)
+				or d.id in (select e.driver_id from endpoint e where e.component = $1))
+			  and pv->'record_key'->>'key' = t.name
+			order by pv->>'type' limit 1) provides on true)`

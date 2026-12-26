@@ -66,6 +66,7 @@ function api(as: Me = me, over: Table = {}) {
       ],
     },
     "/systems": { systems: [] },
+    "/approvals": { approvals: [] },
     "/components": { components: [] },
     "/standards": { standards: [] },
     "/products": { products: [] },

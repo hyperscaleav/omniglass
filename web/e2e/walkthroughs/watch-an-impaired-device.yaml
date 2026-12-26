@@ -20,7 +20,7 @@
 # not show this gap: the kernel retransmits, or the connect never completes and
 # nothing was sent.
 #
-# The wait is real time, and the 60s budget counts it. The lab runs the
+# The wait is real time, and the video budget counts it. The lab runs the
 # walkthrough cadence (internal/lab): the server brackets the outpost every 1s
 # into a 10s window, the simulator pulls the impairment every 2s, and the page
 # polls every 5s. The gap opens 8 to 12s after Save; the attribution clears
