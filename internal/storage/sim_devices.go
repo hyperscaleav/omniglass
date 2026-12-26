@@ -65,9 +65,8 @@ func (p *PG) OutpostSimDevices(ctx context.Context, name string, read, simRead s
 	return byOutpost[name], err
 }
 
-// OutpostsSimDevices is OutpostSimDevices for many outposts, keyed by name. Each
-// outpost costs one read of its placement; what the caller reaches and what
-// powers each component are read once for them all.
+// OutpostsSimDevices is OutpostSimDevices for many outposts, keyed by name. The
+// number of statements does not grow with the number of outposts.
 func (p *PG) OutpostsSimDevices(ctx context.Context, names []string, read, simRead scope.Set) (map[string][]SimDevice, error) {
 	if len(names) == 0 || read.Empty() || simRead.Empty() {
 		return nil, nil
@@ -77,14 +76,12 @@ func (p *PG) OutpostsSimDevices(ctx context.Context, names []string, read, simRe
 			return nil, err
 		}
 	}
-	placed := make(map[string][]SimDevice, len(names))
+	placed, err := p.placedSimDevices(ctx, names)
+	if err != nil {
+		return nil, err
+	}
 	var ids []string
-	for _, name := range names {
-		devs, err := p.placedSimDevices(ctx, name)
-		if err != nil {
-			return nil, err
-		}
-		placed[name] = devs
+	for _, devs := range placed {
 		for _, d := range devs {
 			ids = append(ids, d.ComponentID)
 		}
@@ -109,33 +106,34 @@ func (p *PG) OutpostsSimDevices(ctx context.Context, names []string, read, simRe
 	return placed, nil
 }
 
-// placedSimDevices reads every component with an endpoint placed on the outpost,
-// once each, whoever is asking.
-func (p *PG) placedSimDevices(ctx context.Context, name string) ([]SimDevice, error) {
+// placedSimDevices reads every component with an endpoint placed on each outpost,
+// once for each outpost, whoever is asking.
+func (p *PG) placedSimDevices(ctx context.Context, names []string) (map[string][]SimDevice, error) {
 	rows, err := p.pool.Query(ctx, `
-		select c.id, c.name, coalesce(c.label, ''), pr.name, coalesce(i.params->>'target', ''),
+		select o.name, c.id, c.name, coalesce(c.label, ''), pr.name, coalesce(i.params->>'target', ''),
 			si.unplugged, si.latency_ms, si.jitter_ms, si.loss_pct::float8, si.rate_kbit, si.faults, si.updated_at
-		from endpoint i
-		`+placementForSQL("i", "pl", candidateEndpointsSQL("$1"))+`
+		from outpost o
+		cross join lateral endpoint_placement_for(array(`+candidateEndpointsSQL("o.name")+`)) pl
+		join endpoint i on i.id = pl.endpoint_id
 		join component c on c.id = i.component
 		join product pr on pr.id = c.product_id
 		left join sim_impairment si on si.component_id = c.id
-		where pl.outpost_id = (select user_id from outpost where name = $1)
-		order by c.id, i.name`, name)
+		where o.name = any($1::text[]) and pl.outpost_id = o.user_id
+		order by o.name, c.id, i.name`, names)
 	if err != nil {
-		return nil, fmt.Errorf("storage: outpost sim devices %q: %w", name, err)
+		return nil, fmt.Errorf("storage: outpost sim devices: %w", err)
 	}
 	defer rows.Close()
-	var out []SimDevice
+	placed := make(map[string][]SimDevice, len(names))
 	for rows.Next() {
 		var d SimDevice
-		var target string
+		var name, target string
 		var unplugged *bool
 		var latency, jitter, rate *int
 		var loss *float64
 		var changed *time.Time
 		var faults []impair.ComponentFault
-		if err := rows.Scan(&d.ComponentID, &d.Name, &d.Label, &d.Product, &target, &unplugged, &latency, &jitter, &loss, &rate, &faults, &changed); err != nil {
+		if err := rows.Scan(&name, &d.ComponentID, &d.Name, &d.Label, &d.Product, &target, &unplugged, &latency, &jitter, &loss, &rate, &faults, &changed); err != nil {
 			return nil, fmt.Errorf("storage: scan sim device: %w", err)
 		}
 		if unplugged != nil {
@@ -144,18 +142,19 @@ func (p *PG) placedSimDevices(ctx context.Context, name string) ([]SimDevice, er
 			d.ImpairedSince = changed
 		}
 		d.Address = TargetHost(target)
+		out := placed[name]
 		if n := len(out); n > 0 && out[n-1].ComponentID == d.ComponentID {
 			if out[n-1].Address == "" {
 				out[n-1].Address = d.Address
 			}
 			continue
 		}
-		out = append(out, d)
+		placed[name] = append(out, d)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("storage: outpost sim devices %q: %w", name, err)
+		return nil, fmt.Errorf("storage: outpost sim devices: %w", err)
 	}
-	return out, nil
+	return placed, nil
 }
 
 // PusherSimImpairments is what an operator has broken on the simulated
