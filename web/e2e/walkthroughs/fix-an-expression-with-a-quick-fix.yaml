@@ -28,8 +28,8 @@ steps:
   - click: { role: button, name: Use count, exact: true }
     caption: Use count rewrites it in one click. Ctrl-Z would take it back.
   - wait: { selector: '[data-testid="expression-ok"]', timeout: 10000 }
-    caption: Now it compiles and yields a number, as the metric needs.
+    caption: Now it works, and gives a number, as the metric needs.
   - click: { role: button, name: Create rule }
-    caption: Save it. The rule computes whenever an endpoint's time changes.
+    caption: Save it. It computes nothing yet, until you bind it to a product or component.
   - wait: { selector: '[data-testid="calc-expr"]', timeout: 10000 }
-    caption: Its blade shows the expression it computes by.
+    caption: The saved rule shows the expression it will use.

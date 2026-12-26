@@ -10,29 +10,29 @@ title: Derive a value with a calc rule
 description: Author a calc rule and the metric it writes in one drawer, write the expression that takes each component's slowest TCP connect time, preview it, save it, and bind it to a product, where it computes on each component.
 steps:
   - goto: /calc-rules
-    caption: Calc rules derive a value from others, on each component or each system.
+    caption: A calc rule works out a new value from others.
   - click: { role: button, name: New rule }
     caption: New rule opens the drawer.
   - type: { target: { role: textbox, name: Name, exact: true }, text: tcp-worst }
     caption: Name the rule.
   - select: { target: { role: combobox, name: Input 1 key, exact: true }, value: tcp-connect-time }
-    caption: It reads TCP connect time, one value per endpoint. Its alias, the name the expression uses, fills in from the key.
+    caption: It reads each endpoint's TCP connect time. The alias, its name in the expression, fills in.
   - click: { role: button, name: New metric, exact: true }
-    caption: It writes a metric of its own. Register it here, without leaving the drawer.
+    caption: It writes its own metric. Make it here, in the drawer.
   - type: { target: { role: textbox, name: New metric name, exact: true }, text: tcp-worst }
     caption: Name the metric. Its values are numbers.
   - click: { role: button, name: Create metric, exact: true }
-    caption: Create it. The rule now writes it, and the form says no other rule or collector may.
+    caption: Create it. Now only this rule may write it.
   - type: { target: { role: textbox, name: Reduce, exact: true }, text: max(tcp_connect_time) }
-    caption: The alias is a list of the endpoints' values. Fold it with max, so the slowest wins; the editor checks that it yields a number.
+    caption: The alias is a list of times. Take the max, the slowest. The editor checks it gives a number.
   - click: { role: button, name: Preview, exact: true }
     caption: Preview computes the draft on each component now, writing nothing.
   - wait: { selector: '[data-testid="preview-result"]', timeout: 15000 }
-    caption: A row per component, the value it would write there, in the same panel every rule kind's preview answers in.
+    caption: One row per component, with the value it would write there.
   - click: { role: button, name: Create rule }
     caption: Save it. The rule computes on the products and components it is bound to.
   - click: { role: button, name: Bind, exact: true }
-    caption: The saved rule computes nothing until a binding says where. Bind it; a product covers every component built from it.
+    caption: A saved rule does nothing until you bind it. A product covers every component built from it.
   - type: { target: 'input[aria-label="Bind to product"]', text: Newtron Panel }
     caption: Find the product.
   - press: ArrowDown
@@ -42,5 +42,5 @@ steps:
   - click: '[data-testid=bind-form] button:has-text("Bind")'
     caption: Bind it. The product reports TCP connect time, so the binding fits.
   - wait: { selector: 'section[aria-label="State"] li a', timeout: 60000 }
-    caption: Every panel built from it is now an owner, its value pending its next TCP probe, then listed here on each.
+    caption: Each panel built from it is listed here, with its value after the next TCP check.
     poster: true
