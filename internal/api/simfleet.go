@@ -396,26 +396,35 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 			return out, nil
 		}
 		read, simRead := a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "simulation", "read")
-		for _, outpost := range hub.Outposts() {
+		outposts := hub.Outposts()
+		byOutpost := make(map[string][]storage.SimDevice, len(outposts))
+		var every []storage.SimDevice
+		for _, outpost := range outposts {
 			devices, err := gw.OutpostSimDevices(ctx, outpost, read, simRead)
 			if err != nil {
 				return nil, huma.Error500InternalServerError("get simulation")
 			}
+			byOutpost[outpost] = devices
+			every = append(every, devices...)
+		}
+		// Once for the whole list: the console polls it, and a check per outpost
+		// would grow with the fleet.
+		may, err := simChangeable(ctx, a, gw, every)
+		if err != nil {
+			return nil, err
+		}
+		for _, outpost := range outposts {
+			devices := byOutpost[outpost]
 			// A caller sees an outpost's simulator when it can read the
 			// simulation of at least one of the components there (an all-scope
-			// reader sees every
-			// simulator, even one serving nothing yet). No outpost read is
-			// needed; the outpost's name and capabilities are what such a
-			// caller learns.
+			// reader sees every simulator, even one serving nothing yet). No
+			// outpost read is needed; the outpost's name and capabilities are
+			// what such a caller learns.
 			if len(devices) == 0 && !seesEverySimulation(ctx, a) {
 				continue
 			}
 			st, seen := status(outpost)
-			view, err := simulationView(ctx, a, gw, devices, st, seen)
-			if err != nil {
-				return nil, err
-			}
-			b := view.Body
+			b := simulationView(ctx, a, may, devices, st, seen).Body
 			out.Body.Outposts = append(out.Body.Outposts, simOutpostBody{Outpost: outpost, Connected: b.Connected, LastSeen: st.LastSeen,
 				Capabilities: b.Capabilities, Impairments: b.Impairments, Components: b.Devices})
 			out.Body.Connected = out.Body.Connected || b.Connected
@@ -509,23 +518,20 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 			b.ServedBy, b.ServedByLabel, b.Product, b.Address = by.Name, by.Label, s.device.Product, s.device.Address
 			return out, nil
 		}
-		read, err := simulationView(ctx, a, gw, []storage.SimDevice{s.device}, st, seen)
+		// A component another one answers for is changed only by a caller who
+		// may change both, so the actions ask the named one too.
+		asked := s.device
+		if s.own != s.id {
+			asked.AnsweredBy = &storage.SimAlias{ComponentID: s.own}
+		}
+		may, err := simChangeable(ctx, a, gw, []storage.SimDevice{asked})
 		if err != nil {
 			return nil, err
 		}
-		view := read.Body
+		view := simulationView(ctx, a, may, []storage.SimDevice{s.device}, st, seen).Body
 		b.Simulated, b.Outpost, b.Connected, b.ServedBy = true, s.outpost, view.Connected, s.servedBy
 		if s.servedBy != "" {
 			b.ServedByID, b.ServedByLabel = s.id, s.device.Label
-			// A component another one answers for is changed only by a caller
-			// who may change both.
-			may, err := simChangeable(ctx, a, gw, []storage.SimDevice{s.device, {ComponentID: s.own}})
-			if err != nil {
-				return nil, err
-			}
-			if !may[s.own] {
-				view.Devices[0].Actions = nil
-			}
 		}
 		b.Activity = &view.Devices[0]
 		b.Product, b.Profile, b.Address, b.Summary = s.device.Product, s.prof.ID(), s.device.Address, s.identity.Summary
