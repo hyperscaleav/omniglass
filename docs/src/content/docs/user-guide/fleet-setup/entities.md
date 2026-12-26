@@ -26,7 +26,7 @@ Enter to open it.
 ::screenshot{#entity-blade}
 
 A fleet entity's blade (a location, a system, a component) is its detail page in a side
-panel: the same card, the same tabs (Overview, Telemetry, Timeline and Configure, and Relationships on a component) and the same actions,
+panel: the same card, the same tabs (Overview, Telemetry, Timeline, Relationships and Configure on a system or a component, Overview and Configure on a location) and the same actions,
 reflowed to the narrower panel, so you never leave Explore to answer a question about an
 entity. Switching a tab inside the blade changes only the blade; the page behind it keeps its
 own address. A blade has no breadcrumb, so where the entity sits is said by a location card

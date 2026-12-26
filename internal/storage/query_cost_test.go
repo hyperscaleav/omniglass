@@ -1695,23 +1695,27 @@ func TestQueryCostOfListingOneComponentsApprovals(t *testing.T) {
 	looksUpOnlyThePicked(t, r)
 }
 
-// looksUpOnlyThePicked holds a list narrowed to one component or system to fewer pages
-// than there are records pending: it looks up no link or rejection of the others.
+// looksUpOnlyThePicked holds a list narrowed to one component or system to the records
+// that name it. Neither the read of the services that have one nor the read of the
+// records themselves goes through the other pending records, or looks up a link or
+// rejection of theirs.
 func looksUpOnlyThePicked(t *testing.T, r querycost.Report) {
 	t.Helper()
-	found := false
-	for sql, large := range r.Large.Costs {
-		if !strings.Contains(sql, "picked as materialized") {
-			continue
+	for what, part := range map[string]string{"services": "select distinct s.service_id", "records": "picked as materialized"} {
+		found := false
+		for sql, large := range r.Large.Costs {
+			if !strings.Contains(sql, part) {
+				continue
+			}
+			found = true
+			t.Logf("%s: %d pages for %d items, %d for %d", what, r.Small.Costs[sql].Pages, r.Small.Items, large.Pages, r.Large.Items)
+			if most := int64(50); large.Pages > most {
+				t.Errorf("%s: it read %d pages with %d pending records of each kind, want only the one component's (at most %d)\n%s", what, large.Pages, r.Large.Items, most, large.Plan)
+			}
 		}
-		found = true
-		t.Logf("%d pages for %d items, %d for %d", r.Small.Costs[sql].Pages, r.Small.Items, large.Pages, r.Large.Items)
-		if most := int64(r.Large.Items) / 2; large.Pages > most {
-			t.Errorf("it read %d pages for %d pending records of each kind, want no lookup for each one (at most %d)", large.Pages, r.Large.Items, most)
+		if !found {
+			t.Errorf("the read of the %s did not run", what)
 		}
-	}
-	if !found {
-		t.Error("the narrowed read did not run")
 	}
 }
 

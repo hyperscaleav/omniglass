@@ -90,7 +90,7 @@ each of those into a [link](/concepts/fleet/relationships/#manages-a-component-m
 It keeps working, so no data stops. A link to a component now also carries commands: anyone who may command the
 component can send one through the platform. Making such a link today takes
 [command rights on both ends](/concepts/access/identity-access/#who-decides-a-link), and these were never
-asked for that. So open each platform's own page, read its **Relationships** card, and end any link you do not want.
+asked for that. So open each platform's own page, read its **Relationships** tab, and end any link you do not want.
 
 **Values a platform reported before the upgrade may not name their record.** From this release a value names the
 [record it came from](/concepts/fleet/relationships/#who-reported-a-value-and-what-it-is-about), so purging a wrong
