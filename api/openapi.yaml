@@ -14437,7 +14437,7 @@ components:
       additionalProperties: false
       properties:
         observed_at:
-          description: "When the reading was last observed: the last probe run that delivered it, which advances while the reading stands still (ts is when it last changed). Absent until a probe run delivers it, and on the responsive reading while a refusal holds that rung, which the probe then no longer climbs"
+          description: "When the reading was last observed: the last run that delivered it, which advances while the reading stands still (ts is when it last changed). On the authenticated reading it is when that answer was last given. Absent until a run delivers it, on the responsive reading while a refusal holds that rung, which the probe then no longer climbs, and on the authenticated reading while the sign-in itself is refused, which is then not sent again"
           format: date-time
           type: string
         reason:
@@ -14447,6 +14447,9 @@ components:
           description: "When the reachability last changed: one is stored only on a transition, so an endpoint's freshness is last_seen, not this"
           format: date-time
           type: string
+        untried:
+          description: "On the authenticated reading only: true while the sign-in is not being tried, because the transport rung under it is down (the responsive reading, else the tcp connect) or a refusal holds that rung. value, ts and observed_at then carry the last answer given, not a current one. A refusal of the sign-in itself does not set it: that answer stands"
+          type: boolean
         value:
           description: The latest stored reachability value (up/down)
           type: string

@@ -363,7 +363,8 @@ until it passes) and **authenticated** (the login, shown once a
 credential was actually tried). Hover or focus a rung for what it checks and what it says now. A
 rung a refusal holds wears the refusal glyph and the rungs above it read untried, while the rungs
 below keep their readings: an endpoint whose login was refused still shows its ping and its
-transport answering. Over a datagram transport (udp, snmp) a **responsive** rung that got silence
+transport answering. While the transport does not answer, the login is not tried, so
+**authenticated** reads untried however the last login went. Over a datagram transport (udp, snmp) a **responsive** rung that got silence
 (its reason, stored beside the reading, is `timeout`) reads **no answer**, not down: silence proves
 nothing there. The host may be off, the agent or service stopped, the v2c community wrong (an agent
 drops a wrong community without a word), or the port filtered. A port that answers with an ICMP

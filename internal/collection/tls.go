@@ -199,7 +199,7 @@ func (d tlsSessionDialer) ConnectTLS(ctx context.Context, target string, timeout
 	if timeout <= 0 {
 		timeout = defaultSessionTimeout
 	}
-	nd := newDialer(d.guard, timeout, SessionKeepAlive)
+	nd := newHeldDialer(d.guard, timeout)
 	c, err := nd.DialContext(ctx, "tcp", target)
 	if err != nil {
 		return nil, fmt.Errorf("collection: tls session dial %s: %w", target, err)

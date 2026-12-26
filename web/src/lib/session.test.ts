@@ -201,7 +201,7 @@ describe("ladder", () => {
       ep({
         transport: "ssh",
         layers: [ping(true), port(true)],
-        authenticated: { value: "yes", ts: ago(60_000) },
+        authenticated: { value: "yes", ts: ago(60_000), untried: true },
         rejection: { rung: "responsive", class: "host-key", ts: "2026-10-23T11:58:00.000Z" },
       }),
     );
@@ -214,13 +214,14 @@ describe("ladder", () => {
   // The login is attempted only once the transport answers (ADR-0158): when
   // the transport rung fails, the login above it was not tried this time, so
   // an earlier yes is not shown as current (an snmp agent gone silent, #821).
+  // The read says so (untried, #4021); the ladder draws its answer.
   it("reads the login above a failed transport rung as untried, not its last verdict", () => {
     const rungs = ladder(
       ep({
         transport: "snmp",
         layers: [ping(true)],
         responsive: { value: "down", ts: ago(1) },
-        authenticated: { value: "yes", ts: ago(60_000) },
+        authenticated: { value: "yes", ts: ago(60_000), untried: true },
       }),
     );
     expect(rungs.map((r) => [r.key, r.status])).toEqual([
@@ -228,6 +229,10 @@ describe("ladder", () => {
       ["responsive", "fail"],
       ["authenticated", "untried"],
     ]);
+  });
+  it("takes whether the login was tried from the read, not from the rungs below", () => {
+    const rungs = ladder(ep({ responsive: { value: "up", ts: ago(1) }, authenticated: { value: "yes", ts: ago(60_000), untried: true } }));
+    expect(rungs.at(-1)).toMatchObject({ key: "authenticated", status: "untried" });
   });
   // Beneath snmp's auth gate the get carries the refused community, so it is
   // not sent: the transport rung reads untried, not failed (#821).

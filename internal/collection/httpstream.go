@@ -141,7 +141,7 @@ func (h *headLimit) Read(b []byte) (int, error) {
 
 // dial makes the connection: the TCP connect, then the handshake for https.
 func (p *pendingStream) dial(ctx context.Context) error {
-	d := newDialer(p.guard, p.timeout, SessionKeepAlive)
+	d := newHeldDialer(p.guard, p.timeout)
 	c, err := d.DialContext(ctx, "tcp", p.target)
 	if err != nil {
 		return fmt.Errorf("collection: http stream dial %s: %w", p.target, err)

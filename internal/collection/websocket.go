@@ -115,7 +115,7 @@ func (c *headConn) Read(b []byte) (int, error) { return c.head.Read(b) }
 
 // dial makes the connection: the TCP connect, then the handshake for wss.
 func (p *pendingWS) dial(ctx context.Context) error {
-	d := newDialer(p.guard, p.timeout, SessionKeepAlive)
+	d := newHeldDialer(p.guard, p.timeout)
 	c, err := d.DialContext(ctx, "tcp", p.target)
 	if err != nil {
 		return fmt.Errorf("collection: websocket dial %s: %w", p.target, err)
