@@ -190,9 +190,9 @@ func TestTheHoldTallyOnEveryReleasePath(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			defer cancel()
 			gw := heldGateway(t, ctx, "")
-			before := settledTally(gw)
+			before := settledTally(t, gw)
 			tc.run(t, ctx, storage.PoolOf(gw))
-			after := settledTally(gw)
+			after := settledTally(t, gw)
 			if n := after.Releases - before.Releases; n != tc.want {
 				t.Fatalf("counted %d releases, want %d", n, tc.want)
 			}
@@ -214,12 +214,12 @@ func TestTheHoldTallyOnEveryReleasePath(t *testing.T) {
 		defer cancel()
 		gw := heldGateway(t, ctx, "&pool_max_conn_lifetime=500ms")
 		pool := storage.PoolOf(gw)
-		before := settledTally(gw)
+		before := settledTally(t, gw)
 		expired := pool.Stat().MaxLifetimeDestroyCount()
 		c := acquire(t, ctx, pool)
 		time.Sleep(time.Second)
 		c.Release()
-		after := settledTally(gw)
+		after := settledTally(t, gw)
 		if pool.Stat().MaxLifetimeDestroyCount() == expired {
 			t.Fatal("the connection did not expire, so the path was not taken")
 		}
@@ -238,7 +238,7 @@ func TestTheHoldTallyOnEveryReleasePath(t *testing.T) {
 		defer cancel()
 		gw := heldGateway(t, ctx, "&pool_max_conns=1")
 		pool := storage.PoolOf(gw)
-		before := settledTally(gw)
+		before := settledTally(t, gw)
 		c := acquire(t, ctx, pool)
 		short, stop := context.WithTimeout(ctx, hold)
 		defer stop()
@@ -246,7 +246,7 @@ func TestTheHoldTallyOnEveryReleasePath(t *testing.T) {
 			t.Fatal("want a deadline error")
 		}
 		c.Release()
-		if n := settledTally(gw).Releases - before.Releases; n != 1 {
+		if n := settledTally(t, gw).Releases - before.Releases; n != 1 {
 			t.Fatalf("counted %d releases, want only the one that was held", n)
 		}
 	})
@@ -254,9 +254,11 @@ func TestTheHoldTallyOnEveryReleasePath(t *testing.T) {
 
 // settledTally reads the tally once it has stopped moving, so the path tests
 // say what is counted and not how soon.
-func settledTally(gw *storage.PG) storage.PoolStat {
+func settledTally(t *testing.T, gw *storage.PG) storage.PoolStat {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
 	last := gw.PoolStat()
-	for {
+	for time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
 		cur := gw.PoolStat()
 		if cur.Releases == last.Releases && cur.Acquired == 0 {
@@ -264,4 +266,6 @@ func settledTally(gw *storage.PG) storage.PoolStat {
 		}
 		last = cur
 	}
+	t.Fatalf("the pool never settled: %d connections still out", last.Acquired)
+	return last
 }
