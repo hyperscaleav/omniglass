@@ -3,7 +3,7 @@ title: "A location grant reads and creates the systems and components placed in 
 date: 2026-11-15
 status: "Folded into [Identity and access](/concepts/access/identity-access/)"
 summary: "A subtree-op location grant reaches the system and component resources for read and create as a cross-tier root (scope.Set.LocationIDs), matched by a row's placement, never by its own ancestry; a root create places inside it, a root with no location still needs an all-scoped grant; the modify actions, the group kind and every other resource stay on their own tier (#10)"
-refs: [1498, 10, 714, 700, 1981]
+refs: [1498, 10, 714, 700, 1981, 4076]
 ---
 
 - **Date:** 2026-11-15 | **Status:** Folded into [Identity and access](/concepts/access/identity-access/) | **Pages:** [identity and access](/concepts/access/identity-access/)
@@ -18,3 +18,4 @@ refs: [1498, 10, 714, 700, 1981]
   - **Adding `location` to `applicableKinds("system")` and `("component")`.** The ancestry walk compares a grant's id against the row's own tier chain, which holds no location id, so it would match nothing, and it would grant every action, the modify ones included.
   - **Resolving the location to system and component ids at grant time.** The set would go stale as rows are created and moved, and it grows with the fleet rather than with the grants.
 - **Amended by [ADR-3873](/developer/architecture/decisions/adr-3873/):** endpoint read and create (ADR-2687) and endpoint run (#3873) now move with the location grant; the rest of decision 4 stands.
+- **Amended by [ADR-4076](/developer/architecture/decisions/adr-4076/):** a component's simulation, read and update, now moves with a subtree location grant too. Unlike the rest, that is a change and not only a read or a create: it breaks a simulator, never a device.
