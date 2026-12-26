@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "../testing/render";
+import { tipOf } from "../test-tip";
 import SystemMap from "./SystemMap";
 import { rectsOverlap, type MapMarker, type Rect, type StandardMapDecl } from "../lib/system_map";
 import type { MemberContext } from "../lib/detail";
@@ -97,6 +98,23 @@ describe("the system map's labels fit and do not collide (#1072)", () => {
       expect(b.y + b.h).toBeLessThanOrEqual(height);
     }
     for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) expect(rectsOverlap(boxes[i], boxes[j])).toBe(false);
+  });
+
+  it("does not say nobody staffs a position whose occupant may be hidden", async () => {
+    boxWidth = 1280;
+    const empty = markers.find((m) => !m.occupant)!;
+    render(() => <SystemMap decl={decl} markers={[empty, { ...empty, slot: "codec", slotLabel: "Codec", position: 1, x: 0.9, y: 0.9, unknown: true }]} member={member} />);
+    expect(await tipOf(screen.getByTestId(`mapmarker-${empty.slot}-${empty.position}`))).toContain("nobody staffs this position");
+    expect(await tipOf(screen.getByTestId("mapmarker-codec-1"))).not.toContain("nobody staffs");
+  });
+
+  it.each([
+    ["says a dashed ring is unstaffed when every slot is in view", false, true],
+    ["does not say it when an occupant may be hidden", true, false],
+  ])("its hint %s", async (_title, unknown, says) => {
+    const empty = { ...markers[0], occupant: undefined, unknown };
+    render(() => <SystemMap decl={decl} markers={[empty]} member={member} />);
+    expect((await tipOf(screen.getByRole("button", { name: /Map/ }))).includes("nobody staffed")).toBe(says);
   });
 
   it("a wide map keeps every label; a phone-width one collapses the labels that cannot fit to their icons", () => {

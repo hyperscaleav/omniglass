@@ -34,7 +34,7 @@ vi.mock("@solidjs/router", async (orig) => {
 // The host decides only where the tab lives (the page's ?tab=, the blade's own
 // signal), whether Edit answers ?edit=1, and where a Delete leaves to.
 
-const me: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
+const me: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 const CID = uuidFor("cd-c-bar");
 const SID = uuidFor("cd-s-a");
 

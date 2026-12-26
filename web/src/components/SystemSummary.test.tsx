@@ -12,6 +12,8 @@ import { serve } from "../testing/server";
 // operator level renders exactly like a shipped one with no console change.
 
 const sys = uuidFor("ss-sys");
+const who = (fleet: string[]) => ({ user: { id: uuidFor("ss-u"), kind: "person" }, permissions: ["system:read", "component:read"], fleet_permissions: fleet, grants: [] });
+const owner = who(["component:read", "system:read"]);
 const view = {
   locations: [],
   systems: [{ id: sys, name: "huddle", label: "Huddle", location: null, health: "degraded", dots: [] }],
@@ -34,6 +36,7 @@ const health = {
 
 async function mount() {
   const server = serve({
+    "/auth/me": owner,
     "/views/fleet": view,
     "/systems/{name}/health": health,
     "/systems": { systems: [] },
@@ -50,12 +53,22 @@ describe("SystemSummary", () => {
 
   it("leaves the counts out when some occupants are hidden, and says how many (#4069)", async () => {
     const hid = { ...health, slots: [{ ...(health as { slots: object[] }).slots[0], hidden: 2 }] } as unknown as FleetHealth;
-    const server = serve({ "/views/fleet": view, "/systems/{name}/health": hid, "/systems": { systems: [] }, "/standards": { standards: [] }, "/severity-levels": { severity_levels: [...SEEDED_LEVELS, MAJOR_LEVEL] } });
+    const server = serve({ "/auth/me": owner, "/views/fleet": view, "/systems/{name}/health": hid, "/systems": { systems: [] }, "/standards": { standards: [] }, "/severity-levels": { severity_levels: [...SEEDED_LEVELS, MAJOR_LEVEL] } });
     render(() => <SystemSummary systemId={sys} />);
     await server.settle();
     const card = screen.getByTestId(`system-summary-${sys}`);
     expect(card.textContent).not.toMatch(/\d+ components?/);
     expect(within(card).getByTestId("summary-hidden-occupants")).toHaveTextContent("2 not visible to you");
+  });
+
+  it.each([
+    ["a reader who may not read every component", [], false],
+    ["a reader of every component", ["component:read"], true],
+  ])("says 0 components only where it is known: %s (#4086)", async (_who, fleet, says) => {
+    const server = serve({ "/auth/me": who(fleet), "/views/fleet": view, "/systems/{name}/health": { ...health, slots: [] }, "/systems": { systems: [] }, "/standards": { standards: [] }, "/severity-levels": { severity_levels: SEEDED_LEVELS } });
+    render(() => <SystemSummary systemId={sys} />);
+    await server.settle();
+    expect(screen.getByTestId(`system-summary-${sys}`).textContent!.includes("0 components")).toBe(says);
   });
 
   it("renders each alarm's severity by the catalog's label and color, worst first", async () => {
@@ -75,6 +88,7 @@ describe("SystemSummary", () => {
   ])("counts child systems beside components on a system holding %s", async (_what, dots, says, never) => {
     const child = (id: string) => ({ kind: "system", id: uuidFor(id), name: id, health: "healthy", slot: "halves", outside_slot: false, alarms: [] });
     const server = serve({
+      "/auth/me": owner,
       "/views/fleet": { ...view, systems: [{ ...view.systems![0], dots }] },
       "/systems/{name}/health": { ...health, members: [child("half-a"), child("half-b")] },
       "/systems": { systems: [] },
@@ -92,6 +106,7 @@ describe("SystemSummary", () => {
   // so, with the slot it names (#3697): never an "incomplete" health.
   it("lists the system's own Warning with the slot it names, and offers no incomplete health", async () => {
     const server = serve({
+      "/auth/me": owner,
       "/views/fleet": view,
       "/systems/{name}/health": {
         ...health, health: "healthy",

@@ -29,7 +29,7 @@ import { createDecisions } from "../lib/decisions";
 import type { RelationshipFilter } from "../lib/relationship_filter";
 import { FILTER_KEYS, gridRows, orderShown, type GridRow, type ShownRow, type TreeSystem } from "../lib/relationship_tree";
 import { createLooseRecords } from "../lib/loose_records";
-import { can, useMe } from "../lib/auth";
+import { can, canFleet, useMe } from "../lib/auth";
 import { componentsQuery } from "../lib/components";
 import { systemsQuery } from "../lib/systems";
 import { locationsQuery } from "../lib/locations";
@@ -404,12 +404,15 @@ export default function RelationshipsPanel(props: {
     ...(depsQ.error ? [{ what: "dependencies", error: depsQ.error, retry: () => void revalidated(dependenciesQuery.keyFor(props.id)) }] : []),
   ];
   const quiet = () => (notHeard() ? lastOfAll() || "quiet" : "");
+  // A relationship with an end the reader may not read is left out and not counted, so
+  // only a reader of every component and system is told there are none (#4086).
+  const none = () => (canFleet(me.data, "component", "read") && canFleet(me.data, "system", "read") ? "No relationships." : "No relationships you can see.");
   const shown = () => any() || !!d.said() || hidden() > 0 || failures().length > 0 || (canAdd() && adding());
 
   const NOTE = "px-4 pt-2 text-xs";
   return (
     <Show when={!reading()}>
-      <Show when={shown()} fallback={<div class="flex flex-col items-start gap-3 p-4"><p class="text-sm text-muted">No relationships.</p><Show when={canAdd()}><AddButton /></Show></div>}>
+      <Show when={shown()} fallback={<div class="flex flex-col items-start gap-3 p-4"><p class="text-sm text-muted">{none()}</p><Show when={canAdd()}><AddButton /></Show></div>}>
         <section data-testid="relationships" class="text-sm">
           <Show when={any()} fallback={<Show when={canAdd() && !adding()}><div class="px-4 pt-3"><AddButton /></div></Show>}>
             <RelationshipTree
