@@ -178,7 +178,7 @@ export default function ApprovalList(props: { rows: Approval[] }): JSX.Element {
       <DecisionSaid of={d} />
 
       <Show when={props.rows.length > 0}>
-        <section class="card overflow-hidden border border-base-300 bg-base-200 p-0" data-testid="approvals-list">
+        <section class="@container card overflow-hidden border border-base-300 bg-base-200 p-0" data-testid="approvals-list">
           <div class="flex flex-wrap items-center gap-2 border-b border-base-300 px-4 py-2.5 text-xs text-muted">
             <Show when={narrow()}>
               <input type="checkbox" class="checkbox checkbox-sm" aria-label="Pick every item" checked={d.allPicked()} onChange={d.toggleAll} />
@@ -187,8 +187,10 @@ export default function ApprovalList(props: { rows: Approval[] }): JSX.Element {
             <span class="font-data tnum" data-testid="approvals-count">
               {d.selected().length > 0 ? `${d.selected().length} of ${countText(props.rows.length)} picked` : countText(props.rows.length)}
             </span>
-            <span class="flex-1" />
-            <DecisionButtons of={d} />
+            {/* On a line of their own on a phone, always, so that a tick moves nothing below them. */}
+            <div class="ml-auto flex gap-2 @max-[30rem]:w-full @max-[30rem]:*:flex-1" data-testid="approvals-decide">
+              <DecisionButtons of={d} />
+            </div>
           </div>
           <div ref={watch} data-testid="approvals-body">
             <Show

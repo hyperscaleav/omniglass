@@ -42,6 +42,12 @@ test.describe("approvals at a narrow list @simulator", () => {
     await fitsItsWidth(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await expect(page.locator("table")).toHaveCount(0);
+    // A tick changes the words on the buttons and moves nothing: the list stays where it is.
+    const body = page.getByTestId("approvals-body");
+    const before = (await body.boundingBox())!.y;
+    await page.getByTestId("approval-pick").first().check();
+    await expect(page.getByTestId("approvals-decide").getByRole("button", { name: "Reject 1" })).toBeVisible();
+    expect((await body.boundingBox())!.y).toBe(before);
   });
 
   test("a narrow list on a wide window stacks too", async ({ page }) => {
