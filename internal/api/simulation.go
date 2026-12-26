@@ -111,6 +111,10 @@ func simulationDevice(ctx context.Context, gw storage.Gateway, id string, read, 
 type simChange struct {
 	id, outpost string
 	device      storage.SimDevice
+	// answers is every component whose simulation answers for the one named, on
+	// any outpost, itself among them where it does: what the caller was checked
+	// against, so what a change may be written to.
+	answers []string
 }
 
 // lands is the component the change is made to: the one that answers.
@@ -138,10 +142,20 @@ func simulationChange(ctx context.Context, a *authenticator, gw storage.Gateway,
 		return nil, huma.Error500InternalServerError("resolve component simulation")
 	}
 	c := &simChange{id: id, outpost: outpost, device: device}
+	c.answers = []string{c.lands()}
 	if device.ComponentID == "" {
 		return c, nil // nothing simulates it, so nothing else answers for it
 	}
-	may, err := simChangeable(ctx, a, gw, []storage.SimDevice{device})
+	split, err := gw.SplitSimDevices(ctx, []string{id})
+	if err != nil {
+		return nil, huma.Error500InternalServerError("resolve component simulation")
+	}
+	for _, d := range split {
+		if !slices.Contains(c.answers, d.ComponentID) {
+			c.answers = append(c.answers, d.ComponentID)
+		}
+	}
+	may, err := simJudged(ctx, a, gw, append([]storage.SimDevice{device}, split...))
 	if err != nil {
 		return nil, err
 	}
@@ -151,12 +165,9 @@ func simulationChange(ctx context.Context, a *authenticator, gw storage.Gateway,
 	return c, nil
 }
 
-// simChangeable is which components the caller may change the simulation of, by
-// id, for the devices and the components they answer for. It is the one check:
-// a change makes it on the device it lands on, and a list over its rows with
-// nothing written, so the console offers a change exactly where the server takes
-// it. A component another one's simulation answers for, on any outpost it is on,
-// needs that one too.
+// simChangeable is which components in a list the caller may change the
+// simulation of, by id: simJudged over its rows, and over what answers for them
+// on an outpost the list is not of.
 func simChangeable(ctx context.Context, a *authenticator, gw storage.Gateway, devices []storage.SimDevice) (map[string]bool, error) {
 	update, open := a.scopeFor(ctx, "simulation", "update"), a.scopeFor(ctx, "component", "read")
 	// The rows a component is in say who answers for it there. One on two
@@ -169,6 +180,17 @@ func simChangeable(ctx context.Context, a *authenticator, gw storage.Gateway, de
 		}
 		devices = append(slices.Clone(devices), split...)
 	}
+	return simJudged(ctx, a, gw, devices)
+}
+
+// simJudged is which components the caller may change the simulation of, by id,
+// for the devices and the components they answer for. It is the one check: a
+// change makes it on every device that answers for the component, and a list with
+// nothing written, so the console offers a change exactly where the server takes
+// it. A component another one's simulation answers for, on any outpost it is on,
+// needs that one too.
+func simJudged(ctx context.Context, a *authenticator, gw storage.Gateway, devices []storage.SimDevice) (map[string]bool, error) {
+	update, open := a.scopeFor(ctx, "simulation", "update"), a.scopeFor(ctx, "component", "read")
 	ids := simAnswered(devices)
 	updates, err := gw.InScopeIDs(ctx, "component", ids, update)
 	if err != nil {

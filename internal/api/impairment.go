@@ -148,18 +148,10 @@ func registerImpairmentRoutes(api huma.API, a *authenticator, gw storage.Gateway
 			return nil, err
 		}
 		// The simulator applies only what is stored on the one that answers. A
-		// component on two outposts may have two, and a change is stored on each;
-		// whatever was left on one nothing answers with is cleared.
-		id, on := target.lands(), []string{target.lands()}
-		split, err := gw.SplitSimDevices(ctx, []string{target.id})
-		if err != nil {
-			return nil, huma.Error500InternalServerError("set impairment")
-		}
-		for _, d := range split {
-			if !slices.Contains(on, d.ComponentID) {
-				on = append(on, d.ComponentID)
-			}
-		}
+		// component on two outposts may have two, and a change is stored on each, the
+		// very ones the caller was checked against. Whatever was left on the one
+		// named, where it answers for itself nowhere, is cleared.
+		id, on := target.lands(), target.answers
 		var also []storage.SimAlso
 		for _, comp := range on[1:] {
 			also = append(also, storage.SimAlso{ComponentID: comp, Applied: true})
