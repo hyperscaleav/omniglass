@@ -23,3 +23,5 @@ refs: [1273, 1265, 822]
   - **A slower heartbeat for the lab.** It would slow every change reaching the node, the lab's reason for 2s.
   - **Probing every 10s in the recorder's lab too.** It would put the alarm walkthrough at risk of its budget on every recording.
 - **Amended (#1637):** the probe interval rounded to the heartbeat was a step, not the target: a probe runs on its own interval at a stable phase, with no heartbeat rounding and no half-heartbeat tolerance, and its verdict feeds the endpoint gate every lane consults (#1634, [ADR-1637](/developer/architecture/decisions/adr-1637/)).
+- **Amended (#3996):** the walkthrough budget in point 4 is now 120 seconds, not 60
+  ([ADR-3996](/developer/architecture/decisions/adr-3996/)). The lab setting it chose is unchanged.

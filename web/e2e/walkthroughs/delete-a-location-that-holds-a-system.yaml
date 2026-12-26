@@ -4,7 +4,7 @@
 # it, with its own Delete, so the cleanup never leaves the dialog. The component's
 # own refusal is delete-what-you-made, whose site this one shares (a create that
 # already exists counts as made, so either runs first): the two together ran past
-# the 60 second budget (#2813), and a demo that will not fit is two demos.
+# video budget of the time (#2813), and a demo that will not fit is two demos.
 title: Delete a location that holds a system
 description: Delete a location that still holds a system, clearing the system from the same confirm dialog.
 setup:

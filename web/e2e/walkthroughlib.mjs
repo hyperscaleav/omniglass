@@ -194,10 +194,11 @@ export function titleMs(text) {
   return Math.round(Math.max(TITLE_HOLD_MS, 600 + TITLE_MS_PER_CHAR * String(text).trim().length));
 }
 
-// The budget the architect ruled (#884): under 60 seconds and 10 MB of mp4.
-export const MAX_SECONDS = 60;
-// A PR's story (#3360) holds each caption for its reading time, so it gets
-// more room: the architect ruled 90 seconds (OG_WALKTHROUGH_KIND=story).
+// The budget the architect ruled: under 120 seconds (ADR-3996, raised from the
+// 60 of #884 once captions held for their reading time) and 10 MB of mp4.
+export const MAX_SECONDS = 120;
+// A PR's story (#3360) is one change shown to a reviewer, so it stays shorter:
+// the architect ruled 90 seconds (OG_WALKTHROUGH_KIND=story).
 export const STORY_MAX_SECONDS = 90;
 export const MAX_BYTES = 10_000_000;
 // The animated preview's ceiling (#937): it is what a PR comment and a docs page
@@ -776,7 +777,7 @@ export function readyFailure(id, ready, reason) {
 /** @param {number} b */
 const size = (b) => (b >= 10_000 ? `${(b / 1e6).toFixed(2)} MB` : `${b} bytes`);
 
-// The limits the budget gate applies: the ruled ones (a story's longer
+// The limits the budget gate applies: the ruled ones (a story's shorter
 // duration when OG_WALKTHROUGH_KIND is story), which the environment
 // (OG_WALKTHROUGH_MAX_SECONDS / OG_WALKTHROUGH_MAX_BYTES /
 // OG_WALKTHROUGH_MAX_PREVIEW_BYTES, for the recorder's own test) may lower but
