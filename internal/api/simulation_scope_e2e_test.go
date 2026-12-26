@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -538,5 +539,57 @@ func TestAComponentAnotherAnswersForNamesIt(t *testing.T) {
 	}
 	if served.ServedBy != "panel-out" || served.ServedByLabel != simLabel("panel-out") || served.ServedByID != s.ids["panel-out"] || served.Activity == nil || served.Activity.Component != "panel-out" {
 		t.Errorf("the owner reads aimed as %s, want panel-out's own simulation", raw)
+	}
+}
+
+// TestOnePersonCannotFloodASimulator: a person holds only so many operations open
+// at once (#4076). Past it they get a 429, and nothing more is sent or audited;
+// someone else still fires, and so do they once theirs are answered.
+func TestOnePersonCannotFloodASimulator(t *testing.T) {
+	t.Parallel()
+	s := newSimScopeStack(t)
+	const inFlight = 2
+	hold := make(chan struct{})
+	s.hub.mu.Lock()
+	s.hub.hold = hold
+	s.hub.mu.Unlock()
+	fire := func(who string) int {
+		code, _ := s.c.send(s.tok[who], http.MethodPost, "/components/panel-in/simulation:fire", map[string]any{"surface": s.surface, "command": "GET INPUT"})
+		return code
+	}
+	got := make(chan int, inFlight)
+	for range inFlight {
+		go func() { got <- fire("operator on the location") }()
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	for s.hub.count() < inFlight {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d operations reached the simulator, want %d", s.hub.count(), inFlight)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	s.hub.mu.Lock()
+	s.hub.hold = nil
+	s.hub.mu.Unlock()
+	if code := fire("operator on the location"); code != http.StatusTooManyRequests {
+		t.Errorf("operation %d at once = %d, want 429", inFlight+1, code)
+	}
+	if n := s.hub.count(); n != inFlight {
+		t.Errorf("%d operations sent, want %d", n, inFlight)
+	}
+	if n := s.audited("fire", "sim_operation", s.ids["panel-in"]); n != inFlight {
+		t.Errorf("%d operations audited, want %d", n, inFlight)
+	}
+	if code := fire("operator on the component"); code != http.StatusOK {
+		t.Errorf("someone else's operation = %d, want 200", code)
+	}
+	close(hold)
+	for range inFlight {
+		if code := <-got; code != http.StatusOK {
+			t.Errorf("a held operation = %d, want 200", code)
+		}
+	}
+	if code := fire("operator on the location"); code != http.StatusOK {
+		t.Errorf("an operation once theirs were answered = %d, want 200", code)
 	}
 }
