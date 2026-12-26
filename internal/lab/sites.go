@@ -1,6 +1,7 @@
 package lab
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -132,7 +133,13 @@ func readSites(ctx context.Context, c *http.Client, base string, outposts []Site
 			} else if up[d.ComponentID] {
 				states[i].Up++
 			} else {
-				states[i].NotUp = append(states[i].NotUp, d.Component+" at "+d.Address)
+				name := d.Component + " at " + d.Address
+				if d.Status == "failed" {
+					// Its simulator tried and could not: more waiting is not
+					// what brings it up.
+					name += " (did not start)"
+				}
+				states[i].NotUp = append(states[i].NotUp, name)
 			}
 		}
 	}
@@ -199,8 +206,8 @@ func FormatSitesNotUp(states []SiteState) string {
 }
 
 // waitSites waits until every site's outpost simulates all of the site's
-// components and each of them is up, printing progress as it moves. Past
-// the wait it names what is not up.
+// components and each of them is up, printing progress as it moves and, once
+// it stops moving, where it is stuck. Past the wait it names what is not up.
 func (r *Runner) waitSites(ctx context.Context, lab *Lab, c *http.Client, cfg Config) error {
 	planted := map[string]bool{}
 	for _, l := range cfg.PlantedFaults {
@@ -216,13 +223,21 @@ func (r *Runner) waitSites(ctx context.Context, lab *Lab, c *http.Client, cfg Co
 		last[i] = SiteState{Outpost: n.Name, Want: n.Components}
 	}
 	var lastLine string
-	err := r.waitFor(ctx, "every site's outpost to collect from its components", func() (bool, error) {
+	stallAfter := cmp.Or(r.StallAfter, defaultStallAfter)
+	moved, stalled := time.Now(), false
+	err := r.waitFor(ctx, "every site's outpost to collect from its components", func() (ready bool, _ error) {
 		for _, n := range cfg.SiteOutposts {
 			id := lab.ID(n.Name)
 			if st, err := r.Engine.Inspect(ctx, id); err == nil && !st.Running && !st.Restarting {
 				return false, r.stopped(ctx, n.Name, id, st)
 			}
 		}
+		defer func() {
+			if !ready && !stalled && time.Since(moved) >= stallAfter {
+				stalled = true
+				r.sayStalled(ctx, lab, stallAfter, last)
+			}
+		}()
 		states, err := readSites(ctx, c, lab.BaseURL, cfg.SiteOutposts, planted, faulted, up)
 		if err != nil {
 			return false, nil
@@ -236,6 +251,7 @@ func (r *Runner) waitSites(ctx context.Context, lab *Lab, c *http.Client, cfg Co
 		if line != lastLine {
 			r.step("sites", line)
 			lastLine = line
+			moved, stalled = time.Now(), false
 		}
 		for _, s := range states {
 			if !s.Ready() {

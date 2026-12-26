@@ -11,10 +11,6 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/lab"
 )
 
-// sweepPingGroupRange is the lab's own range for its outposts, so the sweep's
-// outpost runs the pinger as the lab's do.
-const sweepPingGroupRange = "0 65535"
-
 // parseLabLabels reads the LAB_LABELS a ready file holds: space-separated
 // key=value pairs, the labels the lab put on every container it owns.
 func parseLabLabels(s string) (map[string]string, error) {
@@ -87,6 +83,10 @@ func sweepOutpostService(env map[string]string, outpost, token string) (lab.Serv
 	if err != nil {
 		return lab.Service{}, err
 	}
+	sysctls, err := lab.OutpostSysctls()
+	if err != nil {
+		return lab.Service{}, err
+	}
 	return lab.Service{
 		Name: outpost, Container: v.project + "-" + outpost + "-1", Image: v.image,
 		Cmd: []string{"outpost", "run", "--heartbeat", cad.Heartbeat,
@@ -96,7 +96,7 @@ func sweepOutpostService(env map[string]string, outpost, token string) (lab.Serv
 		// and NET_ADMIN need under distroless.
 		User:    "0:0",
 		CapAdd:  []string{"NET_ADMIN"},
-		Sysctls: map[string]string{"net.ipv4.ping_group_range": sweepPingGroupRange},
+		Sysctls: sysctls,
 		Labels:  v.serviceLabels(outpost),
 		Role:    "The outpost a driver's cost is measured on, with no simulator in its process.",
 	}, nil
