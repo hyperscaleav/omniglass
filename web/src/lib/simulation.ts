@@ -215,10 +215,19 @@ export function impairmentSummary(i: ImpairmentLike | null | undefined): string 
 // A simulated component's status is the server's state, most urgent first:
 // offline (its simulator stopped reporting), failed (handed over, not served),
 // starting (added since the simulator's last pull, or handed over moments ago),
-// running. What an operator broke on it is not a status; it rides beside the
+// running. Elsewhere is none of these: another component's simulation answers
+// for this one (#4077). What an operator broke on it is not a status; it rides beside the
 // status as its own fact.
 export type SimState = SimComponent["status"];
-export const SIM_STATES: readonly SimState[] = ["offline", "failed", "starting", "running"];
+export const SIM_STATES: readonly SimState[] = ["offline", "failed", "starting", "running", "elsewhere"];
+
+// answeredByName is what the component that answers for this one is called: its
+// label, else its name.
+export const answeredByName = (s: { served_by?: string; served_by_label?: string }): string => s.served_by_label || s.served_by || "";
+
+// ownSimulations are the rows that are simulations of their own, not ones
+// another component answers for.
+export const ownSimulations = (n: Pick<SimOutpost, "components">): SimComponent[] => (n.components ?? []).filter((c) => c.status !== "elsewhere");
 export type SimStatus = {
   state: SimState;
   // The impairment set on the component, when one is.

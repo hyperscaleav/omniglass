@@ -153,20 +153,21 @@ func tickInterval(d time.Duration) string {
 
 type componentSimOutput struct {
 	Body struct {
-		Simulated   bool                           `json:"simulated" doc:"The component has an endpoint on an outpost and a product a profile simulates."`
-		Outpost     string                         `json:"outpost,omitempty"`
-		ServedByID  string                         `json:"served_by_id,omitempty" doc:"The uuid of served_by, the address the console opens it by (names repeat across locations)."`
-		ServedBy    string                         `json:"served_by,omitempty" doc:"The simulated component that answers for this one, when this component's endpoint is aimed at that component's address: it is served by that simulation and is not a simulation of its own (everything else here is that device's)."`
-		Connected   bool                           `json:"connected" doc:"The outpost's simulator pulled recently."`
-		Activity    *simDeviceBody                 `json:"activity,omitempty" doc:"What the simulator reports for the component: serving, hits, and its impairment."`
-		Product     string                         `json:"product,omitempty"`
-		Profile     string                         `json:"profile,omitempty"`
-		Address     string                         `json:"address,omitempty"`
-		Summary     string                         `json:"summary,omitempty"`
-		Variants    []string                       `json:"variants,omitempty" doc:"The products the same profile simulates; changing among them keeps the component's endpoints valid."`
-		Impairments collection.SimImpairmentStatus `json:"impairments"`
-		Surface     []simSurfaceBody               `json:"surface,omitempty" doc:"Every protocol surface the simulated component serves, from its profile."`
-		Behaviors   []simBehaviorBody              `json:"behaviors,omitempty" doc:"What the profile changes on the device by itself over time."`
+		Simulated     bool                           `json:"simulated" doc:"The component has an endpoint on an outpost and a product a profile simulates."`
+		Outpost       string                         `json:"outpost,omitempty"`
+		ServedByID    string                         `json:"served_by_id,omitempty" doc:"The uuid of served_by, the address the console opens it by (names repeat across locations)."`
+		ServedBy      string                         `json:"served_by,omitempty" doc:"The simulated component that answers for this one, when this component's endpoint is aimed at that component's address: it is served by that simulation and is not a simulation of its own (everything else here is that device's). A caller who cannot see that component's simulation gets its name and label alone: no served_by_id, activity or surface."`
+		ServedByLabel string                         `json:"served_by_label,omitempty" doc:"The label of served_by."`
+		Connected     bool                           `json:"connected" doc:"The outpost's simulator pulled recently."`
+		Activity      *simDeviceBody                 `json:"activity,omitempty" doc:"What the simulator reports for the component: serving, hits, and its impairment."`
+		Product       string                         `json:"product,omitempty"`
+		Profile       string                         `json:"profile,omitempty"`
+		Address       string                         `json:"address,omitempty"`
+		Summary       string                         `json:"summary,omitempty"`
+		Variants      []string                       `json:"variants,omitempty" doc:"The products the same profile simulates; changing among them keeps the component's endpoints valid."`
+		Impairments   collection.SimImpairmentStatus `json:"impairments"`
+		Surface       []simSurfaceBody               `json:"surface,omitempty" doc:"Every protocol surface the simulated component serves, from its profile."`
+		Behaviors     []simBehaviorBody              `json:"behaviors,omitempty" doc:"What the profile changes on the device by itself over time."`
 	}
 }
 
@@ -506,6 +507,14 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 			return out, nil
 		}
 		st, seen := status(s.outpost)
+		b := &out.Body
+		if by := s.device.AnsweredBy; by != nil {
+			// The caller cannot see the one that answers: they are told which it
+			// is, and nothing here reads as a simulation of this one's own.
+			b.Simulated, b.Outpost, b.Connected = true, s.outpost, seen && time.Since(st.LastSeen) <= simConnectedWindow
+			b.ServedBy, b.ServedByLabel, b.Product, b.Address = by.Name, by.Label, s.device.Product, s.device.Address
+			return out, nil
+		}
 		// The device's actions are the named component's: what a change to it asks.
 		may, err := simChangeable(ctx, a, gw, []storage.SimDevice{s.device})
 		if err != nil {
@@ -513,10 +522,9 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		}
 		may = map[string]bool{s.device.ComponentID: may[s.own]}
 		view := simulationView(ctx, a, may, []storage.SimDevice{s.device}, st, seen).Body
-		b := &out.Body
 		b.Simulated, b.Outpost, b.Connected, b.ServedBy = true, s.outpost, view.Connected, s.servedBy
 		if s.servedBy != "" {
-			b.ServedByID = s.id
+			b.ServedByID, b.ServedByLabel = s.id, s.device.Label
 		}
 		b.Activity = &view.Devices[0]
 		b.Product, b.Profile, b.Address, b.Summary = s.device.Product, s.prof.ID(), s.device.Address, s.identity.Summary

@@ -336,7 +336,9 @@ The server accepts hits only for components it handed that outpost, by a closed 
 (`http`, `snmp`, `ssh`, `telnet`, `tcp`, `udp`, `websocket`), and keeps them in memory as a live
 signal (`sim/simhub`). `GET /outposts/{name}/simulation` (`omniglass outpost simulation
 <outpost>`) joins them to the outpost's components, each with a `status`: `running`, `starting`,
-`failed` or `offline`. These are the simulator's own words, so they never borrow reachability's or
+`failed` or `offline`. One more, `elsewhere`, marks a component that another
+one's simulation answers for, where the reader cannot see that other one: the row gives its name and label
+(`served_by`, `served_by_label`) and no status of its own. These are the simulator's own words, so they never borrow reachability's or
 health's values. A simulator silent for a hundred seconds is forgotten, and deleting the outpost
 forgets it at once. Because hits live in one server process, a second replica sees no simulator; that
 is accepted while the server runs as one ([scaling](/developer/architecture/scaling/)).

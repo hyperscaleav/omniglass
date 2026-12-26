@@ -1,7 +1,7 @@
 import { Show, type Component } from "solid-js";
 import { Dynamic } from "@solidjs/web";
-import { CircleCheck, CircleDashed, OctagonX, Plug, Sliders, WifiOff } from "./icons";
-import { simStatus, type SimComponent, type SimState } from "../lib/simulation";
+import { ArrowRight, CircleCheck, CircleDashed, OctagonX, Plug, Sliders, WifiOff } from "./icons";
+import { answeredByName, simStatus, type SimComponent, type SimState } from "../lib/simulation";
 import Tooltip from "./ui/Tooltip";
 
 // SimStatusBadge is a simulated component's status, on HealthBadge's recipe:
@@ -39,6 +39,11 @@ const LOOK: Record<SimState, { badge: string; icon: Component<{ size?: number }>
     icon: CircleCheck,
     hint: "The simulator answers for it at its address, as the real product would.",
   },
+  elsewhere: {
+    badge: "badge-ghost",
+    icon: ArrowRight,
+    hint: "Another component's simulation answers at its address, so it is not a simulation of its own.",
+  },
 };
 
 const UNPLUGGED_HINT = "Unplugged by an operator: dark on every protocol, so a collector sees it down at every layer, as a pulled cable would look.";
@@ -47,7 +52,7 @@ const INSIDE_HINT = "An operator planted faults inside it: the simulator holds t
 const NOT_APPLIED_HINT = "The impairment is set, but the simulator did not apply it: impairments are unavailable on its outpost, the change has not reached it yet, or the component is not running.";
 
 export default function SimStatusBadge(props: {
-  sim: Pick<SimComponent, "status" | "impairment" | "impaired">;
+  sim: Pick<SimComponent, "status" | "impairment" | "impaired" | "served_by" | "served_by_label">;
   size?: "xs" | "sm" | "md";
   // Whether the impairment chip rides beside the state. The Simulation row
   // turns it off: its fault chip (with age and a clear) says the same (#2462),
@@ -65,6 +70,9 @@ export default function SimStatusBadge(props: {
           <Dynamic component={look().icon} size={glyph()} />
           {status().state}
         </Tooltip>
+        <Show when={status().state === "elsewhere"}>
+          <span class="min-w-0 truncate text-xs text-muted" data-testid="sim-answered-by">{answeredByName(props.sim)}</span>
+        </Show>
         <Show when={props.chip !== false ? status().impairment : undefined}>
           {(i) => (
             <Tooltip as="span" tabIndex={0}
