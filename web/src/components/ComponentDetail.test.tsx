@@ -70,6 +70,8 @@ type World = {
   over?: Table;
 };
 
+// One endpoint an outpost reads.
+const collected = { component: "videobar-1", endpoints: [{ id: uuidFor("cd-ep"), endpoint: "https", transport: "https", address: "10.0.0.9:443", driver: "kestrel-http", outpost: "edge-1", last_seen: iso(5), reachability: { value: "up", ts: iso(5) }, layers: [], history: [] }] };
 const noGlance = { keys: [], properties: [], metrics: [], instances: [] };
 // What its driver says identifies it, as the glance read answers it (#4039).
 const serialNumber = { key: "serial-number", label: "Serial Number", lane: "property", value: "SN-1183", value_origin: { kind: "polled", label: "", summary: "" } };
@@ -79,6 +81,7 @@ function world(w: World = {}): Table {
     "/auth/me": w.me ?? me,
     "/severity-levels": { severity_levels: SEEDED_LEVELS },
     "/views/fleet": w.view ?? view,
+    "/components:health": { components: [] },
     "/components": { components: [{ id: CID, name: "videobar-1", label: "Video Bar 1", location_id: uuidFor("cd-room"), product: "kestrel-vroom", actions: w.actions ?? ["update", "delete"], ...w.component }] },
     "/products": { products: [{ id: uuidFor("cd-p"), name: "kestrel-vroom", label: "Kestrel VRoom", vendor: "kestrel", vendor_id: uuidFor("cd-v"), driver: "kestrel-http" }] },
     "/vendors": { vendors: [{ id: uuidFor("cd-v"), name: "kestrel", label: "Kestrel", support_phone: "+1 303 555 0104" }] },
@@ -182,7 +185,7 @@ const sections = (root: HTMLElement) => [...root.querySelectorAll("[data-testid]
 
 async function sectionsPerTab(root: () => HTMLElement) {
   const out: Record<string, string[]> = {};
-  for (const tab of ["Overview", "Telemetry", "Timeline", "Configure"]) {
+  for (const tab of ["Overview", "Telemetry", "Timeline", "Relationships", "Configure"]) {
     fireEvent.click(within(root()).getByRole("tab", { name: tab }));
     await waitFor(() => expect(within(root()).getByRole("tab", { name: tab }).getAttribute("aria-selected")).toBe("true"));
     if (tab === "Configure") await within(root()).findByTestId("entity-form");
@@ -257,10 +260,10 @@ describe("a location the reader may not open (#3040, #3869)", () => {
 
 describe("one body in two hosts", () => {
   it("the blade renders every section, on every tab, that the page renders", async () => {
-    await mountPage();
+    await mountPage(undefined, { reach: collected });
     const onPage = await sectionsPerTab(() => screen.getByTestId("component-detail"));
     cleanup();
-    await mountBlade();
+    await mountBlade(undefined, { reach: collected });
     const blade = await screen.findByRole("dialog");
     await within(blade).findByTestId("component-detail");
     const inBlade = await sectionsPerTab(() => within(blade).getByTestId("component-detail"));
@@ -275,7 +278,8 @@ describe("one body in two hosts", () => {
     expect(onPage.Telemetry).toContain("telemetry-tab");
     expect(onPage.Timeline).toEqual(expect.arrayContaining(["timeline-tab", "timeline-overlay"]));
     expect(onPage.Timeline).not.toContain("metrics-grid");
-    expect(onPage.Configure).toEqual(expect.arrayContaining(["configure-face", "entity-form"]));
+    expect(onPage.Configure).toEqual(expect.arrayContaining(["configure-face", "entity-form", "leaf-rules"]));
+    expect(onPage.Relationships).toContain("relationships-tab");
   });
 
   it("the fleet blade is the wide variant", async () => {
@@ -396,10 +400,10 @@ describe("the tab is the host's", () => {
     });
   }
 
-  it("has four tabs: Overview, Telemetry, Timeline and Configure", async () => {
+  it("has five tabs: Overview, Telemetry, Timeline, Relationships and Configure", async () => {
     await mountPage();
     await screen.findByTestId("component-detail");
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Telemetry", "Timeline", "Configure"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Telemetry", "Timeline", "Relationships", "Configure"]);
   });
 });
 
@@ -731,7 +735,7 @@ describe("which keys are listed by their instances", () => {
       { metric_type_name: "poe-power", label: "PoE Power", data_type: "float", value: 64.28, is_sampled: true, from_contract: true, required: false, instance: "" },
       { metric_type_name: "port-poe-power", label: "Port PoE Power", data_type: "float", value: 58.08, is_sampled: true, from_contract: true, required: false, instance: "ge2", instance_count: 2 },
     ];
-    const withPower = { instances: [power], metrics };
+    const withPower = { instances: [power], metrics, reach: collected };
     await mountPage(`/web/components/${CID}`, withPower);
     await screen.findByTestId("leaf-collection");
     expect(screen.queryByTestId("metrics-grid")).toBeNull();
@@ -873,7 +877,7 @@ describe("the component's glance", () => {
     metrics: keys.some((k) => k.key === "icmp-rtt-avg") ? [rtt] : [],
     instances: [],
   });
-  const glancing = (keys: { key: string; lane: "property" | "metric" }[], perms: string[] = [">"]): World => ({ me: { ...me, permissions: perms }, glance: glanceOf(keys) });
+  const glancing = (keys: { key: string; lane: "property" | "metric" }[], perms: string[] = [">"]): World => ({ reach: collected, me: { ...me, permissions: perms }, glance: glanceOf(keys) });
   const both = [
     { key: "icmp-rtt-avg", lane: "metric" as const },
     { key: "serial-number", lane: "property" as const },
@@ -943,7 +947,7 @@ describe("the component's outpost", () => {
   const campus = { "/locations": { locations: [{ id: uuidFor("cd-campus"), name: "campus-a", label: "Campus A", location_type: "site", actions: ["update"] }] } };
 
   it("has no Collection header line: each endpoint row says who collects, and where it was set is a tooltip", async () => {
-    await mountPage();
+    await mountPage(undefined, { reach: collected });
     await screen.findByTestId("leaf-collection");
     expect(screen.queryByTestId("collection-source")).toBeNull();
     expect(screen.queryByTestId("placement-panel")).toBeNull();
@@ -1026,52 +1030,268 @@ describe("what a service reported on others (#3739)", () => {
   });
 });
 
-// What a service's match proposes is the first thing on its Overview (#3889),
-// and takes no space once nothing waits.
-describe("what waits for approval on a service", () => {
-  const waits = { id: "first_match~1", // an item's address, not a uuid
+// The Overview sums up, and the lists it used to hold are on two other tabs
+// (#4036): what a component is linked to on Relationships, its rules on
+// Configure.
+describe("the Relationships tab (#4036)", () => {
+  const pending = { id: "first_match~1", // an item's address, not a uuid
     kind: "first_match", subject: { kind: "record", name: "dev-9", key: "ucc-device-id" }, matched_on: { field: "Serial number", value: "SN9", components: [] },
     choices: [{ kind: "component", id: uuidFor("cd-codec"), name: "codec-1" }], found: 1, can_approve: true, permission: "component:update", proposed_at: iso(60) };
-
-  it("is the first card on Overview, above the alarms", async () => {
-    await mountPage(undefined, { component: { reports_on_others: true }, over: { "/approvals": { approvals: [waits] } } });
-    const list = await screen.findByTestId("approvals-list");
-    expect(list.previousElementSibling).toBeNull();
-    expect(list.compareDocumentPosition(screen.getByTestId("alarms-box")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getAllByTestId("approvals-list")).toHaveLength(1);
+  const heard = { relationship_type: "manages", key: "ucc-device-id", value: "dev-9", count: 1, first_heard_at: iso(60), last_heard_at: iso(60), keys_carried: [] };
+  const link = (name: string, kind: "component" | "system") => ({
+    id: uuidFor(`cd-rel-${name}`), type: "manages", by: "hand", upstream_kind: "component", upstream: "videobar-1", upstream_id: CID, upstream_verb: "manages",
+    downstream_kind: kind, downstream: name, downstream_id: uuidFor(name), downstream_verb: "managed by", key: "ucc-device-id", value: `rec-${name}`, comes_through: ["values"], created_at: iso(3600),
   });
+  const upstream = { component_id: CID, component: "videobar-1", upstream_id: uuidFor("cd-pdu"), upstream: "pdu-1", kind: "power", outlet: "3" };
+  const proposed = { id: uuidFor("cd-prop"), component: "videobar-1", component_id: CID, upstream: "switch-1", upstream_id: uuidFor("cd-sw"), kind: "path", port: "ge1", evidence: [], state: "open", proposed_at: iso(60) };
+  const dependencies = { upstreams: [upstream], dependents: [], hidden: 0 };
+  const TAB = `/web/components/${CID}?tab=relationships`;
+  const LISTS = [`/components/${CID}/relationships`, `/components/${CID}/dependencies`, "/dependency-proposals"];
+  const lost = { ...heard, value: "dev-lost" };
+  // A platform: it manages a system and two components, and a PDU powers it. One of
+  // its records is pending, and another matches nothing. The API's list has both.
+  const platform: World = { component: { reports_on_others: true }, over: {
+    "/components/{name}/relationships": { relationships: [link("room-1", "system"), link("codec-1", "component"), link("panel-1", "component")] },
+    "/components/{name}/unmatched": { component: "x", records: [heard, lost] },
+    "/components/{name}/dependencies": dependencies,
+    "/approvals": { approvals: [pending] },
+  } };
+  const railTab = (name: string | RegExp) => within(screen.getByTestId("tab-rail")).getByRole("tab", { name, hidden: true });
+  // The rows of the tab, by what state each is in, in the order they are drawn.
+  const lines = () => [...screen.getByTestId("relationships-tab").querySelectorAll("[role=row][data-key]")];
+  const states = () => lines().map((r) => r.getAttribute("data-state"));
 
-  it("is not there when nothing waits", async () => {
-    await mountPage(undefined, { component: { reports_on_others: true } });
-    await screen.findByTestId("leaf-collection");
-    expect(screen.queryByTestId("approvals-list")).toBeNull();
-  });
-
-  it("is there for a new service, whose records are all unmatched, and still says what was approved once none are", async () => {
-    let done = false;
-    const heard = { relationship_type: "manages", key: "ucc-device-id", value: "dev-9", count: 1, first_heard_at: iso(60), last_heard_at: iso(60), keys_carried: [] };
-    const { server } = await mountPage(undefined, { over: {
-      "/components/{name}/unmatched": () => ({ component: "x", records: done ? [] : [heard] }),
-      "/approvals": (req: Req) => ({ approvals: !done && req.query.get("upstream") === CID ? [waits] : [] }),
-      "POST /approvals:approve": () => ((done = true), { results: [{ id: waits.id, outcome: "approved" }] }),
-    } });
-    const list = await screen.findByTestId("approvals-list");
-    expect(within(list).getByText("Waiting for approval")).toBeTruthy();
-    const before = server.callsTo("GET", `/components/${CID}/relationships`).length;
-    fireEvent.click(within(list).getByRole("checkbox", { name: "Pick every item" }));
-    fireEvent.click(within(list).getByRole("button", { name: /^Approve 1/ }));
-    await waitFor(() => expect(screen.queryByTestId("approvals-list")).toBeNull());
-    expect(screen.getByTestId("approvals-said").textContent).toContain("1 approved.");
-    // The relationship cards read again, so the new link shows.
-    expect(server.callsTo("GET", `/components/${CID}/relationships`).length).toBeGreaterThan(before);
-  });
-
-  it("is not asked for on a component that reports on no other, or for a reader who cannot approve", async () => {
-    const quiet = await mountPage();
-    expect(quiet.server.calls.some((c) => c.path === "/approvals")).toBe(false);
+  it("holds what is pending, what is unmatched and the links in one list, and the Overview none of them", async () => {
+    await mountPage(undefined, platform);
+    for (const id of ["relationship-tree", "relationships", "leaf-rules"]) expect(screen.queryByTestId(id)).toBeNull();
     cleanup();
-    const viewer = await mountPage(undefined, { actions: ["read"], component: { reports_on_others: true } });
+    await mountPage(TAB, { ...platform, over: { ...platform.over, "/dependency-proposals": { proposals: [proposed] } } });
+    await waitFor(() => expect(states()).toEqual(["pending", "pending", "unmatched", "linked", "linked", "linked", "linked"]));
+    expect(screen.getAllByTestId("relationship-tree")).toHaveLength(1);
+    expect(railTab("Relationships (2)")).toBeTruthy();
+  });
+
+  it("says there are none for a component with nothing, and lets someone who may add one", async () => {
+    await mountPage(TAB, { over: { "/components/{name}/dependencies": dependencies } });
+    await waitFor(() => expect(states()).toEqual(["linked"]));
+    expect(screen.queryByText("No relationships.")).toBeNull();
+    cleanup();
+    await mountPage(TAB);
+    expect(await screen.findByText("No relationships.")).toBeTruthy();
+    expect(screen.queryByTestId("relationship-tree")).toBeNull();
+    // What the person may add, right there.
+    fireEvent.click(within(screen.getByTestId("relationships-tab")).getByRole("button", { name: "Add relationship" }));
+    expect(await screen.findByTestId("relationship-form")).toBeTruthy();
+    cleanup();
+    await mountPage(TAB, { actions: ["read"] });
+    expect(await screen.findByText("No relationships.")).toBeTruthy();
+    expect(within(screen.getByTestId("relationships-tab")).queryByRole("button")).toBeNull();
+  });
+
+  it("never says there are none while a read is out, or when one failed", async () => {
+    const out = Promise.withResolvers<unknown>();
+    const { server } = await mountPage(TAB, { over: { "/components/{name}/dependencies": () => out.promise } });
+    expect(screen.queryByText("No relationships.")).toBeNull();
+    out.resolve({ upstreams: [], dependents: [], hidden: 0 });
+    await server.settle();
+    expect(await screen.findByText("No relationships.")).toBeTruthy();
+    cleanup();
+    await mountPage(TAB, { over: { "/components/{name}/dependencies": () => reply({ status: 500, title: "Internal Server Error", detail: "boom" }, 500) } });
+    expect((await screen.findByRole("alert")).textContent).toContain("Could not read its dependencies");
+    expect(screen.queryByText("No relationships.")).toBeNull();
+  });
+
+  it("reads its lists when it opens, and only what is pending with the page, for the count on the tab", async () => {
+    const { server } = await mountPage();
+    const asked = () => server.calls.map((c) => c.path).filter((p) => [...LISTS, "/approvals"].includes(p));
+    expect(asked().sort()).toEqual(["/approvals", "/dependency-proposals"]);
+    expect(server.callsTo("GET", "/approvals")[0]!.query).toBe(`?component=${CID}`);
+    fireEvent.click(railTab("Relationships"));
+    await server.settle();
+    expect(asked().sort()).toEqual([...LISTS, "/approvals"].sort());
+  });
+
+  it("wears the count of what is pending, on every tab, and none when nothing is", async () => {
+    await mountPage(`/web/components/${CID}?tab=telemetry`, platform);
+    expect(await waitFor(() => railTab("Relationships (1)"))).toBeTruthy();
+    cleanup();
+    // A codec wears what a platform would link to it, too.
+    await mountPage(undefined, { over: { "/approvals": { approvals: [{ ...pending, upstream: { kind: "component", id: uuidFor("cd-ucc"), name: "ucc", label: "UCC Platform" } }] } } });
+    expect(await waitFor(() => railTab("Relationships (1)"))).toBeTruthy();
+    cleanup();
+    await mountPage(undefined, { ...platform, over: { ...platform.over, "/approvals": { approvals: [] } } });
+    expect(railTab("Relationships")).toBeTruthy();
+  });
+
+  it("approving there makes the row a link, and updates the count and the Overview's counts, for a new platform too", async () => {
+    let done = false;
+    const { server } = await mountPage(TAB, { over: {
+      "/components/{name}/unmatched": () => ({ component: "x", records: done ? [] : [heard] }),
+      "/components/{name}/relationships": () => ({ relationships: done ? [link("codec-1", "component")] : [] }),
+      "/approvals": (req: Req) => ({ approvals: !done && req.query.get("component") === CID ? [pending] : [] }),
+      "POST /approvals:approve": () => ((done = true), { results: [{ id: pending.id, outcome: "approved" }] }),
+    } });
+    await waitFor(() => expect(states()).toEqual(["pending"]));
+    expect(railTab("Relationships (1)")).toBeTruthy();
+    // The record is pending, so it is not unmatched too, now or on its way out.
+    const seen = new MutationObserver(() => { if (states().includes("unmatched")) flashed = true; });
+    let flashed = false;
+    seen.observe(document.body, { childList: true, subtree: true });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Pick dev-9" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Approve 1/ }));
+    await waitFor(() => expect(states()).toEqual(["linked"]));
+    seen.disconnect();
+    expect(flashed).toBe(false);
+    expect(screen.getByTestId("approvals-said").textContent).toContain("1 approved.");
+    expect(railTab("Relationships")).toBeTruthy();
+    fireEvent.click(railTab("Overview"));
+    await server.settle();
+    const counts = await screen.findByTestId("relationship-counts");
+    expect(within(counts).getAllByTestId(/^count-/).map((b) => b.getAttribute("aria-label"))).toEqual(["1 component"]);
+  });
+
+  it("asks for no approvals for someone who may update no component, and for no unmatched records of one they may not update", async () => {
+    const viewer = await mountPage(TAB, { ...platform, actions: ["read"], me: { ...me, permissions: ["component:read", "system:read"] } });
     expect(viewer.server.calls.some((c) => c.path === "/approvals" || c.path.endsWith("/unmatched"))).toBe(false);
+    // They read the links, and may change none of it.
+    await waitFor(() => expect(states()).toEqual(["linked", "linked", "linked", "linked"]));
+    expect(screen.queryByRole("button", { name: /^Add |^Remove/ })).toBeNull();
+    cleanup();
+    // One who may update another component may decide what links to theirs, and sees it here.
+    const editor = await mountPage(TAB, { ...platform, actions: ["read"] });
+    expect(editor.server.calls.some((c) => c.path === "/approvals")).toBe(true);
+    expect(editor.server.calls.some((c) => c.path.endsWith("/unmatched"))).toBe(false);
+  });
+
+  it("opens for an address that opened a list on the old card, keeps the tab once the panel closes, and forgets the panel on another tab", async () => {
+    const old = `/web/components/${CID}?related=${encodeURIComponent(`upstream:component:${uuidFor("codec-1")}`)}`;
+    await mountPage(old, platform);
+    expect(await screen.findByTestId("related-panel")).toBeTruthy();
+    expect(railTab(/^Relationships/).getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(window.location.search).toBe("?tab=relationships"));
+    expect(screen.getByTestId("relationships-tab")).toBeTruthy();
+    cleanup();
+    await mountPage(old, platform);
+    await screen.findByTestId("related-panel");
+    fireEvent.click(within(screen.getByTestId("tab-rail")).getByRole("tab", { name: "Overview", hidden: true }));
+    await waitFor(() => expect(window.location.search).toBe(""));
+    expect(screen.getByTestId("tab-rail").querySelector("[aria-selected=true]")!.textContent).toBe("Overview");
+  });
+
+  it("in a blade, a row's side panel leaves the page's address alone", async () => {
+    await mountBlade(undefined, platform);
+    const blade = await screen.findByRole("dialog");
+    fireEvent.click(await within(blade).findByRole("tab", { name: /^Relationships/ }));
+    fireEvent.click(await within(blade).findByTestId(`relationship-${uuidFor("cd-rel-room-1")}`));
+    expect(await screen.findByTestId("related-panel")).toBeTruthy();
+    expect(window.location.search).toBe("?tab=configure");
+  });
+
+  describe("the counts on the Overview", () => {
+    const counts = async () => within(await screen.findByTestId("relationship-counts")).getAllByTestId(/^count-/).map((b) => b.getAttribute("aria-label"));
+
+    it("say how many it is linked to, and what is pending or unmatched", async () => {
+      await mountPage(undefined, platform);
+      expect(await counts()).toEqual(["1 system", "3 components", "1 pending", "1 unmatched"]);
+      cleanup();
+      // To a reader who may not update it: what they may see on the tab.
+      await mountPage(undefined, { ...platform, actions: ["read"], me: { ...me, permissions: ["component:read", "system:read"] } });
+      expect(await counts()).toEqual(["1 system", "3 components"]);
+      cleanup();
+      // To one who cannot see that a record is pending, it is an unmatched one.
+      await mountPage(undefined, { ...platform, over: { ...platform.over, "/approvals": { approvals: [] } } });
+      expect(await counts()).toEqual(["1 system", "3 components", "2 unmatched"]);
+      cleanup();
+      // One of something else's own does not report on others, and has none.
+      const codec = await mountPage(undefined, { over: { "/components/{name}/relationships": { relationships: [link("room-1", "system")] } } });
+      expect(screen.queryByTestId("relationship-counts")).toBeNull();
+      expect(codec.server.callsTo("GET", `/components/${CID}/relationships`)).toHaveLength(0);
+    });
+
+    it("say the relationships could not be read, and read them again on Retry: a failed read is not none", async () => {
+      let fail = true;
+      await mountPage(undefined, { ...platform, over: { ...platform.over, "/components/{name}/relationships": () => (fail ? reply({ status: 500, title: "Internal Server Error", detail: "boom" }, 500) : { relationships: [link("room-1", "system")] }) } });
+      const alert = within(await screen.findByTestId("relationship-counts")).getByRole("alert");
+      expect(alert.textContent).toContain("Could not read its relationships");
+      fail = false;
+      fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+      await waitFor(async () => expect(await counts()).toEqual(["1 system", "1 component", "1 pending", "1 unmatched"]));
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    // Each number opens the tab on the rows it counts, and Back returns to the Overview.
+    it.each([["1 system", 1, "linked"], ["3 components", 3, "linked"], ["1 pending", 1, "pending"], ["1 unmatched", 1, "unmatched"]])("%s opens the tab on those rows", async (name, n, state) => {
+      await mountPage(undefined, platform);
+      fireEvent.click(within(await screen.findByTestId("relationship-counts")).getByRole("button", { name }));
+      await waitFor(() => expect(states()).toEqual(Array.from({ length: n }, () => state)));
+      expect(new URLSearchParams(window.location.search).get("tab")).toBe("relationships");
+      expect(JSON.parse(new URLSearchParams(window.location.search).get("chips")!)[0].key).toBe("status");
+      // The chips are the tab's own: another tab forgets them.
+      fireEvent.click(railTab("Overview"));
+      await waitFor(() => expect(window.location.search).toBe(""));
+    });
+  });
+});
+
+describe("the rules on Configure (#4036)", () => {
+  const rule = { rule: "display-powered-off", rule_namespace: "official", sample_key: "power-state", enabled: true, severity: "warning", fire_criteria: { expr: "value == \"off\"" }, fire_sustain: "0s", clear_sustain: "0s", bound_via: ["product"], fields: {} };
+  const rules = (actions: string[]): Table => ({
+    "/views/components/{name}/event-rules": { event_rules: [rule], actions },
+    "/views/components/{name}/calc-rules": { calc_rules: [], actions },
+  });
+
+  it("lists them there and no longer on the Overview, which does not read them", async () => {
+    const { server } = await mountPage(undefined, { over: rules(["bind"]) });
+    expect(screen.queryByTestId("leaf-rules")).toBeNull();
+    expect(server.calls.some((c) => /-rules$/.test(c.path))).toBe(false);
+    fireEvent.click(screen.getByRole("tab", { name: "Configure" }));
+    const box = await screen.findByTestId("leaf-rules");
+    expect(await within(box).findByTestId("effective-rule-display-powered-off")).toBeTruthy();
+    expect(within(box).getAllByRole("button", { name: /^Bind a rule/ }).length).toBe(2);
+  });
+
+  it("reads the same to someone the server lets bind nothing, under Details", async () => {
+    await mountPage(`/web/components/${CID}?tab=configure`, { actions: ["read"], me: { ...me, permissions: ["component:read"] }, over: rules([]) });
+    const box = await screen.findByTestId("leaf-rules");
+    expect(await within(box).findByTestId("effective-rule-display-powered-off")).toBeTruthy();
+    expect(within(box).queryByRole("button", { name: /^Bind a rule/ })).toBeNull();
+    // A kind with no rule is not drawn to someone who can add none.
+    expect(within(box).queryByTestId("effective-component-calc")).toBeNull();
+  });
+});
+
+describe("a component with nothing to show (#4036)", () => {
+  const nothing: World = { over: { "/components/{name}/alarms": { alarms: [] } } };
+
+  it("says so in one line, with a way to add an endpoint for someone who may", async () => {
+    await mountPage(undefined, nothing);
+    const line = await screen.findByTestId("overview-bare");
+    expect(line.textContent).toContain("Nothing is collected from this component.");
+    expect(within(line).getByRole("button", { name: "Add endpoint" })).toBeTruthy();
+    expect(screen.queryByTestId("leaf-collection")).toBeNull();
+    cleanup();
+    await mountPage(undefined, { ...nothing, me: { ...me, permissions: ["component:read"] } });
+    expect(within(await screen.findByTestId("overview-bare")).queryByRole("button")).toBeNull();
+  });
+
+  it("waits for what it manages before it says so", async () => {
+    const out = Promise.withResolvers<unknown>();
+    const { server } = await mountPage(undefined, { component: { reports_on_others: true }, over: { ...nothing.over, "/components/{name}/relationships": () => out.promise } });
+    expect(screen.queryByTestId("overview-bare")).toBeNull();
+    out.resolve({ relationships: [] });
+    await server.settle();
+    expect(await screen.findByTestId("overview-bare")).toBeTruthy();
+  });
+
+  it("says nothing when there is anything else, and does not call a failed read empty", async () => {
+    await mountPage();
+    expect(screen.getByTestId("alarms-box")).toBeTruthy();
+    expect(screen.queryByTestId("overview-bare")).toBeNull();
+    cleanup();
+    await mountPage(undefined, { over: { ...nothing.over, "/components/{name}/reachability": () => reply({ status: 500, title: "Internal Server Error", detail: "boom" }, 500) } });
+    expect(within(await screen.findByTestId("leaf-collection")).getByRole("alert").textContent).toContain("Could not read its endpoints");
+    expect(screen.queryByTestId("overview-bare")).toBeNull();
   });
 });
 

@@ -78,6 +78,25 @@ export async function systemHealths(): Promise<Map<string, string>> {
   return new Map((data?.systems ?? []).map((v) => [v.system, v.health] as const));
 }
 
+// The health of each of the components named, for a list that shows some the fleet view
+// has no dot for: a platform, a spare (#4036). ids are uuids with a space between, so the
+// same list is the same read. One the caller may not read is not in the answer.
+export const componentHealthsQuery = query(componentHealths, "component-healths");
+const HEALTHS_ASKED = 200;
+
+export async function componentHealths(ids: string): Promise<Map<string, string>> {
+  const all = ids.split(" ");
+  const parts = Array.from({ length: Math.ceil(all.length / HEALTHS_ASKED) }, (_, i) => all.slice(i * HEALTHS_ASKED, (i + 1) * HEALTHS_ASKED));
+  const answers = await Promise.all(
+    parts.map(async (component) => {
+      const { data, error } = await api.GET("/components:health", { params: { query: { component } } });
+      if (error) throw error;
+      return data?.components ?? [];
+    }),
+  );
+  return new Map(answers.flat().map((c) => [c.component, c.health] as const));
+}
+
 export const locationHealthQuery = query(locationHealth, LOCATION_HEALTH_PREFIX);
 
 export async function locationHealth(name: string): Promise<FleetHealth> {

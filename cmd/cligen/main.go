@@ -353,10 +353,11 @@ var nameOverride = map[string]([]string){
 	// last segment that is no parameter a list, which made the per-item reads
 	// `health list <name>` and left the bulk read of every system as the bare
 	// `system health`. A collection lists and an item gets (#2324).
-	"list-system-health":   {"system", "health", "list"},
-	"get-system-health":    {"system", "health", "get"},
-	"get-location-health":  {"location", "health", "get"},
-	"get-component-health": {"component", "health", "get"},
+	"list-system-health":    {"system", "health", "list"},
+	"list-component-health": {"component", "health", "list"},
+	"get-system-health":     {"system", "health", "get"},
+	"get-location-health":   {"location", "health", "get"},
+	"get-component-health":  {"component", "health", "get"},
 	// The capacity view is one report of the deployment, not a list: read it
 	// with `get`, size a deployment beside it.
 	"get-platform-capacity": {"platform", "capacity", "get"},
