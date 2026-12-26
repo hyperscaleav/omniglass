@@ -4,13 +4,14 @@ import { useNavigate } from "../lib/base";
 import Eyebrow from "./Eyebrow";
 import Button from "./Button";
 import SimComponentDrawer from "./SimComponentDrawer";
+import SimAnsweredBy from "./SimAnsweredBy";
 import SimStatusBadge from "./SimStatusBadge";
 import { FlaskConical } from "./icons";
 import { can, useMe } from "../lib/auth";
 import { useShowcase } from "../lib/authStatus";
 import { fmtCount, rel } from "../lib/format";
 import { useRead } from "../lib/read";
-import { answeredByName, componentSimQuery, componentSimPollMs } from "../lib/simulation";
+import { componentSimQuery, componentSimPollMs } from "../lib/simulation";
 
 // SimulationSection: a component's own page says when the component is a
 // simulated component (#890), with where it is served, what has reached it and
@@ -47,7 +48,7 @@ export default function SimulationSection(props: { componentId: string }): JSX.E
             <dd class="font-data text-xs">{s().outpost}</dd>
             <Show when={s().served_by}>
               <dt class="text-faint">Served by</dt>
-              <dd class="text-xs">The simulated component <span class="font-medium">{answeredByName(s())}</span> answers at this address; this component is not a simulation of its own.</dd>
+              <dd class="text-xs">The simulated component <SimAnsweredBy sim={s()} /> answers at this address; this component is not a simulation of its own.</dd>
             </Show>
             <dt class="text-faint">Address</dt>
             <dd class="font-data text-xs">{s().address}</dd>

@@ -628,7 +628,7 @@ describe("the component page's Simulation section", () => {
   it("opens the drawer on who answers, with no tabs and no controls", async () => {
     stubFetch({ [`GET /components/${DSP}/simulation`]: hiddenOwner });
     await mount(() => <SimComponentDrawer id={DSP} onClose={() => {}} />, localOperator);
-    expect((await screen.findByTestId("sim-answered-by")).textContent).toBe("Lobby display");
+    expect((await screen.findByTestId("sim-answered-by")).textContent).toBe("Lobby display display-1");
     expect(screen.queryByRole("tab")).toBeNull();
     expect(screen.queryByTestId("sim-faults")).toBeNull();
     expect(screen.queryByRole("button", { name: "Save impairment" })).toBeNull();
