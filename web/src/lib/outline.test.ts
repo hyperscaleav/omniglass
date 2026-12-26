@@ -302,6 +302,17 @@ describe("what you can and cannot open", () => {
     expect(all(o.roots).map((n) => n.groups.flatMap((g) => g.components.map((c) => c.label)))).toEqual([["Table Mic"], ["Late Mic"]]);
   });
 
+  it("puts a component inside another where that one is, whether or not you can open the location", () => {
+    const components = [{ id: uuidFor("card"), name: "card", label: "Card", system_count: 0 }];
+    const inner = (view: object) => buildOutline(input({ components: [{ component: uuidFor("card"), location_inherited: true, ...view }] } as Partial<FleetView>, { components }));
+    const named = inner({ above: hq });
+    expect(named.unplaced).toBeNull();
+    expect(roots(named)).toEqual(["Headquarters / Main"]);
+    const opened = buildOutline(input({ locations: [loc("main", "Main", "building")], components: [{ component: uuidFor("card"), location_inherited: true, location: uuidFor("main") }] } as Partial<FleetView>, { components }));
+    expect(opened.unplaced).toBeNull();
+    expect(opened.roots.map((r) => [r.id, r.groups.flatMap((g) => g.components.map((c) => c.label))])).toEqual([[uuidFor("main"), ["Card"]]]);
+  });
+
   it("lists a component of the platform system nowhere", () => {
     const o = buildOutline(input({ systems: [sys("platform", "Platform", "", "healthy", [dot("srv")])] }, {
       systems: [{ id: uuidFor("platform"), system_type: "platform" }],

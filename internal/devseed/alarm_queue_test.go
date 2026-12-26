@@ -76,9 +76,14 @@ func TestAlarmQueueAtStormScale(t *testing.T) {
 	}
 	no := false
 	timed("unacknowledged and not snoozed", storage.AlarmFilter{Acknowledged: &no, Snoozed: &no}, 100)
-	if len(first[0].LocationPath) > 0 {
-		if rows, _ := timed("location subtree", storage.AlarmFilter{Location: first[0].LocationPath[0], LocationRead: all}, 100); len(rows) == 0 {
-			t.Errorf("the location subtree %q holds no alarm, though its first row sits in it", first[0].LocationPath[0])
+	if at := first[0].LocationID; at != "" {
+		above, err := gw.LocationPaths(ctx, []string{at}, all)
+		if err != nil || len(above[at]) == 0 {
+			t.Fatalf("locations above the first row: %v (%v)", above, err)
+		}
+		top := above[at][0].Name
+		if rows, _ := timed("location subtree", storage.AlarmFilter{Location: top, LocationRead: all}, 100); len(rows) == 0 {
+			t.Errorf("the location subtree %q holds no alarm, though its first row sits in it", top)
 		}
 	}
 	total := 0

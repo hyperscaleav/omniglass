@@ -40,6 +40,7 @@ needs an upgrade show "outpost upgrade required" in place of their collection st
   changes the outpost's **label**, **description**, and **location** (a descriptive
   placement picked from the fleet's locations, not a scope); the **name is immutable** (it is
   the fleet address and enrollment identity). The location clears if that location is deleted.
+  The detail names every location above it, up to the top. One you may not open is plain text.
 - The detail carries a **Tags** panel: with `outpost:update`, edit mode adds and removes governed
   [tags](/admin-guide/values/tags/) (keys whose vocabulary allows outposts), the same tag editor the
   component and location details use. The outpost list shows a Tags column and filters by any tag key.

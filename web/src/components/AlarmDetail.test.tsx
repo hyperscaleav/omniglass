@@ -4,6 +4,7 @@ import type { Alarm } from "../lib/alarms";
 import { cleanup, fireEvent, render, screen, waitFor } from "../testing/render";
 import { serve, type Req } from "../testing/server";
 import { SEEDED_LEVELS } from "../lib/testseverity";
+import { uuidFor } from "../lib/testids";
 
 afterEach(cleanup);
 
@@ -73,8 +74,16 @@ describe("an alarm in the side panel", () => {
     expect(screen.getByTestId("alarm-scheduled-by").querySelector("a")!.getAttribute("href")).toMatch(new RegExp(`/components/${BID}$`));
   });
 
+  it("underlines a location the reader may open, as every link here is, and leaves the others plain", async () => {
+    await mount({ ...onComponent, above: [{ name: "hq", label: "HQ" }, { name: "floor-2", label: "Floor 2", id: uuidFor("floor-2") }] } as Alarm);
+    const place = screen.getByTestId("alarm-location");
+    const links = [...place.querySelectorAll("a")];
+    expect(links.map((l) => l.textContent)).toEqual(["Floor 2"]);
+    expect(links[0].classList.contains("link")).toBe(true);
+  });
+
   it("keeps what the row knew when the record cannot be read", async () => {
-    const { server } = await mount({ ...onComponent, location_path: "HQ / Floor 2" } as Alarm);
+    const { server } = await mount({ ...onComponent, above: [{ name: "hq", label: "HQ" }, { name: "floor-2", label: "Floor 2" }] } as Alarm);
     server.set("/components/{name}/alarms", () => new Response("{}", { status: 502 }));
     expect(value("Location")).toBe("HQ / Floor 2");
     expect(screen.getByTestId("alarm-full-message").textContent).toBe("No route to host");
@@ -88,7 +97,7 @@ describe("an alarm in the side panel", () => {
   });
 
   it("drops a snooze and a cause the row knew once the alarm no longer has them, and keeps its place", async () => {
-    const row = { ...onComponent, snoozed_until: "2099-01-01T00:00:00Z", snoozed_by: "bob", caused: true, location_path: "HQ / Floor 2", systems: ["boardroom"] } as Alarm;
+    const row = { ...onComponent, snoozed_until: "2099-01-01T00:00:00Z", snoozed_by: "bob", caused: true, above: [{ name: "hq", label: "HQ" }, { name: "floor-2", label: "Floor 2" }], systems: ["boardroom"] } as Alarm;
     await mount(row, { component: [onComponent] });
     expect(await screen.findByRole("button", { name: "Snooze No route to host" })).toBeTruthy();
     expect(screen.queryByText("Snoozed")).toBeNull();

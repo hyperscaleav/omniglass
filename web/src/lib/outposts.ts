@@ -1,5 +1,6 @@
 import { entityLabel } from "./entities";
 import { api } from "../api/client";
+import type { FleetAboveBody } from "../api/api.gen";
 import type { HistoryLost } from "./delete_warning";
 import type { FilterKey } from "./predicate";
 import { query } from "@solidjs/router";
@@ -14,6 +15,8 @@ export type Outpost = {
   label?: string;
   description?: string;
   location?: string;
+  // Every location above it, the one it sits in last (lib/location_path).
+  above?: FleetAboveBody[] | null;
   enrolled: boolean;
   enrolled_at?: string;
   last_heartbeat_at?: string;

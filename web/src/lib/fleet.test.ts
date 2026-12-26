@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { ancestors, childrenIndex, locationIndex, type FleetView } from "./fleet";
+import { childrenIndex, type FleetView } from "./fleet";
 import { uuidFor } from "./testids";
 
 // The fixture: two roots of different depth, no level in common below the
@@ -58,12 +58,6 @@ const view: FleetView = {
     },
   ],
 } as unknown as FleetView;
-
-describe("ancestors", () => {
-  it("reads root first, which is the order the breadcrumb renders", () => {
-    expect(ancestors(uuidFor("l-r1"), locationIndex(view)).map((l) => l.name)).toEqual(["hq", "hq-b1", "hq-r1"]);
-  });
-});
 
 describe("childrenIndex", () => {
   it("inverts the parent pointers, so a location knows what sits beneath it", () => {
