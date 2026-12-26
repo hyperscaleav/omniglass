@@ -172,14 +172,21 @@ func calendarTick() spec.Tick {
 // and, once subscribed, posts a room issue post for each (#2865): triggered for an issue
 // that appeared, cleared, in the words that clear it, for one that went. A room it
 // has not told of before is learned quietly, as a meeting already running is, so a
-// lab does not announce every issue it starts with. It returns what it now holds
-// told, every room's issues by id.
+// lab does not announce every issue it starts with. One left out of the lists posts
+// nothing and keeps the issues last told of, so what changed meanwhile is posted
+// once it is back. It returns what it now holds told, every room's issues by id.
 func announceIssues(d spec.Component, rooms map[string]any, subscribed bool, now time.Time) map[string]any {
 	told, _ := d.Read(pathIssues).(map[string]any)
 	out := map[string]any{}
 	left := roomsLeftOut(d)
 	for _, r := range roomsFrom(d, rooms) {
 		was, known := told[r.id].([]any)
+		if left[r.id] {
+			if known {
+				out[r.id] = was
+			}
+			continue
+		}
 		list := make([]any, len(r.issues))
 		for i, s := range r.issues {
 			list[i] = s
@@ -195,12 +202,12 @@ func announceIssues(d spec.Component, rooms map[string]any, subscribed bool, now
 		has := map[string]bool{}
 		for _, s := range r.issues {
 			has[s] = true
-			if k, ok := issueKinds[s]; ok && !had[s] && !left[r.id] {
+			if k, ok := issueKinds[s]; ok && !had[s] {
 				post(d, eventIssue, issueBody(r, k, issueTriggered, now))
 			}
 		}
 		for _, v := range was {
-			if k, ok := issueKinds[fmt.Sprint(v)]; ok && !has[k.issue] && !left[r.id] {
+			if k, ok := issueKinds[fmt.Sprint(v)]; ok && !has[k.issue] {
 				post(d, eventIssue, issueBody(r, k, issueCleared, now))
 			}
 		}
