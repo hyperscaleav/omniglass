@@ -124,7 +124,7 @@ export default function AlarmDetail(props: {
           <KVStacked label={a().systems!.length === 1 ? "System" : "Systems"} value={<span class="flex flex-wrap gap-x-2">{a().systems!.map((name, i) => <Name href={a().system_ids?.[i] ? `/systems/${a().system_ids![i]}` : undefined}>{name}</Name>)}</span>} />
         </Show>
         <Show when={(a().above ?? []).length > 0}>
-          <div class="col-span-2"><KVStacked label="Location" value={<LocationPath steps={pathOf(undefined, a())} data-testid="alarm-location" class="text-xs" />} /></div>
+          <div class="col-span-2"><KVStacked label="Location" value={<LocationPath steps={pathOf(undefined, a())} data-testid="alarm-location" linkClass="link" class="text-xs" />} /></div>
         </Show>
         <Show when={a().raised_by_rule}>
           {(rule) => <KVStacked label={a().raised_by_rule_kind === "system_event_rule" ? "Raised by system rule" : "Raised by rule"} value={<Name href={ruleHrefOf(a(), rule())}>{rule()}</Name>} />}

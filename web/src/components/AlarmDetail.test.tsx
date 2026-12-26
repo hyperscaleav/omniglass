@@ -73,6 +73,14 @@ describe("an alarm in the side panel", () => {
     expect(screen.getByTestId("alarm-scheduled-by").querySelector("a")!.getAttribute("href")).toMatch(new RegExp(`/components/${BID}$`));
   });
 
+  it("underlines a location the reader may open, as every link here is, and leaves the others plain", async () => {
+    await mount({ ...onComponent, above: [{ name: "hq", label: "HQ" }, { name: "floor-2", label: "Floor 2", id: "f2" }] } as Alarm);
+    const place = screen.getByTestId("alarm-location");
+    const links = [...place.querySelectorAll("a")];
+    expect(links.map((l) => l.textContent)).toEqual(["Floor 2"]);
+    expect(links[0].classList.contains("link")).toBe(true);
+  });
+
   it("keeps what the row knew when the record cannot be read", async () => {
     const { server } = await mount({ ...onComponent, above: [{ name: "hq", label: "HQ" }, { name: "floor-2", label: "Floor 2" }] } as Alarm);
     server.set("/components/{name}/alarms", () => new Response("{}", { status: 502 }));
