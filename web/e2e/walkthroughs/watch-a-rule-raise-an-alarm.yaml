@@ -10,7 +10,7 @@
 # has to find the panel down, the rule then holds for its seeded 15s fire
 # sustain (internal/seed/event_rules.yaml), and the alarm opens on the server's
 # next sweep. So the panel is unplugged in setup, off camera: with the clicks
-# that unplug it on camera the recording ran past the 60s limit of the time. Those clicks
+# that unplug it on camera the recording ran past the old 60s limit. Those clicks
 # are break-a-device-in-one-click's to show.
 #
 # The system's view refreshes on its own (#940), so it is opened in the page,
