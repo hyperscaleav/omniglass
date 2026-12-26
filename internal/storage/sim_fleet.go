@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"sync"
 
 	"github.com/jackc/pgx/v5"
@@ -219,6 +220,27 @@ func simulatedHost(params []byte) string {
 	return addr.Unmap().String()
 }
 
+// checkSimAddressSpelling refuses a simulated address written any other way than
+// plainly (::ffff:127.60.0.2, say), so each has one spelling and the checks and
+// reads that compare them by text cannot miss one.
+func checkSimAddressSpelling(params []byte) error {
+	host := simulatedHost(params)
+	var p struct {
+		Target string `json:"target"`
+	}
+	if _ = json.Unmarshal(params, &p); host == "" || TargetHost(p.Target) == host {
+		return nil
+	}
+	return fmt.Errorf("params.target: write the simulated address as %s", host)
+}
+
+// simAddressUsersSQL is the components, other than $2, with an endpoint aimed at
+// the simulated address $1, read by endpoint_sim_host_idx.
+const simAddressUsersSQL = `
+	select distinct component::text from endpoint
+	where params->>'target' like '127.60.%' and split_part(params->>'target', ':', 1) = $1
+	  and component is not null and ($2::uuid is null or component <> $2::uuid)`
+
 // checkSimAddressReach refuses an endpoint aimed at a simulated address that a
 // component outside the caller's reach already uses (ADR-4076), since one
 // simulation answers for every component at an address. Another component there
@@ -241,35 +263,18 @@ func checkSimAddressReach(ctx context.Context, tx pgx.Tx, component *string, par
 	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext($1))`, simAddressClaimKey); err != nil {
 		return fmt.Errorf("storage: take sim address claim lock: %w", err)
 	}
-	// The pattern is every spelling of an address simulatedHost can read as a
-	// simulated one, and is endpoint_sim_target_idx's own, so the read never walks
-	// the endpoints of real components. simulatedHost then decides.
-	rows, err := tx.Query(ctx, `
-		select component::text, params from endpoint
-		where component is not null and ($1::uuid is null or component <> $1::uuid)
-		  and params->>'target' ~* '127\.60\.|ffff:'`, component)
+	rows, err := tx.Query(ctx, simAddressUsersSQL, host, component)
 	if err != nil {
 		return fmt.Errorf("storage: components at sim address: %w", err)
 	}
-	defer rows.Close()
-	var others []string
-	for rows.Next() {
-		var id string
-		var target []byte
-		if err := rows.Scan(&id, &target); err != nil {
-			return fmt.Errorf("storage: scan component at sim address: %w", err)
-		}
-		if simulatedHost(target) == host {
-			others = append(others, id)
-		}
-	}
-	if err := rows.Err(); err != nil {
+	others, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
 		return fmt.Errorf("storage: components at sim address: %w", err)
 	}
 	if len(others) == 0 {
 		return nil
 	}
-	ids := others
+	ids := slices.Clone(others)
 	if component != nil {
 		ids = append(ids, *component)
 	}

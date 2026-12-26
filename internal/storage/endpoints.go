@@ -558,7 +558,14 @@ func (p *PG) GetEndpoint(ctx context.Context, ref string, read scope.Set) (*Endp
 // spec.ComponentRead is ErrEndpointComponentNotFound (one 422 for both), and a
 // readable one outside create is ErrEndpointComponentOutOfScope (a 403), the
 // three-way split of endpointComponentID (#3022, ADR-1964).
+//
+// It is retried whole on a deadlock abort (retryDeadlock), as CreatePlan is: the
+// two can take the simulated address lock and an event rule's row in turn.
 func (p *PG) CreateEndpoint(ctx context.Context, actorID string, spec EndpointSpec, create scope.Set) (*Endpoint, error) {
+	return retryDeadlock(ctx, func() (*Endpoint, error) { return p.createEndpointOnce(ctx, actorID, spec, create) })
+}
+
+func (p *PG) createEndpointOnce(ctx context.Context, actorID string, spec EndpointSpec, create scope.Set) (*Endpoint, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin create endpoint: %w", err)
@@ -671,6 +678,9 @@ func (p *PG) createEndpointTx(ctx context.Context, tx pgx.Tx, actorID string, sp
 				return nil, err
 			}
 		}
+	}
+	if err := checkSimAddressSpelling(params); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrEndpointParamsInvalid, err)
 	}
 	if err := checkSimAddressReach(ctx, tx, componentID, params, simReach{endpoints: create, simulations: spec.SimulationUpdate}); err != nil {
 		return nil, err
@@ -856,6 +866,9 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 		}
 	}
 	// An edit that leaves the address alone aims the endpoint at nothing new.
+	if err := checkSimAddressSpelling(params); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrEndpointPatchInvalid, err)
+	}
 	if params != nil && simulatedHost(params) != simulatedHost(before.Params) {
 		if err := checkSimAddressReach(ctx, tx, before.ComponentID, params, simReach{endpoints: action, simulations: patch.SimulationUpdate}); err != nil {
 			return nil, err

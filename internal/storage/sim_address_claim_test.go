@@ -11,6 +11,8 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/accesspath"
+	"github.com/jackc/pgx/v5"
 )
 
 // TestSimAddressClaim proves two driver attaches aimed at one simulated
@@ -435,5 +437,28 @@ func TestSimAddressReach(t *testing.T) {
 	// One who changes no simulation gains none by sharing an address in reach.
 	if _, err := probe("mine", "icmp", "127.60.0.1", both); err != nil {
 		t.Errorf("probe aimed at an address in reach: %v", err)
+	}
+}
+
+// TestSimAddressUsersReadByIndex holds the read of who uses a simulated address
+// to its own index, so it never walks the endpoints of real components.
+func TestSimAddressUsersReadByIndex(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, storagetest.NewDSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	plan, err := accesspath.Explain(ctx, conn, storage.ExportSimAddressUsersSQL, "127.60.0.2", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scans := plan.Scans("endpoint")
+	if len(scans) != 1 || scans[0].Index != "endpoint_sim_host_idx" || scans[0].Disabled || !strings.Contains(scans[0].Cond, "split_part") {
+		t.Errorf("the read does not search endpoint_sim_host_idx by the address:\n\t%s", plan)
 	}
 }

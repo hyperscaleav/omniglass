@@ -560,7 +560,7 @@ func TestAnEndpointIsAimedOnlyAtASimulationInReach(t *testing.T) {
 
 	_, before := s.changes()
 	for _, who := range []string{"operator on the location", "admin on the location", "deploy on the location", "operator on the component", "viewer everywhere, operator on", "endpoints everywhere, operator on"} {
-		for _, to := range []string{"127.60.0.2", "127.60.0.2:8080", "[::ffff:127.60.0.2]:8080"} {
+		for _, to := range []string{"127.60.0.2", "127.60.0.2:8080"} {
 			body := map[string]any{"component": s.ids["panel-in"], "transport": "icmp", "outpost": outpost, "params": target(to)}
 			if strings.Contains(to, ":") {
 				body["transport"] = "ssh"
@@ -572,6 +572,11 @@ func TestAnEndpointIsAimedOnlyAtASimulationInReach(t *testing.T) {
 	}
 	for _, who := range []string{"operator on the component", "viewer everywhere, operator on", "endpoints everywhere, operator on"} {
 		refused(who, http.MethodPatch, endpointOf("panel-in"), map[string]any{"params": target("127.60.0.2:51325")})
+	}
+	// A simulated address has one spelling, for everyone.
+	for _, to := range []string{"[::ffff:127.60.0.2]:22", "[::FFFF:7f3c:2]:22"} {
+		s.c.do(s.tok["operator everywhere"], http.MethodPost, "/endpoints", map[string]any{"component": s.ids["panel-in"], "transport": "ssh", "outpost": outpost, "params": target(to)}, http.StatusUnprocessableEntity)
+		s.c.do(s.tok["operator everywhere"], http.MethodPatch, endpointOf("panel-in"), map[string]any{"params": target(to)}, http.StatusBadRequest)
 	}
 	if _, after := s.changes(); after != before {
 		t.Errorf("the refusals wrote %d audit rows, want none", after-before)
