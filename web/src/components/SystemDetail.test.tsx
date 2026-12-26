@@ -1020,6 +1020,25 @@ describe("a system's Relationships panel (#3632)", () => {
   });
 });
 
+describe("where a system inside another is", () => {
+  // The outer system's location stands in for one the inner system does not have
+  // (#4030), and the card says which it is.
+  const cardOf = async (inherited: boolean) => {
+    await mountPage(undefined, world({ fleet: { ...view, systems: [{ ...view.systems![0], location_inherited: inherited || undefined }, { ...view.systems![0], id: uuidFor("sd-outer"), name: "hall", label: "Hall", dots: [] }] } }));
+    return screen.findByTestId("location-card");
+  };
+
+  it("marks the location as the outer system's", async () => {
+    const card = await cardOf(true);
+    expect(within(card).getByRole("link", { name: "Boardroom A" })).toBeTruthy();
+    expect(within(card).getByTestId("location-provenance")).toHaveTextContent(/^from the system it is in$/);
+  });
+
+  it("marks nothing on a location of its own", async () => {
+    expect(within(await cardOf(false)).queryByTestId("location-provenance")).toBeNull();
+  });
+});
+
 // The page shows the health the server recorded, its reason and its root, and
 // works nothing out from the slots (#3645). A child system in a slot is a
 // system everywhere on the page.

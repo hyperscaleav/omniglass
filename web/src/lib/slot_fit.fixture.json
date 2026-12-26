@@ -1,0 +1,31 @@
+{
+  "types": [
+    { "name": "fit-screen" },
+    { "name": "fit-projector", "parent": "fit-screen" },
+    { "name": "fit-laser", "parent": "fit-projector" },
+    { "name": "fit-speaker" }
+  ],
+  "products": [
+    { "name": "fit-panel", "type": "fit-screen" },
+    { "name": "fit-beam", "type": "fit-projector" },
+    { "name": "fit-beam-pro", "type": "fit-laser" },
+    { "name": "fit-horn", "type": "fit-speaker" }
+  ],
+  "slots": [
+    { "name": "anything", "types": [], "products": [], "fits": ["fit-panel", "fit-beam", "fit-beam-pro", "fit-horn"] },
+    { "name": "screens", "types": ["fit-screen"], "products": [], "fits": ["fit-panel", "fit-beam", "fit-beam-pro"] },
+    { "name": "projectors-or-speakers", "types": ["fit-projector", "fit-speaker"], "products": [], "fits": ["fit-beam", "fit-beam-pro", "fit-horn"] },
+    { "name": "one-product", "types": [], "products": ["fit-beam"], "fits": ["fit-beam"] },
+    { "name": "type-and-product", "types": ["fit-screen"], "products": ["fit-beam", "fit-horn"], "fits": ["fit-beam"] }
+  ],
+  "standards": ["fit-half", "fit-huddle"],
+  "children": [
+    { "name": "fit-child-half", "standard": "fit-half" },
+    { "name": "fit-child-huddle", "standard": "fit-huddle" },
+    { "name": "fit-child-none" }
+  ],
+  "childSlots": [
+    { "name": "any-system", "standards": [], "fits": ["fit-child-half", "fit-child-huddle", "fit-child-none"] },
+    { "name": "halves", "standards": ["fit-half"], "fits": ["fit-child-half"] }
+  ]
+}

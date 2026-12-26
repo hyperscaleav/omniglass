@@ -272,6 +272,23 @@ describe("what you can and cannot open", () => {
     expect(o.roots[0].children.map((c) => [c.chain[0].label, c.plain])).toEqual([["Main", true]]);
   });
 
+  // The fleet view places it where the outer system is (#4030); its component,
+  // with no location of its own, stays beneath it.
+  it("draws a system inside another at the outer one's place, whether or not you can open it", () => {
+    const loose = { components: [{ id: uuidFor("mic"), name: "mic", label: "Stage Mic", system_count: 1, system_id: uuidFor("stage") }] };
+    const rows = (o: ReturnType<typeof buildOutline>) => o.roots.map((r) => r.groups.map((g) => [g.system?.label, g.components.map((c) => c.label)]));
+    const owner = buildOutline(input({
+      locations: [loc("main", "Main", "building")],
+      systems: [sys("hall", "Hall AV", "main", "healthy"), { ...sys("stage", "Stage AV", "main", "healthy", [dot("mic")]), location_inherited: true }],
+    }, loose));
+    expect(owner.unplaced).toBeNull();
+    expect(rows(owner)).toEqual([[["Hall AV", []], ["Stage AV", ["Stage Mic"]]]]);
+    const inner = buildOutline(input({ systems: [{ ...below("stage", "Stage AV", hq, "healthy", [dot("mic")]), location_inherited: true }] }, loose));
+    expect(inner.unplaced).toBeNull();
+    expect(roots(inner)).toEqual(["Headquarters / Main"]);
+    expect(rows(inner)).toEqual([[["Stage AV", ["Stage Mic"]]]]);
+  });
+
   it("puts a component whose system you cannot see at its own place", () => {
     const o = buildOutline(input({ components: [{ component: uuidFor("mic"), above: hq }] } as Partial<FleetView>, {
       components: [

@@ -64,7 +64,9 @@ export type ReachEndpoint = {
   // stored (#2567): refused (a datagram port that answered ICMP port-unreachable)
   // or timeout (silence).
   responsive?: (ReachState & { reason?: string }) | null;
-  authenticated?: ReachState | null;
+  // untried (#4021): the read says the login is not being tried, so value and
+  // the times are the last answer given.
+  authenticated?: (ReachState & { observed_at?: string; untried?: boolean }) | null;
   // The held session, when the endpoint has held one (#1059): its latest
   // state, when it changed, and why (lib/session reads it).
   session?: ReachSessionBody;

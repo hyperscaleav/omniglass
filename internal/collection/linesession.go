@@ -113,7 +113,7 @@ func (ld lineSessionDialer) Connect(ctx context.Context, target string, timeout 
 	if timeout <= 0 {
 		timeout = defaultSessionTimeout
 	}
-	d := newDialer(ld.guard, timeout, SessionKeepAlive)
+	d := newHeldDialer(ld.guard, timeout)
 	c, err := d.DialContext(ctx, "tcp", target)
 	if err != nil {
 		return nil, fmt.Errorf("collection: line session dial %s: %w", target, err)

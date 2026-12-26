@@ -320,8 +320,8 @@ func TestFleetAlarmLocationFallsBackToTheSystemsLocation(t *testing.T) {
 	if at := alarmAt(t, gw, rows[0]); at != "fb-hq.fb-r1" {
 		t.Errorf("alarm at %q, want fb-hq.fb-r1 through the system", at)
 	}
-	if loc, err := gw.GetLocation(ctx, "fb-r1", all); err != nil || rows[0].PlacedBy[0].LocationID != loc.ID {
-		t.Errorf("placed by %v, want fb-r1's uuid (%v)", rows[0].PlacedBy, err)
+	if loc, err := gw.GetLocation(ctx, "fb-r1", all); err != nil || rows[0].LocationID != loc.ID {
+		t.Errorf("at %q, want fb-r1's uuid (%v)", rows[0].LocationID, err)
 	}
 }
 
@@ -367,8 +367,8 @@ func TestFleetAlarmLocationFallbackIgnoresHiddenSameNamedSystems(t *testing.T) {
 	if len(rows[0].SystemIDs) != 1 || rows[0].SystemIDs[0] != visible.ID {
 		t.Fatalf("system ids %v, want only the visible twin", rows[0].SystemIDs)
 	}
-	if len(rows[0].PlacedBy) != 0 {
-		t.Errorf("placed by %v, leaked from the hidden twin in hid-vault", rows[0].PlacedBy)
+	if rows[0].LocationID != "" {
+		t.Errorf("at %q, leaked from the hidden twin in hid-vault", rows[0].LocationID)
 	}
 }
 
@@ -415,14 +415,14 @@ func TestFleetAlarmSystemsAndIDsStayAlignedForSameNamedSystems(t *testing.T) {
 	}
 }
 
-// alarmAt is where the first row an alarm takes its location from puts it: the
+// alarmAt is where an alarm is: the
 // names of the locations down to it, dotted, or empty for one placed nowhere.
 func alarmAt(t *testing.T, gw storage.Gateway, a storage.Alarm) string {
 	t.Helper()
-	if len(a.PlacedBy) == 0 {
+	if a.LocationID == "" {
 		return ""
 	}
-	id := a.PlacedBy[0].LocationID
+	id := a.LocationID
 	above, err := gw.LocationPaths(context.Background(), []string{id}, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("location path: %v", err)

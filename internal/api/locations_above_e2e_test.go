@@ -103,6 +103,7 @@ func TestEveryReadThatSaysWhereAThingIsNamesTheLocationsAbove(t *testing.T) {
 	all := []map[string]any{open("hq", "Headquarters"), open("hq-main", "Main"), open("hq-floor", "Floor 3"), open("hq-room", "Room 301")}
 	// The room alone is one this reader may open.
 	inRoom := append(closed[:3:3], open("hq-room", "Room 301"))
+	inVault := append(closed[:3:3], ref("hq-vault", "Secret Vault"))
 	at := func(kind, name string) grant { return grant{role: "viewer", scopeKind: kind, scopeID: ids[name]} }
 
 	type places map[string][]map[string]any
@@ -120,6 +121,8 @@ func TestEveryReadThatSaysWhereAThingIsNamesTheLocationsAbove(t *testing.T) {
 		outer []string
 		// words of a sibling, a type, a tag or a health no answer may hold.
 		words bool
+		// told are the words among those that name a location above a row.
+		told []string
 	}{
 		{
 			who: "one-system", grants: []grant{at("system", "boardroom")},
@@ -160,10 +163,11 @@ func TestEveryReadThatSaysWhereAThingIsNamesTheLocationsAbove(t *testing.T) {
 			refused: []string{"hq", "hq-main", "hq-floor", "hq-room"}, words: true,
 		},
 		{
-			// The first system's location is one this reader may not be told, so the
-			// second one, which has its own, says it.
+			// The first system by name has no location of its own: it is where the
+			// system around it is, which this reader may not open (#4030).
 			who: "shared-and-its-systems", grants: []grant{at("component", "shared"), at("system", "a-inner"), at("system", "boardroom")},
-			components: places{"shared": nil}, alarms: places{"shared": closed, "boardroom": closed, "a-inner": nil},
+			components: places{"shared": nil}, alarms: places{"shared": inVault, "boardroom": closed, "a-inner": inVault},
+			told:    []string{"Secret Vault", "hq-vault"},
 			refused: []string{"hq", "hq-main", "hq-floor", "hq-room", "hq-vault"}, words: true,
 		},
 		{
@@ -251,8 +255,12 @@ func TestEveryReadThatSaysWhereAThingIsNamesTheLocationsAbove(t *testing.T) {
 					}
 				}
 				if tc.words {
+					said := string(raw)
+					for _, name := range tc.told {
+						said = strings.ReplaceAll(said, name, "")
+					}
 					for _, word := range []string{"Secret", "hq-annex", "hq-vault", "campus", "building", "hidden-tag", "above-key", `"health"`, "location_type"} {
-						if strings.Contains(string(raw), word) {
+						if strings.Contains(said, word) {
 							t.Errorf("%s: the answer says %q, a fact of a location its reader may not open: %s", what, word, raw)
 						}
 					}

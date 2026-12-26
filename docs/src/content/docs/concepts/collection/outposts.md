@@ -433,7 +433,9 @@ recycles: trusted on first use and published as `tls-certificate`, replaced by a
 delivers, forgotten when the worklist withdraws it (the ssh host key likewise)
 ([tls](/concepts/collection/transports/#tls)).
 
-A held session's reconnect, backoff and keepalive are fixed. The held transports are the line protocol
+A held session's reconnect, backoff and keepalive are fixed. A pulled cable closes nothing, so a
+held connection also gives up on a peer that has acknowledged nothing for 45 seconds, idle or with a
+message waiting. A healthy peer acknowledges even when it has nothing to say, so a quiet one stays up. The held transports are the line protocol
 over tcp, the http stream and the websocket
 ([ADR-0153](/developer/architecture/decisions/adr-0153/)).
 
@@ -575,6 +577,7 @@ so an outpost keeping its schedule logs nothing.
 
 ## Limits today
 
+- **A silent component is noticed fastest on Linux.** The 45 second limit on a held connection is Linux's. On macOS and Windows an idle connection takes about 2.5 minutes, and one with a message waiting can read up for about 15. Tracked in [#4059](https://github.com/hyperscaleav/omniglass/issues/4059).
 - **Cadence is the driver's.** A poll's interval is its driver's `schedule.every`; an operator cannot override it. Tracked in [#1373](https://github.com/hyperscaleav/omniglass/issues/1373).
 - **One reply carries the whole worklist.** An outpost's worklist is capped by the bus's `max_payload` (1 MB), so one outpost can run only so much. Tracked in [#2606](https://github.com/hyperscaleav/omniglass/issues/2606).
 - **A command waits for the heartbeat.** The outpost pulls commands on its heartbeat, so a command can wait up to one heartbeat before it runs. Tracked in [#1635](https://github.com/hyperscaleav/omniglass/issues/1635).

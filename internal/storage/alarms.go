@@ -106,16 +106,16 @@ type Alarm struct {
 	// root cleared and it was still failing once its rule's fire sustain had
 	// run since. RootAlarmID stays, as history. nil otherwise.
 	PromotedAt *time.Time
-	// PlacedBy and Systems are the fleet queue's context (#2333), read by
-	// ListFleetAlarms alone and empty on every other read. PlacedBy is what says
-	// where the alarm is, best first: its component, or the nearest one it sits
-	// in that has a location, else each system it is in that has one. Whoever may
-	// read the alarm's own component is told where it is, even by one above it they
-	// may not open; a system says it only to whoever may read that system
-	// (ADR-3888). Systems are the names of the systems the component is a member
-	// of.
-	PlacedBy []AlarmPlacement
-	Systems  []string
+	// LocationID and Systems are the fleet queue's context (#2333), read by
+	// ListFleetAlarms alone and empty on every other read. LocationID is where the
+	// alarm is: its component's location, or that of the nearest component above it
+	// with one, else that of the first system it is in that is anywhere. Whoever may
+	// read the alarm is told where it is, even at a location they may not open
+	// (ADR-3888), so what names it to them goes through LocationPaths. Empty for one
+	// placed nowhere the caller may be told of. Systems are the names of the systems
+	// the component is a member of.
+	LocationID string
+	Systems    []string
 	// SystemIDs are those systems' uuids, parallel to Systems, so a console link
 	// addresses the one system rather than a name two locations may share.
 	SystemIDs []string
@@ -925,7 +925,7 @@ func (p *PG) ListFleetAlarms(ctx context.Context, read, systemRead scope.Set, fi
 		last := out[limit-1]
 		next = encodeAlarmCursor(alarmCursor{rank: ranks[limit-1], raisedAt: last.RaisedAt, id: last.ID})
 	}
-	if err := p.attachAlarmPlacements(ctx, out); err != nil {
+	if err := p.attachAlarmLocations(ctx, out); err != nil {
 		return nil, "", err
 	}
 	if err := p.attachAlarmSlots(ctx, p.pool, out, read, systemRead); err != nil {
@@ -934,47 +934,36 @@ func (p *PG) ListFleetAlarms(ctx context.Context, read, systemRead scope.Set, fi
 	return out, next, nil
 }
 
-// AlarmPlacement is a row an alarm takes its location from (its tier, component
-// or system, and its id), and that location.
-type AlarmPlacement struct {
-	Kind       string
-	ID         string
-	LocationID string
-}
-
-// attachAlarmPlacements fills each alarm's PlacedBy. A component placed only
+// attachAlarmLocations fills each alarm's LocationID. A component placed only
 // through its systems sits where they do (#2426): it reads only each alarm's own
 // SystemIDs, the systems the caller may read, so a hidden system never says
-// where a component is. One batched walk a tier for the whole page.
-func (p *PG) attachAlarmPlacements(ctx context.Context, alarms []Alarm) error {
+// where a component is. One statement a tier for the whole page.
+func (p *PG) attachAlarmLocations(ctx context.Context, alarms []Alarm) error {
 	var comps, systems []string
 	for _, a := range alarms {
 		if a.ComponentID != "" {
 			comps = append(comps, a.ComponentID)
 		}
 	}
-	at, err := nearestPlaced(ctx, p.pool, componentTable, comps)
+	at, err := componentPlaces(ctx, p.pool, comps)
 	if err != nil {
 		return err
 	}
 	for i := range alarms {
-		if r, ok := at[alarms[i].ComponentID]; ok {
-			alarms[i].PlacedBy = []AlarmPlacement{{Kind: "component", ID: r.ID, LocationID: r.LocationID}}
-		} else {
+		if alarms[i].LocationID = at[alarms[i].ComponentID].LocationID; alarms[i].LocationID == "" {
 			systems = append(systems, alarms[i].SystemIDs...)
 		}
 	}
-	if at, err = nearestPlaced(ctx, p.pool, systemTable, systems); err != nil {
+	places, err := systemPlaces(ctx, p.pool, systems)
+	if err != nil {
 		return err
 	}
 	for i := range alarms {
-		if len(alarms[i].PlacedBy) > 0 {
-			continue
-		}
 		for _, id := range alarms[i].SystemIDs {
-			if r, ok := at[id]; ok {
-				alarms[i].PlacedBy = append(alarms[i].PlacedBy, AlarmPlacement{Kind: "system", ID: r.ID, LocationID: r.LocationID})
+			if alarms[i].LocationID != "" {
+				break
 			}
+			alarms[i].LocationID = places[id]
 		}
 	}
 	return nil

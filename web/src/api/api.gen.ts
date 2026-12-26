@@ -5637,10 +5637,20 @@ export type SlotServiceBody = {
 
 export type EffectiveSlotBody = {
   /**
+     * accepted_standards' ids, index for index
+     * @nullable
+     */
+  accepted_standard_ids: string[] | null;
+  /**
      * For a slot that holds systems: the standards a filling system must be built to; empty accepts any system, built to a standard or not
      * @nullable
      */
   accepted_standards: string[] | null;
+  /**
+     * accepted_types' ids, index for index: what the assignment check compares, since an operator's type may share a shipped type's name
+     * @nullable
+     */
+  accepted_type_ids: string[] | null;
   /**
      * The component_types a filling component's product must be classified within (self or a descendant); empty accepts any type
      * @nullable
@@ -5669,6 +5679,11 @@ export type EffectiveSlotBody = {
   holds: EffectiveSlotBodyHolds;
   label: string;
   name: string;
+  /**
+     * pinned_products' ids, index for index
+     * @nullable
+     */
+  pinned_product_ids: string[] | null;
   /**
      * If set, a filling component's product must be one of these; empty accepts any product of an accepted type
      * @nullable
@@ -6799,8 +6814,10 @@ export type FleetSystemBody = {
   /** The system's uuid, the address a renderer navigates by */
   id: string;
   label: string;
-  /** The uuid of the location this system is placed at; absent when it is placed nowhere or at a location the caller may not read (above then says where it is) */
+  /** The uuid of the location this system is at: its own or, when it has none, that of the nearest system above it that has one (location_inherited says so). Absent when neither has one, or when the caller may not read the location (above then says where it is) */
   location?: string;
+  /** True when the system has no location of its own, and location or above is where the system it belongs to is. Absent otherwise */
+  location_inherited?: boolean;
   name: string;
 };
 
@@ -10912,12 +10929,14 @@ export const ReachEndpointBodyPending = {
 } as const;
 
 export type ReachReadingBody = {
-  /** When the reading was last observed: the last probe run that delivered it, which advances while the reading stands still (ts is when it last changed). Absent until a probe run delivers it, and on the responsive reading while a refusal holds that rung, which the probe then no longer climbs */
+  /** When the reading was last observed: the last run that delivered it, which advances while the reading stands still (ts is when it last changed). On the authenticated reading it is when that answer was last given. Absent until a run delivers it, on the responsive reading while a refusal holds that rung, which the probe then no longer climbs, and on the authenticated reading while the sign-in itself is refused, which is then not sent again */
   observed_at?: string;
   /** Why the transport rung reads as it does (endpoint-responsive-reason), on a udp or snmp endpoint's responsive reading: refused (the port answered ICMP port-unreachable, so it is closed), timeout (silence, which proves nothing about the host), or responded. Absent on a reading stored before the outpost wrote a reason */
   reason?: string;
   /** When the reachability last changed: one is stored only on a transition, so an endpoint's freshness is last_seen, not this */
   ts: string;
+  /** On the authenticated reading only: true while the sign-in is not being tried, because the transport rung under it is down (the responsive reading, else the tcp connect) or a refusal holds that rung. value, ts and observed_at then carry the last answer given, not a current one. A refusal of the sign-in itself does not set it: that answer stands */
+  untried?: boolean;
   /** The latest stored reachability value (up/down) */
   value: string;
 };

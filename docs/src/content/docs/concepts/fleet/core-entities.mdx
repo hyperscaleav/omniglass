@@ -38,7 +38,7 @@ A system is the logical grouping the business cares about; a location is the phy
 location holds exactly one system the two coincide, and the console shows them as one detail view
 ([ADR-0139](/developer/architecture/decisions/adr-0139/)).
 A component joins a system through membership ([below](#membership-what-a-slot-attaches-to)), and
-may also carry a location of its own. A system's location is optional, and a component's location is only what was explicitly set. A component inside another, with none of its own, is shown where the nearest one above it with a location is.
+may also carry a location of its own. A location is optional for both. A system inside another system, or a component inside another component, with none of its own, is where the nearest one above it with a location is.
 
 <SchemaTable
   table="component"

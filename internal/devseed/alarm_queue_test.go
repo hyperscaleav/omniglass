@@ -76,8 +76,7 @@ func TestAlarmQueueAtStormScale(t *testing.T) {
 	}
 	no := false
 	timed("unacknowledged and not snoozed", storage.AlarmFilter{Acknowledged: &no, Snoozed: &no}, 100)
-	if len(first[0].PlacedBy) > 0 {
-		at := first[0].PlacedBy[0].LocationID
+	if at := first[0].LocationID; at != "" {
 		above, err := gw.LocationPaths(ctx, []string{at}, all)
 		if err != nil || len(above[at]) == 0 {
 			t.Fatalf("locations above the first row: %v (%v)", above, err)

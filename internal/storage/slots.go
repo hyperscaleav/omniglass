@@ -213,6 +213,13 @@ type EffectiveSlot struct {
 	// QuorumOverridden whether the system overrides it.
 	QuorumDefault    int
 	QuorumOverridden bool
+	// AcceptedTypeIDs, PinnedProductIDs and AcceptedStandardIDs are the ids of
+	// AcceptedTypes, PinnedProducts and AcceptedStandards, index for index:
+	// what the assignment guard compares, since two catalog rows can share a
+	// name (#4009).
+	AcceptedTypeIDs     []string
+	PinnedProductIDs    []string
+	AcceptedStandardIDs []string
 	// RouteInstances is AssignedTo's route instance, index for index: the
 	// control processor output feeding each occupant (#3206), empty where
 	// none is set.
@@ -610,6 +617,16 @@ func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read, compRe
 		       coalesce((select array_agg(pr.name order by pr.name)
 		                   from system_slot_product rp join product pr on pr.id = rp.product_id
 		                  where rp.slot_id = slots.id), '{}') as products,
+		       -- the ids the guard compares, in the names' order (#4009)
+		       coalesce((select array_agg(ct.id::text order by ct.name, ct.id)
+		                   from system_slot_type rt join component_type ct on ct.id = rt.component_type_id
+		                  where rt.slot_id = slots.id), '{}') as type_ids,
+		       coalesce((select array_agg(pr.id::text order by pr.name, pr.id)
+		                   from system_slot_product rp join product pr on pr.id = rp.product_id
+		                  where rp.slot_id = slots.id), '{}') as product_ids,
+		       coalesce((select array_agg(st.id::text order by st.name, st.id)
+		                   from system_slot_standard ss join standard st on st.id = ss.standard_id
+		                  where ss.slot_id = slots.id), '{}') as standard_ids,
 		       coalesce((select array_agg(coalesce(ac.name, cs.name) order by ra.position)
 		                   from `+fillRows+` ra left join component ac on ac.id = ra.component_id
 		                   left join system cs on cs.id = ra.child_system_id
@@ -638,7 +655,7 @@ func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read, compRe
 			&e.Alternate, &e.FromStandard, &e.CreatedAt, &e.UpdatedAt,
 			&e.ExpectedInput, &e.ExpectedInputDefault, &e.ExpectedInputOverridden,
 			&e.QuorumDefault, &e.QuorumOverridden, &e.RouteInstances,
-			&e.AcceptedTypes, &e.PinnedProducts, &e.AssignedTo, &e.Positions, &e.AssignedCount, &e.Holds, &e.AcceptedStandards, &e.Services); err != nil {
+			&e.AcceptedTypes, &e.PinnedProducts, &e.AcceptedTypeIDs, &e.PinnedProductIDs, &e.AcceptedStandardIDs, &e.AssignedTo, &e.Positions, &e.AssignedCount, &e.Holds, &e.AcceptedStandards, &e.Services); err != nil {
 			return nil, fmt.Errorf("storage: scan effective slot: %w", err)
 		}
 		out = append(out, e)

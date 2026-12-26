@@ -275,8 +275,8 @@ keyed by the endpoint's id and runs on its own:
 - **operate**: it reads `up`. Polls and commands borrow the held connection instead of dialing; one
   reader goroutine owns it. The connection's first ask waits out a **connect quiet window**
   (`session.connect_quiet`, default 250ms) so a slow banner is never taken as the first answer.
-- **recover**: a drop (the peer closed, a read failed, the keepalive gave up, an unshaped answer timed
-  out) reads `recovering` at once and redials with a jittered exponential backoff, 250ms doubling to
+- **recover**: a drop (the peer closed, a read failed, the peer acknowledged nothing for 45 seconds,
+  an unshaped answer timed out) reads `recovering` at once and redials with a jittered exponential backoff, 250ms doubling to
   30s with 20% jitter. Five consecutive failed attempts read `down`, where an attempt also fails if its
   connection drops unanswered within 10s, so a device that accepts and then says nothing never reads
   `up`. An answered exchange forgives the failures before it.
@@ -376,6 +376,13 @@ verified bottom up on one ladder
   or, where no open port can be detected (udp, snmp), the driver's named request answered. A wrong host
   or port fails here, retryably, and never reads as auth.
 - **authenticated**: the session rung, attempted only when the transport rung passes.
+
+So while the transport rung is down, the sign-in is not being tried, and the last answer is an old
+one. The reachability read says so: its `authenticated` reading carries `untried: true`, with that
+last `value`, `ts` (when it last changed) and `observed_at` (when it was last given). The console, the
+CLI and MCP all read this one answer. The stored `endpoint-authenticated` history does not change. A
+refusal holding the transport rung reads the same way. A refused sign-in does not: that `no` stands,
+with `ts` alone, since nothing signs in again while it holds.
 
 The ladder is declared in the spec (`ladder.ping`, `ladder.transport`, `ladder.session`), defaulted
 from the transport, so most drivers declare nothing.

@@ -461,44 +461,17 @@ func optBool(v string) *bool {
 }
 
 // registerAlarmRoutes wires the component alarm surface.
-// alarmsPlaced is every location above each alarm, by its index. A component's own
-// chain always says where it is, by the names of the locations alone (ADR-3888). A
-// system says it only to a caller who may read that system, since where one they
-// may not read is, is not theirs to know (#3040). One check and one walk for the
-// page.
-func (a *authenticator) alarmsPlaced(ctx context.Context, gw storage.Gateway, alarms []storage.Alarm) (map[int][]fleetAboveBody, error) {
-	var from []relatedRef
-	for i := range alarms {
-		for j := range alarms[i].PlacedBy {
-			if by := &alarms[i].PlacedBy[j]; by.Kind == "system" {
-				from = append(from, relatedRef{"system", &by.ID})
-			}
-		}
-	}
-	rel, err := a.relatedReadsFor(ctx, gw, from)
-	if err != nil {
-		return nil, err
-	}
-	at := map[int]string{}
+// alarmsPlaced is every location above each alarm, by the uuid of the one it is
+// at: whoever may read an alarm is told where it is, by name alone for a location
+// they may not open (ADR-3888). One walk for the page.
+func (a *authenticator) alarmsPlaced(ctx context.Context, gw storage.Gateway, alarms []storage.Alarm) (map[string][]fleetAboveBody, error) {
 	var ids []string
 	for i := range alarms {
-		for _, by := range alarms[i].PlacedBy {
-			if by.Kind == "component" || rel.admits("system", &by.ID) {
-				at[i] = by.LocationID
-				ids = append(ids, by.LocationID)
-				break
-			}
+		if at := alarms[i].LocationID; at != "" {
+			ids = append(ids, at)
 		}
 	}
-	above, err := a.locationsAbove(ctx, gw, ids)
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[int][]fleetAboveBody, len(at))
-	for i, id := range at {
-		out[i] = above[id]
-	}
-	return out, nil
+	return a.locationsAbove(ctx, gw, ids)
 }
 
 // placeAt says where the alarm is. The location's own name, path and id go only
@@ -551,7 +524,7 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		out.Body.Alarms = make([]alarmBody, 0, len(alarms))
 		for i := range alarms {
 			b := toAlarmBody(&alarms[i])
-			b.placeAt(placed[i])
+			b.placeAt(placed[alarms[i].LocationID])
 			out.Body.Alarms = append(out.Body.Alarms, b)
 		}
 		if err := a.scrubRoots(ctx, gw, out.Body.Alarms); err != nil {
