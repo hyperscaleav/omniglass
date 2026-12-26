@@ -69,7 +69,7 @@ import { componentGlanceQuery, starredOf } from "../lib/glance";
 import { entityLabel } from "../lib/entities";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { systemSlotsQuery, SYSTEM_SLOTS_PREFIX } from "../lib/system_slots";
-import { SYSTEM_HEALTH_PREFIX, systemHealthsQuery } from "../lib/health";
+import { SYSTEM_HEALTH_PREFIX, componentHealthsQuery, systemHealthsQuery } from "../lib/health";
 import { slotsOf } from "../lib/detail";
 import { can, useMe } from "../lib/auth";
 import { describeError } from "../lib/format";
@@ -345,7 +345,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
     remove: (cid) => deleteComponent(cid),
     onDeleted: () => (props.host === "blade" ? blades.close() : navigate("/explore")),
     invalidate: () =>
-      revalidated([componentsQuery.key, fleetViewQuery.key, SYSTEM_SLOTS_PREFIX, SYSTEM_HEALTH_PREFIX, systemHealthsQuery.key]),
+      revalidated([componentsQuery.key, fleetViewQuery.key, SYSTEM_SLOTS_PREFIX, SYSTEM_HEALTH_PREFIX, systemHealthsQuery.key, componentHealthsQuery.key]),
   });
   // A blade has no gate of its own above it: the body says pending and miss.
   const pending = () => view.isPending || components.isPending;

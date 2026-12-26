@@ -6,6 +6,9 @@ import { snoozedUntilWords, timelineWhat } from "../lib/alarms";
 import { tipOf } from "../test-tip";
 import { reply, serve, type Table } from "../testing/server";
 import { ago, freezeClock } from "../testing/clock";
+import AcknowledgeButton from "./AcknowledgeButton";
+import { componentHealthsQuery } from "../lib/health";
+import { useRead } from "../lib/read";
 
 // The snooze control (#1318): a menu of durations on an unsnoozed alarm, an
 // Unsnooze on a snoozed one, nothing for a caller without alarm:snooze, and a
@@ -78,6 +81,35 @@ describe("SnoozeButton", () => {
     expect(await tipOf(getByText(snoozedUntilWords(until)))).toMatch(/snoozed by jordan/);
     fireEvent.click(getAllByRole("button", { name: "Unsnooze" })[0]);
     await waitFor(() => expect(server.callsTo("POST", "/components/disp-1/alarms/a-1:unsnooze")).toHaveLength(1));
+  });
+
+  // The Relationships tab asks for the health of a platform by name, since the fleet view
+  // has no dot for it, so the writes that refresh the fleet view refresh that read too (#4036).
+  it.each([
+    ["snoozing", "Unsnooze", { id: "a-1", snoozed_until: ago(-3_600_000), snoozed_by: "jordan" }],
+    ["acknowledging", "Acknowledge", { id: "a-1" }],
+  ])("reads the health asked for by name again after %s", async (_what, name, alarm) => {
+    const server = serve({
+      "/auth/me": { ...operator, permissions: [">"] },
+      "/components:health": { components: [{ component: "disp-1", health: "outage" }] },
+      "POST /components/{name}/alarms/{id}:unsnooze": { id: "a-1" },
+      "POST /components/{name}/alarms/{id}:acknowledge": { id: "a-1" },
+    });
+    const Page = () => {
+      const healths = useRead(componentHealthsQuery, () => ["disp-1"] as const);
+      return (
+        <>
+          <p>{healths.data?.get("disp-1")}</p>
+          <SnoozeButton componentId="disp-1" alarm={alarm} surface="a" />
+          <AcknowledgeButton componentId="disp-1" alarm={alarm} />
+        </>
+      );
+    };
+    render(() => <Page />);
+    await screen.findByText("outage");
+    expect(server.callsTo("GET", "/components:health")).toHaveLength(1);
+    fireEvent.click(await screen.findByRole("button", { name }));
+    await waitFor(() => expect(server.callsTo("GET", "/components:health")).toHaveLength(2));
   });
 
   it("offers a viewer no control, and still shows the snooze", async () => {
