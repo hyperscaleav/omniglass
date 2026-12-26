@@ -32,10 +32,12 @@ type fakeEngine struct {
 	// resolved, as another checkout's make does to omniglass:dev.
 	retag map[string]retagTo
 	// ran is the image each service's container was created from.
-	ran       map[string]string
-	created   []string
-	seedExit  int
-	seedLog   string
+	ran      map[string]string
+	created  []string
+	seedExit int
+	seedLog  string
+	// logs is what each other service has logged, by service.
+	logs      map[string]string
 	published string
 	nextID    int
 	host      HostResources
@@ -226,10 +228,11 @@ func (f *fakeEngine) Wait(ctx context.Context, id string) (int, error) {
 	return f.states[id].ExitCode, nil
 }
 func (f *fakeEngine) Logs(_ context.Context, id string, _ int) (string, error) {
-	if f.containers[id].Labels[LabelComposeService] == "seed" {
+	service := f.containers[id].Labels[LabelComposeService]
+	if service == "seed" {
 		return f.seedLog, nil
 	}
-	return "", nil
+	return f.logs[service], nil
 }
 func (f *fakeEngine) StopAndRemove(_ context.Context, id string) error {
 	f.mu.Lock()

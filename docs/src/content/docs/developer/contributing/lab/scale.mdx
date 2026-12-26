@@ -324,7 +324,11 @@ crowding its neighbors, and the polls it missed while down read as loss. The ser
 **A bring-up never hangs.** It is bounded by a timeout (20 minutes, or the hidden `--ready-timeout`),
 the seed included. Past it the lab removes everything it started and names what was not up: each
 site whose simulator never connected, and each site's components not up yet, by name and loopback
-address.
+address. A component marked `(did not start)` is one its simulator tried to start and could not.
+
+**A stuck bring-up says so early.** When nothing new has come up for two minutes, the lab prints a
+`stalled` line: the same list of what is not up, and the last warnings from each of those sites'
+outposts. It then keeps waiting, up to the same timeout.
 
 A component its simulator reports impaired (an unplugged camera left from an earlier run) is not waited on:
 the progress line counts it apart ("104 of 106 simulated components up, 2 down by an injected fault"),

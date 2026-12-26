@@ -35,6 +35,10 @@ type Runner struct {
 	// Poll is the readiness poll interval; ReadyTimeout bounds each wait.
 	Poll         time.Duration
 	ReadyTimeout time.Duration
+	// StallAfter is how long the wait for the simulated components may go
+	// with nothing new coming up before the lab says where it is stuck;
+	// zero means defaultStallAfter.
+	StallAfter time.Duration
 	// RestartGrace is how long a long-lived container may stay down before
 	// the hold calls it stopped: a restart from outside (the scale
 	// measurement restarts the server to run its retention pass, #1556) is

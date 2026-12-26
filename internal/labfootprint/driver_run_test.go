@@ -50,6 +50,10 @@ func TestASweepOutpostRunsWithoutTheSimulator(t *testing.T) {
 	if s.Sysctls["net.ipv4.ping_group_range"] != "0 65535" {
 		t.Fatalf("sysctls = %v, want the pinger's group range", s.Sysctls)
 	}
+	// The sweep's simulator shares this outpost's network (#3414).
+	if !strings.Contains(s.Sysctls["net.ipv4.ip_local_reserved_ports"], "51327") {
+		t.Fatalf("sysctls = %v, want the simulated components' ports kept from being picked", s.Sysctls)
+	}
 	if s.Cmd[0] != "outpost" || s.Cmd[1] != "run" || slices.Contains(s.Cmd, "--simulate") || slices.Contains(s.Cmd, "--impairments") {
 		t.Fatalf("cmd = %v, want outpost run without the simulator or impairments", s.Cmd)
 	}

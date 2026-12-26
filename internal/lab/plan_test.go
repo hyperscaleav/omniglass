@@ -5,11 +5,13 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/config"
 	"github.com/hyperscaleav/omniglass/internal/outpost"
 	"github.com/hyperscaleav/omniglass/internal/secret"
+	"github.com/hyperscaleav/omniglass/sim/component"
 	"github.com/hyperscaleav/omniglass/sim/simoutpost"
 	"time"
 
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -76,6 +78,51 @@ func TestPlanListenAndPort(t *testing.T) {
 	o.Listen, o.Port = "", 70000
 	if _, err := Plan(o); err == nil || !strings.Contains(err.Error(), "--port") {
 		t.Fatalf("a bad --port: %v, want a refusal naming --port", err)
+	}
+}
+
+// The outpost and its simulator share a network namespace, and the outpost
+// opens a socket for each udp endpoint on whatever free port the kernel picks,
+// on every address. Picked before the simulator starts, a simulated
+// component's own port stops every component that serves it from starting, for
+// as long as the outpost runs (#3414). So each outpost keeps the kernel off
+// every port a simulated component serves that it could pick.
+func TestPlanKeepsTheSimulatedPortsFromBeingPicked(t *testing.T) {
+	cat, err := component.Catalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := map[int]string{}
+	for _, d := range cat.Definitions() {
+		for _, f := range d.Surfaces() {
+			if f.Port >= 1024 {
+				served[f.Port] = d.ID()
+			}
+		}
+	}
+	if served[51327] == "" {
+		t.Fatalf("the simulated ports %v lack the touch panel's 51327, so this test reads the catalog wrong", served)
+	}
+	sites := testOptions()
+	sites.Scenario, sites.Systems = "corporate", 20
+	sites.SiteOutposts = []SiteOutpost{{Name: "edge-hq", Token: "a", TokenHash: "b", Components: 1}, {Name: "edge-two", Token: "c", TokenHash: "d", Components: 1}}
+	for name, o := range map[string]Options{"one outpost": testOptions(), "an outpost per site": sites} {
+		s, err := Plan(o)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		outposts := s.Outposts
+		if len(outposts) == 0 {
+			outposts = []Service{s.Outpost}
+		}
+		for _, n := range outposts {
+			reserved := strings.Split(n.Sysctls["net.ipv4.ip_local_reserved_ports"], ",")
+			for port, family := range served {
+				if !slices.Contains(reserved, strconv.Itoa(port)) {
+					t.Errorf("%s: %s reserves %v, want %s's port %d among them", name, n.Name, reserved, family, port)
+				}
+			}
+		}
 	}
 }
 
