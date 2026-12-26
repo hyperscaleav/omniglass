@@ -66,7 +66,7 @@ describe("the chip's number is the number of rows its filter leaves", () => {
   } as unknown as FleetView;
   const input = {
     view, components: [], systems: [], types: [{ name: "campus", label: "Campus", icon: "" }, { name: "room", label: "Room", icon: "" }],
-    standardLabel: (h: string) => h, productLabel: (h: string) => h,
+    standardLabel: (h: string) => h, productLabel: (h: string) => h, seesEveryComponent: true,
   };
   const keys: FilterKey<ReturnType<typeof entriesOf>[number]>[] = [
     { key: "name", type: "string", hint: "substring", get: (e) => e.search },
