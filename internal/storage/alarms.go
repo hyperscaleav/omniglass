@@ -106,15 +106,16 @@ type Alarm struct {
 	// root cleared and it was still failing once its rule's fire sustain had
 	// run since. RootAlarmID stays, as history. nil otherwise.
 	PromotedAt *time.Time
-	// LocationName, LocationPath and Systems are the fleet queue's context
-	// (#2333), read by ListFleetAlarms alone and zero on every other read: the
-	// room the component's plane root sits in (its name and its ancestor chain,
-	// root first), and the names of the systems the component is a member of.
-	LocationName string
-	// LocationID is that location's uuid, so a console link addresses it.
-	LocationID   string
-	LocationPath []string
-	Systems      []string
+	// LocationID and Systems are the fleet queue's context (#2333), read by
+	// ListFleetAlarms alone and empty on every other read. LocationID is where the
+	// alarm is: its component's location, or that of the nearest component above it
+	// with one, else that of the first system it is in that is anywhere. Whoever may
+	// read the alarm is told where it is, even at a location they may not open
+	// (ADR-3888), so what names it to them goes through LocationPaths. Empty for one
+	// placed nowhere the caller may be told of. Systems are the names of the systems
+	// the component is a member of.
+	LocationID string
+	Systems    []string
 	// SystemIDs are those systems' uuids, parallel to Systems, so a console link
 	// addresses the one system rather than a name two locations may share.
 	SystemIDs []string
@@ -937,94 +938,36 @@ func (p *PG) ListFleetAlarms(ctx context.Context, read, systemRead scope.Set, fi
 	return out, next, nil
 }
 
-// attachAlarmLocations fills each alarm's LocationName and LocationPath from
-// its component's address: the location chain of its plane root, which is the
-// address segments before the component accessor. One batched walk for the
-// whole page (PathsOf), so the cost does not grow with the rows.
+// attachAlarmLocations fills each alarm's LocationID. A component placed only
+// through its systems sits where they do (#2426): it reads only each alarm's own
+// SystemIDs, the systems the caller may read, so a hidden system never says
+// where a component is. One statement a tier for the whole page.
 func (p *PG) attachAlarmLocations(ctx context.Context, alarms []Alarm) error {
-	if len(alarms) == 0 {
-		return nil
-	}
-	ids := make([]string, 0, len(alarms))
+	var comps, systems []string
 	for _, a := range alarms {
 		if a.ComponentID != "" {
-			ids = append(ids, a.ComponentID)
+			comps = append(comps, a.ComponentID)
 		}
 	}
-	paths, err := PathsOf(ctx, p.pool, componentTable, ids)
-	if err != nil {
-		return err
-	}
-	locIDs, err := planeRootLocationIDs(ctx, p.pool, componentTable, ids)
+	at, err := componentPlaces(ctx, p.pool, comps)
 	if err != nil {
 		return err
 	}
 	for i := range alarms {
-		if id := locIDs[alarms[i].ComponentID]; id != nil {
-			alarms[i].LocationID = *id
+		if alarms[i].LocationID = at[alarms[i].ComponentID].LocationID; alarms[i].LocationID == "" {
+			systems = append(systems, alarms[i].SystemIDs...)
 		}
-		segs := paths[alarms[i].ComponentID]
-		var loc []string
-		for _, s := range segs {
-			if s == accessorComp {
+	}
+	places, err := systemPlaces(ctx, p.pool, systems)
+	if err != nil {
+		return err
+	}
+	for i := range alarms {
+		for _, id := range alarms[i].SystemIDs {
+			if alarms[i].LocationID != "" {
 				break
 			}
-			loc = append(loc, s)
-		}
-		if len(loc) > 0 {
-			alarms[i].LocationPath = loc
-			alarms[i].LocationName = loc[len(loc)-1]
-		}
-	}
-	return p.attachSystemLocations(ctx, alarms)
-}
-
-// attachSystemLocations names a location for the alarms whose component has
-// none of its own (#2426): a component placed only through its system sits
-// where that system does. It reads only each alarm's own SystemIDs, the
-// systems the caller may read, so a hidden system, even one sharing a visible
-// system's name, never names a location; the first by name with a location
-// wins. One batched walk for the page.
-func (p *PG) attachSystemLocations(ctx context.Context, alarms []Alarm) error {
-	var sysIDs []string
-	for _, a := range alarms {
-		if a.LocationName == "" {
-			sysIDs = append(sysIDs, a.SystemIDs...)
-		}
-	}
-	if len(sysIDs) == 0 {
-		return nil
-	}
-	sysIDs = distinctIDs(sysIDs)
-	paths, err := PathsOf(ctx, p.pool, systemTable, sysIDs)
-	if err != nil {
-		return err
-	}
-	locIDs, err := planeRootLocationIDs(ctx, p.pool, systemTable, sysIDs)
-	if err != nil {
-		return err
-	}
-	for i := range alarms {
-		if alarms[i].LocationName != "" {
-			continue
-		}
-		for _, id := range alarms[i].SystemIDs {
-			var loc []string
-			for _, seg := range paths[id] {
-				if seg == accessorSys {
-					break
-				}
-				loc = append(loc, seg)
-			}
-			if len(loc) == 0 {
-				continue
-			}
-			alarms[i].LocationPath = loc
-			alarms[i].LocationName = loc[len(loc)-1]
-			if lid := locIDs[id]; lid != nil {
-				alarms[i].LocationID = *lid
-			}
-			break
+			alarms[i].LocationID = places[id]
 		}
 	}
 	return nil

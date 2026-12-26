@@ -82,6 +82,11 @@ facts (`?tab=`), Overview, Telemetry, Timeline, and Configure for a caller who m
 location holding exactly one system lands on that system; a component's view carries its location
 card. Where a view lands is pure (`web/src/lib/detail.ts`).
 
+Where a thing is has one model and one drawing. `web/src/lib/location_path.ts` turns what the reads say into one
+run of locations, outermost first, with an id only on the ones the reader may open. The top bar draws it as
+its path, and `LocationPath` draws it everywhere else: the location card, a side panel, and a row in Alarms or
+Simulation, where the locations above are cut short before the last one is. A page never builds a path itself.
+
 A **blade** is the right-hand panel a list row opens (`BladeStack`). A fleet blade renders the detail
 view's own body, so there is one way to look at a thing. While a blade is open the shell behind it is
 `inert`: focus, the accessibility tree and clicks reach only the top blade.

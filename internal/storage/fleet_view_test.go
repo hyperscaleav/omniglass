@@ -2,6 +2,7 @@ package storage_test
 
 import (
 	"context"
+	"maps"
 	"strings"
 	"testing"
 
@@ -394,4 +395,58 @@ func TestFleetProjectionKeepsASystemWithNoMembers(t *testing.T) {
 		return
 	}
 	t.Fatalf("a system with no members vanished from the fleet projection: %v", sysNames(v))
+}
+
+// A component with no location of its own is where the nearest one above it with
+// a location is, at any depth (#4029); one with its own, or with none anywhere
+// above it, gets no answer.
+func TestInheritedLocationsIsTheNearestComponentAboveWithALocation(t *testing.T) {
+	t.Parallel()
+	f, ctx := newFleetFixture(t), context.Background()
+	gw, all := f.gw, f.all
+	at := map[string]string{}
+	for _, name := range []string{"inh-far", "inh-near"} {
+		l, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: name, LocationType: "campus"}, all, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at[l.ID] = name
+	}
+	ids := map[string]string{}
+	add := func(name, parent, location string) {
+		t.Helper()
+		spec := storage.ComponentSpec{Name: name}
+		if parent != "" {
+			spec.ParentName = &parent
+		}
+		if location != "" {
+			spec.LocationName = &location
+		}
+		c, err := gw.CreateComponent(ctx, "", spec, all, all, all, all, all)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		ids[c.ID] = name
+	}
+	add("rack", "", "inh-far")
+	add("frame", "rack", "inh-near")
+	add("card", "frame", "")
+	add("port", "card", "")
+	add("bare", "", "")
+	add("bare-card", "bare", "")
+	asked := make([]string, 0, len(ids))
+	for id := range ids {
+		asked = append(asked, id)
+	}
+	got, err := gw.InheritedLocations(ctx, asked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := map[string]string{}
+	for id, l := range got {
+		named[ids[id]] = at[l]
+	}
+	if want := map[string]string{"card": "inh-near", "port": "inh-near"}; !maps.Equal(named, want) {
+		t.Errorf("inherited locations = %v, want %v", named, want)
+	}
 }

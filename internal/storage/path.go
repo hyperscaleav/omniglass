@@ -450,6 +450,47 @@ func planeRootLocationIDs(ctx context.Context, q querier, tbl scopeTable, ids []
 	return out, rows.Err()
 }
 
+// componentPlace is where a component is, and whether that is the location of a
+// component above it rather than its own.
+type componentPlace struct {
+	LocationID string
+	Inherited  bool
+}
+
+// componentPlaces finds where each of ids is: its own location or, when it has
+// none, that of the nearest component above it that has one. The rule is the SQL
+// function component_chain_place, for a whole page in one walk. An id with no
+// location anywhere above it gets no entry.
+func componentPlaces(ctx context.Context, q querier, ids []string) (map[string]componentPlace, error) {
+	out := make(map[string]componentPlace)
+	seeds := distinctIDs(ids)
+	if len(seeds) == 0 {
+		return out, nil
+	}
+	rows, err := q.Query(ctx, `
+		with recursive up(origin, id, parent_id, location_id) as (
+			select id, id, parent_id, location_id from component where id = any($1::uuid[])
+			union all
+			select up.origin, c.id, c.parent_id, c.location_id
+			from component c join up on c.id = up.parent_id
+			where up.location_id is null
+		) cycle id set is_cycle using path
+		select origin::text, location_id::text, id <> origin from up where location_id is not null`, seeds)
+	if err != nil {
+		return nil, fmt.Errorf("storage: resolve where %d components are: %w", len(seeds), err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var origin string
+		var at componentPlace
+		if err := rows.Scan(&origin, &at.LocationID, &at.Inherited); err != nil {
+			return nil, fmt.Errorf("storage: scan where a component is: %w", err)
+		}
+		out[origin] = at
+	}
+	return out, rows.Err()
+}
+
 // distinctIDs drops repeats, keeping first-seen order so a query's bind
 // values stay deterministic (a stable plan, and a readable one in a log).
 func distinctIDs(ids []string) []string {

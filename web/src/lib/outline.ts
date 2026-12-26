@@ -166,7 +166,7 @@ export function buildOutline(input: OutlineInput): Outline {
     return at;
   };
   for (const l of input.view.locations ?? []) if (l.above?.length) locationById.get(l.id)!.parent = placed(l.above);
-  const aboveComponent = new Map((input.view.components ?? []).map((c) => [c.component, c.above] as const));
+  const looseComponent = new Map((input.view.components ?? []).map((c) => [c.component, c] as const));
   const iconFor = (product: string | undefined) => (product && input.componentIcon ? input.componentIcon(product) : "box");
 
   const systemRef = (s: (typeof fleetSystems)[number]): SystemRef => {
@@ -222,8 +222,10 @@ export function buildOutline(input: OutlineInput): Outline {
     if (c.system_id || drawn.has(c.id)) continue;
     const row: ComponentRow = { id: c.id, name: c.name, label: entityLabel({ name: c.name, label: c.label }), product: c.product ? input.productLabel(c.product) : "", icon: iconFor(c.product), health: null, also: [] };
     // The component's own row names its location where the reader may not open
-    // it, so one the fleet view has not caught up with still reads as placed.
-    const at = c.location_id ?? placed(aboveComponent.get(c.id) ?? (c.location ? [{ name: c.location, label: c.location_label }] : undefined));
+    // it, so one the fleet view has not caught up with still reads as placed. One
+    // with none of its own is where the fleet view says the one it sits in is.
+    const seen = looseComponent.get(c.id);
+    const at = c.location_id ?? seen?.location ?? placed(seen?.above ?? (c.location ? [{ name: c.location, label: c.location_label }] : undefined));
     if (!at || !locationIds.has(at)) { looseNowhere.push(row); continue; }
     const list = looseAt.get(at) ?? [];
     list.push(row);

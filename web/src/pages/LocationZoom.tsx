@@ -8,8 +8,9 @@ import LocationDetail from "../components/LocationDetail";
 import BladeStack from "../components/BladeStack";
 import { BladesContext, createBladeController } from "../lib/blades";
 import { fleetRegistry } from "../lib/fleetBlades";
-import { fleetViewQuery, ancestors, locationIndex } from "../lib/fleet";
+import { fleetViewQuery, locationIndex } from "../lib/fleet";
 import { landingFor } from "../lib/detail";
+import { pathCrumbs, pathOf } from "../lib/location_path";
 import { entityLabel } from "../lib/entities";
 import { describeError } from "../lib/format";
 
@@ -74,12 +75,11 @@ export default function LocationZoom() {
 
   const crumbs = createMemo(() => {
     if (!view.data) return [];
-    const chain = ancestors(id(), locationIndex(view.data));
     // The path ends at the parent: the location itself is the page title.
     return [
       // Back up lands where you were: the outline opened down to this row.
       { key: "explore", label: "Explore", href: `/explore?node=${encodeURIComponent(id())}` },
-      ...chain.slice(0, -1).map((l) => ({ key: l.id, label: entityLabel(l), href: `/locations/${l.id}` })),
+      ...pathCrumbs(pathOf(view.data, { location: id() }).slice(0, -1)),
     ];
   });
 
