@@ -89,20 +89,27 @@ func simulationTarget(ctx context.Context, a *authenticator, gw storage.Gateway,
 // another component's when its endpoint is aimed at that one's address (#2461).
 // No outpost means it is not simulated; no device, that the scopes show none.
 func simulationDevice(ctx context.Context, gw storage.Gateway, id string, read, simRead scope.Set) (string, storage.SimDevice, error) {
-	outpost, err := gw.ComponentSimOutpost(ctx, id)
-	if err != nil || outpost == "" {
+	outposts, err := gw.ComponentSimOutposts(ctx, id)
+	if err != nil || len(outposts) == 0 {
 		return "", storage.SimDevice{}, err
 	}
-	devices, err := gw.OutpostSimDevices(ctx, outpost, read, simRead)
+	// A component on two outposts is simulated on the one its first endpoint is on.
+	devices, err := gw.OutpostSimDevices(ctx, outposts[0], read, simRead)
 	if err != nil {
 		return "", storage.SimDevice{}, err
 	}
 	for _, d := range devices {
-		if d.ComponentID == id || slices.ContainsFunc(d.Aliases, func(al storage.SimAlias) bool { return al.ComponentID == id }) {
-			return outpost, d, nil
+		if simulates(d, id) {
+			return outposts[0], d, nil
 		}
 	}
-	return outpost, storage.SimDevice{}, nil
+	return outposts[0], storage.SimDevice{}, nil
+}
+
+// simulates is whether d is the simulation that answers for the component: its
+// own, or one its endpoint is aimed at.
+func simulates(d storage.SimDevice, id string) bool {
+	return d.ComponentID == id || slices.ContainsFunc(d.Aliases, func(al storage.SimAlias) bool { return al.ComponentID == id })
 }
 
 // simChange is a simulated component a caller may change: the component they
@@ -124,31 +131,68 @@ func (c *simChange) lands() string {
 // simulationChange resolves what a change to ref lands on and checks the caller
 // may make it there: on the component itself, and, when another component's
 // simulation answers for it, on that one too, so no one breaks a component
-// outside their reach through one inside it (ADR-4076). Who answers is read over
-// the whole outpost, since the caller may not be able to see it; the refusal
-// says another component answers and nothing of which.
+// outside their reach through one inside it (ADR-4076). The refusal says another
+// component answers and nothing of which.
 func simulationChange(ctx context.Context, a *authenticator, gw storage.Gateway, ref string) (*simChange, error) {
 	id, err := simulationTarget(ctx, a, gw, ref, "update")
 	if err != nil {
 		return nil, err
 	}
-	all := scope.Set{All: true}
-	outpost, device, err := simulationDevice(ctx, gw, id, all, all)
-	if err != nil {
-		return nil, huma.Error500InternalServerError("resolve component simulation")
-	}
-	c := &simChange{id: id, outpost: outpost, device: device}
-	if c.lands() == id {
-		return c, nil
-	}
-	may, err := simChangeable(ctx, a, gw, []storage.SimDevice{device})
+	c, may, err := simChangeOf(ctx, a, gw, id)
 	if err != nil {
 		return nil, err
 	}
-	if !may[device.ComponentID] {
+	if !may {
 		return nil, huma.Error403Forbidden("another component's simulation answers for this one, and no grant of yours carries simulation:update for that one")
 	}
 	return c, nil
+}
+
+// simChangeOf is what a change to a component lands on, and whether the caller
+// may make it. Who answers is read over every outpost the component is on, and
+// over all of each, since the caller may not be able to see it. It is judged as
+// the lists judge their rows (simChangeable), so the console offers a change
+// exactly where the server takes it.
+func simChangeOf(ctx context.Context, a *authenticator, gw storage.Gateway, id string) (*simChange, bool, error) {
+	all := scope.Set{All: true}
+	outpost, device, err := simulationDevice(ctx, gw, id, all, all)
+	if err != nil {
+		return nil, false, huma.Error500InternalServerError("resolve component simulation")
+	}
+	c := &simChange{id: id, outpost: outpost, device: device}
+	changed := []string{id}
+	if c.lands() != id {
+		changed = append(changed, c.lands())
+	}
+	var rows []storage.SimDevice
+	for _, comp := range changed {
+		outposts, err := gw.ComponentSimOutposts(ctx, comp)
+		if err != nil {
+			return nil, false, huma.Error500InternalServerError("resolve component simulation")
+		}
+		byOutpost, err := gw.OutpostsSimDevices(ctx, outposts, all, all)
+		if err != nil {
+			return nil, false, huma.Error500InternalServerError("resolve component simulation")
+		}
+		for _, devices := range byOutpost {
+			for _, d := range devices {
+				if simulates(d, comp) {
+					rows = append(rows, d)
+				}
+			}
+		}
+	}
+	may, err := simChangeable(ctx, a, gw, rows)
+	if err != nil {
+		return nil, false, err
+	}
+	for _, comp := range changed {
+		// One no simulator serves is in no row, and has nothing else to ask.
+		if ok, listed := may[comp]; listed && !ok {
+			return c, false, nil
+		}
+	}
+	return c, true, nil
 }
 
 // simChangeable is which of devices the caller may change, by component id: the
@@ -162,29 +206,36 @@ func simChangeable(ctx context.Context, a *authenticator, gw storage.Gateway, de
 		if d.AnsweredBy != nil {
 			ids = append(ids, d.AnsweredBy.ComponentID)
 		}
+		for _, al := range d.Aliases {
+			ids = append(ids, al.ComponentID)
+		}
 	}
 	update, err := gw.InScopeIDs(ctx, "component", ids, a.scopeFor(ctx, "simulation", "update"))
 	if err != nil {
 		return nil, huma.Error500InternalServerError("resolve simulation actions")
 	}
-	if len(update) == 0 {
-		return update, nil
-	}
-	open, err := gw.InScopeIDs(ctx, "component", ids, a.scopeFor(ctx, "component", "read"))
-	if err != nil {
-		return nil, huma.Error500InternalServerError("resolve simulation actions")
+	var open map[string]bool
+	if len(update) > 0 {
+		if open, err = gw.InScopeIDs(ctx, "component", ids, a.scopeFor(ctx, "component", "read")); err != nil {
+			return nil, huma.Error500InternalServerError("resolve simulation actions")
+		}
 	}
 	may := func(id string) bool { return update[id] && open[id] }
 	out := make(map[string]bool, len(devices))
-	for _, d := range devices {
-		ok := may(d.ComponentID) && (d.AnsweredBy == nil || may(d.AnsweredBy.ComponentID))
-		// A component two outposts serve is in the list twice, and another may
-		// answer for it on one of them. A change is made to the component, not to
-		// a row, so it is offered only where every row allows it.
-		if was, seen := out[d.ComponentID]; seen {
+	// A component two outposts serve is in the list twice, and another may answer
+	// for it on one of them. A change is made to the component, not to a row, so it
+	// is offered only where every row allows it.
+	judge := func(id string, ok bool) {
+		if was, seen := out[id]; seen {
 			ok = ok && was
 		}
-		out[d.ComponentID] = ok
+		out[id] = ok
+	}
+	for _, d := range devices {
+		judge(d.ComponentID, may(d.ComponentID) && (d.AnsweredBy == nil || may(d.AnsweredBy.ComponentID)))
+		for _, al := range d.Aliases {
+			judge(al.ComponentID, may(al.ComponentID) && may(d.ComponentID))
+		}
 	}
 	return out, nil
 }

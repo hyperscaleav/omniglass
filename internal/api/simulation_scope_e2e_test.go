@@ -671,6 +671,76 @@ func TestTheSimulationListChecksItsActionsOnce(t *testing.T) {
 	c.do(s.tok["operator on the location"], http.MethodPut, "/components/aimed/impairment", map[string]any{"unplugged": true}, http.StatusForbidden)
 }
 
+// TestAChangeIsOfferedWhereItIsTaken: a component on two outposts may answer for
+// itself on the one a change lands on and be answered for by another component on
+// the other. The lists, the component's own read and the change all judge both
+// (#4076).
+func TestAChangeIsOfferedWhereItIsTaken(t *testing.T) {
+	t.Parallel()
+	s := newSimScopeStack(t)
+	ctx, all, tower := context.Background(), scope.Set{All: true}, "tower"
+	siteA, siteB := "site-a", "site-b"
+	if _, err := s.gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: siteB}, all, all); err != nil {
+		t.Fatal(err)
+	}
+	panel, _ := lineProtocolProduct(t, ctx, s.gw)
+	cmp, err := s.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-both", ProductName: &panel, LocationName: &tower}, all, all, all, all, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []struct {
+		transport, target string
+		outpost           *string
+	}{{"tcp", "127.60.0.11:51325", &siteB}, {"udp", "127.60.0.2:51325", &siteA}} {
+		if _, err := s.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: e.transport, Component: &cmp.ID, Outpost: e.outpost, Params: []byte(`{"target":"` + e.target + `"}`)}, all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.hub.Pulled(siteB, collection.SimCapabilities{}, []string{cmp.ID})
+	type row struct {
+		ComponentID string   `json:"component_id"`
+		Actions     []string `json:"actions"`
+	}
+	for who, may := range map[string]bool{"operator on the location": false, "operator everywhere": true} {
+		var list struct {
+			Outposts []struct {
+				Components []row `json:"components"`
+			} `json:"outposts"`
+		}
+		if err := json.Unmarshal(s.c.do(s.tok[who], http.MethodGet, "/simulation", nil, http.StatusOK), &list); err != nil {
+			t.Fatal(err)
+		}
+		rows := 0
+		for _, o := range list.Outposts {
+			for _, r := range o.Components {
+				if r.ComponentID != cmp.ID {
+					continue
+				}
+				if rows++; (len(r.Actions) > 0) != may {
+					t.Errorf("%s: the list offers %v on panel-both, want a change offered: %t", who, r.Actions, may)
+				}
+			}
+		}
+		if rows == 0 {
+			t.Errorf("%s: panel-both is not in the list", who)
+		}
+		var own struct {
+			Activity row `json:"activity"`
+		}
+		if err := json.Unmarshal(s.c.do(s.tok[who], http.MethodGet, "/components/panel-both/simulation", nil, http.StatusOK), &own); err != nil {
+			t.Fatal(err)
+		}
+		if (len(own.Activity.Actions) > 0) != may {
+			t.Errorf("%s: panel-both's own read offers %v, want a change offered: %t", who, own.Activity.Actions, may)
+		}
+		want := http.StatusForbidden
+		if may {
+			want = http.StatusOK
+		}
+		s.c.do(s.tok[who], http.MethodPut, "/components/panel-both/impairment", map[string]any{"unplugged": true}, want)
+	}
+}
+
 // TestAPlannedSystemIsAimedOnlyAtASimulationInReach: a planned system's
 // endpoints are held to the same reach rule as POST /endpoints (ADR-4076), with
 // the caller's simulation:update, so a person who may create endpoints

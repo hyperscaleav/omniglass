@@ -616,8 +616,8 @@ func (UnimplementedGateway) GetSimImpairment(context.Context, string) (impair.Im
 func (UnimplementedGateway) SetSimImpairment(context.Context, string, string, impair.Impairment) (impair.Impairment, error) {
 	return impair.Impairment{}, nil
 }
-func (UnimplementedGateway) ComponentSimOutpost(context.Context, string) (string, error) {
-	return "", nil
+func (UnimplementedGateway) ComponentSimOutposts(context.Context, string) ([]string, error) {
+	return nil, nil
 }
 func (UnimplementedGateway) SimAddressesInUse(context.Context) (map[string]bool, error) {
 	return nil, nil

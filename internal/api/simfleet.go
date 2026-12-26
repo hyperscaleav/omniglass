@@ -506,17 +506,21 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 			return out, nil
 		}
 		st, seen := status(s.outpost)
-		// A component another one answers for is changed only by a caller who
-		// may change both, so the device's actions ask the named one too.
-		shown := s.device
-		if s.own != s.id {
-			shown.AnsweredBy = &storage.SimAlias{ComponentID: s.own}
+		// The device's actions are the named component's: what a change to it asks.
+		change := a.scopeFor(ctx, "simulation", "update")
+		may := map[string]bool{}
+		if !change.Empty() {
+			reach, err := gw.InScopeIDs(ctx, "component", []string{s.own}, change)
+			if err != nil {
+				return nil, huma.Error500InternalServerError("resolve simulation actions")
+			}
+			if reach[s.own] {
+				if _, may[s.device.ComponentID], err = simChangeOf(ctx, a, gw, s.own); err != nil {
+					return nil, err
+				}
+			}
 		}
-		may, err := simChangeable(ctx, a, gw, []storage.SimDevice{shown})
-		if err != nil {
-			return nil, err
-		}
-		view := simulationView(ctx, a, may, []storage.SimDevice{shown}, st, seen).Body
+		view := simulationView(ctx, a, may, []storage.SimDevice{s.device}, st, seen).Body
 		b := &out.Body
 		b.Simulated, b.Outpost, b.Connected, b.ServedBy = true, s.outpost, view.Connected, s.servedBy
 		if s.servedBy != "" {
@@ -535,7 +539,7 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		Method:      http.MethodPost,
 		Path:        "/components/{name}/simulation:fire",
 		Summary:     "Fire an operation at a simulated component",
-		Description: "Asks the simulator beside the component's outpost to run one operation against the simulated component, on one of its protocol surfaces: an HTTP call, a command line (SSH, Telnet, TCP) or an SNMP get, and returns its answer. The simulator answers from the component's live state in process, as its listeners would, so a command's change sticks and the collector sees it; an impairment does not stop it. Audited. Gated by simulation:update, which must reach the component: one outside the caller's component:read is a non-disclosing 404, and one it can open without simulation:update covering it is a 403. When another component's simulation answers for this one, the caller needs the same on that one too, or it is a 403. A component that is not simulated is a 409, a surface it does not serve a 422, too many operations in flight at once (the caller's own, or everyone's) a 429, and no simulator answering a 503.",
+		Description: "Asks the simulator beside the component's outpost to run one operation against the simulated component, on one of its protocol surfaces: an HTTP call, a command line (SSH, Telnet, TCP) or an SNMP get, and returns its answer. The simulator answers from the component's live state in process, as its listeners would, so a command's change sticks and the collector sees it; an impairment does not stop it. Audited. Gated by simulation:update, which must reach the component: one outside the caller's component:read is a non-disclosing 404, and one it can open without simulation:update covering it is a 403. When another component's simulation answers for this one, on any outpost it is on, the caller needs the same on that one too, or it is a 403. A component that is not simulated is a 409, a surface it does not serve a 422, too many operations in flight at once (the caller's own, or everyone's) a 429, and no simulator answering a 503.",
 	}, "simulation", "update"), func(ctx context.Context, in *fireSimInput) (*fireSimOutput, error) {
 		target, err := simulationChange(ctx, a, gw, in.Name)
 		if err != nil {

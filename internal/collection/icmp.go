@@ -77,7 +77,7 @@ func (p ICMPPinger) Ping(ctx context.Context, target string, count int, timeout 
 	}
 	// The address the echoes go to is the one the pinger just resolved, so the
 	// guard judges that, and a name resolving to a refused address is refused.
-	if err := p.guard.CheckIP(pinger.IPAddr().IP); err != nil {
+	if err := p.guard.checkTarget(target, pinger.IPAddr().IP); err != nil {
 		ge, _ := AsGuardError(err)
 		return PingResult{Reason: ge.Reachability()}, nil
 	}

@@ -541,7 +541,7 @@ is safe to hand to the person who runs one site, as long as it stops at that sit
 - **Another component's simulation may answer for this one**, when both are given the same address. A change
   lands on the one that answers, so you need `simulation:update` for both. The refusal does not say which other
   component it is. Someone whose grant covers the one that answers may break it, and every component given its
-  address goes with it, as real gear would.
+  address goes with it, as real gear would. A component on two outposts is checked on both.
 - **You may not aim an endpoint at a simulation outside your reach.** A new endpoint, or an edit that changes
   the address, is refused with a 403 when the simulated address belongs to another component that your
   `endpoint:create` (or `endpoint:update`) does not cover. When you may also change the simulation of the

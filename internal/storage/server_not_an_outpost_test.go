@@ -73,7 +73,7 @@ func TestSimulationAndClosedLoopLeaveOutTheServer(t *testing.T) {
 	t.Parallel()
 	r := newServerCollectionRig(t)
 	ctx := context.Background()
-	if comp, err := r.gw.ComponentSimOutpost(ctx, *r.pinned.ComponentID); err != nil || comp != "" {
+	if comp, err := r.gw.ComponentSimOutposts(ctx, *r.pinned.ComponentID); err != nil || len(comp) != 0 {
 		t.Errorf("sim outpost of a server-pinned component = %q, %v, want none", comp, err)
 	}
 	devices, err := r.gw.OutpostSimDevices(ctx, storage.ServerToken, all, all)

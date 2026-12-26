@@ -121,7 +121,7 @@ func (g *snmpGetter) dial(ctx context.Context, target, community string, timeout
 		Timeout:   timeout,
 		Retries:   0,
 		Context:   ctx,
-		Control:   g.guard.Control(),
+		Control:   g.guard.controlFor(target),
 	}
 	count := &snmpCount{tally: g.tally}
 	count.hook(client)

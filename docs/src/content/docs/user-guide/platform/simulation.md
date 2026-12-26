@@ -122,7 +122,8 @@ its own profile and status, and the component's Simulation card says which simul
 it (`served_by` on the component's simulation read) and shows that component's state. The earlier
 component keeps the address; a later one aimed at it is served by it. The aim is refused with a 403 when
 the simulated component is outside your reach; see
-[who may break a simulation](/concepts/access/identity-access/#who-may-break-a-simulation).
+[who may break a simulation](/concepts/access/identity-access/#who-may-break-a-simulation). Give the
+address itself: an endpoint aimed at a host name that stands for one reads down, and says so.
 
 ## Add a whole system
 

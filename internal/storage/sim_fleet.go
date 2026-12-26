@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/netip"
 	"net/url"
@@ -16,22 +15,22 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/scope"
 )
 
-// ComponentSimOutpost is the outpost whose simulator would serve a component (by
-// its already-resolved id): the outpost of its first endpoint, by name, placed
-// on one. Empty when no endpoint of the component is placed on an outpost, so
-// nothing simulates it.
-func (p *PG) ComponentSimOutpost(ctx context.Context, componentID string) (string, error) {
-	var outpost string
-	err := p.pool.QueryRow(ctx, `select n.name from endpoint i `+placementForSQL("i", "pl", `select id from endpoint where component = $1`)+`
+// ComponentSimOutposts is every outpost whose simulator would serve a component
+// (by its already-resolved id): those its endpoints are placed on, the one its
+// first-named endpoint is on first. None when it has no placed endpoint. The
+// caller resolved the component within its scope.
+func (p *PG) ComponentSimOutposts(ctx context.Context, componentID string) ([]string, error) {
+	rows, err := p.pool.Query(ctx, `select n.name from endpoint i `+placementForSQL("i", "pl", `select id from endpoint where component = $1`)+`
 		join outpost n on n.user_id = pl.outpost_id
-		where i.component = $1 order by i.name limit 1`, componentID).Scan(&outpost)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
-	}
+		where i.component = $1 group by n.name order by min(i.name), n.name`, componentID)
 	if err != nil {
-		return "", fmt.Errorf("storage: sim outpost of %s: %w", componentID, err)
+		return nil, fmt.Errorf("storage: sim outposts of %s: %w", componentID, err)
 	}
-	return outpost, nil
+	outposts, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("storage: sim outposts of %s: %w", componentID, err)
+	}
+	return outposts, nil
 }
 
 // SimAddressesInUse is every host an endpoint targets, so a new simulated
