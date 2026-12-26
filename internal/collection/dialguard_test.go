@@ -287,9 +287,12 @@ func TestSelfAddrsReadsTheInterfaceAddresses(t *testing.T) {
 
 // A simulated component is reached only by its address (#4076): a host name that
 // resolves to one is refused before the connect on every transport, on an
-// outpost, which has no guard, too. Not parallel: it moves the simulated block.
+// outpost, which has no guard, too. Not parallel: it takes
+// loopback for the simulated block, so that a name every host has stands for one.
 func TestANameCannotStandForASimulatedComponent(t *testing.T) {
-	collection.SimulatedIs(t, "127.0.0.0/8")
+	// localhost is ::1 first on some hosts and 127.0.0.1 alone on others.
+	restore := collection.SimulatedIs(netip.Addr.IsLoopback)
+	t.Cleanup(restore)
 	ln := listenCounting(t)
 	_, port, _ := net.SplitHostPort(ln.addr)
 	ctx, named := context.Background(), "localhost:"+port
@@ -356,7 +359,7 @@ func TestANameCannotStandForASimulatedComponent(t *testing.T) {
 	if _, r, err := collection.NewTCPDialer().Dial(ctx, ln.addr, wait); err != nil || !r.Up() {
 		t.Errorf("dialed by its address: reach %q err %v, want it up", r, err)
 	}
-	collection.SimulatedIs(t, "127.60.0.0/16")
+	restore()
 	if _, r, err := collection.NewTCPDialer().Dial(ctx, named, wait); err != nil || !r.Up() {
 		t.Errorf("a name for any other address: reach %q err %v, want it up", r, err)
 	}

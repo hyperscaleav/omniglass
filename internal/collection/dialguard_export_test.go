@@ -1,15 +1,11 @@
 package collection
 
-import (
-	"net/netip"
-	"testing"
-)
+import "net/netip"
 
-// SimulatedIs has the package take p for the simulated block until t ends, so a
-// test can use a name every host resolves. The test must not be parallel.
-func SimulatedIs(t *testing.T, p string) {
-	t.Helper()
-	was := simulated
-	simulated = netip.MustParsePrefix(p)
-	t.Cleanup(func() { simulated = was })
+// SimulatedIs has the package take what f holds for the simulated block, until
+// restore is called. A test that uses it must not be parallel.
+func SimulatedIs(f func(netip.Addr) bool) (restore func()) {
+	was := isSimulated
+	isSimulated = f
+	return func() { isSimulated = was }
 }

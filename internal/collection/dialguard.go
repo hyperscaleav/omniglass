@@ -133,15 +133,16 @@ func (g *Guard) Control() func(network, address string, c syscall.RawConn) error
 	}
 }
 
-// simulated is the loopback block simulated components answer on.
-var simulated = netip.MustParsePrefix("127.60.0.0/16")
+// isSimulated is whether a plain address is in the loopback block simulated
+// components answer on.
+var isSimulated = netip.MustParsePrefix("127.60.0.0/16").Contains
 
 // checkName refuses a host name that stands for a simulated address. The server
 // decides who may aim an endpoint at one by the address the endpoint gives
 // (ADR-4076), which a name does not show, so a simulated component is reached
 // only by its address. It holds with no guard too.
 func checkName(host string, a netip.Addr) error {
-	if _, err := netip.ParseAddr(host); err == nil || !simulated.Contains(a.WithZone("").Unmap()) {
+	if _, err := netip.ParseAddr(host); err == nil || !isSimulated(a.WithZone("").Unmap()) {
 		return nil
 	}
 	return &GuardError{Reason: fmt.Sprintf("a host name cannot stand for a simulated component: aim the endpoint at its address (%s)", a.Unmap())}
