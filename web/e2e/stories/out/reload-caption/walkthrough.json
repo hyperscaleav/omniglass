@@ -1,0 +1,44 @@
+{
+  "id": "reload-caption",
+  "title": "A caption stays up through a page reload",
+  "description": "A step reloads the page. Its caption goes up first, and stays up on the new page.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "These are the alarms.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "reload",
+      "caption": "Reload the page.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "goto",
+      "caption": "Now open the variables.",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "back",
+      "caption": "Go back to the alarms.",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "wait",
+      "caption": "The alarms page is back.",
+      "still": "step-05.png"
+    }
+  ],
+  "poster": "step-04.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 22.2,
+    "bytes": 189500,
+    "previewBytes": 182454
+  }
+}
