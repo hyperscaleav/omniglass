@@ -4,6 +4,7 @@ import type { Alarm } from "../lib/alarms";
 import { cleanup, fireEvent, render, screen, waitFor } from "../testing/render";
 import { serve, type Req } from "../testing/server";
 import { SEEDED_LEVELS } from "../lib/testseverity";
+import { uuidFor } from "../lib/testids";
 
 afterEach(cleanup);
 
@@ -74,7 +75,7 @@ describe("an alarm in the side panel", () => {
   });
 
   it("underlines a location the reader may open, as every link here is, and leaves the others plain", async () => {
-    await mount({ ...onComponent, above: [{ name: "hq", label: "HQ" }, { name: "floor-2", label: "Floor 2", id: "f2" }] } as Alarm);
+    await mount({ ...onComponent, above: [{ name: "hq", label: "HQ" }, { name: "floor-2", label: "Floor 2", id: uuidFor("floor-2") }] } as Alarm);
     const place = screen.getByTestId("alarm-location");
     const links = [...place.querySelectorAll("a")];
     expect(links.map((l) => l.textContent)).toEqual(["Floor 2"]);
