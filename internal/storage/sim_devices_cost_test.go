@@ -11,10 +11,10 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
-// TestListingManyOutpostsChecksScopeOnce: the console reads every simulator's
-// components each second. Each outpost costs its one placement read; the two
-// scope checks and the power feeds are read once for them all.
-func TestListingManyOutpostsChecksScopeOnce(t *testing.T) {
+// TestListingManyOutpostsCostsAFixedNumberOfStatements: the console reads every
+// simulator's components each second, so the statements do not grow with the
+// number of outposts.
+func TestListingManyOutpostsCostsAFixedNumberOfStatements(t *testing.T) {
 	t.Parallel()
 	gw, counter := storagetest.NewCountingDB(t)
 	ctx, all := context.Background(), scope.Set{All: true}
@@ -56,7 +56,7 @@ func TestListingManyOutpostsChecksScopeOnce(t *testing.T) {
 		}
 		return counter.N()
 	}
-	if one, five := cost(1), cost(5); five != one+4 {
-		t.Errorf("one outpost costs %d statements and five cost %d, want one more for each", one, five)
+	if one, five := cost(1), cost(5); five != one {
+		t.Errorf("one outpost costs %d statements and five cost %d, want the same", one, five)
 	}
 }
