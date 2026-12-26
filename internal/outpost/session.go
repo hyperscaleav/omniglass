@@ -997,6 +997,11 @@ func (m *sessionManager) pass(endpointID string) {
 	m.settle()
 }
 
+// hearPing takes a check's ping into the refusal holding the endpoint's rung.
+func (m *sessionManager) hearPing(endpointID string, was gate, p heldPing) (gate, bool) {
+	return m.gates.hearPing(endpointID, was, p)
+}
+
 // refusedAt is the refused reason that holds rung r for the endpoint, if any.
 func (m *sessionManager) refusedAt(endpointID string, r rung) (gate, bool) {
 	if m == nil {

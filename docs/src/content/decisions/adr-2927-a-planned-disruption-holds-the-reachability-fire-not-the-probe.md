@@ -22,7 +22,9 @@ refs: [2927, 1651, 1648, 2915, 2895]
      the endpoint still down it fires on the next reading or sweep, its sustain already served. A
      fire already in force stays; a clear is never held.
   3. **What is never held back.** A refusal beside the disruption (the device answered and
-     refused: no boot explains it, so the alarm is not delayed to the backstop). Every other key,
+     refused: no boot explains it, so the alarm is not delayed to the backstop). **Amended (#4062):** a refused snmp or udp
+     endpoint is sent nothing, so its down is a lost ping, which a boot does explain: the hold covers it
+     ([ADR-4062](/developer/architecture/decisions/adr-4062/)). Every other key,
      the reachability probe's rung keys included (`tcp-open`, `endpoint-responsive`): an operator's
      rule on one judges as always. Every endpoint whose own gate holds no disruption, the PDU's
      among them. The downs themselves: they land, so the series and history say the device was
