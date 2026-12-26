@@ -429,6 +429,34 @@ describe("a location with nothing beneath", () => {
   });
 });
 
+// A role with location:read alone sees the places and nothing in them, so the
+// console cannot know a place is empty (#4087). No shipped role is like this.
+describe("a reader of locations alone (#4087)", () => {
+  const places: Me = { ...viewer, permissions: ["location:read"], fleet_permissions: ["location:read"] };
+  const bare = { locations: [loc("bare", "Bare Room", "room")], systems: [] } as unknown as FleetView;
+
+  it("is not told a location is Empty, or that there are 0 systems", async () => {
+    await mount("/web/explore", places, bare, false, []);
+    await screen.findByRole("tree");
+    expect(row("Bare Room").textContent).not.toContain("Empty");
+    expect(screen.getByTestId("explore-counts").textContent).not.toMatch(/0\s*systems/);
+  });
+
+  it("still says both to the owner", async () => {
+    await mount("/web/explore", owner, bare, false, []);
+    await screen.findByRole("tree");
+    expect(row("Bare Room").textContent).toContain("Empty");
+    expect(screen.getByTestId("explore-counts").textContent).toMatch(/0\s*systems/);
+  });
+
+  it("is not told a fleet that shows it nothing has no locations, unless it may read them all", async () => {
+    const none = { locations: [], systems: [] } as unknown as FleetView;
+    await mount("/web/explore", { ...places, fleet_permissions: [] }, none, false, []);
+    await screen.findByTestId("explore-counts");
+    expect(screen.queryByText("No locations yet.")).toBeNull();
+  });
+});
+
 describe("an empty fleet", () => {
   it("still shows a component placed nowhere, rather than claiming there is nothing", async () => {
     const fleet = { locations: [], systems: [] } as unknown as FleetView;
@@ -567,7 +595,7 @@ describe("the states an operator can land in", () => {
     expect(await screen.findByText("No locations yet.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "New location" })).toBeTruthy();
     cleanup();
-    await mount("/web/explore", viewer, { locations: [], systems: [] } as unknown as FleetView);
+    await mount("/web/explore", { ...viewer, fleet_permissions: viewer.permissions }, { locations: [], systems: [] } as unknown as FleetView);
     expect(await screen.findByText("No locations yet.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "New location" })).toBeNull();
   });

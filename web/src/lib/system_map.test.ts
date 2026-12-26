@@ -64,6 +64,14 @@ describe("the system map", () => {
     expect(markers.filter((m) => !m.occupant)).toHaveLength(2);
   });
 
+  it("marks an unstaffed position of a slot with hidden occupants as not known to be empty", () => {
+    const slots = vm.unconditional.map((s) => (s.name === "room-mic" ? { ...s, hidden: 1 } : s));
+    const markers = mapMarkers(parseStandardMap(decl)!, { ...vm, unconditional: slots } as unknown as SystemZoomVM);
+    expect(markers.map((m) => [m.slot, m.position, m.unknown ?? false])).toEqual([
+      ["main-display", 1, false], ["room-mic", 1, false], ["room-mic", 2, true],
+    ]);
+  });
+
   it("carries a service's own words, since no row of the system has them (#3756)", () => {
     const service = { label: "UCC Platform", health: undefined };
     const slot = { ...vm.unconditional[1], occupants: [{ name: "ucc", componentId: "", service, position: 1, down: false, sharedWith: [] }] };

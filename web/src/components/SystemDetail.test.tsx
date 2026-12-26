@@ -28,7 +28,7 @@ vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
 // SystemDetail (#2423): the system page and the system blade render ONE body,
 // so a blade shows every section, tab and action its page shows.
 
-const me: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
+const me: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 const SID = uuidFor("sd-sys");
 const MIC = uuidFor("sd-c-mic");
 
@@ -462,6 +462,20 @@ describe("a system with no components (#2464)", () => {
     cleanup();
     await mountPage(undefined, world());
     expect(within(await screen.findByTestId("system-header")).getByTestId("component-count")).toBeTruthy();
+  });
+  // A hidden component that fills no slot is counted nowhere, so a reader who
+  // may not read them all is not told there are none (#4086).
+  it("tells a reader who may not read every component neither that it has none nor a count of 0 (#4086)", async () => {
+    const scoped = { ...me, fleet_permissions: [] };
+    await mountPage(undefined, { ...blank(), "/auth/me": scoped });
+    const card = await screen.findByTestId("system-empty");
+    expect(card).not.toHaveTextContent("No components yet");
+    expect(card.textContent).toMatch(/system is the thing Omniglass monitors/);
+    expect(within(screen.getByTestId("system-header")).queryByTestId("component-count")).toBeNull();
+    cleanup();
+    await mountPage(undefined, blank());
+    expect(await screen.findByTestId("system-empty")).toHaveTextContent("No components yet");
+    expect(within(screen.getByTestId("system-header")).getByTestId("component-count")).toHaveTextContent("0 components");
   });
   it("a system with members shows no empty state", async () => {
     await mountPage(undefined, world());

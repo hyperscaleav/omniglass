@@ -128,7 +128,7 @@ export default function SystemMap(props: {
                     class={`${place()} cursor-default`}
                     style={at()}
                     contentClass="max-w-56 rounded-box border border-base-300 bg-base-100 px-2.5 py-1.5 text-xs leading-snug shadow-lg"
-                    content={<>{slot()}: nobody staffs this position.</>}
+                    content={<>{m().unknown ? slot() : `${slot()}: nobody staffs this position.`}</>}
                   >
                     <span data-glyph class={`inline-flex ${healthHue(null)}`}>
                       <CircleDashed size={18} />
