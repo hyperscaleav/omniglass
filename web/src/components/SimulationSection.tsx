@@ -10,7 +10,7 @@ import { can, useMe } from "../lib/auth";
 import { useShowcase } from "../lib/authStatus";
 import { fmtCount, rel } from "../lib/format";
 import { useRead } from "../lib/read";
-import { componentSimQuery, componentSimPollMs } from "../lib/simulation";
+import { answeredByName, componentSimQuery, componentSimPollMs } from "../lib/simulation";
 
 // SimulationSection: a component's own page says when the component is a
 // simulated component (#890), with where it is served, what has reached it and
@@ -28,6 +28,9 @@ export default function SimulationSection(props: { componentId: string }): JSX.E
   });
   const [open, setOpen] = createSignal(false);
   const navigate = useNavigate();
+  // Another component answers and the reader cannot see its simulation: they are
+  // told which one, and there is nothing of it to show or open (#4077).
+  const hidden = () => !!sim.data?.served_by && !sim.data.served_by_id;
   return (
     <Show when={!showcase() && sim.data?.simulated ? sim.data : undefined}>
       {(s) => (
@@ -35,7 +38,7 @@ export default function SimulationSection(props: { componentId: string }): JSX.E
           <Eyebrow
             label="Simulation"
             hint="A simulator beside the outpost answers for this component: a loopback address speaking its product's protocols, so collection reads it as real hardware. Impair it to watch monitoring notice."
-            right={<Button size="xs" icon={FlaskConical} onClick={() => setOpen(true)}>Open simulation</Button>}
+            right={<Show when={!hidden()}><Button size="xs" icon={FlaskConical} onClick={() => setOpen(true)}>Open simulation</Button></Show>}
           />
           {/* Rows align on their first baseline (#1379): a monospace
               outpost, address or hit count beside the card's text label. */}
@@ -44,10 +47,11 @@ export default function SimulationSection(props: { componentId: string }): JSX.E
             <dd class="font-data text-xs">{s().outpost}</dd>
             <Show when={s().served_by}>
               <dt class="text-faint">Served by</dt>
-              <dd class="text-xs">The simulated component <span class="font-data">{s().served_by}</span> answers at this address; this component is not a simulation of its own.</dd>
+              <dd class="text-xs">The simulated component <span class="font-medium">{answeredByName(s())}</span> answers at this address; this component is not a simulation of its own.</dd>
             </Show>
             <dt class="text-faint">Address</dt>
             <dd class="font-data text-xs">{s().address}</dd>
+            <Show when={!hidden()}>
             <dt class="text-faint">Status</dt>
             <dd>
               <Show when={s().activity} fallback={<span class="text-xs text-faint">not reported</span>}>
@@ -61,6 +65,7 @@ export default function SimulationSection(props: { componentId: string }): JSX.E
                 <span class="ml-2 text-faint">last {rel(s().activity!.last_hit_at!)}{s().activity?.last_protocol ? ` via ${s().activity!.last_protocol}` : ""}</span>
               </Show>
             </dd>
+            </Show>
           </dl>
           <SimComponentDrawer id={open() ? (s().served_by_id ?? props.componentId) : null} onClose={() => setOpen(false)} onRemoved={() => navigate("/simulation")} showOpen={false} />
         </section>

@@ -5012,11 +5012,15 @@
             "type": "string"
           },
           "served_by": {
-            "description": "The simulated component that answers for this one, when this component's endpoint is aimed at that component's address: it is served by that simulation and is not a simulation of its own (everything else here is that device's).",
+            "description": "The simulated component that answers for this one, when this component's endpoint is aimed at that component's address: it is served by that simulation and is not a simulation of its own (everything else here is that device's). A caller who cannot see that component's simulation gets its name and label alone: no served_by_id, activity or surface.",
             "type": "string"
           },
           "served_by_id": {
             "description": "The uuid of served_by, the address the console opens it by (names repeat across locations).",
+            "type": "string"
+          },
+          "served_by_label": {
+            "description": "The label of served_by.",
             "type": "string"
           },
           "simulated": {
@@ -23018,17 +23022,26 @@
             "description": "The component's product; its name selects the simulator profile.",
             "type": "string"
           },
+          "served_by": {
+            "description": "The component whose simulation answers for this one, by name, when the caller cannot see that one's simulation; a caller who can sees that one's row in place of this.",
+            "type": "string"
+          },
+          "served_by_label": {
+            "description": "The label of served_by.",
+            "type": "string"
+          },
           "serving": {
             "description": "Whether the simulator reported serving this component in its latest batch.",
             "type": "boolean"
           },
           "status": {
-            "description": "What the simulator is doing with the component, most urgent first: offline (its simulator stopped reporting), starting (added since the simulator's last pull, or handed over moments ago), failed (handed to the simulator but not started), running.",
+            "description": "What the simulator is doing with the component: elsewhere when another component's simulation answers for it (served_by), so nothing else here is said of it; otherwise, most urgent first, offline (its simulator stopped reporting), starting (added since the simulator's last pull, or handed over moments ago), failed (handed to the simulator but not started), running.",
             "enum": [
               "running",
               "starting",
               "failed",
-              "offline"
+              "offline",
+              "elsewhere"
             ],
             "type": "string"
           }

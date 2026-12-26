@@ -609,6 +609,44 @@ describe("the component page's Simulation section", () => {
     await waitFor(() => expect(drawer.textContent).toContain("127.60.0.2"));
   });
 
+  // Someone who cannot see the one that answers is told its label (#4077).
+  const hiddenOwner: ComponentSim = {
+    simulated: true, outpost: "edge-hq", connected: true, address: "127.60.0.2", product: "polaris-dsp-8",
+    served_by: "display-1", served_by_label: "Lobby display", impairments: { available: false },
+  };
+
+  it("names the one that answers to a reader who cannot see it, and shows nothing as its own", async () => {
+    stubFetch({ [`GET /components/${DSP}/simulation`]: hiddenOwner });
+    await mount(() => <SimulationSection componentId={DSP} />, localOperator);
+    const section = await screen.findByTestId("leaf-simulation");
+    expect(section.textContent).toContain("Lobby display");
+    expect(section.textContent).toContain("not a simulation of its own");
+    expect(section.textContent).not.toMatch(/Status|Hits/);
+    expect(within(section).queryByRole("button", { name: /Open simulation/ })).toBeNull();
+  });
+
+  it("opens the drawer on who answers, with no tabs and no controls", async () => {
+    stubFetch({ [`GET /components/${DSP}/simulation`]: hiddenOwner });
+    await mount(() => <SimComponentDrawer id={DSP} onClose={() => {}} />, localOperator);
+    expect((await screen.findByTestId("sim-answered-by")).textContent).toBe("Lobby display");
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(screen.queryByTestId("sim-faults")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save impairment" })).toBeNull();
+  });
+
+  it("lists it as answered elsewhere, and does not count it as a simulated component", async () => {
+    const f = fleet([3, 0]);
+    f.outposts![0].components![1] = readOnly({ ...simRow(DSP, "dsp-1", 0), status: "elsewhere", serving: false, served_by: "display-9", served_by_label: "Lobby display" });
+    current = { fleet: f };
+    stubFetch();
+    await mount(() => <Simulation />, localOperator);
+    const row = (await screen.findAllByTestId("sim-row")).find((r) => r.getAttribute("data-component") === DSP)!;
+    expect(within(row).getByTestId("sim-state").textContent).toBe("elsewhere");
+    expect(within(row).getByTestId("sim-answered-by").textContent).toBe("Lobby display");
+    expect(within(row).queryByRole("button", { name: /^Break/ })).toBeNull();
+    expect(screen.getByTestId("outpost-components").textContent).toBe("1");
+  });
+
   it("says what was already removed when the component delete fails after its endpoints went", async () => {
     stubFetch({
       "GET /endpoints": { endpoints: [{ id: EP1, name: "snmp", transport: "udp", component_id: DISPLAY }] },

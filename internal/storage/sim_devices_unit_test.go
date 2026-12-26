@@ -26,25 +26,25 @@ func TestTargetHost(t *testing.T) {
 func TestFoldAliasesNamesAnOwnerTheCallerCannotSee(t *testing.T) {
 	t.Parallel()
 	devs := []SimDevice{
-		{ComponentID: "1", Name: "panel", Address: "127.60.0.2"},
+		{ComponentID: "1", Name: "panel", Label: "Front panel", Address: "127.60.0.2"},
 		{ComponentID: "2", Name: "aimed", Address: "127.60.0.2"},
 		{ComponentID: "3", Name: "also-aimed", Address: "127.60.0.2"},
 		{ComponentID: "4", Name: "bare"},
 		{ComponentID: "5", Name: "bare-too"},
 	}
-	panel := SimAlias{ComponentID: "1", Name: "panel"}
+	panel := SimAlias{ComponentID: "1", Name: "panel", Label: "Front panel"}
 	for name, c := range map[string]struct {
 		visible string
 		want    []SimDevice
 	}{
 		"all": {"12345", []SimDevice{
-			{ComponentID: "1", Name: "panel", Address: "127.60.0.2", Aliases: []SimAlias{{ComponentID: "2", Name: "aimed"}, {ComponentID: "3", Name: "also-aimed"}}},
+			{ComponentID: "1", Name: "panel", Label: "Front panel", Address: "127.60.0.2", Aliases: []SimAlias{{ComponentID: "2", Name: "aimed"}, {ComponentID: "3", Name: "also-aimed"}}},
 			{ComponentID: "4", Name: "bare"}, {ComponentID: "5", Name: "bare-too"}}},
 		"the owner hidden": {"23", []SimDevice{
 			{ComponentID: "2", Name: "aimed", Address: "127.60.0.2", AnsweredBy: &panel},
 			{ComponentID: "3", Name: "also-aimed", Address: "127.60.0.2", AnsweredBy: &panel}}},
 		"an alias hidden": {"13", []SimDevice{
-			{ComponentID: "1", Name: "panel", Address: "127.60.0.2", Aliases: []SimAlias{{ComponentID: "3", Name: "also-aimed"}}}}},
+			{ComponentID: "1", Name: "panel", Label: "Front panel", Address: "127.60.0.2", Aliases: []SimAlias{{ComponentID: "3", Name: "also-aimed"}}}}},
 		"none": {"", []SimDevice{}},
 	} {
 		got := foldAliases(devs, func(id string) bool { return strings.Contains(c.visible, id) })

@@ -539,8 +539,9 @@ is safe to hand to the person who runs one site, as long as it stops at that sit
   the components that same grant covers. Seeing every component through one grant, and holding
   `simulation:update` for one component through another, lets you break that one component.
 - **Another component's simulation may answer for this one**, when both are given the same address. A change
-  lands on the one that answers, so you need `simulation:update` for both. The refusal does not say which other
-  component it is. Someone whose grant covers the one that answers may break it, and every component given its
+  lands on the one that answers, so you need `simulation:update` for both. Whoever can read this one's simulation sees
+  the name and label of the one that answers, and nothing else of one they cannot see
+  ([ADR-3869](/developer/architecture/decisions/adr-3869/)). Someone whose grant covers the one that answers may break it, and every component given its
   address goes with it, as real gear would.
 - **A list shows your part.** The simulated components of an outpost, and of the fleet, are those you may both
   open and read the simulation of. A total that spans every component takes both permissions over the whole

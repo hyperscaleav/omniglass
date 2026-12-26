@@ -3563,7 +3563,7 @@ export type ImpairmentFields = {
 };
 
 /**
- * What the simulator is doing with the component, most urgent first: offline (its simulator stopped reporting), starting (added since the simulator's last pull, or handed over moments ago), failed (handed to the simulator but not started), running.
+ * What the simulator is doing with the component: elsewhere when another component's simulation answers for it (served_by), so nothing else here is said of it; otherwise, most urgent first, offline (its simulator stopped reporting), starting (added since the simulator's last pull, or handed over moments ago), failed (handed to the simulator but not started), running.
  */
 export type SimDeviceBodyStatus = typeof SimDeviceBodyStatus[keyof typeof SimDeviceBodyStatus];
 
@@ -3573,6 +3573,7 @@ export const SimDeviceBodyStatus = {
   starting: 'starting',
   failed: 'failed',
   offline: 'offline',
+  elsewhere: 'elsewhere',
 } as const;
 
 export type SimDeviceBodyHitsByProtocol = {[key: string]: number};
@@ -3611,9 +3612,13 @@ export type SimDeviceBody = {
   last_protocol?: string;
   /** The component's product; its name selects the simulator profile. */
   product: string;
+  /** The component whose simulation answers for this one, by name, when the caller cannot see that one's simulation; a caller who can sees that one's row in place of this. */
+  served_by?: string;
+  /** The label of served_by. */
+  served_by_label?: string;
   /** Whether the simulator reported serving this component in its latest batch. */
   serving: boolean;
-  /** What the simulator is doing with the component, most urgent first: offline (its simulator stopped reporting), starting (added since the simulator's last pull, or handed over moments ago), failed (handed to the simulator but not started), running. */
+  /** What the simulator is doing with the component: elsewhere when another component's simulation answers for it (served_by), so nothing else here is said of it; otherwise, most urgent first, offline (its simulator stopped reporting), starting (added since the simulator's last pull, or handed over moments ago), failed (handed to the simulator but not started), running. */
   status: SimDeviceBodyStatus;
 };
 
@@ -3716,10 +3721,12 @@ export type ComponentSimOutputBody = {
   outpost?: string;
   product?: string;
   profile?: string;
-  /** The simulated component that answers for this one, when this component's endpoint is aimed at that component's address: it is served by that simulation and is not a simulation of its own (everything else here is that device's). */
+  /** The simulated component that answers for this one, when this component's endpoint is aimed at that component's address: it is served by that simulation and is not a simulation of its own (everything else here is that device's). A caller who cannot see that component's simulation gets its name and label alone: no served_by_id, activity or surface. */
   served_by?: string;
   /** The uuid of served_by, the address the console opens it by (names repeat across locations). */
   served_by_id?: string;
+  /** The label of served_by. */
+  served_by_label?: string;
   /** The component has an endpoint on an outpost and a product a profile simulates. */
   simulated: boolean;
   summary?: string;

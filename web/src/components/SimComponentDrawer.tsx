@@ -35,6 +35,7 @@ import {
   impairmentQuery,
   isImpaired,
   mayChangeSim,
+  answeredByName,
   parseImpairment,
   sameImpairment,
   setImpairment,
@@ -265,6 +266,9 @@ function ComponentBody(props: { id: string; onRemoved: () => void }): JSX.Elemen
       <Show when={sim.data}>
         {(s) => (
           <Show when={s().simulated} fallback={<p class="text-sm text-muted">This component is not simulated.</p>}>
+            <Show when={!s().served_by || s().served_by_id} fallback={
+              <KVStacked label="Served by" value={<span data-testid="sim-answered-by">{answeredByName(s())}</span>} />
+            }>
             <FaultSection sim={s()} id={props.id} />
             <Tabs tabs={DRAWER_TABS} value={tab()} onChange={chooseDrawerTab} label="Simulated component" variant="border" panelClass="flex flex-col gap-6 pt-4 focus:outline-none">
               {(t) => (
@@ -288,6 +292,7 @@ function ComponentBody(props: { id: string; onRemoved: () => void }): JSX.Elemen
                 </>
               )}
             </Tabs>
+            </Show>
           </Show>
         )}
       </Show>

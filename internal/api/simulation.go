@@ -36,7 +36,9 @@ type simDeviceBody struct {
 	Product         string            `json:"product" doc:"The component's product; its name selects the simulator profile."`
 	Address         string            `json:"address" doc:"The host the component's endpoints target."`
 	Serving         bool              `json:"serving" doc:"Whether the simulator reported serving this component in its latest batch."`
-	Status          string            `json:"status" enum:"running,starting,failed,offline" doc:"What the simulator is doing with the component, most urgent first: offline (its simulator stopped reporting), starting (added since the simulator's last pull, or handed over moments ago), failed (handed to the simulator but not started), running."`
+	Status          string            `json:"status" enum:"running,starting,failed,offline,elsewhere" doc:"What the simulator is doing with the component: elsewhere when another component's simulation answers for it (served_by), so nothing else here is said of it; otherwise, most urgent first, offline (its simulator stopped reporting), starting (added since the simulator's last pull, or handed over moments ago), failed (handed to the simulator but not started), running."`
+	ServedBy        string            `json:"served_by,omitempty" doc:"The component whose simulation answers for this one, by name, when the caller cannot see that one's simulation; a caller who can sees that one's row in place of this."`
+	ServedByLabel   string            `json:"served_by_label,omitempty" doc:"The label of served_by."`
 	Hits            int               `json:"hits" doc:"Connections and requests the simulated component has answered since the server started."`
 	HitsByProtocol  map[string]int    `json:"hits_by_protocol"`
 	LastHitAt       *time.Time        `json:"last_hit_at,omitempty"`
@@ -260,6 +262,11 @@ func simulationBody(devices []storage.SimDevice, st simhub.Status, seen bool, no
 	}
 	out.Body.Devices = make([]simDeviceBody, 0, len(devices))
 	for _, d := range devices {
+		if d.AnsweredBy != nil {
+			out.Body.Devices = append(out.Body.Devices, simDeviceBody{ComponentID: d.ComponentID, Component: d.Name, Product: d.Product, Address: d.Address,
+				Status: "elsewhere", ServedBy: d.AnsweredBy.Name, ServedByLabel: d.AnsweredBy.Label, HitsByProtocol: map[string]int{}})
+			continue
+		}
 		b := simDeviceBody{ComponentID: d.ComponentID, Component: d.Name, Product: d.Product, Address: d.Address, FaultChoices: faultChoices(d.Product),
 			Serving: st.Serving[d.ComponentID], HitsByProtocol: map[string]int{}, Impaired: impaired[d.ComponentID],
 			Status: simState(out.Body.Connected, st.Listed[d.ComponentID], st.Serving[d.ComponentID], now.Sub(st.ListedSince[d.ComponentID]))}

@@ -87,7 +87,7 @@ func newSimScopeStack(t *testing.T) *simScopeStack {
 			s.c.do(owner, http.MethodPost, "/locations", map[string]any{"name": loc, "location_type": "building"}, http.StatusCreated)
 			locs[loc] = entityID(t, s.c, owner, "/locations", loc)
 		}
-		cmp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name, ProductName: &panel, LocationName: &loc}, all, all, all, all, all)
+		cmp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name, Label: simLabel(name), ProductName: &panel, LocationName: &loc}, all, all, all, all, all)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -168,6 +168,9 @@ func newSimScopeStack(t *testing.T) *simScopeStack {
 	return s
 }
 
+// simLabel is the label a component of the stack carries.
+func simLabel(name string) string { return "The " + name + " screen" }
+
 // simReach is what one person may do with each component's simulation: the
 // status a read answers and the status a change answers.
 type simReach struct{ read, write int }
@@ -201,7 +204,7 @@ var simPeople = map[string]map[string]simReach{
 }
 
 // hidden is what an answer to who may not hold of a component they cannot
-// open: its name, its id and its address.
+// open: its name, its label, its id and its address.
 func (s *simScopeStack) hidden(who string) []string {
 	var out []string
 	addr := map[string]string{"panel-in": "127.60.0.1", "panel-out": "127.60.0.2"}
@@ -209,7 +212,12 @@ func (s *simScopeStack) hidden(who string) []string {
 		if r.read == http.StatusOK || who == "sees everything, simulation on one" {
 			continue
 		}
-		out = append(out, `"`+name+`"`, s.ids[name])
+		out = append(out, s.ids[name])
+		// A person who reads aimed is told which component answers for it, by its
+		// name and label and nothing else (#4077).
+		if !(name == "panel-out" && simPeople[who]["aimed"].read == http.StatusOK) {
+			out = append(out, `"`+name+`"`, simLabel(name))
+		}
 		// aimed shares panel-out's address, so a person who may open it reads it.
 		if a := addr[name]; a != "" && !(name == "panel-out" && simPeople[who]["aimed"].read == http.StatusOK) {
 			out = append(out, a)
@@ -373,8 +381,8 @@ func TestSimulationListsShowOnlyTheReachersPart(t *testing.T) {
 	for who, reach := range simPeople {
 		want := map[string]bool{}
 		for name, r := range reach {
-			// aimed is no row beside the one that answers for it; alone it stands
-			// as its own (#4077).
+			// aimed is no row beside the one that answers for it; without that one
+			// it has a row that says who answers (#4077).
 			if r.read == http.StatusOK && !(name == "aimed" && reach["panel-out"].read == http.StatusOK) {
 				want[name] = r.write == http.StatusOK
 			}
@@ -390,9 +398,9 @@ func TestSimulationListsShowOnlyTheReachersPart(t *testing.T) {
 			}
 			for _, name := range []string{"panel-in", "panel-out"} {
 				if _, in := want[name]; !in {
-					bad := []string{`"` + name + `"`, s.ids[name]}
+					bad := []string{s.ids[name]}
 					if !(name == "panel-out" && reach["aimed"].read == http.StatusOK) {
-						bad = append(bad, map[string]string{"panel-in": "127.60.0.1", "panel-out": "127.60.0.2"}[name])
+						bad = append(bad, `"`+name+`"`, simLabel(name), map[string]string{"panel-in": "127.60.0.1", "panel-out": "127.60.0.2"}[name])
 					}
 					for _, h := range bad {
 						if strings.Contains(string(raw), h) {
@@ -463,5 +471,72 @@ func TestFleetWideSimulationReadsTakeOneFleetWideGrant(t *testing.T) {
 				t.Errorf("%s: GET %s = %d, want %d: %s", who, path, got, want[i], body)
 			}
 		}
+	}
+}
+
+// TestAComponentAnotherAnswersForNamesIt holds #4077: a person who can see a
+// component, and not the one whose simulation answers for it, is told that one's
+// name and label and nothing else of it, and the component they see never reads
+// as a simulation of its own: no status, hits, fault or surface.
+func TestAComponentAnotherAnswersForNamesIt(t *testing.T) {
+	t.Parallel()
+	s := newSimScopeStack(t)
+	// panel-out is broken, is reached and is held off its defaults: none of it
+	// is theirs to see.
+	s.c.do(s.tok["owner"], http.MethodPut, "/components/panel-out/impairment", map[string]any{"unplugged": true}, http.StatusOK)
+	for _, who := range []string{"operator on aimed", "viewer on the location", "operator on the location"} {
+		raw := s.c.do(s.tok[who], http.MethodGet, "/components/aimed/simulation", nil, http.StatusOK)
+		var got map[string]any
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
+		}
+		delete(got, "$schema")
+		for k, want := range map[string]any{"simulated": true, "outpost": "site-a", "address": "127.60.0.2", "served_by": "panel-out", "served_by_label": simLabel("panel-out")} {
+			if got[k] != want {
+				t.Errorf("%s: aimed's %s = %v, want %v: %s", who, k, got[k], want, raw)
+			}
+		}
+		for _, k := range []string{"served_by_id", "activity", "surface", "behaviors", "variants", "profile", "summary"} {
+			if v, ok := got[k]; ok {
+				t.Errorf("%s: aimed's simulation carries %s = %v, want none: another component answers", who, k, v)
+			}
+		}
+		if strings.Contains(string(raw), s.ids["panel-out"]) {
+			t.Errorf("%s: aimed's simulation gives panel-out's id: %s", who, raw)
+		}
+
+		raw = s.c.do(s.tok[who], http.MethodGet, "/simulation", nil, http.StatusOK)
+		var fleet struct {
+			Outposts []struct {
+				Components []map[string]any `json:"components"`
+			} `json:"outposts"`
+		}
+		if err := json.Unmarshal(raw, &fleet); err != nil {
+			t.Fatal(err)
+		}
+		var row map[string]any
+		for _, o := range fleet.Outposts {
+			for _, c := range o.Components {
+				if c["component"] == "aimed" {
+					row = c
+				}
+			}
+		}
+		if row["status"] != "elsewhere" || row["served_by"] != "panel-out" || row["served_by_label"] != simLabel("panel-out") || row["serving"] != false || row["impairment"] != nil || row["fault_choices"] != nil || row["actions"] != nil {
+			t.Errorf("%s: GET /simulation has aimed as %v, want only that panel-out answers", who, row)
+		}
+	}
+	// Someone who can open the one that answers still gets its id and its state,
+	// and one row for the two.
+	var served struct {
+		ServedBy, ServedByID, ServedByLabel string
+		Activity                            *struct{ Component string }
+	}
+	raw := s.c.do(s.tok["owner"], http.MethodGet, "/components/aimed/simulation", nil, http.StatusOK)
+	if err := json.Unmarshal([]byte(strings.NewReplacer("served_by_id", "ServedByID", "served_by_label", "ServedByLabel", "served_by", "ServedBy").Replace(string(raw))), &served); err != nil {
+		t.Fatal(err)
+	}
+	if served.ServedBy != "panel-out" || served.ServedByLabel != simLabel("panel-out") || served.ServedByID != s.ids["panel-out"] || served.Activity == nil || served.Activity.Component != "panel-out" {
+		t.Errorf("the owner reads aimed as %s, want panel-out's own simulation", raw)
 	}
 }

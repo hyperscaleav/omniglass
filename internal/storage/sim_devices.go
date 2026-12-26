@@ -17,6 +17,7 @@ import (
 type SimDevice struct {
 	ComponentID string
 	Name        string
+	Label       string
 	Product     string
 	Address     string
 	// Impairment is what is broken on the device; nil when it is healthy.
@@ -30,8 +31,8 @@ type SimDevice struct {
 	// AnsweredBy is the component whose simulation answers at this one's address
 	// when the caller's scopes do not reach that component: this row stands in
 	// the list on its own, and is still no simulation of its own. Nil otherwise.
-	// It is the server's to check a change against, never to hand the caller as
-	// a row they may open.
+	// The caller is told its name and label (ADR-3869); its id is the server's,
+	// to check a change against.
 	AnsweredBy *SimAlias
 	// PoweredBy are the outlets the component's power dependencies name
 	// (#1648), by the upstream's component id and the outlet, ordered by both:
@@ -49,6 +50,7 @@ type SimPowerFeed struct {
 type SimAlias struct {
 	ComponentID string
 	Name        string
+	Label       string
 }
 
 // OutpostSimDevices lists each component with an endpoint placed on the outpost,
@@ -68,7 +70,7 @@ func (p *PG) OutpostSimDevices(ctx context.Context, name string, read, simRead s
 		}
 	}
 	rows, err := p.pool.Query(ctx, `
-		select c.id, c.name, pr.name, coalesce(i.params->>'target', ''),
+		select c.id, c.name, coalesce(c.label, ''), pr.name, coalesce(i.params->>'target', ''),
 			si.unplugged, si.latency_ms, si.jitter_ms, si.loss_pct::float8, si.rate_kbit, si.faults, si.updated_at
 		from endpoint i
 		`+placementForSQL("i", "pl", candidateEndpointsSQL("$1"))+`
@@ -90,7 +92,7 @@ func (p *PG) OutpostSimDevices(ctx context.Context, name string, read, simRead s
 		var loss *float64
 		var changed *time.Time
 		var faults []impair.ComponentFault
-		if err := rows.Scan(&d.ComponentID, &d.Name, &d.Product, &target, &unplugged, &latency, &jitter, &loss, &rate, &faults, &changed); err != nil {
+		if err := rows.Scan(&d.ComponentID, &d.Name, &d.Label, &d.Product, &target, &unplugged, &latency, &jitter, &loss, &rate, &faults, &changed); err != nil {
 			return nil, fmt.Errorf("storage: scan sim device: %w", err)
 		}
 		if unplugged != nil {
@@ -215,14 +217,14 @@ func foldAliases(devs []SimDevice, visible func(id string) bool) []SimDevice {
 	for _, d := range devs {
 		o, aliased := owner[d.Address]
 		if d.Address != "" && !aliased {
-			owner[d.Address] = SimAlias{ComponentID: d.ComponentID, Name: d.Name}
+			owner[d.Address] = SimAlias{ComponentID: d.ComponentID, Name: d.Name, Label: d.Label}
 		}
 		if !visible(d.ComponentID) {
 			continue
 		}
 		if aliased {
 			if i, ok := at[o.ComponentID]; ok {
-				out[i].Aliases = append(out[i].Aliases, SimAlias{ComponentID: d.ComponentID, Name: d.Name})
+				out[i].Aliases = append(out[i].Aliases, SimAlias{ComponentID: d.ComponentID, Name: d.Name, Label: d.Label})
 				continue
 			}
 			d.AnsweredBy = &o
