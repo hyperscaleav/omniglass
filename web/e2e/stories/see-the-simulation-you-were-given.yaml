@@ -1,0 +1,25 @@
+title: See the simulation of a component you were given
+description: A person given one site opens a component there and sees its simulation, which used to fail.
+steps:
+  - goto: /
+    caption: This is the owner. Sign out.
+  - click: { role: button, name: Sign out }
+    caption: Next, someone who was given one site only.
+  - type: { target: '#login-username', text: viewer-hq }
+    caption: They may only look at headquarters.
+  - type: { target: '#login-password', text: dev }
+    caption: Sign in as them.
+  - press: Enter
+    caption: In they go.
+  - wait: { selector: 'aside >> text=HQ Viewer' }
+    caption: Now this is the HQ Viewer.
+  - goto: /components/hq-auditorium-1-amplifier-1
+    caption: Open an amplifier at their site.
+  - wait: { selector: '[data-testid="leaf-simulation"]', timeout: 15000 }
+    caption: Its Simulation card is here. It used to fail and stay hidden.
+  - click: '[data-testid="leaf-simulation"] >> role=button[name="Open simulation"]'
+    caption: Open the simulation.
+  - wait: { selector: '[role=dialog] >> text=127.60.0' }
+    caption: They can read all of it, and get no buttons to break it.
+    hold: 1500
+    poster: true

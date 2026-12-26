@@ -1,0 +1,74 @@
+{
+  "id": "see-the-simulation-you-were-given",
+  "title": "See the simulation of a component you were given",
+  "description": "A person given one site opens a component there and sees its simulation, which used to fail.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "This is the owner. Sign out.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "click",
+      "caption": "Next, someone who was given one site only.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "type",
+      "caption": "They may only look at headquarters.",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "type",
+      "caption": "Sign in as them.",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "press",
+      "caption": "In they go.",
+      "still": "step-05.png"
+    },
+    {
+      "n": 6,
+      "kind": "wait",
+      "caption": "Now this is the HQ Viewer.",
+      "still": "step-06.png"
+    },
+    {
+      "n": 7,
+      "kind": "goto",
+      "caption": "Open an amplifier at their site.",
+      "still": "step-07.png"
+    },
+    {
+      "n": 8,
+      "kind": "wait",
+      "caption": "Its Simulation card is here. It used to fail and stay hidden.",
+      "still": "step-08.png"
+    },
+    {
+      "n": 9,
+      "kind": "click",
+      "caption": "Open the simulation.",
+      "still": "step-09.png"
+    },
+    {
+      "n": 10,
+      "kind": "wait",
+      "caption": "They can read all of it, and get no buttons to break it.",
+      "still": "step-10.png"
+    }
+  ],
+  "poster": "step-10.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 46.7,
+    "bytes": 485318,
+    "previewBytes": 438506
+  }
+}
