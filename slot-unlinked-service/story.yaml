@@ -1,0 +1,29 @@
+# The slot list greys a meeting platform that has no link to the system (#4068).
+title: A platform with no link is greyed
+description: The slot list shows which meeting platforms can fill it, and why not.
+setup:
+  - post: /components
+    body: { name: branch-meeting-1, label: UCC Platform West, product: ucc-platform }
+  - post: /components
+    body: { name: branch-meeting-2, label: UCC Platform East, product: ucc-platform }
+  - post: /relationships
+    body: { type: manages, upstream: branch-meeting-2, downstream_kind: system, downstream: branch-01-mr65-1, key: ucc-room-id, value: east-1 }
+steps:
+  - cli: { run: "omniglass system slot update branch-01-mr65-1 meeting-platform --accepted-types '[\"ucc-service\"]' --capacity 1", shows: meeting-platform }
+    caption: A slot for a meeting platform.
+  - cli: { run: "omniglass system slot update branch-01-mr65-1 backup-platform --accepted-types '[\"ucc-service\"]' --quorum 0 --capacity 1", shows: backup-platform }
+    caption: A second one, for a backup.
+  - cli: { run: "omniglass system slot assignment delete branch-01-mr65-1 backup-platform branch-meeting-2 && echo backup-platform is open", shows: is open }
+    caption: Leave the backup open.
+  - goto: /systems/branch-01-mr65-1
+    caption: Open the system.
+  - click: { role: tab, name: Configure }
+    caption: Its configuration.
+  - click: 'button:text-is("Edit") >> nth=0'
+    caption: Edit it to fill a slot.
+  - type: { target: '[aria-label="Component to fill backup-platform"]', text: platform }
+    caption: Look for a platform.
+  - wait: { text: no link to this system }
+    caption: West has no link, so it is greyed.
+    hold: 2500
+    poster: true
