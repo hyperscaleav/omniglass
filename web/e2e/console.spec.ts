@@ -646,7 +646,7 @@ test.describe("operator console", () => {
     const trouble = watchTrouble(as);
     await as.goto(`/web/systems/${sysId}`);
     const rules = as.getByTestId("system-rules");
-    // Every system has the three shipped health rules (#3697): they read here, with
+    // Every system has the shipped health rules (#3697): they read here, with
     // nothing to change them by on this system, opened or closed.
     const shipped = rules.getByTestId("effective-rule-component-outage");
     await shipped.getByRole("button", { name: "Show how component-outage applies here" }).click();

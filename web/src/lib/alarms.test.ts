@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { acknowledgeAlarm, alarmDuration, alarmDurationText, alarmOwner, alarmOwnerHref, alarmOwnerName, slotNameWords, slotWords, snoozeAlarm, unsnoozeAlarm } from "./alarms";
+import { acknowledgeAlarm, alarmDuration, alarmDurationText, alarmOwner, alarmOwnerHref, alarmOwnerName, memberWords, slotNameWords, slotWords, snoozeAlarm, unsnoozeAlarm } from "./alarms";
 
 describe("how long an alarm was raised (#2426)", () => {
   const raised = "2026-11-23T10:00:00Z";
@@ -31,6 +31,16 @@ describe("a system's alarm (#3200): owned by the system, about its slots", () =>
   });
   it("names each slot with its member, and a slot alone when the member is out of reach", () => {
     expect(slotWords(sys.slots)).toBe("display (proj-1), source");
+    expect(slotWords([{ slot: "meetings", component: "ucc-1", component_label: "UCC Platform" }])).toBe("meetings (UCC Platform)");
+  });
+
+  it("names what the alarm is about by label, once each, and nothing where no one is named", () => {
+    expect(memberWords([
+      { slot: "meetings", component: "ucc-1", component_label: "UCC Platform" }, { slot: "backup", component: "ucc-1", component_label: "UCC Platform" },
+      { slot: "display", component: "proj-1" }, { slot: "zone", system: "zone-a", system_label: "Zone A" }, { slot: "source" },
+    ])).toBe("UCC Platform, proj-1, Zone A");
+    expect(memberWords([{ slot: "source" }])).toBe("");
+    expect(memberWords(undefined)).toBe("");
     expect(slotWords(null)).toBe("");
     // A component in no slot has no slot name: it is said, never left blank.
     expect(slotWords([{ slot: "", component: "amp-1" }, { slot: "display", component: "proj-1" }])).toBe("amp-1 (not in a slot), display (proj-1)");

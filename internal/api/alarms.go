@@ -162,11 +162,13 @@ func (a *authenticator) scrubServices(ctx context.Context, gw storage.Gateway, b
 
 // alarmSlotBody is one slot a system alarm names (#3204).
 type alarmSlotBody struct {
-	Slot        string `json:"slot" doc:"The slot, by name; empty when the alarm names a member that fills no slot"`
-	Component   string `json:"component,omitempty" doc:"The component in it the rule evaluated, by name; absent when the member is a child system or the caller may not read it"`
-	ComponentID string `json:"component_id,omitempty" doc:"That component's uuid; absent when the member is a child system"`
-	System      string `json:"system,omitempty" doc:"The child system in it the rule evaluated, for a slot that holds systems (#3657), by name; absent when the member is a component or the caller may not read it"`
-	SystemID    string `json:"system_id,omitempty" doc:"That child system's uuid; absent when the member is a component"`
+	Slot           string `json:"slot" doc:"The slot, by name; empty when the alarm names a member that fills no slot"`
+	Component      string `json:"component,omitempty" doc:"The component in it the rule evaluated, by name; absent when the member is a child system or the caller may not read it. A service the caller may not read is still named, by component and component_label alone (ADR-3869)"`
+	ComponentLabel string `json:"component_label,omitempty" doc:"That component's current label; absent when it has none"`
+	ComponentID    string `json:"component_id,omitempty" doc:"That component's uuid; absent when the member is a child system, and for a service the caller may not read"`
+	System         string `json:"system,omitempty" doc:"The child system in it the rule evaluated, for a slot that holds systems (#3657), by name; absent when the member is a component or the caller may not read it"`
+	SystemLabel    string `json:"system_label,omitempty" doc:"That child system's current label; absent when it has none"`
+	SystemID       string `json:"system_id,omitempty" doc:"That child system's uuid; absent when the member is a component"`
 }
 
 func toAlarmSlotBodies(slots []storage.AlarmSlot) []alarmSlotBody {
@@ -175,8 +177,8 @@ func toAlarmSlotBodies(slots []storage.AlarmSlot) []alarmSlotBody {
 	}
 	out := make([]alarmSlotBody, len(slots))
 	for i, x := range slots {
-		out[i] = alarmSlotBody{Slot: x.Slot, Component: x.ComponentName, ComponentID: x.ComponentID,
-			System: x.ChildSystemName, SystemID: x.ChildSystemID}
+		out[i] = alarmSlotBody{Slot: x.Slot, Component: x.ComponentName, ComponentLabel: x.ComponentLabel, ComponentID: x.ComponentID,
+			System: x.ChildSystemName, SystemLabel: x.ChildLabel, SystemID: x.ChildSystemID}
 	}
 	return out
 }

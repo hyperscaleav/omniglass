@@ -631,6 +631,15 @@ describe("SlotsPanel", () => {
     expect(queryByLabelText("Unassign ucc from spare-panel")).toBeNull();
   });
 
+  it("marks a service that dropped the system, or has not reported it yet", async () => {
+    const { getByText } = await mount({
+      rows: [slots[0], slots[1], { ...slots[2], label: "Meeting service", assigned: 1, understaffed: 0, assigned_to: ["ucc", "ucc-b"], positions: [1, 2], services: [
+        { component: "ucc", component_id: uuidFor("ucc"), presence: "missing" }, { component: "ucc-b", component_label: "Other Platform", component_id: uuidFor("ucc-b"), presence: "never_reported" }] }],
+    });
+    const row = within(slotRow(getByText("Meeting service")));
+    expect(row.getAllByTestId("freshness").map((e) => e.textContent)).toEqual(["missing", "not reported yet"]);
+  });
+
   // The refusal is the lesson: a component may fill a slot only if its product's
   // type falls within an accepted type, and the server's 422 names both parties.
   // The panel must show that message, not a generic failure, or the operator

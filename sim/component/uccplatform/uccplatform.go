@@ -87,6 +87,7 @@ const (
 	pathSecret     = "configuration.webhook.secret"
 	pathFault      = "configuration.webhook.fault"
 	pathLeftOut    = "configuration.listing.left_out"
+	pathRoomsLeft  = "configuration.listing.rooms_left_out"
 	pathModel      = "configuration.device.model"
 )
 
@@ -158,8 +159,9 @@ func stateFor(r Row) map[string]any {
 			"network":  map[string]any{"hostname": ""},
 			"webhook":  map[string]any{"target_url": "", "scheme": "hmac", "secret": "", "fault": ""},
 			// Ids of components the managed list leaves out, as a fault: the
-			// platform still has them, it just stops listing them (#3633).
-			"listing": map[string]any{"left_out": ""},
+			// platform still has them, it just stops listing them (#3633). The
+			// rooms it leaves out are named beside them (#3756).
+			"listing": map[string]any{"left_out": "", "rooms_left_out": ""},
 		},
 	}
 }

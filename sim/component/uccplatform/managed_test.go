@@ -231,3 +231,44 @@ func TestTheLeftOutFaultLeavesTheComponentOutOfTheVolumesToo(t *testing.T) {
 		t.Errorf("the volumes still list %d components, want none", len(doc.Volumes))
 	}
 }
+
+// A room left out is in no list the account serves and in no digest it posts, so
+// its record reads as missing (#3756). The platform still has it, and an empty
+// list brings it back.
+func TestTheRoomsListLeavesOutWhatTheFaultNames(t *testing.T) {
+	f, _, _ := managedFake()
+	leave := func(rooms any) int {
+		return route(t, "POST /api/rooms/left-out").Handle(f, spec.HTTPRequest{Body: map[string]any{"rooms": rooms}}).Status
+	}
+	names := func() (n int) {
+		t.Helper()
+		for _, match := range []string{"GET /api/rooms", "GET /api/metrics/rooms"} {
+			if strings.Contains(string(route(t, match).Handle(f, spec.HTTPRequest{Query: map[string]string{}}).Body.([]byte)), "zr-huddle-north") {
+				n++
+			}
+		}
+		if strings.Contains(reportBody(f, 1), "zr-huddle-north") {
+			n++
+		}
+		return n
+	}
+	if n := names(); n != 3 {
+		t.Fatalf("%d of the two lists and the digest name the room at first", n)
+	}
+	if s := leave("zr-huddle-north"); s != 0 {
+		t.Fatalf("the fault route answered %d", s)
+	}
+	if n := names(); n != 0 {
+		t.Errorf("%d of the two lists and the digest name a room left out", n)
+	}
+	if rooms, _ := f.Read(pathRooms).(map[string]any); rooms["zr-huddle-north"] == nil {
+		t.Error("the platform lost the room it no longer lists")
+	}
+	if s := leave([]any{"zr-huddle-north"}); s == 0 {
+		t.Error("a list of rooms, where text is wanted, is taken")
+	}
+	leave("")
+	if n := names(); n != 3 {
+		t.Errorf("%d of the two lists and the digest name the room once it is back", n)
+	}
+}

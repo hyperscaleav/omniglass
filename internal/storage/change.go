@@ -163,11 +163,13 @@ func noteChangeOn(tx pgx.Tx, kind, id string) {
 }
 
 // noteAlarmChange names every entity whose page lists an alarm on owner: the
-// owner itself, the systems a component is a member of, and the systems a
-// child system fills a slot of. An acknowledgement and a snooze call it: they
+// owner itself, the systems a component is a member of or, as a service, fills
+// a slot of (#3756), and the systems a child system fills a slot of. An acknowledgement and a snooze call it: they
 // move no health, so no recompute names these for them (#3722).
 func (p *PG) noteAlarmChange(ctx context.Context, q txQuerier, kind, id string) error {
-	listing := `select downstream_system_id::text from membership_relationship where upstream_component_id = $1::uuid`
+	listing := `select downstream_system_id::text from membership_relationship where upstream_component_id = $1::uuid
+		union select f.system_id::text from manages_relationship l join slot_fill f on f.manages_relationship_id = l.id
+			where l.upstream_component_id = $1::uuid and l.ended_at is null`
 	if kind == "system" {
 		listing = `select distinct f.system_id::text from slot_fill f
 			join membership_relationship fm on fm.id = f.membership_relationship_id where fm.upstream_system_id = $1::uuid`

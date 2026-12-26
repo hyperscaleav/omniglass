@@ -261,7 +261,11 @@ func productDriverSpec(product string) (*driver.Spec, error) {
 // leaves the system with the mistyped serial number to the match, so its records
 // wait in Approvals for a learner to approve. A component or service an earlier
 // seed made keeps the links it has, so one a person ended stays ended.
-func seedPlatformLinks(ctx context.Context, gw storage.Gateway, actorID string, rows planRows, compIDs []string, created []bool, sysIDs map[string]string) error {
+//
+// polled is whether the lab has the endpoints the platform is read through. With
+// none a component's link would only read as never reported, so none is made. A
+// system's is, since the seed says the platform lists it.
+func seedPlatformLinks(ctx context.Context, gw storage.Gateway, actorID string, rows planRows, compIDs []string, created []bool, sysIDs map[string]string, polled bool) error {
 	all := scope.Set{All: true}
 	sc := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all, ComponentCommand: all}
 	waiting := ""
@@ -294,21 +298,33 @@ func seedPlatformLinks(ctx context.Context, gw storage.Gateway, actorID string, 
 			}
 			return nil
 		}
+		var lists []storage.IdentityKey
 		for _, sys := range sr.Systems {
 			// The platform lists a system once something in it is signed in.
 			if created[sr.Comp] && len(managed[sys]) > 0 {
 				if err := link(relationship.KindSystem, sys, sysIDs[sys]); err != nil {
 					return err
 				}
+				for _, p := range sp.Provides {
+					if p.For == relationship.KindSystem && p.RecordKey != nil {
+						lists = append(lists, storage.IdentityKey{Key: p.RecordKey.Key, Value: sys})
+					}
+				}
 			}
 			for _, i := range managed[sys] {
-				if !created[i] {
+				if !created[i] || !polled {
 					continue
 				}
 				if err := link(relationship.KindComponent, scenario.DeviceID(rows.Components[i].Name), compIDs[i]); err != nil {
 					return err
 				}
 			}
+		}
+		// The platform has listed these systems since before the lab opened, so its
+		// slot in each is filled from the start (#3756). Else each would raise a
+		// Warning that the slot is empty, and clear it at the platform's first poll.
+		if _, err := gw.ResolveRecordOwners(ctx, map[string][]storage.IdentityKey{compIDs[sr.Comp]: lists}); err != nil {
+			return fmt.Errorf("devseed: the systems %s lists: %w", c.Key, err)
 		}
 	}
 	return nil

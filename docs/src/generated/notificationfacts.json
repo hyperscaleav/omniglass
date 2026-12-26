@@ -60,6 +60,10 @@
   {
    "name": "Slots",
    "summary": "The slots a system's alarm names, comma-separated (for example control-system, projection); empty on a component's alarm."
+  },
+  {
+   "name": "Services",
+   "summary": "The services a system's alarm is about, such as a meeting platform that is down, by label (else name), comma-separated; empty when it is about none, and on a component's alarm."
   }
  ],
  "subject_max": 200,
