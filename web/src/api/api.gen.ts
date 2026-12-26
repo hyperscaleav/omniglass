@@ -19923,7 +19923,7 @@ export const getGetComponentImpairmentUrl = (name: string,) => {
 }
 
 /**
- * The impairment an operator set on a simulated component (unplugged, or a degraded link, and the named faults planted inside it), applied by the simulator beside its outpost when that simulator runs with impairments and NET_ADMIN. A healthy device reads all zero. Gated by simulation:read, which must reach the component: one outside the caller's component:read is a non-disclosing 404, and one it can open without simulation:read covering it is a 403. When another component's simulation answers for this one, what is broken on that one, for a caller who may read it.
+ * The impairment an operator set on a simulated component (unplugged, or a degraded link, and the named faults planted inside it), applied by the simulator beside its outpost when that simulator runs with impairments and NET_ADMIN. A healthy device reads all zero. Gated by simulation:read, which must reach the component: one outside the caller's component:read is a non-disclosing 404, and one it can open without simulation:read covering it is a 403. When another component's simulation answers for this one, what is broken on that one, for a caller who may read it; for anyone else it reads all zero, since nothing stored on this one is applied.
  * @summary Get what is broken on a simulated component
  */
 export const getComponentImpairment = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getComponentImpairmentResponse> => {

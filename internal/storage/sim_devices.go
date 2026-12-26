@@ -226,6 +226,8 @@ func foldAliases(devs []SimDevice, visible func(id string) bool) []SimDevice {
 				continue
 			}
 			d.AnsweredBy = &o
+			// A fault left on it from before the other answered is applied by nothing.
+			d.Impairment, d.ImpairedSince = nil, nil
 		}
 		at[d.ComponentID] = len(out)
 		out = append(out, d)

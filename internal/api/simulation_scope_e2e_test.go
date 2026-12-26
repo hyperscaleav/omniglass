@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,12 +19,14 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/sim/impair"
 	"github.com/hyperscaleav/omniglass/sim/simhub"
 )
 
 // simScopeStack is a lab with one simulated panel in each of two locations, an
 // outpost serving both, and the people #4066 is about.
 type simScopeStack struct {
+	gw  *storage.PG
 	c   *apiClient
 	hub *fakeHub
 	// surface is the panels' line-protocol surface, one the console can fire on.
@@ -62,7 +66,7 @@ func newSimScopeStack(t *testing.T) *simScopeStack {
 	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: outpost}, all, all); err != nil {
 		t.Fatal(err)
 	}
-	s := &simScopeStack{hub: &fakeHub{Registry: simhub.New()}, ids: map[string]string{}, tok: map[string]string{}}
+	s := &simScopeStack{gw: gw, hub: &fakeHub{Registry: simhub.New()}, ids: map[string]string{}, tok: map[string]string{}}
 	srv := httptest.NewServer(api.NewHandler(gw, api.WithSimHub(s.hub)))
 	t.Cleanup(srv.Close)
 	s.c = &apiClient{t: t, ctx: ctx, base: srv.URL}
@@ -475,6 +479,8 @@ func TestOnePersonCannotFloodASimulator(t *testing.T) {
 	s := newSimScopeStack(t)
 	const inFlight = 2
 	hold := make(chan struct{})
+	answer := sync.OnceFunc(func() { close(hold) })
+	t.Cleanup(answer) // before the server closes, which waits for what is held
 	s.hub.mu.Lock()
 	s.hub.hold = hold
 	s.hub.mu.Unlock()
@@ -508,7 +514,7 @@ func TestOnePersonCannotFloodASimulator(t *testing.T) {
 	if code := fire("operator on the component"); code != http.StatusOK {
 		t.Errorf("someone else's operation = %d, want 200", code)
 	}
-	close(hold)
+	answer()
 	for range inFlight {
 		if code := <-got; code != http.StatusOK {
 			t.Errorf("a held operation = %d, want 200", code)
@@ -516,5 +522,69 @@ func TestOnePersonCannotFloodASimulator(t *testing.T) {
 	}
 	if code := fire("operator on the location"); code != http.StatusOK {
 		t.Errorf("an operation once theirs were answered = %d, want 200", code)
+	}
+}
+
+// TestAFaultLeftOnAnAimedComponentIsNotShown: a fault stored on a component before
+// another one's simulation came to answer for it is applied by nothing, so nobody
+// is told it is broken (#4076). It reads broken only where the one that answers is.
+func TestAFaultLeftOnAnAimedComponentIsNotShown(t *testing.T) {
+	t.Parallel()
+	s := newSimScopeStack(t)
+	if _, err := s.gw.SetSimImpairment(context.Background(), "", s.ids["aimed"], impair.Impairment{Unplugged: true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, who := range []string{"operator on the location", "operator on aimed", "owner"} {
+		for _, path := range []string{"/components/aimed/impairment", "/components/aimed/simulation", "/simulation"} {
+			if body := s.c.do(s.tok[who], http.MethodGet, path, nil, http.StatusOK); strings.Contains(string(body), `"unplugged":true`) {
+				t.Errorf("%s: GET %s says aimed is unplugged, and nothing applies that: %s", who, path, body)
+			}
+		}
+	}
+}
+
+// scopeCounter counts the scope checks a request makes.
+type scopeCounter struct {
+	*storage.PG
+	n atomic.Int64
+}
+
+func (c *scopeCounter) InScopeIDs(ctx context.Context, kind string, ids []string, set scope.Set) (map[string]bool, error) {
+	c.n.Add(1)
+	return c.PG.InScopeIDs(ctx, kind, ids, set)
+}
+
+// TestTheSimulationListChecksItsActionsOnce: the console polls the list each
+// second, so what each row offers is worked out once for the whole list and not
+// again for every outpost.
+func TestTheSimulationListChecksItsActionsOnce(t *testing.T) {
+	t.Parallel()
+	s := newSimScopeStack(t)
+	ctx, all, tower := context.Background(), scope.Set{All: true}, "tower"
+	outpost := "site-b"
+	if _, err := s.gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: outpost}, all, all); err != nil {
+		t.Fatal(err)
+	}
+	panel, _ := lineProtocolProduct(t, ctx, s.gw)
+	cmp, err := s.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-b", ProductName: &panel, LocationName: &tower}, all, all, all, all, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &cmp.ID, Outpost: &outpost, Params: []byte(`{"target":"127.60.0.9:51325"}`)}, all); err != nil {
+		t.Fatal(err)
+	}
+	s.hub.Pulled(outpost, collection.SimCapabilities{}, []string{cmp.ID})
+	gw := &scopeCounter{PG: s.gw}
+	srv := httptest.NewServer(api.NewHandler(gw, api.WithSimHub(s.hub)))
+	t.Cleanup(srv.Close)
+	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
+	c.do(s.tok["operator on the location"], http.MethodGet, "/simulation", nil, http.StatusOK)
+	gw.n.Store(0)
+	body := string(c.do(s.tok["operator on the location"], http.MethodGet, "/simulation", nil, http.StatusOK))
+	if !strings.Contains(body, `"site-a"`) || !strings.Contains(body, `"site-b"`) || strings.Count(body, `"actions":["update"]`) != 2 {
+		t.Fatalf("want both outposts, and a change offered on panel-in and panel-b: %s", body)
+	}
+	if n := gw.n.Load(); n != 2 {
+		t.Errorf("%d scope checks over two outposts, want 2 however many there are", n)
 	}
 }

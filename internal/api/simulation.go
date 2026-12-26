@@ -192,11 +192,7 @@ func seesEverySimulation(ctx context.Context, a *authenticator) bool {
 // simulationView is simulationBody for a caller: each device with what they may
 // do to it, and, for one who does not see every simulated component, the last
 // apply's error without its text, which names the address it failed on.
-func simulationView(ctx context.Context, a *authenticator, gw storage.Gateway, devices []storage.SimDevice, st simhub.Status, seen bool) (*simulationOutput, error) {
-	may, err := simChangeable(ctx, a, gw, devices)
-	if err != nil {
-		return nil, err
-	}
+func simulationView(ctx context.Context, a *authenticator, may map[string]bool, devices []storage.SimDevice, st simhub.Status, seen bool) *simulationOutput {
 	out := simulationBody(devices, st, seen, time.Now())
 	if out.Body.Impairments.Error != "" && !seesEverySimulation(ctx, a) {
 		out.Body.Impairments.Error = "the simulator could not apply an impairment"
@@ -206,7 +202,7 @@ func simulationView(ctx context.Context, a *authenticator, gw storage.Gateway, d
 			out.Body.Devices[i].Actions = []string{"update"}
 		}
 	}
-	return out, nil
+	return out
 }
 
 func registerSimulationRoutes(api huma.API, a *authenticator, gw storage.Gateway, status SimStatusFunc) {
@@ -229,7 +225,11 @@ func registerSimulationRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		if status != nil {
 			st, seen = status(in.Name)
 		}
-		return simulationView(ctx, a, gw, devices, st, seen)
+		may, err := simChangeable(ctx, a, gw, devices)
+		if err != nil {
+			return nil, err
+		}
+		return simulationView(ctx, a, may, devices, st, seen), nil
 	})
 }
 
