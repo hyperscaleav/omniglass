@@ -6,7 +6,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -24,7 +23,8 @@ import (
 
 // Resources is what a run used, whole. The Postgres CPU and the I/O are nil
 // when the bench could not read them, which the report says rather than
-// reporting zero.
+// reporting zero. Where the evaluator's own CPU cannot be read, the run has no
+// Resources at all (processCPU).
 type Resources struct {
 	// Seconds is the wall time the figures cover.
 	Seconds        float64  `json:"seconds"`
@@ -85,15 +85,6 @@ type runTotals struct {
 	CPUMs   float64
 	PGCPUMs *float64
 	IOBytes *float64
-}
-
-// processCPU is this process's user and system CPU time so far.
-func processCPU() time.Duration {
-	var ru syscall.Rusage
-	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &ru); err != nil {
-		return 0
-	}
-	return time.Duration(ru.Utime.Nano() + ru.Stime.Nano())
 }
 
 // clockTicks is the kernel's USER_HZ, which /proc/<pid>/stat counts CPU in:
@@ -248,7 +239,8 @@ func newMeter(ctx context.Context, conn *pgx.Conn) *meter {
 
 // begin takes the starting readings.
 func (m *meter) begin(ctx context.Context) {
-	m.start, m.cpu0 = time.Now(), processCPU()
+	m.start = time.Now()
+	m.cpu0, _ = processCPU()
 	if m.srv != nil {
 		m.ticks0 = m.srv.ticks()
 	}
@@ -263,7 +255,11 @@ func (m *meter) end(ctx context.Context) *Resources {
 		return nil
 	}
 	time.Sleep(1500 * time.Millisecond)
-	r := &Resources{Seconds: round2(time.Since(m.start).Seconds()), EvaluatorCPUMs: millis(processCPU() - m.cpu0)}
+	cpu1, ok := processCPU()
+	if !ok {
+		return nil
+	}
+	r := &Resources{Seconds: round2(time.Since(m.start).Seconds()), EvaluatorCPUMs: millis(cpu1 - m.cpu0)}
 	if m.srv != nil {
 		v := round2(float64(m.srv.ticks()-m.ticks0) * 1000 / clockTicks)
 		r.PostgresCPUMs = &v
