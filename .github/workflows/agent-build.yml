@@ -21,12 +21,6 @@ permissions:
   actions: read
   checks: read
 
-env:
-  # git gives up on a fetch that stalls or crawls for a minute, and the checkout
-  # tries again, instead of sitting there until the job's limit (#4095).
-  GIT_HTTP_LOW_SPEED_LIMIT: 1000000
-  GIT_HTTP_LOW_SPEED_TIME: 60
-
 jobs:
   build:
     if: github.event.label.name == 'run:dev-gha' && vars.AGENT_CI_ENABLED == 'true'
@@ -58,6 +52,9 @@ jobs:
           repositories: ${{ github.event.repository.name }}
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: # give up on a stuck fetch and try again (#4095)
+          GIT_HTTP_LOW_SPEED_LIMIT: 1000000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           token: ${{ steps.app.outputs.token }}
           fetch-depth: 0

@@ -17,12 +17,6 @@ on:
 permissions:
   contents: read
 
-env:
-  # git gives up on a fetch that stalls or crawls for a minute, and the checkout
-  # tries again, instead of sitting there until the job's limit (#4095).
-  GIT_HTTP_LOW_SPEED_LIMIT: 1000000
-  GIT_HTTP_LOW_SPEED_TIME: 60
-
 jobs:
   # A person's reply on a thread the reviewer opened gets an answer on that
   # thread (#2253): one model call that sees the thread, the lines it points at
@@ -55,6 +49,9 @@ jobs:
           permission-pull-requests: write
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: # give up on a stuck fetch and try again (#4095)
+          GIT_HTTP_LOW_SPEED_LIMIT: 1000000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false

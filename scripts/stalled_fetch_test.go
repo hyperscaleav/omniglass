@@ -21,12 +21,13 @@ import (
 // a transfer, and the checkout step then tries again by itself, three times in
 // all. The code is about 500 MB and comes in under half a minute, history and
 // all, so a minute under 1 MB a second is never a healthy fetch.
+// They sit on the checkout steps alone: a push has no second try.
 const (
 	lowSpeedLimit = "GIT_HTTP_LOW_SPEED_LIMIT" // bytes a second
 	lowSpeedTime  = "GIT_HTTP_LOW_SPEED_TIME"  // seconds under it
 )
 
-func TestEveryWorkflowThatChecksOutGivesUpOnAStalledFetch(t *testing.T) {
+func TestEveryCheckoutGivesUpOnAStalledFetch(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join("..", ".github", "workflows", "*.yml"))
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no workflows found: %v", err)
@@ -37,20 +38,38 @@ func TestEveryWorkflowThatChecksOutGivesUpOnAStalledFetch(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(string(b), "uses: actions/checkout@") {
-			continue
-		}
-		checked++
 		var wf struct {
-			Env map[string]string `yaml:"env"`
+			Env  map[string]string `yaml:"env"`
+			Jobs map[string]struct {
+				Env   map[string]string `yaml:"env"`
+				Steps []struct {
+					Uses string            `yaml:"uses"`
+					Env  map[string]string `yaml:"env"`
+				} `yaml:"steps"`
+			} `yaml:"jobs"`
 		}
 		if err := yaml.Unmarshal(b, &wf); err != nil {
 			t.Fatalf("%s: %v", f, err)
 		}
-		limit, _ := strconv.Atoi(wf.Env[lowSpeedLimit])
-		secs, _ := strconv.Atoi(wf.Env[lowSpeedTime])
-		if limit < 1_000_000 || secs <= 0 || secs > 60 {
-			t.Errorf("%s checks out the code, so its top-level env sets %s: 1000000 (a crawl counts too) and %s: 60 (three tries fit in a job's limit)", filepath.Base(f), lowSpeedLimit, lowSpeedTime)
+		name := filepath.Base(f)
+		if wf.Env[lowSpeedLimit] != "" {
+			t.Errorf("%s sets %s for every git command; a push has no second try, so set it on the checkout steps", name, lowSpeedLimit)
+		}
+		for job, j := range wf.Jobs {
+			if j.Env[lowSpeedLimit] != "" {
+				t.Errorf("%s: job %s sets %s for every git command; a push has no second try, so set it on the checkout steps", name, job, lowSpeedLimit)
+			}
+			for _, st := range j.Steps {
+				if !strings.HasPrefix(st.Uses, "actions/checkout@") {
+					continue
+				}
+				checked++
+				limit, _ := strconv.Atoi(st.Env[lowSpeedLimit])
+				secs, _ := strconv.Atoi(st.Env[lowSpeedTime])
+				if limit < 1_000_000 || secs <= 0 || secs > 60 {
+					t.Errorf("%s: a checkout in job %s needs env %s: 1000000 (a crawl counts too) and %s: 60 (three tries fit in a job's limit)", name, job, lowSpeedLimit, lowSpeedTime)
+				}
+			}
 		}
 	}
 	if checked == 0 {

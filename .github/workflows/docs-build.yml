@@ -28,12 +28,6 @@ concurrency:
   group: docs-build-${{ github.ref }}-${{ github.event.action == 'labeled' && 'label' || 'push' }}
   cancel-in-progress: true
 
-env:
-  # git gives up on a fetch that stalls or crawls for a minute, and the checkout
-  # tries again, instead of sitting there until the job's limit (#4095).
-  GIT_HTTP_LOW_SPEED_LIMIT: 1000000
-  GIT_HTTP_LOW_SPEED_TIME: 60
-
 jobs:
   build:
     # A draft runs none of this (#2309): marking it ready runs it on the current
@@ -47,6 +41,9 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: # give up on a stuck fetch and try again (#4095)
+          GIT_HTTP_LOW_SPEED_LIMIT: 1000000
+          GIT_HTTP_LOW_SPEED_TIME: 60
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:

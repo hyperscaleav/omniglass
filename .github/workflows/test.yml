@@ -44,12 +44,6 @@ concurrency:
   group: test-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  # git gives up on a fetch that stalls or crawls for a minute, and the checkout
-  # tries again, instead of sitting there until the job's limit (#4095).
-  GIT_HTTP_LOW_SPEED_LIMIT: 1000000
-  GIT_HTTP_LOW_SPEED_TIME: 60
-
 jobs:
   # What this push needs (scripts/ci-changes.sh holds the policy and its tests).
   # A pull request's files come from the API, so no checkout of the PR's tree
@@ -68,6 +62,9 @@ jobs:
       image: ${{ steps.what.outputs.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: # give up on a stuck fetch and try again (#4095)
+          GIT_HTTP_LOW_SPEED_LIMIT: 1000000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           sparse-checkout: |
             scripts
@@ -91,6 +88,9 @@ jobs:
     name: test-go-storage (${{ matrix.part }}/3)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: # give up on a stuck fetch and try again (#4095)
+          GIT_HTTP_LOW_SPEED_LIMIT: 1000000
+          GIT_HTTP_LOW_SPEED_TIME: 60
 
       - uses: ./.github/actions/docker-mirror
 
@@ -110,6 +110,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: # give up on a stuck fetch and try again (#4095)
+          GIT_HTTP_LOW_SPEED_LIMIT: 1000000
+          GIT_HTTP_LOW_SPEED_TIME: 60
 
       - uses: ./.github/actions/docker-mirror
 
@@ -133,6 +136,9 @@ jobs:
     name: test-go-bus (${{ matrix.part }}/2)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: # give up on a stuck fetch and try again (#4095)
+          GIT_HTTP_LOW_SPEED_LIMIT: 1000000
+          GIT_HTTP_LOW_SPEED_TIME: 60
 
       - uses: ./.github/actions/docker-mirror
 
@@ -158,6 +164,9 @@ jobs:
     name: test-go-evalbench (${{ matrix.part }}/2)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: # give up on a stuck fetch and try again (#4095)
+          GIT_HTTP_LOW_SPEED_LIMIT: 1000000
+          GIT_HTTP_LOW_SPEED_TIME: 60
 
       - uses: ./.github/actions/docker-mirror
 
@@ -187,6 +196,9 @@ jobs:
     name: test-go-rest (${{ matrix.part }}/2)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: # give up on a stuck fetch and try again (#4095)
+          GIT_HTTP_LOW_SPEED_LIMIT: 1000000
+          GIT_HTTP_LOW_SPEED_TIME: 60
 
       - uses: ./.github/actions/docker-mirror
 
@@ -220,6 +232,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: # give up on a stuck fetch and try again (#4095)
+          GIT_HTTP_LOW_SPEED_LIMIT: 1000000
+          GIT_HTTP_LOW_SPEED_TIME: 60
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
@@ -254,6 +269,9 @@ jobs:
     name: test-netadmin (${{ matrix.part }}/2)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: # give up on a stuck fetch and try again (#4095)
+          GIT_HTTP_LOW_SPEED_LIMIT: 1000000
+          GIT_HTTP_LOW_SPEED_TIME: 60
 
       - uses: ./.github/actions/docker-mirror
 
@@ -299,6 +317,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: # give up on a stuck fetch and try again (#4095)
+          GIT_HTTP_LOW_SPEED_LIMIT: 1000000
+          GIT_HTTP_LOW_SPEED_TIME: 60
 
       - uses: ./.github/actions/docker-mirror
 
@@ -389,6 +410,9 @@ jobs:
           echo "run=true" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: # give up on a stuck fetch and try again (#4095)
+          GIT_HTTP_LOW_SPEED_LIMIT: 1000000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         if: steps.gate.outputs.run == 'true'
 
       - uses: ./.github/actions/docker-mirror
@@ -444,6 +468,9 @@ jobs:
           echo "run=true" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: # give up on a stuck fetch and try again (#4095)
+          GIT_HTTP_LOW_SPEED_LIMIT: 1000000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         if: steps.gate.outputs.run == 'true'
 
       - uses: ./.github/actions/docker-mirror
