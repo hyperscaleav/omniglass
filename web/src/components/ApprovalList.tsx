@@ -1,4 +1,4 @@
-import { For, Show, createMemo } from "solid-js";
+import { For, Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
 import { ChoicePicker, DecisionButtons, DecisionSaid, Fills, ItemNotes, LinkedNow, ThingLink, linkedNow, movesFrom, type Choice } from "./ApprovalPieces";
@@ -6,6 +6,7 @@ import Eyebrow from "./Eyebrow";
 import InfoTip from "./InfoTip";
 import MatchedOn from "./MatchedOn";
 import Time from "./Time";
+import KeyedFor from "./KeyedFor";
 import FlatTable, { type FlatColumn } from "./FlatTable";
 import Tooltip from "./ui/Tooltip";
 import Truncate from "./ui/Truncate";
@@ -17,6 +18,7 @@ import { componentsQuery } from "../lib/components";
 import { systemsQuery } from "../lib/systems";
 import { locationsQuery } from "../lib/locations";
 import { createDecisions } from "../lib/decisions";
+import { createSizeWatch } from "../lib/size_watch";
 import { APPROVALS_PREFIX, KIND_HINTS, choiceOf, decideApprovals, kindWord, mayApprove, countText, type Approval } from "../lib/approvals";
 
 // ApprovalList is what is pending, to pick and approve or reject
@@ -35,6 +37,11 @@ const KIND_PILL: Record<string, string> = {
   link_move: "badge badge-sm badge-soft badge-info",
   re_point: "badge badge-sm badge-soft badge-accent",
 };
+
+// The table needs about this much width: below it, each item is stacked so that what
+// it links to is in view without scrolling sideways. It is the list's own width that
+// counts, not the window's, so a side panel on a wide screen stacks too (#4049).
+export const TABLE_MIN_WIDTH = 860;
 
 export default function ApprovalList(props: { rows: Approval[] }): JSX.Element {
   // Where each choice is, read from the lists the Relationships tab reads: a
@@ -69,6 +76,57 @@ export default function ApprovalList(props: { rows: Approval[] }): JSX.Element {
     decided: () => revalidated(APPROVALS_PREFIX),
   });
 
+  const [narrow, setNarrow] = createSignal(false);
+  const watch = createSizeWatch((entry) => setNarrow(entry.contentRect.width < TABLE_MIN_WIDTH));
+
+  const kindCell = (a: Approval) => (
+    <InfoTip text={KIND_HINTS[a.kind] ?? kindWord(a.kind)} label={kindWord(a.kind)} class={`${KIND_PILL[a.kind] ?? "badge badge-sm badge-ghost"} cursor-help`}>
+      {kindWord(a.kind)}
+    </InfoTip>
+  );
+  const matchedCell = (a: Approval) => (
+    <MatchedOn on={a.matched_on}>
+      <Show when={(a.matched_on.components ?? []).length > 0}>
+        <span class="text-muted">
+          on <For each={a.matched_on.components ?? []}>{(c, i) => <>{i() > 0 ? ", " : ""}<ThingLink {...c} /></>}</For>
+        </span>
+      </Show>
+    </MatchedOn>
+  );
+  const subjectCell = (a: Approval, nameClass: string) => (
+    <div class="flex min-w-0 flex-col">
+      <Tooltip as="span" tabIndex={0} content={a.subject.name} class={`block truncate whitespace-nowrap font-data text-sm ${nameClass}`}>
+        {a.subject.name}
+      </Tooltip>
+      <Show when={a.subject.label}>{(l) => <span class="text-xs text-muted">{l()}</span>}</Show>
+      <Show when={a.replaces}>
+        {(r) => (
+          <span class="text-xs text-muted">
+            replaces <span class="whitespace-nowrap font-data">{r()}</span>
+          </span>
+        )}
+      </Show>
+      <Show when={a.upstream}>
+        {(u) => (
+          <span class="text-xs text-faint">
+            on <ThingLink {...u()} service />
+          </span>
+        )}
+      </Show>
+    </div>
+  );
+  const pickBox = (a: Approval) => (
+    <input
+      type="checkbox"
+      class="checkbox checkbox-sm"
+      aria-label={`Pick ${a.subject.name}`}
+      checked={d.picked(a)}
+      disabled={!a.can_approve}
+      onChange={() => d.toggle(a)}
+      data-testid="approval-pick"
+    />
+  );
+
   const columns = createMemo((): FlatColumn<Approval>[] => [
     {
       key: "pick",
@@ -77,70 +135,27 @@ export default function ApprovalList(props: { rows: Approval[] }): JSX.Element {
       head: () => (
         <input type="checkbox" class="checkbox checkbox-sm" aria-label="Pick every item" checked={d.allPicked()} onChange={d.toggleAll} />
       ),
-      cell: (a) => (
-        <input
-          type="checkbox"
-          class="checkbox checkbox-sm"
-          aria-label={`Pick ${a.subject.name}`}
-          checked={d.picked(a)}
-          disabled={!a.can_approve}
-          onChange={() => d.toggle(a)}
-          data-testid="approval-pick"
-        />
-      ),
+      cell: pickBox,
     },
     {
       key: "kind",
       label: "Kind",
       headClass: "whitespace-nowrap",
       cellClass: "whitespace-nowrap",
-      cell: (a) => (
-        <InfoTip text={KIND_HINTS[a.kind] ?? kindWord(a.kind)} label={kindWord(a.kind)} class={`${KIND_PILL[a.kind] ?? "badge badge-sm badge-ghost"} cursor-help`}>
-          {kindWord(a.kind)}
-        </InfoTip>
-      ),
+      cell: kindCell,
     },
     {
       key: "subject",
       label: "Record",
       headClass: "min-w-36",
-      cell: (a) => (
-        <div class="flex min-w-0 flex-col">
-          <Tooltip as="span" tabIndex={0} content={a.subject.name} class="block max-w-52 truncate whitespace-nowrap font-data text-sm">
-            {a.subject.name}
-          </Tooltip>
-          <Show when={a.subject.label}>{(l) => <span class="text-xs text-muted">{l()}</span>}</Show>
-          <Show when={a.replaces}>
-            {(r) => (
-              <span class="text-xs text-muted">
-                replaces <span class="whitespace-nowrap font-data">{r()}</span>
-              </span>
-            )}
-          </Show>
-          <Show when={a.upstream}>
-            {(u) => (
-              <span class="text-xs text-faint">
-                on <ThingLink {...u()} service />
-              </span>
-            )}
-          </Show>
-        </div>
-      ),
+      cell: (a) => subjectCell(a, "max-w-52"),
     },
     {
       key: "matched",
       label: "Matched on",
       headClass: "min-w-52",
       cellClass: "text-xs",
-      cell: (a) => (
-        <MatchedOn on={a.matched_on}>
-          <Show when={(a.matched_on.components ?? []).length > 0}>
-            <span class="text-muted">
-              on <For each={a.matched_on.components ?? []}>{(c, i) => <>{i() > 0 ? ", " : ""}<ThingLink {...c} /></>}</For>
-            </span>
-          </Show>
-        </MatchedOn>
-      ),
+      cell: matchedCell,
     },
     {
       key: "links",
@@ -165,6 +180,9 @@ export default function ApprovalList(props: { rows: Approval[] }): JSX.Element {
       <Show when={props.rows.length > 0}>
         <section class="card overflow-hidden border border-base-300 bg-base-200 p-0" data-testid="approvals-list">
           <div class="flex flex-wrap items-center gap-2 border-b border-base-300 px-4 py-2.5 text-xs text-muted">
+            <Show when={narrow()}>
+              <input type="checkbox" class="checkbox checkbox-sm" aria-label="Pick every item" checked={d.allPicked()} onChange={d.toggleAll} />
+            </Show>
             <Eyebrow label="Pending" />
             <span class="font-data tnum" data-testid="approvals-count">
               {d.selected().length > 0 ? `${d.selected().length} of ${countText(props.rows.length)} picked` : countText(props.rows.length)}
@@ -172,15 +190,54 @@ export default function ApprovalList(props: { rows: Approval[] }): JSX.Element {
             <span class="flex-1" />
             <DecisionButtons of={d} />
           </div>
-          <div class="overflow-x-auto">
-            <FlatTable
-              label="Approvals"
-              class="w-full"
-              columns={columns()}
-              rows={props.rows}
-              rowKey={(a) => a.id}
-              rowProps={(a) => ({ "data-testid": `approval-${a.kind}-${a.subject.name}`, "data-picked": d.picked(a) ? "true" : "false" })}
-            />
+          <div ref={watch} data-testid="approvals-body">
+            <Show
+              when={narrow()}
+              fallback={
+                <div class="overflow-x-auto">
+                  <FlatTable
+                    label="Approvals"
+                    class="w-full"
+                    columns={columns()}
+                    rows={props.rows}
+                    rowKey={(a) => a.id}
+                    rowProps={(a) => ({ "data-testid": `approval-${a.kind}-${a.subject.name}`, "data-picked": d.picked(a) ? "true" : "false" })}
+                  />
+                </div>
+              }
+            >
+              <ul class="divide-y divide-base-300" aria-label="Approvals">
+                <KeyedFor each={props.rows} by={(a) => a.id}>
+                  {(row) => {
+                    const a = row;
+                    return (
+                      <li
+                        class="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 px-4 py-3"
+                        data-testid={`approval-${a().kind}-${a().subject.name}`}
+                        data-picked={d.picked(a()) ? "true" : "false"}
+                      >
+                        {pickBox(a())}
+                        <div class="flex min-w-0 flex-col gap-2">
+                          <div class="flex items-center justify-between gap-2">
+                            {kindCell(a())}
+                            <span class="whitespace-nowrap text-xs text-muted"><Time iso={a().proposed_at} /></span>
+                          </div>
+                          {subjectCell(a(), "max-w-full")}
+                          <div class="flex min-w-0 flex-col gap-0.5">
+                            <span class="text-[11px] font-semibold uppercase tracking-wide text-faint">Links to</span>
+                            <LinksTo item={a()} wheres={wheresOf(a())} chosen={d.chosen(a())} onChoose={(c) => d.choose(a(), c)} />
+                          </div>
+                          <div class="flex min-w-0 flex-col gap-0.5 text-xs">
+                            <span class="text-[11px] font-semibold uppercase tracking-wide text-faint">Matched on</span>
+                            {matchedCell(a())}
+                          </div>
+                        </div>
+                      </li>
+                    );
+                  }}
+                </KeyedFor>
+              </ul>
+            </Show>
           </div>
         </section>
       </Show>
