@@ -64,6 +64,9 @@ Each builder's brief carries:
 - the issue number and its acceptance, and the ruling if there was one;
 - **check the bug still happens on `main` first, and stop and report if it does not**;
 - test first: a regression test that fails on `main` and passes with the fix;
+- **do not hold the PR for the full Go suite**, which takes about an hour on a cloud machine: run
+  the packages the change touches, the whole web suite for a console change, and
+  `make test-short`; open the PR, let CI run the rest, and say in the body which ran where;
 - the repo's own gates: [`/ship-slice`](../ship-slice/SKILL.md) before the PR, a story for a visible change, live
   screenshots for a UI change, the docs the change moves;
 - open the PR by pushing a `claude/` branch and dispatching `agent-open-pr.yml` ([PRs from a session](../contribute/references/agents-in-ci.md#prs-from-a-session)), never
@@ -110,6 +113,14 @@ architect it is ready:
 broken PR but are not.
 
 ## 5. The merge gate
+
+Before the architect queues anything, try the ready PRs together: in a throwaway worktree on
+today's `main`, merge each PR's head one after another, skip and note any that conflicts, then
+build and run the web suite on the result. Do it again if `main` takes a large change before they
+are queued. It finds the PRs that will drop out of the queue, and any that break only together.
+Give the architect the order to queue them in: first the ones that merged together, in the order
+you merged them, then each one you skipped, with the PR it waits for. Once that PR lands, merge
+`main` into the skipped one and say it is ready to approve.
 
 Tell the architect which PRs are ready (review says Ship on the current head, checks green,
 no open advisory) and watch the queue. Never merge, enqueue or approve. When a queued PR drops
