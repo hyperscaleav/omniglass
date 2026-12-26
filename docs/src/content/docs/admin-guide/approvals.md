@@ -55,7 +55,7 @@ hold each of these permissions.
 also see an item that proposes a component or system you may update, when you can read the service. The row
 says what you are missing and on what, such as "Missing command:issue on UCC Platform", and it cannot be picked.
 Give that line to whoever hands out access, or ask someone who holds both
-sides to decide it. On a service's own page, what you are missing on the service itself is said once, under the filter.
+sides to decide it. On a service's own page, what you are missing on the service itself is said once, below the list.
 
 **Rejecting takes the same rights as approving.** For an ambiguous match, both take rights on the service and on
 at least one of the things to choose from.

@@ -32,7 +32,7 @@ refs: [4036, 3624, 3097, 3889, 3752]
   9. **A record shows once.** A pending one the reader can see is not listed or counted as unmatched too. The
      API's list of unmatched records does not change.
   10. **Health is never read one row at a time.** The fleet view has the health of each system and of the components
-      in them. Those the list shows that are in no system, such as a platform, are asked for by name, together. The
+      in them. Those the list shows that are in no system, such as a platform, are asked for by id, together. The
       fleet view does not carry them: Explore reads it all day and has no use for them. A health the reader may not
       see is left blank, and **unknown** is only for a health nobody knows yet.
   11. **A component's event and calc rules are on its Configure tab,** where the rest of its setup is. A system's are

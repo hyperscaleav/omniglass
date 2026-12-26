@@ -740,7 +740,7 @@ from its product or the transport names it, and one set here is marked **overrid
 rule's bindings follow. With update on this component,
 **Override** sets one field on this component alone, **Inherit** hands it back, **Disable here** turns
 the rule off here, and **Bind a rule** binds a catalog rule to this component; the rest of the
-product's components keep the rule as it is. Without update, the same rows read only.
+product's components keep the rule as it is. Without update, the tab is called **Details** and the same rows are read only.
 [Rules](/admin-guide/automation/rules/#bindings-and-overrides-in-the-console) walks the editor.
 
 ### While it is open
