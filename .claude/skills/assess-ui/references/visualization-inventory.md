@@ -130,7 +130,7 @@ value on at a quieter step, a steady value grey.
 | V48 | `PipelineFlow`, the "where work is lost" hop flow with a lane tab group and a per-hop loss figure (`components/PipelineFlow.tsx`) | `/platform` | derived (counts of metric, property, event and log samples per hop) | `view.pipeline` from `platformView` | follows parent (poll 5 s) | new: pipeline flow |
 | V49 | `SystemMap`, the top-down room map with health-coloured markers (`components/SystemMap.tsx`, `lib/system_map.ts`) | `/systems/<id>` | derived | `systemMembers`, `layoutMarkers` | live: refetches on the `system:<id>` topic (ADR-2731) | new: floor map |
 | V50 | The alarm queue: one line an alarm, what it caused folded under it (`AlarmRows`), with the component, its system or location, raised, cleared and lasted, ack (by whom) and snooze state, the rest in a side panel (`AlarmDetail`), with an Open, Cleared and All state read (`pages/Alarms.tsx`) | `/alarms` | event | `fleetAlarms` (`lib/alarms.ts`), the state read, paged by `page_token` | poll 5 s (the leaf cadence); an open alarm's duration ticks each second (`AlarmDuration`) | new: alarm queue |
-| V51 | `DependenciesPanel`: upstream and downstream rows with a kind badge, a health badge and a holding mark (`components/DependenciesPanel.tsx`, `lib/dependencies.ts`) | `/components/<id>` | derived | `listDependencies` (`lib/dependencies.ts`), the fleet view's dot health, `getReachability` | poll 5 s | new: dependency list |
+| V51 | `RelationshipTree`: one tree of what a component or a system is joined to, or could be: pending links, unmatched records, then each system with its linked components folded under it, with one Status column and filter chips (`components/RelationshipTree.tsx`, `components/RelationshipsPanel.tsx`, `lib/relationship_tree.ts`) | `/components/<id>`, `/systems/<id>` | derived | `listSubjectRelationships` (`lib/relationships.ts`), `listDependencies` and `listProposals` (`lib/dependencies.ts`), `listApprovalsOn` (`lib/approvals.ts`), `listUnmatchedRecords` (`lib/service_records.ts`), the fleet view's health, `getReachability` | poll 5 s; relationships 30 s past 1,000 | new: relationship tree |
 
 ## Every page
 
@@ -242,4 +242,4 @@ epic's vocabulary does not yet name; the count says how much of the console it w
 | new: pipeline flow | 1 | V48 |
 | new: floor map | 1 | V49 |
 | new: alarm queue | 1 | V50 |
-| new: dependency list | 1 | V51 |
+| new: relationship tree | 1 | V51 |

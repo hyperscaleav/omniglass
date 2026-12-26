@@ -32,10 +32,13 @@ screenshots:
         selector: "button:has([data-label]:text-is('Power Conditioner'))"
       - action: click
         selector: "aside[data-blade] button[aria-label=Expand]"
+      - action: click
+        selector: "[data-testid=component-detail] [role=tab]:text-is('Relationships')"
       - action: wait
-        selector: "[data-testid=dep-downstream]"
-    alt: "A power conditioner's view with its Dependencies card: nothing upstream, and seven downstream components it powers, each on the outlet that feeds it (the displays, the video bar and the codec on outlet 1, the DSP and the control processor on outlet 2, the amplifier on outlet 3) with its health."
-    # The docs lab collects nothing, so the conditioner has no alarm age, and nothing on the page moves with the clock.
+        selector: "[data-testid^='dep-down-']"
+    alt: "A power conditioner's Relationships tab: one list with seven components it gives power to, each with its location, the outlet that feeds it (power to, outlet 1) and its status."
+    # The docs lab collects nothing, so the conditioner has no alarm age,
+    # and nothing on the page moves with the clock.
   - id: fleet-configure
     path: /web/systems/hq-huddle-room-1?tab=configure
     alt: "A sole system's Configure tab: the room's own form first (identity, type, parent, properties, tags, its own Edit), then the system's (identity with the label pen and the name precheck, classification, slots, properties, tags)."

@@ -1673,6 +1673,73 @@ func TestQueryCostOfListingApprovals(t *testing.T) {
 	}
 }
 
+// Every component's page asks what waits on it (#4036), so with a fleet's worth of
+// proposals waiting, the read of one codec's two looks up nothing for the others:
+// neither their links nor their rejections.
+func TestQueryCostOfListingOneComponentsApprovals(t *testing.T) {
+	t.Parallel()
+	sc := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, ComponentCommand: all}, LocationRead: all}
+	r := querycost.Check(t, querycost.Path{
+		Name: "list the approvals pending on one component",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw := waitingFleet(t, db, items, false)
+			return func() error {
+				got, err := gw.ListApprovals(context.Background(), storage.ApprovalFilter{Component: "c-1"}, sc)
+				if err == nil && len(got) != 1 {
+					err = fmt.Errorf("%d items listed, want 1", len(got))
+				}
+				return err
+			}
+		},
+	})
+	looksUpOnlyThePicked(t, r)
+}
+
+// looksUpOnlyThePicked holds a list narrowed to one component or system to the records
+// that name it. Neither the read of the services that have one nor the read of the
+// records themselves goes through the other pending records, or looks up a link or
+// rejection of theirs.
+func looksUpOnlyThePicked(t *testing.T, r querycost.Report) {
+	t.Helper()
+	for what, part := range map[string]string{"services": "select distinct s.service_id", "records": "picked as materialized"} {
+		found := false
+		for sql, large := range r.Large.Costs {
+			if !strings.Contains(sql, part) {
+				continue
+			}
+			found = true
+			t.Logf("%s: %d pages for %d items, %d for %d", what, r.Small.Costs[sql].Pages, r.Small.Items, large.Pages, r.Large.Items)
+			if most := int64(50); large.Pages > most {
+				t.Errorf("%s: it read %d pages with %d pending records of each kind, want only the one component's (at most %d)\n%s", what, large.Pages, r.Large.Items, most, large.Plan)
+			}
+		}
+		if !found {
+			t.Errorf("the read of the %s did not run", what)
+		}
+	}
+}
+
+// A system's page asks the same of itself (#4036): every item is a system's, each found
+// through a component in it, and the read of one system's looks up nothing for the others.
+func TestQueryCostOfListingOneSystemsApprovals(t *testing.T) {
+	t.Parallel()
+	sc := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all, ComponentCommand: all}, LocationRead: all}
+	r := querycost.Check(t, querycost.Path{
+		Name: "list the approvals pending on one system",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw := waitingSystems(t, db, items)
+			return func() error {
+				got, err := gw.ListApprovals(context.Background(), storage.ApprovalFilter{System: "s-1"}, sc)
+				if err == nil && len(got) != 1 {
+					err = fmt.Errorf("%d items listed, want 1", len(got))
+				}
+				return err
+			}
+		},
+	})
+	looksUpOnlyThePicked(t, r)
+}
+
 // listApprovalsCostPath lists what waits in a waiting fleet, for someone who reads
 // everything and holds edit and command rights on the components rights says, and
 // is shown as many as listed says.
@@ -1760,6 +1827,30 @@ func TestQueryCostOfListingUnmatchedRecords(t *testing.T) {
 	}
 }
 
+// waitingSystems is a service with one record for each of items systems, each a first
+// match found through the one component in it.
+func waitingSystems(t testing.TB, db *querycost.DB, items int) *storage.PG {
+	ctx := context.Background()
+	gw := waitingFleet(t, db, items, true)
+	db.Exec(t, `insert into system (name) select 's-' || n from generate_series(1, $1::int) n`, items)
+	db.Exec(t, `insert into membership_relationship (downstream_system_id, upstream_component_id, by)
+		select s.id, c.id, 'hand' from system s join component c on c.name = 'c-' || substr(s.name, 3)`)
+	db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, value, provenance, source)
+		select now(), 'component', id, (select id from property_type where name = 'ucc-room-id'), to_jsonb('R-' || substr(name, 3)), 'observed', 'snmp'
+		from component where name like 'c-%'`)
+	db.Exec(t, `insert into service_record (service_id, key_id, value)
+		select (select id from component where name = 'ucc'), (select id from property_type where name = 'ucc-room-id'), 'R-' || n from generate_series(1, $1::int) n`, items)
+	db.Exec(t, `insert into service_record_field (service_id, key_id, value, property_type_id, compared, said_value)
+		select service_id, key_id, value, key_id, true, value from service_record where value like 'R-%'`)
+	if _, err := gw.MatchRecords(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"system", "membership_relationship", "property", "match_value", "service_record", "service_record_field"} {
+		db.Exec(t, `analyze `+table)
+	}
+	return gw
+}
+
 // A service's systems wait as first matches, each found through a component in
 // it (#3889): which component carries each value is one more statement for the
 // list, not one for each system.
@@ -1769,24 +1860,7 @@ func TestQueryCostOfListingSystemsWaiting(t *testing.T) {
 	querycost.Check(t, querycost.Path{
 		Name: "list the systems waiting for approval",
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
-			ctx := context.Background()
-			gw := waitingFleet(t, db, items, true)
-			db.Exec(t, `insert into system (name) select 's-' || n from generate_series(1, $1::int) n`, items)
-			db.Exec(t, `insert into membership_relationship (downstream_system_id, upstream_component_id, by)
-				select s.id, c.id, 'hand' from system s join component c on c.name = 'c-' || substr(s.name, 3)`)
-			db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, value, provenance, source)
-				select now(), 'component', id, (select id from property_type where name = 'ucc-room-id'), to_jsonb('R-' || substr(name, 3)), 'observed', 'snmp'
-				from component where name like 'c-%'`)
-			db.Exec(t, `insert into service_record (service_id, key_id, value)
-				select (select id from component where name = 'ucc'), (select id from property_type where name = 'ucc-room-id'), 'R-' || n from generate_series(1, $1::int) n`, items)
-			db.Exec(t, `insert into service_record_field (service_id, key_id, value, property_type_id, compared, said_value)
-				select service_id, key_id, value, key_id, true, value from service_record where value like 'R-%'`)
-			if _, err := gw.MatchRecords(ctx); err != nil {
-				t.Fatal(err)
-			}
-			for _, table := range []string{"system", "membership_relationship", "property", "match_value", "service_record", "service_record_field"} {
-				db.Exec(t, `analyze `+table)
-			}
+			ctx, gw := context.Background(), waitingSystems(t, db, items)
 			return func() error {
 				got, err := gw.ListApprovals(ctx, storage.ApprovalFilter{Kind: storage.ApprovalFirstMatch}, sc)
 				if err != nil {
@@ -1853,6 +1927,70 @@ func TestQueryCostOfNamingTheLocationsAboveInTheFleetView(t *testing.T) {
 			}
 		},
 	})
+}
+
+// spareFleet is items components in no system, every other one in outage and the rest
+// never observed.
+func spareFleet(t testing.TB, db *querycost.DB, items int) *storage.PG {
+	gw := db.Gateway(t)
+	if err := seed.Run(context.Background(), gw); err != nil {
+		t.Fatal(err)
+	}
+	db.Exec(t, `insert into component (name, product_id) select 'spare-' || n, p.id from generate_series(1, $1::int) n, product p where p.name = 'generic-device'`, items)
+	db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, value, provenance, source_rule)
+		select now(), 'component', id, (select id from property_type where namespace = 'builtin' and name = 'health'), to_jsonb('outage'::text), 'calculated', 'health-rollup'
+		from component where name ~ '^spare-.*[02468]$'`)
+	db.Exec(t, `analyze`)
+	return gw
+}
+
+// Explore polls the fleet view all day and shows nothing of a component in no system
+// (#4036), so for a reader of everything, thousands of spares add no row to it.
+func TestQueryCostOfTheFleetViewAmongSpares(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "read the fleet view in a fleet of components in no system",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw := spareFleet(t, db, items)
+			return func() error {
+				v, err := gw.FleetProjection(context.Background(), all, all, all)
+				if err == nil && len(v.Components) != 0 {
+					err = fmt.Errorf("it carries %d components in no system, want none", len(v.Components))
+				}
+				return err
+			}
+		},
+	})
+}
+
+// A Relationships tab asks for the health of the few it shows (#4036): what that reads
+// does not grow with the fleet they are in.
+func TestQueryCostOfTheHealthOfAFewComponents(t *testing.T) {
+	t.Parallel()
+	r := querycost.Check(t, querycost.Path{
+		Name: "read the health of 20 components",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw := spareFleet(t, db, items)
+			var ids []string
+			if err := db.Conn.QueryRow(context.Background(), `select array_agg(id::text) from (select id from component where name like 'spare-%' order by id limit 20) c`).Scan(&ids); err != nil {
+				t.Fatal(err)
+			}
+			return func() error {
+				hs, err := gw.ComponentHealths(context.Background(), ids, all)
+				if err == nil && len(hs) != 20 {
+					err = fmt.Errorf("%d answered, want 20", len(hs))
+				}
+				return err
+			}
+		},
+	})
+	for sql, large := range r.Large.Costs {
+		small := r.Small.Costs[sql]
+		t.Logf("%d pages among %d components, %d among %d", small.Pages, r.Small.Items, large.Pages, r.Large.Items)
+		if large.Pages > 2*small.Pages {
+			t.Errorf("it read %d pages among %d components and %d among %d, want no growth with the fleet", small.Pages, r.Small.Items, large.Pages, r.Large.Items)
+		}
+	}
 }
 
 // A system inside another with no location of its own is where the nearest

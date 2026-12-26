@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { carried, dataEnd, endCarriesData, endDetails, endKey, endRecords, endSentence, groupByEnd, instanceTip, joinVerbs, matches, upstreamOf, wherePaths, panelRow, panelRows, sentence, worstFreshness, type PanelRow, type Relationship } from "./relationships";
+import { carried, dataEnd, endCarriesData, endDetails, endKey, endRecords, endSentence, groupByEnd, instanceTip, joinVerbs, relationshipsHref, upstreamOf, wherePaths, panelRow, panelRows, sentence, worstFreshness, type PanelRow, type Relationship } from "./relationships";
 import { uuidFor } from "./testids";
 
 const PLATFORM = uuidFor("ucc-platform");
@@ -24,6 +24,13 @@ const rel = (over: Partial<Relationship> = {}): Relationship =>
     created_at: "2026-12-01T00:00:00Z",
     ...over,
   }) as Relationship;
+
+describe("relationshipsHref", () => {
+  it("opens a component or a system on its Relationships tab", () => {
+    expect(relationshipsHref("component", CODEC)).toBe(`/components/${CODEC}?tab=relationships`);
+    expect(relationshipsHref("system", CODEC)).toBe(`/systems/${CODEC}?tab=relationships`);
+  });
+});
 
 describe("panelRow", () => {
   it("reads from the downstream's side: the verb is managed by, the other end is the managing component", () => {
@@ -75,17 +82,6 @@ describe("panelRows", () => {
 
   it("is empty for no list", () => {
     expect(panelRows(undefined, "component", CODEC)).toEqual([]);
-  });
-});
-
-describe("matches", () => {
-  const row = panelRow(rel({ downstream_label: "Boardroom Codec" }), "component", PLATFORM);
-  it("looks in the other end's name and label and in the record, ignoring case", () => {
-    expect(matches(row, "")).toBe(true);
-    expect(matches(row, "BOARDROOM")).toBe(true);
-    expect(matches(row, "codec")).toBe(true);
-    expect(matches(row, "dev-4")).toBe(true);
-    expect(matches(row, "nope")).toBe(false);
   });
 });
 

@@ -1,13 +1,14 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
-import type { JSX } from "@solidjs/web";
 import { Dynamic } from "@solidjs/web";
 import Popover from "./ui/Popover";
-import { ChevronRight, CircleCheck, LayoutDashboard, OctagonX, Plus, TriangleAlert, resolveIcon } from "./icons";
+import { CircleCheck, LayoutDashboard, OctagonX, Plus, TriangleAlert, resolveIcon } from "./icons";
 import type { ComponentGroup, ComponentRow, Lights, LocationNode } from "../lib/outline";
 import { isOpenable, NO_COMPONENTS, wornSystem } from "../lib/outline";
 import { HEALTH_HUE, type HealthState } from "../lib/health";
 import OutlineName from "./OutlineName";
 import Tooltip from "./ui/Tooltip";
+import { CHEV, INDENT_VARS, TREE_HEAD, TREE_ROW, TREE_SELECTED, TreeChevron, guides, indentOf } from "./TreeRow";
+import { createTreeKeys } from "../lib/tree_keys";
 
 // The outline (#867): every location in the fleet as one tree, drawn as aligned
 // columns. A location wears its system (standard and health on its own row) and
@@ -36,12 +37,6 @@ export const OUTLINE_COLS =
 export const WIDE_ONLY = "@max-[56rem]:hidden";
 export const ROOMY_ONLY = "@max-[40rem]:hidden";
 export const NARROW_HIDDEN = "@max-[28rem]:hidden";
-const PADX = 16;
-const CHEV = 16;
-// One level of nesting, as a custom property the narrowest tier halves, so a
-// deep row keeps room for its name beside an open sidebar.
-const INDENT_VARS = "[--og-indent:22px] @max-[28rem]:[--og-indent:12px]";
-
 // The expander's accessible name. Same-named places under different parents get
 // the parent path appended, the places a fold joined above the row's own
 // included (two sites' buildings both called Main, #2934); the visible row text
@@ -168,17 +163,6 @@ export default function Outline(props: {
   const keys = createMemo(() => rows().map((r) => r.key), { equals: (a, b) => a.length === b.length && a.every((k, i) => k === b[i]) });
   const byKey = createMemo(() => new Map(rows().map((r, i) => [r.key, { row: r, index: i }] as const)));
 
-  const [focusKey, setFocusKey] = createSignal<string | null>(null);
-  const tabKey = () => {
-    const k = focusKey();
-    return k && rows().some((r) => r.key === k) ? k : rows()[0]?.key ?? null;
-  };
-  let host!: HTMLDivElement;
-  const focusRow = (key: string) => {
-    setFocusKey(key);
-    host?.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.focus();
-  };
-
   const targetOf = (r: Row): OpenTarget | null => {
     if (r.kind === "component") return { kind: "component", id: r.row.id };
     if (r.kind === "group") return { kind: "system", id: r.group.system!.id };
@@ -197,45 +181,36 @@ export default function Outline(props: {
       ? r.node.chain.some((c) => c.id === id) || wornSystem(r.node)?.id === id
       : (r.kind === "component" ? r.row.id : r.group.system!.id) === id;
 
-  const onKey = (e: KeyboardEvent, r: Row, i: number) => {
-    // The add menu is portaled out of the row but its events still bubble
-    // through it (Solid re-parents a portal's delegated events): a key meant
-    // for the menu is not the row's.
-    if ((e.target as Element).closest?.("[role=treeitem]") !== e.currentTarget) return;
-    const list = rows();
-    if (e.key === "ArrowDown" && i + 1 < list.length) { e.preventDefault(); focusRow(list[i + 1].key); }
-    else if (e.key === "ArrowUp" && i > 0) { e.preventDefault(); focusRow(list[i - 1].key); }
-    else if (e.key === "ArrowRight" && r.kind === "location" && expandable(r)) {
-      e.preventDefault();
-      if (!props.expanded.has(r.node.id)) props.onToggle(r.node, false);
-      else if (list[i + 1]) focusRow(list[i + 1].key);
-    } else if (e.key === "ArrowLeft") {
-      e.preventDefault();
-      if (r.kind === "location" && props.expanded.has(r.node.id)) props.onToggle(r.node, false);
-      else if (r.parent) focusRow(r.parent);
-    } else if (e.key === "*" && r.kind === "location") { e.preventDefault(); props.onToggle(r.node, true); }
-    else if (e.key === "+") {
+  const rowOf = (key: string) => byKey().get(key)?.row;
+  const activate = (r: Row) => {
+    const t = targetOf(r);
+    if (t) props.onOpen(t, r.key);
+    else if (r.kind === "location" && expandable(r)) props.onToggle(r.node, false);
+  };
+  let host!: HTMLDivElement;
+  const nav = createTreeKeys({
+    host: () => host,
+    role: "treeitem",
+    rows: () => rows().map((r) => ({ key: r.key, parent: r.parent, expandable: expandable(r), expanded: r.kind === "location" && props.expanded.has(r.node.id) })),
+    toggle: (key) => { const r = rowOf(key); if (r?.kind === "location") props.onToggle(r.node, false); },
+    open: (key) => { const r = rowOf(key); if (r) activate(r); },
+    extra: (e, key) => {
+      const r = rowOf(key);
+      if (e.key === "*" && r?.kind === "location") {
+        e.preventDefault();
+        props.onToggle(r.node, true);
+        return true;
+      }
+      if (e.key !== "+") return false;
       const add = (e.currentTarget as HTMLElement).querySelector<HTMLElement>("[data-add]");
       if (add) { e.preventDefault(); add.click(); }
-    }
-    else if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      const t = targetOf(r);
-      if (t) props.onOpen(t, r.key);
-      else if (r.kind === "location" && expandable(r)) props.onToggle(r.node, false);
-    }
-  };
-
-  const guides = (depth: number): JSX.CSSProperties => ({
-    "background-image": `repeating-linear-gradient(to right, color-mix(in oklch, var(--color-base-content) 9%, transparent) 0 1px, transparent 1px var(--og-indent))`,
-    "background-size": `calc(${depth} * var(--og-indent)) 100%`,
-    "background-repeat": "no-repeat",
-    "background-position": `${PADX + CHEV / 2}px 0`,
+      return true;
+    },
   });
 
   return (
     <div ref={host} role="tree" aria-label="Locations" class={`${OUTLINE_FRAME} pb-2`}>
-      <div class={`grid ${OUTLINE_COLS} h-8 items-center border-b border-base-300 px-4 text-xs font-medium text-faint`} aria-hidden="true">
+      <div class={`grid ${OUTLINE_COLS} ${TREE_HEAD}`} aria-hidden="true">
         <span style={{ "padding-left": `${CHEV + 8 + 16 + 8}px` }}>Name</span>
         <span class={ROOMY_ONLY}>Type</span>
         <span class={WIDE_ONLY}>Standard or product</span>
@@ -249,7 +224,6 @@ export default function Outline(props: {
           let last!: { row: Row; index: number };
           const at = () => (last = byKey().get(key) ?? last);
           const r = () => at().row;
-          const i = () => at().index;
           const node = () => { const x = r(); return x.kind === "location" ? x.node : undefined; };
           const plain = () => node()?.plain === true;
           const comp = () => { const x = r(); return x.kind === "component" ? x.row : undefined; };
@@ -264,35 +238,26 @@ export default function Outline(props: {
               aria-level={r().depth + 1}
               aria-expanded={expandable(r()) ? (isOpen() ? "true" : "false") : undefined}
               aria-selected={isSel() ? "true" : "false"}
-              tabindex={tabKey() === key ? 0 : -1}
-              class={[`group/row relative grid ${OUTLINE_COLS} ${INDENT_VARS} h-9 cursor-pointer items-center px-4 outline-none hover:bg-base-content/[0.03] focus-visible:bg-base-content/[0.05] focus-visible:shadow-[inset_0_0_0_1px_var(--color-primary)]`, { "bg-primary/[0.07] shadow-[inset_2px_0_0_var(--color-primary)]": isSel() }]}
+              tabindex={nav.tabKey() === key ? 0 : -1}
+              class={[`group/row relative grid ${OUTLINE_COLS} ${INDENT_VARS} h-9 ${TREE_ROW}`, { [TREE_SELECTED]: isSel() }]}
               style={guides(r().depth)}
-              onFocus={() => setFocusKey(key)}
-              onKeyDown={(e) => onKey(e, r(), i())}
-              onClick={() => {
-                setFocusKey(key);
-                const t = targetOf(r());
-                if (t) props.onOpen(t, r().key);
-                else if (expandable(r())) props.onToggle((r() as { node: LocationNode }).node, false);
-              }}
+              onFocus={() => nav.focused(key)}
+              onKeyDown={(e) => nav.onKeyDown(e, key)}
+              onClick={() => { nav.focused(key); activate(r()); }}
             >
               {/* A location the reader may not open has a name and nothing else, so
                   its name takes the whole row (ADR-3888): the locations above a
                   thing are what the row is there to say, and none is cut short. */}
-              <span class={["flex min-w-0 items-center gap-2 pr-4", { "col-span-full": plain() }]} style={{ "padding-left": `calc(${r().depth} * var(--og-indent))` }}>
+              <span class={["flex min-w-0 items-center gap-2 pr-4", { "col-span-full": plain() }]} style={indentOf(r().depth)}>
                 <Show
                   when={r().kind === "location" && expandable(r())}
                   fallback={<span class="w-4 flex-none" aria-hidden="true" />}
                 >
-                  <button
-                    type="button"
-                    tabindex={-1}
-                    class="og-tap grid h-4 w-4 flex-none cursor-pointer place-items-center rounded text-faint hover:text-base-content"
-                    aria-label={expanderName(isOpen(), node()!.chain[node()!.chain.length - 1].label, expanderWithin((r() as { within: string }).within, node()!.chain))}
-                    onClick={(e) => { e.stopPropagation(); if (r().kind === "location") props.onToggle(node()!, e.altKey); }}
-                  >
-                    <span class={["transition-transform", { "rotate-90": isOpen() }]}><ChevronRight size={12} /></span>
-                  </button>
+                  <TreeChevron
+                    open={isOpen()}
+                    label={expanderName(isOpen(), node()!.chain[node()!.chain.length - 1].label, expanderWithin((r() as { within: string }).within, node()!.chain))}
+                    onToggle={(e) => { if (r().kind === "location") props.onToggle(node()!, e.altKey); }}
+                  />
                 </Show>
                 <Show when={r().kind === "location"}>
                   {(() => {

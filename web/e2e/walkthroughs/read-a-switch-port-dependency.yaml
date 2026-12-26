@@ -8,8 +8,8 @@ title: Read what is plugged into a switch port
 description: Open a network switch and read, port by port, the components that hang off it.
 # The links are seeded with the fleet, so the page needs no wait beyond its load.
 ready:
-  goto: /components/hq-divisible-conference-1-network-switch-1
-  wait: { selector: '[data-testid=dep-downstream]', timeout: 180000 }
+  goto: /components/hq-divisible-conference-1-network-switch-1?tab=relationships
+  wait: { selector: '[data-testid^="dep-down-"]', timeout: 180000 }
 steps:
   - goto: /systems/hq-divisible-conference-1
     caption: The headquarters conference room's system. Its network switch has components plugged into its ports.
@@ -17,6 +17,8 @@ steps:
     caption: Open the network switch.
   - click: 'aside[data-blade] button[aria-label=Expand]'
     caption: Expand it to the component's view.
-  - wait: { selector: '[data-testid=dep-downstream]:has-text("port ge2")' }
-    caption: Dependencies lists the camera on port ge2, and each other component on its own port. A port the switch reports down now explains the one plugged into it.
+  - click: '[data-testid=component-detail] [role=tab]:text-is("Relationships")'
+    caption: What it is linked to is on its Relationships tab.
+  - wait: { selector: '[data-testid^="dep-down-"]:has-text("port ge2")' }
+    caption: It is the path for the camera on port ge2, and each other component on its own port. A port the switch reports down now explains the one plugged into it.
     poster: true

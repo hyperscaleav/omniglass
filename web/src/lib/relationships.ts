@@ -18,8 +18,8 @@ export type Relationship = RelationshipBody;
 export type SubjectKind = "component" | "system";
 
 // What the card shows: the types that place a record on a system or a
-// component. A later phase's types belong to the Dependencies panel until
-// phase 2 merges the two, so a row of another type is left out here.
+// component. A dependency (power, host, path, signal) comes from a read of its
+// own until #3752, and lib/joined lists the two together.
 const PANEL_TYPES = new Set(["manages", "schedules"]);
 
 // The types whose relationship carries data: a managing component reports
@@ -75,6 +75,18 @@ export function upstreamOf(x: UpstreamRefs | null | undefined): Upstream | undef
 // The other end's own page.
 export const endHref = (kind: string, id: string) => (kind === "system" ? `/systems/${id}` : `/components/${id}`);
 
+// How often a page that is open reads its relationships again. A platform's list can be
+// megabytes, and a link on it changes seldom, so a long one is read less often; what is
+// pending is a small read of its own and keeps the short interval.
+const MANY = 1_000;
+export const relationshipsPollMs = (count: number): number => (count > MANY ? 30_000 : 5_000);
+
+// The same page where it lists what it is linked to (#4036): its Relationships
+// tab. A link that is there because of a relationship or a dependency opens it, so
+// its reader lands on the other side of that one.
+export const RELATIONSHIPS_TAB = "relationships";
+export const relationshipsHref = (kind: string, id: string) => `${endHref(kind, id)}?tab=${RELATIONSHIPS_TAB}`;
+
 // A PanelRow is one relationship seen from this page.
 export type PanelRow = {
   rel: Relationship;
@@ -114,17 +126,11 @@ export function panelRow(r: Relationship, kind: SubjectKind, subjectId: string):
 
 export const otherLabel = (row: PanelRow) => entityLabel({ label: row.other.label, name: row.other.name });
 
-// The lists the panel draws its rows in, in order: what this page relies on
-// (always a component, so it needs no heading), then the systems and the
-// components it is the upstream of, which a name alone does not tell apart.
-export type RowGroup = "upstream" | "systems" | "components";
-export const ROW_GROUPS: { key: RowGroup; label?: string }[] = [
-  { key: "upstream" },
+// What a component manages, in two lists that a name alone does not tell apart.
+export const ROW_GROUPS = [
   { key: "systems", label: "Systems" },
   { key: "components", label: "Components" },
-];
-export const rowGroup = (row: PanelRow): RowGroup =>
-  row.side === "downstream" ? "upstream" : row.other.kind === "system" ? "systems" : "components";
+] as const;
 
 const TYPE_ORDER: Record<string, number> = { manages: 0, schedules: 1 };
 const byText = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
@@ -180,14 +186,6 @@ export function endDetails(ends: PanelEnd[], address: (row: PanelRow) => string 
     for (const e of group) out.set(e.key, e.other.name);
   }
   return out;
-}
-
-// matches is the filter: the text is looked for in the other end's name, label
-// and address (the location or system beside its name), and in the ID.
-export function matches(row: PanelRow, text: string, address?: string): boolean {
-  const t = text.trim().toLowerCase();
-  if (!t) return true;
-  return [row.other.name, row.other.label ?? "", address ?? "", row.instance].some((s) => s.toLowerCase().includes(t));
 }
 
 // One row of the card is one thing, not one relationship: a codec a managing

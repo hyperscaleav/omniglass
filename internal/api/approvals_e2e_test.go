@@ -3,6 +3,7 @@ package api_test
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -116,6 +117,21 @@ func TestTheApprovalsInboxOverTheAPI(t *testing.T) {
 			t.Errorf("the owner reads %+v", a)
 		}
 	}
+	// One component's page asks for what waits on it, at either end (#4036).
+	for ref, want := range map[string]string{"cloud": "d1 d2", "codec-3": "d2", "codec-1": "d1"} {
+		var of approvalsList
+		must(json.Unmarshal(f.c.do(f.owner, http.MethodGet, "/approvals?component="+ref, nil, http.StatusOK), &of))
+		var names []string
+		for _, a := range of.Approvals {
+			names = append(names, a.Subject.Name)
+		}
+		slices.Sort(names)
+		if got := strings.Join(names, " "); got != want {
+			t.Errorf("%s's page lists %q, want %q", ref, got, want)
+		}
+	}
+	f.c.do(f.owner, http.MethodGet, "/approvals?component=nowhere", nil, http.StatusNotFound)
+	f.c.do(f.owner, http.MethodGet, "/approvals?system=nowhere", nil, http.StatusNotFound)
 	// A kind no source has is refused, naming every kind the sources have.
 	bad := string(f.c.do(f.owner, http.MethodGet, "/approvals?kind=nonsense", nil, http.StatusUnprocessableEntity))
 	for _, k := range storage.ApprovalKinds() {

@@ -193,8 +193,8 @@ field marked as from the rule or from a binding (`GET /products/{namespace}/{id}
 
 In the console, a calc rule's blade lists its bindings under **Bound to** and binds it to a product or
 one component (a standard or one system, for a system rule) with **Bind**; a rule bound nowhere says
-it computes nothing and offers the bind. A product's blade, a standard's **Rules** panel, and a
-component's or system's **Overview** list their **Calc rules** as they apply there, each field
+it computes nothing and offers the bind. A product's blade, a standard's **Rules** panel, a
+component's **Configure** tab and a system's **Overview** list their **Calc rules** as they apply there, each field
 (**Enabled**, **Reduce**) as it applies there, one set there marked **overridden here** and one
 inherited from a product or standard naming it; with the entity's update
 permission, **Override** sets the reduce here, **Inherit** hands it back, **Disable here** stops it here

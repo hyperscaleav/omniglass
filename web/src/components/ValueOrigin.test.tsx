@@ -29,7 +29,7 @@ describe("ValueOrigin", () => {
     inRouter(() => <ValueOrigin origin={{ ...fanned, managed_by: { name: "hq-meeting-1", label: "Meeting Platform", id } }} />);
     const a = screen.getByTestId("value-origin-upstream") as HTMLAnchorElement;
     expect(a.textContent).toBe("Meeting Platform");
-    expect(a.getAttribute("href")).toMatch(new RegExp(`/components/${id}$`));
+    expect(a.getAttribute("href")).toMatch(new RegExp(`/components/${id}\\?tab=relationships$`));
     expect(document.body.textContent).not.toContain("hq-meeting-1");
   });
 
@@ -38,7 +38,7 @@ describe("ValueOrigin", () => {
     inRouter(() => <ValueOrigin origin={{ ...fanned, managed_by: { name: "Meeting Platform", id } }} />);
     const a = screen.getByTestId("value-origin-upstream") as HTMLAnchorElement;
     expect(a.textContent).toBe("Meeting Platform");
-    expect(a.getAttribute("href")).toMatch(new RegExp(`/components/${id}$`));
+    expect(a.getAttribute("href")).toMatch(new RegExp(`/components/${id}\\?tab=relationships$`));
     expect(screen.getByTestId("value-origin").textContent).toBe(fanned.label);
   });
 
@@ -49,7 +49,7 @@ describe("ValueOrigin", () => {
     ));
     const a = screen.getByTestId("value-origin-upstream") as HTMLAnchorElement;
     expect(a.textContent).toBe("UCC Platform");
-    expect(a.getAttribute("href")).toMatch(new RegExp(`/components/${id}$`));
+    expect(a.getAttribute("href")).toMatch(new RegExp(`/components/${id}\\?tab=relationships$`));
     expect(document.body.textContent).not.toContain("meetings-cloud");
   });
 

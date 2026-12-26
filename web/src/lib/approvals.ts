@@ -2,7 +2,7 @@ import { query } from "@solidjs/router";
 import { api } from "../api/client";
 import type { ApprovalBody, ApprovalResultBody } from "../api/api.gen";
 
-// The approvals inbox (#3761): every change that waits for an approver, from
+// The approvals inbox (#3761): every change pending an approver, from
 // every source, in one list. Each item has a kind, a subject (what it is
 // about), and what the reader is missing to decide it.
 // The first kinds come from the driver's match. The server holds every item to
@@ -38,6 +38,10 @@ export const KIND_HINTS: Record<string, string> = {
 export const LIST_MOST = 1000;
 export const DECIDE_MOST = 500;
 
+// countText is how many items a list of them says it has: one at the most a
+// read lists may have more.
+export const countText = (n: number) => (n >= LIST_MOST ? `${LIST_MOST}+` : `${n}`);
+
 export async function listApprovals(kind: string, location: string, upstream = ""): Promise<Approval[]> {
   const { data, error } = await api.GET("/approvals", {
     params: { query: { kind: kind || undefined, location: location || undefined, upstream: upstream || undefined } },
@@ -47,6 +51,19 @@ export async function listApprovals(kind: string, location: string, upstream = "
 }
 
 export const approvalsQuery = query(listApprovals, `${APPROVALS_PREFIX}/list`);
+
+// What is pending on one component, at either end of the link, or on one system.
+export async function listApprovalsOn(kind: "component" | "system", id: string): Promise<Approval[]> {
+  const { data, error } = await api.GET("/approvals", { params: { query: { [kind]: id } } });
+  if (error) throw error;
+  return (data?.approvals ?? []) as Approval[];
+}
+
+export const approvalsOnQuery = query(listApprovalsOn, `${APPROVALS_PREFIX}/on`);
+
+// decideApprovals approves or rejects a batch, each with the choice it links to.
+export const decideApprovals = (which: "approve" | "reject", batch: { id: string; choice?: string }[]): Promise<ApprovalResult[]> =>
+  which === "approve" ? approve(batch) : reject(batch.map((x) => x.id));
 
 export async function approve(items: { id: string; choice?: string }[]): Promise<ApprovalResult[]> {
   const { data, error } = await api.POST("/approvals:approve", { body: { items } });

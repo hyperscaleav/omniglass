@@ -37,7 +37,7 @@ type dependencyProposalBody struct {
 	Outlet      string                 `json:"outlet,omitempty" doc:"The outlet the proposed edge names, on a power edge"`
 	Port        string                 `json:"port,omitempty" doc:"The upstream's port the proposed edge names, on a path edge"`
 	Source      string                 `json:"source" doc:"What proposed it: switch-tables, the upstream's LLDP neighbor and forwarding tables"`
-	State       string                 `json:"state" enum:"open,accepted,dismissed" doc:"open (waiting for an operator; its source withdraws it once it no longer finds it), accepted (made the declared edge) or dismissed (turned down: the same edge is not proposed again)"`
+	State       string                 `json:"state" enum:"open,accepted,dismissed" doc:"open (pending: an operator has not decided it; its source withdraws it once it no longer finds it), accepted (made the declared edge) or dismissed (turned down: the same edge is not proposed again)"`
 	Evidence    []proposalEvidenceBody `json:"evidence" doc:"The table entries behind the proposal, each with the port it puts the component on"`
 	ProposedAt  time.Time              `json:"proposed_at" doc:"When the source first proposed it"`
 	ObservedAt  time.Time              `json:"observed_at" doc:"When the source last found it in the tables"`
@@ -95,7 +95,7 @@ func registerDependencyProposalRoutes(api huma.API, a *authenticator, gw storage
 		Method:      http.MethodGet,
 		Path:        "/dependency-proposals",
 		Summary:     "List the dependency edges discovery proposes",
-		Description: "The edges a discovery source found evidence for, waiting for an operator or already decided: today, a component plugged into a network switch's port, proposed as a path dependency on the switch at that port from the switch's LLDP neighbor table and forwarding table, with the table entries that say so. A proposal is never applied on its own: :accept records its edge, :dismiss turns it down. Gated by component:read; a proposal is listed only when the caller reads both its dependent and its upstream.",
+		Description: "The edges a discovery source found evidence for, pending or already decided: today, a component plugged into a network switch's port, proposed as a path dependency on the switch at that port from the switch's LLDP neighbor table and forwarding table, with the table entries that say so. A proposal is never applied on its own: :accept records its edge, :dismiss turns it down. Gated by component:read; a proposal is listed only when the caller reads both its dependent and its upstream.",
 	}, "component", "read"), func(ctx context.Context, in *listDependencyProposalsInput) (*listDependencyProposalsOutput, error) {
 		ps, err := gw.ListDependencyProposals(ctx, storage.DependencyProposalFilter{State: in.State, Component: in.Component},
 			a.scopeFor(ctx, "component", "read"))

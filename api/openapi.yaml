@@ -898,7 +898,7 @@ components:
       type: object
     ApprovalBody:
       additionalProperties: false
-      description: A change that waits for someone who may approve it to say yes or no, such as the component or system a driver's match found for a service's record, or a link the match says belongs to something else.
+      description: A change that is pending until someone who may approve it says yes or no, such as the component or system a driver's match found for a service's record, or a link the match says belongs to something else.
       properties:
         can_approve:
           description: Whether the caller has every permission for at least one choice it can read, and so may approve or reject it. An item it may not decide is refused
@@ -933,7 +933,7 @@ components:
           description: The item's address for a decision. It says what was read, so deciding an item that changed since is refused
           type: string
         kind:
-          description: "What waits: first_match is a record with no link that the driver's match found one thing for, which links only on approval; ambiguous_match is a record the driver's match found two or more candidates for, which a person chooses between; link_move is a linked record the match now finds another thing for, which moves only on approval (a link made by a person is pinned, so this is how the match proposes a change to it); re_point is a record with no link that matches what another record of the same service is linked to, as when the service gives a thing a new ID"
+          description: "What is pending: first_match is a record with no link that the driver's match found one thing for, which links only on approval; ambiguous_match is a record the driver's match found two or more candidates for, which a person chooses between; link_move is a linked record the match now finds another thing for, which moves only on approval (a link made by a person is pinned, so this is how the match proposes a change to it); re_point is a record with no link that matches what another record of the same service is linked to, as when the service gives a thing a new ID"
           type: string
         locations:
           description: "Where its choices and current link are, among those the caller can read: what the location filter looks at"
@@ -3662,6 +3662,39 @@ components:
         - metrics
         - instances
       type: object
+    ComponentHealthEntryBody:
+      additionalProperties: false
+      properties:
+        component:
+          description: The component's uuid
+          type: string
+        health:
+          description: "healthy, degraded or outage: the component's own health. unknown when nothing has ever observed it"
+          type: string
+      required:
+        - component
+        - health
+      type: object
+    ComponentHealthListOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/ComponentHealthListOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        components:
+          description: One entry for each component asked for that the caller may read, in no particular order. One they may not read, or that does not exist, is left out
+          items:
+            $ref: "#/components/schemas/ComponentHealthEntryBody"
+          type:
+            - array
+            - "null"
+      required:
+        - components
+      type: object
     ComponentMetricsOutputBody:
       additionalProperties: false
       properties:
@@ -6025,7 +6058,7 @@ components:
           description: "What proposed it: switch-tables, the upstream's LLDP neighbor and forwarding tables"
           type: string
         state:
-          description: "open (waiting for an operator; its source withdraws it once it no longer finds it), accepted (made the declared edge) or dismissed (turned down: the same edge is not proposed again)"
+          description: "open (pending: an operator has not decided it; its source withdraws it once it no longer finds it), accepted (made the declared edge) or dismissed (turned down: the same edge is not proposed again)"
           enum:
             - open
             - accepted
@@ -9167,7 +9200,7 @@ components:
           readOnly: true
           type: string
         approvals:
-          description: Every item waiting for the caller, newest first, at most 1000
+          description: Every item pending for the caller, newest first, at most 1000
           items:
             $ref: "#/components/schemas/ApprovalBody"
           type:
@@ -14086,7 +14119,7 @@ components:
             - array
             - "null"
         records:
-          description: What a service says about the systems and components it manages, one record each. Only a component whose product is a service may send them. A record that matches no relationship is kept with its history, about no system or component, and waits in the service's unmatched records
+          description: What a service says about the systems and components it manages, one record each. Only a component whose product is a service may send them. A record that matches no relationship is kept with its history, about no system or component, and listed with the service's unmatched records
           items:
             $ref: "#/components/schemas/PushRecord"
           type:
@@ -14692,7 +14725,7 @@ components:
           $ref: "#/components/schemas/LookedUpBody"
           description: What that line looked up. For no_field, every field the driver compares, with no value; empty for no_location
         outcome:
-          description: "What the driver's match found: matched is one (a record with no link then waits in GET /approvals as a first_match), none is nothing, several is more than one, which never links, shared is one that another record of the same service also matches or is linked to, so neither is proposed, disagrees is one that says two different values of itself, no_field is that the service said nothing the driver compares, unlinked is one that a person ended the link to, no_location is that the service has no location to match in, loop is one component that already manages the service, which it does not manage back"
+          description: "What the driver's match found: matched is one (a record with no link is then pending in GET /approvals as a first_match), none is nothing, several is more than one, which never links, shared is one that another record of the same service also matches or is linked to, so neither is proposed, disagrees is one that says two different values of itself, no_field is that the service said nothing the driver compares, unlinked is one that a person ended the link to, no_location is that the service has no location to match in, loop is one component that already manages the service, which it does not manage back"
           enum:
             - matched
             - none
@@ -14704,11 +14737,11 @@ components:
             - no_location
             - loop
           type: string
-        rejected:
-          description: Whether a person rejected it there. It waits again when the match finds something else
+        pending:
+          description: Whether it is pending in GET /approvals
           type: boolean
-        waiting:
-          description: Whether it waits in GET /approvals
+        rejected:
+          description: Whether a person rejected it there. It is pending again when the match finds something else
           type: boolean
       required:
         - outcome
@@ -14719,7 +14752,7 @@ components:
         - also_on
         - also_on_count
         - also_on_hidden
-        - waiting
+        - pending
         - rejected
       type: object
     RecordValueBody:
@@ -19810,12 +19843,18 @@ components:
       type: object
     UnmatchedRecordBody:
       additionalProperties: false
-      description: A record a service reported that has no relationship yet, so its values are kept but shown nowhere until an operator says which system or component it is about. The console lists it under Unmatched.
+      description: A record a service reported that has no relationship yet, so its values are kept but shown nowhere until an operator says which system or component it is about. It is a row with the status unmatched on the managing component's Relationships tab.
       properties:
         count:
           description: How many samples named the record, across the time it has been heard
           format: int64
           type: integer
+        downstream_kind:
+          description: "The kind of thing the service's driver says the record is about: component or system. Absent when the driver does not say"
+          enum:
+            - component
+            - system
+          type: string
         first_heard_at:
           description: When the service first reported the record with no relationship for it
           format: date-time
@@ -22260,7 +22299,7 @@ paths:
       x-omniglass-permission: component:read
   /approvals:
     get:
-      description: "The approvals inbox: every change that waits for someone who may approve it, newest first, each with its kind, its subject, what it matched on, what approving it links to, and the permissions that takes. Today its items come from the driver's match: a record with no link that fits one thing (first_match; a match never links by itself), a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update. An item about a record lists when the caller may update the service that reports it, or may read that service and update one of the things it would link to. Its choices and current link are named only within the caller's read. A choice that is a system says which of its slots the service would fill. missing says which of the permissions the caller does not have, and on what, and can_approve whether it may approve or reject the item; POST /approvals:approve and :reject refuse one it may not."
+      description: "The approvals inbox: every change that is pending until someone approves or rejects it, newest first, each with its kind, its subject, what it matched on, what approving it links to, and the permissions that takes. Today its items come from the driver's match: a record with no link that fits one thing (first_match; a match never links by itself), a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update. An item about a record lists when the caller may update the service that reports it, or may read that service and update one of the things it would link to. Its choices and current link are named only within the caller's read. A choice that is a system says which of its slots the service would fill. missing says which of the permissions the caller does not have, and on what, and can_approve whether it may approve or reject the item; POST /approvals:approve and :reject refuse one it may not."
       operationId: list-approvals
       parameters:
         - description: Only items of this kind, as an item's kind names it. A kind no item can have is refused with the kinds there are
@@ -22272,14 +22311,32 @@ paths:
             examples:
               - ambiguous_match
             type: string
-        - description: "Only items on this component, by name, uuid or dotted address: the first matches, moves and the rest that wait on one service's records"
+        - description: "Only items on this component, by name, uuid or dotted address: the first matches, moves and the rest that are pending on one service's records"
           explode: false
           in: query
           name: upstream
           schema:
-            description: "Only items on this component, by name, uuid or dotted address: the first matches, moves and the rest that wait on one service's records"
+            description: "Only items on this component, by name, uuid or dotted address: the first matches, moves and the rest that are pending on one service's records"
             examples:
               - ucc-platform
+            type: string
+        - description: "Only items with this component at either end, by name, uuid or dotted address: those on its own records, and those that would link another service's record to it"
+          explode: false
+          in: query
+          name: component
+          schema:
+            description: "Only items with this component at either end, by name, uuid or dotted address: those on its own records, and those that would link another service's record to it"
+            examples:
+              - boi-17c-300-codec
+            type: string
+        - description: Only items that would link a record to this system, by name, uuid or dotted address
+          explode: false
+          in: query
+          name: system
+          schema:
+            description: Only items that would link a record to this system, by name, uuid or dotted address
+            examples:
+              - boi-17c-300
             type: string
         - description: Only items whose choices or current link sit at this location or below it, by name, uuid or dotted address
           explode: false
@@ -22303,7 +22360,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: List what waits for someone to approve or reject
+      summary: List what is pending approval
       x-omniglass-mcp: {}
       x-omniglass-permission: component:update
   /approvals:approve:
@@ -22329,7 +22386,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Approve several waiting items at once
+      summary: Approve several pending items at once
       x-omniglass-mcp: {}
       x-omniglass-permission: component:update
   /approvals:reject:
@@ -22355,7 +22412,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Reject several waiting items at once
+      summary: Reject several pending items at once
       x-omniglass-mcp: {}
       x-omniglass-permission: component:update
   /assistant/conversations:
@@ -26189,7 +26246,7 @@ paths:
       x-omniglass-permission: simulation:update
   /components/{name}/unmatched:
     get:
-      description: "A service reports records about other systems and components. A record's values land on the system or component its relationship (manages or schedules) names. A record with no relationship is about none of them yet: its values are kept, and it is listed here, one row per key and value, with how many samples named it, when it was first and last heard, what its samples carried, what the service says the thing is, the latest value of each metric and property it sent, and, when the service's driver matches records to components and systems, what it found for this one: one that fits waits in GET /approvals. A component or system it found that the caller cannot read is counted, never named. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making a relationship for a record (POST /relationships) takes it off this list, and the values it sent since the relationship starts show on what it names. Only someone who may update the service sees the list, its values included: gated by component:update on it. Making a relationship takes more, on both of its ends: POST /relationships says what. A service outside the caller's read is a non-disclosing 404, and one it reads but cannot update a 403."
+      description: "A service reports records about other systems and components. A record's values land on the system or component its relationship (manages or schedules) names. A record with no relationship is about none of them yet: its values are kept, and it is listed here, one row per key and value, with how many samples named it, when it was first and last heard, what its samples carried, what the service says the thing is, the latest value of each metric and property it sent, and, when the service's driver matches records to components and systems, what it found for this one: one that fits is pending in GET /approvals. A component or system it found that the caller cannot read is counted, never named. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making a relationship for a record (POST /relationships) takes it off this list, and the values it sent since the relationship starts show on what it names. Only someone who may update the service sees the list, its values included: gated by component:update on it. Making a relationship takes more, on both of its ends: POST /relationships says what. A service outside the caller's read is a non-disclosing 404, and one it reads but cannot update a 403."
       operationId: list-unmatched-records
       parameters:
         - description: The service's name, or a dotted address (e.g. hq.$comp.ucc-platform)
@@ -26488,6 +26545,40 @@ paths:
           description: Error
       summary: Check a component name
       x-omniglass-permission: component:update
+  /components:health:
+    get:
+      description: The current health of each component named, in one call. The fleet view says the health of a component in a system; this is the read for a list that shows components in none, such as a platform or a spare, and it answers only for the ones it is asked for. One outside the caller's read scope is left out, as one that does not exist is. A component nothing has ever observed reads unknown. Gated by component:read; an empty scope is an empty list, not a 403.
+      operationId: list-component-health
+      parameters:
+        - description: The uuid of a component to read the health of; repeat the parameter for several, 200 at most
+          explode: true
+          in: query
+          name: component
+          required: true
+          schema:
+            description: The uuid of a component to read the health of; repeat the parameter for several, 200 at most
+            items:
+              type: string
+            maxItems: 200
+            minItems: 1
+            type:
+              - array
+              - "null"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ComponentHealthListOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Read the health of several components
+      x-omniglass-permission: component:read
   /components:previewLabels:
     post:
       description: "Lists exactly the rows a recompute would change, and leaves the fleet as it found it. Use it before :recomputeLabels to see the blast radius of a rule edit. Every generated label in the caller's read and update scope is re-rendered from its current rules and compared with what is stored; a label an operator typed by hand is never a candidate. Bounded by the same two scopes the apply is, so it never lists a row the apply would then refuse to touch. A location preview also lists the components and systems placed at every location whose label would move, because those go stale the moment it does. Gated by component:update, the same permission the apply needs: a preview is half of an edit rather than a report, and an operator who cannot apply has no use for it."
@@ -26554,7 +26645,7 @@ paths:
       x-omniglass-permission: component:create
   /dependency-proposals:
     get:
-      description: "The edges a discovery source found evidence for, waiting for an operator or already decided: today, a component plugged into a network switch's port, proposed as a path dependency on the switch at that port from the switch's LLDP neighbor table and forwarding table, with the table entries that say so. A proposal is never applied on its own: :accept records its edge, :dismiss turns it down. Gated by component:read; a proposal is listed only when the caller reads both its dependent and its upstream."
+      description: "The edges a discovery source found evidence for, pending or already decided: today, a component plugged into a network switch's port, proposed as a path dependency on the switch at that port from the switch's LLDP neighbor table and forwarding table, with the table entries that say so. A proposal is never applied on its own: :accept records its edge, :dismiss turns it down. Gated by component:read; a proposal is listed only when the caller reads both its dependent and its upstream."
       operationId: list-dependency-proposals
       parameters:
         - description: Only proposals in this state; absent, every state (open first)
@@ -35622,7 +35713,7 @@ paths:
       x-omniglass-permission: task:read
   /telemetry:push:
     post:
-      description: "Accepts per-lane observations (metrics, properties, events) and raw log lines for one component and publishes them onto the ingest lane. Each lane validates against its own catalog: an unregistered name is rejected and reported in the response rather than silently dropped, and a property or event payload violating its type's schema refuses the batch with a 422. Every key has one writer class, and a push writes only a collected key: a built-in key an outpost writes (a reachability or rung, a probe metric or timing, a held session's state, collection-failed, an endpoint's collection telemetry) is an outpost's own observation and a platform key (health, the webhook receiver's counts) is the platform's, each rejected by name on every lane; a key a calc rule outputs is rejected naming the rule. The owner is the component that sends the batch. A system as the owner is refused with a 422: what a service knows about a system goes in its records. Each record names itself with a record_key, and the service's manages relationship for that key and value says where its values land. A record no relationship matches is kept, about no system or component, and waits in the service's unmatched records, and the sender never chooses where a record goes. Only a component whose product is a service may send records. The batch's source is its observer: a source naming a transport claims one of the owner's endpoints, so one naming no endpoint on the owner refuses the batch with a 422 naming it and listing the owner's endpoints, while a sender's own name or no source lands. A batch that carries records may not name an endpoint as its source at all (a 422): a record is observed by the push, not by an endpoint. An observation's instance names which value of the key it is (a port, an outlet), or none for the owner's own value; one naming a transport is read as that endpoint's, so it too must name an endpoint of the owner. Gated by telemetry:push, whose scope must cover the component (one check per batch): the push scope alone is enough to see it (no component:read is needed), a component outside both the push scope and the caller's component:read is a non-disclosing 404, and one the caller can read but may not push to is a 403."
+      description: "Accepts per-lane observations (metrics, properties, events) and raw log lines for one component and publishes them onto the ingest lane. Each lane validates against its own catalog: an unregistered name is rejected and reported in the response rather than silently dropped, and a property or event payload violating its type's schema refuses the batch with a 422. Every key has one writer class, and a push writes only a collected key: a built-in key an outpost writes (a reachability or rung, a probe metric or timing, a held session's state, collection-failed, an endpoint's collection telemetry) is an outpost's own observation and a platform key (health, the webhook receiver's counts) is the platform's, each rejected by name on every lane; a key a calc rule outputs is rejected naming the rule. The owner is the component that sends the batch. A system as the owner is refused with a 422: what a service knows about a system goes in its records. Each record names itself with a record_key, and the service's manages relationship for that key and value says where its values land. A record no relationship matches is kept, about no system or component, and listed with the service's unmatched records, and the sender never chooses where a record goes. Only a component whose product is a service may send records. The batch's source is its observer: a source naming a transport claims one of the owner's endpoints, so one naming no endpoint on the owner refuses the batch with a 422 naming it and listing the owner's endpoints, while a sender's own name or no source lands. A batch that carries records may not name an endpoint as its source at all (a 422): a record is observed by the push, not by an endpoint. An observation's instance names which value of the key it is (a port, an outlet), or none for the owner's own value; one naming a transport is read as that endpoint's, so it too must name an endpoint of the owner. Gated by telemetry:push, whose scope must cover the component (one check per batch): the push scope alone is enough to see it (no component:read is needed), a component outside both the push scope and the caller's component:read is a non-disclosing 404, and one the caller can read but may not push to is a 403."
       operationId: push-telemetry
       requestBody:
         content:

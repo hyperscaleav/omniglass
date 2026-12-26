@@ -36,7 +36,7 @@ import {
   validateLevelDraft,
 } from "../lib/severity";
 import { EVENT_RULES_KEY } from "../lib/event_rules";
-import { LOCATION_HEALTH_PREFIX, SYSTEM_HEALTH_PREFIX, systemHealthsQuery } from "../lib/health";
+import { LOCATION_HEALTH_PREFIX, SYSTEM_HEALTH_PREFIX, componentHealthsQuery, systemHealthsQuery } from "../lib/health";
 import { COMPONENT_ALARMS_PREFIX } from "../lib/alarms";
 import { fleetViewQuery } from "../lib/fleet";
 import { componentsQuery } from "../lib/components";
@@ -272,6 +272,7 @@ const LEVEL_DEPENDENTS: string[] = [
   SYSTEM_HEALTH_PREFIX,
   LOCATION_HEALTH_PREFIX,
   systemHealthsQuery.key,
+  componentHealthsQuery.key,
   fleetViewQuery.key,
   componentsQuery.key,
 ];

@@ -455,7 +455,7 @@ shipped binding is never removed. Each choice is offered only on the permission 
 technician whose grant reaches some components binds to one component and never to a product. A rule
 bound nowhere says so, and offers **Bind**.
 
-A product's blade and a component's **Overview** list the rules that apply there, under **Event rules**
+A product's blade and a component's **Configure** tab list the rules that apply there, under **Event rules**
 and **Calc rules**: each with how it reaches (bound here, through its product, or through a transport),
 its severity and state, and how many fields are overridden here. Opening a row shows each overridable
 field with the value in force: one from the rule itself carries no mark, one inherited from its
@@ -571,7 +571,7 @@ Every console action is the same API call, with the same checks
 | Override, Inherit, Disable here | `omniglass event-rule binding update <name> <binding>` | `PATCH /event-rules/{namespace}/{name}/bindings/{binding}` |
 | Unbind, Unbind here | `omniglass event-rule binding delete <name> <binding>` | `DELETE /event-rules/{namespace}/{name}/bindings/{binding}` |
 | A product's blade, Event rules | `omniglass product event-rule list <product>` | `GET /products/{namespace}/{id}/event-rules` |
-| A component's Overview, Event rules | `omniglass component event-rule list <component>` | `GET /components/{name}/event-rules` |
+| A component's Configure tab, Event rules | `omniglass component event-rule list <component>` | `GET /components/{name}/event-rules` |
 
 The worked example from a terminal, with criteria as JSON and sustains as durations. A criterion is
 an expression, `{"expr": "..."}`, over the sample: `value`, `key`, `instance`, and `component` with

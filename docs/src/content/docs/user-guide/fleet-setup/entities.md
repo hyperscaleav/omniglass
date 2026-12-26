@@ -26,7 +26,7 @@ Enter to open it.
 ::screenshot{#entity-blade}
 
 A fleet entity's blade (a location, a system, a component) is its detail page in a side
-panel: the same card, the same tabs (Overview, Telemetry, Timeline and Configure, a system's as well as a component's) and the same actions,
+panel: the same card, the same tabs (Overview, Telemetry, Timeline, Relationships and Configure on a system or a component, Overview and Configure on a location) and the same actions,
 reflowed to the narrower panel, so you never leave Explore to answer a question about an
 entity. Switching a tab inside the blade changes only the blade; the page behind it keeps its
 own address. A blade has no breadcrumb, so where the entity sits is said by a location card
@@ -401,7 +401,7 @@ A booking count on a system names the booking service it came through, because t
 has no endpoint of its own: the service's one poll read every record, and each record's values landed on
 the system the service schedules by that room id. The word follows the relationship the value came
 through: **managed by** for a service that manages this one, **scheduled by** for one that schedules
-it. The service is named by its label, as on the Manages card, or by its name when it has no
+it. The service is named by its label, as on the Relationships tab, or by its name when it has no
 label. An event row names the same way; one an event rule derived is
 named by its rule, as before. A sample records who observed it, not which function of the driver
 produced the value, so when several functions of one driver emit the same key the line names each of
@@ -409,13 +409,13 @@ them. A value that came through a component you cannot read names that component
 driver, endpoint or poll, as its own page does for you.
 
 The service's name in that line is a link, when you may view the service. It takes you to the
-service's page. There, the Telemetry tab lists what the service reported on others, and the
+service's Relationships tab. On the same page, the Telemetry tab lists what the service reported on others, and the
 Timeline lists the events and log lines it reported, each linked to the component or system it
 landed on. A row you may not view is left out, and nothing counts it. A service that reported nothing
 on others shows no list.
 
-On the Manages card, each thing a service manages is one row, in a Systems or a Components tab, with
-its location, its record, what comes through it and a **manages** badge. Click a row, or press Enter on
+On the Relationships tab, each thing a service manages is a row with
+its location, its record and how it is doing. A system's row holds the components of it that are linked. Click a row, or press Enter on
 it, to open a side panel with the values, events and log lines the service reported on that thing and
 the records it uses. The button to end the relationship is at its foot. The same panel opens from the
 thing's own page. See [Relationships](/concepts/fleet/relationships/#the-side-panel).

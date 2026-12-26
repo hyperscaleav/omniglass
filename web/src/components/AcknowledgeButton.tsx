@@ -4,7 +4,7 @@ import ActionFailure from "./ActionFailure";
 import { Eye } from "./icons";
 import { ALARM_TIMELINE_PREFIX, FLEET_ALARMS_PREFIX, SYSTEM_ALARMS_PREFIX, acknowledgeAlarm, componentAlarmsKeys, type AlarmOwner } from "../lib/alarms";
 import { fleetViewQuery } from "../lib/fleet";
-import { SYSTEM_HEALTH_PREFIX } from "../lib/health";
+import { SYSTEM_HEALTH_PREFIX, componentHealthsQuery } from "../lib/health";
 import { can, useMe } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { revalidated } from "../lib/read";
@@ -28,6 +28,7 @@ export default function AcknowledgeButton(props: { componentId: string; owner?: 
       await revalidated([
         ...componentAlarmsKeys(props.componentId),
         fleetViewQuery.key,
+        componentHealthsQuery.key,
         // The alarm queue (#2333) reads the same fact fleet-wide.
         FLEET_ALARMS_PREFIX,
         ALARM_TIMELINE_PREFIX,

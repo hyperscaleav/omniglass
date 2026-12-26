@@ -4,6 +4,7 @@
 // the page makes exactly these, so the lab's load cannot drift from the page.
 
 export const SYSTEM_PAGE_READS: readonly string[] = [
+  "/approvals?system={system}",
   "/auth/me",
   "/component-types",
   "/components",
@@ -15,7 +16,6 @@ export const SYSTEM_PAGE_READS: readonly string[] = [
   "/systems",
   "/systems/{system}/health",
   "/systems/{system}/members",
-  "/systems/{system}/relationships",
   "/systems/{system}/slots",
   "/views/fleet",
   "/views/systems/{system}/glance",

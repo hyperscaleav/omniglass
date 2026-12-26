@@ -43,9 +43,9 @@ type MatchFinding struct {
 	AlsoOn       []string
 	AlsoOnCount  int
 	AlsoOnHidden int
-	// Waiting is a proposal that waits in Approvals, and Rejected one a person
+	// Pending is a proposal that waits in Approvals, and Rejected one a person
 	// rejected there.
-	Waiting, Rejected bool
+	Pending, Rejected bool
 }
 
 // LookedUp is a field, as an operator reads it ("Serial number"), and its value.
@@ -160,7 +160,7 @@ func readFindings(ctx context.Context, q querier, asks []recordAsk, components, 
 		if err := rows.Scan(&n, &f.Outcome, &f.Line, &f.MatchedOn.Field, &f.MatchedOn.Value, &f.Found, &f.AlsoOn, &f.AlsoOnCount, &f.AlsoOnHidden, &proposed, &rejected, &f.targets, &says, &things); err != nil {
 			return nil, fmt.Errorf("storage: read what records matched: %w", err)
 		}
-		f.Waiting, f.Rejected = proposed && !rejected, proposed && rejected
+		f.Pending, f.Rejected = proposed && !rejected, proposed && rejected
 		for _, s := range says {
 			f.says = append(f.says, RecordField{Key: s[0], Label: s[1], Value: s[2]})
 		}

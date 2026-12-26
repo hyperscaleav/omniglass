@@ -22,10 +22,13 @@ import (
 // is Overview, whose own values and series are the Telemetry tab's (#3097),
 // read when it opens. Overview's At a glance is one view read for the system
 // and every member (#3069); the trends of its cards follow only where a value
-// is starred, so they are the fleet's, not the load's fixed list. The page's own test (web/src/pages/SystemZoom.test.tsx) records the reads a
+// is starred, so they are the fleet's, not the load's fixed list. What is pending on the
+// system is read for the count on its Relationships tab (#4036), whose own reads are made
+// when it opens. The page's own test (web/src/pages/SystemZoom.test.tsx) records the reads a
 // render makes and compares them to the generated copy of this list, so a
 // read the page gains or drops fails there until this list follows.
 var SystemPageReads = []string{
+	"/approvals?system={system}",
 	"/auth/me",
 	"/component-types",
 	"/components",
@@ -37,7 +40,6 @@ var SystemPageReads = []string{
 	"/systems",
 	"/systems/{system}/health",
 	"/systems/{system}/members",
-	"/systems/{system}/relationships",
 	"/systems/{system}/slots",
 	"/views/fleet",
 	"/views/systems/{system}/glance",

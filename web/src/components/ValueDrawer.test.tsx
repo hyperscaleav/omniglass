@@ -104,7 +104,7 @@ describe("the header", () => {
     const dlg = await screen.findByRole("dialog");
     const a = within(dlg).getByTestId("value-origin-upstream");
     expect(a.textContent).toBe("hq-meeting-1");
-    expect(a.getAttribute("href")).toMatch(new RegExp(`/components/${id}$`));
+    expect(a.getAttribute("href")).toMatch(new RegExp(`/components/${id}\\?tab=relationships$`));
   });
 
   it("marks a contract default with its tag and a stale value with its warning age", async () => {

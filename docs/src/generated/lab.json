@@ -106,8 +106,8 @@
     },
     {
       "id": "add-a-dependency",
-      "title": "Add and remove a dependency",
-      "description": "Read what a power device feeds, try an edge that would close a cycle and read the server's refusal, then add a real upstream and remove it again.",
+      "title": "Add and remove a relationship",
+      "description": "Read why a loop is refused, then add a real relationship and remove it again.",
       "lab": [],
       "setup": []
     },
@@ -298,7 +298,7 @@
     {
       "id": "override-a-rule-on-one-component",
       "title": "Override a rule on one component",
-      "description": "Open a display's rules, raise one rule's severity on that display alone, and see the field marked overridden here while the rest still inherit.",
+      "description": "Raise one rule's severity on one display, and leave every other display as it was.",
       "lab": [],
       "setup": []
     },

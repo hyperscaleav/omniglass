@@ -3,9 +3,11 @@ package api
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/google/uuid"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -357,6 +359,23 @@ type systemHealthEntryBody struct {
 	Health string `json:"health" doc:"healthy, degraded, or outage: the last recorded health"`
 }
 
+// componentHealthsInput names the components to read the health of. A list shows a few
+// that are in no system; one with more asks again for the rest.
+type componentHealthsInput struct {
+	Components []string `query:"component,explode" required:"true" minItems:"1" maxItems:"200" doc:"The uuid of a component to read the health of; repeat the parameter for several, 200 at most"`
+}
+
+type componentHealthListOutput struct {
+	Body struct {
+		Components []componentHealthEntryBody `json:"components" doc:"One entry for each component asked for that the caller may read, in no particular order. One they may not read, or that does not exist, is left out"`
+	}
+}
+
+type componentHealthEntryBody struct {
+	Component string `json:"component" doc:"The component's uuid"`
+	Health    string `json:"health" doc:"healthy, degraded or outage: the component's own health. unknown when nothing has ever observed it"`
+}
+
 // registerHealthRoutes wires the system, location and component health reads.
 func registerHealthRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 	huma.Register(api, a.gated(huma.Operation{
@@ -393,6 +412,30 @@ func registerHealthRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		out.Body.Systems = make([]systemHealthEntryBody, 0, len(vs))
 		for _, v := range vs {
 			out.Body.Systems = append(out.Body.Systems, systemHealthEntryBody{System: v.SystemID, Health: v.Verdict})
+		}
+		return out, nil
+	})
+
+	huma.Register(api, a.gated(huma.Operation{
+		OperationID: "list-component-health",
+		Method:      http.MethodGet,
+		Path:        "/components:health",
+		Summary:     "Read the health of several components",
+		Description: "The current health of each component named, in one call. The fleet view says the health of a component in a system; this is the read for a list that shows components in none, such as a platform or a spare, and it answers only for the ones it is asked for. One outside the caller's read scope is left out, as one that does not exist is. A component nothing has ever observed reads unknown. Gated by component:read; an empty scope is an empty list, not a 403.",
+	}, "component", "read"), func(ctx context.Context, in *componentHealthsInput) (*componentHealthListOutput, error) {
+		for _, id := range in.Components {
+			if _, err := uuid.Parse(id); err != nil {
+				return nil, huma.Error422UnprocessableEntity("component takes a component's uuid, and " + strconv.Quote(id) + " is not one")
+			}
+		}
+		hs, err := gw.ComponentHealths(ctx, in.Components, a.scopeFor(ctx, "component", "read"))
+		if err != nil {
+			return nil, mapComponentErr(err)
+		}
+		out := &componentHealthListOutput{}
+		out.Body.Components = make([]componentHealthEntryBody, 0, len(hs))
+		for _, h := range hs {
+			out.Body.Components = append(out.Body.Components, componentHealthEntryBody{Component: h.ComponentID, Health: h.Verdict})
 		}
 		return out, nil
 	})

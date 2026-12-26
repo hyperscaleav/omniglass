@@ -8,7 +8,7 @@ import { ruleHref } from "./RuleLink";
 import { Info } from "./icons";
 import Tooltip from "./ui/Tooltip";
 import { withBase } from "../lib/base";
-import { endHref } from "../lib/relationships";
+import { relationshipsHref } from "../lib/relationships";
 
 // ValueOrigin (#2864): the one mark that says where a value the console shows
 // came from, on every property row, vital, metric card, instance row and event
@@ -47,7 +47,7 @@ export function nameLinked(text: string, o: ValueOriginData): JSX.Element {
   return (
     <>
       {text.slice(0, at)}
-      <a href={withBase(endHref("component", ref.id))} data-testid="value-origin-upstream" class="underline decoration-base-content/40 underline-offset-2 hover:decoration-current focus-visible:ring-1 focus-visible:ring-primary/60">{shown}</a>
+      <a href={withBase(relationshipsHref("component", ref.id))} data-testid="value-origin-upstream" class="underline decoration-base-content/40 underline-offset-2 hover:decoration-current focus-visible:ring-1 focus-visible:ring-primary/60">{shown}</a>
       {text.slice(at + shown.length)}
     </>
   );

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it, expect, vi } from "vitest";
 import { render, fireEvent, screen, waitFor } from "../../testing/render";
 import Tooltip from "./Tooltip";
@@ -56,6 +58,11 @@ describe("Tooltip keyboard contract", () => {
     expect(tip.className).toContain("tip-through");
     // app.css names this parent to take it out of the pointer's way.
     expect(tip.parentElement!.hasAttribute("data-popper-positioner")).toBe(true);
+    // Kobalte turns the pointer back on for the card itself, on the element, so the
+    // stylesheet has to name the card too, and win (#4036).
+    expect(tip.style.pointerEvents).toBe("auto");
+    const css = readFileSync(join(__dirname, "..", "..", "app.css"), "utf8");
+    expect(css).toMatch(/\[data-popper-positioner\]:has\(> \.tip-through\),\s*\.tip-through\s*\{\s*pointer-events: none !important;/);
   });
 
   it("is held shut when controlled closed", async () => {

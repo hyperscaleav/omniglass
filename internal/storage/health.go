@@ -1132,6 +1132,33 @@ func (p *PG) SystemHealths(ctx context.Context, read scope.Set) ([]SystemHealthE
 	return out, rows.Err()
 }
 
+// ComponentHealthEntry is one component's current health.
+type ComponentHealthEntry struct {
+	ComponentID string
+	Verdict     string
+}
+
+// ComponentHealths is the health of each of the components named, by uuid, that the
+// caller may read, in one statement: the one a dot of the fleet view says of a component
+// in a system, for a list that shows components in none (#4036). One the caller may not
+// read, or that does not exist, is left out, so nobody learns which of the two it was.
+func (p *PG) ComponentHealths(ctx context.Context, ids []string, read scope.Set) ([]ComponentHealthEntry, error) {
+	if read.Empty() || len(ids) == 0 {
+		return nil, nil
+	}
+	f := newNamedReadFilter(componentTable, read, 2, "vis_comp")
+	rows, err := p.pool.Query(ctx, joinReadFilters(f)+` select c.id::text, `+latestComponentHealth("c")+`
+		from component c where c.id = any($1::uuid[]) and `+f.Pred("c.id"), append([]any{ids}, f.Args...)...)
+	if err != nil {
+		return nil, fmt.Errorf("storage: component healths: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowToStructByPos[ComponentHealthEntry])
+	if err != nil {
+		return nil, fmt.Errorf("storage: scan component healths: %w", err)
+	}
+	return out, nil
+}
+
 // resolveHealthSlots resolves a system's slots from both arcs (inherited from its
 // standard, declared on the system) with each assigned component's own current
 // verdict. It is the resolution EffectiveSlots does, carried far enough for the

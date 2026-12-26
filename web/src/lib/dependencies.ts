@@ -6,7 +6,8 @@ import type { Reachability } from "./reachability";
 import { query } from "@solidjs/router";
 
 // The component dependencies data layer (#2428, #1648): thin typed wrappers
-// over the generated client plus the pure derivations the panel renders.
+// over the generated client plus the pure derivations over them. The console
+// lists a dependency as one kind of relationship (lib/joined, #4036).
 //
 // A dependency edge says a component needs another (its UPSTREAM) by power
 // (fed from one of the upstream's outlets), host (hosted by it), path
@@ -18,13 +19,6 @@ export type Dependency = ComponentDependencyBody;
 export type Dependencies = ListComponentDependenciesOutputBody;
 export type DependencyKind = Dependency["kind"];
 
-export const DEPENDENCY_KINDS: { kind: DependencyKind; label: string; hint: string }[] = [
-  { kind: "power", label: "Power", hint: "Fed from one of the upstream's outlets, so cycling that outlet holds this component." },
-  { kind: "host", label: "Host", hint: "Hosted by the upstream, so a reboot of the upstream holds this component's endpoints too." },
-  { kind: "path", label: "Path", hint: "Reached through the upstream (a gateway, or the network switch it is plugged into, at a port), so while the upstream's gate is closed this component's in-band endpoints are held, and a port the switch reports down explains it being dark." },
-  { kind: "signal", label: "Signal", hint: "Its function depends on the upstream (a decoder on a video server, a speaker on an amplifier, a touch panel on a control processor). It holds nothing: this component stays polled, and when the upstream stops answering its no-signal alarm reads as caused by that." },
-];
-
 export type SignalRole = NonNullable<Dependency["role"]>;
 
 // The roles a signal edge carries (#3099): what flows from the upstream. They
@@ -34,11 +28,6 @@ export const SIGNAL_ROLES: { role: SignalRole; label: string }[] = [
   { role: "audio", label: "Audio" },
   { role: "control", label: "Control" },
 ];
-
-export function kindLabel(k: string): string {
-  const hit = DEPENDENCY_KINDS.find((d) => d.kind === k);
-  return hit ? hit.label : k;
-}
 
 export async function listDependencies(component: string): Promise<Dependencies> {
   const { data, error } = await api.GET("/components/{name}/dependencies", { params: { path: { name: component } } });
@@ -125,26 +114,6 @@ export function upstreamHolds(reach: Reachability | undefined): Holder[] {
 
 // edgeKey is a row's stable handle across polls.
 export const edgeKey = (d: Pick<Dependency, "component_id" | "upstream_id" | "kind">) => `${d.kind}:${d.component_id}:${d.upstream_id}`;
-
-// A downstream component, once, with every kind of edge it holds on this one:
-// a panel both hosted by and reached through a bar is one dependent with two
-// kinds, not two rows. First-seen order is kept (the server orders by kind,
-// then name).
-export type Dependent = { id: string; name: string; kinds: DependencyKind[]; edges: Dependency[] };
-
-export function groupDependents(edges: Dependency[]): Dependent[] {
-  const out = new Map<string, Dependent>();
-  for (const e of edges) {
-    const hit = out.get(e.component_id);
-    if (hit) {
-      hit.kinds.push(e.kind);
-      hit.edges.push(e);
-    } else {
-      out.set(e.component_id, { id: e.component_id, name: e.component, kinds: [e.kind], edges: [e] });
-    }
-  }
-  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
-}
 
 // distantHolders are the components holding this one that are not among its
 // direct upstreams: a gate reason names the root of a chain (a switch behind
