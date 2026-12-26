@@ -1,0 +1,33 @@
+title: Who answers for this one?
+description: A component that another one answers for now says which, even when you cannot open that other one.
+setup:
+  - post: /components
+    body: { name: regional-01-spare-bar, label: Spare Bar, product: kestrel-vroom, location: regional-01 }
+  - post: /endpoints
+    body: { component: regional-01-spare-bar, outpost: edge-branch-01, transport: tcp, params: { target: '127.60.0.103:443' } }
+  - post: /users
+    body: { username: riley, password: correct-horse-staple-9 }
+  - post: /users/riley/grants
+    body: { role: viewer, scope_kind: location, scope_id: regional-01 }
+steps:
+  - goto: /
+    caption: Riley can see one office and no other.
+  - click: { role: button, name: Sign out }
+    caption: Hand over to Riley.
+  - type: { target: '#login-username', text: riley }
+    caption: Riley signs in.
+  - type: { target: '#login-password', text: correct-horse-staple-9 }
+    caption: Viewer of one office.
+  - press: Enter
+    caption: Signed in.
+  - goto: /simulation?chips=%5B%7B%22key%22%3A%22search%22%2C%22op%22%3A%22contains%22%2C%22values%22%3A%5B%22spare-bar%22%5D%7D%5D
+    caption: The spare bar borrows another office's address.
+  - wait: { selector: '[data-testid="sim-row"] [data-testid="sim-answered-by"]', timeout: 20000 }
+    caption: The list now names the one that answers.
+    poster: true
+    hold: 1500
+  - click: '[data-testid="sim-row"]:has-text("regional-01-spare-bar")'
+    caption: Open it.
+  - wait: { selector: '[role="dialog"] [data-testid="sim-answered-by"]', timeout: 20000 }
+    caption: Its name, and nothing else about it.
+    hold: 1500
