@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -663,4 +664,42 @@ func TestTheSimulationListChecksItsActionsOnce(t *testing.T) {
 		t.Errorf("%d scope checks over two outposts, want 2 however many there are", n)
 	}
 	c.do(s.tok["operator on the location"], http.MethodPut, "/components/aimed/impairment", map[string]any{"unplugged": true}, http.StatusForbidden)
+}
+
+// TestAPlannedSystemIsAimedOnlyAtASimulationInReach: a planned system's
+// endpoints are held to the same reach rule as POST /endpoints (ADR-4076), with
+// the caller's simulation:update, so a person who may create endpoints
+// everywhere but change one component's simulation is refused here too.
+func TestAPlannedSystemIsAimedOnlyAtASimulationInReach(t *testing.T) {
+	t.Parallel()
+	s := newSimScopeStack(t)
+	ctx, all, outpost := context.Background(), scope.Set{All: true}, "site-a"
+	panel, _ := lineProtocolProduct(t, ctx, s.gw)
+	tower := "tower"
+	plan := func(to, tag string) storage.Plan {
+		return storage.Plan{Systems: []storage.PlannedSystem{{
+			System: storage.SystemSpec{Name: "planned-" + strings.NewReplacer(".", "-").Replace(to) + tag, LocationName: &tower},
+			Components: []storage.PlannedComponent{{
+				Component: storage.ComponentSpec{Name: "planned-panel-" + strings.NewReplacer(".", "-").Replace(to) + tag, ProductName: &panel},
+				Endpoints: []storage.EndpointSpec{{Transport: "icmp", Outpost: &outpost, Params: []byte(`{"target":"` + to + `"}`)}},
+			}},
+		}}}
+	}
+	scopes := func(sim scope.Set) storage.PlanScopes {
+		return storage.PlanScopes{LocationCreate: all, LocationRead: all, SystemCreate: all, SystemRead: all, SystemUpdate: all,
+			ComponentCreate: all, ComponentRead: all, ComponentUpdate: all, EndpointCreate: all, SecretRead: all, SecretBind: all,
+			CanAdmin: true, SimulationUpdate: sim}
+	}
+	// Operator on the tower: the new component sits there, panel-out does not.
+	own := scope.Set{Resource: "component", LocationIDs: []string{entityID(t, s.c, s.tok["owner"], "/locations", tower)}}
+	_, err := s.gw.CreatePlan(ctx, "", plan("127.60.0.2", ""), scopes(own))
+	if !errors.Is(err, storage.ErrSimAddressOutOfReach) {
+		t.Fatalf("a plan aimed at another component's simulated address, err = %v, want ErrSimAddressOutOfReach", err)
+	}
+	if _, err := s.gw.CreatePlan(ctx, "", plan("127.60.0.77", ""), scopes(own)); err != nil {
+		t.Errorf("a plan aimed at a free simulated address: %v", err)
+	}
+	if _, err := s.gw.CreatePlan(ctx, "", plan("127.60.0.2", "-b"), scopes(all)); err != nil {
+		t.Errorf("a plan by someone whose simulation:update is everywhere: %v", err)
+	}
 }

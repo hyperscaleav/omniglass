@@ -79,6 +79,7 @@ type PlanScopes struct {
 	SystemCreate, SystemRead, SystemUpdate          scope.Set
 	ComponentCreate, ComponentRead, ComponentUpdate scope.Set
 	EndpointCreate, SecretRead, SecretBind          scope.Set
+	SimulationUpdate                                scope.Set
 	CanAdmin                                        bool
 }
 
@@ -284,6 +285,7 @@ func (p *PG) createPlannedComponentTx(ctx context.Context, tx pgx.Tx, actorID st
 	for _, e := range pc.Endpoints {
 		id := c.ID
 		e.Component, e.SecretRead, e.SecretBind, e.CanAdmin, e.ComponentRead = &id, sc.SecretRead, sc.SecretBind, sc.CanAdmin, sc.ComponentRead
+		e.SimulationUpdate = sc.SimulationUpdate
 		if _, err := p.createEndpointTx(ctx, tx, actorID, e, sc.EndpointCreate); err != nil {
 			return nil, &PlanError{Stage: "endpoint", Slot: pc.Slot, Err: err}
 		}
