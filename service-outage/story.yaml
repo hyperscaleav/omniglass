@@ -1,0 +1,37 @@
+# What losing a service means (#3756): it degrades a system, and one standard
+# can say it is an outage. The displays' rules are left alone.
+title: When the meeting platform goes down
+description: Losing the platform degrades a room. One standard says it is an outage there.
+steps:
+  - goto: /standards
+    caption: By default, losing the meeting platform only degrades a room.
+  - click: 'text="Meeting Room 75" >> nth=0'
+    caption: Say these rooms are no use without it.
+  - click: '[aria-label="Show how service-outage applies here"]'
+    caption: Open their Service outage rule.
+  - click: { role: button, name: Override Severity for service-outage }
+    caption: Change its severity here.
+  - select: { target: 'select[aria-label="Severity for service-outage"]', value: high }
+    caption: High means an outage.
+  - click: { role: button, name: Save Severity for service-outage }
+    caption: Save. Every other standard stays as it was.
+  - goto: /simulation?chips=%5B%7B%22key%22%3A%22search%22%2C%22op%22%3A%22contains%22%2C%22values%22%3A%5B%22hq-meeting-1%22%5D%7D%5D
+    caption: Now break the platform.
+  - click: { role: button, name: Break hq-meeting-1, exact: true }
+    caption: Open its Break menu.
+  - click: { role: button, name: Unplug }
+    caption: Unplug it.
+  - goto: /systems/hq-mr75-1
+    caption: Bardeen is a Meeting Room 75.
+  - wait: { selector: '[data-testid="system-header"] >> text=/^Outage$/i', timeout: 50000 }
+    caption: Its health is outage.
+    hold: 800
+  - hover: '[data-testid="alarms-box"] >> [data-testid="alarm-message"] >> nth=0'
+    caption: Its Alarms card says why. Nothing can reach UCC Platform.
+    hold: 1500
+    poster: true
+  - goto: /systems/hq-mr65-1
+    caption: Wilkins is a Meeting Room 65.
+  - wait: { selector: '[data-testid="system-header"] >> text=/^Degraded$/i', timeout: 20000 }
+    caption: The same platform is down, and it is only degraded.
+    hold: 1500
