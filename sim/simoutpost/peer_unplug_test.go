@@ -17,7 +17,7 @@ import (
 func platformReads(t *testing.T, platform *sim.Component) (connected map[string]bool, seen map[string]string) {
 	t.Helper()
 	var list struct {
-		Devices []struct {
+		Components []struct {
 			ID        string `json:"device_id"`
 			Connected bool   `json:"connected_to_management"`
 			Seen      string `json:"last_online"`
@@ -28,7 +28,7 @@ func platformReads(t *testing.T, platform *sim.Component) (connected map[string]
 		t.Fatalf("%v: %s", err, body)
 	}
 	connected, seen = map[string]bool{}, map[string]string{}
-	for _, d := range list.Devices {
+	for _, d := range list.Components {
 		connected[d.ID], seen[d.ID] = d.Connected, d.Seen
 	}
 	return connected, seen
