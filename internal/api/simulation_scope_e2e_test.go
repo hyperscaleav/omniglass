@@ -629,6 +629,37 @@ func TestAFaultLeftOnAnAimedComponentIsNotShown(t *testing.T) {
 	if n := s.audited("update", "sim_impairment", s.ids["aimed"]); n != 2 {
 		t.Errorf("%d audit rows on aimed, want its break and its clear", n)
 	}
+
+	// One that still answers for itself on another outpost keeps its own, which is
+	// applied there: panel-out answers for split on site-a, where a change lands.
+	ctx, all, tower := context.Background(), scope.Set{All: true}, "tower"
+	siteA, siteB := "site-a", "site-b"
+	if _, err := s.gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: siteB}, all, all); err != nil {
+		t.Fatal(err)
+	}
+	panel, _ := lineProtocolProduct(t, ctx, s.gw)
+	split, err := s.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "split", ProductName: &panel, LocationName: &tower}, all, all, all, all, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []struct {
+		transport, target string
+		outpost           *string
+	}{{"tcp", "127.60.0.2:51325", &siteA}, {"udp", "127.60.0.12:51325", &siteB}} {
+		if _, err := s.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: e.transport, Component: &split.ID, Outpost: e.outpost, Params: []byte(`{"target":"` + e.target + `"}`)}, all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.gw.SetSimImpairment(ctx, "", split.ID, impair.Impairment{Unplugged: true}); err != nil {
+		t.Fatal(err)
+	}
+	s.c.do(s.tok["owner"], http.MethodPut, "/components/split/impairment", map[string]any{"latency_ms": 7}, http.StatusOK)
+	if got, err := s.gw.GetSimImpairment(ctx, s.ids["panel-out"]); err != nil || got.LatencyMs != 7 {
+		t.Errorf("the change landed as %+v (%v), want it on panel-out", got, err)
+	}
+	if own, err := s.gw.GetSimImpairment(ctx, split.ID); err != nil || !own.Unplugged {
+		t.Errorf("split's own break, in force on site-b, reads %+v (%v), want it kept", own, err)
+	}
 }
 
 // scopeCounter counts the scope checks a request makes.

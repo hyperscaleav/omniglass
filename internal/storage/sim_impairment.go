@@ -45,9 +45,9 @@ func faultsJSON(fs []impair.ComponentFault) []impair.ComponentFault {
 // It replaces the whole impairment, its device faults (#3175) with it; the
 // zero impairment clears it, so a healthy device has no row. Whether a fault
 // is one the component's family declares is the caller's to check. through is the
-// component the change was asked of when this one answers for it: whatever was
-// left on that one is applied by nothing, so it is cleared with the write, and
-// does not come back when it answers for itself again.
+// component the change was asked of when this one answers for it everywhere:
+// whatever was left on that one is applied by nothing, so it is cleared with the
+// write, and does not come back when it answers for itself again.
 func (p *PG) SetSimImpairment(ctx context.Context, actorID, componentID string, imp impair.Impairment, through ...string) (impair.Impairment, error) {
 	imp = imp.Normalized()
 	if err := imp.Validate(); err != nil {

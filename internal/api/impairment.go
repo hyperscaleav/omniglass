@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -140,7 +141,7 @@ func registerImpairmentRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		Method:      http.MethodPut,
 		Path:        "/components/{name}/impairment",
 		Summary:     "Break or repair a simulated component",
-		Description: "Sets what is broken on a simulated component: unplugged, or a link with added latency, jitter, loss or a rate limit, and named faults inside it that its simulated family declares (a lamp near the end of its life, a filter due, no signal on an input), which the simulator holds on the component's state until they are cleared. It replaces the whole impairment, so a field left out reads as zero (setting a latency on an unplugged device plugs it back in); an empty body repairs it. Returns the impairment as stored, loss rounded to hundredths. Audited. The simulator beside the component's outpost applies it on its next pull. Gated by simulation:update, which must reach the component: one outside the caller's component:read is a non-disclosing 404, and one it can open without simulation:update covering it is a 403. When another component's simulation answers for this one, on any outpost it is on, the caller needs the same on that one too, or it is a 403, and the change is stored on that one, clearing whatever was left on this one. Jitter above latency, a value outside its range, a fault the component's family does not declare, a fault twice, or an input its fault does not offer is a 422.",
+		Description: "Sets what is broken on a simulated component: unplugged, or a link with added latency, jitter, loss or a rate limit, and named faults inside it that its simulated family declares (a lamp near the end of its life, a filter due, no signal on an input), which the simulator holds on the component's state until they are cleared. It replaces the whole impairment, so a field left out reads as zero (setting a latency on an unplugged device plugs it back in); an empty body repairs it. Returns the impairment as stored, loss rounded to hundredths. Audited. The simulator beside the component's outpost applies it on its next pull. Gated by simulation:update, which must reach the component: one outside the caller's component:read is a non-disclosing 404, and one it can open without simulation:update covering it is a 403. When another component's simulation answers for this one, on any outpost it is on, the caller needs the same on that one too, or it is a 403, and the change is stored on that one, clearing whatever was left on this one where nothing applies it. Jitter above latency, a value outside its range, a fault the component's family does not declare, a fault twice, or an input its fault does not offer is a 422.",
 	}, "simulation", "update"), func(ctx context.Context, in *setImpairmentInput) (*impairmentOutput, error) {
 		target, err := simulationChange(ctx, a, gw, in.Name)
 		if err != nil {
@@ -162,9 +163,17 @@ func registerImpairmentRoutes(api huma.API, a *authenticator, gw storage.Gateway
 				return nil, huma.Error422UnprocessableEntity(err.Error())
 			}
 		}
+		// What was left on the one asked is cleared with it, unless it answers for
+		// itself on another outpost, where its own is still applied.
 		var through []string
 		if id != target.id {
-			through = []string{target.id}
+			split, err := gw.SplitSimDevices(ctx, []string{target.id})
+			if err != nil {
+				return nil, huma.Error500InternalServerError("set impairment")
+			}
+			if !slices.ContainsFunc(split, func(d storage.SimDevice) bool { return d.ComponentID == target.id }) {
+				through = []string{target.id}
+			}
 		}
 		stored, err := gw.SetSimImpairment(ctx, actorID(ctx), id, imp, through...)
 		if err != nil {
