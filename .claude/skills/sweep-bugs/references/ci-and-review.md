@@ -59,6 +59,10 @@ conflict once one merges. The other drops out of the merge queue. Merge `main` i
 both changes, rerun what the conflict touched, push, and tell the architect: the push clears
 the approval, so it needs approving and queueing again.
 
+Most of these are two new tests added at the end of the same file. Put a new test beside the
+ones it is closest to, not at the end, and the two merge cleanly. When you resolve such a
+conflict, move the block there too, so it does not collide with the next sibling.
+
 ## Only one rerun
 
 A failed job gets at most one rerun. A second failure is a finding: read the log, fix it or

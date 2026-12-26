@@ -574,7 +574,7 @@ eval-bench-merge:
 # the same version) is one this container can use; a floating tag compiled
 # everything cold (#3374).
 NETADMIN_IMG ?= golang:$(shell bash scripts/go-version.sh)
-NETADMIN_PKGS ?= ./sim/impair/ ./sim/simoutpost/ ./internal/outpost/ ./internal/e2e/
+NETADMIN_PKGS ?= ./sim/impair/ ./sim/simoutpost/ ./internal/collection/ ./internal/outpost/ ./internal/e2e/
 NETADMIN_RUN ?= Netlink|Impair|Validate|PlanFor
 # Where the container keeps Go's module and build caches: named volumes by
 # default, so a local run reuses them; CI passes the runner's own cache

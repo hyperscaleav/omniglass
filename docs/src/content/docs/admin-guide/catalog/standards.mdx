@@ -570,7 +570,8 @@ with where it came from.
    a [one-off system](/user-guide/fleet-setup/entities/) that conforms to nothing sees only slots declared
    directly on it.
 2. **Assign a component to the slot.** Each slot lists the components filling it and lets you add
-   another. The picker is scoped to what you can see, and assignment is idempotent. Staffing a slot
+   another. The picker is scoped to what you can see, puts the components the slot takes first and greys
+   the rest with the reason, and assignment is idempotent. Staffing a slot
    makes the component a member of the system and writes onto it, so it takes `component:update` over
    the component as well as `system:update` over the system: a component you can see but not edit is
    refused with the scope named, and the same holds for unassigning one. A service is the exception: it
@@ -582,7 +583,7 @@ with where it came from.
    [shipped rules](#the-rules-that-ship) raise an alarm on the system.
 4. **Put a system in a slot that holds systems.** Such a slot offers systems instead of components:
    any system you may change, built to a standard it accepts, and not already in one of this system's
-   slots. It takes `system:update` over both systems. If the server refuses, such as for a loop where
+   slots (the list greys the others and says why). It takes `system:update` over both systems. If the server refuses, such as for a loop where
    each system would be a member of the other, the slot says why and stays as it was. Taking the system
    out of its last slot here ends its membership; a child stays a child of this system.
 5. **Unassign when a component moves out.** The slot goes back to understaffed until something else
