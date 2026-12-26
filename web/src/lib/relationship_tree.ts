@@ -126,7 +126,7 @@ export function orderShown(rows: ShownRow[]): ShownRow[] {
     .map((x) => x.r);
 }
 
-// The system a component is in, as the tree heads it.
+// A system a component is in, as the tree heads it.
 export type TreeSystem = { id: string; label: string; where: string };
 
 // One top row of the tree, with what folds under it. row is undefined for a system that
@@ -137,6 +137,9 @@ export type TreeNode = {
   where: string;
   row?: ShownRow;
   children: ShownRow[];
+  // For a child that is in other systems too, those systems by label, by the child's
+  // row key. A shared component is one link, drawn under each system it is in.
+  also: Record<string, string[]>;
   // What inside it needs a look, by name: what is pending, which is a row of its own at
   // the top, and what is folded here and not healthy.
   pending: string[];
@@ -145,11 +148,18 @@ export type TreeNode = {
 
 const TROUBLE = new Set(["degraded", "outage"]);
 
-// relationshipTree folds the linked components of a platform under their systems. The
-// pending and the unmatched stay at the top, first, and a component in no system comes
-// last. What this page relies on is never folded: it is not one of its own.
-export function relationshipTree(rows: ShownRow[], systemsOf: (r: ShownRow) => TreeSystem[]): TreeNode[] {
-  const node = (r: ShownRow): TreeNode => ({ key: r.key, label: r.label, where: r.where, row: r, children: [], pending: [], unhealthy: [] });
+// The key of a child's line. A component in two systems is two lines of one row, so the
+// line's key holds the system too; the row's own key still opens its panel.
+export const childLineKey = (head: string, row: ShownRow): string => `${head}>${row.key}`;
+
+// relationshipTree folds the linked components of a platform under their systems. A
+// component in several systems is under each of them, and marks the others, as Explore
+// does; it heads a system that is not linked itself only when none of its systems is.
+// The pending and the unmatched stay at the top, first, and a component in no system
+// comes last. What this page relies on is never folded: it is not one of its own.
+// systemsOf answers for one component by ID, from a read made once.
+export function relationshipTree(rows: ShownRow[], systemsOf: (componentId: string) => TreeSystem[]): TreeNode[] {
+  const node = (r: ShownRow): TreeNode => ({ key: r.key, label: r.label, where: r.where, row: r, children: [], also: {}, pending: [], unhealthy: [] });
   const nodes = orderShown(rows).map(node);
   // The row each system's components fold under: its link when it has one, else what
   // is pending for it. A system joined in two ways still has a row for each.
@@ -164,25 +174,40 @@ export function relationshipTree(rows: ShownRow[], systemsOf: (r: ShownRow) => T
   const loose: TreeNode[] = [];
   for (const n of nodes) {
     const r = n.row!;
-    const [at, ...more] = r.kind === "system" ? [] : systemsOf(r);
     if (r.state !== "linked") {
       first.push(n);
-      // Only where it could not be in another system.
-      if (at && more.length === 0) heads.get(at.id)?.pending.push(r.label);
+      // In each system every thing it could be is in.
+      if (r.kind !== "system") for (const s of sharedSystems(r, systemsOf)) heads.get(s.id)?.pending.push(r.label);
     } else if (r.kind === "system") systems.push(n);
-    else if (at && r.end?.side === "upstream") {
-      let head = heads.get(at.id);
-      if (!head) {
-        head = { key: `system:${at.id}`, label: at.label, where: at.where, children: [], pending: [], unhealthy: [] };
-        heads.set(at.id, head);
-        systems.push(head);
+    else if (r.other && r.end?.side === "upstream" && systemsOf(r.other.id).length > 0) {
+      const all = systemsOf(r.other.id);
+      const headed = all.filter((s) => heads.has(s.id));
+      // Under the systems that are here, else under all of them.
+      for (const at of headed.length > 0 ? headed : all) {
+        let head = heads.get(at.id);
+        if (!head) {
+          head = { key: `system:${at.id}`, label: at.label, where: at.where, children: [], also: {}, pending: [], unhealthy: [] };
+          heads.set(at.id, head);
+          systems.push(head);
+        }
+        head.children.push(r);
+        const others = all.filter((s) => s.id !== at.id).map((s) => s.label);
+        if (others.length > 0) head.also[r.key] = others;
+        if (TROUBLE.has(r.health ?? "")) head.unhealthy.push(r.label);
       }
-      head.children.push(r);
-      if (TROUBLE.has(r.health ?? "")) head.unhealthy.push(r.label);
     } else (r.relies ? relied : loose).push(n);
   }
   systems.sort((a, b) => byText.compare(a.label, b.label) || byText.compare(a.where, b.where));
   return [...first, ...relied, ...systems, ...loose];
+}
+
+// The systems every component a pending row could link is in. One component: all of its
+// systems. An ambiguous match: only where every candidate is.
+function sharedSystems(r: ShownRow, systemsOf: (id: string) => TreeSystem[]): TreeSystem[] {
+  const ids = r.other ? [r.other.id] : (r.approval?.choices ?? []).map((c) => c.id);
+  if (ids.length === 0) return [];
+  const [first, ...rest] = ids.map(systemsOf);
+  return first!.filter((s) => rest.every((l) => l.some((x) => x.id === s.id)));
 }
 
 // The statuses a row answers to: what it waits for, or that it is linked and how it is.

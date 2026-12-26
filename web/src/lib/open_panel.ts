@@ -44,13 +44,18 @@ export function createOpenPanel(o: {
   // drawer plays its exit, then the address drops the key as a step of its own,
   // so Back opens the panel again, and the row it came from takes the focus.
   const [closing, setClosing] = createSignal(false);
+  // The row that opened it, so a thing drawn on two rows takes the focus back on the
+  // one that was used.
+  let opener: HTMLElement | null = null;
   const close = () => {
     const k = key();
     setClosing(true);
     setTimeout(() => {
       state.set(undefined);
       setClosing(false);
-      if (k) document.querySelector<HTMLElement>(`[data-panel-key="${CSS.escape(k)}"]`)?.focus();
+      const back = opener?.isConnected && opener.dataset.panelKey === k ? opener : document.querySelector<HTMLElement>(`[data-panel-key="${CSS.escape(k ?? "")}"]`);
+      if (k) back?.focus();
+      opener = null;
     }, 0);
   };
   // A key that names nothing is dropped from the address (replacing, so Back
@@ -66,5 +71,13 @@ export function createOpenPanel(o: {
       if (stale) state.set(undefined, true);
     },
   );
-  return { key, open: (k) => state.set(k), close, closing };
+  return {
+    key,
+    open: (k) => {
+      opener = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-panel-key]") ?? null;
+      state.set(k);
+    },
+    close,
+    closing,
+  };
 }

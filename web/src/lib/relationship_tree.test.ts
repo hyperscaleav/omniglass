@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Approval } from "./approvals";
 import type { Proposal } from "./dependencies";
 import { buildPredicate, type Chip } from "./predicate";
-import { COUNTS, FILTER_KEYS, countRows, gridRows, orderShown, pendingCount, relationshipTree, type GridSource, type ShownRow, type TreeSystem } from "./relationship_tree";
+import { COUNTS, FILTER_KEYS, childLineKey, countRows, gridRows, orderShown, pendingCount, relationshipTree, type GridSource, type ShownRow, type TreeSystem } from "./relationship_tree";
 import type { Relationship } from "./relationships";
 import type { UnmatchedRecord } from "./service_records";
 
@@ -99,7 +99,7 @@ describe("relationshipTree", () => {
   // Which system each component is in, by its id.
   const IN: Record<string, string[]> = { C1: ["S1"], C2: ["S1"], C3: ["S2"], C4: [], C5: ["S1", "S2"] };
   const system = (id: string): TreeSystem => ({ id, label: id.toLowerCase(), where: `HQ / ${id}` });
-  const systemsOf = (r: ShownRow) => [...new Set((r.other ? [r.other.id] : (r.approval?.choices ?? []).map((c) => c.id)).flatMap((id) => IN[id] ?? []))].map(system);
+  const systemsOf = (id: string) => (IN[id] ?? []).map(system);
   const tree = (s: Partial<GridSource>, health: Record<string, string> = {}) =>
     relationshipTree(gridRows(from(s)).map((r) => ({ ...r, label: r.other?.name ?? r.record, where: "", health: r.other && health[r.other.id] })), systemsOf);
   const drawn = (s: Partial<GridSource>) => tree(s).map((n) => (n.children.length > 0 ? `${n.label} [${n.children.map((c) => c.label).join(" ")}]` : n.label));
@@ -141,6 +141,81 @@ describe("relationshipTree", () => {
   it("never folds what this page relies on, or a dependency", () => {
     const deps = { component: "x", hidden: 0, upstreams: [{ kind: "power", component: "x", component_id: "P", upstream: "pdu", upstream_id: "C1", outlet: "1" }], dependents: [{ kind: "path", component: "c2", component_id: "C2", upstream: "x", upstream_id: "P", port: "ge2" }] } as unknown as GridSource["dependencies"];
     expect(drawn({ dependencies: deps, relationships: [link("C3")] })).toEqual(["pdu", "s2 [c3]", "c2"]);
+  });
+});
+
+describe("a component in more than one system", () => {
+  const link = (id: string, over: Partial<Relationship> = {}): Relationship => rel({ id: `r-${id}`, downstream_id: id, downstream: id.toLowerCase(), value: `v-${id}`, ...over });
+  const room = (id: string): Relationship => link(id, { downstream_kind: "system" });
+  const IN: Record<string, string[]> = { C1: ["S1"], C5: ["S1", "S2"], C6: ["S2", "S1"], C7: ["S3"], C8: ["S1", "S4"] };
+  const system = (id: string): TreeSystem => ({ id, label: id.toLowerCase(), where: `HQ / ${id}` });
+  const systemsOf = (id: string) => (IN[id] ?? []).map(system);
+  const tree = (s: Partial<GridSource>, health: Record<string, string> = {}) =>
+    relationshipTree(gridRows(from(s)).map((r) => ({ ...r, label: r.other?.name ?? r.record, where: "", health: r.other && health[r.other.id] })), systemsOf);
+  const drawn = (s: Partial<GridSource>) => tree(s).map((n) => (n.children.length > 0 ? `${n.label} [${n.children.map((c) => c.label).join(" ")}]` : n.label));
+
+  it("is under each of two linked systems, marked with the other, and is one row", () => {
+    const t = tree({ relationships: [room("S1"), room("S2"), link("C5")] });
+    const k = t[0]!.children[0]!.key;
+    expect(t.map((n) => [n.label, n.children.map((c) => c.label), n.also])).toEqual([["s1", ["c5"], { [k]: ["s2"] }], ["s2", ["c5"], { [k]: ["s1"] }]]);
+    expect(t[0]!.children[0]).toBe(t[1]!.children[0]);
+  });
+
+  it("is under the system that is linked when its other one is not, and heads no system of its own", () => {
+    const t = tree({ relationships: [room("S2"), link("C5")] });
+    expect(drawn({ relationships: [room("S2"), link("C5")] })).toEqual(["s2 [c5]"]);
+    expect(t[0]!.also[t[0]!.children[0]!.key]).toEqual(["s1"]);
+  });
+
+  it("is under the system that is linked even when it is the second one of the component", () => {
+    expect(drawn({ relationships: [room("S1"), link("C6")] })).toEqual(["s1 [c6]"]);
+  });
+
+  it("heads every system it is in when none of them is linked", () => {
+    expect(drawn({ relationships: [link("C5")] })).toEqual(["s1 [c5]", "s2 [c5]"]);
+  });
+
+  it("is last, on its own, when it is in no system", () => {
+    expect(drawn({ relationships: [link("C9"), room("S1")] })).toEqual(["s1", "c9"]);
+  });
+
+  it("names only the systems the reader can open: one it cannot open is left out", () => {
+    // C8 is in S1 and S4; the reader's view has no S4.
+    const view = (id: string) => (id === "C8" ? [system("S1")] : systemsOf(id));
+    const t = relationshipTree(gridRows(from({ relationships: [room("S1"), link("C8")] })).map((r) => ({ ...r, label: r.other?.name ?? "", where: "" })), view);
+    expect(t[0]!.also).toEqual({});
+  });
+
+  it("counts a failing one in each system it is in", () => {
+    const t = tree({ relationships: [room("S1"), room("S2"), link("C5")] }, { C5: "outage" });
+    expect(t.map((n) => n.unhealthy)).toEqual([["c5"], ["c5"]]);
+  });
+
+  it("says a pending record for it is pending on both systems", () => {
+    const t = tree({ relationships: [room("S1"), room("S2")], approvals: [approval({ choices: [thing("C5")] })] });
+    expect(t.map((n) => [n.label, n.pending])).toEqual([["c5", []], ["s1", ["c5"]], ["s2", ["c5"]]]);
+  });
+
+  it("says an ambiguous match is pending in the systems every candidate is in", () => {
+    const t = tree({ relationships: [room("S1"), room("S2")], approvals: [approval({ kind: "ambiguous_match", found: 2, choices: [thing("C5"), thing("C1")] })] });
+    expect(t.map((n) => n.pending.length)).toEqual([0, 1, 0]);
+  });
+
+  it("keeps a system inside a system as a row of its own, with the components in each", () => {
+    // S3 is inside S1 here, as two linked systems: each folds only its own components.
+    expect(drawn({ relationships: [room("S1"), room("S3"), link("C1"), link("C7")] })).toEqual(["s1 [c1]", "s3 [c7]"]);
+  });
+
+  it("gives each line of it a key of its own, and the row keeps the one that opens its panel", () => {
+    const t = tree({ relationships: [room("S1"), room("S2"), link("C5")] });
+    const keys = t.flatMap((n) => n.children.map((c) => childLineKey(n.key, c)));
+    expect(new Set(keys).size).toBe(2);
+    expect(new Set(t.flatMap((n) => n.children.map((c) => c.key))).size).toBe(1);
+  });
+
+  it("is one link in the counts", () => {
+    const shown = gridRows(from({ relationships: [room("S1"), room("S2"), link("C5")] }));
+    expect(countRows(shown)).toMatchObject({ systems: 2, components: 1 });
   });
 });
 

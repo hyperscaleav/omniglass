@@ -3,6 +3,7 @@ import { Dynamic } from "@solidjs/web";
 import { HealthGlyph, NARROW_HIDDEN, OUTLINE_FRAME, ROOMY_ONLY, WIDE_ONLY } from "./Outline";
 import { LayoutDashboard, resolveIcon } from "./icons";
 import type { MemberGroup, MemberRow } from "../lib/detail";
+import AlsoIn from "./AlsoIn";
 import Tooltip from "./ui/Tooltip";
 import Freshness from "./Freshness";
 
@@ -50,16 +51,7 @@ function Cells(props: { row: MemberRow; depth: number }) {
       <span class="flex min-w-0 items-center gap-2 pr-4" style={{ "padding-left": `${props.depth * 22}px` }}>
         <span class="flex-none text-faint"><Dynamic component={r().kind === "system" ? LayoutDashboard : resolveIcon(r().icon)} size={16} /></span>
         <span data-label class="min-w-[4rem] truncate font-data">{r().label}</span>
-        {/* The chip gives way first, so the name stays readable beside it: it
-            shrinks before the name does (a flex-none chip once squeezed the name
-            to nothing), and in a narrow table it is a bare count whose tooltip
-            carries the systems, as the outline's is. */}
-        <Show when={r().also.length > 0}>
-          <Tooltip as="span" tabIndex={0} data-also-in content={`Also in ${r().also.join(", ")}`} class="shrink-[999] truncate rounded border border-base-content/15 px-1.5 text-[11px] leading-4 text-muted @max-[56rem]:px-1">
-            <span class="@max-[56rem]:hidden">also in {r().also.join(", ")}</span>
-            <span class="hidden @max-[56rem]:inline">+{r().also.length}</span>
-          </Tooltip>
-        </Show>
+        <AlsoIn systems={r().also} focusable />
       </span>
       <span class={`truncate pr-4 text-muted ${ROOMY_ONLY}`}>{r().noSlot ? "not in a slot" : r().slot}</span>
       <span class={`truncate pr-4 text-base-content/75 ${WIDE_ONLY}`}>{r().product}</span>
