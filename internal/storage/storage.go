@@ -984,15 +984,15 @@ type Gateway interface {
 	RecordCommandExecution(ctx context.Context, name string, commandID int64, execErr, reply string) error
 	// SweepCommandSettlements judges issued commands whose settle window has passed.
 	SweepCommandSettlements(ctx context.Context) error
-	// OutpostSimDevices lists the components a simulator beside the outpost serves,
-	// within the component read scope.
 	// EnsureMachine and SetMachineToken are the trusted lane's
 	// (#1370): a service user found or created by name, and its one
 	// token, replacing any before it.
 	EnsureMachine(ctx context.Context, actorID, name string) (string, error)
 	EnsureRole(ctx context.Context, actorID string, r Role) error
 	SetMachineToken(ctx context.Context, actorID, name string, hash []byte, prefix string) (bool, error)
-	OutpostSimDevices(ctx context.Context, name string, read scope.Set) ([]SimDevice, error)
+	// OutpostSimDevices lists the components a simulator beside the outpost
+	// serves that both the caller's component:read and simulation:read reach.
+	OutpostSimDevices(ctx context.Context, name string, read, simRead scope.Set) ([]SimDevice, error)
 	// ComponentPlaces reads each component's primary system and place names, keyed
 	// by id (#1724): the Platform health simulation table's tiebreak between
 	// devices that share a name.

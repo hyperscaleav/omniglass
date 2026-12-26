@@ -267,8 +267,11 @@ components whose placement is in that subtree, and their create. Every read deri
 component's scope (its alarms, notifications, dependencies) follows through the same filter. The
 same reach covers the **endpoints** on those components, for read and create, so the device a
 location grant creates can be commissioned to collect
-([ADR-2687](/developer/architecture/decisions/adr-2687/));
-editing, retrying or running an endpoint stays on the component tier.
+([ADR-2687](/developer/architecture/decisions/adr-2687/)), and for run, so it can be tested
+([ADR-3873](/developer/architecture/decisions/adr-3873/));
+editing or retrying an endpoint stays on the component tier. It covers their **simulations** too, to read
+and to break, which edits nothing about the component
+([who may break a simulation](#who-may-break-a-simulation)).
 
 A read through a location names only the systems its caller's own `system:read` admits, whatever
 grant shape admitted the location.
@@ -521,9 +524,27 @@ scope by:
 - **Settings**: the permission alone gates them, a recorded carve-out
   ([ADR-0034](/developer/architecture/decisions/adr-0034/),
   [settings](/concepts/values/settings/)).
-- **Simulation**: reading one component's simulation takes `simulation:read` and a `component:read` that
-  reaches the component, so a person given one location reads it for the components there. Changing it (an
-  impairment, or an operation fired at it) takes `simulation:update` in an all-scope grant.
+
+### Who may break a simulation
+
+A [simulated component](/concepts/collection/simulation/) is broken on purpose to see monitoring notice. That
+is safe to hand to the person who runs one site, as long as it stops at that site
+([ADR-4076](/developer/architecture/decisions/adr-4076/)):
+
+- **A grant covers the simulations of the components it covers.** One on a component covers that component and
+  what it contains. One on a location covers every component placed in it or below. So an operator of one
+  location breaks what is there and nothing else, and a viewer breaks nothing.
+- **One grant carries both the action and the reach.** `simulation:read` or `simulation:update` counts only for
+  the components that same grant covers. Seeing every component through one grant, and holding
+  `simulation:update` for one component through another, lets you break that one component.
+- **Another component's simulation may answer for this one**, when both are given the same address. A change
+  lands on the one that answers, so you need `simulation:update` for both. The refusal does not say which other
+  component it is.
+- **A list shows your part.** The simulated components of an outpost, and of the fleet, are those you may both
+  open and read the simulation of. A total that spans every component takes both permissions over the whole
+  fleet.
+
+A component you cannot open is a 404. One you can open, but not break or read the simulation of, is a 403.
 
 ### Placing a service that matches its records
 
@@ -748,5 +769,5 @@ Grants are read on every request, so a change applies at the next call.
 - **No custom roles.** Roles are the six built-in ones and are read-only; an admin cannot create or edit a role. Tracked in [#527](https://github.com/hyperscaleav/omniglass/issues/527).
 - **Outpost bus credential.** The enrollment token doubles as the outpost's bus password, so a leaked enrollment token can be replayed and re-enrolling does not cut the old credential off. Tracked in [#2616](https://github.com/hyperscaleav/omniglass/issues/2616).
 - **Single sign-on provisioning and protocols.** A first sign-in does not provision the person, password sign-in cannot be reserved for owners, and OpenID Connect is the only protocol (no SAML). Tracked in [#2364](https://github.com/hyperscaleav/omniglass/issues/2364) and [#2365](https://github.com/hyperscaleav/omniglass/issues/2365).
-- **Cross-tier modify actions and group scope.** A location grant does not rename, move or delete the systems and components placed in it, and there is no `group` scope. Tracked in [#10](https://github.com/hyperscaleav/omniglass/issues/10).
+- **Cross-tier modify actions and group scope.** A location grant does not rename, move or delete the systems and components placed in it, a system grant reaches none of the components in its slots (so it breaks no simulation either), and there is no `group` scope. Tracked in [#10](https://github.com/hyperscaleav/omniglass/issues/10).
 - **No permission cache.** Authorization reads the role index and grants from the database on every request. Tracked in [#527](https://github.com/hyperscaleav/omniglass/issues/527).

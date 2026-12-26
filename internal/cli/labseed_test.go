@@ -298,7 +298,7 @@ func TestLabScaleSeedEnrollsEverySiteOutpost(t *testing.T) {
 		if outpost.LocationName == nil || *outpost.LocationName != site.Name {
 			t.Errorf("outpost %s is at %v, want the site %s", name, outpost.LocationName, site.Name)
 		}
-		devices, err := gw.OutpostSimDevices(ctx, name, all)
+		devices, err := gw.OutpostSimDevices(ctx, name, all, all)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -53,7 +53,7 @@ func TestSeedPlanHandsTheSimulatorTheOutletsTheScenarioDeclares(t *testing.T) {
 	got := map[string][]string{}
 	nameOf := map[string]string{}
 	for _, s := range p.Sites {
-		devices, err := gw.OutpostSimDevices(ctx, outpostOf(s.Name), scope.Set{All: true})
+		devices, err := gw.OutpostSimDevices(ctx, outpostOf(s.Name), scope.Set{All: true}, scope.Set{All: true})
 		if err != nil {
 			t.Fatal(err)
 		}

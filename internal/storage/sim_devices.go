@@ -27,6 +27,12 @@ type SimDevice struct {
 	// address after it was made: they are served by this simulation, not
 	// simulations of their own (#2461), so the simulator is never handed them.
 	Aliases []SimAlias
+	// AnsweredBy is the component whose simulation answers at this one's address
+	// when the caller's scopes do not reach that component: this row stands in
+	// the list on its own, and is still no simulation of its own. Nil otherwise.
+	// It is the server's to check a change against, never to hand the caller as
+	// a row they may open.
+	AnsweredBy *SimAlias
 	// PoweredBy are the outlets the component's power dependencies name
 	// (#1648), by the upstream's component id and the outlet, ordered by both:
 	// what the simulator darkens it with while they are off (#2915).
@@ -46,25 +52,19 @@ type SimAlias struct {
 }
 
 // OutpostSimDevices lists each component with an endpoint placed on the outpost,
-// once, within the read scope: all-scope for the outpost's own simulator (the
-// subject grant has already confined it to its outpost), the caller's component
-// scope for an operator. The address is the host of the component's first
+// once, that both scopes reach: all-scope for the outpost's own simulator (the
+// subject grant has already confined it to its outpost), and for a person their
+// component:read, which decides the components they may open, with their
+// simulation:read, which decides whose simulation they may see (#4089). A
+// component either one leaves out is not listed. The address is the host of the component's first
 // endpoint, by name, that targets one. An unknown outpost lists nothing.
-func (p *PG) OutpostSimDevices(ctx context.Context, name string, read scope.Set) ([]SimDevice, error) {
-	if read.Empty() {
+func (p *PG) OutpostSimDevices(ctx context.Context, name string, read, simRead scope.Set) ([]SimDevice, error) {
+	if read.Empty() || simRead.Empty() {
 		return nil, nil
 	}
-	var visible map[string]bool
-	if !read.All {
-		// The scoped-tree filter is the one component scope primitive; the
-		// list keeps only what it returns.
-		comps, err := scopedList(ctx, p, componentConfig, read)
-		if err != nil {
+	for _, set := range []scope.Set{read, simRead} {
+		if err := checkScopeWiring(set, componentConfig.resource); err != nil {
 			return nil, err
-		}
-		visible = make(map[string]bool, len(comps))
-		for _, c := range comps {
-			visible[c.ID] = true
 		}
 	}
 	rows, err := p.pool.Query(ctx, `
@@ -98,9 +98,6 @@ func (p *PG) OutpostSimDevices(ctx context.Context, name string, read scope.Set)
 			d.Impairment = &imp
 			d.ImpairedSince = changed
 		}
-		if visible != nil && !visible[d.ComponentID] {
-			continue
-		}
 		d.Address = TargetHost(target)
 		if n := len(out); n > 0 && out[n-1].ComponentID == d.ComponentID {
 			if out[n-1].Address == "" {
@@ -113,7 +110,20 @@ func (p *PG) OutpostSimDevices(ctx context.Context, name string, read scope.Set)
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("storage: outpost sim devices %q: %w", name, err)
 	}
-	out = foldAliases(out)
+	rows.Close()
+	ids := make([]string, len(out))
+	for i, d := range out {
+		ids[i] = d.ComponentID
+	}
+	opens, err := inScopeIDs(ctx, p.pool, componentTable, ids, read)
+	if err != nil {
+		return nil, err
+	}
+	sees, err := inScopeIDs(ctx, p.pool, componentTable, ids, simRead)
+	if err != nil {
+		return nil, err
+	}
+	out = foldAliases(out, func(id string) bool { return opens[id] && sees[id] })
 	if err := p.simPowerFeeds(ctx, out); err != nil {
 		return nil, err
 	}
@@ -124,15 +134,21 @@ func (p *PG) OutpostSimDevices(ctx context.Context, name string, read scope.Set)
 // services named, by name: those that only push their data (#3633), which hold
 // no endpoint and so are on no outpost's list. A component that holds an
 // endpoint is never answered, since its own outpost's list says it; nor is a
-// healthy one.
+// healthy one. The service's component is the one its own user is granted to
+// push as (devseed.GrantPusher), never whichever component has the name: names
+// repeat between locations, so an operator of one could otherwise break another
+// location's service through a component of the same name (ADR-4076).
 func (p *PG) PusherSimImpairments(ctx context.Context, names []string) (map[string]impair.Impairment, error) {
 	if len(names) == 0 {
 		return nil, nil
 	}
 	rows, err := p.pool.Query(ctx, `
-		select c.name, si.unplugged, si.latency_ms, si.jitter_ms, si.loss_pct::float8, si.rate_kbit, si.faults
-		from component c join sim_impairment si on si.component_id = c.id
-		where c.name = any($1) and not exists (select 1 from endpoint e where e.component = c.id)`, names)
+		select m.name, si.unplugged, si.latency_ms, si.jitter_ms, si.loss_pct::float8, si.rate_kbit, si.faults
+		from machine m
+		join user_grant g on g.user_id = m.user_id and g.scope_kind = 'component'
+		join component c on c.id::text = g.scope_id::text
+		join sim_impairment si on si.component_id = c.id
+		where m.name = any($1) and not exists (select 1 from endpoint e where e.component = c.id)`, names)
 	if err != nil {
 		return nil, fmt.Errorf("storage: pusher sim impairments: %w", err)
 	}
@@ -187,18 +203,29 @@ func (p *PG) simPowerFeeds(ctx context.Context, devs []SimDevice) error {
 // foldAliases keeps one device per address: the earliest component (ids are
 // time-ordered, and the rows arrive in id order) owns it, and a later one
 // aimed at the same address becomes its alias. A device with no address
-// stands alone.
-func foldAliases(devs []SimDevice) []SimDevice {
-	owner := map[string]int{}
+// stands alone. Who owns an address is decided over every device, and only then
+// does visible drop the ones the caller may not see: a visible component whose
+// owner is not visible stays, naming that owner in AnsweredBy.
+func foldAliases(devs []SimDevice, visible func(id string) bool) []SimDevice {
+	owner := map[string]SimAlias{}
+	at := map[string]int{}
 	out := make([]SimDevice, 0, len(devs))
 	for _, d := range devs {
-		if d.Address != "" {
-			if i, ok := owner[d.Address]; ok {
+		o, aliased := owner[d.Address]
+		if d.Address != "" && !aliased {
+			owner[d.Address] = SimAlias{ComponentID: d.ComponentID, Name: d.Name}
+		}
+		if !visible(d.ComponentID) {
+			continue
+		}
+		if aliased {
+			if i, ok := at[o.ComponentID]; ok {
 				out[i].Aliases = append(out[i].Aliases, SimAlias{ComponentID: d.ComponentID, Name: d.Name})
 				continue
 			}
-			owner[d.Address] = len(out)
+			d.AnsweredBy = &o
 		}
+		at[d.ComponentID] = len(out)
 		out = append(out, d)
 	}
 	return out
@@ -249,7 +276,7 @@ func (p *PG) OutpostSimWebhooks(ctx context.Context, name string) (map[string]Si
 	if !st.Marked {
 		return nil, nil
 	}
-	devices, err := p.OutpostSimDevices(ctx, name, scope.Set{All: true})
+	devices, err := p.OutpostSimDevices(ctx, name, scope.Set{All: true}, scope.Set{All: true})
 	if err != nil {
 		return nil, err
 	}

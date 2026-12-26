@@ -74,8 +74,8 @@ simulation drawer a row on the Simulation page opens.
 The drawer lists the component's whole **API surface**, read from its profile, as **Operations**: each
 protocol surface it serves (its protocol and the port the simulator binds) is a group, and each HTTP route,
 command and SNMP OID it answers is one row. A row is a disclosure: it opens in place to its target, the
-state paths a route writes, the request (edit any of it), a **Send** button (with `simulation:update` over the
-whole fleet, which an operator of every site holds) and, beneath it, the answer: the HTTP status and body, a command's response, an OID's
+state paths a route writes, the request (edit any of it), a **Send** button (where you may
+[break the component](#who-can-break-it)) and, beneath it, the answer: the HTTP status and body, a command's response, an OID's
 value. One row is open at a time and nothing scrolls. The last row of each surface, **send your own
 request**, takes a request no profile lists.
 
@@ -160,12 +160,17 @@ tabs, the last one chosen being remembered for the session.
   the tab shows what the simulator does count, its hits and last hit. Terminal sessions on a line protocol
   are also not built yet ([#2525](https://github.com/hyperscaleav/omniglass/issues/2525)).
 
+## Who can break it
+
+An operator breaks the simulated components their role covers: all of them for an operator of the whole fleet,
+those in one location for an operator of that location. The controls show on those components and no
+others. On the rest, and for a viewer everywhere, you see what is broken and get no controls. The rule is in
+[who may break a simulation](/concepts/access/identity-access/#who-may-break-a-simulation).
+
 ## Break it in one click
 
 Every simulated component has a **Break** menu on its row and a **Faults** section in its drawer, with the
-named ways to break it and **Restore** (with `simulation:update` over the whole fleet; a viewer sees
-what is broken and gets no controls, and an operator of one site
-[is refused](/concepts/collection/simulation/#limits-today)). The actions are generated from what the component's profile can
+named ways to break it and **Restore**. The actions are generated from what the component's profile can
 do, so a display and a microphone get different menus:
 
 - **Power off**, **Power on** and **Standby**, for a profile whose API sets its power.
@@ -199,7 +204,7 @@ component are in the address (`?chips=` and `?c=`), so a copied link reproduces 
 
 ## Break it on purpose
 
-The drawer's **Impairment** controls (with `simulation:update`) break the component the way real gear
+The drawer's **Impairment** controls break the component the way real gear
 breaks:
 
 - **Unplugged**: dark on every protocol. Connects time out, pings go unanswered.

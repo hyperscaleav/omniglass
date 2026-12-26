@@ -1133,7 +1133,7 @@ func TestSeedPlanOnboardsEveryComponentUnderTheWorldsName(t *testing.T) {
 	listed := 0
 	for _, s := range p.Sites {
 		w := worlds[outpostOf(s.Name)]
-		devices, err := gw.OutpostSimDevices(ctx, outpostOf(s.Name), scope.Set{All: true})
+		devices, err := gw.OutpostSimDevices(ctx, outpostOf(s.Name), scope.Set{All: true}, scope.Set{All: true})
 		if err != nil {
 			t.Fatal(err)
 		}

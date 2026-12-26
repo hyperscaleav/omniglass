@@ -79,7 +79,7 @@ func TestOutpostSimulationAPI(t *testing.T) {
 	}
 	// A reader of every outpost whose component scope is one component: the
 	// view lists only components that scope covers.
-	scopedTo := func(component string) string {
+	scopedTo := func(role, component string) string {
 		tok, hash, prefix, err := auth.NewBearerToken()
 		if err != nil {
 			t.Fatal(err)
@@ -92,10 +92,10 @@ func TestOutpostSimulationAPI(t *testing.T) {
 			sql  string
 			args []any
 		}{
-			{`insert into machine (user_id, name) values ($1, $2)`, []any{pid, "sim-scoped-" + component}},
+			{`insert into machine (user_id, name) values ($1, $2)`, []any{pid, role + "-" + component}},
 			{`insert into credential (user_id, kind, secret_hash, prefix) values ($1, 'bearer', $2, $3)`, []any{pid, hash, prefix}},
 			{`insert into user_grant (user_id, role_id, scope_kind, scope_id) values ($1, (select id from role where name = 'sim-outpost-reader'), 'all', null)`, []any{pid}},
-			{`insert into user_grant (user_id, role_id, scope_kind, scope_id) values ($1, (select id from role where name = 'sim-component-reader'), 'component', (select id::text from component where name = $2))`, []any{pid, component}},
+			{`insert into user_grant (user_id, role_id, scope_kind, scope_id) values ($1, (select id from role where name = $3), 'component', (select id::text from component where name = $2))`, []any{pid, component, role}},
 		} {
 			if _, err := conn.Exec(ctx, q.sql, q.args...); err != nil {
 				t.Fatalf("%s: %v", q.sql, err)
@@ -103,10 +103,12 @@ func TestOutpostSimulationAPI(t *testing.T) {
 		}
 		return tok
 	}
-	if _, err := conn.Exec(ctx, `insert into role (name, permissions) values ('sim-outpost-reader', '{"outpost:read"}'), ('sim-component-reader', '{"component:read"}')`); err != nil {
+	if _, err := conn.Exec(ctx, `insert into role (name, permissions) values ('sim-outpost-reader', '{"outpost:read"}'), ('sim-reader', '{"component:read","simulation:read"}'), ('sim-less-reader', '{"component:read"}')`); err != nil {
 		t.Fatal(err)
 	}
-	seesDsp1, seesElsewhere := scopedTo("dsp-1"), scopedTo("elsewhere")
+	seesDsp1, seesElsewhere := scopedTo("sim-reader", "dsp-1"), scopedTo("sim-reader", "elsewhere")
+	// Opening the component is not reading its simulation (#4089).
+	seesNoSimulation := scopedTo("sim-less-reader", "dsp-1")
 	conn.Close(ctx)
 
 	reg := simhub.New()
@@ -150,7 +152,7 @@ func TestOutpostSimulationAPI(t *testing.T) {
 	viewer := setupAllViewer(t, ctx, dsn, "sim-viewer")
 	c.do(viewer, http.MethodGet, "/outposts/site-a/simulation", nil, http.StatusOK)
 	c.do("", http.MethodGet, "/outposts/site-a/simulation", nil, http.StatusUnauthorized)
-	for tok, want := range map[string]int{seesDsp1: 1, seesElsewhere: 0} {
+	for tok, want := range map[string]int{seesDsp1: 1, seesElsewhere: 0, seesNoSimulation: 0} {
 		var v simulationBody
 		if err := json.Unmarshal(c.do(tok, http.MethodGet, "/outposts/site-a/simulation", nil, http.StatusOK), &v); err != nil {
 			t.Fatal(err)

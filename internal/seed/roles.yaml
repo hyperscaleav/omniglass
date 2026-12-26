@@ -48,7 +48,7 @@ roles:
       variables, the property, metric, event, command and notification
       catalogs, issue
       commands in scope, preview a driver spec through an outpost, and impair
-      simulated components.
+      simulated components in scope.
       Sees, reveals and binds the device secrets in its scope (never the
       admin-sensitive platform credentials). Inherits Viewer.
     inherits: ["viewer"]
@@ -72,6 +72,9 @@ roles:
       # one stay with admin.
       - "notification_type:create,update"
       - "command:issue"
+      # simulation:update breaks and drives a simulated component to see
+      # monitoring notice. It reaches the components the grant covers, a location
+      # grant's included, and no others (ADR-4076).
       - "simulation:update"
       # alarm:acknowledge records that a human has seen an alarm. The role that
       # runs the fleet is the role that acknowledges. The verb is spelled out
