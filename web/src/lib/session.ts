@@ -1,7 +1,7 @@
 import { api } from "../api/client";
 import type { ReachRejectionBody, ReachSessionBody } from "../api/api.gen";
 import { can, type Me } from "./auth";
-import { STALENESS_WINDOW_MS, lastSeenAt, layerUp, type ReachEndpoint } from "./reachability";
+import { STALENESS_WINDOW_MS, heldPingLost, lastSeenAt, layerUp, type ReachEndpoint } from "./reachability";
 import { createStore } from "solid-js";
 
 // A held session as the console reads it (#1059): the state the outpost last
@@ -94,7 +94,8 @@ export type RungRole = "informational" | "gate" | "login";
 // datagram marks a transport rung over a datagram transport (udp, snmp), where
 // silence proves nothing about the host (#2296).
 // closed marks a datagram transport rung whose port answered ICMP port-unreachable.
-export type Rung = { key: RungKey; status: RungStatus; role: RungRole; datagram?: boolean; closed?: boolean };
+// pingLost marks one a refusal stops the outpost asking, whose ping stopped answering (ADR-4062).
+export type Rung = { key: RungKey; status: RungStatus; role: RungRole; datagram?: boolean; closed?: boolean; pingLost?: boolean };
 
 // DATAGRAM_TRANSPORTS answer or stay silent: no handshake says "closed", so a
 // timed-out rung is "no answer", not "down". An ICMP port-unreachable is the
@@ -160,7 +161,9 @@ export function ladder(iface: ReachEndpoint): Rung[] {
   }
   const gate = iface.rejection;
   if (!gate) return rungs;
+  const pingLost = heldPingLost(iface);
   return rungs.map((r) => {
+    if (pingLost && r.key === "responsive") return { ...r, status: gate.rung === "responsive" ? "held" : "fail", pingLost };
     if (r.key === gate.rung) return { ...r, status: "held" };
     if (RANK[r.key] > RANK[gate.rung]) return { ...r, status: "untried" };
     // snmp's get carries the community (#821): beneath its auth gate the
@@ -198,7 +201,7 @@ export function pollsHeld(iface: ReachEndpoint): boolean {
 // What each rung is, then what it says now: the tooltip a rung chip carries,
 // so the ladder teaches itself one hover at a time.
 const RUNG_WHAT: Record<RungRole, string> = {
-  informational: "Reachable: a ping, informational only. A component that blocks ping never reads down for it.",
+  informational: "Reachable: a ping, informational only. A component that blocks ping never reads down for it. Only where a refusal stops the outpost asking anything else does a ping that answered, then stopped, read the endpoint down.",
   gate: "Responsive: the transport answering (a connect, the protocol's handshake, or, where an open port cannot be detected, a named request answered). This is the gate: nothing above it is tried until it passes.",
   login: "Authenticated: the login, tried only once the transport answers.",
 };
@@ -228,8 +231,12 @@ const RUNG_NOW: Record<RungKey, Record<RungStatus, string>> = {
   },
 };
 
+const PING_LOST =
+  "Ping stopped answering while a refusal is held, so it reads down. Nothing is sent here until the endpoint changes or someone retries it.";
+
 export function rungHint(r: Rung): string {
   const what = r.key === "reachable" && r.role === "gate" ? ICMP_WHAT : RUNG_WHAT[r.role];
+  if (r.pingLost) return `${what} ${PING_LOST}`;
   if (r.closed && r.key === "responsive" && r.status === "fail") return `${what} Port closed. ${PORT_CLOSED_WHAT}`;
   if (r.datagram && r.key === "responsive" && r.status === "fail") return `${what} No answer. ${NO_ANSWER_CAUSES}`;
   return `${what} ${RUNG_NOW[r.key][r.status]}`;

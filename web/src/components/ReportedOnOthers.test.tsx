@@ -163,7 +163,7 @@ describe("UpstreamLink", () => {
     const { default: UpstreamLink } = await import("./UpstreamLink");
     const a = render(() => <UpstreamLink of={{ managed_by: { name: "ucc-platform", label: "UCC Platform", id: CODEC } }} />);
     expect(a.getByTestId("upstream-link").textContent).toBe("managed by UCC Platform");
-    expect(a.getByRole("link").getAttribute("href")).toMatch(new RegExp(`/components/${CODEC}$`));
+    expect(a.getByRole("link").getAttribute("href")).toMatch(new RegExp(`/components/${CODEC}\\?tab=relationships$`));
     a.unmount();
     const b = render(() => <UpstreamLink of={{ managed_by: { name: "ucc-platform" } }} />);
     expect(b.queryByRole("link")).toBeNull();

@@ -113,9 +113,31 @@ export function whatItIs(u: UnmatchedRecord): string[] {
   return make ? [make, ...rest] : rest;
 }
 
-// unmatchedHas is the filter on an unmatched thing: the text is looked for in
-// its ID, its key and what the service says it is.
-export function unmatchedHas(u: UnmatchedRecord, text: string): boolean {
-  const t = text.trim().toLowerCase();
-  return !t || [u.value, u.key, ...whatItIs(u)].some((s) => s.toLowerCase().includes(t));
+// listed joins words as a list: "a", "a and b", "a, b and c".
+const listed = (words: string[]) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`);
+
+// matchOutcome is what came of the driver's match for a record, in a few words, empty
+// for one with nothing to say. The service's other records on the same thing are some by
+// name, then how many more there are and how many the reader cannot see.
+export function matchOutcome(m: RecordMatch): string {
+  const names = m.also_on ?? [];
+  const more = m.also_on_count - m.also_on_hidden - names.length;
+  switch (m.outcome) {
+    case "none":
+      return "no match";
+    case "no_field":
+      return "not reported";
+    case "several":
+      return "more than one match";
+    case "shared":
+      return `also on ${listed([...names, ...(more > 0 ? [`${more} more`] : []), ...(m.also_on_hidden > 0 ? [`${m.also_on_hidden} you cannot see`] : [])]) || "another record"}`;
+    case "disagrees":
+      return "two values";
+    case "loop":
+      return "manages this service";
+    case "unlinked":
+      return "link ended by a person";
+    default:
+      return "";
+  }
 }

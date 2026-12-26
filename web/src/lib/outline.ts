@@ -37,7 +37,9 @@ export type ComponentRow = {
   also: string[];
 };
 
-export type ComponentGroup = { system: SystemRef | null; components: ComponentRow[] };
+// knownEmpty marks a system that has no components, as opposed to none the
+// reader may see (#4031).
+export type ComponentGroup = { system: SystemRef | null; components: ComponentRow[]; knownEmpty?: boolean };
 
 export type LocationNode = {
   // The deepest location in a folded chain: what selection, expansion and the
@@ -87,6 +89,10 @@ export type OutlineInput = {
   components: Array<{ id: string; name: string; label?: string; product?: string; system_id?: string; system_count?: number; location_id?: string; location?: string; location_label?: string }>;
   systems: Array<{ id: string; standard?: string; system_type?: string }>;
   types: TypeInfo[];
+  // Whether the reader may read every component. The fleet view lists only the
+  // ones they may read, so without this a system with none listed is not known
+  // to be empty (#4031).
+  seesEveryComponent: boolean;
   standardLabel: (handle: string) => string;
   productLabel: (handle: string) => string;
   // Effective tags by location, system or component id, for the tag filter.
@@ -242,7 +248,10 @@ export function buildOutline(input: OutlineInput): Outline {
 
   const groupsFor = (systems: (typeof fleetSystems)[number][], loose: ComponentRow[]): ComponentGroup[] => {
     const groups: ComponentGroup[] = systems
-      .map((s) => ({ system: systemRef(s), components: componentRows(s) }))
+      .map((s) => {
+        const components = componentRows(s);
+        return { system: systemRef(s), components, knownEmpty: input.seesEveryComponent && components.length === 0 };
+      })
       .sort((a, b) => byLabel(a.system!, b.system!));
     if (loose.length > 0) groups.push({ system: null, components: [...loose].sort((a, b) => a.name.localeCompare(b.name)) });
     return groups;
@@ -296,7 +305,7 @@ export function buildOutline(input: OutlineInput): Outline {
     // worn by the row (its standard and health) and needs no count.
     if (systems.length > 1) parts.push(countWord("system", systems.length));
     if (componentCount > 0) parts.push(countWord("component", componentCount));
-    else if (systems.length > 0) parts.push(NO_COMPONENTS);
+    else if (systems.length > 0 && input.seesEveryComponent) parts.push(NO_COMPONENTS);
 
     if (loc.plain) return { id: loc.id, chain: link, type: "", typeName: "", icon: "", systems, groups, children, contents: "", lights, health: null, plain: true };
 
@@ -310,9 +319,9 @@ export function buildOutline(input: OutlineInput): Outline {
       systems,
       groups,
       children,
-      // One holding only a place the reader may not open is not empty, and what
-      // they cannot open is not counted.
-      contents: parts.length > 0 ? parts.join(", ") : children.length > 0 ? "" : "Empty",
+      // One holding a system, or only a place the reader may not open, is not
+      // empty, and what they cannot open is not counted.
+      contents: parts.length > 0 ? parts.join(", ") : children.length > 0 || systems.length > 0 ? "" : "Empty",
       lights,
       health: systems.length === 1 ? systems[0].health : null,
     };
@@ -330,7 +339,7 @@ export function buildOutline(input: OutlineInput): Outline {
     const groups = groupsFor(unplacedSystems, looseNowhere);
     const parts = [
       ...(systems.length > 0 ? [countWord("system", systems.length)] : []),
-      ...(looseNowhere.length > 0 ? [countWord("component", looseNowhere.length)] : systems.length > 0 ? [NO_COMPONENTS] : []),
+      ...(looseNowhere.length > 0 ? [countWord("component", looseNowhere.length)] : systems.length > 0 && input.seesEveryComponent ? [NO_COMPONENTS] : []),
     ];
     unplaced = {
       id: "unplaced",

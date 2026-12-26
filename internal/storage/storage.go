@@ -1013,12 +1013,14 @@ type Gateway interface {
 	// GetSimImpairment and SetSimImpairment read and record what is broken on
 	// a simulated component (by resolved id; the caller checks scope).
 	GetSimImpairment(ctx context.Context, componentID string) (impair.Impairment, error)
-	SetSimImpairment(ctx context.Context, actorID, componentID string, imp impair.Impairment) (impair.Impairment, error)
-	// ComponentSimOutpost, SimAddressesInUse and AuditSimOperation back the
+	SetSimImpairment(ctx context.Context, actorID, componentID string, imp impair.Impairment, also ...SimAlso) (impair.Impairment, error)
+	// ComponentSimOutpost, SplitSimDevices, SimAddressesInUse and AuditSimOperation back the
 	// console's simulation surfaces: the outpost whose simulator serves a
-	// component, the addresses a new simulated device must avoid, and the
+	// component, what answers for a component on more than one outpost, the
+	// addresses a new simulated device must avoid, and the
 	// audit row for an operation fired at one.
 	ComponentSimOutpost(ctx context.Context, componentID string) (string, error)
+	SplitSimDevices(ctx context.Context, ids []string) ([]SimDevice, error)
 	SimAddressesInUse(ctx context.Context) (map[string]bool, error)
 	AuditSimOperation(ctx context.Context, actorID, componentID string, op any) error
 	WithSimAddressLock(ctx context.Context, fn func() error) error
@@ -1455,6 +1457,9 @@ type Gateway interface {
 	// its current verdict, in one statement. The read a LIST paints its health
 	// column from, where SystemHealth is the read one system's panel opens (#653).
 	SystemHealths(ctx context.Context, read scope.Set) ([]SystemHealthEntry, error)
+	// ComponentHealths is the current health of the components named, by uuid, less
+	// those outside read (#4036).
+	ComponentHealths(ctx context.Context, ids []string, read scope.Set) ([]ComponentHealthEntry, error)
 	// LocationHealth is a location's own health over every system beneath it,
 	// with the systems sysRead admits as the drill-down: a system the caller
 	// may not list or open is never named (#2487). A location outside read is

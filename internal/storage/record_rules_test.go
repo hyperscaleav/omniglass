@@ -219,6 +219,9 @@ func TestAValueReadJustBeforeItsLinkEndedRaisesNothing(t *testing.T) {
 	r.sends("cloud", sent{"d1", "on", 1, r.hour(0)})
 	r.hand("d1", "codec-1")
 	r.ticks()
+	// What the new link left to do in the background evaluates too. It is done before
+	// the hook is set, or it could end the link under the batch still landing.
+	storage.ExportWaitRecordValues(r.gw)
 	var once sync.Once
 	ended := false
 	r.gw.ExportSetBatchHook(func(stage string) error {

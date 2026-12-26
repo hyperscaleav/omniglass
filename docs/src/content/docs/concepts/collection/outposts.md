@@ -315,8 +315,11 @@ only as an internal routing token.
   that reaches its own network. A hosted install turns it off. The check runs on the address the
   connection really uses, so a host name that resolves to a refused address is refused too. A refused
   endpoint reads down, and its `reason` in the reachability read says which rule refused it. A change
-  to the setting applies within about 15 seconds, with no restart. The guard covers the server only:
-  an outpost dials whatever it is told to, because it sits on the network it collects.
+  to the setting applies within about 15 seconds, with no restart. These rules cover the server only:
+  an outpost dials the addresses it is told to, because it sits on the network it collects. One rule holds
+  for both: a host name that resolves to a simulated address (`127.60.0.0/16`) is refused, since a
+  simulated component is reached only by its address
+  ([who may break a simulation](/concepts/access/identity-access/#who-may-break-a-simulation)).
 
 **Upgrading.** Before server collection, an endpoint with no outpost was collected by nothing. After
 you upgrade, the server dials every endpoint with no outpost pin and no outpost bound above it (a webhook
@@ -495,7 +498,7 @@ Every endpoint with a host address gets reachability for free: the outpost's **p
 endpoint's ladder on its own interval (`--probe-every`, 30 s by default; keep it under the console's
 150 s staleness window). Its rungs and their samples are on
 [collection](/concepts/collection/#the-connection-fingerprint-and-the-layered-gate): the ping is
-**informational** and shared once per host per probe slot, the transport rung (a connect, a handshake,
+**informational** (except [while a refusal is held](/concepts/collection/#a-held-refusal-is-watched-by-ping)) and shared once per host per probe slot, the transport rung (a connect, a handshake,
 or for udp and snmp a request answered) is the gate, and the session rung is the login. The endpoint's
 `endpoint-reachable` is their AND.
 

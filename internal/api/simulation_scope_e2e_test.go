@@ -3,9 +3,11 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -58,7 +60,8 @@ func newSimScopeStack(t *testing.T) *simScopeStack {
 	t.Cleanup(func() { _ = conn.Close(context.Background()) })
 	// Roles are read once per process, so these land before the server starts.
 	if _, err := conn.Exec(ctx, `insert into role (name, permissions) values
-		('no-simulation', '{"component:read","outpost:read"}'), ('only-simulation', '{"simulation:read","simulation:update","outpost:read"}')`); err != nil {
+		('no-simulation', '{"component:read","outpost:read"}'), ('only-simulation', '{"simulation:read","simulation:update","outpost:read"}'),
+		('only-endpoints', '{"component:read","outpost:read","endpoint:read","endpoint:create","endpoint:update"}')`); err != nil {
 		t.Fatal(err)
 	}
 	all := scope.Set{All: true}
@@ -138,6 +141,7 @@ func newSimScopeStack(t *testing.T) *simScopeStack {
 		"no simulation permission":       {on("no-simulation", "component", s.ids["panel-in"])},
 		// #4089: neither grant alone shows another component's simulation.
 		"sees everything, simulation on one": {on("no-simulation", "all", ""), on("viewer", "component", s.ids["panel-in"])},
+		"endpoints everywhere, operator on":  {on("only-endpoints", "all", ""), on("operator", "component", s.ids["panel-in"])},
 		// The other way round: the action everywhere shows no component the
 		// person cannot open, not even its name.
 		"simulation everywhere, sees one": {on("only-simulation", "all", ""), on("no-simulation", "component", s.ids["panel-in"])},
@@ -600,6 +604,77 @@ func TestOnePersonCannotFloodASimulator(t *testing.T) {
 	}
 }
 
+// TestAnEndpointIsAimedOnlyAtASimulationInReach holds the last point of
+// ADR-4076: an endpoint, new or edited, is not aimed at a simulated address that
+// a component outside the caller's reach already uses. The refusal names no
+// component and changes nothing. An address off the simulated block is never
+// refused, since real components may share one.
+func TestAnEndpointIsAimedOnlyAtASimulationInReach(t *testing.T) {
+	t.Parallel()
+	s := newSimScopeStack(t)
+	ctx := context.Background()
+	all := scope.Set{All: true}
+	outpost, out := "site-a", s.ids["panel-out"]
+	// panel-out also has a real address.
+	if _, err := s.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "http", Component: &out, Outpost: &outpost,
+		Params: []byte(`{"target":"10.0.0.5:80"}`)}, all); err != nil {
+		t.Fatal(err)
+	}
+	target := func(to string) map[string]any { return map[string]any{"target": to} }
+	refused := func(who, method, path string, body map[string]any) {
+		t.Helper()
+		code, raw := s.c.send(s.tok[who], method, path, body)
+		if code != http.StatusForbidden || !strings.Contains(string(raw), "simulated address 127.60.0.2") {
+			t.Errorf("%s: %s %s %v = %d %s, want a 403 naming the simulated address", who, method, path, body, code, raw)
+		}
+		if strings.Contains(string(raw), "panel-out") || strings.Contains(string(raw), out) {
+			t.Errorf("%s: %s %s names the other component: %s", who, method, path, raw)
+		}
+	}
+	endpointOf := func(comp string) string { return "/endpoints/" + url.PathEscape(s.ids[comp]+"/tcp") }
+
+	_, before := s.changes()
+	for _, who := range []string{"operator on the location", "admin on the location", "deploy on the location", "operator on the component", "viewer everywhere, operator on", "endpoints everywhere, operator on"} {
+		for _, to := range []string{"127.60.0.2", "127.60.0.2:8080"} {
+			body := map[string]any{"component": s.ids["panel-in"], "transport": "icmp", "outpost": outpost, "params": target(to)}
+			if strings.Contains(to, ":") {
+				body["transport"] = "ssh"
+			}
+			refused(who, http.MethodPost, "/endpoints", body)
+		}
+		// With no outpost it is refused too: a later placement could bring the two together.
+		refused(who, http.MethodPost, "/endpoints", map[string]any{"component": s.ids["panel-in"], "transport": "icmp", "params": target("127.60.0.2")})
+	}
+	for _, who := range []string{"operator on the component", "viewer everywhere, operator on", "endpoints everywhere, operator on"} {
+		refused(who, http.MethodPatch, endpointOf("panel-in"), map[string]any{"params": target("127.60.0.2:51325")})
+	}
+	// A simulated address has one spelling, for everyone.
+	for _, to := range []string{"[::ffff:127.60.0.2]:22", "[::FFFF:7f3c:2]:22", "[127.60.0.2]:22"} {
+		s.c.do(s.tok["operator everywhere"], http.MethodPost, "/endpoints", map[string]any{"component": s.ids["panel-in"], "transport": "ssh", "outpost": outpost, "params": target(to)}, http.StatusUnprocessableEntity)
+		s.c.do(s.tok["operator everywhere"], http.MethodPatch, endpointOf("panel-in"), map[string]any{"params": target(to)}, http.StatusBadRequest)
+	}
+	if _, after := s.changes(); after != before {
+		t.Errorf("the refusals wrote %d audit rows, want none", after-before)
+	}
+
+	// What stays allowed. aimed was given the address before, so an edit that
+	// leaves the address alone is no new aim.
+	s.c.do(s.tok["operator on aimed"], http.MethodPatch, endpointOf("aimed"), map[string]any{"label": "Aimed"}, http.StatusOK)
+	s.c.do(s.tok["operator on aimed"], http.MethodPatch, endpointOf("aimed"), map[string]any{"params": map[string]any{"target": "127.60.0.2:8080", "timeout": "2s"}}, http.StatusOK)
+	for _, c := range []struct{ who, comp, transport, to string }{
+		{"operator on aimed and its host", "aimed", "https", "127.60.0.2:443"},
+		{"operator on the location", "panel-in", "icmp", "127.60.0.1"},
+		{"operator on the location", "aimed", "icmp", "127.60.0.1"},
+		{"deploy on the location", "aimed", "ssh", "127.60.0.1:22"},
+		{"operator on the component", "panel-in", "http", "10.0.0.5:80"},
+		{"operator on the component", "panel-in", "ssh", "127.60.0.9:22"},
+		{"endpoints everywhere, operator on", "panel-out", "icmp", "127.60.0.2"},
+		{"operator everywhere", "panel-in", "https", "127.60.0.2:443"},
+	} {
+		s.c.do(s.tok[c.who], http.MethodPost, "/endpoints", map[string]any{"component": s.ids[c.comp], "transport": c.transport, "outpost": outpost, "params": target(c.to)}, http.StatusCreated)
+	}
+}
+
 // TestAFaultLeftOnAnAimedComponentIsNotShown: a fault stored on a component before
 // another one's simulation came to answer for it is applied by nothing, so nobody
 // is told it is broken (#4076). It reads broken only where the one that answers is.
@@ -613,6 +688,56 @@ func TestAFaultLeftOnAnAimedComponentIsNotShown(t *testing.T) {
 		for _, path := range []string{"/components/aimed/impairment", "/components/aimed/simulation", "/simulation"} {
 			if body := s.c.do(s.tok[who], http.MethodGet, path, nil, http.StatusOK); strings.Contains(string(body), `"unplugged":true`) {
 				t.Errorf("%s: GET %s says aimed is unplugged, and nothing applies that: %s", who, path, body)
+			}
+		}
+	}
+	// A change made through it clears what was left, so it does not come back
+	// broken when it answers for itself again.
+	s.c.do(s.tok["viewer everywhere, on the host"], http.MethodPut, "/components/panel-out/impairment", map[string]any{"latency_ms": 5}, http.StatusOK)
+	if left, err := s.gw.GetSimImpairment(context.Background(), s.ids["aimed"]); err != nil || !left.Unplugged {
+		t.Errorf("a change made to panel-out itself left aimed's own %+v (%v), want it untouched", left, err)
+	}
+	s.c.do(s.tok["operator on aimed and its host"], http.MethodPut, "/components/aimed/impairment", map[string]any{}, http.StatusOK)
+	if left, err := s.gw.GetSimImpairment(context.Background(), s.ids["aimed"]); err != nil || !left.IsZero() {
+		t.Errorf("repaired through the one that answers, aimed still holds %+v (%v)", left, err)
+	}
+	if n := s.audited("update", "sim_impairment", s.ids["aimed"]); n != 2 {
+		t.Errorf("%d audit rows on aimed, want its break and its clear", n)
+	}
+
+	// On two outposts, both that answer take the change, whichever outpost its
+	// first endpoint is on: panel-out answers for each on site-a, and it answers
+	// for itself on site-b.
+	ctx, all, tower := context.Background(), scope.Set{All: true}, "tower"
+	siteA, siteB := "site-a", "site-b"
+	if _, err := s.gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: siteB}, all, all); err != nil {
+		t.Fatal(err)
+	}
+	panel, _ := lineProtocolProduct(t, ctx, s.gw)
+	for name, first := range map[string]string{"split-a": siteA, "split-b": siteB} {
+		split, err := s.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name, ProductName: &panel, LocationName: &tower}, all, all, all, all, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		own := map[string]string{siteA: "127.60.0.13:51325", siteB: "127.60.0.14:51325"}[first]
+		for _, outpost := range []string{siteA, siteB} {
+			target, transport := own, "udp"
+			if outpost == siteA {
+				target = "127.60.0.2:51325"
+			}
+			if outpost == first {
+				transport = "tcp" // named for its transport, so it is the first
+			}
+			if _, err := s.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: transport, Component: &split.ID, Outpost: &outpost, Params: []byte(`{"target":"` + target + `"}`)}, all); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, latency := range []int{7, 0} { // a break, then the repair
+			s.c.do(s.tok["owner"], http.MethodPut, "/components/"+name+"/impairment", map[string]any{"latency_ms": latency}, http.StatusOK)
+			for _, id := range []string{s.ids["panel-out"], split.ID} {
+				if got, err := s.gw.GetSimImpairment(ctx, id); err != nil || !got.Equal(impair.Impairment{LatencyMs: latency}.Normalized()) {
+					t.Errorf("latency %d set through %s: %s reads %+v (%v), want the same on both", latency, name, id, got, err)
+				}
 			}
 		}
 	}
@@ -669,4 +794,124 @@ func TestTheSimulationListChecksItsActionsOnce(t *testing.T) {
 		t.Errorf("%d scope checks over two outposts, want 2 however many there are", n)
 	}
 	c.do(s.tok["operator on the location"], http.MethodPut, "/components/aimed/impairment", map[string]any{"unplugged": true}, http.StatusForbidden)
+}
+
+// TestAChangeIsOfferedWhereItIsTaken: a component on two outposts may answer for
+// itself on the one a change lands on and be answered for by another component on
+// the other. Every list, the component's own read and the change make one check
+// over both (#4076), whichever outpost the list is of.
+func TestAChangeIsOfferedWhereItIsTaken(t *testing.T) {
+	t.Parallel()
+	s := newSimScopeStack(t)
+	ctx, all, tower := context.Background(), scope.Set{All: true}, "tower"
+	siteA, siteB, panelIn := "site-a", "site-b", "panel-in"
+	if _, err := s.gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: siteB}, all, all); err != nil {
+		t.Fatal(err)
+	}
+	panel, _ := lineProtocolProduct(t, ctx, s.gw)
+	cmp, err := s.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-both", ProductName: &panel, LocationName: &tower, ParentName: &panelIn}, all, all, all, all, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []struct {
+		transport, target string
+		outpost           *string
+	}{{"tcp", "127.60.0.11:51325", &siteB}, {"udp", "127.60.0.2:51325", &siteA}} {
+		if _, err := s.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: e.transport, Component: &cmp.ID, Outpost: e.outpost, Params: []byte(`{"target":"` + e.target + `"}`)}, all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.hub.Pulled(siteB, collection.SimCapabilities{}, []string{cmp.ID})
+	type row struct {
+		ComponentID string   `json:"component_id"`
+		Actions     []string `json:"actions"`
+	}
+	for who, may := range map[string]bool{"operator on the location": false, "viewer everywhere, operator on": false, "operator everywhere": true} {
+		var list struct {
+			Outposts []struct {
+				Components []row `json:"components"`
+			} `json:"outposts"`
+		}
+		if err := json.Unmarshal(s.c.do(s.tok[who], http.MethodGet, "/simulation", nil, http.StatusOK), &list); err != nil {
+			t.Fatal(err)
+		}
+		rows := 0
+		for _, o := range list.Outposts {
+			for _, r := range o.Components {
+				if r.ComponentID != cmp.ID {
+					continue
+				}
+				if rows++; (len(r.Actions) > 0) != may {
+					t.Errorf("%s: the list offers %v on panel-both, want a change offered: %t", who, r.Actions, may)
+				}
+			}
+		}
+		if rows == 0 {
+			t.Errorf("%s: panel-both is not in the list", who)
+		}
+		// One outpost's own list holds a part of what the check reads.
+		if who != "operator on the location" {
+			var one struct {
+				Devices []row `json:"devices"`
+			}
+			if err := json.Unmarshal(s.c.do(s.tok[who], http.MethodGet, "/outposts/site-b/simulation", nil, http.StatusOK), &one); err != nil {
+				t.Fatal(err)
+			}
+			if len(one.Devices) != 1 || one.Devices[0].ComponentID != cmp.ID || (len(one.Devices[0].Actions) > 0) != may {
+				t.Errorf("%s: site-b's list reads %+v, want panel-both with a change offered: %t", who, one.Devices, may)
+			}
+		}
+		var own struct {
+			Activity row `json:"activity"`
+		}
+		if err := json.Unmarshal(s.c.do(s.tok[who], http.MethodGet, "/components/panel-both/simulation", nil, http.StatusOK), &own); err != nil {
+			t.Fatal(err)
+		}
+		if (len(own.Activity.Actions) > 0) != may {
+			t.Errorf("%s: panel-both's own read offers %v, want a change offered: %t", who, own.Activity.Actions, may)
+		}
+		want := http.StatusForbidden
+		if may {
+			want = http.StatusOK
+		}
+		s.c.do(s.tok[who], http.MethodPut, "/components/panel-both/impairment", map[string]any{"unplugged": true}, want)
+	}
+}
+
+// TestAPlannedSystemIsAimedOnlyAtASimulationInReach: a planned system's
+// endpoints are held to the same reach rule as POST /endpoints (ADR-4076), with
+// the caller's simulation:update, so a person who may create endpoints
+// everywhere but change one component's simulation is refused here too.
+func TestAPlannedSystemIsAimedOnlyAtASimulationInReach(t *testing.T) {
+	t.Parallel()
+	s := newSimScopeStack(t)
+	ctx, all, outpost := context.Background(), scope.Set{All: true}, "site-a"
+	panel, _ := lineProtocolProduct(t, ctx, s.gw)
+	tower := "tower"
+	plan := func(to, tag string) storage.Plan {
+		return storage.Plan{Systems: []storage.PlannedSystem{{
+			System: storage.SystemSpec{Name: "planned-" + strings.NewReplacer(".", "-").Replace(to) + tag, LocationName: &tower},
+			Components: []storage.PlannedComponent{{
+				Component: storage.ComponentSpec{Name: "planned-panel-" + strings.NewReplacer(".", "-").Replace(to) + tag, ProductName: &panel},
+				Endpoints: []storage.EndpointSpec{{Transport: "icmp", Outpost: &outpost, Params: []byte(`{"target":"` + to + `"}`)}},
+			}},
+		}}}
+	}
+	scopes := func(sim scope.Set) storage.PlanScopes {
+		return storage.PlanScopes{LocationCreate: all, LocationRead: all, SystemCreate: all, SystemRead: all, SystemUpdate: all,
+			ComponentCreate: all, ComponentRead: all, ComponentUpdate: all, EndpointCreate: all, SecretRead: all, SecretBind: all,
+			CanAdmin: true, SimulationUpdate: sim}
+	}
+	// Operator on the tower: the new component sits there, panel-out does not.
+	own := scope.Set{Resource: "component", LocationIDs: []string{entityID(t, s.c, s.tok["owner"], "/locations", tower)}}
+	_, err := s.gw.CreatePlan(ctx, "", plan("127.60.0.2", ""), scopes(own))
+	if !errors.Is(err, storage.ErrSimAddressOutOfReach) {
+		t.Fatalf("a plan aimed at another component's simulated address, err = %v, want ErrSimAddressOutOfReach", err)
+	}
+	if _, err := s.gw.CreatePlan(ctx, "", plan("127.60.0.77", ""), scopes(own)); err != nil {
+		t.Errorf("a plan aimed at a free simulated address: %v", err)
+	}
+	if _, err := s.gw.CreatePlan(ctx, "", plan("127.60.0.2", "-b"), scopes(all)); err != nil {
+		t.Errorf("a plan by someone whose simulation:update is everywhere: %v", err)
+	}
 }

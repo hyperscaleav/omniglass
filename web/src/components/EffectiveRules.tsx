@@ -150,7 +150,10 @@ function RuleGroup(
     }
   }
 
+  // A kind with no rule here is drawn only for someone who can add one.
+  const none = () => q.isSuccess && rows().length === 0 && !canEdit() && !p.footer;
   return (
+    <Show when={!none()}>
     <section class="flex flex-col gap-2" aria-label={`${KINDS[p.kind].title} here`} data-testid={`effective-${p.kind}`}>
       <Eyebrow
         label={`${title()}${q.data ? ` (${lists()[0].keys.length})` : ""}`}
@@ -218,6 +221,7 @@ function RuleGroup(
       <Show when={err()}>{(m) => <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs"><span>{m()}</span></div>}</Show>
       {p.footer?.(p.kind)}
     </section>
+    </Show>
   );
 }
 

@@ -2,15 +2,20 @@ package storage_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/hyperscaleav/omniglass/db"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/accesspath"
+	"github.com/jackc/pgx/v5"
 )
 
 // TestSimAddressClaim proves two driver attaches aimed at one simulated
@@ -359,4 +364,190 @@ func TestAPlacementWriteClaimsTheSimAddressesItMoves(t *testing.T) {
 	}
 	_, err = gw.UpdateEndpoint(ctx, "", "pinned/"+pinned.Name, storage.EndpointPatch{Outpost: strptr("")}, all, all)
 	taken("clearing a pin onto a held address", err)
+}
+
+// TestSimAddressReach proves an endpoint is not aimed at a simulated address a
+// component outside the caller's reach uses (ADR-4076), whichever of the two is
+// a driver attach and whichever a probe, on a create and on an edit.
+func TestSimAddressReach(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, storagetest.NewDSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	all := scope.Set{All: true}
+	drv := "line-proto"
+	if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: drv, Label: "Line Proto", Version: "1.0.0", Spec: []byte(lineProtoSpec)}); err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]string{}
+	for _, n := range []string{"mine", "probed", "attached"} {
+		c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: n}, all, all, all, all, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[n] = c.ID
+	}
+	probe := func(comp, transport, target string, reach scope.Set) (*storage.Endpoint, error) {
+		id := ids[comp]
+		return gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: transport, Component: &id, Params: []byte(`{"target":"` + target + `"}`)}, reach)
+	}
+	attach := func(comp, host string, reach scope.Set) (*storage.Endpoint, error) {
+		id := ids[comp]
+		return gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &id, Inputs: map[string]string{"host": host}}, reach)
+	}
+	if _, err := probe("probed", "ssh", "127.60.0.1:22", all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := attach("attached", "127.60.0.2", all); err != nil {
+		t.Fatal(err)
+	}
+	own := scope.Set{IDs: []string{ids["mine"]}}
+	both := scope.Set{IDs: []string{ids["mine"], ids["probed"]}}
+	for _, addr := range []string{"127.60.0.1", "127.60.0.2"} {
+		if _, err := probe("mine", "icmp", addr, own); !errors.Is(err, storage.ErrSimAddressOutOfReach) {
+			t.Errorf("probe aimed at %s: err = %v, want ErrSimAddressOutOfReach", addr, err)
+		}
+		if _, err := attach("mine", addr, own); !errors.Is(err, storage.ErrSimAddressOutOfReach) {
+			t.Errorf("attach aimed at %s: err = %v, want ErrSimAddressOutOfReach", addr, err)
+		}
+	}
+	mine, err := attach("mine", "127.60.0.30", own)
+	if err != nil {
+		t.Fatalf("attach to a free address: %v", err)
+	}
+	move := func(host string, reach, simulations scope.Set) error {
+		_, err := gw.UpdateEndpoint(ctx, "", mine.ID, storage.EndpointPatch{Inputs: map[string]string{"host": host}, SimulationUpdate: simulations}, reach, reach)
+		return err
+	}
+	if err := move("127.60.0.1", own, scope.Set{}); !errors.Is(err, storage.ErrSimAddressOutOfReach) {
+		t.Errorf("edit onto 127.60.0.1: err = %v, want ErrSimAddressOutOfReach", err)
+	}
+	if err := move("127.60.0.1", both, own); !errors.Is(err, storage.ErrSimAddressOutOfReach) {
+		t.Errorf("edit by one who may change only their own simulation: err = %v, want ErrSimAddressOutOfReach", err)
+	}
+	if err := move("127.60.0.1", both, both); err != nil {
+		t.Errorf("edit onto an address in reach: %v", err)
+	}
+	// One who changes no simulation gains none by sharing an address in reach.
+	if _, err := probe("mine", "icmp", "127.60.0.1", both); err != nil {
+		t.Errorf("probe aimed at an address in reach: %v", err)
+	}
+}
+
+// TestSimAddressUsersReadByIndex holds the read of who uses a simulated address
+// to its own index, so it never walks the endpoints of real components.
+func TestSimAddressUsersReadByIndex(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, storagetest.NewDSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	plan, err := accesspath.Explain(ctx, conn, storage.ExportSimAddressUsersSQL, "127.60.0.2", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scans := plan.Scans("endpoint")
+	if len(scans) != 1 || scans[0].Index != "endpoint_sim_host_idx" || scans[0].Disabled || !strings.Contains(scans[0].Cond, "split_part") {
+		t.Errorf("the read does not search endpoint_sim_host_idx by the address:\n\t%s", plan)
+	}
+}
+
+// TestSimAddressHasOneSpelling: an endpoint that writes a simulated address any
+// way but plainly is refused, and the migration rewrites the ones stored before
+// the rule (#4076), so a read by the plain address finds every endpoint there.
+// Other targets, however long, are left as they are.
+func TestSimAddressHasOneSpelling(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	ctx := context.Background()
+	dsn := storagetest.NewDSN(t)
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	all := scope.Set{All: true}
+	create := func(transport, target string) error {
+		_, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: transport, Params: []byte(`{"target":"` + target + `"}`)}, all)
+		return err
+	}
+	for target, transport := range map[string]string{
+		"[127.60.0.2]:22": "ssh", "[::ffff:127.60.0.2]:22": "ssh", "[::ffff:7f3c:2]:22": "ssh",
+		"[127.60.0.2]": "snmp", "::ffff:127.60.0.2": "icmp", "x@127.60.0.2:80": "http", "127.60.0.2/a:80": "http",
+	} {
+		if err := create(transport, target); !errors.Is(err, storage.ErrEndpointParamsInvalid) {
+			t.Errorf("%s aimed at %s: err = %v, want ErrEndpointParamsInvalid", transport, target, err)
+		}
+	}
+	// Not repetitive, so it does not compress under the size of an index row.
+	var long strings.Builder
+	long.WriteString("127.60.")
+	for i := range 2000 {
+		fmt.Fprintf(&long, "%x", sha256.Sum256([]byte{byte(i), byte(i >> 8)}))
+	}
+	for _, target := range []string{"127.60.0.2", "10.127.60.5", long.String()} {
+		if err := create("icmp", target); err != nil {
+			t.Errorf("icmp aimed at %.20s: %v", target, err)
+		}
+	}
+
+	raw, err := db.FS.ReadFile("migrations/20261226175500_simulated_endpoint_host.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, _, _ := strings.Cut(string(raw), "-- migrate:down")
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	stored := map[string]string{
+		"[127.60.0.3]:22": "127.60.0.3:22", "[::ffff:127.60.0.4]:22": "127.60.0.4:22", "[::FFFF:7f3c:5]:22": "127.60.0.5:22",
+		"[0:0:0:0:0:ffff:7f3c:6]:22": "127.60.0.6:22", "::ffff:127.60.0.7": "127.60.0.7", "[127.60.0.8]": "127.60.0.8",
+		"127.60.0.9:22": "127.60.0.9:22", "[::ffff:10.0.0.5]:22": "[::ffff:10.0.0.5]:22", "[fd12::5]:22": "[fd12::5]:22",
+		"[::zz]:22": "[::zz]:22", "a:b:c": "a:b:c", "codec.example:22": "codec.example:22",
+		"::ffff:7f3c:b": "127.60.0.11", "[::ffff:127.60.0.12%eth0]:22": "127.60.0.12:22",
+		"x@127.60.0.10:80": "127.60.0.10:80", "x:y@[127.60.0.13]:80/a?b=c@d": "127.60.0.13:80/a?b=c@d",
+		"127.60.0.14/a:80": "127.60.0.14:80/a:80", "127.60.0.15:80/a": "127.60.0.15:80/a",
+		"[127.60.0.16]:ssh": "127.60.0.16:ssh",
+		"x@10.0.0.5:80":     "x@10.0.0.5:80", "10.0.0.5:80/x@127.60.0.2": "10.0.0.5:80/x@127.60.0.2", "127.60.5:22": "127.60.5:22",
+	}
+	ids := map[string]string{}
+	for target := range stored {
+		var id string
+		if err := conn.QueryRow(ctx, `insert into endpoint (name, transport, params) values ('http', 'http', jsonb_build_object('target', $1::text, 'timeout', '2s')) returning id::text`, target).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		ids[target] = id
+	}
+	for range 2 { // twice sets the same
+		if _, err := conn.Exec(ctx, up); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for target, want := range stored {
+		var got, timeout string
+		if err := conn.QueryRow(ctx, `select params->>'target', params->>'timeout' from endpoint where id = $1`, ids[target]).Scan(&got, &timeout); err != nil {
+			t.Fatal(err)
+		}
+		if got != want || timeout != "2s" {
+			t.Errorf("stored %s reads %s (timeout %s), want %s", target, got, timeout, want)
+		}
+	}
 }

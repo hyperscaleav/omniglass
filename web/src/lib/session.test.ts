@@ -253,6 +253,19 @@ describe("ladder", () => {
     ]);
     expect(rungHint(rungs[1])).toMatch(/community/i);
   });
+  // Nothing is sent while a refusal holds, so the ping is what notices the
+  // component leaving, and the rung says so (ADR-4062).
+  it.each([
+    ["snmp", "authenticated", "fail"],
+    ["udp", "responsive", "held"],
+  ] as const)("says ping stopped answering on a held %s endpoint", (transport, rung, status) => {
+    const e = (value: string, reason: string) =>
+      ladder(ep({ transport, layers: [ping(value === "up")], responsive: { value, reason, ts: ago(1) }, rejection: { rung, class: "auth", ts: ago(60_000) } }))[1];
+    const lost = e("down", "held: auth since 2026-10-23T11:00:00Z, and ping stopped answering at 2026-10-23T11:58:00Z");
+    expect(lost.status).toBe(status);
+    expect(rungHint(lost)).toMatch(/ping stopped answering/i);
+    expect(rungHint(e("up", "held: auth since 2026-10-23T11:00:00Z"))).not.toMatch(/ping stopped answering/i);
+  });
   it("shows the login rung a gate holds even before an auth verdict landed", () => {
     const rungs = ladder(ep({ responsive: { value: "up", ts: ago(1) }, rejection: { rung: "authenticated", class: "auth", ts: "2026-10-23T11:58:00.000Z" } }));
     expect(rungs.at(-1)).toMatchObject({ key: "authenticated", status: "held" });

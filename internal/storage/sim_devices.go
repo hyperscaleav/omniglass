@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"slices"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
@@ -38,6 +39,12 @@ type SimDevice struct {
 	// (#1648), by the upstream's component id and the outlet, ordered by both:
 	// what the simulator darkens it with while they are off (#2915).
 	PoweredBy []SimPowerFeed
+}
+
+// AnswersFor is whether this simulation answers for the component: its own, or
+// one whose endpoint is aimed at its address.
+func (d SimDevice) AnswersFor(id string) bool {
+	return d.ComponentID == id || slices.ContainsFunc(d.Aliases, func(al SimAlias) bool { return al.ComponentID == id })
 }
 
 // SimPowerFeed is one outlet that powers a simulated component: the component

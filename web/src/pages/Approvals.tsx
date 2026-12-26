@@ -16,7 +16,7 @@ import { useRead } from "../lib/read";
 import { approvalsQuery } from "../lib/approvals";
 import { componentRef, componentsQuery } from "../lib/components";
 
-// Approvals (#3761): the approvals inbox, every change that waits for an
+// Approvals (#3761): the approvals inbox, every change that is pending an
 // approver in one list (ApprovalList). Each row says what kind it is, what it is
 // about (a record a service reports, and the service), what it matched on, and
 // what approving it links to. The filters are the address (?kind=&upstream=&location=),
@@ -24,7 +24,7 @@ import { componentRef, componentsQuery } from "../lib/components";
 
 const HINTS = {
   page: "Links a driver's match proposes for a service's records. Nothing links until someone approves it. Where a slot of the system asks for the service, the link fills it too. Approving or rejecting takes edit and command rights on both the service and the component, or edit rights on both the service and the system. A rejected one stays gone until the match finds something else.",
-  empty: "Links a driver's match proposes for a service's records wait here.",
+  empty: "Links a driver's match proposes for a service's records are pending here until someone decides them.",
 };
 
 // The list reads again this often, as the rule lists do.
@@ -49,7 +49,7 @@ export default function Approvals(): JSX.Element {
   const rows = () => items.data ?? [];
   const filtered = () => !!(kind() || location() || upstream());
 
-  // The services to filter by: those with something waiting, as the lists read
+  // The services to filter by: those with something pending, as the lists read
   // so far named them, so picking one does not take the others away.
   const [services, setServices] = createSignal<ReadonlyMap<string, string>>(new Map());
   createEffect(rows, (list) => {
@@ -115,7 +115,7 @@ export default function Approvals(): JSX.Element {
       <Show when={me.data && !may()}>
         <div role="alert" class="alert alert-warning alert-soft text-sm" data-testid="approvals-denied">
           <span>
-            Your role does not include <span class="font-data">component:update</span>, so nothing here waits for you. An administrator grants it.
+            Your role does not include <span class="font-data">component:update</span>, so nothing here is pending for you. An administrator grants it.
           </span>
         </div>
       </Show>
@@ -129,7 +129,7 @@ export default function Approvals(): JSX.Element {
 
         <Show when={items.error && !items.data}>
           <div role="alert" class="alert alert-error alert-soft flex items-center justify-between" data-testid="approvals-error">
-            <span>Could not read what waits: {describeError(items.error)}</span>
+            <span>Could not read what is pending: {describeError(items.error)}</span>
             <Button icon={RotateCcw} loading={items.isFetching} onClick={() => void items.refetch()}>Retry</Button>
           </div>
         </Show>
@@ -141,8 +141,8 @@ export default function Approvals(): JSX.Element {
             <div class="card-body items-center gap-3 p-10 text-center">
               <span class="text-faint"><CircleCheck size={32} /></span>
               <div class="flex items-center gap-1.5">
-                <h2 class="text-base font-semibold">{filtered() ? "Nothing waits here" : "Nothing waits for you"}</h2>
-                <InfoTip text={HINTS.empty} label="Nothing waits here" />
+                <h2 class="text-base font-semibold">{filtered() ? "Nothing pending here" : "Nothing pending for you"}</h2>
+                <InfoTip text={HINTS.empty} label="Nothing pending" />
               </div>
               <Show when={filtered()}>
                 <Button onClick={() => setParams({ kind: undefined, location: undefined, upstream: undefined }, { replace: true })}>Show everything</Button>

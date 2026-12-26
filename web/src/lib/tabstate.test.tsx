@@ -34,6 +34,12 @@ describe("resolveTab", () => {
     expect(resolveTab(TABS, "nope")).toBe("overview");
   });
 
+  it("lands on the tab that holds what the address opens, unless it names a tab (#4036)", () => {
+    expect(resolveTab(TABS, undefined, { opened: "activity" })).toBe("activity");
+    expect(resolveTab(TABS, "configure", { opened: "activity" })).toBe("configure");
+    expect(resolveTab(TABS.slice(0, 1), undefined, { opened: "activity" })).toBe("overview");
+  });
+
   it("maps a retired address onto the tab that absorbed it", () => {
     expect(resolveTab(TABS, "events", { legacy: { events: "activity" } })).toBe("activity");
   });
@@ -57,7 +63,7 @@ function mount(host: "page" | "blade", path = "/x") {
       path: "/x",
       component: () => {
         const [params] = useSearchParams();
-        const tabs = createTabState(host, () => TABS, { legacy: { events: "activity" } });
+        const tabs = createTabState(host, () => TABS, { legacy: { events: "activity" }, opens: { related: "activity" } });
         return (
           <div>
             <button onClick={() => tabs.select("activity")}>go</button>
@@ -79,6 +85,19 @@ describe("createTabState", () => {
     await waitFor(() => expect(screen.getByTestId("param").textContent).toBe("(none)"));
     fireEvent.click(screen.getByText("go"));
     await waitFor(() => expect(screen.getByTestId("param").textContent).toBe("activity"));
+  });
+
+  // An address that opens something held by a tab, from before the tab was in
+  // it (#4036): the tab joins it, so closing what it opened stays on the tab.
+  it("on a page, writes the tab of what the address opens, by replacing, and drops both for another tab", async () => {
+    mount("page", "/x?related=r1");
+    const before = window.history.length;
+    expect(screen.getByTestId("active").textContent).toBe("activity");
+    await waitFor(() => expect(window.location.search).toBe("?related=r1&tab=activity"));
+    expect(window.history.length).toBe(before);
+    fireEvent.click(screen.getByText("home"));
+    await waitFor(() => expect(window.location.search).toBe(""));
+    expect(screen.getByTestId("active").textContent).toBe("overview");
   });
 
   it("in a blade, holds the tab in a signal and never touches the page's address", async () => {

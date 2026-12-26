@@ -371,7 +371,8 @@ verified bottom up on one ladder
 ([ADR-0158](/developer/architecture/decisions/adr-0158/)):
 
 - **reachable**: a ping, **informational only**. A device that blocks ping never reads down for it,
-  and a cloud API is never pinged.
+  and a cloud API is never pinged. A ping changes the reading in one case only:
+  [a held refusal](#a-held-refusal-is-watched-by-ping).
 - **responsive**: the transport rung and the gate. A TCP connect, the protocol's handshake (ssh, tls),
   or, where no open port can be detected (udp, snmp), the driver's named request answered. A wrong host
   or port fails here, retryably, and never reads as auth.
@@ -393,6 +394,25 @@ its plaintext), the session block, the ladder, any declared pins, and the `:retr
 refusal gates its rung and every rung above it for as long as the fingerprint is unchanged. The rungs
 below keep running, so reachability stays observed while auth is rejected, except where the transport
 rung itself carries the credential (an snmp get carries the community).
+
+### A held refusal is watched by ping
+
+Some endpoints have nothing left to ask once they are refused. Every snmp get carries the refused
+community, and a udp endpoint's request is what drew the refusal, so the outpost stops sending both. It
+still needs to notice when the component goes away, and a ping needs no credential
+([ADR-4062](/developer/architecture/decisions/adr-4062/)):
+
+- **The component refused, so it is there.** The endpoint reads up, with the reason
+  `held: auth since <ts>`.
+- **Ping answered since the refusal, then missed twice in a row.** The endpoint reads down, and the
+  reason adds `, and ping stopped answering at <ts>`. With the default 30 second probe that is 30 to 60
+  seconds after the component goes away.
+- **Ping answers again.** The endpoint reads up, held, as before. The refused request is not sent again.
+- **Ping has not answered since the refusal.** Ping says nothing about this component, so the last answer
+  stands.
+
+A check that sent nothing and heard nothing does not move the time beside the answer. If the outpost
+restarts while a refusal holds, the last answer stands until a ping answers.
 
 **The gate is a set of reasons**
 ([ADR-1650](/developer/architecture/decisions/adr-1650/)), each with its
@@ -544,8 +564,8 @@ one credential. We call it a **service**. Its data lands on the systems and comp
 - **The owner can be a system.** What a platform says *about a system* belongs to the system. Make a
   virtual component only for a real member of it.
 - **Unmatched records are kept**, never dropped and never put on the service by mistake. A record with
-  no relationship keeps all its values, with their history, about nothing but itself, and waits in the service's
-  **unmatched records**
+  no relationship keeps all its values, with their history, about nothing but itself, and is unmatched: a row on the
+  service's **Relationships** tab
   (`GET /components/{name}/unmatched`, shown to someone who may update the service, with `component:update`
   on it; making a link takes [more than that](/concepts/access/identity-access/#who-decides-a-link)): one row per key and value, with a count, when it was first and last
   heard, and the relationship type that would match it. A service lists at most 1024, and lets go of one it has not heard
@@ -611,4 +631,4 @@ the list is on [transports](/concepts/collection/transports/). The physical layo
 
 - **Fixed transforms.** A spec cannot compute with an expression, guard a function or share functions across drivers. Tracked in [#1331](https://github.com/hyperscaleav/omniglass/issues/1331).
 - **No cadence cascade.** A poll's interval is its driver spec's and every endpoint shares one report window, so an operator cannot override a cadence per entity. Tracked in [#1373](https://github.com/hyperscaleav/omniglass/issues/1373).
-- **No new components or systems from a record.** A driver's match proposes linking a record to a component or system that is already there. A record of something nobody added waits in the service's unmatched records, and nothing proposes adding it. Tracked in [#1395](https://github.com/hyperscaleav/omniglass/issues/1395).
+- **No new components or systems from a record.** A driver's match proposes linking a record to a component or system that is already there. A record of something nobody added stays unmatched, and nothing proposes adding it. Tracked in [#1395](https://github.com/hyperscaleav/omniglass/issues/1395).

@@ -191,6 +191,30 @@ func (c *collector) runProbe(ctx context.Context, task collection.TaskSpec) erro
 	go func() { pinged <- c.sharedPing(ctx, task) }()
 	dps, err := collectProbe(ctx, c.runner, task, c.sessions)
 	pings := <-pinged // joined here, before any path leaves
+	if err == nil {
+		err = c.sessions.refusedMeanwhile(task, dps, pings)
+	}
+	if held := (*heldError)(nil); errors.As(err, &held) {
+		// A refusal holds the only rung the transport has and nothing was
+		// sent: the ping alone may say the component left (ADR-4062). It is
+		// no verdict of the endpoint's own, so the gate takes none from it:
+		// a refusal never also reads unreachable (ADR-1650).
+		dps = pings
+		if gt, ok := c.sessions.hearPing(task.EndpointID, held.gate, heldPingOf(pings)); ok {
+			dps = append(heldSamples(gt), pings...)
+			if len(dps) == 0 {
+				// An adopted refusal, and an outpost that cannot ping: the
+				// gate still held is all there is to say, and saying it
+				// keeps the endpoint from looking uncollected.
+				value, why := c.sessions.gates.rejectionOf(task.EndpointID)
+				dps = rejectionSamples(value, why, c.clock().UTC())
+			}
+		}
+		if len(dps) == 0 {
+			return nil
+		}
+		return publishBatch(c.out, c.outpost, task.ID, dps)
+	}
 	if err != nil {
 		// A skipped task is the outpost's own operational story AND a
 		// collection fact (#812): log it as a self-log, and land a
@@ -206,9 +230,9 @@ func (c *collector) runProbe(ctx context.Context, task collection.TaskSpec) erro
 	// The verdict feeds the endpoint's gate (#1650): the second down in a
 	// row closes it as unreachable, the next up reopens it, and the
 	// dispatcher is woken to release or hold the endpoint's polls. A probe
-	// that could not be attempted left above and never reaches here, and a
-	// refusal's own down reading is no verdict (probeReachability).
-	if up, ok := probeReachability(dps); ok {
+	// that could not be attempted left above and never reaches here, nor does
+	// a rung a refusal holds.
+	if up, ok := collection.EndpointReachability(dps); ok {
 		c.sessions.verdict(task.EndpointID, task.ID, up, began)
 		c.wake()
 	}

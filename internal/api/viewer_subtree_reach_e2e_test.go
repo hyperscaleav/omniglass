@@ -158,4 +158,33 @@ func TestASubtreeViewerReadsTheSystemsAndComponentsItsHealthNames(t *testing.T) 
 	if !slices.Equal(bulkIDs, wantIDs) {
 		t.Errorf("viewer-hq bulk health covers %v, want the listed systems %v", bulkIDs, wantIDs)
 	}
+
+	// The health of the components a list names (#4036) covers those it asked for that
+	// it may read: the lab's is left out, as one that does not exist is.
+	display, labDisplay := entityID(t, c, owner, "/components", "display"), entityID(t, c, owner, "/components", "lab-display")
+	ask := "/components:health?component=" + display + "&component=" + labDisplay
+	for _, tc := range []struct {
+		token string
+		want  int
+	}{{viewer, 1}, {owner, 2}} {
+		var got struct {
+			Components []struct {
+				Component string `json:"component"`
+				Health    string `json:"health"`
+			} `json:"components"`
+		}
+		if err := json.Unmarshal(c.do(tc.token, http.MethodGet, ask, nil, http.StatusOK), &got); err != nil {
+			t.Fatalf("decode component health: %v", err)
+		}
+		if len(got.Components) != tc.want {
+			t.Errorf("the health of two components = %+v, want %d of them", got.Components, tc.want)
+		}
+		for _, h := range got.Components {
+			if h.Health != "unknown" || (tc.want == 1 && h.Component != display) {
+				t.Errorf("got %+v, want the readable ones, never observed", h)
+			}
+		}
+	}
+	c.do(viewer, http.MethodGet, "/components:health", nil, http.StatusUnprocessableEntity)
+	c.do(viewer, http.MethodGet, "/components:health?component=display", nil, http.StatusUnprocessableEntity)
 }

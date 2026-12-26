@@ -90,9 +90,9 @@ test.describe("hints on a tap at a phone width @simulator", () => {
     await componentPage(page);
     await page.getByRole("button", { name: "More about At a glance" }).tap();
     await expect(tip(page)).toHaveCount(1);
-    await page.getByRole("button", { name: "More about Dependencies" }).tap();
+    await page.getByRole("button", { name: "More about Collection" }).tap();
     await expect(tip(page)).toHaveCount(1);
-    await expect(tip(page)).toContainText("What this component needs");
+    await expect(tip(page)).toContainText("How this component is read");
     await ctx.close();
   });
 

@@ -78,3 +78,5 @@ refs: [3889, 3764, 3633, 3753, 3760, 3761, 1282]
   hand-over); letting whoever may edit the service decide its links with read of the component (built first:
   someone who may edit a platform but not command it could link its record of a boardroom display to a spare
   component of their own, then reboot the display through it); a different rule for each kind of link.
+- **Amended by [ADR-4036](/developer/architecture/decisions/adr-4036/):** the word is pending, not waiting, and what is pending on a
+  service is on its Relationships tab, not at the top of its page.

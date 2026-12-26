@@ -23,20 +23,18 @@ import (
 // ends with the endpoint still down, on a later reading or the sweep.
 //
 // Nothing else is held. A refusal beside the disruption (the device answered
-// and refused) is a failure no boot explains. Every other key, every other
+// and refused) is a failure no boot explains, unless nothing is sent while it
+// holds: that endpoint's down is a lost ping (ADR-4062), and a boot does. Every other key, every other
 // endpoint and every other component judges as it always does. And the
 // server bounds the hold by its own record, the command's last delivery plus
 // its type's hold_seconds, so a gate left published as disrupted (an outpost
 // gone silent mid-hold) never holds an alarm past the backstop.
 
 // plannedDisruption is the command a published gate (an endpoint-rejection
-// value) holds its endpoint for: a disrupted reason naming a command, with no
-// refusal beside it. false when the gate holds no planned disruption. Pure.
+// value) holds its endpoint for: a disrupted reason naming a command. false when
+// it holds none. A refusal beside it is endpointHeld's to judge. Pure.
 func plannedDisruption(published string) (int64, bool) {
-	_, refused, reasons := rejection.ParseSet(published)
-	if refused {
-		return 0, false
-	}
+	_, _, reasons := rejection.ParseSet(published)
 	for _, r := range reasons {
 		if r.Kind == rejection.KindDisrupted {
 			return rejection.CommandOf(r.Source)
@@ -153,15 +151,15 @@ func portHeld(ctx context.Context, q querier, r EventRule, switchID, port string
 // still running at now: one its own published gate names, or one the server
 // recorded for a command another outpost sent (command_hold, #3633), until the
 // endpoint reads up again after that command ran. A refusal beside either is
-// never held, and an out-of-band endpoint (a BMC) is not taken down, so the
-// recorded hold leaves it alone. One statement reads the gate and the hold.
+// never held, save one whose down is a lost ping (rejection.HeldReason), and an out-of-band endpoint (a BMC) is not taken down, so the
+// recorded hold leaves it alone. One statement reads them all.
 func endpointHeld(ctx context.Context, q querier, r EventRule, e endpointRef, now time.Time) (bool, error) {
 	var gate string
-	var recorded bool
-	if err := q.QueryRow(ctx, endpointHoldSQL, e.componentID, e.instance, now).Scan(&gate, &recorded); err != nil {
+	var recorded, lostPing bool
+	if err := q.QueryRow(ctx, endpointHoldSQL, e.componentID, e.instance, now).Scan(&gate, &recorded, &lostPing); err != nil {
 		return false, fmt.Errorf("storage: rule %s: what holds %s: %w", r.Name, e.instance, err)
 	}
-	if _, refused, _ := rejection.ParseSet(gate); refused {
+	if _, refused, _ := rejection.ParseSet(gate); refused && !lostPing {
 		return false, nil
 	}
 	if recorded {
@@ -185,7 +183,8 @@ func endpointHeld(ctx context.Context, q querier, r EventRule, e endpointRef, no
 }
 
 // endpointHoldSQL reads one endpoint ($1 its component, $2 its name) at $3:
-// the gate it last published, and whether a live command_hold covers it.
+// the gate it last published, whether a live command_hold covers it, and
+// whether its transport rung last read held by a refusal, nothing sent.
 var endpointHoldSQL = `select coalesce((select value #>> '{}' from property
 		where owner_kind = 'component' and component_id = $1::uuid and instance = $2 and provenance = 'observed'
 		  and property_type_id = (select id from property_type where namespace = 'builtin' and name = 'endpoint-rejection')
@@ -193,4 +192,8 @@ var endpointHoldSQL = `select coalesce((select value #>> '{}' from property
 	exists (select 1 from command_hold h join command c on c.id = h.command_id join command_type ct on ct.id = c.command_type_id
 		where h.component_id = $1::uuid and h.ended_at is null and h.downstream_instance is null and ` + holdRunningSQL("$3::timestamptz") + `
 		  and not exists (select 1 from endpoint e where e.component = h.component_id and e.name = $2 and e.out_of_band)
-		  and not ` + backUpSinceSQL("h.component_id", "$2") + `)`
+		  and not ` + backUpSinceSQL("h.component_id", "$2") + `),
+	coalesce((select starts_with(value #>> '{}', '` + rejection.HeldReason + `') from property
+		where owner_kind = 'component' and component_id = $1::uuid and instance = $2 and provenance = 'observed'
+		  and property_type_id = (select id from property_type where namespace = 'builtin' and name = 'endpoint-responsive-reason')
+		order by ts desc, id desc limit 1), false)`

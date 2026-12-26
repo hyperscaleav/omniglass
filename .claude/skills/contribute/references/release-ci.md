@@ -201,6 +201,11 @@ lab's 20-minute start, for `e2e`, `smoke-lab` and the docs-shots recapture). A n
 too: `scripts/job_timeouts_test.go` fails a job without it. If a job starts hitting its limit
 because the work grew, raise the limit in the same PR that grew it and say why.
 
+A checkout that stalls does not wait for that limit: every checkout step sets `GIT_HTTP_LOW_SPEED_LIMIT`
+and `GIT_HTTP_LOW_SPEED_TIME`, so git gives up after a minute under 1 MB a second and the step tries again
+(#4095). A healthy checkout takes under half a minute. The settings stay on that step, since a push has no
+second try. `scripts/stalled_fetch_test.go` holds every checkout to it.
+
 ## Pinned actions and Dependabot
 
 Every action a workflow uses, first-party `actions/*` included, is pinned to a full commit SHA
