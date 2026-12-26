@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"net/url"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/jackc/pgx/v5"
@@ -205,40 +207,51 @@ func (e *SimAddressOutOfReachError) Is(target error) bool { return target == Err
 type simReach struct{ endpoints, simulations scope.Set }
 
 // simulatedHost is the simulated address an endpoint's params target, in its one
-// plain spelling, or "" when they target none.
+// plain spelling, or "" when they target none. The target is read every way a
+// collector dials it: as host[:port], and as the authority of a URL.
 func simulatedHost(params []byte) string {
+	target := endpointTargetText(params)
+	hosts := []string{strings.Trim(TargetHost(target), "[]")}
+	if u, err := url.Parse("//" + target); err == nil {
+		hosts = append(hosts, u.Hostname())
+	}
+	for _, h := range hosts {
+		if addr, err := netip.ParseAddr(h); err == nil && simBlock.Contains(addr.Unmap()) {
+			return addr.Unmap().String()
+		}
+	}
+	return ""
+}
+
+// endpointTargetText is the target an endpoint's params name, or "".
+func endpointTargetText(params []byte) string {
 	var p struct {
 		Target string `json:"target"`
 	}
 	if err := json.Unmarshal(params, &p); err != nil {
 		return ""
 	}
-	addr, err := netip.ParseAddr(TargetHost(p.Target))
-	if err != nil || !simBlock.Contains(addr.Unmap()) {
-		return ""
-	}
-	return addr.Unmap().String()
+	return p.Target
 }
 
 // checkSimAddressSpelling refuses a simulated address written any other way than
-// plainly (::ffff:127.60.0.2, say), so each has one spelling and the checks and
-// reads that compare them by text cannot miss one.
+// plainly ([127.60.0.2]:22 or ::ffff:127.60.0.2, say), so each has one spelling
+// and the checks and reads that compare them by text cannot miss one. It reads
+// the target as stored, since splitting off a port drops the brackets.
 func checkSimAddressSpelling(params []byte) error {
 	host := simulatedHost(params)
-	var p struct {
-		Target string `json:"target"`
-	}
-	if _ = json.Unmarshal(params, &p); host == "" || TargetHost(p.Target) == host {
+	if got, _, _ := strings.Cut(endpointTargetText(params), ":"); host == "" || got == host {
 		return nil
 	}
 	return fmt.Errorf("params.target: write the simulated address as %s", host)
 }
 
 // simAddressUsersSQL is the components, other than $2, with an endpoint aimed at
-// the simulated address $1, read by endpoint_sim_host_idx.
+// the simulated address $1, read by endpoint_sim_host_idx, whose condition it
+// repeats.
 const simAddressUsersSQL = `
 	select distinct component::text from endpoint
-	where params->>'target' like '127.60.%' and split_part(params->>'target', ':', 1) = $1
+	where params->>'target' ~ '^127\.60\.[0-9]{1,3}\.[0-9]{1,3}(:|$)' and split_part(params->>'target', ':', 1) = $1
 	  and component is not null and ($2::uuid is null or component <> $2::uuid)`
 
 // checkSimAddressReach refuses an endpoint aimed at a simulated address that a

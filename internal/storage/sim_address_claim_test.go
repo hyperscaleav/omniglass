@@ -2,11 +2,14 @@ package storage_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/hyperscaleav/omniglass/db"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -460,5 +463,86 @@ func TestSimAddressUsersReadByIndex(t *testing.T) {
 	scans := plan.Scans("endpoint")
 	if len(scans) != 1 || scans[0].Index != "endpoint_sim_host_idx" || scans[0].Disabled || !strings.Contains(scans[0].Cond, "split_part") {
 		t.Errorf("the read does not search endpoint_sim_host_idx by the address:\n\t%s", plan)
+	}
+}
+
+// TestSimAddressHasOneSpelling: an endpoint that writes a simulated address any
+// way but plainly is refused, and the migration rewrites the ones stored before
+// the rule (#4076), so a read by the plain address finds every endpoint there.
+// Other targets, however long, are left as they are.
+func TestSimAddressHasOneSpelling(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	ctx := context.Background()
+	dsn := storagetest.NewDSN(t)
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	all := scope.Set{All: true}
+	create := func(transport, target string) error {
+		_, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: transport, Params: []byte(`{"target":"` + target + `"}`)}, all)
+		return err
+	}
+	for target, transport := range map[string]string{
+		"[127.60.0.2]:22": "ssh", "[::ffff:127.60.0.2]:22": "ssh", "[::ffff:7f3c:2]:22": "ssh",
+		"[127.60.0.2]": "snmp", "::ffff:127.60.0.2": "icmp", "x@127.60.0.2:80": "http",
+	} {
+		if err := create(transport, target); !errors.Is(err, storage.ErrEndpointParamsInvalid) {
+			t.Errorf("%s aimed at %s: err = %v, want ErrEndpointParamsInvalid", transport, target, err)
+		}
+	}
+	// Not repetitive, so it does not compress under the size of an index row.
+	var long strings.Builder
+	long.WriteString("127.60.")
+	for i := range 2000 {
+		fmt.Fprintf(&long, "%x", sha256.Sum256([]byte{byte(i), byte(i >> 8)}))
+	}
+	for _, target := range []string{"127.60.0.2", "10.127.60.5", long.String()} {
+		if err := create("icmp", target); err != nil {
+			t.Errorf("icmp aimed at %.20s: %v", target, err)
+		}
+	}
+
+	raw, err := db.FS.ReadFile("migrations/20261226175500_simulated_endpoint_host.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, _, _ := strings.Cut(string(raw), "-- migrate:down")
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	stored := map[string]string{
+		"[127.60.0.3]:22": "127.60.0.3:22", "[::ffff:127.60.0.4]:22": "127.60.0.4:22", "[::FFFF:7f3c:5]:22": "127.60.0.5:22",
+		"[0:0:0:0:0:ffff:7f3c:6]:22": "127.60.0.6:22", "::ffff:127.60.0.7": "127.60.0.7", "[127.60.0.8]": "127.60.0.8",
+		"127.60.0.9:22": "127.60.0.9:22", "[::ffff:10.0.0.5]:22": "[::ffff:10.0.0.5]:22", "[fd12::5]:22": "[fd12::5]:22",
+		"[::zz]:22": "[::zz]:22", "a:b:c": "a:b:c", "codec.example:22": "codec.example:22",
+	}
+	ids := map[string]string{}
+	for target := range stored {
+		var id string
+		if err := conn.QueryRow(ctx, `insert into endpoint (name, transport, params) values ('ssh', 'ssh', jsonb_build_object('target', $1::text, 'timeout', '2s')) returning id::text`, target).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		ids[target] = id
+	}
+	for range 2 { // twice sets the same
+		if _, err := conn.Exec(ctx, up); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for target, want := range stored {
+		var got, timeout string
+		if err := conn.QueryRow(ctx, `select params->>'target', params->>'timeout' from endpoint where id = $1`, ids[target]).Scan(&got, &timeout); err != nil {
+			t.Fatal(err)
+		}
+		if got != want || timeout != "2s" {
+			t.Errorf("stored %s reads %s (timeout %s), want %s", target, got, timeout, want)
+		}
 	}
 }

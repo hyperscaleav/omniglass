@@ -574,7 +574,7 @@ func TestAnEndpointIsAimedOnlyAtASimulationInReach(t *testing.T) {
 		refused(who, http.MethodPatch, endpointOf("panel-in"), map[string]any{"params": target("127.60.0.2:51325")})
 	}
 	// A simulated address has one spelling, for everyone.
-	for _, to := range []string{"[::ffff:127.60.0.2]:22", "[::FFFF:7f3c:2]:22"} {
+	for _, to := range []string{"[::ffff:127.60.0.2]:22", "[::FFFF:7f3c:2]:22", "[127.60.0.2]:22"} {
 		s.c.do(s.tok["operator everywhere"], http.MethodPost, "/endpoints", map[string]any{"component": s.ids["panel-in"], "transport": "ssh", "outpost": outpost, "params": target(to)}, http.StatusUnprocessableEntity)
 		s.c.do(s.tok["operator everywhere"], http.MethodPatch, endpointOf("panel-in"), map[string]any{"params": target(to)}, http.StatusBadRequest)
 	}
