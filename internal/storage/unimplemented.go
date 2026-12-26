@@ -648,6 +648,9 @@ func (UnimplementedGateway) WithSimAddressLock(_ context.Context, fn func() erro
 func (UnimplementedGateway) WithSystemCountLock(_ context.Context, fn func() error) error {
 	return fn()
 }
+func (UnimplementedGateway) OutpostsSimDevices(context.Context, []string, scope.Set, scope.Set) (map[string][]SimDevice, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) OutpostSimDevices(context.Context, string, scope.Set, scope.Set) ([]SimDevice, error) {
 	return nil, nil
 }

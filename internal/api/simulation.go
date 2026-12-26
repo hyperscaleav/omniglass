@@ -177,7 +177,14 @@ func simChangeable(ctx context.Context, a *authenticator, gw storage.Gateway, de
 	may := func(id string) bool { return update[id] && open[id] }
 	out := make(map[string]bool, len(devices))
 	for _, d := range devices {
-		out[d.ComponentID] = may(d.ComponentID) && (d.AnsweredBy == nil || may(d.AnsweredBy.ComponentID))
+		ok := may(d.ComponentID) && (d.AnsweredBy == nil || may(d.AnsweredBy.ComponentID))
+		// A component two outposts serve is in the list twice, and another may
+		// answer for it on one of them. A change is made to the component, not to
+		// a row, so it is offered only where every row allows it.
+		if was, seen := out[d.ComponentID]; seen {
+			ok = ok && was
+		}
+		out[d.ComponentID] = ok
 	}
 	return out, nil
 }

@@ -59,7 +59,15 @@ type SimAlias struct {
 // component either one leaves out is not listed. The address is the host of the component's first
 // endpoint, by name, that targets one. An unknown outpost lists nothing.
 func (p *PG) OutpostSimDevices(ctx context.Context, name string, read, simRead scope.Set) ([]SimDevice, error) {
-	if read.Empty() || simRead.Empty() {
+	byOutpost, err := p.OutpostsSimDevices(ctx, []string{name}, read, simRead)
+	return byOutpost[name], err
+}
+
+// OutpostsSimDevices is OutpostSimDevices for many outposts, keyed by name. Each
+// outpost costs one read of its placement; what the caller reaches and what
+// powers each component are read once for them all.
+func (p *PG) OutpostsSimDevices(ctx context.Context, names []string, read, simRead scope.Set) (map[string][]SimDevice, error) {
+	if len(names) == 0 || read.Empty() || simRead.Empty() {
 		return nil, nil
 	}
 	for _, set := range []scope.Set{read, simRead} {
@@ -67,6 +75,41 @@ func (p *PG) OutpostSimDevices(ctx context.Context, name string, read, simRead s
 			return nil, err
 		}
 	}
+	placed := make(map[string][]SimDevice, len(names))
+	var ids []string
+	for _, name := range names {
+		devs, err := p.placedSimDevices(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		placed[name] = devs
+		for _, d := range devs {
+			ids = append(ids, d.ComponentID)
+		}
+	}
+	opens, err := inScopeIDs(ctx, p.pool, componentTable, ids, read)
+	if err != nil {
+		return nil, err
+	}
+	sees, err := inScopeIDs(ctx, p.pool, componentTable, ids, simRead)
+	if err != nil {
+		return nil, err
+	}
+	// Who answers for an address is settled within one outpost.
+	lists := make([][]SimDevice, 0, len(names))
+	for _, name := range names {
+		placed[name] = foldAliases(placed[name], func(id string) bool { return opens[id] && sees[id] })
+		lists = append(lists, placed[name])
+	}
+	if err := p.simPowerFeeds(ctx, lists...); err != nil {
+		return nil, err
+	}
+	return placed, nil
+}
+
+// placedSimDevices reads every component with an endpoint placed on the outpost,
+// once each, whoever is asking.
+func (p *PG) placedSimDevices(ctx context.Context, name string) ([]SimDevice, error) {
 	rows, err := p.pool.Query(ctx, `
 		select c.id, c.name, pr.name, coalesce(i.params->>'target', ''),
 			si.unplugged, si.latency_ms, si.jitter_ms, si.loss_pct::float8, si.rate_kbit, si.faults, si.updated_at
@@ -109,23 +152,6 @@ func (p *PG) OutpostSimDevices(ctx context.Context, name string, read, simRead s
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("storage: outpost sim devices %q: %w", name, err)
-	}
-	rows.Close()
-	ids := make([]string, len(out))
-	for i, d := range out {
-		ids[i] = d.ComponentID
-	}
-	opens, err := inScopeIDs(ctx, p.pool, componentTable, ids, read)
-	if err != nil {
-		return nil, err
-	}
-	sees, err := inScopeIDs(ctx, p.pool, componentTable, ids, simRead)
-	if err != nil {
-		return nil, err
-	}
-	out = foldAliases(out, func(id string) bool { return opens[id] && sees[id] })
-	if err := p.simPowerFeeds(ctx, out); err != nil {
-		return nil, err
 	}
 	return out, nil
 }
@@ -172,14 +198,18 @@ func (p *PG) PusherSimImpairments(ctx context.Context, names []string) (map[stri
 
 // simPowerFeeds fills each device's PoweredBy from its power dependencies
 // (#2915), in one read.
-func (p *PG) simPowerFeeds(ctx context.Context, devs []SimDevice) error {
-	if len(devs) == 0 {
-		return nil
+func (p *PG) simPowerFeeds(ctx context.Context, lists ...[]SimDevice) error {
+	// A component placed on two outposts is in two lists.
+	at := map[string][]*SimDevice{}
+	var ids []string
+	for _, devs := range lists {
+		for i := range devs {
+			at[devs[i].ComponentID] = append(at[devs[i].ComponentID], &devs[i])
+			ids = append(ids, devs[i].ComponentID)
+		}
 	}
-	at := make(map[string]int, len(devs))
-	ids := make([]string, len(devs))
-	for i, d := range devs {
-		at[d.ComponentID], ids[i] = i, d.ComponentID
+	if len(ids) == 0 {
+		return nil
 	}
 	rows, err := p.pool.Query(ctx, `
 		select component_id::text, upstream_id::text, outlet from component_dependency
@@ -195,8 +225,8 @@ func (p *PG) simPowerFeeds(ctx context.Context, devs []SimDevice) error {
 		if err := rows.Scan(&comp, &f.Source, &f.Outlet); err != nil {
 			return fmt.Errorf("storage: scan sim power feed: %w", err)
 		}
-		if i, ok := at[comp]; ok {
-			devs[i].PoweredBy = append(devs[i].PoweredBy, f)
+		for _, d := range at[comp] {
+			d.PoweredBy = append(d.PoweredBy, f)
 		}
 	}
 	return rows.Err()
