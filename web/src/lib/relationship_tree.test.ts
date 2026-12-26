@@ -113,6 +113,10 @@ describe("relationshipTree", () => {
     expect([n!.label, n!.where, n!.row, n!.children.length]).toEqual(["s2", "HQ / S2", undefined, 1]);
   });
 
+  it("shows a shared component under all of its systems when none is linked, whatever else is in one of them", () => {
+    expect(drawn({ relationships: [link("C3"), link("C5")] })).toEqual(["s1 [c5]", "s2 [c3 c5]"]);
+  });
+
   it("keeps what is pending and what is unmatched at the top, and says on the system that something in it is pending", () => {
     const s = { relationships: [room("S1"), room("S2"), link("C1")], approvals: [approval({ choices: [thing("C2")] })], unmatched: [record({})] };
     expect(drawn(s)).toEqual(["c2", "D9", "s1 [c1]", "s2"]);

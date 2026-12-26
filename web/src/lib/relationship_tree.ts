@@ -168,6 +168,9 @@ export function relationshipTree(rows: ShownRow[], systemsOf: (componentId: stri
     const id = n.row!.kind === "system" ? n.row!.other?.id : undefined;
     if (id && (!heads.has(id) || (n.row!.state === "linked" && heads.get(id)!.row!.state !== "linked"))) heads.set(id, n);
   }
+  // The systems with a row of their own. One that is here only for a component in it does
+  // not count, or where a shared component goes would hang on which row came first.
+  const own = new Set(heads.keys());
   const first: TreeNode[] = [];
   const relied: TreeNode[] = [];
   const systems: TreeNode[] = [];
@@ -181,7 +184,7 @@ export function relationshipTree(rows: ShownRow[], systemsOf: (componentId: stri
     } else if (r.kind === "system") systems.push(n);
     else if (r.other && r.end?.side === "upstream" && systemsOf(r.other.id).length > 0) {
       const all = systemsOf(r.other.id);
-      const headed = all.filter((s) => heads.has(s.id));
+      const headed = all.filter((s) => own.has(s.id));
       // Under the systems that are here, else under all of them.
       for (const at of headed.length > 0 ? headed : all) {
         let head = heads.get(at.id);
