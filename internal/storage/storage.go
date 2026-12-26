@@ -1013,7 +1013,7 @@ type Gateway interface {
 	// GetSimImpairment and SetSimImpairment read and record what is broken on
 	// a simulated component (by resolved id; the caller checks scope).
 	GetSimImpairment(ctx context.Context, componentID string) (impair.Impairment, error)
-	SetSimImpairment(ctx context.Context, actorID, componentID string, imp impair.Impairment, through ...SimThrough) (impair.Impairment, error)
+	SetSimImpairment(ctx context.Context, actorID, componentID string, imp impair.Impairment, also ...SimAlso) (impair.Impairment, error)
 	// ComponentSimOutpost, SplitSimDevices, SimAddressesInUse and AuditSimOperation back the
 	// console's simulation surfaces: the outpost whose simulator serves a
 	// component, what answers for a component on more than one outpost, the

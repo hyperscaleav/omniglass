@@ -41,10 +41,11 @@ func faultsJSON(fs []impair.ComponentFault) []impair.ComponentFault {
 	return fs
 }
 
-// SimThrough is the component a change was asked of when another one's simulation
-// answers for it. Applied is whether it still answers for itself on another
-// outpost, where what is stored on it is in force.
-type SimThrough struct {
+// SimAlso is another component a change to one simulation reaches: one that
+// answers for the component asked on another outpost, which takes the same change
+// (Applied), or the component asked itself, whose own is cleared where nothing
+// applies it.
+type SimAlso struct {
 	ComponentID string
 	Applied     bool
 }
@@ -54,11 +55,9 @@ type SimThrough struct {
 // transaction, and returns it as stored (loss to hundredths, faults by name).
 // It replaces the whole impairment, its device faults (#3175) with it; the
 // zero impairment clears it, so a healthy device has no row. Whether a fault
-// is one the component's family declares is the caller's to check. The component
-// the change was asked of, when this one answers for it, takes the same change
-// where its own is in force, and is cleared where nothing applies it, so a break
-// left on it does not come back.
-func (p *PG) SetSimImpairment(ctx context.Context, actorID, componentID string, imp impair.Impairment, through ...SimThrough) (impair.Impairment, error) {
+// is one the component's family declares is the caller's to check. also are the
+// other components the change reaches, written in the same transaction.
+func (p *PG) SetSimImpairment(ctx context.Context, actorID, componentID string, imp impair.Impairment, also ...SimAlso) (impair.Impairment, error) {
 	imp = imp.Normalized()
 	if err := imp.Validate(); err != nil {
 		return impair.Impairment{}, fmt.Errorf("%w: %v", ErrSimImpairmentInvalid, err)
@@ -69,7 +68,10 @@ func (p *PG) SetSimImpairment(ctx context.Context, actorID, componentID string, 
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	writes := map[string]impair.Impairment{componentID: imp}
-	for _, t := range through {
+	for _, t := range also {
+		if t.ComponentID == componentID {
+			continue
+		}
 		writes[t.ComponentID] = impair.Impairment{}
 		if t.Applied {
 			writes[t.ComponentID] = imp

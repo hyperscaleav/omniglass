@@ -630,34 +630,39 @@ func TestAFaultLeftOnAnAimedComponentIsNotShown(t *testing.T) {
 		t.Errorf("%d audit rows on aimed, want its break and its clear", n)
 	}
 
-	// One that still answers for itself on another outpost takes the same change
-	// there: panel-out answers for split on site-a, and split for itself on site-b.
+	// On two outposts, both that answer take the change, whichever outpost its
+	// first endpoint is on: panel-out answers for each on site-a, and it answers
+	// for itself on site-b.
 	ctx, all, tower := context.Background(), scope.Set{All: true}, "tower"
 	siteA, siteB := "site-a", "site-b"
 	if _, err := s.gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: siteB}, all, all); err != nil {
 		t.Fatal(err)
 	}
 	panel, _ := lineProtocolProduct(t, ctx, s.gw)
-	split, err := s.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "split", ProductName: &panel, LocationName: &tower}, all, all, all, all, all)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range []struct {
-		transport, target string
-		outpost           *string
-	}{{"tcp", "127.60.0.2:51325", &siteA}, {"udp", "127.60.0.12:51325", &siteB}} {
-		if _, err := s.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: e.transport, Component: &split.ID, Outpost: e.outpost, Params: []byte(`{"target":"` + e.target + `"}`)}, all); err != nil {
+	for name, first := range map[string]string{"split-a": siteA, "split-b": siteB} {
+		split, err := s.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name, ProductName: &panel, LocationName: &tower}, all, all, all, all, all)
+		if err != nil {
 			t.Fatal(err)
 		}
-	}
-	if _, err := s.gw.SetSimImpairment(ctx, "", split.ID, impair.Impairment{Unplugged: true}); err != nil {
-		t.Fatal(err)
-	}
-	for _, latency := range []int{7, 0} { // a break, then the repair
-		s.c.do(s.tok["owner"], http.MethodPut, "/components/split/impairment", map[string]any{"latency_ms": latency}, http.StatusOK)
-		for _, id := range []string{s.ids["panel-out"], split.ID} {
-			if got, err := s.gw.GetSimImpairment(ctx, id); err != nil || !got.Equal(impair.Impairment{LatencyMs: latency}.Normalized()) {
-				t.Errorf("latency %d set through split: %s reads %+v (%v), want the same on both", latency, id, got, err)
+		own := map[string]string{siteA: "127.60.0.13:51325", siteB: "127.60.0.14:51325"}[first]
+		for _, outpost := range []string{siteA, siteB} {
+			target, transport := own, "udp"
+			if outpost == siteA {
+				target = "127.60.0.2:51325"
+			}
+			if outpost == first {
+				transport = "tcp" // named for its transport, so it is the first
+			}
+			if _, err := s.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: transport, Component: &split.ID, Outpost: &outpost, Params: []byte(`{"target":"` + target + `"}`)}, all); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, latency := range []int{7, 0} { // a break, then the repair
+			s.c.do(s.tok["owner"], http.MethodPut, "/components/"+name+"/impairment", map[string]any{"latency_ms": latency}, http.StatusOK)
+			for _, id := range []string{s.ids["panel-out"], split.ID} {
+				if got, err := s.gw.GetSimImpairment(ctx, id); err != nil || !got.Equal(impair.Impairment{LatencyMs: latency}.Normalized()) {
+					t.Errorf("latency %d set through %s: %s reads %+v (%v), want the same on both", latency, name, id, got, err)
+				}
 			}
 		}
 	}
