@@ -176,9 +176,11 @@ func TestTheHoldTallyOnEveryReleasePath(t *testing.T) {
 			c.Release()
 		}},
 		{"a query cancelled while it runs", 0, func(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
-			short, cancel := context.WithTimeout(ctx, hold)
+			// Long enough that the query is on the wire when it ends: one
+			// cancelled before it is sent leaves a healthy connection.
+			short, cancel := context.WithTimeout(ctx, 2*time.Second)
 			defer cancel()
-			if _, err := pool.Exec(short, "select pg_sleep(5)"); err == nil {
+			if _, err := pool.Exec(short, "select pg_sleep(30)"); err == nil {
 				t.Fatal("want a deadline error")
 			}
 		}},
