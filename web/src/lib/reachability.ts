@@ -185,6 +185,12 @@ export function reason(iface: ReachEndpoint, now: number = Date.now()): string {
   if (ping && layerUp(ping) && port && !layerUp(port)) {
     return "Host answers ping but the control port is refused: service down, box up.";
   }
+  if (heldPingLost(iface)) {
+    // Nothing is sent while the refusal holds, so the ping is what noticed
+    // (ADR-4062).
+    const refused = iface.rejection?.rung === "authenticated" ? "sign-in" : "request";
+    return `Ping stopped answering while the refused ${refused} is held: the component may be off or unplugged. The ${refused} is not sent again until the endpoint changes or someone retries it.`;
+  }
   if (!port && iface.responsive && requestHeld(iface)) {
     // A gated request rung (#1037): the component answered with a refusal
     // retrying cannot fix, and the outpost sends nothing more under it.
@@ -233,6 +239,13 @@ export function requestRung(iface: ReachEndpoint): boolean | undefined {
 export function requestHeld(iface: ReachEndpoint): boolean {
   const rung = iface.rejection?.rung;
   return rung === "responsive" || (iface.transport === "snmp" && rung === "authenticated");
+}
+
+// heldPingLost reports a held request rung that reads down because the ping
+// stopped answering (ADR-4062): the outpost gives a held rung's reading a
+// reason that starts "held: ", and reads it down only for a lost ping.
+export function heldPingLost(iface: ReachEndpoint): boolean {
+  return requestHeld(iface) && iface.responsive?.value === "down" && !!iface.responsive.reason?.startsWith("held: ");
 }
 
 // requestLayer is the request rung the read serves for a udp endpoint, with

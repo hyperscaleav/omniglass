@@ -29,6 +29,11 @@ import (
 // None is the value published when no gate holds.
 const None = "none"
 
+// HeldReason starts the endpoint-responsive-reason of a rung a refusal holds
+// and nothing is sent at (ADR-4062). A down reading beside it is a lost ping,
+// never the component's own answer.
+const HeldReason = "held: "
+
 // Gate is one endpoint's held refusal: the ladder rung it holds at, its class,
 // the connection fingerprint it holds for, and, for a refusal of a changed
 // key, both keys.

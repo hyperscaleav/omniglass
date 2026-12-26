@@ -306,7 +306,7 @@ inputs:
 ```
 
 A spec may also declare its **reachability ladder** (`ladder`), bottom up: `ladder.ping.enabled`
-(whether to ping at all; a ping is informational only and never gates), `ladder.transport.rung` (the
+(whether to ping at all; a ping is informational only, except [while a refusal is held](/concepts/collection/#a-held-refusal-is-watched-by-ping)), `ladder.transport.rung` (the
 gate: `connect` on the transport's port, the protocol's `handshake`, or a named `request` answered,
 given as `ladder.transport.request`, where an open port cannot be detected; it runs as a line over
 `tcp`, a datagram over `udp`, or a get over `snmp`) and
@@ -324,7 +324,8 @@ ladder:
 A refusal at a rung gates that rung and the ones above it for the endpoint; the rungs below keep
 reporting ([the gate](/concepts/collection/#the-connection-fingerprint-and-the-layered-gate)),
 except an snmp endpoint's get, which carries the community, so beneath its auth gate it is not sent
-and reads up, held (`held: auth since <ts>`): the refusal was an answer.
+and reads up, held (`held: auth since <ts>`): the refusal was an answer. It reads down only once a ping
+that was answering stops.
 
 A udp driver speaks the line protocol as datagrams ([udp](/concepts/collection/transports/#udp)). An open
 udp port cannot be detected, so it must name its request rung, and it may declare a `listen-port`

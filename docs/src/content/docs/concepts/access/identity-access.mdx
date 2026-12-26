@@ -521,6 +521,9 @@ scope by:
 - **Settings**: the permission alone gates them, a recorded carve-out
   ([ADR-0034](/developer/architecture/decisions/adr-0034/),
   [settings](/concepts/values/settings/)).
+- **Simulation**: reading one component's simulation takes `simulation:read` and a `component:read` that
+  reaches the component, so a person given one location reads it for the components there. Changing it (an
+  impairment, or an operation fired at it) takes `simulation:update` in an all-scope grant.
 
 ### Placing a service that matches its records
 

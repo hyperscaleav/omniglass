@@ -541,17 +541,38 @@ func (a *Arbiter) Offline(l world.Listing, now time.Time) (int64, bool) {
 			since, found = s, true
 		}
 	}
-	if id, ok := a.hostID[l.Name]; ok {
-		for source, byDev := range a.wants {
-			if w, ok := byDev[id]; ok && w.Impairment.Unplugged {
-				take(a.since[source][id].Unix())
-			}
-		}
+	if s, ok := a.heldLocked(l.Name); ok {
+		take(s)
 	}
 	a.mu.Unlock()
 	for _, dv := range derived { // outside the lock: a derivation reads the engine
 		if s, ok := dv.fn(l, now); ok {
 			take(s)
+		}
+	}
+	return since, found
+}
+
+// Held says whether a source holds the served component of that name
+// unplugged, and since when (unix seconds, the earliest of them). No
+// derivation is asked: it is what this simulator tells another, which works out
+// the scripted problems itself (#4014).
+func (a *Arbiter) Held(hostname string) (int64, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.heldLocked(hostname)
+}
+
+func (a *Arbiter) heldLocked(hostname string) (since int64, found bool) {
+	id, ok := a.hostID[hostname]
+	if !ok {
+		return 0, false
+	}
+	for source, byDev := range a.wants {
+		if w, ok := byDev[id]; ok && w.Impairment.Unplugged {
+			if s := a.since[source][id].Unix(); !found || s < since {
+				since, found = s, true
+			}
 		}
 	}
 	return since, found

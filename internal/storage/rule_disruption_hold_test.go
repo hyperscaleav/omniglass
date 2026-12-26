@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/auth"
+	"github.com/hyperscaleav/omniglass/internal/collection/rejection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -213,6 +214,24 @@ func TestARefusalDuringAPlannedRebootStillAlarms(t *testing.T) {
 	r.sweep(t, time.Minute)
 	if !r.alarmed(t, r.tcp) {
 		t.Fatal("a refusal beside the disruption: want the reachability alarm")
+	}
+}
+
+// A held refusal sends nothing, so its down is a lost ping (ADR-4062), which
+// a boot does explain: the planned hold covers it, and the backstop ends it.
+func TestAPlannedRebootHoldsAHeldRefusalThatLostItsPing(t *testing.T) {
+	t.Parallel()
+	r := newDisruptionRig(t)
+	r.observe(t, r.tcp, "endpoint-rejection", "authenticated auth fp-1;"+r.disrupted())
+	r.observe(t, r.tcp, "endpoint-responsive-reason", rejection.HeldReason+"auth since 2026-12-26T05:08:19Z, and ping stopped answering at 2026-12-26T05:09:23Z")
+	r.observe(t, r.tcp, "endpoint-reachable", "down")
+	r.sweep(t, time.Minute)
+	if r.alarmed(t, r.tcp) {
+		t.Fatal("a refused endpoint gone dark inside its planned reboot alarmed")
+	}
+	r.sweep(t, time.Hour)
+	if !r.alarmed(t, r.tcp) {
+		t.Fatal("still dark past the hold: want the reachability alarm")
 	}
 }
 

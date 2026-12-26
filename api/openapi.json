@@ -981,11 +981,15 @@
         "additionalProperties": false,
         "properties": {
           "component": {
-            "description": "The component in it the rule evaluated, by name; absent when the member is a child system or the caller may not read it",
+            "description": "The component in it the rule evaluated, by name; absent when the member is a child system or the caller may not read it. A service the caller may not read is still named, by component and component_label alone (ADR-3869)",
             "type": "string"
           },
           "component_id": {
-            "description": "That component's uuid; absent when the member is a child system",
+            "description": "That component's uuid; absent when the member is a child system, and for a service the caller may not read",
+            "type": "string"
+          },
+          "component_label": {
+            "description": "That component's current label; absent when it has none",
             "type": "string"
           },
           "slot": {
@@ -998,6 +1002,10 @@
           },
           "system_id": {
             "description": "That child system's uuid; absent when the member is a component",
+            "type": "string"
+          },
+          "system_label": {
+            "description": "That child system's current label; absent when it has none",
             "type": "string"
           }
         },
@@ -8759,7 +8767,7 @@
             "type": "string"
           },
           "assigned": {
-            "description": "How many components fill the slot, including any the caller may not read",
+            "description": "How many components fill the slot, including any the caller may not read. A service that never reported this system's record does not count yet",
             "format": "int64",
             "type": "integer"
           },
@@ -11161,7 +11169,7 @@
             ]
           },
           "healthy": {
-            "description": "How many of those assigned are healthy: no open alarm that means outage or degraded",
+            "description": "How many of those assigned are healthy: working, with no open alarm that means degraded",
             "format": "int64",
             "type": "integer"
           },
@@ -11185,7 +11193,7 @@
             "type": "integer"
           },
           "satisfying": {
-            "description": "How many of those assigned are working: no open alarm that means outage. A degraded one still counts",
+            "description": "How many of those assigned are working: no open alarm that means outage, and, for a service, still listing this system. A degraded one still counts",
             "format": "int64",
             "type": "integer"
           },
@@ -11200,7 +11208,7 @@
             ]
           },
           "short": {
-            "description": "How many more occupants the slot needs to reach quorum, counting only those currently occupying (own health not outage); zero once it does. Diverges from the slots read's understaffed when an assigned component is down",
+            "description": "How many more occupants the slot needs to reach quorum, counting only those working; zero once it does. Diverges from the slots read's understaffed when an assigned component is down",
             "format": "int64",
             "type": "integer"
           },
@@ -11248,6 +11256,16 @@
               "healthy",
               "degraded",
               "outage"
+            ],
+            "type": "string"
+          },
+          "presence": {
+            "description": "What the service says of this system's record, as on their relationship; absent where the caller may not read the service: live while it lists the system, missing once it no longer does, never_reported before it has (the service does not count as in the slot yet), unknown while the service is not heard",
+            "enum": [
+              "live",
+              "missing",
+              "never_reported",
+              "unknown"
             ],
             "type": "string"
           }
@@ -19424,7 +19442,7 @@
             "type": "string"
           },
           "reason": {
-            "description": "Why the transport rung reads as it does (endpoint-responsive-reason), on a udp or snmp endpoint's responsive reading: refused (the port answered ICMP port-unreachable, so it is closed), timeout (silence, which proves nothing about the host), or responded. Absent on a reading stored before the outpost wrote a reason",
+            "description": "Why the transport rung reads as it does (endpoint-responsive-reason), on a udp or snmp endpoint's responsive reading: refused (the port answered ICMP port-unreachable, so it is closed), timeout (silence, which proves nothing about the host), or responded. While a refusal holds and nothing is sent it starts with held: and names the class and since when; once ping stops answering the reading is down and the reason says so (held: auth since T, and ping stopped answering at T). Absent on a reading stored before the outpost wrote a reason",
             "type": "string"
           },
           "ts": {
@@ -23874,6 +23892,16 @@
           "component_label": {
             "description": "What an operator reads for it; absent when it has no label",
             "type": "string"
+          },
+          "presence": {
+            "description": "What the service says of this system's record, as on their relationship; absent where the caller may not read the service: live while it lists the system, missing once it no longer does, never_reported before it has (the service does not count as in the slot yet), unknown while the service is not heard",
+            "enum": [
+              "live",
+              "missing",
+              "never_reported",
+              "unknown"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -24723,7 +24751,7 @@
           },
           "fire_criteria": {
             "$ref": "#/components/schemas/CriteriaBody",
-            "description": "When the rule fires, {expr}: an expression over a system's slots, reading slot.<name>[\"<key>\"] (one member's current value, by the property's exact name, the rule then running once for each member), slot.<name>[\"<key>\"][<instance>] (one instance of it), slot.<name>.expected_input, .route_instance and .member; the slot as a whole as slot.<name>.members, .quorum, .satisfying (members with no open alarm that means outage) and .healthy (members with no open alarm that means outage or degraded); every slot in use as the list slots, each with .name, .quorum, .satisfying, .healthy and .members; every member of the system as the list members, and the ones in no slot as unslotted, each member with .name, .slot, .alarm_effect (outage, degraded or none, the strongest effect of its open alarms) and its values as m[\"<key>\"]; and the system's own values as system[\"<key>\"]. No rule reads health"
+            "description": "When the rule fires, {expr}: an expression over a system's slots, reading slot.<name>[\"<key>\"] (one member's current value, by the property's exact name, the rule then running once for each member), slot.<name>[\"<key>\"][<instance>] (one instance of it), slot.<name>.expected_input, .route_instance and .member; the slot as a whole as slot.<name>.members, .quorum, .satisfying (members that work: no open alarm that means outage, and, for a service, still listing this system) and .healthy (those of them with no open alarm that means degraded); every slot in use as the list slots, each with .name, .quorum, .satisfying, .healthy and .members; every member of the system as the list members, and the ones in no slot as unslotted, each member with .name, .slot, .alarm_effect (outage, degraded or none, the strongest effect of its open alarms), .product_kind (device, app or service), .presence (for a service in a slot, live, missing once it no longer lists this system, or unknown while it is down; else empty) and its values as m[\"<key>\"]; and the system's own values as system[\"<key>\"]. No rule reads health"
           },
           "fire_event_type": {
             "description": "The event type the rule writes on the system when it fires, by name",
@@ -34537,7 +34565,7 @@
         "x-omniglass-permission": "simulation:read"
       },
       "put": {
-        "description": "Sets what is broken on a simulated component: unplugged, or a link with added latency, jitter, loss or a rate limit, and named faults inside it that its simulated family declares (a lamp near the end of its life, a filter due, no signal on an input), which the simulator holds on the component's state until they are cleared. It replaces the whole impairment, so a field left out reads as zero (setting a latency on an unplugged device plugs it back in); an empty body repairs it. Returns the impairment as stored, loss rounded to hundredths. Audited. The simulator beside the component's outpost applies it on its next pull. Gated by simulation:update, whose scope is resolved on the component tier; a component outside the caller's component:read is a non-disclosing 404, and one it can read but not impair is a 403. Jitter above latency, a value outside its range, a fault the component's family does not declare, a fault twice, or an input its fault does not offer is a 422.",
+        "description": "Sets what is broken on a simulated component: unplugged, or a link with added latency, jitter, loss or a rate limit, and named faults inside it that its simulated family declares (a lamp near the end of its life, a filter due, no signal on an input), which the simulator holds on the component's state until they are cleared. It replaces the whole impairment, so a field left out reads as zero (setting a latency on an unplugged device plugs it back in); an empty body repairs it. Returns the impairment as stored, loss rounded to hundredths. Audited. The simulator beside the component's outpost applies it on its next pull. Gated by simulation:update, which must be held over the whole fleet: a component outside the caller's component:read is a non-disclosing 404, and one it can read with simulation:update on less than the fleet is a 403. Jitter above latency, a value outside its range, a fault the component's family does not declare, a fault twice, or an input its fault does not offer is a 422.",
         "operationId": "set-component-impairment",
         "parameters": [
           {
@@ -35882,7 +35910,7 @@
     },
     "/components/{name}/simulation:fire": {
       "post": {
-        "description": "Asks the simulator beside the component's outpost to run one operation against the simulated component, on one of its protocol surfaces: an HTTP call, a command line (SSH, Telnet, TCP) or an SNMP get, and returns its answer. The simulator answers from the component's live state in process, as its listeners would, so a command's change sticks and the collector sees it; an impairment does not stop it. Audited. Gated by simulation:update, resolved on the component tier. A component that is not simulated is a 409, a surface it does not serve a 422, and no simulator answering a 503.",
+        "description": "Asks the simulator beside the component's outpost to run one operation against the simulated component, on one of its protocol surfaces: an HTTP call, a command line (SSH, Telnet, TCP) or an SNMP get, and returns its answer. The simulator answers from the component's live state in process, as its listeners would, so a command's change sticks and the collector sees it; an impairment does not stop it. Audited. Gated by simulation:update, which must be held over the whole fleet: a component outside the caller's component:read is a non-disclosing 404, and one it can read with simulation:update on less than the fleet is a 403. A component that is not simulated is a 409, a surface it does not serve a 422, and no simulator answering a 503.",
         "operationId": "fire-component-simulation",
         "parameters": [
           {
@@ -41111,7 +41139,7 @@
         "x-omniglass-permission": "notification_type:read"
       },
       "post": {
-        "description": "Registers an operator notification type (official=false). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link, System, SystemLabel, Slots; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422, and is never stored. A taken name is a 409. Audited. Gated by notification_type:create.",
+        "description": "Registers an operator notification type (official=false). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link, System, SystemLabel, Slots, Services; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422, and is never stored. A taken name is a 409. Audited. Gated by notification_type:create.",
         "operationId": "create-notification-type",
         "requestBody": {
           "content": {
@@ -41307,7 +41335,7 @@
         "x-omniglass-permission": "notification_type:read"
       },
       "patch": {
-        "description": "Patches an operator type's label, description, subject or text (an absent field is unchanged). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link, System, SystemLabel, Slots; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422. An official type is read-only (409). The name moves only through :rename. Audited. Gated by notification_type:update.",
+        "description": "Patches an operator type's label, description, subject or text (an absent field is unchanged). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link, System, SystemLabel, Slots, Services; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422. An official type is read-only (409). The name moves only through :rename. Audited. Gated by notification_type:update.",
         "operationId": "update-notification-type",
         "parameters": [
           {
@@ -47976,7 +48004,7 @@
     },
     "/systems/{name}/health": {
       "get": {
-        "description": "The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, and healthy when none affects health. Three shipped rules raise them from its components: component-outage (a slot has fewer working components than its quorum, or a component in no slot is down), component-degraded (the same for healthy ones) and system-incomplete (a slot has fewer components than its quorum, a Warning that moves no health). Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its quorum (0 for an optional slot), who fills it, how many are working and healthy, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot counts too, since nothing covers for it. Cause and root_alarm say whether the trouble started outside the system. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits, but for a service in a slot, which is named in its services with no id; the health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+        "description": "The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, and healthy when none affects health. Each is raised by a system event rule bound to the system, its standard or the platform; GET /system-event-rules lists the shipped ones, which pass the faults of its components and services up to it. Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its quorum (0 for an optional slot), who fills it, how many are working and healthy, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot counts too, since nothing covers for it. Cause and root_alarm say whether the trouble started outside the system. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits, but for a service in a slot, which is named in its services with no id; the health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
         "operationId": "get-system-health",
         "parameters": [
           {

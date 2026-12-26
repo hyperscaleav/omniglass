@@ -128,14 +128,16 @@ type Alarm struct {
 	SystemName string
 	// Slots are the slots a system alarm names, each with the member it
 	// evaluated, and the members in no slot it names; a member outside the
-	// reader's component read is left unnamed (its slot still is). Nil on a
-	// component's alarm.
+	// reader's component read is left unnamed (its slot still is), except a
+	// service, which is named without its id. Nil on a component's alarm.
 	Slots []AlarmSlot
 }
 
 // AlarmSlot is one slot a system alarm is about, and the member in it the
 // rule evaluated (#3204): ComponentID and ComponentName are empty when the
-// reader may not read that member, or the member has since been deleted.
+// reader may not read that member, or the member has since been deleted. A
+// service such a reader may not read keeps its name and label and has no
+// ComponentID (#3756, ADR-3869). A label is "" when the thing has none.
 //
 // A slot that holds systems names a child system instead (#3657):
 // ChildSystemID and ChildSystemName, empty when the reader may not read the
@@ -145,8 +147,10 @@ type AlarmSlot struct {
 	Slot            string
 	ComponentID     string
 	ComponentName   string
+	ComponentLabel  string
 	ChildSystemID   string
 	ChildSystemName string
+	ChildLabel      string
 }
 
 // member is the id of the member the slot row names, a component's or a

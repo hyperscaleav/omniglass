@@ -117,12 +117,21 @@ export function alarmOwnerName(a: Owned): string {
 // the rule evaluated there; a member outside the reader's component:read arrives
 // unnamed, and its slot is still named. A component in no slot has no slot name,
 // so it reads "(not in a slot)" beside its own name.
-export function slotWords(slots: { slot: string; component?: string; system?: string; system_id?: string }[] | null | undefined): string {
+export type AlarmSlot = { slot: string; component?: string; component_label?: string; component_id?: string; system?: string; system_label?: string; system_id?: string };
+export const slotMember = (s: AlarmSlot): string => s.component_label || s.component || s.system_label || s.system || "";
+
+export function slotWords(slots: AlarmSlot[] | null | undefined): string {
   return (slots ?? []).map((s) => {
-    const member = s.component || s.system;
+    const member = slotMember(s);
     if (!s.slot) return member ? `${member} (not in a slot)` : "not in a slot";
     return member ? `${s.slot} (${member})` : s.slot;
   }).join(", ");
+}
+
+// memberWords names what a system's alarm is about (#3756): each member its slots
+// name, once. A service is named even to a reader who may not open it.
+export function memberWords(slots: AlarmSlot[] | null | undefined): string {
+  return [...new Set((slots ?? []).map(slotMember).filter(Boolean))].join(", ");
 }
 
 // slotNameWords is the slots by name alone, once each. A member in no slot reads

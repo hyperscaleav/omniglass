@@ -22,7 +22,9 @@ summary: "One **connection fingerprint** gates every connection, held or statele
   2. **The ladder, bottom up, on the existing rungs.** `reachable` is a ping and **never gates**:
      an open, answering transport is what counts, so a component that blocks ping never reads down
      for it (the ping lands `icmp-reachable` beside the probe, one observation per probe, after the
-     verdict). `responsive` is the transport rung and **the gate**: a TCP connect on the transport's
+     verdict). **Amended (#4062):** one case changes that. While a refusal holds the only request the
+     outpost could send, a ping that answered and then missed twice in a row reads the endpoint down
+     ([ADR-4062](/developer/architecture/decisions/adr-4062/)). `responsive` is the transport rung and **the gate**: a TCP connect on the transport's
      port, the protocol's handshake (ssh key exchange, tls), or, where an open port cannot be
      detected (udp), the driver's named request answered (run as a line over tcp today; snmp's own
      request is #821, a udp datagram's #1037). `authenticated` is the session rung, the

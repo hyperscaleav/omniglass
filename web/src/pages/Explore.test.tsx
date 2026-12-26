@@ -15,7 +15,7 @@ vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
 // fixture is deliberately uneven: a campus of two buildings, a room holding
 // two systems, a degraded room, a system with no location.
 
-const owner: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
+const owner: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username: "viewer" }, permissions: ["location:read", "system:read", "component:read", "tag:read"], grants: [] };
 
 const loc = (h: string, label: string, type: string, parent = "") => ({
@@ -399,6 +399,33 @@ describe("a location with nothing beneath", () => {
     expand("Two Systems");
     expect(rowLabels()).toContain("Blank");
     expect(row("Blank").textContent).toContain("no components yet");
+  });
+
+  // A grant on one system reads the system and not, necessarily, what is in it.
+  const scoped: Me = { ...viewer, fleet_permissions: [] };
+  const everywhere: Me = { ...viewer, fleet_permissions: viewer.permissions };
+
+  it("tells a reader who may not read every component neither that it has none nor that the place is Empty (#4031)", async () => {
+    const fleet = { locations: [loc("quiet", "Quiet Room", "room")], systems: [sys("s-quiet", "Quiet", "quiet", "healthy")] } as unknown as FleetView;
+    await mount("/web/explore", scoped, fleet, false, []);
+    await screen.findByRole("tree");
+    expect(row("Quiet Room").textContent).not.toContain("no components yet");
+    expect(row("Quiet Room").textContent).not.toContain("Empty");
+  });
+
+  it("says neither on the own row of a system among two (#4031)", async () => {
+    const fleet = { locations: [loc("two", "Two Systems", "room")], systems: [sys("s-a", "Alpha", "two", "healthy", [dot("a-1")]), sys("s-b", "Blank", "two", "healthy")] } as unknown as FleetView;
+    await mount("/web/explore", scoped, fleet, false, []);
+    await screen.findByRole("tree");
+    expand("Two Systems");
+    expect(row("Blank").textContent).not.toContain("no components yet");
+  });
+
+  it("still says it to a viewer of the whole fleet", async () => {
+    const fleet = { locations: [loc("quiet", "Quiet Room", "room")], systems: [sys("s-quiet", "Quiet", "quiet", "healthy")] } as unknown as FleetView;
+    await mount("/web/explore", everywhere, fleet, false, []);
+    await screen.findByRole("tree");
+    expect(row("Quiet Room").textContent).toContain("no components yet");
   });
 });
 

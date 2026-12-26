@@ -21,8 +21,9 @@ import (
 // The simulators of one lab reach each other's components (#3984): a UCC
 // platform at headquarters manages the components of every site, and each
 // site's components are served by that site's own simulator. A simulator
-// answers the others on the lab network only, for the three things a platform
-// asks of a component: what volume it holds, set it, and reboot it.
+// answers the others on the lab network only, for the four things a platform
+// asks of a component: what volume it holds, set it, reboot it, and since when
+// it is held unplugged (#4014).
 
 // PeerAddrEnv is the address this simulator answers the lab's other
 // simulators on, its outpost's name and a port ("edge-hq:9970"), and the port
@@ -49,8 +50,12 @@ type peerComponent struct {
 
 type peerAnswer struct {
 	Components map[string]peerComponent `json:"components,omitempty"`
-	Volume     *float64                 `json:"volume,omitempty"`
-	Error      string                   `json:"error,omitempty"`
+	// Unplugged is since when (unix seconds) each component held unplugged is,
+	// by name, managed or not. A simulator from before it sends none, and one
+	// that asks from before it ignores it.
+	Unplugged map[string]int64 `json:"unplugged,omitempty"`
+	Volume    *float64         `json:"volume,omitempty"`
+	Error     string           `json:"error,omitempty"`
 }
 
 // peerHandler answers the lab's other simulators for the components this
@@ -80,8 +85,11 @@ func peerHandler(engine *sim.Engine, token string) http.Handler {
 		}
 	}
 	mux.HandleFunc("GET /components", func(w http.ResponseWriter, _ *http.Request) {
-		out := map[string]peerComponent{}
+		out, down := map[string]peerComponent{}, map[string]int64{}
 		for _, c := range engine.Components() {
+			if since, ok := engine.Arbiter().Held(c.Hostname); ok {
+				down[c.Hostname] = since
+			}
 			m, ok := engine.Managed(c.Hostname)
 			if !ok {
 				continue
@@ -92,7 +100,7 @@ func peerHandler(engine *sim.Engine, token string) http.Handler {
 			}
 			out[c.Hostname] = p
 		}
-		answerWith(w, http.StatusOK, peerAnswer{Components: out})
+		answerWith(w, http.StatusOK, peerAnswer{Components: out, Unplugged: down})
 	})
 	mux.HandleFunc("POST /components/{name}/reboot", act(func(m spec.Managed, _ *http.Request) (peerAnswer, error) {
 		return peerAnswer{}, m.Reboot()
@@ -139,47 +147,57 @@ type peerClient struct {
 	base, token string
 	http        *http.Client
 
+	now   func() time.Time
 	mu    sync.Mutex
 	asked time.Time
-	held  map[string]peerComponent
+	held  peerAnswer
 }
 
-// remoteManaged reaches a component through the simulator beside its outpost,
-// at the URL base gives for that outpost.
-func remoteManaged(base func(outpost string) string, token string) sim.RemoteManaged {
+// reachPeers lets the engine's platforms reach the components other simulators
+// serve: each asked at the URL base gives for its outpost, an answer aged by
+// now.
+func reachPeers(engine *sim.Engine, base func(outpost string) string, token string, now func() time.Time) {
 	// Never through a proxy: the other simulator is on the lab's own network.
 	hc := &http.Client{Timeout: peerTimeout, Transport: &http.Transport{}}
 	var mu sync.Mutex
 	clients := map[string]*peerClient{}
-	return func(outpost, component string) (spec.Managed, bool) {
+	client := func(outpost string) *peerClient {
 		mu.Lock()
+		defer mu.Unlock()
 		c := clients[outpost]
 		if c == nil {
-			c = &peerClient{base: base(outpost), token: token, http: hc}
+			c = &peerClient{base: base(outpost), token: token, http: hc, now: now}
 			clients[outpost] = c
 		}
-		mu.Unlock()
-		p, ok := c.components()[component]
+		return c
+	}
+	engine.SetRemoteManaged(func(outpost, component string) (spec.Managed, bool) {
+		c := client(outpost)
+		p, ok := c.answer().Components[component]
 		if !ok {
 			return nil, false
 		}
 		return &peerManaged{c: c, name: component, volume: p.Volume}, true
-	}
+	})
+	engine.SetRemoteUnplugged(func(outpost, component string) (int64, bool) {
+		since, ok := client(outpost).answer().Unplugged[component]
+		return since, ok
+	})
 }
 
-// components is what the other simulator serves, asked at most once per
-// peerHeld; none when it cannot be asked.
-func (c *peerClient) components() map[string]peerComponent {
+// answer is what the other simulator serves and holds unplugged, asked at most
+// once per peerHeld; nothing when it cannot be asked.
+func (c *peerClient) answer() peerAnswer {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.asked.IsZero() && time.Since(c.asked) < peerHeld {
+	if !c.asked.IsZero() && c.now().Sub(c.asked) < peerHeld {
 		return c.held
 	}
 	a, err := c.call(http.MethodGet, "/components", nil)
 	if err != nil {
 		slog.Warn("sim: cannot ask another simulator", "url", c.base, "error", err)
 	}
-	c.asked, c.held = time.Now(), a.Components
+	c.asked, c.held = c.now(), a
 	return c.held
 }
 

@@ -30,6 +30,7 @@ function input(view: Partial<FleetView>, over: Partial<OutlineInput> = {}): Outl
     types: TYPES,
     standardLabel: (h) => ({ "divisible-conference": "Divisible Conference", auditorium: "Auditorium" } as Record<string, string>)[h] ?? h,
     productLabel: (h) => h,
+    seesEveryComponent: true,
     ...over,
   };
 }
@@ -156,6 +157,27 @@ describe("a system with no components (#2464)", () => {
   it("lists an empty system placed nowhere", () => {
     const o = buildOutline(input({ locations: [], systems: [sys("s-lost", "Lost", "", "healthy")] }));
     expect(o.unplaced?.contents).toBe("1 system, no components yet");
+  });
+
+  // The fleet view lists only the components a reader may read, so for one who
+  // may not read them all, a system with none listed is not known to be empty.
+  describe("for a reader who may not read every component (#4031)", () => {
+    const scoped = { seesEveryComponent: false };
+    it("says nothing on the place that wears it, and never Empty", () => {
+      const hall = child(buildOutline(input(view, scoped)).roots[0], "Hall");
+      expect(hall.systems.map((s) => s.label)).toEqual(["Blank"]);
+      expect(hall.contents).toBe("");
+    });
+    it("marks no system's own row as empty", () => {
+      const annex = child(buildOutline(input(view, scoped)).roots[0], "Annex");
+      expect(annex.groups.map((g) => !!g.knownEmpty)).toEqual([false, false]);
+      const seen = child(buildOutline(input(view)).roots[0], "Annex");
+      expect(seen.groups.map((g) => !!g.knownEmpty)).toEqual([true, false]);
+    });
+    it("keeps the count of systems placed nowhere, without calling them empty", () => {
+      const o = buildOutline(input({ locations: [], systems: [sys("s-lost", "Lost", "", "healthy")] }, scoped));
+      expect(o.unplaced?.contents).toBe("1 system");
+    });
   });
 });
 
