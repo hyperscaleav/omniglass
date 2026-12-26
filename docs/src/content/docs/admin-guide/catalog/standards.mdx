@@ -538,8 +538,8 @@ a health model. Each runs once for a system and opens at most one alarm on it. R
 - `not-listed-by-needed-service` raises an alarm when a service works but
   [no longer lists the system](/concepts/fleet/relationships/#when-a-service-stops-listing-something), and its slot has
   fewer working services than its quorum. The system reads as degraded, and the trouble is its own. It never
-  opens while the service is down. One already open stays open until the service is back and lists the system, or
-  leaves the slot.
+  opens while the service is down. One already open stays open until the service is back and lists the system, the
+  service leaves the slot, or the slot has enough working services without it.
 - `system-incomplete` raises a Warning when any slot has fewer components in it than its quorum. A Warning
   changes no health. It counts the components put in a slot, working or not, so one fault never raises both
   kinds of alarm.

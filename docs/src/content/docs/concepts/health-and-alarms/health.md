@@ -76,7 +76,8 @@ The system's **Alarms** card says which: an outage is
 under the platform's own alarm, and a drop names the platform on its line and in the message people get.
 An outage never opens the second alarm: nobody can say whom a platform that is down still lists. For the same
 reason, a drop that is already open waits. If the platform drops a system and then goes down, the system has both alarms,
-and both are true. The drop clears once the platform is back and lists the system. A service
+and both are true. The drop clears once the platform is back and lists the system, or leaves the slot, or
+another platform covers the slot. A service
 that is only degraded moves no system
 ([ADR-3756](/developer/architecture/decisions/adr-3756/)).
 
