@@ -58,7 +58,8 @@ func (r *fillRig) down(component string) *storage.Alarm {
 // A platform that works but stops listing one system degrades that system
 // alone. The trouble is the system's own, its alarm names the slot, and the
 // platform stays well. While the platform is down, nobody can say whom it
-// dropped, so the one alarm is the outage's.
+// lists, so a system it had not dropped has the outage's alarm alone, and one it
+// had keeps its alarm beside it.
 func TestAServiceThatDropsASystemDegradesThatSystemAlone(t *testing.T) {
 	t.Parallel()
 	const dropped, outage = "not-listed-by-needed-service[meetings/ucc]", "service-outage[meetings/ucc]"
@@ -98,7 +99,7 @@ func TestAServiceThatDropsASystemDegradesThatSystemAlone(t *testing.T) {
 
 	alarm := r.down("ucc")
 	r.settles()
-	r.want("once the platform is down too", "dropped", "degraded by ucc", outage)
+	r.want("once the platform is down too", "dropped", "degraded", dropped+" "+outage)
 	r.want("once the platform is down", "kept", "degraded by ucc", outage)
 	if rep, err = r.gw.SystemHealth(r.ctx, "kept", storage.HealthRange{}, all, all); err != nil || !strings.HasSuffix(rep.Reason, "A service this system needs is down") {
 		t.Errorf("a system whose platform is down reads %q (%v)", rep.Reason, err)
@@ -111,10 +112,77 @@ func TestAServiceThatDropsASystemDegradesThatSystemAlone(t *testing.T) {
 	r.reports("ucc", "R2")
 	r.settles()
 	r.want("once listed again", "dropped", "healthy", "")
-	if n := r.count(`select count(*) from alarm a join alarm b on b.system_id = a.system_id and b.id > a.id and a.severity <> 'warning' and b.severity <> 'warning'
-		and a.raised_at < coalesce(b.cleared_at, 'infinity') and b.raised_at < coalesce(a.cleared_at, 'infinity')`); n != 0 {
-		t.Errorf("%d pairs of alarms were open at one time on one system, want none", n)
+}
+
+// While the platform is down nobody can say whether it lists the system again, so
+// its alarm waits (#3756). It is one alarm from the drop to the day the platform
+// lists the system, with one message that it opened and one that it cleared.
+func TestADroppedSystemsAlarmWaitsOutThePlatformsOutage(t *testing.T) {
+	t.Parallel()
+	const dropped, outage = "not-listed-by-needed-service[meetings/ucc]", "service-outage[meetings/ucc]"
+	r := newFillRig(t)
+	_, err := r.gw.CreateNotificationTarget(r.ctx, "", storage.NotificationTargetSpec{Name: "ops-chat", Kind: storage.ChannelWebhook, URL: "https://hooks.example.com/x"}, all, storage.SecretUse{}, storage.PeopleUse{})
+	r.must(err)
+	_, err = r.gw.CreateActionRule(r.ctx, "", storage.ActionRuleSpec{Name: "tell", On: []string{"raised", "cleared"}, When: `rule == "not-listed-by-needed-service"`, Targets: []string{"ops-chat"}}, all)
+	r.must(err)
+	r.served("listed-again", "taken-out", "never-dropped")
+	r.settles()
+	r.lists("ucc", "R3")
+	r.settles()
+	// told is the alarms and messages the rule has made for a system so far.
+	told := func(when, system, want string) {
+		t.Helper()
+		var got string
+		r.must(r.conn.QueryRow(r.ctx, `select (select count(*) from alarm a join system_event_rule e on e.id = a.system_event_rule_id where a.system_id = $1 and e.name = 'not-listed-by-needed-service')
+			|| ' alarm: ' || coalesce((select string_agg(n.transition, ' ' order by n.id) from notification n join alarm a on a.id = n.alarm_id where a.system_id = $1), '')`, r.ids[system]).Scan(&got))
+		if got != want {
+			t.Errorf("%s: %s has %q, want %q", when, system, got, want)
+		}
 	}
+	both := []string{"listed-again", "taken-out"}
+	for _, s := range both {
+		r.want("dropped", s, "degraded", dropped)
+	}
+	alarm := r.down("ucc")
+	r.settles()
+	for _, s := range both {
+		r.want("the platform down", s, "degraded", dropped+" "+outage)
+		told("the platform down", s, "1 alarm: raised")
+	}
+	// It never opens while the platform is down.
+	r.want("the platform down", "never-dropped", "degraded by ucc", outage)
+	r.must(r.gw.UnassignSlot(r.ctx, "", "taken-out", "meetings", "ucc", all, all, all, all))
+	r.settles()
+	r.want("taken out of the slot while it is down", "taken-out", "healthy", "system-incomplete[meetings/]")
+	told("taken out of the slot while it is down", "taken-out", "1 alarm: raised cleared")
+
+	r.must(r.gw.ClearAlarm(r.ctx, "", "ucc", alarm.ID))
+	r.settles()
+	r.want("back, and still not listing it", "listed-again", "degraded", dropped)
+	told("back, and still not listing it", "listed-again", "1 alarm: raised")
+	r.lists("ucc", "R1", "R3")
+	r.settles()
+	r.want("listed again", "listed-again", "healthy", "")
+	told("listed again", "listed-again", "1 alarm: raised cleared")
+	r.want("all well", "never-dropped", "healthy", "")
+	told("all well", "never-dropped", "0 alarm: ")
+}
+
+// A second platform that covers the slot ends the alarm, whatever the first one is
+// doing: the slot has the working service it needs.
+func TestASecondPlatformEndsTheAlarmOfADroppedSystem(t *testing.T) {
+	t.Parallel()
+	r := newFillRig(t)
+	r.served("briefing")
+	r.settles()
+	r.lists("ucc")
+	r.settles()
+	r.down("ucc")
+	r.settles()
+	r.want("dropped, then down", "briefing", "degraded", "not-listed-by-needed-service[meetings/ucc] service-outage[meetings/ucc]")
+	r.manage("ucc-b", "B1", "briefing")
+	r.settles()
+	r.want("covered by the other", "briefing", "healthy", "")
 }
 
 // A link its service never reported leaves the slot empty: a Warning, and no

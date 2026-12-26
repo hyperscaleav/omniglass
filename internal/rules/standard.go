@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"unicode"
 
@@ -327,6 +328,27 @@ func ReadsWholeSystem(fire, clear string) bool {
 		}
 	}
 	return false
+}
+
+// firesOnListing caches FiresOnListing by the criteria's text: the alarms open
+// on a system ask on every evaluation of it.
+var firesOnListing sync.Map
+
+// FiresOnListing reports whether a rule fires on what a service lists: it reads
+// a member's presence and no member's alarm. A member's alarm is then never why
+// it fired. A service that is down reads unknown, so its outage raises nothing
+// here, and one that opens later says nothing of the drop (#3756).
+func FiresOnListing(fire string) bool {
+	if v, ok := firesOnListing.Load(fire); ok {
+		return v.(bool)
+	}
+	uses, _, _ := extraUses(fire)
+	reads := func(field string) bool {
+		return slices.ContainsFunc(uses, func(u extraUse) bool { return u.kind == "member" && u.field == field })
+	}
+	is := reads(MemberPresence) && !reads(MemberAlarmEffect)
+	firesOnListing.Store(fire, is)
+	return is
 }
 
 // CompileStandard compiles a standard rule's criteria against the

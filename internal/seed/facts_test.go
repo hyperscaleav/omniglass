@@ -304,11 +304,12 @@ func TestTheFactsListTheShippedSystemRules(t *testing.T) {
 		{Name: "component-outage", Label: "Component outage", Fire: `any(slots, .satisfying < .quorum && any(.members, .product_kind != "service" && .alarm_effect == "outage")) || any(unslotted, .product_kind != "service" && .alarm_effect == "outage")`, Severity: "high", FireEventType: "rule-fired", ClearEventType: "rule-cleared"},
 		{Name: "component-degraded", Label: "Component degraded", Fire: `any(slots, .healthy < .quorum && any(.members, .product_kind != "service" && .alarm_effect == "degraded")) || any(unslotted, .product_kind != "service" && .alarm_effect == "degraded")`, Severity: "average", FireEventType: "rule-fired", ClearEventType: "rule-cleared"},
 		{Name: "service-outage", Label: "Service outage", Fire: `any(slots, .satisfying < .quorum && any(.members, .product_kind == "service" && .alarm_effect == "outage")) || any(unslotted, .product_kind == "service" && .alarm_effect == "outage")`, Severity: "average", FireEventType: "rule-fired", ClearEventType: "rule-cleared"},
-		{Name: "not-listed-by-needed-service", Label: "Not listed by a service it needs", Fire: `any(slots, .satisfying < .quorum && any(.members, .presence == "missing"))`, Severity: "average", FireEventType: "rule-fired", ClearEventType: "rule-cleared"},
+		{Name: "not-listed-by-needed-service", Label: "Not listed by a service it needs", Fire: `any(slots, .satisfying < .quorum && any(.members, .presence == "missing"))`,
+			Clear: `!any(slots, .satisfying < .quorum && any(.members, .presence == "missing" || .presence == "unknown"))`, Severity: "average", FireEventType: "rule-fired", ClearEventType: "rule-cleared"},
 		{Name: "system-incomplete", Label: "System incomplete", Fire: `any(slots, len(.members) < .quorum)`, Severity: "warning", FireEventType: "rule-fired", ClearEventType: "rule-cleared"},
 	}
 	if len(doc.SystemEventRules) != len(want) {
-		t.Fatalf("system_event_rules = %+v, want the five shipped rules", doc.SystemEventRules)
+		t.Fatalf("system_event_rules = %+v, want the %d shipped rules", doc.SystemEventRules, len(want))
 	}
 	for i, w := range want {
 		g := doc.SystemEventRules[i]

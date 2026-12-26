@@ -273,7 +273,7 @@ func fired(t *testing.T, f rules.Fill) string {
 }
 
 // A service has rules of its own (#3756): one that is down, and one that
-// dropped the system. One cause never raises both, and neither moves what a
+// dropped the system. An outage never opens the second, and neither moves what a
 // display's fault raises.
 func TestAServiceHasRulesOfItsOwn(t *testing.T) {
 	t.Parallel()

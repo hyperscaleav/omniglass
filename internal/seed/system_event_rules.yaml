@@ -41,12 +41,14 @@ rules:
     message: A service this system needs is down
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
-  # A service that works but dropped this system from its list. It reads
-  # nothing while the service is down, so one cause never raises both.
+  # A service that works but dropped this system from its list. A service that is
+  # down lists nothing, so its outage never raises this. An alarm already open
+  # waits: nobody can say it is listed again until the service answers.
   - name: not-listed-by-needed-service
     label: Not listed by a service it needs
     description: A service in a slot no longer lists this system among its records, and the slot has fewer working services than it needs.
     fire_criteria: { expr: 'any(slots, .satisfying < .quorum && any(.members, .presence == "missing"))' }
+    clear_criteria: { expr: '!any(slots, .satisfying < .quorum && any(.members, .presence == "missing" || .presence == "unknown"))' }
     severity: average
     message: A service this system needs no longer lists it
     fire_event_type: rule-fired

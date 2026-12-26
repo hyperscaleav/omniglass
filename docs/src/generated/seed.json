@@ -6735,6 +6735,7 @@
    "label": "Not listed by a service it needs",
    "description": "A service in a slot no longer lists this system among its records, and the slot has fewer working services than it needs.",
    "fire": "any(slots, .satisfying \u003c .quorum \u0026\u0026 any(.members, .presence == \"missing\"))",
+   "clear": "!any(slots, .satisfying \u003c .quorum \u0026\u0026 any(.members, .presence == \"missing\" || .presence == \"unknown\"))",
    "severity": "average",
    "fire_event_type": "rule-fired",
    "clear_event_type": "rule-cleared"
