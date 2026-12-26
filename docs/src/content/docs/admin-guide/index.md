@@ -40,7 +40,7 @@ change.
   anchors, and the grant builder that assigns a role at a scope.
 - **[The audit trail](/admin-guide/access/audit/)**: the read-only record of every privileged action and every
   sign-in, including who acted behind an impersonation.
-- **[Approvals](/admin-guide/approvals/)**: the changes that wait for a person, such as the links a
+- **[Approvals](/admin-guide/approvals/)**: the changes a person has to approve, such as the links a
   driver's match proposes, approved or rejected several at a time.
 - **[Secrets](/admin-guide/values/secrets/)** and **[variables](/admin-guide/values/variables/)**: the credentials and config
   the fleet resolves down the [cascade](/concepts/values/cascade/), owned at a scope and resolved

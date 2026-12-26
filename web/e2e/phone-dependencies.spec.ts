@@ -60,13 +60,25 @@ test.describe("a component's Relationships tab", () => {
         // leaves no hint over it (#4043).
         // By attribute, not role: a panel hides what lies outside it from the role tree.
         const tip = page.locator('[role="tooltip"]');
+        // Every hint that shows from here on, so one that came and went counts too.
+        await page.evaluate(() => {
+          const seen: string[] = ((window as unknown as { hintsSeen: string[] }).hintsSeen = []);
+          new MutationObserver((changes) => {
+            for (const change of changes) for (const node of change.addedNodes) {
+              if (!(node instanceof Element)) continue;
+              for (const hint of [node, ...node.querySelectorAll("*")]) if (hint.getAttribute("role") === "tooltip") seen.push(hint.textContent ?? "");
+            }
+          }).observe(document.body, { childList: true, subtree: true });
+        });
         await card.getByRole("row").getByText("unknown", { exact: true }).tap();
         await expect(page.getByTestId("dependency-panel")).toBeVisible();
-        await page.waitForTimeout(400);
-        await expect(tip).toHaveCount(0);
-        // The (i) in there has no row under it, so a finger opens it.
+        // The (i) in there has no row under it, so a finger opens it. Its hint is the only
+        // one that showed: the row's was asked for first, so it would have come first.
         await page.getByRole("button", { name: "More about Relationship" }).tap();
         await expect(tip).toContainText("reached through it");
+        const seen = await page.evaluate(() => (window as unknown as { hintsSeen: string[] }).hintsSeen);
+        expect(seen).toHaveLength(1);
+        expect(seen[0]).toContain("reached through it");
         await page.getByRole("dialog").getByRole("button", { name: "Close" }).tap();
         await expect(page.getByTestId("dependency-panel")).toHaveCount(0);
         await expect(tip).toHaveCount(0);

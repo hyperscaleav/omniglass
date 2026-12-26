@@ -187,7 +187,7 @@ terms:
     audience: admin
   - word: unmatched record
     plural: unmatched records
-    definition: A record a service reported that has no relationship yet, so its values are kept but shown nowhere until an operator says which system or component it is about. The console lists it under Unmatched.
+    definition: A record a service reported that has no relationship yet, so its values are kept but shown nowhere until an operator says which system or component it is about. It is a row with the status unmatched on the managing component's Relationships tab.
     audience: admin
     schema: UnmatchedRecordBody
     retired:
