@@ -103,6 +103,7 @@ function stubFetch(answers: Record<string, unknown> = {}) {
     "/simulation": () => current.fleet,
     "/endpoints": { endpoints: [] },
     "/components": { components },
+    "/views/fleet": { locations: [], systems: [] },
     "/locations": { locations: [] },
     "/location-types": { location_types: [] },
     "/simulation/profiles": { profiles: [] },
@@ -1496,5 +1497,45 @@ describe("the drawer's tabs", () => {
     expect((within(state).getAllByRole("combobox")[0] as HTMLSelectElement).disabled).toBe(true);
     await openTab("Behaviors");
     expect((await screen.findByTestId("sim-behaviors")).textContent).toContain("No behaviors declared");
+  });
+});
+
+// A simulated component's row says every location above it, one the reader may
+// not open as its name alone (#4029, ADR-3888).
+describe("where a simulated component is (#4029)", () => {
+  it("names every location above each row, from one read however many rows, and finds a row by any of them", async () => {
+    stubFetch({
+      "GET /views/fleet": { locations: [
+        { id: uuidFor("l-hq"), name: "hq", label: "Headquarters", location_type: "campus", parent: "", health: "healthy" },
+        { id: uuidFor("l-hall"), name: "hq-hall", label: "Hall", location_type: "room", parent: uuidFor("l-hq"), health: "healthy" },
+      ], systems: [] },
+      "GET /components": { components: [
+        { ...components[0], location: "hq-hall", location_id: uuidFor("l-hall") },
+        { ...components[1], location: "vault", location_withheld: true, above: [{ name: "north", label: "North Campus" }, { name: "vault", label: "Vault" }] },
+      ] },
+    });
+    await mount(() => <Simulation />);
+    const [open, closed] = screen.getAllByTestId("sim-location");
+    expect(open.textContent).toBe("Headquarters / Hall");
+    expect(within(open).getAllByRole("link")).toHaveLength(2);
+    expect(closed.textContent).toBe("North Campus / Vault");
+    expect(within(closed).queryByRole("link")).toBeNull();
+    expect(getsOf("/views/fleet")).toBe(1);
+    const box = screen.getByPlaceholderText(/filter by name, location/i);
+    fireEvent.input(box, { target: { value: "north" } });
+    await waitFor(() => expect(screen.getAllByTestId("sim-location").map((e) => e.textContent)).toEqual(["North Campus / Vault"]));
+  });
+
+  it("filters on exactly one location, by its path or by its name", async () => {
+    for (const value of ["boardroom-a", "North Campus / Vault"]) {
+      stubFetch({ "GET /components": { components: [
+        { ...components[0], location: "boardroom-a", location_withheld: true, above: [{ name: "boardroom-a", label: "Boardroom A" }] },
+        { ...components[1], location: "vault", location_withheld: true, above: [{ name: "north", label: "North Campus" }, { name: "vault", label: "Vault" }] },
+      ] } });
+      const chips = encodeURIComponent(JSON.stringify([{ key: "location", op: "eq", values: [value] }]));
+      await mount(() => <Simulation />, admin, `/simulation?chips=${chips}`);
+      expect(screen.getAllByTestId("sim-location").map((e) => e.textContent)).toEqual([value === "boardroom-a" ? "Boardroom A" : value]);
+      cleanup();
+    }
   });
 });

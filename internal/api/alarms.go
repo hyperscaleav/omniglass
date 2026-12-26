@@ -68,8 +68,9 @@ type alarmBody struct {
 	// The hold on a rule's alarm whose instance is missing (#2888).
 	InstanceMissingSince *time.Time `json:"instance_missing_since,omitempty" doc:"Since when the instance a rule's open alarm is about, a table row, has been missing from every complete read of its table: the alarm is held, never resolved by the absence, and clears when the instance ends (expired, ended by an operator, or its table or endpoint gone), with that reason on its timeline. Absent while the row is live, and on a cleared or hand-raised alarm"`
 	// The fleet queue's context (#2333): present on GET /alarms only.
-	Location     string                  `json:"location,omitempty" doc:"The name of the location the alarm's component sits in (its plane root's location); absent when the component is unplaced or the caller may not read that location (location:read), and on every read but the fleet queue"`
+	Location     string                  `json:"location,omitempty" doc:"The name of the location the alarm's component sits in (its own, else that of the nearest component it is inside, else a system it is in); absent when the component is unplaced or the caller may not read that location (location:read), and on every read but the fleet queue"`
 	LocationPath string                  `json:"location_path,omitempty" doc:"That location's dotted ancestor path, root first (for example boi.17c)"`
+	Above        []fleetAboveBody        `json:"above,omitempty" doc:"Every location above the alarm, outermost first and the one its component (or its system) sits at last. One the caller may not read is its name and label alone, with no id, and location, location_path and location_id are then absent (ADR-3888). Absent when it is placed nowhere, and when its only location is that of a system the caller may not read; only on the fleet queue"`
 	Systems      []string                `json:"systems,omitempty" doc:"The names of the systems the alarm's component is a member of; only on the fleet queue"`
 	LocationID   string                  `json:"location_id,omitempty" doc:"That location's uuid, the stable form of location; only on the fleet queue"`
 	SystemIDs    []string                `json:"system_ids,omitempty" doc:"Those systems' uuids, in the same order as systems; only on the fleet queue"`
@@ -218,11 +219,8 @@ func toAlarmBody(a *storage.Alarm) alarmBody {
 		SnoozedUntil:         a.SnoozedUntil,
 		SnoozedBy:            a.SnoozedBy,
 		InstanceMissingSince: a.InstanceMissingSince,
-		Location:             a.LocationName,
-		LocationPath:         strings.Join(a.LocationPath, "."),
 		Systems:              a.Systems,
 		SystemIDs:            a.SystemIDs,
-		LocationID:           a.LocationID,
 		Caused:               a.Caused(),
 		PromotedAt:           a.PromotedAt,
 		RootAlarm:            rootBodyOf(a),
@@ -462,6 +460,33 @@ func optBool(v string) *bool {
 	return &b
 }
 
+// alarmsPlaced is every location above each alarm, by the uuid of the one it is
+// at: whoever may read an alarm is told where it is, by name alone for a location
+// they may not open (ADR-3888). One walk for the page.
+func (a *authenticator) alarmsPlaced(ctx context.Context, gw storage.Gateway, alarms []storage.Alarm) (map[string][]fleetAboveBody, error) {
+	var ids []string
+	for i := range alarms {
+		if at := alarms[i].LocationID; at != "" {
+			ids = append(ids, at)
+		}
+	}
+	return a.locationsAbove(ctx, gw, ids)
+}
+
+// placeAt says where the alarm is. The location's own name, path and id go only
+// to a caller who may open it; above names it for everyone else.
+func (b *alarmBody) placeAt(above []fleetAboveBody) {
+	b.Above = above
+	if !mayOpen(above) {
+		return
+	}
+	names := make([]string, len(above))
+	for i := range above {
+		names[i] = above[i].Name
+	}
+	b.Location, b.LocationPath, b.LocationID = names[len(names)-1], strings.Join(names, "."), above[len(above)-1].ID
+}
+
 // registerAlarmRoutes wires the component alarm surface.
 func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 	huma.Register(api, a.gatedEither(huma.Operation{
@@ -470,7 +495,7 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/alarms",
 		Summary:     "List the fleet's alarms",
-		Description: "What is wrong now across every component the caller may read, and every system's own alarm (a system event rule's, naming its slots) in the caller's system:read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to, each only where the caller may read it. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read or system:read, and each row by its own tier: a component's alarm is listed within the caller's component scope, a system's own alarm within their system scope, so an out-of-scope alarm is never named.",
+		Description: "What is wrong now across every component the caller may read, and every system's own alarm (a system event rule's, naming its slots) in the caller's system:read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location, every location above it (above) and the systems it belongs to: a system only where the caller may read it, and a location they may not read by its name and label alone. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read or system:read, and each row by its own tier: a component's alarm is listed within the caller's component scope, a system's own alarm within their system scope, so an out-of-scope alarm is never named.",
 	}, []string{"component", "read"}, []string{"system", "read"}), func(ctx context.Context, in *listFleetAlarmsInput) (*listFleetAlarmsOutput, error) {
 		limit := in.Limit
 		if limit <= 0 {
@@ -492,21 +517,14 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		}
 		out := &listFleetAlarmsOutput{}
 		out.Body.NextPageToken = next
-		locRefs := make([]relatedRef, len(alarms))
-		for i := range alarms {
-			locRefs[i] = relatedRef{"location", &alarms[i].LocationID}
-		}
-		rel, err := a.relatedReadsFor(ctx, gw, locRefs)
+		placed, err := a.alarmsPlaced(ctx, gw, alarms)
 		if err != nil {
-			return nil, huma.Error500InternalServerError("read fleet alarms")
+			return nil, err
 		}
 		out.Body.Alarms = make([]alarmBody, 0, len(alarms))
 		for i := range alarms {
 			b := toAlarmBody(&alarms[i])
-			// The component's location only where the caller may open it (#3040).
-			if b.LocationID != "" && !rel.admits("location", &b.LocationID) {
-				b.Location, b.LocationPath, b.LocationID = "", "", ""
-			}
+			b.placeAt(placed[alarms[i].LocationID])
 			out.Body.Alarms = append(out.Body.Alarms, b)
 		}
 		if err := a.scrubRoots(ctx, gw, out.Body.Alarms); err != nil {

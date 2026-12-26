@@ -1809,9 +1809,10 @@ func TestQueryCostOfListingSystemsWaiting(t *testing.T) {
 
 // The fleet view names every location above what its reader sees, even the ones
 // they may not open (#3888). The reader here may read half of the systems, each
-// in a room of its own, half of the components in no system, and no location at
-// all, so every row has its locations to name: one statement reads them,
-// however many rows.
+// in a room of its own, half of the components in no system, each with a module
+// inside it that has no location of its own (#4029), and no location at all, so
+// every row has its locations to name: one statement reads them, however many
+// rows.
 func TestQueryCostOfNamingTheLocationsAboveInTheFleetView(t *testing.T) {
 	t.Parallel()
 	querycost.Check(t, querycost.Path{
@@ -1819,16 +1820,8 @@ func TestQueryCostOfNamingTheLocationsAboveInTheFleetView(t *testing.T) {
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw := db.Gateway(t)
-			if err := seed.Run(ctx, gw); err != nil {
-				t.Fatal(err)
-			}
-			db.Exec(t, `insert into location (name, label, location_type) select 'top', 'Top', id from location_type where name = 'campus'`)
-			db.Exec(t, `insert into location (name, label, location_type, parent_id) select 'b-' || n, 'Building ' || n, t.id, l.id
-				from generate_series(1, greatest($1::int / 50, 1)) n, location_type t, location l where t.name = 'building' and l.name = 'top'`, items)
-			db.Exec(t, `insert into location (name, label, location_type, parent_id) select 'r-' || n, 'Room ' || n, t.id, l.id
-				from generate_series(1, $1::int) n join location l on l.name = 'b-' || (1 + n % greatest($1::int / 50, 1)), location_type t where t.name = 'room'`, items)
-			db.Exec(t, `insert into system (name, location_id) select 'sys-' || name, id from location where name like 'r-%'`)
-			db.Exec(t, `insert into component (name, product_id, location_id) select 'comp-' || l.name, p.id, l.id from location l, product p where l.name like 'r-%' and p.name = 'generic-device'`)
+			seedLocationsAbove(t, db, gw, items)
+			db.Exec(t, modulesInside)
 			db.Exec(t, `analyze`)
 			half := func(table, prefix string) scope.Set {
 				var set scope.Set
@@ -1843,8 +1836,8 @@ func TestQueryCostOfNamingTheLocationsAboveInTheFleetView(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				if len(v.Systems) != items/2 || len(v.Components) != items/2 {
-					return fmt.Errorf("%d systems and %d components, want %d of each", len(v.Systems), len(v.Components), items/2)
+				if len(v.Systems) != items/2 || len(v.Components) != items {
+					return fmt.Errorf("%d systems and %d components, want %d and %d", len(v.Systems), len(v.Components), items/2, items)
 				}
 				for _, s := range v.Systems {
 					if len(s.Above) != 3 || s.Above[0].Name != "top" {
@@ -1904,6 +1897,146 @@ func TestQueryCostOfPlacingSystemsInsideOthersInTheFleetView(t *testing.T) {
 			}
 		},
 	})
+}
+
+// seedLocationsAbove lays out items rooms, fifty to a building on one campus, with
+// a system and a component in each.
+func seedLocationsAbove(t testing.TB, db *querycost.DB, gw *storage.PG, items int) {
+	t.Helper()
+	if err := seed.Run(context.Background(), gw); err != nil {
+		t.Fatal(err)
+	}
+	db.Exec(t, `insert into location (name, label, location_type) select 'top', 'Top', id from location_type where name = 'campus'`)
+	db.Exec(t, `insert into location (name, label, location_type, parent_id) select 'b-' || n, 'Building ' || n, t.id, l.id
+		from generate_series(1, greatest($1::int / 50, 1)) n, location_type t, location l where t.name = 'building' and l.name = 'top'`, items)
+	db.Exec(t, `insert into location (name, label, location_type, parent_id) select 'r-' || n, 'Room ' || n, t.id, l.id
+		from generate_series(1, $1::int) n join location l on l.name = 'b-' || (1 + n % greatest($1::int / 50, 1)), location_type t where t.name = 'room'`, items)
+	db.Exec(t, `insert into system (name, location_id) select 'sys-' || name, id from location where name like 'r-%'`)
+	db.Exec(t, `insert into component (name, product_id, location_id) select 'comp-' || l.name, p.id, l.id from location l, product p where l.name like 'r-%' and p.name = 'generic-device'`)
+}
+
+// modulesInside puts a module with no location of its own in each component.
+const modulesInside = `insert into component (name, product_id, parent_id) select 'mod-' || name, product_id, id from component where name like 'comp-r-%'`
+
+// rowsLocated checks that a page of rows, each at a location of its own, got the
+// three locations above each, the campus by name alone.
+func rowsLocated(ctx context.Context, gw *storage.PG, at []string, read scope.Set, items int) error {
+	if len(at) != items {
+		return fmt.Errorf("%d rows with a location, want %d", len(at), items)
+	}
+	paths, err := gw.LocationPaths(ctx, at, read)
+	if err != nil {
+		return err
+	}
+	for _, id := range at {
+		run := paths[id]
+		if len(run) != 3 || run[0].Name != "top" || run[0].ID != "" {
+			return fmt.Errorf("location %s sits under %v, want the three locations above it", id, run)
+		}
+	}
+	return nil
+}
+
+// locationsAboveCost measures one read of a page of rows and the naming of the
+// locations above them (#4029), as a reader who may open one building and
+// nothing above it: one walk and one scope check, however many rows.
+func locationsAboveCost(t *testing.T, name, more string, at func(ctx context.Context, gw *storage.PG, items int) ([]string, error)) {
+	t.Helper()
+	querycost.Check(t, querycost.Path{
+		Name: name,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			seedLocationsAbove(t, db, gw, items)
+			if more != "" {
+				db.Exec(t, more)
+			}
+			db.Exec(t, `analyze`)
+			var read scope.Set
+			if err := db.Conn.QueryRow(ctx, `select array_agg(id::text) from location where name = 'b-1'`).Scan(&read.IDs); err != nil {
+				t.Fatal(err)
+			}
+			return func() error {
+				ids, err := at(ctx, gw, items)
+				if err != nil {
+					return err
+				}
+				return rowsLocated(ctx, gw, ids, read, items)
+			}
+		},
+	})
+}
+
+// A person given many components, and not the locations they sit at, opens the
+// component list, which every page that says where a component is reads. Half of
+// them are modules, each at the location of the component it is in.
+func TestQueryCostOfNamingTheLocationsAboveComponents(t *testing.T) {
+	t.Parallel()
+	locationsAboveCost(t, "list components and the locations above them", modulesInside, func(ctx context.Context, gw *storage.PG, items int) ([]string, error) {
+		rows, err := gw.ListComponents(ctx, scope.Set{All: true})
+		if err != nil {
+			return nil, err
+		}
+		own := map[string]bool{}
+		var at, modules []string
+		for i := range rows {
+			if rows[i].LocationID != nil {
+				own[*rows[i].LocationID] = true
+			} else if rows[i].ParentID != nil {
+				modules = append(modules, rows[i].ID)
+			}
+		}
+		inherited, err := gw.InheritedLocations(ctx, modules)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range inherited {
+			if !own[id] {
+				return nil, fmt.Errorf("a module sits at %s, where no component is", id)
+			}
+			at = append(at, id)
+		}
+		return at, nil
+	})
+}
+
+// The same person opens Alarms, every row at a location of its own: half are on
+// components, and half on systems that are where the system around them is.
+func TestQueryCostOfNamingTheLocationsAboveAlarms(t *testing.T) {
+	t.Parallel()
+	locationsAboveCost(t, "list alarms and the locations above them",
+		`insert into system (name, parent_id) select 'inner-' || name, id from system where name like 'sys-r-%';
+		insert into alarm (component_id, severity, message, dedup_key) select id, 'high', 'down', 'k' from component where name like 'comp-r-%' and right(name, 1) in ('0', '2', '4', '6', '8');
+		insert into alarm (owner_kind, system_id, severity, message, dedup_key) select 'system', id, 'high', 'down', 'k' from system where name like 'inner-%' and right(name, 1) in ('1', '3', '5', '7', '9')`,
+		func(ctx context.Context, gw *storage.PG, items int) ([]string, error) {
+			all := scope.Set{All: true}
+			rows, _, err := gw.ListFleetAlarms(ctx, all, all, storage.AlarmFilter{}, items+1)
+			var at []string
+			for i := range rows {
+				if rows[i].LocationID != "" {
+					at = append(at, rows[i].LocationID)
+				}
+			}
+			return at, err
+		})
+}
+
+// Outposts, one in each location.
+func TestQueryCostOfNamingTheLocationsAboveOutposts(t *testing.T) {
+	t.Parallel()
+	locationsAboveCost(t, "list outposts and the locations above them", `
+		with u as (insert into users (id, kind) select id, 'machine' from location where name like 'r-%' returning id)
+		insert into outpost (user_id, name, location_id) select l.id, 'edge-' || l.name, l.id from location l join u on u.id = l.id`,
+		func(ctx context.Context, gw *storage.PG, items int) ([]string, error) {
+			rows, err := gw.ListOutposts(ctx, scope.Set{All: true})
+			var at []string
+			for i := range rows {
+				if rows[i].LocationID != nil {
+					at = append(at, *rows[i].LocationID)
+				}
+			}
+			return at, err
+		})
 }
 
 // An admin opens Approvals in a fleet where every record is linked and none

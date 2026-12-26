@@ -50,16 +50,3 @@ export function childrenIndex(view: FleetView): Map<string, FleetLocation[]> {
   }
   return out;
 }
-
-// ancestors returns root-first the chain down to id, which is what the
-// breadcrumb and the type path read.
-export function ancestors(id: string, index: Map<string, FleetLocation>): FleetLocation[] {
-  const out: FleetLocation[] = [];
-  let current = index.get(id);
-  let guard = index.size + 1;
-  while (current && guard-- > 0) {
-    out.unshift(current);
-    current = current.parent ? index.get(current.parent) : undefined;
-  }
-  return out;
-}

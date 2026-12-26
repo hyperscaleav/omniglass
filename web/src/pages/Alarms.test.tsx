@@ -24,12 +24,13 @@ const alarm = (over: Record<string, unknown>) => ({
   acknowledged: false,
   location: "room-1",
   location_path: "hq.room-1",
+  above: [{ name: "hq", id: uuidFor("hq") }, { name: "room-1", id: uuidFor("room-1") }],
   systems: ["boardroom"],
   ...over,
 });
 const seed = [
   alarm({ message: "no signal" }),
-  alarm({ message: "fan slow", raised_by_rule: "fan-slow-rule", raised_by_rule_id: uuidFor("fan-slow-rule"), raised_by_rule_kind: "component_event_rule", component: "dsp-1", severity: "warning", location: "room-2", location_path: "hq.room-2", systems: [] }),
+  alarm({ message: "fan slow", raised_by_rule: "fan-slow-rule", raised_by_rule_id: uuidFor("fan-slow-rule"), raised_by_rule_kind: "component_event_rule", component: "dsp-1", severity: "warning", location: "room-2", location_path: "hq.room-2", above: [{ name: "hq", id: uuidFor("hq") }, { name: "room-2", id: uuidFor("room-2") }], systems: [] }),
 ];
 const me = (permissions: string[]): Me => ({ user: { id: "p", kind: "person" }, person: { username: "ada" }, permissions, grants: [] });
 const OPERATOR = ["component:read", "alarm:acknowledge", "alarm:snooze", "assistant:use"];
@@ -97,8 +98,28 @@ describe("Alarms page", () => {
     expect(screen.getByText("fan slow")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "cam-1" })).toHaveAttribute("href", expect.stringContaining(`/components/${uuidFor("cam-1")}`));
     expect(within(rowOf("no signal")).getByTestId("alarm-place")).toHaveTextContent(/^boardroom$/);
-    expect(within(rowOf("fan slow")).getByTestId("alarm-place")).toHaveTextContent(/^room-2$/);
+    expect(within(rowOf("fan slow")).getByTestId("alarm-place")).toHaveTextContent(/^hq \/ room-2$/);
     expect(within(screen.getByTestId("alarm-head")).getByText("System or location")).toBeInTheDocument();
+  });
+
+  // An alarm says every location above it, one the reader may not open as its
+  // name alone (#4029, ADR-3888), on the row and in the side panel.
+  it("names every location above an alarm, linking only the ones the reader may open", async () => {
+    const above = [{ name: "hq", label: "Headquarters" }, { name: "hq-tower", label: "Tower", id: uuidFor("tower") }, { name: "hall" }];
+    await mount(me(OPERATOR), "/", [alarm({ message: "no signal", location: undefined, location_path: undefined, systems: [], above })]);
+    const cell = within(await waitFor(() => rowOf("no signal"))).getByTestId("alarm-place");
+    expect(cell.textContent).toBe("Headquarters / Tower / hall");
+    expect(within(cell).getAllByRole("link").map((a) => a.textContent)).toEqual(["Tower"]);
+    const panel = await openPanel("no signal");
+    const path = within(panel).getByTestId("alarm-location");
+    expect(path.textContent).toBe("Headquarters / Tower / hall");
+    expect(within(path).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([`/locations/${uuidFor("tower")}`]);
+  });
+
+  it("says where a system's own alarm is, in the side panel", async () => {
+    await mount(me(OPERATOR), "/", [alarm({ message: "no picture", owner_kind: "system", component: "", component_id: "", system: "boardroom", system_id: uuidFor("boardroom"), location: undefined, location_path: undefined, systems: [], above: [{ name: "hq", label: "Headquarters" }, { name: "hall", label: "Hall" }] })]);
+    await screen.findByText("no picture");
+    expect(within(await openPanel("no picture")).getByTestId("alarm-location").textContent).toBe("Headquarters / Hall");
   });
 
   it("links an alarm back to the rule that raised it, in the side panel (#2432)", async () => {
@@ -326,7 +347,9 @@ describe("Alarms page history (#2426)", () => {
     await mountState("/?state=all");
     await screen.findByText("still dark");
     expect(within(rowOf("still dark")).getByRole("link", { name: "boardroom" })).toHaveAttribute("href", `/systems/${uuidFor("boardroom")}`);
-    expect(within(await openPanel("still dark")).getByRole("link", { name: "hq.room-1" })).toHaveAttribute("href", `/locations/${uuidFor("room-1")}`);
+    const path = within(await openPanel("still dark")).getByTestId("alarm-location");
+    expect(path).toHaveTextContent(/^hq \/ room-1$/);
+    expect(within(path).getByRole("link", { name: "room-1" })).toHaveAttribute("href", `/locations/${uuidFor("room-1")}`);
   });
 });
 

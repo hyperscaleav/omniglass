@@ -2,8 +2,8 @@
 title: "Explore shows where a thing is, with every place above it"
 date: 2026-12-24
 status: Accepted
-summary: "Whatever you can open in Explore sits at its real spot in the tree, under every location above it up to the top. A location you may not open is its name as plain text: no id, link, health, count, tag or type, and nothing about what else is in it. A system inside another, with none of its own, sits where the nearest system above it with a location is; a thing with no location sits under Not placed. The group \"Placed nowhere you can see\" is gone. Extends the rule of ADR-3869 from the one location to all the ones above it."
-refs: [3888, 3869, 3886, 861]
+summary: "Whatever you can open in Explore sits at its real spot in the tree, under every location above it up to the top. A location you may not open is its name as plain text: no id, link, health, count, tag or type, and nothing about what else is in it. A system inside another, with none of its own, sits where the nearest system above it with a location is, and so does a component inside another; a thing with no location sits under Not placed. The group \"Placed nowhere you can see\" is gone. Every other page that says where a thing is names the same locations (#4029). Extends the rule of ADR-3869 from the one location to all the ones above it."
+refs: [3888, 4029, 3869, 3886, 861]
 ---
 
 - **Date:** 2026-12-24 | **Status:** Accepted | **Pages:** [identity and access](/concepts/access/identity-access/#scopes-and-scope-operators), [the fleet](/user-guide/basics/fleet/), [ui](/developer/architecture/ui/), [api](/developer/architecture/api/)
@@ -43,3 +43,22 @@ refs: [3888, 3869, 3886, 861]
   one more thing that could be tried somewhere, and the names already say which place is which. Also not
   chosen: the health of what you can see, added up on a place you cannot open. It would read as the health
   of the place. Such a place starts open instead, so trouble beneath it is on the page.
+- **Amended (#4029):** the architect, 2026-12-25: every page that says where a thing is names the same
+  locations, not Explore alone. That is the path at the top of a system's, a component's and a location's page,
+  the Location card on pages and side panels, Alarms, Outposts and Simulation.
+  1. **The answer.** `GET /components` and a component's own read give `above` beside `location_withheld`.
+     `GET /alarms` and the outpost reads give it on every row with a location. In these it starts at the top, and
+     only a location the caller may read carries its `id`. An outpost's `location_id` is now left out where the
+     caller may not read that location; before, it was always sent.
+  2. **Whose location it is.** The architect, 2026-12-26: a component with no location of its own, inside
+     another component, is where the nearest one above it with a location is. Whoever may open the inner one is
+     told that location by rule 2, even when they may not open the outer one, on its page, in Explore, in
+     Simulation and on its alarms. The component reads and the fleet view say `location_inherited`, and
+     `location` and `location_id` stay the component's own. Nothing else about the outer component is given.
+     A component placed only through a system is told that system's location only when the caller may read the
+     system; the ruling does not cover that case.
+  3. **Everyone's fleet view.** Someone who reads every location still gets no `above`. They now get
+     `components` too, for each component that is in no system and is placed only through the component it is
+     in. Before, those sat under **Not placed**.
+  4. **One walk.** The fleet view and these reads share the walk up the tree in the Storage Gateway, and the
+     pages share one drawing of the path.
