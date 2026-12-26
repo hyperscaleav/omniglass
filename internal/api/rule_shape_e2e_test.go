@@ -85,7 +85,7 @@ func TestEventRuleKindsSpeakOneShape(t *testing.T) {
 	if err := json.Unmarshal(c.do(owner, http.MethodGet, "/standards/local/sh-std/system-event-rules", nil, http.StatusOK), &eff); err != nil {
 		t.Fatal(err)
 	}
-	// The standard's own, among the three shipped rules bound at the platform
+	// The standard's own, among the shipped rules bound at the platform
 	// (#3697).
 	own := 0
 	for _, r := range eff.Rules {

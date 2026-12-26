@@ -523,22 +523,23 @@ Every binding write is audited.
 
 ### The rules that ship
 
-Five official rules pass the faults of components and services up to every system, so a standard needs nothing written to have
+The official rules pass the faults of components and services up to every system, so a standard needs nothing written to have
 a health model. Each runs once for a system and opens at most one alarm on it. Rendered from the seed:
 
 <SeededSet kind="system_event_rules" />
 
-- `component-outage` raises a High alarm when a component has a High or Disaster alarm and its slot has
+- `component-outage` raises an alarm when a component has a High or Disaster alarm and its slot has
   fewer working components than its quorum. The system reads as an outage.
-- `component-degraded` raises an Average alarm when a component has an Average alarm and its slot has fewer
+- `component-degraded` raises an alarm when a component has an Average alarm and its slot has fewer
   healthy components than its quorum. The system reads as degraded.
-- `service-outage` raises an Average alarm when a service, such as a meeting platform, has a High or Disaster
+- `service-outage` raises an alarm when a service, such as a meeting platform, has a High or Disaster
   alarm and its slot has fewer working services than its quorum. The system reads as degraded, impacted by the service.
   A service that an older version made a member of the system counts too, in a slot or in none.
-- `not-listed-by-needed-service` raises an Average alarm when a service works but
+- `not-listed-by-needed-service` raises an alarm when a service works but
   [no longer lists the system](/concepts/fleet/relationships/#when-a-service-stops-listing-something), and its slot has
-  fewer working services than its quorum. The system reads as degraded, and the trouble is its own. It never raises while the
-  service is down.
+  fewer working services than its quorum. The system reads as degraded, and the trouble is its own. It never
+  opens while the service is down. One already open stays open until the service is back and lists the system, or
+  leaves the slot.
 - `system-incomplete` raises a Warning when any slot has fewer components in it than its quorum. A Warning
   changes no health. It counts the components put in a slot, working or not, so one fault never raises both
   kinds of alarm.

@@ -6,6 +6,7 @@ sidebar:
 ---
 
 import SchemaTable from '../../../../components/SchemaTable.astro';
+import SeededSet from '../../../../components/SeededSet.astro';
 import AlarmCauses from '../../../../components/AlarmCauses.astro';
 import NotificationFacts from '../../../../components/NotificationFacts.astro';
 import NotificationEnvelope from '../../../../components/NotificationEnvelope.astro';
@@ -484,21 +485,16 @@ Writing one, binding it and overriding it is on [standards](/admin-guide/catalog
 
 ### The shipped system rules
 
-Five official system rules pass the alarms of components and services up to every system, bound at the platform. A system's
-health is the worst of its open alarms, so these rules are how a component's fault reaches it.
+The official system rules pass the alarms of components and services up to every system, bound at the platform. A system's
+health is the worst of its open alarms, so these rules are how a component's fault reaches it. Rendered from the seed:
 
-| Rule | Fires when | Alarm | Health |
-|---|---|---|---|
-| `component-outage` | A component has an alarm that means outage, and its slot has fewer working components than its quorum | High | Outage |
-| `component-degraded` | A component has an alarm that means degraded, and its slot has fewer healthy components than its quorum | Average | Degraded |
-| `service-outage` | A service is down, and its slot has fewer working services than its quorum | Average | Degraded |
-| `not-listed-by-needed-service` | A service in a slot no longer lists the system, and the slot has fewer working services than its quorum | Average | Degraded |
-| `system-incomplete` | Any slot has fewer components than its quorum | Warning | No change |
+<SeededSet kind="system_event_rules" />
 
 A component in no slot always counts. Each rule opens at most one alarm on a system, and the alarm names
 only the faults that raise it, each with its slot when it has one, in `alarm_slot` (a component, or a
 system that fills a slot). A second failing component, or one being replaced while another still fails, keeps the
-alarm open. It clears when the faults behind it clear. Quorum 0 makes a slot optional, so nothing in it
+alarm open. It clears when the faults behind it clear. The alarm for a service that no longer lists the
+system waits while that service is down, since nobody can say then whether it lists it again. Quorum 0 makes a slot optional, so nothing in it
 raises an alarm on the system. A member is working unless it has an open alarm that means outage, and
 healthy unless it has one that means outage or degraded. A service in a slot also stops working when it
 [no longer lists the system](/concepts/fleet/relationships/#when-a-service-stops-listing-something). In a slot that holds systems, the member is a
@@ -824,7 +820,8 @@ rule says what it is about.
   dependencies. A system alarm is rooted through its failing members first: an alarm whose
   failing members' alarms were all caused by an outside outage is caused by it, and one with a member that
   failed on its own, or under a root inside the system, names the earliest such root instead. It is
-  rooted again whenever its failing members change. Among the alarms one step offers,
+  rooted again whenever its failing members change. The alarm of a system rule that fires on what a service lists
+  is not: a member's alarm is never why the service dropped the system. Among the alarms one step offers,
   the earliest opened is the root. Rules are evaluated in rounds, and a round roots the alarms it
   raised together, in the order it raised them: when a PDU, the switch it powers and a display
   behind the switch all go down in one round, the switch's alarm and the display's both name the

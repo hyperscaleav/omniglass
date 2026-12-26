@@ -51,13 +51,15 @@ the builtins it admits, and its run budget. The table below is generated from th
   list function (`#["temperature"]`). A component that does not report a key is left out of a list read
   by that key, and so is a service that fills a slot through its link: a rule reads its alarms, never its values. A member also has a `product_kind`
   (`device`, `app` or `service`) and, for a service in a slot, a `presence` (`live`, `missing` once it no longer lists the system, or
-  `unknown` while it is down). A slot also has a `name`, a `quorum`, `satisfying` (how many members have no open alarm that
-  means outage) and `healthy` (how many have none that means outage or degraded). In a slot that holds
+  `unknown` while it is down). A slot also has a `name`, a `quorum`, `satisfying` (how many members work: no open alarm that means outage, and, for a
+  service, still listing the system) and `healthy` (how many of those have no open alarm that means degraded). In a slot that holds
   systems, each member is a system that fills the slot: it reads the child's own values (a calc rule's output on it,
   say), never its `health`. The list functions fold a list: `any`, `all`, `count`, `filter`, `sum` and
   `len`. `sum(slot.sensors.members, #["temperature"]) / len(slot.sensors.members)` is an average, and
-  `count(slot.mics.members, .alarm_effect == "outage")` counts the microphones that are down. The shipped
-  rules read the system this way: `any(slots, .satisfying < .quorum && any(.members, .product_kind != "service" && .alarm_effect == "outage"))`.
+  `count(slot.mics.members, .alarm_effect == "outage")` counts the microphones that are down. The [shipped
+  rules](/admin-guide/catalog/standards/#the-rules-that-ship) read the system this way. This is the part of `component-outage` that reads the
+  slots: `any(slots, .satisfying < .quorum && any(.members, .product_kind != "service" && .alarm_effect == "outage"))`. The rest
+  reads the components in no slot.
   `system["<key>"]` is the system's own current value of a key, such as a calc rule's output on it.
   `health` is refused through every one of these reads, at save and in preview.
 - **action**: an [action rule's](/concepts/health-and-alarms/alarms-actions/#the-action_rule-when-a-message-is-sent)

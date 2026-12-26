@@ -59,21 +59,13 @@ A component's health and a system's are made the same way, from their alarms
 
 A system's health is its worst open alarm, and `healthy` when no alarm on it affects health. Every alarm
 on a system is raised by a [system event rule](/admin-guide/catalog/standards/#system-event-rules) bound
-to the system, its standard or the platform. Five shipped rules are bound at the platform, so every
-system has them:
-
-| Rule | Fires when | Alarm on the system | Health |
-|---|---|---|---|
-| `component-outage` | A component has a High or Disaster alarm, and its slot has fewer working components than its quorum | High | Outage |
-| `component-degraded` | A component has an Average alarm, and its slot has fewer healthy components than its quorum | Average | Degraded |
-| `service-outage` | A service is down, and its slot has fewer working services than its quorum | Average | Degraded |
-| `not-listed-by-needed-service` | A service in a slot no longer lists the system, and the slot has fewer working services than its quorum | Average | Degraded |
-| `system-incomplete` | Any slot has fewer components than its quorum | Warning | No change |
+to the system, its standard or the platform. [Shipped rules](/admin-guide/catalog/standards/#the-rules-that-ship) are bound at the
+platform, so every system has them. They raise an alarm for a fault in a component or a service the system needs, and a
+Warning, which changes no health, for a slot with fewer components in it than its quorum.
 
 A rule runs once for the system, not once for each slot, and opens at most one alarm. The alarm names
 only the faults that raise it, so a dead spare in another slot is not named. A standard or a system turns
-a shipped rule off or changes it, as for any shipped rule. The
-[standards page](/admin-guide/catalog/standards/#the-rules-that-ship) shows the rules in full.
+a shipped rule off or changes it, as for any shipped rule.
 
 **A service has rules of its own.** Losing the meeting platform rarely stops an auditorium: people in it can
 still show slides and be heard. So it degrades the system, where a dead projector takes it out. If a
@@ -82,7 +74,9 @@ they were. A platform that is down reaches every system it serves, and each read
 alarm. A platform that works but drops one system degrades that system alone, and the trouble reads as the system's own.
 The system's **Alarms** card says which: an outage is
 under the platform's own alarm, and a drop names the platform on its line and in the message people get.
-One cause never raises both rules: nobody can say whom a platform that is down still lists. A service
+An outage never opens the second alarm: nobody can say whom a platform that is down still lists. For the same
+reason, a drop that is already open waits. If the platform drops a system and then goes down, the system has both alarms,
+and both are true. The drop clears once the platform is back and lists the system. A service
 that is only degraded moves no system
 ([ADR-3756](/developer/architecture/decisions/adr-3756/)).
 
