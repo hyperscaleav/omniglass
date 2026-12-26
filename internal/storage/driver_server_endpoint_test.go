@@ -303,32 +303,18 @@ func TestABootWriteRacingACollectorChangeStillTakesTheLock(t *testing.T) {
 	go func() {
 		done <- r.gw.UpsertDriver(ctx, storage.Driver{Name: "snmp-scalar", Label: "SNMP Scalar", Version: "1.0.0", Spec: []byte(snmpSpec)})
 	}()
-	// Let the write read the old collector and queue behind the row.
+	// Let the write read the old collector and queue behind the row. waitsOnTx
+	// reads pg_locks: in this transaction pg_stat_activity would never show a
+	// write on a connection the pool opened after the first look (#4105).
 	deadline := time.Now().Add(15 * time.Second)
-	for {
-		var waiting bool
-		if err := other.QueryRow(ctx, `select exists (select 1 from pg_stat_activity
-			where pid <> pg_backend_pid() and datname = current_database() and wait_event_type = 'Lock')`).Scan(&waiting); err != nil {
-			t.Fatal(err)
-		}
-		if waiting {
-			break
-		}
+	for !waitsOnTx(t, other) {
 		select {
 		case err := <-done:
 			t.Fatalf("the boot write finished without waiting on the driver row: %v", err)
 		default:
 		}
 		if time.Now().After(deadline) {
-			var rows []string
-			rs, _ := other.Query(ctx, `select coalesce(wait_event_type,'') || '/' || coalesce(wait_event,'') || ' ' || left(regexp_replace(query, '\s+', ' ', 'g'), 80) from pg_stat_activity where pid <> pg_backend_pid() and state <> 'idle'`)
-			for rs.Next() {
-				var s string
-				_ = rs.Scan(&s)
-				rows = append(rows, s)
-			}
-			rs.Close()
-			t.Fatalf("the boot write never queued behind the driver row: %v", rows)
+			t.Fatal("the boot write never queued behind the driver row")
 		}
 		time.Sleep(20 * time.Millisecond)
 	}

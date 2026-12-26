@@ -8,6 +8,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -25,13 +26,18 @@ func isDeadlock(err error) bool {
 
 // waitForWaiters polls pg_locks from inside tx until at least n lock requests
 // are waiting, or done reports the write under test finished without waiting
-// (which is how the defect shows), whichever comes first.
+// (which is how the defect shows), whichever comes first. Inside a transaction
+// pg_stat_activity keeps the sessions of its first read, so each look clears
+// that copy: a writer that connects later is still counted (#4105).
 func waitForWaiters(t *testing.T, ctx context.Context, tx pgx.Tx, n int, done func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		if done != nil && done() {
 			return
+		}
+		if _, err := tx.Exec(ctx, `select pg_stat_clear_snapshot()`); err != nil {
+			t.Fatal(err)
 		}
 		var c int
 		if err := tx.QueryRow(ctx, `select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid where not l.granted and a.datname = current_database()`).Scan(&c); err != nil {
@@ -341,5 +347,54 @@ func TestASaveThatRacesAStandardChangeCarriesNothing(t *testing.T) {
 	}
 	if standard != "health-huddle" {
 		t.Fatalf("bar-1 is on %q's table-mic after the save: a save that moved no standard ran the carry", standard)
+	}
+}
+
+// A lock holder counts a waiter whose connection opened after it counted the
+// first one (#4105). Inside a transaction pg_stat_activity keeps the sessions
+// of its first read, so without a fresh read the second is never counted.
+func TestWaitForWaitersSeesAWriterThatConnectsLate(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dsn := storagetest.NewDSN(t)
+	holder, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Close(ctx) }()
+	tx, err := holder.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(1)`); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 2)
+	write := func() {
+		conn, err := pgx.Connect(ctx, dsn)
+		if err != nil {
+			done <- err
+			return
+		}
+		defer func() { _ = conn.Close(ctx) }()
+		_, err = conn.Exec(ctx, `select pg_advisory_xact_lock(1)`)
+		done <- err
+	}
+	ended := func() bool { return len(done) > 0 }
+	go write()
+	waitForWaiters(t, ctx, tx, 1, ended)
+	go write()
+	waitForWaiters(t, ctx, tx, 2, ended)
+	if ended() {
+		t.Fatalf("a writer ended without waiting: %v", <-done)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
 	}
 }
