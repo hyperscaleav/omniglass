@@ -6,6 +6,7 @@ sidebar:
 ---
 
 import SchemaTable from '../../../../components/SchemaTable.astro';
+import SeededSet from '../../../../components/SeededSet.astro';
 import AlarmCauses from '../../../../components/AlarmCauses.astro';
 import NotificationFacts from '../../../../components/NotificationFacts.astro';
 import NotificationEnvelope from '../../../../components/NotificationEnvelope.astro';
@@ -42,8 +43,9 @@ its identity is `(system, dedup_key)`, and it names the faults behind it, each a
 system, with its slot when it has one. It is read by whoever reads its system (`system:read`, on the
 system's alarm list, its health report and the fleet queue), each member named only where the reader's
 `component:read` (`system:read` for a child system) admits it, so a reader with the system but not the
-projector sees the slot `projection`, never the projector. Action rules route it like any alarm: its facts name `System`, `SystemLabel` and the
-`Slots`, the component facts read empty, and a person is told only when their system read admits
+projector sees the slot `projection`, never the projector. A service is the exception: it is always named, with no id where the
+reader may not open it ([ADR-3869](/developer/architecture/decisions/adr-3869/)). Action rules route it like any alarm: its facts name `System`, `SystemLabel`, the
+`Slots` and the `Services` it is about, and the shipped messages say which service. The component facts read empty, and a person is told only when their system read admits
 the system. A system's alarm is acknowledged and snoozed on its system
 (`POST /systems/{name}/alarms/{id}:acknowledge`, `:snooze`, `:unsnooze`), under `alarm:acknowledge` and
 `alarm:snooze` resolved on the system tier, and moves its system's health directly by its level ([health](/concepts/health-and-alarms/health/#a-systems-health-comes-from-its-alarms),
@@ -483,21 +485,19 @@ Writing one, binding it and overriding it is on [standards](/admin-guide/catalog
 
 ### The shipped system rules
 
-Three official system rules pass component alarms up to every system, bound at the platform. A system's
-health is the worst of its open alarms, so these rules are how a component's fault reaches it.
+The official system rules pass the alarms of components and services up to every system, bound at the platform. A system's
+health is the worst of its open alarms, so these rules are how a component's fault reaches it. Rendered from the seed:
 
-| Rule | Fires when | Alarm | Health |
-|---|---|---|---|
-| `component-outage` | A component has an alarm that means outage, and its slot has fewer working components than its quorum | High | Outage |
-| `component-degraded` | A component has an alarm that means degraded, and its slot has fewer healthy components than its quorum | Average | Degraded |
-| `system-incomplete` | Any slot has fewer components than its quorum | Warning | No change |
+<SeededSet kind="system_event_rules" />
 
 A component in no slot always counts. Each rule opens at most one alarm on a system, and the alarm names
 only the faults that raise it, each with its slot when it has one, in `alarm_slot` (a component, or a
 system that fills a slot). A second failing component, or one being replaced while another still fails, keeps the
-alarm open. It clears when the faults behind it clear. Quorum 0 makes a slot optional, so nothing in it
+alarm open. It clears when the faults behind it clear. The alarm for a service that no longer lists the
+system waits while that service is down, since nobody can say then whether it lists it again. Quorum 0 makes a slot optional, so nothing in it
 raises an alarm on the system. A member is working unless it has an open alarm that means outage, and
-healthy unless it has one that means outage or degraded; in a slot that holds systems, the member is a
+healthy unless it has one that means outage or degraded. A service in a slot also stops working when it
+[no longer lists the system](/concepts/fleet/relationships/#when-a-service-stops-listing-something). In a slot that holds systems, the member is a
 system that fills the slot, counted by its own alarms the same way. These rules read alarms, never `health`, and they
 match on the alarm's effect, not the level's name, so a severity level you add counts too. A standard or a
 system turns a rule off or changes it with a binding override, as for any shipped rule. The rules in full,
@@ -820,7 +820,8 @@ rule says what it is about.
   dependencies. A system alarm is rooted through its failing members first: an alarm whose
   failing members' alarms were all caused by an outside outage is caused by it, and one with a member that
   failed on its own, or under a root inside the system, names the earliest such root instead. It is
-  rooted again whenever its failing members change. Among the alarms one step offers,
+  rooted again whenever its failing members change. The alarm of a system rule that fires on what a service lists
+  is not: a member's alarm is never why the service dropped the system. Among the alarms one step offers,
   the earliest opened is the root. Rules are evaluated in rounds, and a round roots the alarms it
   raised together, in the order it raised them: when a PDU, the switch it powers and a display
   behind the switch all go down in one round, the switch's alarm and the display's both name the
@@ -1006,7 +1007,7 @@ sustain `system_event_rule_state` (with the time the sustain runs out), the firi
     clear_criteria: 'Overrides the clear criteria here; NULL inherits',
     fire_sustain: 'Overrides the fire sustain here, a duration as on every rule kind; NULL inherits',
     clear_sustain: 'Overrides the clear sustain here; NULL inherits',
-    official: 'A binding the platform ships: overridden, never deleted. Three ship, one each for component-outage, component-degraded and system-incomplete, on every system',
+    official: 'A binding the platform ships: overridden, never deleted. Each shipped system rule has one, on every system',
   }}
 />
 

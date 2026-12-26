@@ -53,7 +53,7 @@ for a whole system: it reads the system's components and slots together (no pict
 system expects, the average of a slot's temperature sensors) and the system's own values, and raises its
 alarm on the system.
 
-Health then rolls up. Three shipped system rules pass component alarms up to the system. A fault matters
+Health then rolls up. The shipped system rules pass the alarms of components and services up to the system. A fault matters
 to a system when its slot has fewer working components than its quorum, so a spare covers a fault. A
 system's health is its worst open alarm, and a location's the worst of everything in it. A system's health
 is one of three values:

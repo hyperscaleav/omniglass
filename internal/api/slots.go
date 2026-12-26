@@ -108,7 +108,7 @@ type effectiveSlotBody struct {
 	// reordering occupants (the console's drag-to-reorder) must read the
 	// real position here rather than assume AssignedTo[i] sits at i+1.
 	Positions []int `json:"positions" doc:"AssignedTo's own 1-based position, index for index; not necessarily i+1, since an unassign leaves a gap rather than compacting"`
-	Assigned  int   `json:"assigned" doc:"How many components fill the slot, including any the caller may not read"`
+	Assigned  int   `json:"assigned" doc:"How many components fill the slot, including any the caller may not read. A service that never reported this system's record does not count yet"`
 	// Understaffed counts assignment rows against quorum regardless of
 	// health, so it can disagree with the health read's short for the same
 	// slot at the same instant when an assigned component's own verdict is
@@ -123,12 +123,13 @@ type slotServiceBody struct {
 	Component      string `json:"component" doc:"The service's name"`
 	ComponentLabel string `json:"component_label,omitempty" doc:"What an operator reads for it; absent when it has no label"`
 	ComponentID    string `json:"component_id,omitempty" doc:"Its uuid, the address to navigate by. Absent where the caller may not read the service (component:read), who sees its name and label alone"`
+	Presence       string `json:"presence,omitempty" enum:"live,missing,never_reported,unknown" doc:"What the service says of this system's record, as on their relationship; absent where the caller may not read the service: live while it lists the system, missing once it no longer does, never_reported before it has (the service does not count as in the slot yet), unknown while the service is not heard"`
 }
 
 func slotServiceBodies(ss []storage.SlotService) []slotServiceBody {
 	out := make([]slotServiceBody, len(ss))
 	for i, s := range ss {
-		out[i] = slotServiceBody{Component: s.Name, ComponentLabel: s.Label, ComponentID: s.ID}
+		out[i] = slotServiceBody{Component: s.Name, ComponentLabel: s.Label, ComponentID: s.ID, Presence: s.Presence}
 	}
 	return out
 }

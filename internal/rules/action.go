@@ -32,6 +32,7 @@ type ActionInput struct {
 	System         string `expr:"system" doc:"The system a system's alarm is on, by name; empty on a component's alarm"`
 	SystemLabel    string `expr:"system_label" doc:"How that system reads: its label, else its name"`
 	Slots          string `expr:"slots" doc:"The slots a system's alarm names, comma-separated; empty on a component's alarm"`
+	Services       string `expr:"services" doc:"The services a system's alarm is about, by label (else name), comma-separated; empty when it is about none"`
 	Platform       bool   `expr:"platform" doc:"Whether the component is one of Omniglass's own parts (a server's or an outpost's), a member of the reserved platform system"`
 }
 

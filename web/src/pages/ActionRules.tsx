@@ -58,7 +58,7 @@ export const ACTION_RULE_HINTS = {
   type: "What the message says. The official one for the transition (alarm-raised, alarm-cleared) unless you pick your own from Notifications.",
   optOut: "Whether a member of a user group this rule targets may opt themselves out of it. Off by default, so an on-call page cannot be opted out of. Turning it off withdraws every opt-out, and turning it back on does not restore them.",
   enabled: "A disabled rule queues nothing on a transition; what it queued before still delivers. Enabled again, it acts from the next transition.",
-  recent: "What this rule sent lately, newest first, about components you can read, picked from the newest 500 notifications.",
+  recent: "What this rule sent lately, newest first, about components and systems you can read, picked from the newest 500 notifications.",
   official: "Official rules ship with Omniglass and update with it, so they are read-only but for the enabled switch, which is yours: a disable survives a restart.",
 } as const;
 

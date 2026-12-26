@@ -70,6 +70,10 @@ func startClusterOf(t *testing.T, stores []bus.Store, advertise string) []*bus.S
 // publishing a port, on a busy runner) can take one in between (#3372); a node
 // then fails at once saying the address is in use, and start runs again on
 // fresh ports. Any other failure is the test's.
+//
+// The servers that did start in a failed attempt may have written to their
+// database. A test that waits for something they would have recorded, such as a
+// job's run, gives each attempt a database of its own (startCountedCluster).
 func onFreshPorts(t *testing.T, n int, start func(ports []int) error) {
 	t.Helper()
 	const attempts = 3

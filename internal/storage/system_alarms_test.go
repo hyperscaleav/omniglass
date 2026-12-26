@@ -358,3 +358,35 @@ func TestASystemAlarmsMessagesNameTheSystem(t *testing.T) {
 		}
 	}
 }
+
+// A system's messages go with the system, so no list is left naming, or linking
+// to, one that was deleted (#3989).
+func TestADeletedSystemTakesItsMessagesWithIt(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	if _, err := f.gw.CreateNotificationTarget(f.ctx, "", storage.NotificationTargetSpec{Name: "hook", Kind: storage.ChannelWebhook,
+		URL: "https://hooks.example.com/ops"}, f.all, storage.SecretUse{}, storage.PeopleUse{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.gw.CreateActionRule(f.ctx, "", storage.ActionRuleSpec{Name: "page-systems", On: []string{"raised"},
+		When: `system != ""`, Targets: []string{"hook"}}, f.all); err != nil {
+		t.Fatal(err)
+	}
+	f.raise(t, "high")
+	count := func() int {
+		ns, err := f.gw.ListNotifications(f.ctx, storage.NotificationFilter{Target: "hook"}, f.all, f.all, storage.RecipientView{All: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(ns)
+	}
+	if got := count(); got != 1 {
+		t.Fatalf("notifications before the delete = %d, want 1", got)
+	}
+	if err := f.gw.DeleteSystem(f.ctx, "", "room-101", f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	if got := count(); got != 0 {
+		t.Fatalf("notifications after the delete = %d, want none", got)
+	}
+}

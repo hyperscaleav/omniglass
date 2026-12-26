@@ -175,10 +175,13 @@ func (p *PG) attachAlarmSlots(ctx context.Context, q querier, alarms []Alarm, co
 	rows, err := q.Query(ctx, with+`
 		select s.alarm_id::text, s.slot_name,
 			coalesce(case when c.id is not null and `+cf.Pred("c.id")+` then c.id::text end, ''),
-			coalesce(case when c.id is not null and `+cf.Pred("c.id")+` then c.name end, ''),
+			coalesce(case when c.id is not null and (p.kind = 'service' or `+cf.Pred("c.id")+`) then c.name end, ''),
+			coalesce(case when c.id is not null and (p.kind = 'service' or `+cf.Pred("c.id")+`) then c.label end, ''),
 			coalesce(case when cs.id is not null and `+sf.Pred("cs.id")+` then cs.id::text end, ''),
-			coalesce(case when cs.id is not null and `+sf.Pred("cs.id")+` then cs.name end, '')
+			coalesce(case when cs.id is not null and `+sf.Pred("cs.id")+` then cs.name end, ''),
+			coalesce(case when cs.id is not null and `+sf.Pred("cs.id")+` then cs.label end, '')
 		from alarm_slot s left join component c on c.id = s.component_id
+		left join product p on p.id = c.product_id
 		left join system cs on cs.id = s.child_system_id
 		where s.alarm_id = any($1::uuid[])
 		  -- a member in no slot, deleted since, leaves nothing to name
@@ -192,7 +195,7 @@ func (p *PG) attachAlarmSlots(ctx context.Context, q querier, alarms []Alarm, co
 	for rows.Next() {
 		var id string
 		var s AlarmSlot
-		if err := rows.Scan(&id, &s.Slot, &s.ComponentID, &s.ComponentName, &s.ChildSystemID, &s.ChildSystemName); err != nil {
+		if err := rows.Scan(&id, &s.Slot, &s.ComponentID, &s.ComponentName, &s.ComponentLabel, &s.ChildSystemID, &s.ChildSystemName, &s.ChildLabel); err != nil {
 			return fmt.Errorf("storage: scan alarm slot: %w", err)
 		}
 		by[id] = append(by[id], s)

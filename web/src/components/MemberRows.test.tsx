@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render, fireEvent, screen } from "../testing/render";
+import { render, fireEvent, screen, within } from "../testing/render";
 import MemberRows from "./MemberRows";
 import type { MemberRow } from "../lib/detail";
 import { uuidFor } from "../lib/testids";
@@ -52,6 +52,14 @@ describe("MemberRows", () => {
     expect(screen.getByText("UCC Platform")).toBeTruthy();
     expect(screen.getByText("Meeting service")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  // A service that works but dropped the system says so where an alarm would.
+  it("says a service no longer lists the system, or has yet to", () => {
+    render(() => <MemberRows rows={[row({ service: true, record: "missing" }), row({ id: uuidFor("b"), service: true, record: "never" }),
+      row({ id: uuidFor("c"), service: true, record: "missing", alarm: "The platform is down" })]} groups={[]} onOpen={() => {}} />);
+    const said = (id: string) => within(screen.getByTestId(`member-${id}`)).queryByTestId("freshness")?.textContent;
+    expect([said(C1), said(uuidFor("b")), said(uuidFor("c"))]).toEqual(["missing", "not reported yet", undefined]);
   });
 
   it("opens each row as what it is, a component or a child system (#3645)", () => {

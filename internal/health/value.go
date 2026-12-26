@@ -63,16 +63,19 @@ func Worse(a, b Value) Value {
 }
 
 // Component is a member of a slot as the slot's counts see it: its own
-// health, from its open alarms.
+// health, from its open alarms, and whether it is a service that no longer lists
+// this system (#3756), so does nothing for it however well it is.
 type Component struct {
-	Name  string
-	Value Value
+	Name    string
+	Value   Value
+	Missing bool
 }
 
 // Occupies reports whether this member works: no open alarm on it means
-// outage. A degraded member still works, so it still counts.
+// outage, and it did not drop the system. A degraded member still works, so it
+// still counts.
 func (c Component) Occupies() bool {
-	return c.Value != Outage
+	return c.Value != Outage && !c.Missing
 }
 
 // Slot is a slot and who was put in it. A slot says how many members it
@@ -83,8 +86,7 @@ type Slot struct {
 	Assigned []Component
 }
 
-// Satisfying counts the members that work: none of their open alarms means
-// outage.
+// Satisfying counts the members that work (Occupies).
 func (r Slot) Satisfying() int {
 	n := 0
 	for _, c := range r.Assigned {
@@ -95,12 +97,12 @@ func (r Slot) Satisfying() int {
 	return n
 }
 
-// Healthy counts the members with no open alarm that means outage or
+// Healthy counts the members that work and have no open alarm that means
 // degraded.
 func (r Slot) Healthy() int {
 	n := 0
 	for _, c := range r.Assigned {
-		if c.Value < Degraded {
+		if c.Occupies() && c.Value < Degraded {
 			n++
 		}
 	}

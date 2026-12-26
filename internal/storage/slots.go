@@ -236,7 +236,8 @@ type EffectiveSlot struct {
 	Positions []int
 	// AssignedCount is how many components fill the slot, every one whether
 	// the caller may read it or not, so the staffing reads the same for
-	// everyone who may read the system.
+	// everyone who may read the system. A service that never reported the
+	// system's record does not count yet (#3756).
 	AssignedCount int
 	// Services is each service that fills the slot through its link to the
 	// system (#3756), in position order. A reader of a system sees what serves
@@ -245,8 +246,11 @@ type EffectiveSlot struct {
 }
 
 // SlotService is a service in a slot of a system it is no member of. ID is empty
-// for one the caller may not read. Health, on a health report, is its own.
-type SlotService struct{ ID, Name, Label, Health string }
+// for one the caller may not read, who is told its name and label alone (ADR-3869),
+// and only once it has reported the system. Presence is what it says of the system's
+// record: live, missing, never reported, or unknown while the service is not
+// heard. Health, on a health report, is its own.
+type SlotService struct{ ID, Name, Label, Presence, Health string }
 
 // Assigned reports how many components fill the slot, named or not.
 func (e EffectiveSlot) Assigned() int { return e.AssignedCount }
@@ -634,12 +638,13 @@ func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read, compRe
 		       coalesce((select array_agg(ra.position order by ra.position)
 		                   from `+fillRows+` ra
 		                  where ra.slot_id = slots.id and ra.system_id = sys.id and `+shown+`), '{}') as positions,
-		       (select count(*) from slot_fill ra
-		         where ra.slot_id = slots.id and ra.system_id = sys.id) as assigned_count,
+		       (select count(*) from `+fillRows+` ra
+		         where ra.slot_id = slots.id and ra.system_id = sys.id and ra.presence <> '`+presenceNeverReported+`') as assigned_count,
 		       slots.holds, `+slotStandardsSQL("slots.id")+`,
-		       coalesce((select jsonb_agg(jsonb_build_object('ID', case when `+comp.Pred("ra.component_id")+` then ac.id::text else '' end, 'Name', ac.name, 'Label', coalesce(ac.label, '')) order by ra.position)
+		       coalesce((select jsonb_agg(jsonb_build_object('ID', case when `+comp.Pred("ra.component_id")+` then ac.id::text else '' end, 'Name', ac.name, 'Label', coalesce(ac.label, ''), 'Presence', case when `+comp.Pred("ra.component_id")+` then `+slotServicePresenceSQL+` else '' end) order by ra.position)
 		                   from `+fillRows+` ra join component ac on ac.id = ra.component_id
-		                  where ra.slot_id = slots.id and ra.system_id = sys.id and ra.is_service), '[]') as services
+		                  where ra.slot_id = slots.id and ra.system_id = sys.id and ra.is_service
+		                    and (ra.presence <> '`+presenceNeverReported+`' or `+comp.Pred("ra.component_id")+`)), '[]') as services
 		from sys, slots
 		left join system_slot_override o on o.slot_id = slots.id and o.system_id = (select id from sys)
 		order by slots.name`, append(append([]any{sys.ID}, comp.Args...), sysf.Args...)...)
@@ -1141,13 +1146,36 @@ func slotOccupantsImage(ctx context.Context, q txQuerier, systemID, slotID, syst
 // or the child system the fill's relationship names (#3636), so a read keeps
 // the shape it had when the fill row held them itself. A component fills through
 // its membership, or, a service, through its link to the system (#3756), and is
-// then no member: is_service says so. Postgres folds the subquery into the outer
+// then no member: is_service says so, and presence what the service says of this
+// system's record. One that never reported the record is not counted as in the slot yet. Postgres folds the subquery into the outer
 // query, so the indexes on the tables still serve a read that names the system.
 const fillRows = `(select f.id, f.system_id, f.slot_id, f.position, f.route_instance, f.created_at, f.membership_relationship_id, f.manages_relationship_id,
 	coalesce(fm.upstream_component_id, fl.upstream_component_id) as component_id, fm.upstream_system_id as child_system_id,
-	f.manages_relationship_id is not null as is_service
+	f.manages_relationship_id is not null as is_service, ` + fillPresenceSQL + ` as presence
 	from slot_fill f left join membership_relationship fm on fm.id = f.membership_relationship_id
 	left join manages_relationship fl on fl.id = f.manages_relationship_id)`
+
+// linksMissingSinceSQL is since when a service lists a system under none of its
+// links, an aggregate over the live rows v of the ones that stand: null while it
+// lists the system under any (#3756). A record made again under a new id leaves the
+// old link missing, and the service has not dropped the system. A live row is there
+// once the service has reported the record.
+const linksMissingSinceSQL = `case when bool_and(v.missing_since is not null) then max(v.missing_since) end`
+
+// fillPresenceSQL is what the service in a slot f says of the system, over every
+// link fl of its that stands: never reported, missing or live, and empty for a
+// member, which fills the slot through no link. A subquery, so a read that does not
+// ask for the presence never works it out. The rules' own read of many systems
+// takes it from one aggregate instead (systemRuleSlotsMany).
+const fillPresenceSQL = `case when f.manages_relationship_id is null then '' else (
+	select case when count(*) = 0 then '` + presenceNeverReported + `' when ` + linksMissingSinceSQL + ` is not null then '` + presenceMissing + `' else '` + presenceLive + `' end
+	from manages_relationship l join manages_relationship_live v on v.relationship_id = l.id
+	where l.downstream_system_id = f.system_id and l.upstream_component_id = fl.upstream_component_id and l.ended_at is null) end`
+
+// slotServicePresenceSQL is the presence a reader is shown of the service c in a
+// slot, ra its row of fillRows: unknown while the service is not heard, as on the
+// relationship itself (readUnheardPresence).
+var slotServicePresenceSQL = `case when ra.presence in ('` + presenceLive + `', '` + presenceMissing + `') and ` + serviceUnheardSQL("ra.component_id") + ` then '` + presenceUnknown + `' else ra.presence end`
 
 // slotPositionLockKey is the advisory-lock key AssignSlot, UnassignSlot and
 // SwapPositions all take on a (system, slot) pair, so position allocation and

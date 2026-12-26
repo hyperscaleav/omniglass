@@ -104,16 +104,18 @@ done
 # tick delivers it a moment later, so the inbox shot is a different page
 # depending on which side of that it lands. Wait for the entries by their
 # alarms' subjects (outpost-silent twice, told to the admins and through the
-# subscription; each device fault once, two of them), and for the count to be six (beside
-# the scene's healed alarm, raised and cleared at seed), so the shot holds the
-# same page every capture. LOUD past the deadline, like the wait above.
+# subscription; each device fault once, two of them), and for the count to be seven (beside
+# the scene's healed alarm, raised and cleared at seed, and the Training Room's
+# Meeting Service slot, empty until its platform's link is approved), so the
+# shot holds the same page every capture. LOUD past the deadline, like the wait above.
 for i in $(seq 1 60); do
   held="$(curl -fsS -H "Authorization: Bearer $LAB_TOKEN" "$LAB_HOST_URL/api/v1/auth/me/notifications" |
     jq '([.notifications[] | select(.transition == "raised" and (.subject | test("Reachability lost|Battery low")))] | length) == 2
       and ([.notifications[] | select(.transition == "raised" and (.subject | test("Outpost silent")))] | length) == 2
-      and (.notifications | length) == 6')"
+      and (.notifications | length) == 7')"
   [ "$held" = true ] && break
-  [ "$i" = 60 ] && { echo "capture: the dev user's inbox did not hold the silent outpost's and the scene's raised entries after 120s" >&2; exit 1; }
+  [ "$i" = 60 ] && { echo "capture: the dev user's inbox did not hold the silent outpost's and the scene's raised entries after 120s. It holds:" >&2
+    curl -fsS -H "Authorization: Bearer $LAB_TOKEN" "$LAB_HOST_URL/api/v1/auth/me/notifications" | jq -r '.notifications[] | "  \(.transition) \(.subject)"' >&2; exit 1; }
   sleep 2
 done
 

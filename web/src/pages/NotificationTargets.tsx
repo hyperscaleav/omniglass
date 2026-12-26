@@ -76,7 +76,7 @@ export const TARGET_HINTS = {
   enabled: "A disabled target is skipped: a rule sending to it queues nothing for it. It can still be tested.",
   test: "Sends one synthetic message (transition test, about no alarm) exactly as a delivery would be sent, and shows what the receiver answered. It records nothing but its audit row.",
   usedBy: "The action rules that send here. A target a rule still sends to cannot be deleted.",
-  recent: "What was sent to this target lately, newest first, about components you can read.",
+  recent: "What was sent to this target lately, newest first, about components and systems you can read.",
 } as const;
 
 function statusPill(enabled: boolean): JSX.Element {
