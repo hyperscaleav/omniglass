@@ -336,7 +336,9 @@ The server accepts hits only for components it handed that outpost, by a closed 
 (`http`, `snmp`, `ssh`, `telnet`, `tcp`, `udp`, `websocket`), and keeps them in memory as a live
 signal (`sim/simhub`). `GET /outposts/{name}/simulation` (`omniglass outpost simulation
 <outpost>`) joins them to the outpost's components, each with a `status`: `running`, `starting`,
-`failed` or `offline`. These are the simulator's own words, so they never borrow reachability's or
+`failed` or `offline`. One more, `elsewhere`, marks a component that another
+one's simulation answers for, where the reader cannot see that other one: the row gives its name and label
+(`served_by`, `served_by_label`) and no status of its own. These are the simulator's own words, so they never borrow reachability's or
 health's values. A simulator silent for a hundred seconds is forgotten, and deleting the outpost
 forgets it at once. Because hits live in one server process, a second replica sees no simulator; that
 is accepted while the server runs as one ([scaling](/developer/architecture/scaling/)).
@@ -468,8 +470,8 @@ applied by the simulator beside its outpost. On its link it is
 and inside it, the named [device faults](#faults-inside-a-component) its family declares.
 
 `PUT /components/{name}/impairment` sets the whole impairment (a field left out reads as zero, so an
-empty set repairs the component) and `GET` reads it. A person reads it with `simulation:read` for any
-component they can read. To set it they need `simulation:update` over the whole fleet, and the write is
+empty set repairs the component) and `GET` reads it. A person reads it with `simulation:read` and sets it with `simulation:update`, each for the components
+[one of their grants covers](/concepts/access/identity-access/#who-may-break-a-simulation), and the write is
 audited. The simulator applies it only when started with
 `--impairments` and holding `NET_ADMIN`: it rewrites its namespace's firewall and traffic shaping
 through netlink, owning one nftables table and one root qdisc on loopback, cleared when it stops. With
@@ -1159,7 +1161,6 @@ status, its impairment and its API surface ([simulation guide](/user-guide/platf
 
 ## Limits today
 
-- **Changing one takes the whole fleet.** An operator given one location or one component reads the simulations there and is refused when they break one, though the console still shows the controls. Tracked in [#4076](https://github.com/hyperscaleav/omniglass/issues/4076).
 - **Session and stream tally.** The outpost's tally covers http, snmp and tcp reachability requests only, so the outpost side of a held session or stream is not reconciled against the simulator. Tracked in [#1661](https://github.com/hyperscaleav/omniglass/issues/1661).
 - **No Helm sidecar.** The simulator does not run as a sidecar in a Kubernetes outpost pod, so a cluster deployment cannot give it the privilege and the real ports that ping needs. Tracked in [#892](https://github.com/hyperscaleav/omniglass/issues/892).
 - **No per-protocol refusal or free pin.** A simulated component cannot refuse one protocol while the others answer, and an operator can hold only the state its family's named faults declare, not any path. Tracked in [#909](https://github.com/hyperscaleav/omniglass/issues/909) and [#2528](https://github.com/hyperscaleav/omniglass/issues/2528).

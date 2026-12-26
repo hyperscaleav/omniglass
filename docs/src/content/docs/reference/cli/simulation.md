@@ -64,7 +64,7 @@ Get the simulated fleet
 omniglass simulation get
 ```
 
-Every outpost a simulator has pulled for since the server started, each with its capabilities, its account of impairments, and the components it simulates within the caller's component read scope, joined to their live hits. A caller sees an outpost's simulator when its component read scope holds at least one component the outpost simulates (an all-scope reader sees all of them); no outpost read is needed. Connected is true when any listed simulator pulled recently. Hits are per server process, not stored. Gated by simulation:read.
+Every outpost a simulator has pulled for since the server started, each with its capabilities, its account of impairments, and the components it simulates that the caller can both open (component:read) and read the simulation of (simulation:read), joined to their live hits. A caller sees an outpost's simulator when at least one of those is on it (an all-scope reader sees all of them); no outpost read is needed. Connected is true when any listed simulator pulled recently. Hits are per server process, not stored. The text of a failed impairment is given only to an all-scope reader, since it names an address. Gated by simulation:read.
 
 Example:
 

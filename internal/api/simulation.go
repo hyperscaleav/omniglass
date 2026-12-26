@@ -2,14 +2,17 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/hyperscaleav/omniglass/internal/collection"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/sim/simhub"
 )
@@ -33,7 +36,9 @@ type simDeviceBody struct {
 	Product         string            `json:"product" doc:"The component's product; its name selects the simulator profile."`
 	Address         string            `json:"address" doc:"The host the component's endpoints target."`
 	Serving         bool              `json:"serving" doc:"Whether the simulator reported serving this component in its latest batch."`
-	Status          string            `json:"status" enum:"running,starting,failed,offline" doc:"What the simulator is doing with the component, most urgent first: offline (its simulator stopped reporting), starting (added since the simulator's last pull, or handed over moments ago), failed (handed to the simulator but not started), running."`
+	Status          string            `json:"status" enum:"running,starting,failed,offline,elsewhere" doc:"What the simulator is doing with the component: elsewhere when another component's simulation answers for it (served_by), so nothing else here is said of it; otherwise, most urgent first, offline (its simulator stopped reporting), starting (added since the simulator's last pull, or handed over moments ago), failed (handed to the simulator but not started), running."`
+	ServedBy        string            `json:"served_by,omitempty" doc:"The component whose simulation answers for this one, by name, when the caller cannot see that one's simulation; a caller who can sees that one's row in place of this."`
+	ServedByLabel   string            `json:"served_by_label,omitempty" doc:"The label of served_by."`
 	Hits            int               `json:"hits" doc:"Connections and requests the simulated component has answered since the server started."`
 	HitsByProtocol  map[string]int    `json:"hits_by_protocol"`
 	LastHitAt       *time.Time        `json:"last_hit_at,omitempty"`
@@ -43,6 +48,7 @@ type simDeviceBody struct {
 	Impaired        bool              `json:"impaired" doc:"Whether the simulator reported applying an impairment to the device in its latest batch."`
 	FaultChoices    []faultChoiceBody `json:"fault_choices,omitempty" doc:"The named faults the device's simulated family declares, which an impairment's faults plant inside it (#3175); absent for a family that declares none."`
 	Faults          []simFaultBody    `json:"faults,omitempty" doc:"The device's settable state paths the simulator reports held off their profile defaults (a display powered off), each with when the server first heard it. In memory, per server process, like the hits."`
+	Actions         []string          `json:"actions,omitempty" doc:"What the caller may do to the simulation: update (break it, repair it and fire operations at it), by the checks those routes make; a UI hint, the server still enforces."`
 }
 
 type simFaultBody struct {
@@ -63,26 +69,149 @@ type simulationOutput struct {
 }
 
 // simulationTarget resolves the component a route reads or changes the
-// simulation of, and returns its id. The component is resolved within the
-// caller's component:read, the scope that can be checked against a component:
-// simulation is a fleet-wide resource (internal/scope), so its own set names no
-// component, and the gateway refuses to compare the two (#4066). One the caller
-// cannot read is the 404 a missing one is.
-//
-// A read asks nothing more: the route's gate already holds simulation:read. A
-// change takes the action over the whole fleet, the one shape of grant that
-// confers an action on a fleet-wide resource, so a caller who can read the
-// component and holds the action on less is refused with a 403.
+// simulation of, and returns its id. The component is found within the caller's
+// component:read, and the action is then checked over the grants that carry
+// that very action (simulation:read or simulation:update, resolved on the
+// component tier), so what one grant shows and another allows never adds up to
+// more than either (#4089). One the caller cannot open is the 404 a missing one
+// is; one they can open and may not read or change the simulation of is a 403.
 func simulationTarget(ctx context.Context, a *authenticator, gw storage.Gateway, ref, action string) (string, error) {
-	read := a.scopeFor(ctx, "component", "read")
-	id, err := gw.ResolveActionTarget(ctx, "component", ref, read, read)
+	id, err := gw.ResolveActionTarget(ctx, "component", ref, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "simulation", action))
+	if errors.Is(err, storage.ErrComponentForbidden) {
+		return "", huma.Error403Forbidden(fmt.Sprintf("you can open this component, but no grant of yours carries simulation:%s for it", action))
+	}
 	if err != nil {
 		return "", mapComponentErr(err)
 	}
-	if action != "read" && !a.scopeFor(ctx, "simulation", action).All {
-		return "", huma.Error403Forbidden(fmt.Sprintf("changing a simulated component takes simulation:%s over the whole fleet: a grant on one component, system or location does not carry it", action))
-	}
 	return id, nil
+}
+
+// simulationDevice is the outpost that simulates a component and the device
+// whose simulation answers for it, among those the scopes show: its own, or
+// another component's when its endpoint is aimed at that one's address (#2461).
+// No outpost means it is not simulated; no device, that the scopes show none.
+func simulationDevice(ctx context.Context, gw storage.Gateway, id string, read, simRead scope.Set) (string, storage.SimDevice, error) {
+	outpost, err := gw.ComponentSimOutpost(ctx, id)
+	if err != nil || outpost == "" {
+		return "", storage.SimDevice{}, err
+	}
+	devices, err := gw.OutpostSimDevices(ctx, outpost, read, simRead)
+	if err != nil {
+		return "", storage.SimDevice{}, err
+	}
+	for _, d := range devices {
+		if d.ComponentID == id || slices.ContainsFunc(d.Aliases, func(al storage.SimAlias) bool { return al.ComponentID == id }) {
+			return outpost, d, nil
+		}
+	}
+	return outpost, storage.SimDevice{}, nil
+}
+
+// simChange is a simulated component a caller may change: the component they
+// named, and the device whose simulation answers for it, which is another
+// component's when its endpoint is aimed at that one's address (#2461).
+type simChange struct {
+	id, outpost string
+	device      storage.SimDevice
+}
+
+// lands is the component the change is made to: the one that answers.
+func (c *simChange) lands() string {
+	if c.device.ComponentID != "" {
+		return c.device.ComponentID
+	}
+	return c.id
+}
+
+// simulationChange resolves what a change to ref lands on and checks the caller
+// may make it there: on the component itself, and, when another component's
+// simulation answers for it, on that one too, so no one breaks a component
+// outside their reach through one inside it (ADR-4076). Who answers is read over
+// the whole outpost, since the caller may not be able to see it; the refusal
+// says another component answers and nothing of which.
+func simulationChange(ctx context.Context, a *authenticator, gw storage.Gateway, ref string) (*simChange, error) {
+	id, err := simulationTarget(ctx, a, gw, ref, "update")
+	if err != nil {
+		return nil, err
+	}
+	all := scope.Set{All: true}
+	outpost, device, err := simulationDevice(ctx, gw, id, all, all)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("resolve component simulation")
+	}
+	c := &simChange{id: id, outpost: outpost, device: device}
+	if c.lands() == id {
+		return c, nil
+	}
+	may, err := simChangeable(ctx, a, gw, []storage.SimDevice{device})
+	if err != nil {
+		return nil, err
+	}
+	if !may[device.ComponentID] {
+		return nil, huma.Error403Forbidden("another component's simulation answers for this one, and no grant of yours carries simulation:update for that one")
+	}
+	return c, nil
+}
+
+// simChangeable is which of devices the caller may change, by component id: the
+// check simulationChange makes, run over a list with nothing written, so the
+// console offers a change only where the server takes it. A device another
+// component's simulation answers for needs that one too.
+func simChangeable(ctx context.Context, a *authenticator, gw storage.Gateway, devices []storage.SimDevice) (map[string]bool, error) {
+	ids := make([]string, 0, len(devices))
+	for _, d := range devices {
+		ids = append(ids, d.ComponentID)
+		if d.AnsweredBy != nil {
+			ids = append(ids, d.AnsweredBy.ComponentID)
+		}
+	}
+	update, err := gw.InScopeIDs(ctx, "component", ids, a.scopeFor(ctx, "simulation", "update"))
+	if err != nil {
+		return nil, huma.Error500InternalServerError("resolve simulation actions")
+	}
+	if len(update) == 0 {
+		return update, nil
+	}
+	open, err := gw.InScopeIDs(ctx, "component", ids, a.scopeFor(ctx, "component", "read"))
+	if err != nil {
+		return nil, huma.Error500InternalServerError("resolve simulation actions")
+	}
+	may := func(id string) bool { return update[id] && open[id] }
+	out := make(map[string]bool, len(devices))
+	for _, d := range devices {
+		ok := may(d.ComponentID) && (d.AnsweredBy == nil || may(d.AnsweredBy.ComponentID))
+		// A component two outposts serve is in the list twice, and another may
+		// answer for it on one of them. A change is made to the component, not to
+		// a row, so it is offered only where every row allows it.
+		if was, seen := out[d.ComponentID]; seen {
+			ok = ok && was
+		}
+		out[d.ComponentID] = ok
+	}
+	return out, nil
+}
+
+// seesEverySimulation is whether the caller reads the simulation of every
+// component: both the component and its simulation, over the whole fleet. The
+// reads whose totals span every component take it.
+func seesEverySimulation(ctx context.Context, a *authenticator) bool {
+	return a.scopeFor(ctx, "component", "read").All && a.scopeFor(ctx, "simulation", "read").All
+}
+
+// simulationView is simulationBody for a caller: each device with what they may
+// do to it, and, for one who does not see every simulated component, the last
+// apply's error without its text, which names the address it failed on.
+func simulationView(ctx context.Context, a *authenticator, may map[string]bool, devices []storage.SimDevice, st simhub.Status, seen bool) *simulationOutput {
+	out := simulationBody(devices, st, seen, time.Now())
+	if out.Body.Impairments.Error != "" && !seesEverySimulation(ctx, a) {
+		out.Body.Impairments.Error = "the simulator could not apply an impairment"
+	}
+	for i := range out.Body.Devices {
+		if may[out.Body.Devices[i].ComponentID] {
+			out.Body.Devices[i].Actions = []string{"update"}
+		}
+	}
+	return out
 }
 
 func registerSimulationRoutes(api huma.API, a *authenticator, gw storage.Gateway, status SimStatusFunc) {
@@ -91,12 +220,12 @@ func registerSimulationRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		Method:      http.MethodGet,
 		Path:        "/outposts/{name}/simulation",
 		Summary:     "Get an outpost's simulator",
-		Description: "The devices a simulator beside the outpost serves (each component with an endpoint placed on the outpost, within the caller's component read scope), joined to the hits the server has seen and the simulator's capabilities. Hits are live and per server process, not stored. Requires an all-scope outpost read. Gated by outpost:read.",
+		Description: "The devices a simulator beside the outpost serves (each component with an endpoint placed on the outpost, for the components the caller can open and holds simulation:read on a grant covering), joined to the hits the server has seen and the simulator's capabilities. Hits are live and per server process, not stored. Requires an all-scope outpost read. Gated by outpost:read.",
 	}, "outpost", "read"), func(ctx context.Context, in *outpostPathInput) (*simulationOutput, error) {
 		if _, err := gw.GetOutpost(ctx, in.Name, a.scopeFor(ctx, "outpost", "read")); err != nil {
 			return nil, mapOutpostErr(err)
 		}
-		devices, err := gw.OutpostSimDevices(ctx, in.Name, a.scopeFor(ctx, "component", "read"))
+		devices, err := gw.OutpostSimDevices(ctx, in.Name, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "simulation", "read"))
 		if err != nil {
 			return nil, huma.Error500InternalServerError("get outpost simulation")
 		}
@@ -105,7 +234,11 @@ func registerSimulationRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		if status != nil {
 			st, seen = status(in.Name)
 		}
-		return simulationBody(devices, st, seen, time.Now()), nil
+		may, err := simChangeable(ctx, a, gw, devices)
+		if err != nil {
+			return nil, err
+		}
+		return simulationView(ctx, a, may, devices, st, seen), nil
 	})
 }
 
@@ -136,6 +269,11 @@ func simulationBody(devices []storage.SimDevice, st simhub.Status, seen bool, no
 	}
 	out.Body.Devices = make([]simDeviceBody, 0, len(devices))
 	for _, d := range devices {
+		if d.AnsweredBy != nil {
+			out.Body.Devices = append(out.Body.Devices, simDeviceBody{ComponentID: d.ComponentID, Component: d.Name, Product: d.Product, Address: d.Address,
+				Status: "elsewhere", ServedBy: d.AnsweredBy.Name, ServedByLabel: d.AnsweredBy.Label, HitsByProtocol: map[string]int{}})
+			continue
+		}
 		b := simDeviceBody{ComponentID: d.ComponentID, Component: d.Name, Product: d.Product, Address: d.Address, FaultChoices: faultChoices(d.Product),
 			Serving: st.Serving[d.ComponentID], HitsByProtocol: map[string]int{}, Impaired: impaired[d.ComponentID],
 			Status: simState(out.Body.Connected, st.Listed[d.ComponentID], st.Serving[d.ComponentID], now.Sub(st.ListedSince[d.ComponentID]))}

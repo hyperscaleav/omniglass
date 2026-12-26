@@ -128,9 +128,9 @@ func registerPlatformSimulationView(api huma.API, a *authenticator, gw storage.G
 		Method:      http.MethodGet,
 		Path:        "/views/platform/simulation",
 		Summary:     "Read what each simulator saw against what the platform collected",
-		Description: "Returns the read behind the Platform health page's simulation section: one row per outpost with a connected simulator, read over a sliding window the server brackets each minute by default (bracket_seconds). Each gap is a loss ratio (count over what went into the hop, 0 healthy, null when nothing did), its masking term and how to read it: impaired under an applied impairment, restarted while the window holds a restart or a change to the fleet the simulator serves, otherwise loss. Beside them, the receipts counted for the window, each protocol's received and answered counts, service-time quantiles and in-flight high water, and each simulated component's requests. An outpost reads warming up until the server holds a full window. The devices are unplaced simulator state, so the read needs a fleet-wide component:read; short of that it answers not found. Gated by simulation:read.",
+		Description: "Returns the read behind the Platform health page's simulation section: one row per outpost with a connected simulator, read over a sliding window the server brackets each minute by default (bracket_seconds). Each gap is a loss ratio (count over what went into the hop, 0 healthy, null when nothing did), its masking term and how to read it: impaired under an applied impairment, restarted while the window holds a restart or a change to the fleet the simulator serves, otherwise loss. Beside them, the receipts counted for the window, each protocol's received and answered counts, service-time quantiles and in-flight high water, and each simulated component's requests. An outpost reads warming up until the server holds a full window. The devices are unplaced simulator state, so the read needs component:read and simulation:read over the whole fleet; short of that it answers not found. Gated by simulation:read.",
 	}, "simulation", "read"), func(ctx context.Context, _ *struct{}) (*platformSimulationViewOutput, error) {
-		if !a.scopeFor(ctx, "component", "read").All {
+		if !seesEverySimulation(ctx, a) {
 			return nil, huma.Error404NotFound("not found")
 		}
 		out := &platformSimulationViewOutput{}
@@ -145,7 +145,7 @@ func registerPlatformSimulationView(api huma.API, a *authenticator, gw storage.G
 		out.Body.WindowSeconds = int(ring.Length() / time.Second)
 		for _, w := range ring.Windows() {
 			names := map[string]string{}
-			devs, err := gw.OutpostSimDevices(ctx, w.Outpost, scope.Set{All: true})
+			devs, err := gw.OutpostSimDevices(ctx, w.Outpost, scope.Set{All: true}, scope.Set{All: true})
 			if err != nil {
 				log.ErrorContext(ctx, "read platform simulation view", "outpost", w.Outpost, "error", err)
 				return nil, huma.Error500InternalServerError("read platform simulation view")

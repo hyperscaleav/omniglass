@@ -9,6 +9,7 @@ import Eyebrow from "./Eyebrow";
 import FieldRow from "./FieldRow";
 import InfoTip from "./InfoTip";
 import KVStacked from "./KVStacked";
+import SimAnsweredBy from "./SimAnsweredBy";
 import SimStatusBadge from "./SimStatusBadge";
 import SimFaultChip from "./SimFaultChip";
 import Tabs from "./ui/Tabs";
@@ -34,6 +35,7 @@ import {
   hitsByProtocol,
   impairmentQuery,
   isImpaired,
+  mayChangeSim,
   parseImpairment,
   sameImpairment,
   setImpairment,
@@ -125,13 +127,13 @@ const KV_GRID = "grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3";
 
 function ComponentBody(props: { id: string; onRemoved: () => void }): JSX.Element {
   const me = useMe();
-  const canImpair = () => can(me.data, "simulation", "update");
   const canReclassify = () => can(me.data, "component", "update");
   const canRemove = () => can(me.data, "component", "delete");
 
   // Status refreshes on its own so hits climb while the drawer is open.
   const sim = useRead(componentSimQuery, () => [props.id] as const, { refetchInterval: 2_000, retry: false });
   const imp = useRead(impairmentQuery, () => [props.id] as const, { retry: false });
+  const canImpair = () => mayChangeSim(sim.data?.activity);
 
   const [err, setErr] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
@@ -264,6 +266,9 @@ function ComponentBody(props: { id: string; onRemoved: () => void }): JSX.Elemen
       <Show when={sim.data}>
         {(s) => (
           <Show when={s().simulated} fallback={<p class="text-sm text-muted">This component is not simulated.</p>}>
+            <Show when={!s().served_by || s().served_by_id} fallback={
+              <KVStacked label="Served by" value={<SimAnsweredBy sim={s()} />} />
+            }>
             <FaultSection sim={s()} id={props.id} />
             <Tabs tabs={DRAWER_TABS} value={tab()} onChange={chooseDrawerTab} label="Simulated component" variant="border" panelClass="flex flex-col gap-6 pt-4 focus:outline-none">
               {(t) => (
@@ -287,6 +292,7 @@ function ComponentBody(props: { id: string; onRemoved: () => void }): JSX.Elemen
                 </>
               )}
             </Tabs>
+            </Show>
           </Show>
         )}
       </Show>

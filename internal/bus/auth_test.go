@@ -46,7 +46,7 @@ func (f fakeStore) EndTableInstances(context.Context, time.Time) (storage.TableI
 func (f fakeStore) DiscoverSwitchPorts(context.Context, time.Time) (storage.DependencyDiscovery, error) {
 	return storage.DependencyDiscovery{}, nil
 }
-func (f fakeStore) OutpostSimDevices(context.Context, string, scope.Set) ([]storage.SimDevice, error) {
+func (f fakeStore) OutpostSimDevices(context.Context, string, scope.Set, scope.Set) ([]storage.SimDevice, error) {
 	return nil, nil
 }
 func (f fakeStore) WorklistChanges(context.Context) (<-chan string, error) { return nil, nil }

@@ -72,7 +72,7 @@ func TestSimImpairment(t *testing.T) {
 	if got, err := gw.GetSimImpairment(ctx, id); err != nil || !got.Equal(want) {
 		t.Fatalf("read back %+v (%v), want %+v", got, err, want)
 	}
-	devs, err := gw.OutpostSimDevices(ctx, "edge", all)
+	devs, err := gw.OutpostSimDevices(ctx, "edge", all, all)
 	if err != nil || len(devs) != 1 || devs[0].Impairment == nil || !devs[0].Impairment.Equal(want) {
 		t.Fatalf("device list = %+v (%v), want the impairment carried", devs, err)
 	}
@@ -97,7 +97,7 @@ func TestSimImpairment(t *testing.T) {
 	if _, err := gw.SetSimImpairment(ctx, "", id, impair.Impairment{LossPct: 0.004}); err != nil {
 		t.Fatal(err)
 	}
-	if devs, _ := gw.OutpostSimDevices(ctx, "edge", all); devs[0].Impairment != nil {
+	if devs, _ := gw.OutpostSimDevices(ctx, "edge", all, all); devs[0].Impairment != nil {
 		t.Fatalf("a cleared device still carries %+v", devs[0].Impairment)
 	}
 	var audits int
@@ -145,5 +145,72 @@ func TestSimAddressLockSerializes(t *testing.T) {
 	}
 	if overlap || len(inside) != 2 {
 		t.Fatalf("overlap %v, entered %d times", overlap, len(inside))
+	}
+}
+
+// TestAPushingServiceIsBrokenOnlyThroughItsOwnComponent holds #4076 for the
+// services no outpost lists: the simulator asks for them by name, names repeat
+// between locations, and what is broken on a component of the same name
+// elsewhere must not reach the service. The service's own user, granted on its
+// component by the lab's seed, says which component is the service's.
+func TestAPushingServiceIsBrokenOnlyThroughItsOwnComponent(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, storagetest.NewDSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	all := scope.Set{All: true}
+	const name = "booking"
+	ids := map[string]string{}
+	for _, loc := range []string{"other", "hq"} { // the other's is the older of the two
+		if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: loc, LocationType: "building"}, all, all); err != nil {
+			t.Fatal(err)
+		}
+		c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name, LocationName: &loc}, all, all, all, all, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[loc] = c.ID
+	}
+	if err := gw.EnsureRole(ctx, "", storage.Role{Name: "pusher", Permissions: []string{"telemetry:push"}}); err != nil {
+		t.Fatal(err)
+	}
+	service, err := gw.EnsureMachine(ctx, "", name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.CreateGrant(ctx, "", service, storage.GrantSpec{Role: "pusher", ScopeKind: "component", ScopeID: ids["hq"], ScopeOp: scope.OpSelf}, all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.SetSimImpairment(ctx, "", ids["other"], impair.Impairment{Unplugged: true}); err != nil {
+		t.Fatal(err)
+	}
+	// A grant on another component does not make that one the service.
+	display, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "display"}, all, all, all, all, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.CreateGrant(ctx, "", service, storage.GrantSpec{Role: "viewer", ScopeKind: "component", ScopeID: display.ID, ScopeOp: scope.OpSelf}, all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.SetSimImpairment(ctx, "", display.ID, impair.Impairment{Unplugged: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := gw.PusherSimImpairments(ctx, []string{name}); err != nil || len(got) != 0 {
+		t.Errorf("breaking another location's component broke the service: %v (%v)", got, err)
+	}
+	if _, err := gw.SetSimImpairment(ctx, "", ids["hq"], impair.Impairment{LatencyMs: 40}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := gw.PusherSimImpairments(ctx, []string{name}); err != nil || got[name].LatencyMs != 40 || got[name].Unplugged {
+		t.Errorf("the service reads as %+v (%v), want its own component's 40 ms", got, err)
 	}
 }

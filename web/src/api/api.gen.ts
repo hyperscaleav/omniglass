@@ -3567,7 +3567,7 @@ export type ImpairmentFields = {
 };
 
 /**
- * What the simulator is doing with the component, most urgent first: offline (its simulator stopped reporting), starting (added since the simulator's last pull, or handed over moments ago), failed (handed to the simulator but not started), running.
+ * What the simulator is doing with the component: elsewhere when another component's simulation answers for it (served_by), so nothing else here is said of it; otherwise, most urgent first, offline (its simulator stopped reporting), starting (added since the simulator's last pull, or handed over moments ago), failed (handed to the simulator but not started), running.
  */
 export type SimDeviceBodyStatus = typeof SimDeviceBodyStatus[keyof typeof SimDeviceBodyStatus];
 
@@ -3577,11 +3577,17 @@ export const SimDeviceBodyStatus = {
   starting: 'starting',
   failed: 'failed',
   offline: 'offline',
+  elsewhere: 'elsewhere',
 } as const;
 
 export type SimDeviceBodyHitsByProtocol = {[key: string]: number};
 
 export type SimDeviceBody = {
+  /**
+     * What the caller may do to the simulation: update (break it, repair it and fire operations at it), by the checks those routes make; a UI hint, the server still enforces.
+     * @nullable
+     */
+  actions?: string[] | null;
   /** The host the component's endpoints target. */
   address: string;
   /** The component's name. */
@@ -3610,9 +3616,13 @@ export type SimDeviceBody = {
   last_protocol?: string;
   /** The component's product; its name selects the simulator profile. */
   product: string;
+  /** The component whose simulation answers for this one, by name, when the caller cannot see that one's simulation; a caller who can sees that one's row in place of this. */
+  served_by?: string;
+  /** The label of served_by. */
+  served_by_label?: string;
   /** Whether the simulator reported serving this component in its latest batch. */
   serving: boolean;
-  /** What the simulator is doing with the component, most urgent first: offline (its simulator stopped reporting), starting (added since the simulator's last pull, or handed over moments ago), failed (handed to the simulator but not started), running. */
+  /** What the simulator is doing with the component: elsewhere when another component's simulation answers for it (served_by), so nothing else here is said of it; otherwise, most urgent first, offline (its simulator stopped reporting), starting (added since the simulator's last pull, or handed over moments ago), failed (handed to the simulator but not started), running. */
   status: SimDeviceBodyStatus;
 };
 
@@ -3715,10 +3725,12 @@ export type ComponentSimOutputBody = {
   outpost?: string;
   product?: string;
   profile?: string;
-  /** The simulated component that answers for this one, when this component's endpoint is aimed at that component's address: it is served by that simulation and is not a simulation of its own (everything else here is that device's). */
+  /** The simulated component that answers for this one, when this component's endpoint is aimed at that component's address: it is served by that simulation and is not a simulation of its own (everything else here is that device's). A caller who cannot see that component's simulation gets its name and label alone: no served_by_id, activity or surface. */
   served_by?: string;
   /** The uuid of served_by, the address the console opens it by (names repeat across locations). */
   served_by_id?: string;
+  /** The label of served_by. */
+  served_by_label?: string;
   /** The component has an endpoint on an outpost and a product a profile simulates. */
   simulated: boolean;
   summary?: string;
@@ -12343,7 +12355,7 @@ export type SimCapabilities = {
 export type SimOutpostBody = {
   capabilities: SimCapabilities;
   /**
-     * The components the simulator serves, in the caller's component read scope, with their live hits.
+     * The components the simulator serves, the caller may open and read the simulation of, with their live hits.
      * @nullable
      */
   components: SimDeviceBody[] | null;
@@ -19918,7 +19930,7 @@ export const getGetComponentImpairmentUrl = (name: string,) => {
 }
 
 /**
- * The impairment an operator set on a simulated component (unplugged, or a degraded link, and the named faults planted inside it), applied by the simulator beside its outpost when that simulator runs with impairments and NET_ADMIN. A healthy device reads all zero. Gated by simulation:read; the component resolves within the caller's component read scope.
+ * The impairment an operator set on a simulated component (unplugged, or a degraded link, and the named faults planted inside it), applied by the simulator beside its outpost when that simulator runs with impairments and NET_ADMIN. A healthy device reads all zero. Gated by simulation:read, which must reach the component: one outside the caller's component:read is a non-disclosing 404, and one it can open without simulation:read covering it is a 403. When another component's simulation answers for this one, what is broken on that one, for a caller who may read it; for anyone else it reads all zero, since nothing stored on this one is applied.
  * @summary Get what is broken on a simulated component
  */
 export const getComponentImpairment = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getComponentImpairmentResponse> => {
@@ -19962,7 +19974,7 @@ export const getSetComponentImpairmentUrl = (name: string,) => {
 }
 
 /**
- * Sets what is broken on a simulated component: unplugged, or a link with added latency, jitter, loss or a rate limit, and named faults inside it that its simulated family declares (a lamp near the end of its life, a filter due, no signal on an input), which the simulator holds on the component's state until they are cleared. It replaces the whole impairment, so a field left out reads as zero (setting a latency on an unplugged device plugs it back in); an empty body repairs it. Returns the impairment as stored, loss rounded to hundredths. Audited. The simulator beside the component's outpost applies it on its next pull. Gated by simulation:update, which must be held over the whole fleet: a component outside the caller's component:read is a non-disclosing 404, and one it can read with simulation:update on less than the fleet is a 403. Jitter above latency, a value outside its range, a fault the component's family does not declare, a fault twice, or an input its fault does not offer is a 422.
+ * Sets what is broken on a simulated component: unplugged, or a link with added latency, jitter, loss or a rate limit, and named faults inside it that its simulated family declares (a lamp near the end of its life, a filter due, no signal on an input), which the simulator holds on the component's state until they are cleared. It replaces the whole impairment, so a field left out reads as zero (setting a latency on an unplugged device plugs it back in); an empty body repairs it. Returns the impairment as stored, loss rounded to hundredths. Audited. The simulator beside the component's outpost applies it on its next pull. Gated by simulation:update, which must reach the component: one outside the caller's component:read is a non-disclosing 404, and one it can open without simulation:update covering it is a 403. When another component's simulation answers for this one, the caller needs the same on that one too, or it is a 403, and the change is stored on that one. Jitter above latency, a value outside its range, a fault the component's family does not declare, a fault twice, or an input its fault does not offer is a 422.
  * @summary Break or repair a simulated component
  */
 export const setComponentImpairment = async (name: string,
@@ -20886,7 +20898,7 @@ export const getGetComponentSimulationUrl = (name: string,) => {
 }
 
 /**
- * Whether a component is simulated (it has an endpoint on an outpost and a product a simulator profile simulates) and, when it is, its outpost, address, live hits and impairment, the products its profile simulates, and its full API surface: every protocol surface, with its HTTP routes, commands and SNMP OIDs. A component that is not simulated reads simulated false. Gated by simulation:read; the component resolves within the caller's component read scope.
+ * Whether a component is simulated (it has an endpoint on an outpost and a product a simulator profile simulates) and, when it is, its outpost, address, live hits and impairment, the products its profile simulates, and its full API surface: every protocol surface, with its HTTP routes, commands and SNMP OIDs. A component that is not simulated reads simulated false. Gated by simulation:read, which must reach the component: one outside the caller's component:read is a non-disclosing 404, and one it can open without simulation:read covering it is a 403.
  * @summary Get a component's simulation
  */
 export const getComponentSimulation = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getComponentSimulationResponse> => {
@@ -20930,7 +20942,7 @@ export const getFireComponentSimulationUrl = (name: string,) => {
 }
 
 /**
- * Asks the simulator beside the component's outpost to run one operation against the simulated component, on one of its protocol surfaces: an HTTP call, a command line (SSH, Telnet, TCP) or an SNMP get, and returns its answer. The simulator answers from the component's live state in process, as its listeners would, so a command's change sticks and the collector sees it; an impairment does not stop it. Audited. Gated by simulation:update, which must be held over the whole fleet: a component outside the caller's component:read is a non-disclosing 404, and one it can read with simulation:update on less than the fleet is a 403. A component that is not simulated is a 409, a surface it does not serve a 422, and no simulator answering a 503.
+ * Asks the simulator beside the component's outpost to run one operation against the simulated component, on one of its protocol surfaces: an HTTP call, a command line (SSH, Telnet, TCP) or an SNMP get, and returns its answer. The simulator answers from the component's live state in process, as its listeners would, so a command's change sticks and the collector sees it; an impairment does not stop it. Audited. Gated by simulation:update, which must reach the component: one outside the caller's component:read is a non-disclosing 404, and one it can open without simulation:update covering it is a 403. When another component's simulation answers for this one, the caller needs the same on that one too, or it is a 403. A component that is not simulated is a 409, a surface it does not serve a 422, too many operations in flight at once (the caller's own, or everyone's) a 429, and no simulator answering a 503.
  * @summary Fire an operation at a simulated component
  */
 export const fireComponentSimulation = async (name: string,
@@ -26558,7 +26570,7 @@ export const getGetOutpostSimulationUrl = (name: string,) => {
 }
 
 /**
- * The devices a simulator beside the outpost serves (each component with an endpoint placed on the outpost, within the caller's component read scope), joined to the hits the server has seen and the simulator's capabilities. Hits are live and per server process, not stored. Requires an all-scope outpost read. Gated by outpost:read.
+ * The devices a simulator beside the outpost serves (each component with an endpoint placed on the outpost, for the components the caller can open and holds simulation:read on a grant covering), joined to the hits the server has seen and the simulator's capabilities. Hits are live and per server process, not stored. Requires an all-scope outpost read. Gated by outpost:read.
  * @summary Get an outpost's simulator
  */
 export const getOutpostSimulation = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getOutpostSimulationResponse> => {
@@ -26602,7 +26614,7 @@ export const getGetOutpostSimulationObservationUrl = (name: string,) => {
 }
 
 /**
- * What the simulated endpoints beside an outpost saw arrive and how each request settled, and what the outpost tallied sending, read in that order: the simulator, then the outpost, then the simulator again, so a request in transit between reads is never a false gap. A scale lab reconciles the three. Totals are per protocol with a capped sample of device ids, bounded at any fleet size, and count since each process started. Gated by simulation:read, and only for a caller whose component read scope is all, since the totals span every component the outpost simulates. An outpost that does not exist is a 404; no simulator answering, or the outpost not answering, a 503.
+ * What the simulated endpoints beside an outpost saw arrive and how each request settled, and what the outpost tallied sending, read in that order: the simulator, then the outpost, then the simulator again, so a request in transit between reads is never a false gap. A scale lab reconciles the three. Totals are per protocol with a capped sample of device ids, bounded at any fleet size, and count since each process started. Gated by simulation:read, and only for a caller who holds it and component:read over the whole fleet, since the totals span every component the outpost simulates. An outpost that does not exist is a 404; no simulator answering, or the outpost not answering, a 503.
  * @summary Get an outpost's endpoint observation
  */
 export const getOutpostSimulationObservation = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getOutpostSimulationObservationResponse> => {
@@ -29229,7 +29241,7 @@ export const getGetSimulationUrl = () => {
 }
 
 /**
- * Every outpost a simulator has pulled for since the server started, each with its capabilities, its account of impairments, and the components it simulates within the caller's component read scope, joined to their live hits. A caller sees an outpost's simulator when its component read scope holds at least one component the outpost simulates (an all-scope reader sees all of them); no outpost read is needed. Connected is true when any listed simulator pulled recently. Hits are per server process, not stored. Gated by simulation:read.
+ * Every outpost a simulator has pulled for since the server started, each with its capabilities, its account of impairments, and the components it simulates that the caller can both open (component:read) and read the simulation of (simulation:read), joined to their live hits. A caller sees an outpost's simulator when at least one of those is on it (an all-scope reader sees all of them); no outpost read is needed. Connected is true when any listed simulator pulled recently. Hits are per server process, not stored. The text of a failed impairment is given only to an all-scope reader, since it names an address. Gated by simulation:read.
  * @summary Get the simulated fleet
  */
 export const getSimulation = async ( options?: Parameters<typeof ogFetch>[1]): Promise<getSimulationResponse> => {
@@ -36938,7 +36950,7 @@ export const getGetPlatformSimulationViewUrl = () => {
 }
 
 /**
- * Returns the read behind the Platform health page's simulation section: one row per outpost with a connected simulator, read over a sliding window the server brackets each minute by default (bracket_seconds). Each gap is a loss ratio (count over what went into the hop, 0 healthy, null when nothing did), its masking term and how to read it: impaired under an applied impairment, restarted while the window holds a restart or a change to the fleet the simulator serves, otherwise loss. Beside them, the receipts counted for the window, each protocol's received and answered counts, service-time quantiles and in-flight high water, and each simulated component's requests. An outpost reads warming up until the server holds a full window. The devices are unplaced simulator state, so the read needs a fleet-wide component:read; short of that it answers not found. Gated by simulation:read.
+ * Returns the read behind the Platform health page's simulation section: one row per outpost with a connected simulator, read over a sliding window the server brackets each minute by default (bracket_seconds). Each gap is a loss ratio (count over what went into the hop, 0 healthy, null when nothing did), its masking term and how to read it: impaired under an applied impairment, restarted while the window holds a restart or a change to the fleet the simulator serves, otherwise loss. Beside them, the receipts counted for the window, each protocol's received and answered counts, service-time quantiles and in-flight high water, and each simulated component's requests. An outpost reads warming up until the server holds a full window. The devices are unplaced simulator state, so the read needs component:read and simulation:read over the whole fleet; short of that it answers not found. Gated by simulation:read.
  * @summary Read what each simulator saw against what the platform collected
  */
 export const getPlatformSimulationView = async ( options?: Parameters<typeof ogFetch>[1]): Promise<getPlatformSimulationViewResponse> => {

@@ -55,7 +55,7 @@ type simOutpostBody struct {
 	LastSeen     time.Time                      `json:"last_seen"`
 	Capabilities collection.SimCapabilities     `json:"capabilities"`
 	Impairments  collection.SimImpairmentStatus `json:"impairments"`
-	Components   []simDeviceBody                `json:"components" doc:"The components the simulator serves, in the caller's component read scope, with their live hits."`
+	Components   []simDeviceBody                `json:"components" doc:"The components the simulator serves, the caller may open and read the simulation of, with their live hits."`
 }
 
 type simFleetOutput struct {
@@ -153,20 +153,21 @@ func tickInterval(d time.Duration) string {
 
 type componentSimOutput struct {
 	Body struct {
-		Simulated   bool                           `json:"simulated" doc:"The component has an endpoint on an outpost and a product a profile simulates."`
-		Outpost     string                         `json:"outpost,omitempty"`
-		ServedByID  string                         `json:"served_by_id,omitempty" doc:"The uuid of served_by, the address the console opens it by (names repeat across locations)."`
-		ServedBy    string                         `json:"served_by,omitempty" doc:"The simulated component that answers for this one, when this component's endpoint is aimed at that component's address: it is served by that simulation and is not a simulation of its own (everything else here is that device's)."`
-		Connected   bool                           `json:"connected" doc:"The outpost's simulator pulled recently."`
-		Activity    *simDeviceBody                 `json:"activity,omitempty" doc:"What the simulator reports for the component: serving, hits, and its impairment."`
-		Product     string                         `json:"product,omitempty"`
-		Profile     string                         `json:"profile,omitempty"`
-		Address     string                         `json:"address,omitempty"`
-		Summary     string                         `json:"summary,omitempty"`
-		Variants    []string                       `json:"variants,omitempty" doc:"The products the same profile simulates; changing among them keeps the component's endpoints valid."`
-		Impairments collection.SimImpairmentStatus `json:"impairments"`
-		Surface     []simSurfaceBody               `json:"surface,omitempty" doc:"Every protocol surface the simulated component serves, from its profile."`
-		Behaviors   []simBehaviorBody              `json:"behaviors,omitempty" doc:"What the profile changes on the device by itself over time."`
+		Simulated     bool                           `json:"simulated" doc:"The component has an endpoint on an outpost and a product a profile simulates."`
+		Outpost       string                         `json:"outpost,omitempty"`
+		ServedByID    string                         `json:"served_by_id,omitempty" doc:"The uuid of served_by, the address the console opens it by (names repeat across locations)."`
+		ServedBy      string                         `json:"served_by,omitempty" doc:"The simulated component that answers for this one, when this component's endpoint is aimed at that component's address: it is served by that simulation and is not a simulation of its own (everything else here is that device's). A caller who cannot see that component's simulation gets its name and label alone: no served_by_id, activity or surface."`
+		ServedByLabel string                         `json:"served_by_label,omitempty" doc:"The label of served_by."`
+		Connected     bool                           `json:"connected" doc:"The outpost's simulator pulled recently."`
+		Activity      *simDeviceBody                 `json:"activity,omitempty" doc:"What the simulator reports for the component: serving, hits, and its impairment."`
+		Product       string                         `json:"product,omitempty"`
+		Profile       string                         `json:"profile,omitempty"`
+		Address       string                         `json:"address,omitempty"`
+		Summary       string                         `json:"summary,omitempty"`
+		Variants      []string                       `json:"variants,omitempty" doc:"The products the same profile simulates; changing among them keeps the component's endpoints valid."`
+		Impairments   collection.SimImpairmentStatus `json:"impairments"`
+		Surface       []simSurfaceBody               `json:"surface,omitempty" doc:"Every protocol surface the simulated component serves, from its profile."`
+		Behaviors     []simBehaviorBody              `json:"behaviors,omitempty" doc:"What the profile changes on the device by itself over time."`
 	}
 }
 
@@ -374,7 +375,7 @@ func simProfileBodies(cat *spec.Catalog) []simProfileBody {
 // first, a Go family's model products only (never its wire-API name).
 func variantsOf(p spec.Definition) []string { return p.Products() }
 
-func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, hub SimHub) {
+func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, hub SimHub, fires *waitLimiter) {
 	status := func(outpost string) (simhub.Status, bool) {
 		if hub == nil {
 			return simhub.Status{}, false
@@ -387,31 +388,40 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		Method:      http.MethodGet,
 		Path:        "/simulation",
 		Summary:     "Get the simulated fleet",
-		Description: "Every outpost a simulator has pulled for since the server started, each with its capabilities, its account of impairments, and the components it simulates within the caller's component read scope, joined to their live hits. A caller sees an outpost's simulator when its component read scope holds at least one component the outpost simulates (an all-scope reader sees all of them); no outpost read is needed. Connected is true when any listed simulator pulled recently. Hits are per server process, not stored. Gated by simulation:read.",
+		Description: "Every outpost a simulator has pulled for since the server started, each with its capabilities, its account of impairments, and the components it simulates that the caller can both open (component:read) and read the simulation of (simulation:read), joined to their live hits. A caller sees an outpost's simulator when at least one of those is on it (an all-scope reader sees all of them); no outpost read is needed. Connected is true when any listed simulator pulled recently. Hits are per server process, not stored. The text of a failed impairment is given only to an all-scope reader, since it names an address. Gated by simulation:read.",
 	}, "simulation", "read"), func(ctx context.Context, _ *struct{}) (*simFleetOutput, error) {
 		out := &simFleetOutput{}
 		out.Body.Outposts = []simOutpostBody{}
 		if hub == nil {
 			return out, nil
 		}
-		now := time.Now()
-		read := a.scopeFor(ctx, "component", "read")
-		for _, outpost := range hub.Outposts() {
-			devices, err := gw.OutpostSimDevices(ctx, outpost, read)
-			if err != nil {
-				return nil, huma.Error500InternalServerError("get simulation")
-			}
-			// simulation:read is the whole gate: a caller sees an outpost's
-			// simulator when its component scope holds at least one of the
-			// components the outpost simulates (an all-scope reader sees every
-			// simulator, even one serving nothing yet). No outpost read is
-			// needed; the outpost's name and capabilities are what such a
-			// caller learns.
-			if len(devices) == 0 && !read.All {
+		read, simRead := a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "simulation", "read")
+		outposts := hub.Outposts()
+		byOutpost, err := gw.OutpostsSimDevices(ctx, outposts, read, simRead)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("get simulation")
+		}
+		var every []storage.SimDevice
+		for _, devices := range byOutpost {
+			every = append(every, devices...)
+		}
+		// Once for the whole list, since the console polls it.
+		may, err := simChangeable(ctx, a, gw, every)
+		if err != nil {
+			return nil, err
+		}
+		for _, outpost := range outposts {
+			devices := byOutpost[outpost]
+			// A caller sees an outpost's simulator when it can read the
+			// simulation of at least one of the components there (an all-scope
+			// reader sees every simulator, even one serving nothing yet). No
+			// outpost read is needed; the outpost's name and capabilities are
+			// what such a caller learns.
+			if len(devices) == 0 && !seesEverySimulation(ctx, a) {
 				continue
 			}
 			st, seen := status(outpost)
-			b := simulationBody(devices, st, seen, now).Body
+			b := simulationView(ctx, a, may, devices, st, seen).Body
 			out.Body.Outposts = append(out.Body.Outposts, simOutpostBody{Outpost: outpost, Connected: b.Connected, LastSeen: st.LastSeen,
 				Capabilities: b.Capabilities, Impairments: b.Impairments, Components: b.Devices})
 			out.Body.Connected = out.Body.Connected || b.Connected
@@ -438,7 +448,9 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 	// simulated resolves a component's simulation: its outpost, its device row
 	// (within the read scope), and the profile that simulates its product.
 	type simulated struct {
-		id, outpost string
+		// own is the component the caller named; id is the one the simulator
+		// knows, another's when it is served by that one.
+		own, id, outpost string
 		// servedBy names the simulated component answering for this one when
 		// its endpoint targets that device's address (#2461); id is then the
 		// device's, which is what the simulator knows.
@@ -449,49 +461,34 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		// profile's otherwise.
 		identity spec.Identity
 	}
-	resolve := func(ctx context.Context, name, action string) (*simulated, error) {
-		id, err := simulationTarget(ctx, a, gw, name, action)
-		if err != nil {
-			return nil, err
-		}
-		outpost, err := gw.ComponentSimOutpost(ctx, id)
-		if err != nil {
-			return nil, huma.Error500InternalServerError("get component simulation")
-		}
-		if outpost == "" {
-			return &simulated{id: id}, nil
-		}
-		devices, err := gw.OutpostSimDevices(ctx, outpost, a.scopeFor(ctx, "component", "read"))
-		if err != nil {
-			return nil, huma.Error500InternalServerError("get component simulation")
-		}
-		s := &simulated{id: id, outpost: outpost}
-		for _, d := range devices {
-			if d.ComponentID == id {
-				s.device = d
-			}
-			for _, al := range d.Aliases {
-				if al.ComponentID != id {
-					continue
-				}
-				// The alias resolved, but what is acted on is the owner, so
-				// the owner takes the same check. The list above already holds
-				// only what the caller can read, so today this refuses no one:
-				// it keeps the two from drifting apart.
-				if _, err := simulationTarget(ctx, a, gw, d.ComponentID, action); err != nil {
-					return nil, err
-				}
-				s.device, s.id, s.servedBy = d, d.ComponentID, d.Name
-			}
-		}
+	// profile fills the profile that simulates the device's product.
+	profile := func(s *simulated) error {
 		store, err := simCatalog()
 		if err != nil {
-			return nil, huma.Error500InternalServerError("load simulator catalog")
+			return huma.Error500InternalServerError("load simulator catalog")
 		}
 		if r, ok := store.ForProduct(s.device.Product); ok {
 			s.prof, s.identity = r.Definition, r.Identity
 		}
-		return s, nil
+		return nil
+	}
+	resolve := func(ctx context.Context, name string) (*simulated, error) {
+		id, err := simulationTarget(ctx, a, gw, name, "read")
+		if err != nil {
+			return nil, err
+		}
+		outpost, device, err := simulationDevice(ctx, gw, id, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "simulation", "read"))
+		if err != nil {
+			return nil, huma.Error500InternalServerError("get component simulation")
+		}
+		if outpost == "" {
+			return &simulated{own: id, id: id}, nil
+		}
+		s := &simulated{own: id, id: id, outpost: outpost, device: device}
+		if device.ComponentID != "" && device.ComponentID != id {
+			s.id, s.servedBy = device.ComponentID, device.Name
+		}
+		return s, profile(s)
 	}
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -499,9 +496,9 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/simulation",
 		Summary:     "Get a component's simulation",
-		Description: "Whether a component is simulated (it has an endpoint on an outpost and a product a simulator profile simulates) and, when it is, its outpost, address, live hits and impairment, the products its profile simulates, and its full API surface: every protocol surface, with its HTTP routes, commands and SNMP OIDs. A component that is not simulated reads simulated false. Gated by simulation:read; the component resolves within the caller's component read scope.",
+		Description: "Whether a component is simulated (it has an endpoint on an outpost and a product a simulator profile simulates) and, when it is, its outpost, address, live hits and impairment, the products its profile simulates, and its full API surface: every protocol surface, with its HTTP routes, commands and SNMP OIDs. A component that is not simulated reads simulated false. Gated by simulation:read, which must reach the component: one outside the caller's component:read is a non-disclosing 404, and one it can open without simulation:read covering it is a 403.",
 	}, "simulation", "read"), func(ctx context.Context, in *impairmentPathInput) (*componentSimOutput, error) {
-		s, err := resolve(ctx, in.Name, "read")
+		s, err := resolve(ctx, in.Name)
 		if err != nil {
 			return nil, err
 		}
@@ -510,11 +507,28 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 			return out, nil
 		}
 		st, seen := status(s.outpost)
-		view := simulationBody([]storage.SimDevice{s.device}, st, seen, time.Now()).Body
 		b := &out.Body
+		if by := s.device.AnsweredBy; by != nil {
+			// The caller cannot see the one that answers: they are told which it
+			// is, and nothing here reads as a simulation of this one's own.
+			b.Simulated, b.Outpost, b.Connected = true, s.outpost, seen && time.Since(st.LastSeen) <= simConnectedWindow
+			b.ServedBy, b.ServedByLabel, b.Product, b.Address = by.Name, by.Label, s.device.Product, s.device.Address
+			return out, nil
+		}
+		// A component another one answers for is changed only by a caller who
+		// may change both, so the actions ask the named one too.
+		asked := s.device
+		if s.own != s.id {
+			asked.AnsweredBy = &storage.SimAlias{ComponentID: s.own}
+		}
+		may, err := simChangeable(ctx, a, gw, []storage.SimDevice{asked})
+		if err != nil {
+			return nil, err
+		}
+		view := simulationView(ctx, a, may, []storage.SimDevice{s.device}, st, seen).Body
 		b.Simulated, b.Outpost, b.Connected, b.ServedBy = true, s.outpost, view.Connected, s.servedBy
 		if s.servedBy != "" {
-			b.ServedByID = s.id
+			b.ServedByID, b.ServedByLabel = s.id, s.device.Label
 		}
 		b.Activity = &view.Devices[0]
 		b.Product, b.Profile, b.Address, b.Summary = s.device.Product, s.prof.ID(), s.device.Address, s.identity.Summary
@@ -529,10 +543,14 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		Method:      http.MethodPost,
 		Path:        "/components/{name}/simulation:fire",
 		Summary:     "Fire an operation at a simulated component",
-		Description: "Asks the simulator beside the component's outpost to run one operation against the simulated component, on one of its protocol surfaces: an HTTP call, a command line (SSH, Telnet, TCP) or an SNMP get, and returns its answer. The simulator answers from the component's live state in process, as its listeners would, so a command's change sticks and the collector sees it; an impairment does not stop it. Audited. Gated by simulation:update, which must be held over the whole fleet: a component outside the caller's component:read is a non-disclosing 404, and one it can read with simulation:update on less than the fleet is a 403. A component that is not simulated is a 409, a surface it does not serve a 422, and no simulator answering a 503.",
+		Description: "Asks the simulator beside the component's outpost to run one operation against the simulated component, on one of its protocol surfaces: an HTTP call, a command line (SSH, Telnet, TCP) or an SNMP get, and returns its answer. The simulator answers from the component's live state in process, as its listeners would, so a command's change sticks and the collector sees it; an impairment does not stop it. Audited. Gated by simulation:update, which must reach the component: one outside the caller's component:read is a non-disclosing 404, and one it can open without simulation:update covering it is a 403. When another component's simulation answers for this one, the caller needs the same on that one too, or it is a 403. A component that is not simulated is a 409, a surface it does not serve a 422, too many operations in flight at once (the caller's own, or everyone's) a 429, and no simulator answering a 503.",
 	}, "simulation", "update"), func(ctx context.Context, in *fireSimInput) (*fireSimOutput, error) {
-		s, err := resolve(ctx, in.Name, "update")
+		target, err := simulationChange(ctx, a, gw, in.Name)
 		if err != nil {
+			return nil, err
+		}
+		s := &simulated{own: target.id, id: target.device.ComponentID, outpost: target.outpost, device: target.device}
+		if err := profile(s); err != nil {
 			return nil, err
 		}
 		if s.outpost == "" || s.prof == nil {
@@ -552,6 +570,13 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		if !ok {
 			return nil, huma.Error422UnprocessableEntity(fmt.Sprintf("the console cannot fire on a %s surface", iface.Protocol))
 		}
+		// One person holds only so many open, so they cannot keep a simulator from
+		// the others who share it. Nothing refused here is audited or sent.
+		user := actorID(ctx)
+		if !fires.acquire(user) {
+			return nil, huma.Error429TooManyRequests("too many simulated operations are in flight; retry in a moment")
+		}
+		defer fires.release(user)
 		op := collection.SimOperation{ComponentID: s.id, Kind: kind, Method: in.Body.Method, Path: in.Body.Path,
 			Body: in.Body.Body, Command: in.Body.Command, Protocol: iface.Protocol, OID: in.Body.OID}
 		if err := gw.AuditSimOperation(ctx, actorID(ctx), s.id, op); err != nil {
@@ -575,10 +600,10 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		Method:      http.MethodGet,
 		Path:        "/outposts/{name}/simulation/observation",
 		Summary:     "Get an outpost's endpoint observation",
-		Description: "What the simulated endpoints beside an outpost saw arrive and how each request settled, and what the outpost tallied sending, read in that order: the simulator, then the outpost, then the simulator again, so a request in transit between reads is never a false gap. A scale lab reconciles the three. Totals are per protocol with a capped sample of device ids, bounded at any fleet size, and count since each process started. Gated by simulation:read, and only for a caller whose component read scope is all, since the totals span every component the outpost simulates. An outpost that does not exist is a 404; no simulator answering, or the outpost not answering, a 503.",
+		Description: "What the simulated endpoints beside an outpost saw arrive and how each request settled, and what the outpost tallied sending, read in that order: the simulator, then the outpost, then the simulator again, so a request in transit between reads is never a false gap. A scale lab reconciles the three. Totals are per protocol with a capped sample of device ids, bounded at any fleet size, and count since each process started. Gated by simulation:read, and only for a caller who holds it and component:read over the whole fleet, since the totals span every component the outpost simulates. An outpost that does not exist is a 404; no simulator answering, or the outpost not answering, a 503.",
 	}, "simulation", "read"), func(ctx context.Context, in *outpostPathInput) (*simObservationOutput, error) {
-		if !a.scopeFor(ctx, "component", "read").All {
-			return nil, huma.Error403Forbidden("an outpost's endpoint observation spans every component it simulates, so it needs an all-scope component read")
+		if !seesEverySimulation(ctx, a) {
+			return nil, huma.Error403Forbidden("an outpost's endpoint observation spans every component it simulates, so it needs component:read and simulation:read over the whole fleet")
 		}
 		if _, err := gw.GetOutpost(ctx, in.Name, scope.Set{All: true}); err != nil {
 			return nil, mapOutpostErr(err)
