@@ -14,9 +14,9 @@ permissions:
   contents: read
 
 env:
-  # git gives up on a fetch that stalls for a minute, and the checkout tries
-  # again, instead of sitting there until the job's limit (#4095).
-  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  # git gives up on a fetch that stalls or crawls for a minute, and the checkout
+  # tries again, instead of sitting there until the job's limit (#4095).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000000
   GIT_HTTP_LOW_SPEED_TIME: 60
 
 jobs:

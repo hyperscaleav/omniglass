@@ -202,8 +202,8 @@ too: `scripts/job_timeouts_test.go` fails a job without it. If a job starts hitt
 because the work grew, raise the limit in the same PR that grew it and say why.
 
 A checkout that stalls does not wait for that limit: every workflow that checks out the code sets
-`GIT_HTTP_LOW_SPEED_LIMIT` and `GIT_HTTP_LOW_SPEED_TIME`, so git gives up after a silent minute and the
-checkout step tries again (#4095). `scripts/stalled_fetch_test.go` holds every workflow to it.
+`GIT_HTTP_LOW_SPEED_LIMIT` and `GIT_HTTP_LOW_SPEED_TIME`, so git gives up after a minute
+under 1 MB a second and the checkout step tries again (#4095). A healthy checkout takes under half a minute. `scripts/stalled_fetch_test.go` holds every workflow to it.
 
 ## Pinned actions and Dependabot
 
