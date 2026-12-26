@@ -1,0 +1,37 @@
+title: Break what is yours to break
+description: An operator of one location can now test its simulated components, and only those.
+setup:
+  - post: /users
+    body: { username: riley, password: correct-horse-staple-9 }
+  - post: /users/riley/grants
+    body: { role: operator, scope_kind: location, scope_id: regional-01 }
+  - post: /users/riley/grants
+    body: { role: viewer, scope_kind: all }
+steps:
+  - goto: /
+    caption: Riley runs one office and views the rest.
+  - click: { role: button, name: Sign out }
+    caption: Hand over to Riley.
+  - type: { target: '#login-username', text: riley }
+    caption: Riley signs in.
+  - type: { target: '#login-password', text: correct-horse-staple-9 }
+    caption: Operator of one office.
+  - press: Enter
+    caption: Signed in.
+  - goto: /simulation?chips=%5B%7B%22key%22%3A%22search%22%2C%22op%22%3A%22contains%22%2C%22values%22%3A%5B%22huddle-room-1-conf-bar%22%5D%7D%5D
+    caption: Three offices, three conferencing bars.
+  - wait: { selector: 'button[aria-label="Break regional-01-huddle-room-1-conf-bar-1"]', timeout: 20000 }
+    caption: Only the one in Riley's office has a Break button.
+  - click: 'button[aria-label="Break regional-01-huddle-room-1-conf-bar-1"]'
+    caption: Break it. This used to be refused.
+  - click: { role: button, name: Unplug }
+    caption: Pull the plug.
+  - wait: { selector: '[data-testid="sim-row"]:has-text("regional-01-huddle-room-1-conf-bar-1") [data-testid="sim-fault-chip"]', timeout: 20000 }
+    caption: Unplugged, and monitoring will notice.
+    poster: true
+    hold: 1500
+  - click: '[data-testid="sim-row"]:has-text("branch-01-huddle-room-1-conf-bar-1")'
+    caption: Open the one in another office.
+  - wait: { selector: '[role="dialog"] [data-testid="sim-faults"]:not(:has([data-testid="sim-fault-actions"]))', timeout: 20000 }
+    caption: Riley sees how it is doing, with nothing to press.
+    hold: 1500

@@ -1,0 +1,86 @@
+{
+  "id": "break-in-reach",
+  "title": "Break what is yours to break",
+  "description": "An operator of one location can now test its simulated components, and only those.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "Riley runs one office and views the rest.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "click",
+      "caption": "Hand over to Riley.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "type",
+      "caption": "Riley signs in.",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "type",
+      "caption": "Operator of one office.",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "press",
+      "caption": "Signed in.",
+      "still": "step-05.png"
+    },
+    {
+      "n": 6,
+      "kind": "goto",
+      "caption": "Three offices, three conferencing bars.",
+      "still": "step-06.png"
+    },
+    {
+      "n": 7,
+      "kind": "wait",
+      "caption": "Only the one in Riley's office has a Break button.",
+      "still": "step-07.png"
+    },
+    {
+      "n": 8,
+      "kind": "click",
+      "caption": "Break it. This used to be refused.",
+      "still": "step-08.png"
+    },
+    {
+      "n": 9,
+      "kind": "click",
+      "caption": "Pull the plug.",
+      "still": "step-09.png"
+    },
+    {
+      "n": 10,
+      "kind": "wait",
+      "caption": "Unplugged, and monitoring will notice.",
+      "still": "step-10.png"
+    },
+    {
+      "n": 11,
+      "kind": "click",
+      "caption": "Open the one in another office.",
+      "still": "step-11.png"
+    },
+    {
+      "n": 12,
+      "kind": "wait",
+      "caption": "Riley sees how it is doing, with nothing to press.",
+      "still": "step-12.png"
+    }
+  ],
+  "poster": "step-10.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 55.4,
+    "bytes": 812139,
+    "previewBytes": 1129928
+  }
+}
