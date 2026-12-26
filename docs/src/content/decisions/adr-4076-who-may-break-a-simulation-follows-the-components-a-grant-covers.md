@@ -3,7 +3,7 @@ title: "Who may break a simulation follows the components a grant covers"
 date: 2026-12-26
 status: Accepted
 summary: "A person breaks and drives the simulation of the components their role covers and no other. One grant must carry both the action and the reach, for reads and for changes. Simulation resolves on the component tier, a subtree location grant reaches it for read and update, and a change is also checked on the component whose simulation answers."
-refs: [4076, 4089, 10, 142, 1647, 2461, 3633, 3873]
+refs: [4076, 4089, 10, 142, 1498, 1647, 2461, 3633, 3873]
 ---
 
 - **Date:** 2026-12-26 | **Status:** Accepted | **Pages:** [identity and access](/concepts/access/identity-access/#who-may-break-a-simulation), [simulation](/concepts/collection/simulation/), [simulation guide](/user-guide/platform/simulation/#who-can-break-it)
