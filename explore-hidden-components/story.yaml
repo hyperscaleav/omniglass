@@ -1,0 +1,37 @@
+title: Explore no longer calls a hidden system empty
+description: The owner sees which system has no components. Someone who may see the system but not its components is told nothing about them.
+setup:
+  - post: /locations
+    body: { name: spare, label: Spare Room, location_type: room, parent: hq-tower-1 }
+  - post: /systems
+    body: { name: spare-av, label: Spare AV, location: spare }
+  - post: /users
+    body: { username: frontdesk, password: Lobby-Quartz-4031! }
+  - post: /users/frontdesk/grants
+    body: { role: viewer, scope_kind: system, scope_id: hq-auditorium-1 }
+steps:
+  - goto: /explore
+    caption: The owner opens Explore and goes down to Floor 1.
+  - click: 'role=button[name=/^Expand Headquarters$/]'
+    caption: Headquarters.
+  - click: 'role=button[name=/^Expand Tower( in .*)?$/]'
+    caption: The Tower.
+  - click: 'role=button[name=/^Expand Floor 1( in .*)?$/]'
+    caption: Floor 1.
+  - wait: { text: no components yet }
+    caption: Hall has 18 components. Spare AV has none, and the owner is told so.
+    hold: 1500
+  - click: { role: button, name: Sign out }
+    caption: Now a person who may see the Hall system, but not its components.
+  - type: { target: '#login-username', text: frontdesk }
+    caption: They sign in.
+  - type: { target: '#login-password', text: Lobby-Quartz-4031! }
+    caption: With their own password.
+  - click: { role: button, name: Sign in, exact: true }
+    caption: Sign in.
+  - goto: /explore
+    caption: They open Explore.
+  - wait: { selector: '[role=treeitem]:has-text("Auditorium")' }
+    caption: Hall no longer says it has no components. It has some they may not see.
+    hold: 2500
+    poster: true
