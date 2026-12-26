@@ -3,6 +3,8 @@ package storage_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"testing"
@@ -234,5 +236,46 @@ func TestEffectiveSlotIdsTellTwoTypesOfOneNameApart(t *testing.T) {
 	}
 	if got := slots[0].AcceptedTypeIDs; !slices.Equal(got, []string{shipped}) {
 		t.Fatalf("accepted type ids = %v, want the shipped %s, not %s", got, shipped, mine.ID)
+	}
+}
+
+// A service fills a slot only through its live link to the system (#3756), the
+// last thing the guard checks. The console greys a service with no link by the
+// same table (web/src/lib/slot_fit.test.ts, "services"): one with a link fits, one
+// without is refused as not linked.
+func TestSlotFitFixtureServicesMatchTheAssignGuard(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	raw, err := os.ReadFile(slotFitFixture)
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
+	}
+	var fx struct {
+		Services []struct {
+			Name         string
+			Linked, Fits bool
+		} `json:"services"`
+	}
+	if err := json.Unmarshal(raw, &fx); err != nil || len(fx.Services) == 0 {
+		t.Fatalf("the fixture names no services: %v", err)
+	}
+	r := newFillRig(t)
+	r.system("fit-room", "")
+	r.slot("fit-room", "anything", 0)
+	for i, s := range fx.Services {
+		r.at(s.Name, "ucc-product", "")
+		if s.Linked {
+			r.manage(s.Name, fmt.Sprintf("R%d", i), "fit-room")
+		}
+		err := r.gw.AssignSlot(r.ctx, "", "fit-room", "anything", s.Name, all, all, all, all)
+		var unlinked *storage.ServiceNotLinked
+		if got := err == nil; got != s.Fits || (!s.Fits && !errors.As(err, &unlinked)) {
+			t.Errorf("service %s (linked %v): fits = %v, the server said %v", s.Name, s.Linked, s.Fits, err)
+		}
+		if err == nil {
+			r.must(r.gw.UnassignSlot(r.ctx, "", "fit-room", "anything", s.Name, all, all, all, all))
+		}
 	}
 }

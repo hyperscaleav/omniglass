@@ -499,8 +499,8 @@ Each row is one slot with **where it came from**, **who fills it**, and **how ma
   The list opens as you type, and searches each component's label, name and location. Each entry shows
   the name and location under the label, so two components with the same label can be told apart.
   Components the slot takes come first. The rest follow, greyed, and say why: the types or products the
-  slot takes (`slot takes only Display`), or the other slot of this system the component already
-  fills. Typing still finds them.
+  slot takes (`slot takes only Display`), the other slot of this system the component already
+  fills, or, for a meeting platform or other service, `no link to this system`. Where you may not read the system's links, the list greys no service for that, and the server decides when you assign. Typing still finds them.
 - **A service fills a slot through its link.** A meeting platform goes in by itself when its record is linked to the
   system ([how](/concepts/fleet/relationships/#how-a-service-fills-a-slot)). You can assign one by hand
   too, once it has such a link. It does not become a member of the system. If you may not open the platform,
