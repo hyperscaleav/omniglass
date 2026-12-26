@@ -90,6 +90,9 @@ jobs:
       # The default branch first, so the gate runs the trusted script, never
       # the PR's copy of it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: # give up on a stuck fetch and try again (#4095)
+          GIT_HTTP_LOW_SPEED_LIMIT: 1000000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
@@ -196,6 +199,9 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: # give up on a stuck fetch and try again (#4095)
+          GIT_HTTP_LOW_SPEED_LIMIT: 1000000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         if: steps.gate.outputs.decision == 'run'
         with:
           token: ${{ steps.app.outputs.token }}

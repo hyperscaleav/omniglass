@@ -194,6 +194,9 @@ jobs:
       # already reviewed is decided by its script (#2277), and the lenses and the
       # verdict below use the same copy.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: # give up on a stuck fetch and try again (#4095)
+          GIT_HTTP_LOW_SPEED_LIMIT: 1000000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
@@ -322,6 +325,9 @@ jobs:
       # The PR's head itself, not the merge commit, with its history, so the
       # diff to review can be worked out from the last reviewed head.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: # give up on a stuck fetch and try again (#4095)
+          GIT_HTTP_LOW_SPEED_LIMIT: 1000000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         if: steps.what.outputs.mode == 'review' || steps.what.outputs.mode == 'shadow'
         with:
           ref: ${{ steps.what.outputs.head_sha }}
@@ -652,6 +658,9 @@ jobs:
       # One commit deep: a lens reads the diffs plan computed (below) and the code
       # at the head, so the full history fetch (#2216) bought it nothing.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: # give up on a stuck fetch and try again (#4095)
+          GIT_HTTP_LOW_SPEED_LIMIT: 1000000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           persist-credentials: false
           fetch-depth: 1
@@ -671,6 +680,9 @@ jobs:
 
       # The default branch's scripts, for the step below.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: # give up on a stuck fetch and try again (#4095)
+          GIT_HTTP_LOW_SPEED_LIMIT: 1000000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
@@ -806,12 +818,18 @@ jobs:
     steps:
       # The PR's head, with its history, for the prompt and for verify.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: # give up on a stuck fetch and try again (#4095)
+          GIT_HTTP_LOW_SPEED_LIMIT: 1000000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           ref: ${{ needs.plan.outputs.head_sha }}
           persist-credentials: false
           fetch-depth: 0
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: # give up on a stuck fetch and try again (#4095)
+          GIT_HTTP_LOW_SPEED_LIMIT: 1000000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
@@ -1047,6 +1065,9 @@ jobs:
       # The review is composed and the verdict read with the default branch's
       # scripts, never the PR's copy, so a PR cannot rewrite its own check.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: # give up on a stuck fetch and try again (#4095)
+          GIT_HTTP_LOW_SPEED_LIMIT: 1000000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         if: needs.plan.outputs.mode != 'skip'
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -1055,6 +1076,9 @@ jobs:
           sparse-checkout: scripts
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: # give up on a stuck fetch and try again (#4095)
+          GIT_HTTP_LOW_SPEED_LIMIT: 1000000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         if: needs.plan.outputs.mode == 'review'
         with:
           persist-credentials: false
