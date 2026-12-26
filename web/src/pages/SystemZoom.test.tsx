@@ -1331,3 +1331,17 @@ describe("where a system is, for a reader who may not open its location (#4029)"
     expect(card.textContent).not.toMatch(/healthy|degraded|outage|None/);
   });
 });
+
+// A location with one system opens that system's page, which lists what is
+// beneath the location when it has smaller locations (#4099).
+describe("beneath the location, on a one-system page", () => {
+  const nested = { ...view, locations: [...view.locations!, { id: uuidFor("szp-closet"), name: "closet", label: "Closet", location_type: "room", parent: uuidFor("szp-room"), health: "healthy" }] } as unknown as FleetView;
+  const spare = { id: uuidFor("szp-c-spare"), name: "spare", label: "Spare Display", location_id: uuidFor("szp-room"), system_count: 0 };
+
+  it("is one section, listing the components in no system after the smaller locations", async () => {
+    await mount(undefined, undefined, undefined, undefined, undefined, undefined, { "/views/fleet": nested, "/components": { components: [spare] } });
+    const beneath = screen.getByTestId("beneath");
+    await waitFor(() => expect(within(beneath).getAllByRole("treeitem").map((r) => r.querySelector("[data-label]")?.textContent)).toEqual(["Closet", "Spare Display"]));
+    expect(screen.getAllByTestId("beneath")).toHaveLength(1);
+  });
+});

@@ -572,7 +572,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
           <Show when={sole() && hasBeneath() && locationId()}>
             {(pid) => (
               <section data-testid="beneath" class="flex flex-col gap-2">
-                <Eyebrow label={`Beneath ${location() ? entityLabel(location()!) : "this location"}`} hint="The locations inside this one, as Explore draws them, counted by the systems they hold." />
+                <Eyebrow label={`Beneath ${location() ? entityLabel(location()!) : "this location"}`} hint="The locations inside this one and its components in no system, as Explore draws them. Locations are counted by the systems they hold." />
                 <OutlineWorkspace rootId={pid()} host={props.host} />
               </section>
             )}
