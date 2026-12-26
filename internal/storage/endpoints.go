@@ -34,7 +34,11 @@ var (
 	// ErrSimAddressTaken refuses a driver attach aimed at a simulated address
 	// another component's endpoint on the same outpost already targets (#2557).
 	// A refusal is a *SimAddressTakenError wrapping it.
-	ErrSimAddressTaken           = errors.New("storage: simulated address already taken")
+	ErrSimAddressTaken = errors.New("storage: simulated address already taken")
+	// ErrSimAddressOutOfReach refuses an endpoint aimed at a simulated address a
+	// component outside the caller's reach already uses (ADR-4076). A refusal
+	// is a *SimAddressOutOfReachError wrapping it.
+	ErrSimAddressOutOfReach      = errors.New("storage: simulated address used by a component out of reach")
 	ErrEndpointComponentNotFound = errors.New("storage: endpoint component not found")
 	// ErrEndpointComponentOutOfScope refuses a create naming a component the
 	// caller may read but not attach an endpoint to (outside endpoint:create).
@@ -305,6 +309,9 @@ type EndpointSpec struct {
 	// when the caller may read it and the not-found a missing one gets when it
 	// may not (#3022). The zero value reads nothing, so it discloses nothing.
 	ComponentRead scope.Set
+	// SimulationUpdate is the caller's simulation:update, which decides with the
+	// create scope what simulated address the endpoint may be aimed at (simReach).
+	SimulationUpdate scope.Set
 }
 
 // EndpointPatch is the update input: nil fields unchanged. Type and component
@@ -336,6 +343,8 @@ type EndpointPatch struct {
 	// cannot send a credential the caller may not bind to a new address.
 	SecretRead, SecretBind scope.Set
 	CanAdmin               bool
+	// SimulationUpdate is the caller's simulation:update, as on EndpointSpec.
+	SimulationUpdate scope.Set
 }
 
 // endpointCols is the bare select list (scan order), for the un-aliased
@@ -663,6 +672,9 @@ func (p *PG) createEndpointTx(ctx context.Context, tx pgx.Tx, actorID string, sp
 			}
 		}
 	}
+	if err := checkSimAddressReach(ctx, tx, componentID, params, simReach{endpoints: create, simulations: spec.SimulationUpdate}); err != nil {
+		return nil, err
+	}
 	it, err := scanEndpoint(tx.QueryRow(ctx, `
 		insert into endpoint (name, transport, component, outpost_id, params, label, driver_id, inputs, out_of_band, pinned_to_server)
 		values ($1, $1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -841,6 +853,12 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 			if err := claimSimAddress(ctx, tx, *landing, before.ComponentID, claim); err != nil {
 				return nil, err
 			}
+		}
+	}
+	// An edit that leaves the address alone aims the endpoint at nothing new.
+	if params != nil && simulatedHost(params) != simulatedHost(before.Params) {
+		if err := checkSimAddressReach(ctx, tx, before.ComponentID, params, simReach{endpoints: action, simulations: patch.SimulationUpdate}); err != nil {
+			return nil, err
 		}
 	}
 	// Both collectors hear an edit that moves the endpoint: the one it leaves

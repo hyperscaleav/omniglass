@@ -360,3 +360,80 @@ func TestAPlacementWriteClaimsTheSimAddressesItMoves(t *testing.T) {
 	_, err = gw.UpdateEndpoint(ctx, "", "pinned/"+pinned.Name, storage.EndpointPatch{Outpost: strptr("")}, all, all)
 	taken("clearing a pin onto a held address", err)
 }
+
+// TestSimAddressReach proves an endpoint is not aimed at a simulated address a
+// component outside the caller's reach uses (ADR-4076), whichever of the two is
+// a driver attach and whichever a probe, on a create and on an edit.
+func TestSimAddressReach(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, storagetest.NewDSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	all := scope.Set{All: true}
+	drv := "line-proto"
+	if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: drv, Label: "Line Proto", Version: "1.0.0", Spec: []byte(lineProtoSpec)}); err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]string{}
+	for _, n := range []string{"mine", "probed", "attached"} {
+		c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: n}, all, all, all, all, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[n] = c.ID
+	}
+	probe := func(comp, transport, target string, reach scope.Set) (*storage.Endpoint, error) {
+		id := ids[comp]
+		return gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: transport, Component: &id, Params: []byte(`{"target":"` + target + `"}`)}, reach)
+	}
+	attach := func(comp, host string, reach scope.Set) (*storage.Endpoint, error) {
+		id := ids[comp]
+		return gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &id, Inputs: map[string]string{"host": host}}, reach)
+	}
+	if _, err := probe("probed", "ssh", "127.60.0.1:22", all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := attach("attached", "127.60.0.2", all); err != nil {
+		t.Fatal(err)
+	}
+	own := scope.Set{IDs: []string{ids["mine"]}}
+	both := scope.Set{IDs: []string{ids["mine"], ids["probed"]}}
+	for _, addr := range []string{"127.60.0.1", "127.60.0.2"} {
+		if _, err := probe("mine", "icmp", addr, own); !errors.Is(err, storage.ErrSimAddressOutOfReach) {
+			t.Errorf("probe aimed at %s: err = %v, want ErrSimAddressOutOfReach", addr, err)
+		}
+		if _, err := attach("mine", addr, own); !errors.Is(err, storage.ErrSimAddressOutOfReach) {
+			t.Errorf("attach aimed at %s: err = %v, want ErrSimAddressOutOfReach", addr, err)
+		}
+	}
+	mine, err := attach("mine", "127.60.0.30", own)
+	if err != nil {
+		t.Fatalf("attach to a free address: %v", err)
+	}
+	move := func(host string, reach, simulations scope.Set) error {
+		_, err := gw.UpdateEndpoint(ctx, "", mine.ID, storage.EndpointPatch{Inputs: map[string]string{"host": host}, SimulationUpdate: simulations}, reach, reach)
+		return err
+	}
+	if err := move("127.60.0.1", own, scope.Set{}); !errors.Is(err, storage.ErrSimAddressOutOfReach) {
+		t.Errorf("edit onto 127.60.0.1: err = %v, want ErrSimAddressOutOfReach", err)
+	}
+	if err := move("127.60.0.1", both, own); !errors.Is(err, storage.ErrSimAddressOutOfReach) {
+		t.Errorf("edit by one who may change only their own simulation: err = %v, want ErrSimAddressOutOfReach", err)
+	}
+	if err := move("127.60.0.1", both, both); err != nil {
+		t.Errorf("edit onto an address in reach: %v", err)
+	}
+	// One who changes no simulation gains none by sharing an address in reach.
+	if _, err := probe("mine", "icmp", "127.60.0.1", both); err != nil {
+		t.Errorf("probe aimed at an address in reach: %v", err)
+	}
+}

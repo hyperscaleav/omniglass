@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -58,7 +59,8 @@ func newSimScopeStack(t *testing.T) *simScopeStack {
 	t.Cleanup(func() { _ = conn.Close(context.Background()) })
 	// Roles are read once per process, so these land before the server starts.
 	if _, err := conn.Exec(ctx, `insert into role (name, permissions) values
-		('no-simulation', '{"component:read","outpost:read"}'), ('only-simulation', '{"simulation:read","simulation:update","outpost:read"}')`); err != nil {
+		('no-simulation', '{"component:read","outpost:read"}'), ('only-simulation', '{"simulation:read","simulation:update","outpost:read"}'),
+		('only-endpoints', '{"component:read","outpost:read","endpoint:read","endpoint:create","endpoint:update"}')`); err != nil {
 		t.Fatal(err)
 	}
 	all := scope.Set{All: true}
@@ -138,6 +140,7 @@ func newSimScopeStack(t *testing.T) *simScopeStack {
 		"no simulation permission":       {on("no-simulation", "component", s.ids["panel-in"])},
 		// #4089: neither grant alone shows another component's simulation.
 		"sees everything, simulation on one": {on("no-simulation", "all", ""), on("viewer", "component", s.ids["panel-in"])},
+		"endpoints everywhere, operator on":  {on("only-endpoints", "all", ""), on("operator", "component", s.ids["panel-in"])},
 		// The other way round: the action everywhere shows no component the
 		// person cannot open, not even its name.
 		"simulation everywhere, sees one": {on("only-simulation", "all", ""), on("no-simulation", "component", s.ids["panel-in"])},
@@ -522,6 +525,72 @@ func TestOnePersonCannotFloodASimulator(t *testing.T) {
 	}
 	if code := fire("operator on the location"); code != http.StatusOK {
 		t.Errorf("an operation once theirs were answered = %d, want 200", code)
+	}
+}
+
+// TestAnEndpointIsAimedOnlyAtASimulationInReach holds the last point of
+// ADR-4076: an endpoint, new or edited, is not aimed at a simulated address that
+// a component outside the caller's reach already uses. The refusal names no
+// component and changes nothing. An address off the simulated block is never
+// refused, since real components may share one.
+func TestAnEndpointIsAimedOnlyAtASimulationInReach(t *testing.T) {
+	t.Parallel()
+	s := newSimScopeStack(t)
+	ctx := context.Background()
+	all := scope.Set{All: true}
+	outpost, out := "site-a", s.ids["panel-out"]
+	// panel-out also has a real address.
+	if _, err := s.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "http", Component: &out, Outpost: &outpost,
+		Params: []byte(`{"target":"10.0.0.5:80"}`)}, all); err != nil {
+		t.Fatal(err)
+	}
+	target := func(to string) map[string]any { return map[string]any{"target": to} }
+	refused := func(who, method, path string, body map[string]any) {
+		t.Helper()
+		code, raw := s.c.send(s.tok[who], method, path, body)
+		if code != http.StatusForbidden || !strings.Contains(string(raw), "simulated address 127.60.0.2") {
+			t.Errorf("%s: %s %s %v = %d %s, want a 403 naming the simulated address", who, method, path, body, code, raw)
+		}
+		if strings.Contains(string(raw), "panel-out") || strings.Contains(string(raw), out) {
+			t.Errorf("%s: %s %s names the other component: %s", who, method, path, raw)
+		}
+	}
+	endpointOf := func(comp string) string { return "/endpoints/" + url.PathEscape(s.ids[comp]+"/tcp") }
+
+	_, before := s.changes()
+	for _, who := range []string{"operator on the location", "admin on the location", "deploy on the location", "operator on the component", "viewer everywhere, operator on", "endpoints everywhere, operator on"} {
+		for _, to := range []string{"127.60.0.2", "127.60.0.2:8080", "[::ffff:127.60.0.2]:8080"} {
+			body := map[string]any{"component": s.ids["panel-in"], "transport": "icmp", "outpost": outpost, "params": target(to)}
+			if strings.Contains(to, ":") {
+				body["transport"] = "ssh"
+			}
+			refused(who, http.MethodPost, "/endpoints", body)
+		}
+		// With no outpost it is refused too: a later placement could bring the two together.
+		refused(who, http.MethodPost, "/endpoints", map[string]any{"component": s.ids["panel-in"], "transport": "icmp", "params": target("127.60.0.2")})
+	}
+	for _, who := range []string{"operator on the component", "viewer everywhere, operator on", "endpoints everywhere, operator on"} {
+		refused(who, http.MethodPatch, endpointOf("panel-in"), map[string]any{"params": target("127.60.0.2:51325")})
+	}
+	if _, after := s.changes(); after != before {
+		t.Errorf("the refusals wrote %d audit rows, want none", after-before)
+	}
+
+	// What stays allowed. aimed was given the address before, so an edit that
+	// leaves the address alone is no new aim.
+	s.c.do(s.tok["operator on aimed"], http.MethodPatch, endpointOf("aimed"), map[string]any{"label": "Aimed"}, http.StatusOK)
+	s.c.do(s.tok["operator on aimed"], http.MethodPatch, endpointOf("aimed"), map[string]any{"params": map[string]any{"target": "127.60.0.2:8080", "timeout": "2s"}}, http.StatusOK)
+	for _, c := range []struct{ who, comp, transport, to string }{
+		{"operator on aimed and its host", "aimed", "https", "127.60.0.2:443"},
+		{"operator on the location", "panel-in", "icmp", "127.60.0.1"},
+		{"operator on the location", "aimed", "icmp", "127.60.0.1"},
+		{"deploy on the location", "aimed", "ssh", "127.60.0.1:22"},
+		{"operator on the component", "panel-in", "http", "10.0.0.5:80"},
+		{"operator on the component", "panel-in", "ssh", "127.60.0.9:22"},
+		{"endpoints everywhere, operator on", "panel-out", "icmp", "127.60.0.2"},
+		{"operator everywhere", "panel-in", "https", "127.60.0.2:443"},
+	} {
+		s.c.do(s.tok[c.who], http.MethodPost, "/endpoints", map[string]any{"component": s.ids[c.comp], "transport": c.transport, "outpost": outpost, "params": target(c.to)}, http.StatusCreated)
 	}
 }
 

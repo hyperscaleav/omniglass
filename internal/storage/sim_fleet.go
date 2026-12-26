@@ -9,6 +9,8 @@ import (
 	"sync"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/hyperscaleav/omniglass/internal/scope"
 )
 
 // ComponentSimOutpost is the outpost whose simulator would serve a component (by
@@ -184,4 +186,103 @@ func claimSimAddress(ctx context.Context, tx pgx.Tx, outpostID string, component
 		}
 	}
 	return rows.Err()
+}
+
+// SimAddressOutOfReachError is ErrSimAddressOutOfReach with the address. It
+// carries nothing of the component that uses it, which the caller may not know.
+type SimAddressOutOfReachError struct{ Address string }
+
+func (e *SimAddressOutOfReachError) Error() string {
+	return fmt.Sprintf("%s: %s", ErrSimAddressOutOfReach.Error(), e.Address)
+}
+
+func (e *SimAddressOutOfReachError) Is(target error) bool { return target == ErrSimAddressOutOfReach }
+
+// simReach is what a caller aiming an endpoint may do: endpoints is the scope of
+// the write itself (endpoint:create or endpoint:update), simulations their
+// simulation:update.
+type simReach struct{ endpoints, simulations scope.Set }
+
+// simulatedHost is the simulated address an endpoint's params target, in its one
+// plain spelling, or "" when they target none.
+func simulatedHost(params []byte) string {
+	var p struct {
+		Target string `json:"target"`
+	}
+	if err := json.Unmarshal(params, &p); err != nil {
+		return ""
+	}
+	addr, err := netip.ParseAddr(TargetHost(p.Target))
+	if err != nil || !simBlock.Contains(addr.Unmap()) {
+		return ""
+	}
+	return addr.Unmap().String()
+}
+
+// checkSimAddressReach refuses an endpoint aimed at a simulated address that a
+// component outside the caller's reach already uses (ADR-4076), since one
+// simulation answers for every component at an address. Another component there
+// is in reach when the caller's endpoint scope covers it and, for a caller who
+// may change the simulation of the component they aim, their simulation:update
+// covers it too. Every endpoint counts, a probe as much as an attach, and
+// wherever it is placed, since a placement can change later. An address off the
+// simulated block is never refused: real components may share one.
+func checkSimAddressReach(ctx context.Context, tx pgx.Tx, component *string, params []byte, reach simReach) error {
+	host := simulatedHost(params)
+	if host == "" || (reach.endpoints.All && (reach.simulations.All || reach.simulations.Empty())) {
+		return nil
+	}
+	for _, set := range []scope.Set{reach.endpoints, reach.simulations} {
+		if err := checkScopeWiring(set, componentConfig.resource); err != nil {
+			return err
+		}
+	}
+	// The lock a claim takes, so two writes at once see each other's row.
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext($1))`, simAddressClaimKey); err != nil {
+		return fmt.Errorf("storage: take sim address claim lock: %w", err)
+	}
+	rows, err := tx.Query(ctx, `
+		select component::text, params from endpoint
+		where component is not null and ($2::uuid is null or component <> $2::uuid)
+		  and strpos(params->>'target', $1) > 0`, host, component)
+	if err != nil {
+		return fmt.Errorf("storage: components at sim address: %w", err)
+	}
+	defer rows.Close()
+	var others []string
+	for rows.Next() {
+		var id string
+		var target []byte
+		if err := rows.Scan(&id, &target); err != nil {
+			return fmt.Errorf("storage: scan component at sim address: %w", err)
+		}
+		if simulatedHost(target) == host {
+			others = append(others, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("storage: components at sim address: %w", err)
+	}
+	if len(others) == 0 {
+		return nil
+	}
+	ids := others
+	if component != nil {
+		ids = append(ids, *component)
+	}
+	attach, err := inScopeIDs(ctx, tx, componentTable, others, reach.endpoints)
+	if err != nil {
+		return err
+	}
+	change, err := inScopeIDs(ctx, tx, componentTable, ids, reach.simulations)
+	if err != nil {
+		return err
+	}
+	changesOwn := component != nil && change[*component]
+	for _, id := range others {
+		if !attach[id] || (changesOwn && !change[id]) {
+			return &SimAddressOutOfReachError{Address: host}
+		}
+	}
+	return nil
 }

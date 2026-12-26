@@ -542,6 +542,9 @@ is safe to hand to the person who runs one site, as long as it stops at that sit
   lands on the one that answers, so you need `simulation:update` for both. The refusal does not say which other
   component it is. Someone whose grant covers the one that answers may break it, and every component given its
   address goes with it, as real gear would.
+- **You may not aim an endpoint at a simulation outside your reach.** A new endpoint, or an edit that changes
+  the address, is refused with a 403 when the simulated address belongs to a component your grants do not
+  cover. The refusal names the address and no component.
 - **A list shows your part.** The simulated components of an outpost, and of the fleet, are those you may both
   open and read the simulation of. A total that spans every component takes both permissions over the whole
   fleet.
