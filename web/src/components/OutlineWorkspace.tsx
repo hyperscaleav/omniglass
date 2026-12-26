@@ -478,7 +478,7 @@ function Results(props: { entries: OutlineEntry[]; outlineRoots: LocationNode[];
               }}
             >
               <span class="col-span-2 flex min-w-0 items-center gap-2 pr-4 @max-[40rem]:col-span-1">
-                <span class="flex-none">{e().kind === "system" ? <SubjectIcon kind="system" size={16} /> : <span class="text-faint"><Dynamic component={Icon()} size={16} /></span>}</span>
+                <span class="flex flex-none">{e().kind === "system" ? <SubjectIcon kind="system" size={16} /> : <span class="text-faint"><Dynamic component={Icon()} size={16} /></span>}</span>
                 <span class="flex min-w-0 items-baseline">
                   <Show when={e().name}>
                     {(name) => (

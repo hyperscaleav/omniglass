@@ -49,7 +49,7 @@ function Cells(props: { row: MemberRow; depth: number }) {
   return (
     <>
       <span class="flex min-w-0 items-center gap-2 pr-4" style={{ "padding-left": `${props.depth * 22}px` }}>
-        <span class="flex-none">{r().kind === "system" ? <SubjectIcon kind="system" size={16} /> : <span class="text-faint"><Dynamic component={resolveIcon(r().icon)} size={16} /></span>}</span>
+        <span class="flex flex-none">{r().kind === "system" ? <SubjectIcon kind="system" size={16} /> : <span class="text-faint"><Dynamic component={resolveIcon(r().icon)} size={16} /></span>}</span>
         <span data-label class="min-w-[4rem] truncate font-data">{r().label}</span>
         {/* The chip gives way first, so the name stays readable beside it: it
             shrinks before the name does (a flex-none chip once squeezed the name

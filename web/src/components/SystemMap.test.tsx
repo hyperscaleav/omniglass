@@ -178,6 +178,10 @@ describe("a child system on the map (#3645)", () => {
     render(() => <SystemMap decl={decl} markers={[kid, comp]} member={{ ...member, label: (_, n) => n, system: () => ({ label: "Half A", health: "outage" }) }} onOpen={() => {}} />);
     expect(screen.getByTestId("mapmarker-half-1").querySelector('[data-subject="system"]')).toBeTruthy();
     expect(screen.getByTestId("mapmarker-mic-1").querySelector("[data-subject]")).toBeNull();
+    // The map says health by color, so the mark takes its parent's color: a system in outage is red, not blue.
+    const glyph = screen.getByTestId("mapmarker-half-1").querySelector("[data-glyph]")!;
+    expect(glyph.getAttribute("class")).toContain("text-error");
+    expect((glyph.querySelector("[data-subject]") as HTMLElement).style.color).toBe("");
   });
 });
 

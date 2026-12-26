@@ -182,7 +182,7 @@ export default function SystemMap(props: {
                       }
                     >
                       <span data-glyph class={`inline-flex ${healthHue(memberHealth(), occ().down)}`}>
-                        {kind() === "system" ? <SubjectIcon kind="system" size={18} /> : <Dynamic component={resolveIcon(props.member?.icon(id()))} size={18} />}
+                        {kind() === "system" ? <SubjectIcon kind="system" size={18} color="inherit" /> : <Dynamic component={resolveIcon(props.member?.icon(id()))} size={18} />}
                       </span>
                       <Show when={placed().label}>
                         {(b) => (

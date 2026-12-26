@@ -301,7 +301,7 @@ export default function Outline(props: {
                   })()}
                 </Show>
                 <Show when={r().kind === "group"}>
-                  <span class="flex-none"><SubjectIcon kind="system" size={16} /></span>
+                  <span class="flex flex-none"><SubjectIcon kind="system" size={16} /></span>
                   <OutlineName kind="group" label={(r() as { group: ComponentGroup }).group.system!.label} />
                 </Show>
                 <Show when={r().kind === "component"}>
