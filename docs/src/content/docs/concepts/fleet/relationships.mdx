@@ -328,8 +328,15 @@ To put a service in a slot by hand, assign it like any component. It needs a lin
 Meeting Platform can't fill Meeting service: it has no record linked to this system. Link one first
 ```
 
-**A service in a slot gives nobody more access.** Someone who can read the system sees the service's name
-there, and nothing else of it. A system rule reads its alarms, never its values, since those are
+**When the service fails, the system reads degraded.** That is so when the service is down, and when it works but no
+longer lists the system. A [shipped rule](/admin-guide/catalog/standards/#the-rules-that-ship) decides each, and you can
+change either for one standard or one system. A link the service has never reported on does not count as in the slot yet,
+so the slot reads empty, with a Warning, until it does. That is the few seconds after you approve a link, or for as long as a
+record typed by hand is wrong. A service can have two links to one system, as when its record was made again under a
+new ID. It has dropped the system only when it lists it under neither.
+
+**A service in a slot gives nobody more access.** Someone who can read the system and not the service sees
+its name there and nothing else of it. The slot's count and the system's own alarm still say what is wrong. A system rule reads its alarms, never its values, since those are
 about every system the service looks after
 ([ADR-3756](/developer/architecture/decisions/adr-3756/)).
 
@@ -436,7 +443,8 @@ reported is never reported, and stays that way: there is nothing yet to lose.
 There is one value for each component and service, however many records the service has about that
 component. It reads `missing` if any live record is missing, else `live` if any is live, else `ended`.
 So a component with two records, one missing, reads missing until that one is reported again, and a
-record that ends while another stays live leaves the value live.
+record that ends while another stays live leaves the value live. A [slot](#how-a-service-fills-a-slot)
+asks something else, whether the service still lists the system at all, so one live record is enough there.
 
 - **A renamed service** keeps its old instance until the server notices, then writes `ended` there and
   the current value under the new name. An alarm open under the old name clears. If a record is still
@@ -758,7 +766,8 @@ inside it at any depth, and not on a member of one of those. A system whose hold
 rooted outside reads `impacted`; any root inside makes it `own`
 ([health](/concepts/health-and-alarms/health/#health-carries-its-cause)). A service that fills a slot is
 outside the system, since it is not a member. So when a meeting platform goes down, a system that needs it reads
-`impacted`. The members and the slots they
+`impacted`. A platform that stopped listing the system is another matter: that alarm is the system's own, even if
+the platform goes down later. The members and the slots they
 fill come from membership relationships, and a service's slot from its manages relationship. Which systems are inside a system still comes from system
 parents.
 
@@ -976,13 +985,10 @@ generated from them.
   system, the newest value is the one a system rule reads, so only that service is listed.
 - **A service leaves a list at the next evaluation unless its relationship ended.** If its endpoint is
   deleted or its driver stops sending the key, it stays on the list until the rule next evaluates.
-- **A system's missing record raises no alarm of its own.** The server writes `listed-by-service` on the
-  system, but the shipped rule watches components only
+- **A system's missing record raises an alarm only when the service fills a slot there.** The server writes `listed-by-service` on the
+  system either way, but the shipped rule that reads it watches components only
   ([#3748](https://github.com/hyperscaleav/omniglass/issues/3748)).
 - **A booking service cannot fill a slot yet.** It schedules a system and does not manage it, and only a
   manages relationship fills a slot. Its slot comes with the bookings work
   ([#3062](https://github.com/hyperscaleav/omniglass/issues/3062)).
-- **A service in a slot counts like any component there.** So when a meeting platform goes down, every system
-  whose slot needs it reads as down, even where the people in it can carry on without the platform. A rule
-  of its own for services comes with [#3756](https://github.com/hyperscaleav/omniglass/issues/3756). Until then, a
-  quorum of 0 on the slot keeps the platform's trouble off the system.
+

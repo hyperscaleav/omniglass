@@ -402,7 +402,7 @@ describe("moving to another location while editing (#854)", () => {
 describe("the miss face (#800)", () => {
   it("an address matching no location renders the explicit miss, not a silent fallback", async () => {
     await mount("/web/locations/no-such-location");
-    expect(await screen.findByText(/No location answers this address/)).toBeTruthy();
+    expect(await screen.findByText("You can't open this location. It may not exist, or you may not have access. If you think you should, ask an admin.")).toBeTruthy();
     expect(screen.queryByText("Contained systems")).toBeNull();
   });
 });

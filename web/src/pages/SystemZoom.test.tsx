@@ -1038,7 +1038,7 @@ describe("properties live on configure (#800)", () => {
 describe("the miss face (#800)", () => {
   // The create handoff lands here while the fleet view in the cache predates
   // the new row. The page refetches it on mount, and until that read lands
-  // it cannot know the address is a miss: saying "may have been deleted"
+  // it cannot know the address is a miss: saying "you can't open this"
   // about the thing the operator created a second ago is the wrong answer.
   it("does not call a just-created system missing while the fleet view is still being read", async () => {
     let answer!: (r: unknown) => void;
@@ -1047,16 +1047,16 @@ describe("the miss face (#800)", () => {
     await waitFor(() => expect(answer).toBeTypeOf("function"));
     // The read is held open until answer, so the miss clearing here is the page
     // seeing the read, not the read landing.
-    await waitFor(() => expect(screen.queryByText(/No system answers this address/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/can't open this system/)).toBeNull());
     const fresh = { ...view, systems: [...(view.systems ?? []), { id: uuidFor("szp-new"), name: "fresh", label: "Fresh Room", location: (view.systems ?? [])[0]?.location, health: "healthy", dots: [] }] };
     answer(fresh);
     await waitFor(() => expect(pageHeader()?.title).toBe("Fresh Room"));
-    expect(screen.queryByText(/No system answers this address/)).toBeNull();
+    expect(screen.queryByText(/can't open this system/)).toBeNull();
   });
 
   it("an address matching no system renders the explicit miss, not a silent fallback", async () => {
     await mount("/web/systems/no-such-room");
-    expect(await screen.findByText(/No system answers this address/)).toBeTruthy();
+    expect(await screen.findByText("You can't open this system. It may not exist, or you may not have access. If you think you should, ask an admin.")).toBeTruthy();
     expect(screen.queryByText("Room Microphone")).toBeNull();
   });
 });

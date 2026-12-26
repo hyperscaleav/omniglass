@@ -358,11 +358,11 @@ describe("the Alarms box", () => {
 });
 
 describe("a failed read in a blade", () => {
-  it("says the read failed and offers Retry, never that the component was deleted", async () => {
+  it("says the read failed and offers Retry, never that it cannot be opened", async () => {
     await mountBlade("/web/explore", { over: { "/components": () => reply({ title: "Bad Gateway", status: 502, detail: "upstream down" }, 502) } });
     const blade = await screen.findByRole("dialog");
     expect(await within(blade).findByRole("button", { name: "Retry" })).toBeTruthy();
-    expect(within(blade).queryByText(/No component answers/)).toBeNull();
+    expect(within(blade).queryByText(/can't open this component/)).toBeNull();
   });
 });
 

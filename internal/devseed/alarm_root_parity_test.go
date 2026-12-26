@@ -191,6 +191,12 @@ func rootRigOn(t *testing.T, ctx context.Context, gw *storage.PG, conn *pgx.Conn
 	if _, err := devseed.SeedPlan(ctx, gw, "", p, devseed.PlanOptions{Endpoints: true, OutpostFor: outpostOf}); err != nil {
 		t.Fatal(err)
 	}
+	// What these tests compare was read before a service could fill a slot
+	// (#3756), so the lab here asks for none: its platform reports nothing, and
+	// every meeting room would read short of it.
+	if _, err := conn.Exec(ctx, `delete from system_slot where name = 'meeting-service'`); err != nil {
+		t.Fatal(err)
+	}
 	r := &rootRig{ctx: ctx, gw: gw, conn: conn, all: scope.Set{All: true}, ids: map[string]string{}, endpoints: map[string][]string{}}
 	rows, err := conn.Query(ctx, `select c.name, c.id::text, coalesce(e.name, '') from component c left join endpoint e on e.component = c.id order by c.name, e.name`)
 	if err != nil {

@@ -14,7 +14,8 @@ import (
 //	members                    every component in the system, in a slot or not,
 //	                           and each child system that fills a slot: a list of
 //	                           records, m.name, m.slot ("" in none),
-//	                           m.alarm_effect, and m["<key>"] a current value
+//	                           m.alarm_effect, m.product_kind, m.presence, and
+//	                           m["<key>"] a current value
 //	unslotted                  those of them in no slot
 //	slots                      the slots in use, a list of records: name, quorum,
 //	                           satisfying, healthy and members
@@ -23,9 +24,11 @@ import (
 //	                           a calc rule's output on it
 //
 // alarm_effect is the strongest health effect among a member's open alarms
-// (outage, degraded or none). satisfying counts a slot's members with no
-// open alarm that means outage, healthy those with none that means outage or
-// degraded. A list is folded with the list functions the site admits: sum
+// (outage, degraded or none). product_kind is what its product is (device, app
+// or service). presence is whether a service that fills a slot still lists this
+// system among its records (#3756). satisfying counts a slot's members that
+// work: no open alarm that means outage, and not dropped by the service.
+// healthy counts those of them with no alarm that means degraded either. A list is folded with the list functions the site admits: sum
 // over a predicate and len make an average (sum(slot.temps.members,
 // #["temperature"]) / len(slot.temps.members)), count and filter count, any
 // and all test.
@@ -46,9 +49,24 @@ const (
 	MemberName        = "name"
 	MemberSlot        = "slot"
 	MemberAlarmEffect = "alarm_effect"
+	MemberProductKind = "product_kind"
+	MemberPresence    = "presence"
 )
 
-var memberFields = []string{MemberAlarmEffect, MemberName, MemberSlot}
+var memberFields = []string{MemberAlarmEffect, MemberName, MemberPresence, MemberProductKind, MemberSlot}
+
+// KindService is the product kind of a service, the one the shipped rules tell
+// from the rest.
+const KindService = "service"
+
+// What a member's presence reads. PresenceUnknown is a service with an open
+// alarm that means outage: one that is down cannot be said to have dropped
+// anything. A member that fills no slot through a link reads empty.
+const (
+	PresenceLive    = "live"
+	PresenceMissing = "missing"
+	PresenceUnknown = "unknown"
+)
 
 // The lists over the whole system.
 const (
@@ -67,11 +85,14 @@ const (
 // ListMember is one member as a list read sees it: who it is (ID is the
 // caller's own, carried to what Behind names), the slot it fills ("" for
 // none), the strongest health effect among its open alarms ("" reads as
-// none), and its current values (at the empty instance) of the keys the rule
+// none), its product's kind ("" for a system in the slot), what its service last
+// said of this system's record (PresenceLive or PresenceMissing, "" for a member
+// that is there through no link), and its current values (at the empty instance) of the keys the rule
 // reads on the list.
 type ListMember struct {
 	ID, Member, Slot string
 	Effect           string
+	Kind, Presence   string
 	Values           map[string]string
 }
 
@@ -82,8 +103,24 @@ func (m ListMember) effect() string {
 	return m.Effect
 }
 
-// faulty is whether an open alarm of the member affects health.
-func (m ListMember) faulty() bool { return m.effect() != effectNone }
+// presence is what a rule reads: nothing can be said of what a service that is
+// down lists.
+func (m ListMember) presence() string {
+	if m.Presence != "" && m.effect() == effectOutage {
+		return PresenceUnknown
+	}
+	return m.Presence
+}
+
+// works is whether the member does its part in its slot: no open alarm on it
+// means outage, and it is no service that dropped the system.
+func (m ListMember) works() bool {
+	return m.effect() != effectOutage && m.presence() != PresenceMissing
+}
+
+// faulty is whether something is wrong with the member: an open alarm that
+// affects health, or a service that dropped the system.
+func (m ListMember) faulty() bool { return m.effect() != effectNone || !m.works() }
 
 // SlotState is a slot as a list read sees it: its members in position order
 // and the quorum in force.
@@ -93,19 +130,19 @@ type SlotState struct {
 	Quorum  int
 }
 
-// Satisfying counts the members with no open alarm that means outage.
+// Satisfying counts the members that work.
 func (s SlotState) Satisfying() int {
 	n := 0
 	for _, m := range s.Members {
-		if m.effect() != effectOutage {
+		if m.works() {
 			n++
 		}
 	}
 	return n
 }
 
-// Healthy counts the members with no open alarm that means outage or
-// degraded.
+// Healthy counts the members with nothing wrong: they work, and have no open
+// alarm that means degraded.
 func (s SlotState) Healthy() int {
 	n := 0
 	for _, m := range s.Members {
@@ -311,7 +348,8 @@ func (j *StandardEvaluator) ListSlots() []string { return slices.Clone(j.listSlo
 func (j *StandardEvaluator) ReadsLists() bool { return len(j.lists) > 0 }
 
 // ReadsAlarms reports whether the rule reads its members' open alarms:
-// alarm_effect, satisfying or healthy.
+// alarm_effect, satisfying, healthy or presence (an outage says nothing can be
+// told of what a service lists).
 func (j *StandardEvaluator) ReadsAlarms() bool { return j.readsAlarms }
 
 // ReadsSlots reports whether the rule reads any member at all, one at a

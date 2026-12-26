@@ -532,6 +532,26 @@ standards:
     products:
       panel: t-panel-55
 ` + oneArchetype, `leaves slot "player" unfilled`},
+		{"a slot for a service nobody runs", `
+name: t
+standards:
+  - name: served
+    system_type: meeting
+    products:
+      panel: t-panel-55
+` + strings.ReplaceAll(oneArchetype, "sign-55", "served") + `services:
+  - name: recording
+    profile: t-recorder
+`, `t.yaml:3: slot meetings of standard "served" takes meeting-service, and the scenario runs no such service`},
+		{"a product in a slot for a service", `
+name: t
+standards:
+  - name: served
+    system_type: meeting
+    products:
+      panel: t-panel-55
+      meetings: t-meetings
+` + strings.ReplaceAll(oneArchetype, "sign-55", "served"), `t.yaml:7: slot meetings of standard "served" takes a service, which fills it by its link: name none under products`},
 		{"control of an unfilled slot", `
 name: t
 standards:
@@ -683,11 +703,12 @@ archetypes:
 // fakeCatalog is a small fictional catalog, so the refusal tests name no
 // seeded product and a catalog rename cannot break them (#804): a 55-inch
 // sign pinned to its panel, a room taking two screens and a bar, and a
-// speaker no simulator profile serves.
+// speaker no simulator profile serves, and a system served by a meeting service.
 func fakeCatalog() Catalog {
 	products := map[string]string{"t-panel-55": "display", "t-panel-75": "display", "t-player": "media-player",
-		"t-bar": "video-bar", "t-horn": "speaker"}
-	parents := map[string]string{"av": "", "display": "av", "media-player": "av", "video-bar": "av", "speaker": "av"}
+		"t-bar": "video-bar", "t-horn": "speaker", "t-meetings": "meeting-service", "t-recorder": "recording-service"}
+	parents := map[string]string{"av": "", "display": "av", "media-player": "av", "video-bar": "av", "speaker": "av",
+		"service": "", "meeting-service": "service", "recording-service": "service"}
 	standards := map[string]*template.Standard{
 		"sign-55": {Slots: []template.Slot{
 			{Name: "panel", AcceptedTypes: []string{"display"}, PinnedProducts: []string{"t-panel-55"}},
@@ -696,6 +717,10 @@ func fakeCatalog() Catalog {
 		"room": {Slots: []template.Slot{
 			{Name: "screen", Quorum: new(2), AcceptedTypes: []string{"display"}},
 			{Name: "bar", AcceptedTypes: []string{"video-bar"}},
+		}},
+		"served": {Slots: []template.Slot{
+			{Name: "panel", AcceptedTypes: []string{"display"}},
+			{Name: "meetings", AcceptedTypes: []string{"meeting-service"}},
 		}},
 	}
 	return Catalog{
@@ -1379,5 +1404,32 @@ func TestServicesCoverASharedRoomOnce(t *testing.T) {
 	}
 	if services == 0 {
 		t.Fatal("the plan places no polled service")
+	}
+}
+
+// A slot that asks for a service is filled by the scenario's own service,
+// through its link to each system, so no component is planned for it.
+func TestAServicesSlotPlansNoComponent(t *testing.T) {
+	m, err := Parse("t.yaml", []byte(`
+name: t
+standards:
+  - name: served
+    system_type: meeting
+    products:
+      panel: t-panel-55
+`+strings.ReplaceAll(oneArchetype, "sign-55", "served")+`services:
+  - name: meetings
+    profile: t-meetings
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Resolve(m, fakeCatalog(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slots := p.allSystems()[0].Slots
+	if len(slots) != 1 || slots[0].Slot != "panel" {
+		t.Errorf("the system plans %+v, want its panel alone", slots)
 	}
 }

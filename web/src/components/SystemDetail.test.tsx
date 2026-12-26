@@ -823,7 +823,7 @@ describe("the Alarms box holds the system's own alarms", () => {
     await mountPage(undefined, seeded());
     const box = await screen.findByTestId("alarms-box");
     expect(ownRows(box).map((r) => r.getAttribute("data-alarm"))).toEqual(["sa-root"]);
-    expect(within(ownRows(box)[0]).getByTestId("alarm-on")).toHaveTextContent(/^This system/);
+    expect(within(ownRows(box)[0]).getByTestId("alarm-on")).toHaveTextContent(/^proj-1 · This system · display, source$/);
     // The folded one is worse than its cause, so the cause's row says how bad.
     expect(within(ownRows(box)[0]).getByTestId("alarm-worse")).toHaveTextContent("High");
     fireEvent.click(within(box).getByRole("button", { name: "caused 1 alarm" }));
@@ -856,7 +856,7 @@ describe("the Alarms box holds the system's own alarms", () => {
     const rule = await within(panel).findByRole("link", { name: "no-picture" });
     expect(rule.getAttribute("href")).toMatch(/\/event-rules\?open=system%3A/);
     expect(within(panel).getByText("Raised by system rule")).toBeTruthy();
-    expect(within(panel).getByText(/^display \(proj-1\), source/)).toBeTruthy();
+    expect(within(panel).getByText("Slots").parentElement).toHaveTextContent(/^Slotsdisplay \(proj-1\)source$/);
     expect(within(panel).getByTestId("alarm-root")).toHaveTextContent(/^Routing mismatch$/);
   });
 

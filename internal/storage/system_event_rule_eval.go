@@ -73,6 +73,24 @@ func (p *PG) markSystemsChanged(ctx context.Context, q txQuerier, systemIDs ...s
 	return p.markStandardRulesDue(withChange(ctx), q, systemIDs...)
 }
 
+// markSystemsOf marks the systems the components a query names sit in, or, as
+// services, fill a slot of: what kind of thing a member is is a fact their
+// rules read (#3756). components is a query of component ids over $1.
+func (p *PG) markSystemsOf(ctx context.Context, tx pgx.Tx, components string, arg any) error {
+	rows, err := tx.Query(ctx, `with c(id) as (`+components+`)
+		select m.downstream_system_id::text from c join membership_relationship m on m.upstream_component_id = c.id
+		union select f.system_id::text from c join manages_relationship l on l.upstream_component_id = c.id and l.ended_at is null
+			join slot_fill f on f.manages_relationship_id = l.id order by 1`, arg)
+	if err != nil {
+		return fmt.Errorf("storage: systems a component is in: %w", err)
+	}
+	systems, err := scanNames(rows, "systems a component is in")
+	if err != nil {
+		return err
+	}
+	return p.markSystemsChanged(ctx, tx, systems...)
+}
+
 // changeKey marks a context whose due marks carry the time of someone's write
 // (markSystemsChanged), for the marks a health recompute makes on the way: an
 // edit of what a severity level means.
@@ -1233,7 +1251,7 @@ func (p *PG) fireSystemRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r *Sys
 		// An open alarm of a rule that explains this one, on a slot and
 		// member both name, is its root (#3209), set before the raise's
 		// notifications so they are written suppressed.
-		root, err := systemAlarmRoot(ctx, tx, rootAsk{sys.ID, r.Name, identity, slots})
+		root, err := systemAlarmRoot(ctx, tx, rootAsk{sys.ID, r.Name, identity, r.FireCriteria, slots})
 		if err != nil {
 			return err
 		}
@@ -1471,6 +1489,13 @@ func systemSustainRunSQL(at string) string {
 			order by b.system_id is null, b.standard_id is null limit 1), sr.fire_sustain) <= ` + at
 }
 
+// systemFireSQL is the criteria the rule sr that raised system alarm a fires on
+// for the alarm's system, by the same order as systemSustainRunSQL.
+const systemFireSQL = `coalesce((select b.fire_criteria from system_event_rule_binding b
+			join system s on s.id = a.system_id
+			where b.rule_id = sr.id and b.fire_criteria is not null and (b.platform or b.system_id = s.id or b.standard_id = s.standard_id)
+			order by b.system_id is null, b.standard_id is null limit 1), sr.fire_criteria)`
+
 // systemAlarmIdentitySQL is the identity a system rule's alarm a holds its
 // streak under: its dedup key past standardRuleDedup's prefix.
 const systemAlarmIdentitySQL = `substr(a.dedup_key, length('standard-rule:' || a.system_event_rule_id::text || ':') + 1)`
@@ -1508,7 +1533,7 @@ var dueSystemCausedSQL = `select a.system_id::text from alarm a
 // call. The promotion's time is now or the transaction's, the later: a root
 // this same transaction cleared is cleared at its own time.
 func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems []string, now time.Time) error {
-	rows, err := tx.Query(ctx, `select a.system_id::text, a.id::text, sr.name, sr.id::text, `+systemAlarmIdentitySQL+`,
+	rows, err := tx.Query(ctx, `select a.system_id::text, a.id::text, sr.name, sr.id::text, `+systemAlarmIdentitySQL+`, `+systemFireSQL+`,
 			`+systemRootLostSQL+` or (r.id is not null and (r.cleared_at is null or (`+systemSustainRunSQL("greatest($2, now())")+`))), `+systemClearPendingSQL+`,
 			coalesce(a.root_alarm_id::text, ''),
 			coalesce(array_agg(x.slot_name) filter (where x.slot_name is not null), '{}'),
@@ -1526,6 +1551,7 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 	type cand struct {
 		system, id, rule string
 		ruleID, identity string
+		fire             string
 		// rootOver is whether the stored root, if nothing roots the alarm
 		// now, is done with: deleted, open but explaining it no longer, or
 		// cleared with the fire sustain run since.
@@ -1539,7 +1565,7 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 	var cs []cand
 	for rows.Next() {
 		var c cand
-		if err := rows.Scan(&c.system, &c.id, &c.rule, &c.ruleID, &c.identity, &c.rootOver, &c.clearPending, &c.root, &c.slots, &c.comps, &c.children); err != nil {
+		if err := rows.Scan(&c.system, &c.id, &c.rule, &c.ruleID, &c.identity, &c.fire, &c.rootOver, &c.clearPending, &c.root, &c.slots, &c.comps, &c.children); err != nil {
 			rows.Close()
 			return err
 		}
@@ -1564,7 +1590,7 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 		for j := range c.slots {
 			slots[j] = AlarmSlot{Slot: c.slots[j], ComponentID: c.comps[j], ChildSystemID: c.children[j]}
 		}
-		asks[i] = rootAsk{c.system, c.rule, c.identity, slots}
+		asks[i] = rootAsk{c.system, c.rule, c.identity, c.fire, slots}
 	}
 	roots, err := systemAlarmRoots(ctx, tx, asks)
 	if err != nil {

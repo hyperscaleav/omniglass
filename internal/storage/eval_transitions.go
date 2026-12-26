@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/hyperscaleav/omniglass/internal/correlate"
+	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
 
@@ -692,10 +693,11 @@ func sysRounds(transitions []sysTransition, explained map[string]bool) [][]sysTr
 }
 
 // rootAsk is one alarm looking for its root: on a system, of a rule (by
-// name), with its identity there, naming these slots and members.
+// name), with its identity there, naming these slots and members. fire is the
+// criteria the rule fires on there.
 type rootAsk struct {
-	system, rule, identity string
-	slots                  []AlarmSlot
+	system, rule, identity, fire string
+	slots                        []AlarmSlot
 }
 
 // whole is whether the alarm is about the system as a whole, not one member
@@ -756,7 +758,18 @@ func askArgs(asks []rootAsk) (fi []int32, fs, fn []string, fw []bool, si []int32
 func failingMemberRoots(ctx context.Context, q querier, asks []rootAsk) ([][]correlate.MemberRoot, error) {
 	out := make([][]correlate.MemberRoot, len(asks))
 	fi, fs, _, fw, si, _, sc := askArgs(asks)
-	if len(si) == 0 {
+	// A member's alarm is not why a service lists the system no more
+	// (rules.FiresOnListing), so those asks offer no member.
+	for i, a := range asks {
+		if rules.FiresOnListing(a.fire) {
+			for j, n := range si {
+				if n == int32(i) {
+					sc[j] = ""
+				}
+			}
+		}
+	}
+	if !slices.ContainsFunc(sc, func(c string) bool { return c != "" }) {
 		return out, nil
 	}
 	rows, err := q.Query(ctx, `with recursive ask as (select * from unnest($1::int[], $2::uuid[], $5::boolean[]) as f(i, s, whole)),
@@ -901,7 +914,7 @@ func (p *PG) writeSystemRound(ctx context.Context, tx pgx.Tx, transitions []sysT
 		// then an explaining rule's alarm (#3656).
 		asks := make([]rootAsk, len(fires))
 		for i, e := range fires {
-			asks[i] = rootAsk{e.sys, e.r.Name, e.identity, e.slots}
+			asks[i] = rootAsk{e.sys, e.r.Name, e.identity, e.r.FireCriteria, e.slots}
 		}
 		roots, err := systemAlarmRoots(ctx, tx, asks)
 		if err != nil {

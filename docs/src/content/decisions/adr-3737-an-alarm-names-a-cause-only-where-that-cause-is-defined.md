@@ -3,7 +3,7 @@ title: "An alarm names a cause only where that cause is defined"
 date: 2026-12-17
 status: "Accepted"
 summary: "One alarm caused another only by a defined cause: what its rule reads, the kind of relationship, and what the caused alarm's rule reads. There are three, in one list in the code. Everything else stands alone and people are told, and so does an alarm that opened more than five minutes before the outage."
-refs: [3737, 2895, 3099, 3101, 3663, 3730, 3736, 3638]
+refs: [3737, 2895, 3099, 3101, 3663, 3730, 3736, 3638, 3756]
 ---
 
 - **Date:** 2026-12-17 | **Status:** Accepted | **Pages:** [alarms and actions](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms), [alarms](/user-guide/daily-work/alarms/#one-outage-not-a-storm), [core entities](/concepts/fleet/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits), [health](/concepts/health-and-alarms/health/#health-carries-its-cause)
@@ -31,7 +31,9 @@ refs: [3737, 2895, 3099, 3101, 3663, 3730, 3736, 3638]
   5. **A chain is causes end to end.** A PDU takes down a switch, which takes down a display, and all name the
      PDU. Each step must be a defined cause, so "no signal" passes nothing on by itself.
   6. **System alarms do not change.** They still take their root from their members' alarms, then from a rule
-     that explains them.
+     that explains them. (**Amended (#3756):** but for the alarm of a rule that fires on what a service lists. A
+     member's alarm is not why the service dropped the system,
+     [ADR-3756](/developer/architecture/decisions/adr-3756/).)
   7. **An upgrade checks what is open.** A migration marks every component with a caused alarm, and the
      check that runs when a relationship is removed (#3663) goes over them. An alarm the list does not cover
      stands alone and is told, once.
