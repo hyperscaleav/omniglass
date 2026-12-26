@@ -613,10 +613,14 @@ func (UnimplementedGateway) SweepCommandSettlements(context.Context) error { ret
 func (UnimplementedGateway) GetSimImpairment(context.Context, string) (impair.Impairment, error) {
 	return impair.Impairment{}, nil
 }
-func (UnimplementedGateway) SetSimImpairment(context.Context, string, string, impair.Impairment) (impair.Impairment, error) {
+func (UnimplementedGateway) SetSimImpairment(context.Context, string, string, impair.Impairment, ...string) (impair.Impairment, error) {
 	return impair.Impairment{}, nil
 }
-func (UnimplementedGateway) ComponentSimOutposts(context.Context, string) ([]string, error) {
+func (UnimplementedGateway) ComponentSimOutpost(context.Context, string) (string, error) {
+	return "", nil
+}
+
+func (UnimplementedGateway) SplitSimDevices(context.Context, []string) ([]SimDevice, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) SimAddressesInUse(context.Context) (map[string]bool, error) {

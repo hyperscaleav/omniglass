@@ -15,22 +15,75 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/scope"
 )
 
-// ComponentSimOutposts is every outpost whose simulator would serve a component
-// (by its already-resolved id): those its endpoints are placed on, the one its
-// first-named endpoint is on first. None when it has no placed endpoint. The
-// caller resolved the component within its scope.
-func (p *PG) ComponentSimOutposts(ctx context.Context, componentID string) ([]string, error) {
-	rows, err := p.pool.Query(ctx, `select n.name from endpoint i `+placementForSQL("i", "pl", `select id from endpoint where component = $1`)+`
+// ComponentSimOutpost is the outpost whose simulator would serve a component (by
+// its already-resolved id): the outpost of its first endpoint, by name, placed
+// on one. Empty when no endpoint of the component is placed on an outpost, so
+// nothing simulates it.
+func (p *PG) ComponentSimOutpost(ctx context.Context, componentID string) (string, error) {
+	outposts, err := p.simOutposts(ctx, []string{componentID})
+	if err != nil || len(outposts) == 0 {
+		return "", err
+	}
+	return outposts[0], nil
+}
+
+// simOutposts is every outpost the components' endpoints are placed on, the one
+// the first-named endpoint is on first.
+func (p *PG) simOutposts(ctx context.Context, ids []string) ([]string, error) {
+	rows, err := p.pool.Query(ctx, `select n.name from endpoint i `+placementForSQL("i", "pl", `select id from endpoint where component = any($1::uuid[])`)+`
 		join outpost n on n.user_id = pl.outpost_id
-		where i.component = $1 group by n.name order by min(i.name), n.name`, componentID)
+		group by n.name order by min(i.name), n.name`, ids)
 	if err != nil {
-		return nil, fmt.Errorf("storage: sim outposts of %s: %w", componentID, err)
+		return nil, fmt.Errorf("storage: sim outposts: %w", err)
 	}
 	outposts, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
-		return nil, fmt.Errorf("storage: sim outposts of %s: %w", componentID, err)
+		return nil, fmt.Errorf("storage: sim outposts: %w", err)
 	}
 	return outposts, nil
+}
+
+// SplitSimDevices is, for those of the components (by already-resolved id) whose
+// endpoints are on more than one outpost, every simulation that answers for one
+// of them on any. It is read over everything, to check a change against and
+// never to hand a caller. A component has one placement of its own, so its
+// endpoints are apart only where they name different outposts, and for the rest,
+// nearly every component, this is one read of their endpoints.
+func (p *PG) SplitSimDevices(ctx context.Context, ids []string) ([]SimDevice, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := p.pool.Query(ctx, `
+		select component::text from endpoint
+		where component = any($1::uuid[]) and transport not in (`+pushTransportsSQL+`)
+		group by component having count(distinct (coalesce(outpost_id::text, ''), pinned_to_server)) > 1`, ids)
+	if err != nil {
+		return nil, fmt.Errorf("storage: split sim devices: %w", err)
+	}
+	split, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("storage: split sim devices: %w", err)
+	}
+	if len(split) == 0 {
+		return nil, nil
+	}
+	outposts, err := p.simOutposts(ctx, split)
+	if err != nil {
+		return nil, err
+	}
+	placed, err := p.placedSimDevices(ctx, outposts)
+	if err != nil {
+		return nil, err
+	}
+	var out []SimDevice
+	for _, name := range outposts {
+		for _, d := range foldAliases(placed[name], func(string) bool { return true }) {
+			if slices.ContainsFunc(split, d.AnswersFor) {
+				out = append(out, d)
+			}
+		}
+	}
+	return out, nil
 }
 
 // SimAddressesInUse is every host an endpoint targets, so a new simulated

@@ -44,8 +44,11 @@ func faultsJSON(fs []impair.ComponentFault) []impair.ComponentFault {
 // transaction, and returns it as stored (loss to hundredths, faults by name).
 // It replaces the whole impairment, its device faults (#3175) with it; the
 // zero impairment clears it, so a healthy device has no row. Whether a fault
-// is one the component's family declares is the caller's to check.
-func (p *PG) SetSimImpairment(ctx context.Context, actorID, componentID string, imp impair.Impairment) (impair.Impairment, error) {
+// is one the component's family declares is the caller's to check. through is the
+// component the change was asked of when this one answers for it: whatever was
+// left on that one is applied by nothing, so it is cleared with the write, and
+// does not come back when it answers for itself again.
+func (p *PG) SetSimImpairment(ctx context.Context, actorID, componentID string, imp impair.Impairment, through ...string) (impair.Impairment, error) {
 	imp = imp.Normalized()
 	if err := imp.Validate(); err != nil {
 		return impair.Impairment{}, fmt.Errorf("%w: %v", ErrSimImpairmentInvalid, err)
@@ -78,6 +81,21 @@ func (p *PG) SetSimImpairment(ctx context.Context, actorID, componentID string, 
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "update", "sim_impairment", componentID, old, imp); err != nil {
 		return impair.Impairment{}, err
+	}
+	for _, id := range through {
+		var left impair.Impairment
+		err := tx.QueryRow(ctx, `delete from sim_impairment where component_id = $1
+			returning unplugged, latency_ms, jitter_ms, loss_pct::float8, rate_kbit, faults`, id).
+			Scan(&left.Unplugged, &left.LatencyMs, &left.JitterMs, &left.LossPct, &left.RateKbit, &left.Faults)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return impair.Impairment{}, fmt.Errorf("storage: clear sim impairment of %s: %w", id, err)
+		}
+		if err := writeAuditRes(ctx, tx, actorID, "update", "sim_impairment", id, left, impair.Impairment{}); err != nil {
+			return impair.Impairment{}, err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return impair.Impairment{}, fmt.Errorf("storage: commit sim impairment: %w", err)

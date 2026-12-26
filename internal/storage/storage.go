@@ -1013,12 +1013,14 @@ type Gateway interface {
 	// GetSimImpairment and SetSimImpairment read and record what is broken on
 	// a simulated component (by resolved id; the caller checks scope).
 	GetSimImpairment(ctx context.Context, componentID string) (impair.Impairment, error)
-	SetSimImpairment(ctx context.Context, actorID, componentID string, imp impair.Impairment) (impair.Impairment, error)
-	// ComponentSimOutposts, SimAddressesInUse and AuditSimOperation back the
+	SetSimImpairment(ctx context.Context, actorID, componentID string, imp impair.Impairment, through ...string) (impair.Impairment, error)
+	// ComponentSimOutpost, SplitSimDevices, SimAddressesInUse and AuditSimOperation back the
 	// console's simulation surfaces: the outpost whose simulator serves a
-	// component, the addresses a new simulated device must avoid, and the
+	// component, what answers for a component on more than one outpost, the
+	// addresses a new simulated device must avoid, and the
 	// audit row for an operation fired at one.
-	ComponentSimOutposts(ctx context.Context, componentID string) ([]string, error)
+	ComponentSimOutpost(ctx context.Context, componentID string) (string, error)
+	SplitSimDevices(ctx context.Context, ids []string) ([]SimDevice, error)
 	SimAddressesInUse(ctx context.Context) (map[string]bool, error)
 	AuditSimOperation(ctx context.Context, actorID, componentID string, op any) error
 	WithSimAddressLock(ctx context.Context, fn func() error) error

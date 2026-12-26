@@ -616,6 +616,19 @@ func TestAFaultLeftOnAnAimedComponentIsNotShown(t *testing.T) {
 			}
 		}
 	}
+	// A change made through it clears what was left, so it does not come back
+	// broken when it answers for itself again.
+	s.c.do(s.tok["viewer everywhere, on the host"], http.MethodPut, "/components/panel-out/impairment", map[string]any{"latency_ms": 5}, http.StatusOK)
+	if left, err := s.gw.GetSimImpairment(context.Background(), s.ids["aimed"]); err != nil || !left.Unplugged {
+		t.Errorf("a change made to panel-out itself left aimed's own %+v (%v), want it untouched", left, err)
+	}
+	s.c.do(s.tok["operator on aimed and its host"], http.MethodPut, "/components/aimed/impairment", map[string]any{}, http.StatusOK)
+	if left, err := s.gw.GetSimImpairment(context.Background(), s.ids["aimed"]); err != nil || !left.IsZero() {
+		t.Errorf("repaired through the one that answers, aimed still holds %+v (%v)", left, err)
+	}
+	if n := s.audited("update", "sim_impairment", s.ids["aimed"]); n != 2 {
+		t.Errorf("%d audit rows on aimed, want its break and its clear", n)
+	}
 }
 
 // scopeCounter counts the scope checks a request makes.
@@ -673,18 +686,18 @@ func TestTheSimulationListChecksItsActionsOnce(t *testing.T) {
 
 // TestAChangeIsOfferedWhereItIsTaken: a component on two outposts may answer for
 // itself on the one a change lands on and be answered for by another component on
-// the other. The lists, the component's own read and the change all judge both
-// (#4076).
+// the other. Every list, the component's own read and the change make one check
+// over both (#4076), whichever outpost the list is of.
 func TestAChangeIsOfferedWhereItIsTaken(t *testing.T) {
 	t.Parallel()
 	s := newSimScopeStack(t)
 	ctx, all, tower := context.Background(), scope.Set{All: true}, "tower"
-	siteA, siteB := "site-a", "site-b"
+	siteA, siteB, panelIn := "site-a", "site-b", "panel-in"
 	if _, err := s.gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: siteB}, all, all); err != nil {
 		t.Fatal(err)
 	}
 	panel, _ := lineProtocolProduct(t, ctx, s.gw)
-	cmp, err := s.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-both", ProductName: &panel, LocationName: &tower}, all, all, all, all, all)
+	cmp, err := s.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-both", ProductName: &panel, LocationName: &tower, ParentName: &panelIn}, all, all, all, all, all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -701,7 +714,7 @@ func TestAChangeIsOfferedWhereItIsTaken(t *testing.T) {
 		ComponentID string   `json:"component_id"`
 		Actions     []string `json:"actions"`
 	}
-	for who, may := range map[string]bool{"operator on the location": false, "operator everywhere": true} {
+	for who, may := range map[string]bool{"operator on the location": false, "viewer everywhere, operator on": false, "operator everywhere": true} {
 		var list struct {
 			Outposts []struct {
 				Components []row `json:"components"`
@@ -723,6 +736,18 @@ func TestAChangeIsOfferedWhereItIsTaken(t *testing.T) {
 		}
 		if rows == 0 {
 			t.Errorf("%s: panel-both is not in the list", who)
+		}
+		// One outpost's own list holds a part of what the check reads.
+		if who != "operator on the location" {
+			var one struct {
+				Devices []row `json:"devices"`
+			}
+			if err := json.Unmarshal(s.c.do(s.tok[who], http.MethodGet, "/outposts/site-b/simulation", nil, http.StatusOK), &one); err != nil {
+				t.Fatal(err)
+			}
+			if len(one.Devices) != 1 || one.Devices[0].ComponentID != cmp.ID || (len(one.Devices[0].Actions) > 0) != may {
+				t.Errorf("%s: site-b's list reads %+v, want panel-both with a change offered: %t", who, one.Devices, may)
+			}
 		}
 		var own struct {
 			Activity row `json:"activity"`

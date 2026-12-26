@@ -507,19 +507,11 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		}
 		st, seen := status(s.outpost)
 		// The device's actions are the named component's: what a change to it asks.
-		change := a.scopeFor(ctx, "simulation", "update")
-		may := map[string]bool{}
-		if !change.Empty() {
-			reach, err := gw.InScopeIDs(ctx, "component", []string{s.own}, change)
-			if err != nil {
-				return nil, huma.Error500InternalServerError("resolve simulation actions")
-			}
-			if reach[s.own] {
-				if _, may[s.device.ComponentID], err = simChangeOf(ctx, a, gw, s.own); err != nil {
-					return nil, err
-				}
-			}
+		may, err := simChangeable(ctx, a, gw, []storage.SimDevice{s.device})
+		if err != nil {
+			return nil, err
 		}
+		may = map[string]bool{s.device.ComponentID: may[s.own]}
 		view := simulationView(ctx, a, may, []storage.SimDevice{s.device}, st, seen).Body
 		b := &out.Body
 		b.Simulated, b.Outpost, b.Connected, b.ServedBy = true, s.outpost, view.Connected, s.servedBy
