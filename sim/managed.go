@@ -20,11 +20,25 @@ import (
 // not serve it.
 type RemoteManaged func(outpost, component string) (spec.Managed, bool)
 
+// RemoteUnplugged says since when (unix seconds) the component of that name is
+// held unplugged by the simulator beside the named outpost, false when it is
+// not, when that simulator cannot be asked, or when it is too old to say
+// (#4014).
+type RemoteUnplugged func(outpost, component string) (int64, bool)
+
 // SetRemoteManaged sets how the engine's platforms reach a component another
 // simulator serves. Without one they reach only their own.
 func (e *Engine) SetRemoteManaged(f RemoteManaged) {
 	e.seamMu.Lock()
 	e.remote = f
+	e.seamMu.Unlock()
+}
+
+// SetRemoteUnplugged sets how the engine's platforms learn what another
+// simulator holds unplugged. Without one they read only their own.
+func (e *Engine) SetRemoteUnplugged(f RemoteUnplugged) {
+	e.seamMu.Lock()
+	e.remoteDown = f
 	e.seamMu.Unlock()
 }
 

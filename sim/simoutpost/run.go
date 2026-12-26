@@ -157,9 +157,9 @@ func Run(ctx context.Context, cfg Config) error {
 			return err
 		}
 		defer stopPeers()
-		engine.SetRemoteManaged(remoteManaged(func(outpost string) string {
+		reachPeers(engine, func(outpost string) string {
 			return "http://" + net.JoinHostPort(outpost, port)
-		}, cfg.PeerToken))
+		}, cfg.PeerToken, time.Now)
 	}
 	hits := &hitBuffer{}
 	engine.SetHitReporter(hits.add)
