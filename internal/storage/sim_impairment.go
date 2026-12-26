@@ -82,18 +82,18 @@ func (p *PG) SetSimImpairment(ctx context.Context, actorID, componentID string, 
 	if err := writeAuditRes(ctx, tx, actorID, "update", "sim_impairment", componentID, old, imp); err != nil {
 		return impair.Impairment{}, err
 	}
-	for _, id := range through {
+	for _, throughID := range through {
 		var left impair.Impairment
 		err := tx.QueryRow(ctx, `delete from sim_impairment where component_id = $1
-			returning unplugged, latency_ms, jitter_ms, loss_pct::float8, rate_kbit, faults`, id).
+			returning unplugged, latency_ms, jitter_ms, loss_pct::float8, rate_kbit, faults`, throughID).
 			Scan(&left.Unplugged, &left.LatencyMs, &left.JitterMs, &left.LossPct, &left.RateKbit, &left.Faults)
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue
 		}
 		if err != nil {
-			return impair.Impairment{}, fmt.Errorf("storage: clear sim impairment of %s: %w", id, err)
+			return impair.Impairment{}, fmt.Errorf("storage: clear sim impairment of %s: %w", throughID, err)
 		}
-		if err := writeAuditRes(ctx, tx, actorID, "update", "sim_impairment", id, left, impair.Impairment{}); err != nil {
+		if err := writeAuditRes(ctx, tx, actorID, "update", "sim_impairment", throughID, left, impair.Impairment{}); err != nil {
 			return impair.Impairment{}, err
 		}
 	}
