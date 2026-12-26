@@ -10,6 +10,7 @@ import { hiddenCount, hiddenNote, systemHealthQuery } from "../lib/health";
 import { standardsQuery } from "../lib/standards";
 import { systemsQuery } from "../lib/systems";
 import { alarmRows, sinceOf } from "../lib/system_zoom";
+import { canFleet, useMe } from "../lib/auth";
 import { entityLabel } from "../lib/entities";
 import { fmtTime } from "../lib/format";
 import { durationText } from "../lib/timeline";
@@ -29,6 +30,7 @@ import { durationText } from "../lib/timeline";
 export default function SystemSummary(props: { systemId: string; onOpen?: (id: string) => void }) {
   const navigate = useNavigate();
   const now = Date.now();
+  const me = useMe();
   const view = useRead(fleetViewQuery);
   const system = () => (view.data?.systems ?? []).find((x) => x.id === props.systemId);
   const health = useRead(systemHealthQuery, () => [props.systemId] as const, { staleTime: 30_000 });
@@ -62,7 +64,7 @@ export default function SystemSummary(props: { systemId: string; onOpen?: (id: s
       <span class="flex flex-wrap items-center gap-x-2 text-muted">
         <Show when={standard()}><span>{standard()}</span><span class="text-faint">·</span></Show>
         {/* A count the reader may only see part of would be wrong, so it is left out. */}
-        <Show when={allVisible() && (components() > 0 || children() === 0)}>
+        <Show when={allVisible() && (components() > 0 || (children() === 0 && canFleet(me.data, "component", "read")))}>
           <span class="tabular-nums">{components()} {components() === 1 ? "component" : "components"}</span>
         </Show>
         <Show when={allVisible() && components() > 0 && children() > 0}><span class="text-faint">·</span></Show>

@@ -135,6 +135,17 @@ describe("DependenciesPanel", () => {
     expect(within(q.getByTestId("dep-downstream")).getByText("and 3 more you cannot see")).toBeTruthy();
   });
 
+  it("does not say it depends on nothing when an edge is hidden", async () => {
+    const q = await mount({ deps: { component: "bar-a", upstreams: [], dependents: [], hidden: 1 } });
+    expect(q.getByTestId("dep-downstream")).toBeTruthy();
+    expect(q.queryByText("Depends on nothing.")).toBeNull();
+  });
+
+  it("still says it depends on nothing when nothing is hidden", async () => {
+    const q = await mount({ deps: { ...trio, upstreams: [], hidden: 0 } });
+    expect(q.getByText("Depends on nothing.")).toBeTruthy();
+  });
+
   it("is read-only for a viewer: no add, no remove", async () => {
     const q = await mount({ canUpdate: false });
     expect(q.queryByRole("button", { name: "Add upstream" })).toBeNull();

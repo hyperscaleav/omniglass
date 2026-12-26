@@ -93,7 +93,7 @@ export default function SystemMap(props: {
     <div class="flex flex-col gap-2 p-4">
       <Eyebrow
         label="Map"
-        hint="The standard declares where each slot position sits; every system built to it renders the same map. Each marker is the component or child system holding that position, its icon in its own health colour; a dashed ring is a position nobody staffed. Hover or focus a marker for its slot and health; click it to open it."
+        hint={`The standard declares where each slot position sits; every system built to it renders the same map. Each marker is the component or child system holding that position, its icon in its own health colour; a dashed ring is ${props.markers.some((m) => m.unknown) ? "a position with no member shown" : "a position nobody staffed"}. Hover or focus a marker for its slot and health; click it to open it.`}
       />
       <div
         ref={mapEl}
@@ -128,7 +128,7 @@ export default function SystemMap(props: {
                     class={`${place()} cursor-default`}
                     style={at()}
                     contentClass="max-w-56 rounded-box border border-base-300 bg-base-100 px-2.5 py-1.5 text-xs leading-snug shadow-lg"
-                    content={<>{slot()}: nobody staffs this position.</>}
+                    content={<>{m().unknown ? slot() : `${slot()}: nobody staffs this position.`}</>}
                   >
                     <span data-glyph class={`inline-flex ${healthHue(null)}`}>
                       <CircleDashed size={18} />

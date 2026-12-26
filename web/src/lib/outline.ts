@@ -93,6 +93,9 @@ export type OutlineInput = {
   // ones they may read, so without this a system with none listed is not known
   // to be empty (#4031).
   seesEveryComponent: boolean;
+  // Whether the reader may read every location, system and component. Without
+  // that, a location with nothing listed is not known to be Empty (#4087).
+  seesWholeFleet: boolean;
   standardLabel: (handle: string) => string;
   productLabel: (handle: string) => string;
   // Effective tags by location, system or component id, for the tag filter.
@@ -321,7 +324,7 @@ export function buildOutline(input: OutlineInput): Outline {
       children,
       // One holding a system, or only a place the reader may not open, is not
       // empty, and what they cannot open is not counted.
-      contents: parts.length > 0 ? parts.join(", ") : children.length > 0 || systems.length > 0 ? "" : "Empty",
+      contents: parts.length > 0 ? parts.join(", ") : children.length > 0 || systems.length > 0 || !input.seesWholeFleet ? "" : "Empty",
       lights,
       health: systems.length === 1 ? systems[0].health : null,
     };

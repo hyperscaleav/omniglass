@@ -30,7 +30,7 @@ both, marked **also in** the other; a component in no system sits directly under
 catalog's own words (**2 buildings, 1 floor**, **19 components**, **Empty**), and the Health
 column counts the systems beneath it by health, each with its count and packed to the left in
 that order (healthy, degraded, outage), so a lone fault is the first thing in the
-column, never a gap and then a glyph. A row whose system has nothing in its slots reads **no components yet**, never Empty: **Empty** means no system lives there, and a system whose last component was deleted stays on its row (a row holding several systems lists it under its own header with the same words). Explore says **no components yet** only to someone who may read components everywhere. Anyone else may have components hidden from them, so their row says nothing about components there, even when the system has none. Opening that system, in its page or its drawer, shows what a system and a slot are and offers **Add component** (the create form with this system filled in) and **Start from a standard** (the Configure tab, where the standard is chosen). A long Detail wraps to a second line and carries a
+column, never a gap and then a glyph. A row whose system has nothing in its slots reads **no components yet**, never Empty: **Empty** means no system lives there, and a system whose last component was deleted stays on its row (a row holding several systems lists it under its own header with the same words). Both words are only for someone who could see what is there. Explore says **no components yet** only to someone who may read components everywhere, and **Empty** only to someone who may read every location, system and component. The **0 systems** count and a location's **Nothing here yet.** follow the same rule. A system's page and the card for it on a location's page leave out **0 components** and the **No components yet** heading the same way. Anyone else may have something hidden from them, so nothing is said, even when there is nothing there. Opening that system, in its page or its drawer, shows what a system and a slot are and offers **Add component** (the create form with this system filled in) and **Start from a standard** (the Configure tab, where the standard is chosen). A long Detail wraps to a second line and carries a
 tooltip with the whole of it. Healthy is a muted green and each kind of trouble wears its full colour, so a
 red count stands out down the page without being read. The counts include everything beneath the row, so a
 collapsed branch cannot hide an outage. They are counts rather than one worst-case colour
@@ -257,7 +257,7 @@ system built to that standard draws the **map** inside Overview, under the compo
 one marker per declared position. A staffed position shows the component's type icon in
 its health colour (green, amber, red, as in the Health column) with the component's label
 under it; hover or focus a marker for its slot, product, health and any alarm, and click it to
-open its panel. A dashed ring is a position nobody staffs, labelled with its slot.
+open its panel. A dashed ring is a position with no member shown, labelled with its slot. Its tip says nobody staffs it, unless the slot holds a member you cannot see, which could be there.
 
 The map is cropped to the positions the system holds (#2465): a system with a few members shows a
 small map around them rather than the whole map with most of it empty, and a system spread across
@@ -662,7 +662,8 @@ opens; when the holder is further up a chain (a core switch behind the switch th
 same **port down** or **no link reported** mark, on a switch's card), with every kind it
 depends by: when this one goes down it holds them, so "the switch is down, which holds these six
 devices" reads off the switch's page. A component outside your read is counted (**and 2 more you
-cannot see**), never named. A component with no edges says so in one line.
+cannot see**), never named. The count does not say which way a hidden edge points, so **Depends on nothing.** is left out
+while any edge is hidden. A component with no edges says so in one line.
 
 ::screenshot{#fleet-component-dependencies}
 

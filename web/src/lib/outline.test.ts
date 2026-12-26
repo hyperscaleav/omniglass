@@ -31,6 +31,7 @@ function input(view: Partial<FleetView>, over: Partial<OutlineInput> = {}): Outl
     standardLabel: (h) => ({ "divisible-conference": "Divisible Conference", auditorium: "Auditorium" } as Record<string, string>)[h] ?? h,
     productLabel: (h) => h,
     seesEveryComponent: true,
+    seesWholeFleet: true,
     ...over,
   };
 }
@@ -178,6 +179,18 @@ describe("a system with no components (#2464)", () => {
       const o = buildOutline(input({ locations: [], systems: [sys("s-lost", "Lost", "", "healthy")] }, scoped));
       expect(o.unplaced?.contents).toBe("1 system");
     });
+  });
+});
+
+// A place with no system or component listed is Empty only to a reader who may
+// read them all (#4087).
+describe("a location with nothing listed (#4087)", () => {
+  const bare = { locations: [{ id: uuidFor("ol-bare"), name: "bare", label: "Bare", location_type: "room", parent: "" }] } as unknown as FleetView;
+  it("is Empty to a reader of the whole fleet", () => {
+    expect(buildOutline(input(bare)).roots[0].contents).toBe("Empty");
+  });
+  it("is not called Empty to a reader who may not read everything in it", () => {
+    expect(buildOutline(input(bare, { seesEveryComponent: false, seesWholeFleet: false })).roots[0].contents).toBe("");
   });
 });
 

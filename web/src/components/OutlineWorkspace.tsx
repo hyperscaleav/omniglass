@@ -115,6 +115,8 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
     return m;
   });
 
+  const seesEvery = (resource: "location" | "system" | "component") => canFleet(me.data, resource, "read");
+  const seesWholeFleet = () => seesEvery("location") && seesEvery("system") && seesEvery("component");
   const outline = createMemo(() => {
     const standardLabel = new Map((standards.data ?? []).map((s) => [s.name, s.label] as const));
     const product = new Map((products.data ?? []).map((p) => [p.name, p] as const));
@@ -124,7 +126,8 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
       components: components.data ?? [],
       systems: systems.data ?? [],
       types: types.data ?? [],
-      seesEveryComponent: canFleet(me.data, "component", "read"),
+      seesEveryComponent: seesEvery("component"),
+      seesWholeFleet: seesWholeFleet(),
       standardLabel: (h) => standardLabel.get(h) ?? h,
       productLabel: (h) => entityLabel(product.get(h) ?? { name: h }),
       componentIcon: (h) => resolveComponentTypeIcon(product.get(h)?.component_type, ctypes),
@@ -317,8 +320,14 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
   });
 
   // Empty means nothing to show at all: a component placed nowhere still has
-  // a row, so a fleet with no locations is not empty while one exists.
+  // a row, so a fleet with no locations is not empty while one exists. Words
+  // saying so are only for a reader who could see what is there (#4087).
   const empty = () => (props.rootId ? roots().length === 0 : outline().roots.length === 0 && !outline().unplaced);
+  const emptyWords = () => {
+    if (props.rootId) return seesWholeFleet() ? "Nothing here yet." : "";
+    return seesEvery("location") ? "No locations yet." : "";
+  };
+  const emptyHasSomething = () => emptyWords() !== "" || (props.rootId ? newKinds().length > 0 : can(me.data, "location", "create"));
 
   return (
     <>
@@ -334,7 +343,10 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
           >
             <div class="flex flex-col gap-3">
               <div data-testid="explore-counts" class="flex flex-wrap items-center gap-4 text-sm">
-                <span class="text-base-content/75"><span class="mr-1.5 font-data font-medium text-base-content">{systemCount()}</span>{systemCount() === 1 ? "system" : "systems"}</span>
+                {/* A 0 is left out for a reader who may not read every system. */}
+                <Show when={systemCount() > 0 || seesEvery("system")}>
+                  <span class="text-base-content/75"><span class="mr-1.5 font-data font-medium text-base-content">{systemCount()}</span>{systemCount() === 1 ? "system" : "systems"}</span>
+                </Show>
                 <Show when={needing().total > 0 || attentionOn()}>
                   <Button size="sm" intent={attentionOn() ? "action" : "quiet"} pressed={attentionOn()} onClick={toggleAttention} title="Show only what needs attention">
                     <span data-testid="attention-dot" class="h-[7px] w-[7px] rounded-full bg-warning" aria-hidden="true" />
@@ -357,19 +369,19 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
               <Show
                 when={!empty()}
                 fallback={
+                  <Show when={emptyHasSomething()}>
                   <div class="flex flex-col items-center gap-3 rounded-box border border-dashed border-base-300 px-4 py-10 text-center text-sm text-muted">
+                    <Show when={emptyWords()}>{(words) => <p>{words()}</p>}</Show>
                     <Show
                       when={props.rootId}
                       fallback={
                         <>
-                          <p>No locations yet.</p>
                           <Show when={can(me.data, "location", "create")}>
                             <Button intent="action" icon={Plus} onClick={() => create("location")}>New location</Button>
                           </Show>
                         </>
                       }
                     >
-                      <p>Nothing here yet.</p>
                       <Show when={newKinds().length > 0}>
                         <div class="flex flex-wrap justify-center gap-2">
                           <For each={newKinds()}>{(k) => <Button intent={k === newKinds()[0] ? "action" : "quiet"} icon={Plus} onClick={() => create(k, props.rootId)}>{`New ${k}`}</Button>}</For>
@@ -377,6 +389,7 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
                       </Show>
                     </Show>
                   </div>
+                  </Show>
                 }
               >
                 <ListShell

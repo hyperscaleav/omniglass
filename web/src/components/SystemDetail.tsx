@@ -35,7 +35,7 @@ import { componentsQuery } from "../lib/components";
 import { productsQuery } from "../lib/products";
 import { componentTypesQuery, resolveComponentTypeIcon } from "../lib/component_types";
 import { entityLabel } from "../lib/entities";
-import { can, useMe } from "../lib/auth";
+import { can, useMe, canFleet } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { compareSeverity, useSeverity } from "../lib/severity";
 import { uptimeOver } from "../lib/uptime";
@@ -362,7 +362,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                 <span data-testid="standard" class="text-base-content/70">{standardRow() ? entityLabel(standardRow()!) : standard()}</span>
               </Show>
               {/* A count the reader may only see part of would be wrong, so it is left out. */}
-              <Show when={!someHidden() && (componentCount() > 0 || childCount() === 0)}>
+              <Show when={!someHidden() && (componentCount() > 0 || (childCount() === 0 && canFleet(me.data, "component", "read")))}>
                 <span class="text-faint">·</span>
                 <span data-testid="component-count" class="tabular-nums text-base-content/70">{componentCount()} {componentCount() === 1 ? "component" : "components"}</span>
               </Show>

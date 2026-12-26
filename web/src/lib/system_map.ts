@@ -19,6 +19,8 @@ export type MapMarker = {
   // service is a service's own label and health: the system has no row to read them
   // from. One the reader can't open has no componentId and no health.
   occupant?: { name: string; componentId: string; systemId?: string; service?: SlotService; down: boolean };
+  // No occupant listed, but the slot holds members the reader may not open.
+  unknown?: boolean;
 };
 
 // parseStandardMap reads the wire's raw map value. Anything malformed is
@@ -55,6 +57,9 @@ export function mapMarkers(decl: StandardMapDecl, vm: SystemZoomVM): MapMarker[]
       slotLabel: slot.label,
       position: p.position,
       positionLabel: occ?.positionLabel,
+      // Who holds it may be a member the reader may not open: the slot counts
+      // those without saying which position each holds.
+      unknown: !occ && slot.hidden > 0 ? true : undefined,
       occupant: occ ? { name: occ.name, componentId: occ.componentId, systemId: occ.systemId, service: occ.service, down: occ.down } : undefined,
     });
   }

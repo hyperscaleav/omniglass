@@ -329,7 +329,8 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
         <div class="mt-3 grid gap-4 md:grid-cols-2">
           <div class="flex min-w-0 flex-col gap-1.5">
             <Eyebrow label="Upstream" hint="What this component needs. If one of these is down, a power, host or path edge holds this component and explains why it stopped answering, and a signal edge explains why it has no signal. Its other alarms stand alone." />
-            <Show when={upstreams().length > 0} fallback={<p class="text-muted">Depends on nothing.</p>}>
+            {/* A hidden edge may be an upstream one, so none listed is not none. */}
+            <Show when={upstreams().length > 0} fallback={<Show when={hidden() === 0}><p class="text-muted">Depends on nothing.</p></Show>}>
               <ul data-testid="dep-upstream" class="divide-y divide-base-300 rounded-field border border-base-300">
                 <For each={upstreams()} keyed={edgeKey}>{(d) => <UpstreamRow d={d()} />}</For>
               </ul>

@@ -8,7 +8,7 @@ import { serve } from "../testing/server";
 
 // The empty system's state (#2464): it teaches, and it opens the add flow with
 // the system filled in.
-const admin: Me = { user: { id: "u", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
+const admin: Me = { user: { id: "u", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 const viewer: Me = { user: { id: "v", kind: "person" }, person: { username: "v" }, permissions: ["*:read"], grants: [] };
 
 let landed = "";
@@ -32,6 +32,12 @@ describe("SystemEmpty", () => {
     expect(screen.getByText("No components yet")).toBeInTheDocument();
     expect(screen.getByTestId("system-empty").textContent).toMatch(/system is the thing Omniglass monitors/);
     expect(screen.getByTestId("system-empty").textContent).toMatch(/slot/);
+  });
+  it("leaves the claim out for a reader who may not read every component, and keeps the lesson (#4086)", async () => {
+    await mount({ ...admin, fleet_permissions: [] });
+    expect(screen.queryByText("No components yet")).toBeNull();
+    expect(screen.getByTestId("system-empty").textContent).toMatch(/system is the thing Omniglass monitors/);
+    expect(screen.getByRole("button", { name: "Add component" })).toBeInTheDocument();
   });
   it("Add component opens the add flow with the system prefilled", async () => {
     await mount(admin);

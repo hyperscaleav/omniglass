@@ -40,7 +40,7 @@ function previewOf(preview: Record<string, unknown>, name: string) {
   return { owners_judged: 1, owners_total: 1, owner_cap: 200, truncated: false, owners: [{ owner: "hq.boardroom", owner_id: "s1", fills: [], ...((preview[name] as object) ?? {}) }] };
 }
 
-async function mount(opts: { me?: Me; editing?: boolean; official?: boolean; actions?: string[]; rules?: StandardRule[]; preview?: Record<string, unknown> } = {}) {
+async function mount(opts: { me?: Me; editing?: boolean; official?: boolean; actions?: string[]; rules?: StandardRule[]; preview?: Record<string, unknown>; standardId?: string } = {}) {
   // The read's actions are the server's answer to what the caller may do here.
   const actions = opts.actions ?? ["bind"];
   const server = serve({
@@ -78,7 +78,7 @@ async function mount(opts: { me?: Me; editing?: boolean; official?: boolean; act
   if (opts.editing) edit.begin();
   render(() => (
     <BladeEditContext value={edit}>
-      <StandardRulesPanel namespace={STD.namespace} id={STD.id} standardId={uuidFor("std")} official={opts.official ?? false} />
+      <StandardRulesPanel namespace={STD.namespace} id={STD.id} standardId={opts.standardId ?? uuidFor("std")} official={opts.official ?? false} />
     </BladeEditContext>
   ));
   await server.settle();
@@ -87,6 +87,20 @@ async function mount(opts: { me?: Me; editing?: boolean; official?: boolean; act
 
 const row = (name: string) => screen.getByTestId(`effective-rule-${name}`);
 const open = (name: string) => fireEvent.click(within(row(name)).getByRole("button", { name: `Show how ${name} applies here` }));
+
+describe("the preview's empty picker", () => {
+  const none = uuidFor("srp-none");
+  it.each([
+    ["a reader of every system", ["system:read"], true],
+    ["a reader who may not read every system", [], false],
+  ])("says no system is built to the standard only where it is known: %s", async (_who, fleet, says) => {
+    await mount({ me: { ...reader, fleet_permissions: fleet }, standardId: none });
+    const input = screen.getByLabelText("Preview against system");
+    input.focus();
+    fireEvent.input(input, { target: { value: "a" } });
+    expect(await screen.findByText(says ? "No system is built to this standard." : "No matches")).toBeInTheDocument();
+  });
+});
 
 describe("a standard's rules (#3211)", () => {
   it("lists each rule with its label, severity, state and the keys it reads, and warns of one that no longer compiles", async () => {
