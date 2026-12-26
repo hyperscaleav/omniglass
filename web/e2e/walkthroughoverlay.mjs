@@ -8,11 +8,20 @@
 // back inside the app keeps its document, so they are cleared here too, or a
 // later page load would open with them.
 export async function turnPage(page, calls, go) {
-  await page.evaluate((c) => sessionStorage.setItem('walkthrough-carry', JSON.stringify(c)), calls);
+  // The title card's blank document has no storage, and nothing to carry.
+  await page.evaluate((c) => {
+    try {
+      sessionStorage.setItem('walkthrough-carry', JSON.stringify(c));
+    } catch {}
+  }, calls);
   try {
     await go();
   } finally {
-    await page.evaluate(() => sessionStorage.removeItem('walkthrough-carry'));
+    await page.evaluate(() => {
+      try {
+        sessionStorage.removeItem('walkthrough-carry');
+      } catch {}
+    });
   }
 }
 

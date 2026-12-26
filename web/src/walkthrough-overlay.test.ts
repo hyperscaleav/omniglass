@@ -64,4 +64,18 @@ describe("a step that leaves the document", () => {
     newDocument();
     expect(part(".cap").style.opacity).toBe("");
   });
+
+  // The title card's blank document refuses storage; such a step still runs.
+  it("runs the step on a page with no storage", async () => {
+    OVERLAY();
+    const refuse = () => {
+      throw new DOMException("no storage here", "SecurityError");
+    };
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(refuse);
+    vi.spyOn(Storage.prototype, "removeItem").mockImplementation(refuse);
+    let ran = false;
+    await turnPage(page, calls, async () => void (ran = true));
+    vi.restoreAllMocks();
+    expect(ran).toBe(true);
+  });
 });
