@@ -395,9 +395,10 @@ figures per kind and per component. A key an outpost has not reported is absent 
 and a hop or an outpost with nothing to compose has no `loss`, never zero, so the command reads
 not-reported the same way the page does.
 
-`omniglass view platform simulation list` is the simulation section's read (`simulation:read`, and a
-fleet-wide component read, since an outpost's window spans every component it simulates): each outpost's window
-state, start and end, its gaps with their ratios and readings, its protocols and its components.
+`omniglass view platform simulation list` is the simulation section's read. It takes `component:read` and
+`simulation:read` over the whole fleet, since an outpost's window spans every component it simulates. It
+gives each outpost's window state, start and end, its gaps with their ratios and readings, its protocols and
+its components.
 
 ## Walkthroughs
 

@@ -1552,7 +1552,7 @@ func checkKeptOutposts(ctx context.Context, gw storage.Gateway, plan *labscenari
 	all := scope.Set{All: true}
 	for _, site := range plan.Sites {
 		outpost := labscenario.SiteOutpost(site.Name)
-		devices, err := gw.OutpostSimDevices(ctx, outpost, all)
+		devices, err := gw.OutpostSimDevices(ctx, outpost, all, all)
 		if errors.Is(err, storage.ErrOutpostNotFound) {
 			continue
 		} else if err != nil {

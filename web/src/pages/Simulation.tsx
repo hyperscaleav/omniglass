@@ -42,6 +42,7 @@ import {
   risenHits,
   simStatus,
   SIM_STATES,
+  ownSimulations,
   totalHits,
   validateAddComponent,
   type AddComponentDraft,
@@ -320,7 +321,7 @@ function OutpostCard(props: { outpost: SimOutpost }) {
       </div>
       <div class="grid grid-cols-2 gap-x-6 gap-y-3 px-4 py-3 sm:grid-cols-3 lg:grid-cols-6">
         <KVStacked label="Hits" value={<span class="font-data tnum font-semibold" data-testid="outpost-hits">{fmtCount(totalHits(n()))}</span>} />
-        <KVStacked label="Components" value={<span class="font-data tnum">{(n().components ?? []).length}</span>} />
+        <KVStacked label="Components" value={<span class="font-data tnum" data-testid="outpost-components">{ownSimulations(n()).length}</span>} />
         <Fact label="Low ports" hint="Whether the simulator may bind ports below 1024. When it may not, every port is lifted by the offset, and the seeded endpoints aim at the lifted ports.">
           {yesNo(n().capabilities.low_ports)}
         </Fact>

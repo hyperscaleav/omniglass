@@ -1,6 +1,8 @@
 package scope_test
 
 import (
+	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/rbac"
@@ -598,8 +600,61 @@ func TestResolveCrossTierStopsAtSystemsAndComponents(t *testing.T) {
 		if set := scope.Resolve(sys, idx, "location", action); !set.Empty() {
 			t.Errorf("location:%s from a system grant = %+v, want empty", action, set)
 		}
+		if set := scope.Resolve(sys, idx, "simulation", action); !set.Empty() {
+			t.Errorf("simulation:%s from a system grant = %+v, want empty: it covers no component", action, set)
+		}
 		if set := scope.Resolve(sys, idx, "component", action); len(set.LocationIDs) != 0 {
 			t.Errorf("component:%s from a system grant = %+v, want no location roots", action, set)
+		}
+	}
+}
+
+// A simulation is its component's (ADR-4076): for the shipped shape of role,
+// which carries component:read and simulation:read together, what a grant reads
+// the simulation of is exactly what components it reads, and a change reaches
+// the same, whatever kind of grant it is. Only the root of a grant that leaves
+// its root out of a change differs.
+func TestResolveSimulationFollowsTheComponentsAGrantCovers(t *testing.T) {
+	idx := rbac.NewRoleIndex([]rbac.Role{{ID: "operator", Permissions: []string{"*:read", "simulation:update"}}})
+	bare := func(s scope.Set) scope.Set { s.Resource = ""; return s }
+	for _, g := range []scope.Grant{
+		{ScopeKind: "all"},
+		{ScopeKind: "component", ScopeID: "c"},
+		{ScopeKind: "component", ScopeID: "c", ScopeOp: scope.OpSelf},
+		{ScopeKind: "location", ScopeID: "l"},
+		{ScopeKind: "location", ScopeID: "l", ScopeOp: scope.OpSubtreeExclRoot},
+		{ScopeKind: "location", ScopeID: "l", ScopeOp: scope.OpSelf},
+		{ScopeKind: "system", ScopeID: "s"},
+	} {
+		g.Role = "operator"
+		components := bare(scope.Resolve([]scope.Grant{g}, idx, "component", "read"))
+		for _, action := range []string{"read", "update"} {
+			if got := bare(scope.Resolve([]scope.Grant{g}, idx, "simulation", action)); !reflect.DeepEqual(got, components) {
+				t.Errorf("%+v: simulation:%s = %+v, want the components it reads, %+v", g, action, got, components)
+			}
+		}
+	}
+	under := []scope.Grant{{Role: "operator", ScopeKind: "component", ScopeID: "c", ScopeOp: scope.OpSubtreeExclRoot}}
+	if set := scope.Resolve(under, idx, "simulation", "update"); len(set.ExcludeRootIDs) != 1 {
+		t.Errorf("simulation:update under a component = %+v, want its own row left out", set)
+	}
+}
+
+// The action and the reach come from the same grant (#4089): seeing every
+// component through one grant and reading simulations of one through another
+// reads the simulation of that one.
+func TestResolveSimulationTakesActionAndReachFromOneGrant(t *testing.T) {
+	idx := rbac.NewRoleIndex([]rbac.Role{
+		{ID: "components", Permissions: []string{"component:read"}},
+		{ID: "viewer", Permissions: []string{"*:read"}},
+	})
+	set := scope.Resolve([]scope.Grant{{Role: "components", ScopeKind: "all"}, {Role: "viewer", ScopeKind: "component", ScopeID: "c"}}, idx, "simulation", "read")
+	if set.All || !slices.Equal(set.IDs, []string{"c"}) {
+		t.Errorf("simulation:read = %+v, want the one component the viewer grant covers", set)
+	}
+	for _, tier := range []string{"location", "system"} {
+		if scope.Covers("simulation", tier) {
+			t.Errorf("a simulation scope may be checked against the %s table, want the component's alone", tier)
 		}
 	}
 }

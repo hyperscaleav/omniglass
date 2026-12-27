@@ -56,3 +56,5 @@ refs: [3360, 1180, 1132, 149]
   checkout's own repository and pushes it through `origin`. The `story: none (agent-built ...)`
   line in point 2 is retired, and point 2's "Nothing records in CI" now reads: no CI job of
   its own records a story; an agent records its PR's story inside its build run.
+- **Amended (#3996):** a docs walkthrough may now run up to 120 seconds, not the 60 that point 5
+  names. A story's ceiling stays 90 seconds ([ADR-3996](/developer/architecture/decisions/adr-3996/)).

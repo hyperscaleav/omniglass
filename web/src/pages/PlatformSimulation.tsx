@@ -92,7 +92,7 @@ export default function PlatformSimulation(props: { open: boolean; onOpenChange:
             <Show when={sim.error}>
               <div role="alert" class="alert alert-soft alert-warning text-sm">
                 {(sim.error as { status?: number }).status === 404
-                  ? "The simulation read needs a fleet-wide component read; yours reaches only part of the fleet."
+                  ? "This needs component and simulation read over the whole fleet; yours reach only part of it."
                   : describeError(sim.error)}
               </div>
             </Show>

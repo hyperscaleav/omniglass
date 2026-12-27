@@ -34,6 +34,8 @@ type fakeHub struct {
 		op      collection.SimOperation
 	}
 	fireErr error
+	// hold, when set, keeps each operation unanswered until it is closed.
+	hold chan struct{}
 	// observation answers EndpointObservation by outpost; an outpost absent from it
 	// has no simulator. observeErr, when set, answers every outpost.
 	observation map[string]collection.EndpointObservation
@@ -55,15 +57,26 @@ func (h *fakeHub) SimStatus(outpost string) (simhub.Status, bool) { return h.Sta
 
 func (h *fakeHub) FireSimOperation(_ context.Context, outpost string, op collection.SimOperation) (collection.SimOperationResult, error) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	h.fired = append(h.fired, struct {
 		outpost string
 		op      collection.SimOperation
 	}{outpost, op})
+	hold := h.hold
+	h.mu.Unlock()
+	if hold != nil {
+		<-hold
+	}
 	if h.fireErr != nil {
 		return collection.SimOperationResult{}, h.fireErr
 	}
 	return collection.SimOperationResult{Body: "INPUT hdmi2", TookMs: 1}, nil
+}
+
+// count is how many operations have reached the simulator.
+func (h *fakeHub) count() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.fired)
 }
 
 type fleetBody struct {
@@ -645,9 +658,7 @@ func TestComponentAimedAtASimulatedDeviceIsServedByIt(t *testing.T) {
 
 	// A caller who may read everything but holds no simulation:update must not
 	// drive the owning device through the alias: 403, whichever component the
-	// request names. (simulation is a fleet-wide resource, so only an
-	// all-scoped grant confers an action on it; the owner re-check in resolve
-	// is defense in depth for the day a tier can contain it.)
+	// request names.
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)

@@ -47,9 +47,10 @@ type Grant struct {
 //
 // LocationIDs are cross-tier roots (#1498): location ids whose subtree places a
 // system or component in scope. They are populated only for the system,
-// component and endpoint resources (an endpoint matched by its owning
-// component's placement, #2687), only for read and create (plus an endpoint's
-// run, #3873, so a tech can test the device they added), and only from
+// component, endpoint and simulation resources (an endpoint matched by its
+// owning component's placement, #2687, a simulation by its component's,
+// ADR-4076), only for read and create (plus an endpoint's run, #3873, so a tech
+// can test the device they added, and a simulation's update), and only from
 // subtree-op location grants, so a field tech holding a location grant can
 // build out, commission, test and see the systems and components placed in it while
 // every modify action keeps its own tier (#10). They are location-table ids, never compared against the
@@ -145,8 +146,8 @@ func (s Set) AdmitsPlacement(locChain []string) bool {
 // tier yields that scope id. A grant scoped to a tier below the resource (a
 // system scope does not confer location access) does not apply. A location
 // grant also reaches across tiers for system, component and endpoint read and
-// create, and endpoint run (#3873) (crossTierLocation): its root lands in
-// LocationIDs.
+// create, endpoint run (#3873), and simulation read and update (ADR-4076)
+// (crossTierLocation): its root lands in LocationIDs.
 func Resolve(grants []Grant, idx rbac.RoleIndex, resource, action string) Set {
 	kinds := applicableKinds(resource)
 	// subtree_excl_root narrows only the modify actions; read and create-placement
@@ -172,7 +173,8 @@ func Resolve(grants []Grant, idx rbac.RoleIndex, resource, action string) Set {
 			continue
 		}
 		if crossTier && g.ScopeKind == "location" && g.ScopeID != "" && g.ScopeOp != OpSelf {
-			// Both subtree ops keep the root for read and create, so either
+			// Both subtree ops keep the root for the actions that cross (an
+			// update of a simulation too, which edits no component), so either
 			// places beneath the location itself. self grows nothing on any
 			// tier, so it reaches no system or component.
 			if !locSeen[g.ScopeID] {
@@ -233,7 +235,8 @@ func Resolve(grants []Grant, idx rbac.RoleIndex, resource, action string) Set {
 // location, and the endpoints on those components (#2687, so the device a
 // location grant places can be commissioned to collect), for read and create
 // only, plus an endpoint's run (#3873), so a tech can test the device they
-// added. An endpoint resolves on the component tier, so its roots match the
+// added, and a simulation's read and update (ADR-4076), so an operator of one
+// location breaks and drives the simulated components there. An endpoint resolves on the component tier, so its roots match the
 // components placed under the location exactly as a component's do. The modify
 // actions, the other resources that hang off a component, and the group scope
 // kind stay on their own tier until the rest of the cross-tier expansion lands
@@ -243,6 +246,12 @@ func crossTierLocation(resource, action string) bool {
 		// The test step of Add a component runs a poll on the endpoint it
 		// just created, so run reaches what create reaches (#3873).
 		return true
+	}
+	if resource == "simulation" {
+		// A change to a simulated component is a test of what monitoring does
+		// about it, never an edit of the component, so it reaches what the read
+		// does and not the narrower reach of component:update (ADR-4076).
+		return action == "read" || action == "update"
 	}
 	return (resource == "system" || resource == "component" || resource == "endpoint") && (action == "read" || action == "create")
 }
@@ -310,7 +319,7 @@ func applicableKinds(resource string) map[string]bool {
 		// alarm:snooze or notification:retry, never from a component or
 		// system update scope.
 		return map[string]bool{"component": true, "system": true}
-	case "component", "endpoint", "task", "command":
+	case "component", "endpoint", "task", "command", "simulation":
 		// An alarm hangs off a component (the thin-cut owner), so the component
 		// tier is what can contain it, exactly as for an endpoint or a task. It
 		// gets its own case rather than borrowing "component" because the ACTION
@@ -334,6 +343,11 @@ func applicableKinds(resource string) map[string]bool {
 		// mismatch resolvePlacementRef records), while telling scope.Covers that a
 		// command scope may be checked against those tables. A route that issues
 		// to another tier adds that tier here, with a test.
+		//
+		// A simulation is its component's (ADR-4076): simulation:read and
+		// simulation:update resolve from the grants that carry them, over the
+		// components those same grants cover. A system grant covers no component
+		// (#10), so it carries no simulation either.
 		//
 		// A notification is about an alarm, so it is the alarm's case again
 		// (#618): notification:retry resolves on the component tier from the
@@ -374,7 +388,7 @@ func applicableKinds(resource string) map[string]bool {
 		"location_type", "metric_type", "outpost", "notification_target",
 		"notification_type", "platform", "relationship_type", "user", "user_grant",
 		"user_group", "product", "property_type", "role", "rule", "settings",
-		"severity_level", "simulation", "standard", "system_type", "tag", "template",
+		"severity_level", "standard", "system_type", "tag", "template",
 		"vendor":
 		// Fleet-wide: no tier contains these, so only an all-scoped grant confers
 		// them and any other resolves to the empty set (the all-scope directory).

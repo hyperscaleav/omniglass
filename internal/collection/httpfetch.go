@@ -97,7 +97,7 @@ type httpFetcher struct {
 
 // fetchTransport is the fetcher's transport: one request per connection, so
 // the outpost's connections reconcile against the component's accepts.
-func fetchTransport(dialer *net.Dialer, x HTTPExchange) *http.Transport {
+func fetchTransport(dialer *dialer, x HTTPExchange) *http.Transport {
 	return &http.Transport{DialContext: dialer.DialContext, DisableKeepAlives: true, ResponseHeaderTimeout: x.Timeout,
 		MaxResponseHeaderBytes: maxResponseHeaderBytes}
 }

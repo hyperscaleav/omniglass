@@ -157,7 +157,7 @@ describe("TimelineOverlay", () => {
     fireEvent.click(screen.getByTestId("timeline-events-row").querySelector("[role=button]")!);
     const link = await screen.findByRole("link", { name: /UCC Platform/ });
     expect(screen.getByTestId("timeline-detail").textContent).toContain("managed by UCC Platform");
-    expect(link.getAttribute("href")).toMatch(new RegExp(`/components/${uuidFor("tl-svc")}$`));
+    expect(link.getAttribute("href")).toMatch(new RegExp(`/components/${uuidFor("tl-svc")}\\?tab=relationships$`));
     expect(screen.getByTestId("timeline-detail").textContent).not.toContain("meetings-cloud");
   });
 

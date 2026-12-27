@@ -31,6 +31,9 @@ summary: "The simulator is `omniglass sim run`, a run mode beside its node that 
      simulator when its component scope holds at least one component that node simulates, and
      only those components; no node read is required, so a location-scoped technician sees the
      simulation of their own places, and learns the simulator's node name and capabilities.
+     **Amended (#4076):** `simulation:read` now counts only over the components the grant that carries it
+     covers, so a caller sees the components they can open and hold it for
+     ([ADR-4076](/developer/architecture/decisions/adr-4076/)).
 - **Context:** omniglass-lab simulated devices as a second platform (its own director, Postgres,
   gRPC edge plane and console). Epic #885 brought the simulation core home, and the architect took
   the recommended option on each open decision: the simulator pulls its device list from the server

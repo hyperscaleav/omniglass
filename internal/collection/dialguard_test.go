@@ -2,6 +2,7 @@ package collection_test
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/netip"
 	"strings"
@@ -281,5 +282,85 @@ func TestSelfAddrsReadsTheInterfaceAddresses(t *testing.T) {
 		if !a.IsValid() || a.Zone() != "" || a.Is4In6() {
 			t.Errorf("address %v is not plain", a)
 		}
+	}
+}
+
+// A simulated component is reached only by its address (#4076): a host name that
+// resolves to one is refused before the connect on every transport, on an
+// outpost, which has no guard, too. Not parallel: it takes
+// loopback for the simulated block, so that a name every host has stands for one.
+func TestANameCannotStandForASimulatedComponent(t *testing.T) {
+	// localhost is ::1 first on some hosts and 127.0.0.1 alone on others.
+	restore := collection.SimulatedIs(netip.Addr.IsLoopback)
+	t.Cleanup(restore)
+	ln := listenCounting(t)
+	_, port, _ := net.SplitHostPort(ln.addr)
+	ctx, named := context.Background(), "localhost:"+port
+	const wait = 2 * time.Second
+	trust := collection.TLSTrust{Mode: driver.TLSModeVerify, ServerName: "localhost"}
+	for name, dial := range map[string]func() (collection.Reachability, error){
+		"tcp": func() (collection.Reachability, error) {
+			_, r, err := collection.NewTCPDialer().Dial(ctx, named, wait)
+			return r, err
+		},
+		"http probe": func() (collection.Reachability, error) {
+			r, err := collection.NewHTTPProber().Probe(ctx, collection.HTTPTask{Target: named, Timeout: wait})
+			return r.Reason, err
+		},
+		"http fetch": func() (collection.Reachability, error) {
+			_, err := collection.NewHTTPFetcher().Exchange(ctx, collection.HTTPExchange{Target: named, Request: driver.Request{Path: "/"}, Timeout: wait})
+			return "", err
+		},
+		"https fetch": func() (collection.Reachability, error) {
+			_, err := collection.NewHTTPFetcher().Exchange(ctx, collection.HTTPExchange{Target: named, TLS: &trust, Request: driver.Request{Path: "/"}, Timeout: wait})
+			return "", err
+		},
+		"tls probe": func() (collection.Reachability, error) {
+			r, err := collection.NewTLSProber().Probe(ctx, named, trust, wait)
+			return r.Reason, err
+		},
+		"ssh probe": func() (collection.Reachability, error) {
+			r, err := collection.NewSSHProber().Probe(ctx, named, collection.SSHCredential{}, wait)
+			return r.Reason, err
+		},
+		"ssh session": func() (collection.Reachability, error) {
+			_, err := collection.NewSSHSessionDialer().Connect(ctx, named, wait)
+			return "", err
+		},
+		"line session": func() (collection.Reachability, error) {
+			_, err := collection.NewLineSessionDialer().Connect(ctx, named, wait)
+			return "", err
+		},
+		"websocket": func() (collection.Reachability, error) {
+			_, err := collection.NewWebSocketDialer().Connect(ctx, named, wait)
+			return "", err
+		},
+		"snmp": func() (collection.Reachability, error) {
+			_, err := collection.NewSNMPGetter().Get(ctx, named, "public", []string{".1.3.6.1.2.1.1.3.0"}, wait)
+			return "", err
+		},
+		"icmp": func() (collection.Reachability, error) {
+			r, err := collection.NewICMPPinger().Ping(ctx, "localhost", 1, wait)
+			return r.Reason, err
+		},
+		"udp": func() (collection.Reachability, error) {
+			_, err := collection.ListenDatagram(collection.DatagramConfig{Target: "localhost:9"})
+			return "", err
+		},
+	} {
+		r, err := dial()
+		if got := fmt.Sprint(r, err); !strings.Contains(got, "a host name cannot stand for a simulated component") {
+			t.Errorf("%s: %s, want the refusal of a name", name, got)
+		}
+	}
+	if n := ln.accepted.Load(); n != 0 {
+		t.Errorf("the test server saw %d connections, want none", n)
+	}
+	if _, r, err := collection.NewTCPDialer().Dial(ctx, ln.addr, wait); err != nil || !r.Up() {
+		t.Errorf("dialed by its address: reach %q err %v, want it up", r, err)
+	}
+	restore()
+	if _, r, err := collection.NewTCPDialer().Dial(ctx, named, wait); err != nil || !r.Up() {
+		t.Errorf("a name for any other address: reach %q err %v, want it up", r, err)
 	}
 }

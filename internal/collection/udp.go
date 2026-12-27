@@ -148,7 +148,7 @@ func ListenDatagram(cfg DatagramConfig) (*DatagramConn, error) {
 	if err != nil {
 		return nil, fmt.Errorf("collection: udp target %s: %w", cfg.Target, err)
 	}
-	if err := cfg.Guard.CheckIP(peer.IP); err != nil {
+	if err := cfg.Guard.checkTarget(cfg.Target, peer.IP); err != nil {
 		return nil, fmt.Errorf("collection: udp target %s: %w", cfg.Target, err)
 	}
 	network := "udp4"
@@ -238,7 +238,7 @@ func (c *DatagramConn) Retarget(ctx context.Context) (from, to string, moved boo
 	if err != nil {
 		return "", "", false, fmt.Errorf("collection: udp target %s: %w", c.cfg.Target, err)
 	}
-	if err := c.cfg.Guard.CheckIP(next.IP); err != nil {
+	if err := c.cfg.Guard.checkTarget(c.cfg.Target, next.IP); err != nil {
 		return "", "", false, fmt.Errorf("collection: udp target %s: %w", c.cfg.Target, err)
 	}
 	c.mu.Lock()

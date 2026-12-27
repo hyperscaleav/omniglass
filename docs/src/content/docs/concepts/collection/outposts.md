@@ -315,8 +315,11 @@ only as an internal routing token.
   that reaches its own network. A hosted install turns it off. The check runs on the address the
   connection really uses, so a host name that resolves to a refused address is refused too. A refused
   endpoint reads down, and its `reason` in the reachability read says which rule refused it. A change
-  to the setting applies within about 15 seconds, with no restart. The guard covers the server only:
-  an outpost dials whatever it is told to, because it sits on the network it collects.
+  to the setting applies within about 15 seconds, with no restart. These rules cover the server only:
+  an outpost dials the addresses it is told to, because it sits on the network it collects. One rule holds
+  for both: a host name that resolves to a simulated address (`127.60.0.0/16`) is refused, since a
+  simulated component is reached only by its address
+  ([who may break a simulation](/concepts/access/identity-access/#who-may-break-a-simulation)).
 
 **Upgrading.** Before server collection, an endpoint with no outpost was collected by nothing. After
 you upgrade, the server dials every endpoint with no outpost pin and no outpost bound above it (a webhook

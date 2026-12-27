@@ -1,7 +1,6 @@
 package collection
 
 import (
-	"net"
 	"testing"
 	"time"
 )
@@ -13,7 +12,7 @@ func TestBothHTTPTransportsKeepDisableKeepAlives(t *testing.T) {
 	if !probeTransport(nil).DisableKeepAlives {
 		t.Fatal("the http probe's transport pools connections")
 	}
-	if !fetchTransport(&net.Dialer{}, HTTPExchange{Timeout: time.Second}).DisableKeepAlives {
+	if !fetchTransport(&dialer{}, HTTPExchange{Timeout: time.Second}).DisableKeepAlives {
 		t.Fatal("the http fetcher's transport pools connections")
 	}
 }

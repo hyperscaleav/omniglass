@@ -75,7 +75,7 @@ func TestOutpostSimDevices(t *testing.T) {
 	endpoint("dsp-2-http", "tcp", "dsp-2", "sim-b", "127.20.0.6:80")
 	endpoint("loose-http", "tcp", "loose", "", "127.20.0.7:80")
 
-	got, err := gw.OutpostSimDevices(ctx, "sim-a", all)
+	got, err := gw.OutpostSimDevices(ctx, "sim-a", all, all)
 	if err != nil {
 		t.Fatalf("sim devices: %v", err)
 	}
@@ -95,7 +95,7 @@ func TestOutpostSimDevices(t *testing.T) {
 		t.Fatalf("create hand-built: %v", err)
 	}
 	endpoint("hand-built-http", "tcp", "hand-built", "sim-a", "127.20.0.5:443")
-	if again, err := gw.OutpostSimDevices(ctx, "sim-a", all); err != nil || len(again) != 1 || again[0].Name != "dsp-1" {
+	if again, err := gw.OutpostSimDevices(ctx, "sim-a", all, all); err != nil || len(again) != 1 || again[0].Name != "dsp-1" {
 		t.Fatalf("after aiming hand-built at dsp-1's address: %v %+v, want dsp-1 only", err, again)
 	} else if len(again[0].Aliases) != 1 || again[0].Aliases[0].Name != "hand-built" || again[0].Aliases[0].ComponentID == "" {
 		t.Fatalf("aliases = %+v, want hand-built", again[0].Aliases)
@@ -108,16 +108,16 @@ func TestOutpostSimDevices(t *testing.T) {
 	if err := conn.QueryRow(ctx, `select id from component where name = 'dsp-2'`).Scan(&dsp2ID); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := gw.OutpostSimDevices(ctx, "sim-a", scope.Set{IDs: []string{d.ComponentID}}); err != nil || len(got) != 1 {
+	if got, err := gw.OutpostSimDevices(ctx, "sim-a", scope.Set{IDs: []string{d.ComponentID}}, all); err != nil || len(got) != 1 {
 		t.Fatalf("scoped to dsp-1: %v %+v", err, got)
 	}
 	for _, read := range []scope.Set{{IDs: []string{dsp2ID}}, {}} {
-		if got, err := gw.OutpostSimDevices(ctx, "sim-a", read); err != nil || len(got) != 0 {
+		if got, err := gw.OutpostSimDevices(ctx, "sim-a", read, all); err != nil || len(got) != 0 {
 			t.Fatalf("scope %+v sees %+v (%v), want nothing", read, got, err)
 		}
 	}
 
-	none, err := gw.OutpostSimDevices(ctx, "no-such-outpost", all)
+	none, err := gw.OutpostSimDevices(ctx, "no-such-outpost", all, all)
 	if err != nil || len(none) != 0 {
 		t.Fatalf("unknown outpost: %v %+v, want empty", err, none)
 	}
@@ -273,7 +273,7 @@ func TestOutpostSimDevicesCarryTheirPowerFeeds(t *testing.T) {
 	depend("codec", "display", "power", "3")
 	depend("panel", "codec", "host", "")
 
-	got, err := gw.OutpostSimDevices(ctx, "sim-p", all)
+	got, err := gw.OutpostSimDevices(ctx, "sim-p", all, all)
 	if err != nil {
 		t.Fatal(err)
 	}

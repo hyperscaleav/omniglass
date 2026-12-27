@@ -31,7 +31,8 @@ func planScopes(ctx context.Context, a *authenticator) storage.PlanScopes {
 		ComponentCreate: a.scopeFor(ctx, "component", "create"), ComponentRead: a.scopeFor(ctx, "component", "read"),
 		ComponentUpdate: a.scopeFor(ctx, "component", "update"),
 		EndpointCreate:  a.scopeFor(ctx, "endpoint", "create"), SecretRead: use.Read, SecretBind: use.Bind,
-		CanAdmin: use.CanAdmin,
+		CanAdmin:         use.CanAdmin,
+		SimulationUpdate: a.scopeFor(ctx, "simulation", "update"),
 	}
 }
 

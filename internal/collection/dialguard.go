@@ -17,8 +17,8 @@ import (
 // telnet, http, websocket, http stream, line sessions, snmp, udp and icmp)
 // takes its dialer from here, so what a collector may reach is written once.
 //
-// A nil *Guard is no guard: the dial is exactly net.Dialer's, which is what an
-// outpost runs. The server collects with a guard, so a device address an
+// A nil *Guard is no guard, which is what an outpost runs: the dial is
+// net.Dialer's, but for the one rule both keep (checkName). The server collects with a guard, so a device address an
 // operator typed cannot point the server at its own machine, its cloud
 // metadata service or its private network by mistake. The check runs on the
 // address actually connected, at connect time, so a host name that resolves to
@@ -133,15 +133,83 @@ func (g *Guard) Control() func(network, address string, c syscall.RawConn) error
 	}
 }
 
+// isSimulated is whether a plain address is in the loopback block simulated
+// components answer on.
+var isSimulated = netip.MustParsePrefix("127.60.0.0/16").Contains
+
+// checkName refuses a host name that stands for a simulated address. The server
+// decides who may aim an endpoint at one by the address the endpoint gives
+// (ADR-4076), which a name does not show, so a simulated component is reached
+// only by its address. It holds with no guard too.
+func checkName(host string, a netip.Addr) error {
+	if _, err := netip.ParseAddr(host); err == nil || !isSimulated(a.WithZone("").Unmap()) {
+		return nil
+	}
+	return &GuardError{Reason: fmt.Sprintf("a host name cannot stand for a simulated component: aim the endpoint at its address (%s)", a.Unmap())}
+}
+
+// checkTarget is CheckIP on the address a target's host resolved to, and
+// checkName.
+func (g *Guard) checkTarget(target string, ip net.IP) error {
+	if err := g.CheckIP(ip); err != nil {
+		return err
+	}
+	a, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return nil
+	}
+	return checkName(hostOf(target), a)
+}
+
+// controlFor is Control for a dial to target, and checkName on the address.
+func (g *Guard) controlFor(target string) func(network, address string, c syscall.RawConn) error {
+	guard, host := g.Control(), hostOf(target)
+	if _, err := netip.ParseAddr(host); err == nil {
+		return guard
+	}
+	return func(network, address string, c syscall.RawConn) error {
+		if guard != nil {
+			if err := guard(network, address, c); err != nil {
+				return err
+			}
+		}
+		ap, err := netip.ParseAddrPort(address)
+		if err != nil {
+			return nil
+		}
+		return checkName(host, ap.Addr())
+	}
+}
+
+// hostOf is the host of a target, host:port or a bare host.
+func hostOf(target string) string {
+	if host, _, err := net.SplitHostPort(target); err == nil {
+		return host
+	}
+	return target
+}
+
+// dialer is net.Dialer with the guard's check made for the target of each dial.
+type dialer struct {
+	net.Dialer
+	guard *Guard
+}
+
 // newDialer is the one place collection builds a net.Dialer. keepAlive zero
 // leaves the net package's default.
-func newDialer(g *Guard, timeout, keepAlive time.Duration) net.Dialer {
-	return net.Dialer{Timeout: timeout, KeepAlive: keepAlive, Control: g.Control()}
+func newDialer(g *Guard, timeout, keepAlive time.Duration) dialer {
+	return dialer{Dialer: net.Dialer{Timeout: timeout, KeepAlive: keepAlive}, guard: g}
+}
+
+// DialContext dials address under the guard.
+func (d dialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	d.Control = d.guard.controlFor(address)
+	return d.Dialer.DialContext(ctx, network, address)
 }
 
 // heldDialer is the dialer of every held session: the keepalive, and the
 // limit on a peer that acknowledges nothing (SessionSilenceLimit).
-type heldDialer struct{ d net.Dialer }
+type heldDialer struct{ d dialer }
 
 func newHeldDialer(g *Guard, timeout time.Duration) heldDialer {
 	return heldDialer{d: newDialer(g, timeout, SessionKeepAlive)}

@@ -59,7 +59,7 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 		MatchedOn       struct{ Field, Value string } `json:"matched_on"`
 		AlsoOn          []string                      `json:"also_on"`
 		AlsoOnCount     int                           `json:"also_on_count"`
-		Waiting         bool                          `json:"waiting"`
+		Pending         bool                          `json:"pending"`
 	}
 	var r struct {
 		Records []struct {
@@ -75,7 +75,7 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 	if len(r.Records) != 1 || r.Records[0].Match == nil {
 		t.Fatalf("unmatched reads %+v", r)
 	}
-	if m := r.Records[0].Match; m.Outcome != "several" || m.MatchedOn.Field != "Serial number" || m.MatchedOn.Value != "SN1" || !m.Waiting || len(m.Candidates) != 2 || m.Line != line {
+	if m := r.Records[0].Match; m.Outcome != "several" || m.MatchedOn.Field != "Serial number" || m.MatchedOn.Value != "SN1" || !m.Pending || len(m.Candidates) != 2 || m.Line != line {
 		t.Errorf("the owner reads %+v", *m)
 	}
 	if s := r.Records[0].Says; len(s) != 2 || s[0].Value != "Acme" || s[1].Label != "Serial number" {
@@ -118,7 +118,7 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 	_, err = f.gw.MatchRecords(f.ctx)
 	must(err)
 	mustJSON(t, f.c.do(f.owner, http.MethodGet, "/components/cloud/unmatched", nil, http.StatusOK), &r)
-	if m := r.Records[0].Match; m == nil || m.Outcome != "matched" || m.MatchedOn.Value != "SN1" || !m.Waiting || m.Line != line {
+	if m := r.Records[0].Match; m == nil || m.Outcome != "matched" || m.MatchedOn.Value != "SN1" || !m.Pending || m.Line != line {
 		t.Errorf("a first match reads %+v", m)
 	}
 	_, err = storagetest.MatchAndApprove(f.ctx, f.gw)
