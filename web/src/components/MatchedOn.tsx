@@ -8,9 +8,9 @@ const WHOLE_MAX = 32;
 // MatchedOn is a "Matched on" cell (#3889): the field a driver's match looked up
 // and its value, such as "Serial number SN4", with any other facts on lines of
 // their own under it.
-export default function MatchedOn(props: { on: { field: string; value: string }; children?: JSX.Element }): JSX.Element {
+export default function MatchedOn(props: { on: { field: string; value: string }; class?: string; children?: JSX.Element }): JSX.Element {
   return (
-    <div class="flex min-w-0 flex-col" data-testid="matched-on">
+    <div class={props.class ?? "flex min-w-0 flex-col"} data-testid="matched-on">
       <Show when={props.on.field}>
         <span>
           {props.on.field}

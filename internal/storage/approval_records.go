@@ -168,6 +168,14 @@ func rejectedSQL(kind, service, key, value, targets string) string {
 // the partial index over those rows reads it (service_record_waiting_idx).
 const mayWaitSQL = `(s.outcome in ('several', 'shared') or s.moved or s.first_match)`
 
+// touchesSQL is whether the service_record row s has any of the things in the array
+// parameter at one end or the other: its service, or one it proposes. Two indexes
+// answer it (service_record_waiting_idx and service_record_proposes_idx), so a page
+// that asks what waits on it never reads every record that waits.
+func touchesSQL(at string) string {
+	return `(s.service_id = any(` + at + `::uuid[]) or s.candidate_ids && ` + at + `::uuid[])`
+}
+
 // recordWaitsArms is a row for each record of the services in $1 that waits, as
 // each kind, read from a table or one with its columns.
 func recordWaitsArms(from string) string {
@@ -194,25 +202,36 @@ func recordWaitsArms(from string) string {
 // record or by the thing it leads to, never a read of every live link in the
 // fleet once per item decided.
 //
-// ends, when given, are the caller's update filters for components and systems,
-// which narrow it to the items that propose one of theirs. Those records are
-// picked first, so no link or rejection of any other is looked up.
-func waitingRecordsSQL(ends ...readFilter) string {
+// mine, when given, are the caller's update filters for components and systems,
+// which narrow it to the items that propose one of theirs, and at, when not empty, is
+// the parameter with the components and systems an item must have at one end or the
+// other, each of them. The records of either are picked first, in one read, so no
+// link or rejection of any other is looked up: every component's page asks what
+// waits on it.
+func waitingRecordsSQL(at string, mine ...readFilter) string {
 	with, from := "with ", "service_record"
-	if len(ends) > 0 {
-		if ctes := joinReadFilters(ends...); ctes != "" {
+	if len(mine) > 0 || at != "" {
+		if ctes := joinReadFilters(mine...); ctes != "" {
 			with = ctes + ", "
 		}
-		var may []string
-		for _, f := range ends {
-			may = append(may, f.Pred("e.id"))
+		proposed := `unnest(case s.outcome when 'several' then s.candidate_ids else s.candidate_ids[1:1] end)`
+		var only []string
+		if len(mine) > 0 {
+			var may []string
+			for _, f := range mine {
+				may = append(may, f.Pred("e.id"))
+			}
+			only = append(only, `exists (select 1 from `+proposed+` e(id) where `+strings.Join(may, " or ")+`)`)
 		}
-		from = "theirs"
-		with += `theirs as materialized (
+		if at != "" {
+			only = append(only, touchesSQL(at), `(select bool_and(a.id = s.service_id or a.id in (select * from `+proposed+`)) from unnest(`+at+`::uuid[]) a(id))`)
+		}
+		from = "picked"
+		with += `picked as materialized (
 		select s.service_id, s.key_id, s.value, s.outcome, s.proposed_since, s.candidate_ids, s.first_match, s.moved, s.decided_at
 		from service_record s where s.service_id = any($1::uuid[]) and ` + mayWaitSQL + `
-		  and exists (select 1 from unnest(case s.outcome when 'several' then s.candidate_ids else s.candidate_ids[1:1] end) e(id)
-			where ` + strings.Join(may, " or ") + `)
+		  and ` + strings.Join(only, `
+		  and `) + `
 	), `
 	}
 	return with + `waiting as not materialized (
@@ -266,7 +285,7 @@ func scanWaitingRecords(rows pgx.Rows) ([]waitingRecord, error) {
 
 func (recordApprovals) List(ctx context.Context, tx pgx.Tx, f ApprovalFilter, sc ApprovalScopes) ([]Approval, error) {
 	// Every item of a service the caller may update.
-	edited, err := servicesWaiting(ctx, tx, f.upstreamID, sc.ComponentUpdate)
+	edited, err := servicesWaiting(ctx, tx, f, sc.ComponentUpdate)
 	if err != nil {
 		return nil, err
 	}
@@ -277,7 +296,7 @@ func (recordApprovals) List(ctx context.Context, tx pgx.Tx, f ApprovalFilter, sc
 	// And of the services it may only read, those that propose a component or
 	// system it may update.
 	if !sc.ComponentUpdate.All {
-		others, err := servicesWaiting(ctx, tx, f.upstreamID, sc.ComponentRead)
+		others, err := servicesWaiting(ctx, tx, f, sc.ComponentRead)
 		if err != nil {
 			return nil, err
 		}
@@ -356,16 +375,21 @@ func mayUpdateTarget(ctx context.Context, q querier, ws []waitingRecord, sc Rela
 }
 
 // readWaitingRecords reads what waits on the services, as the filter narrows it
-// and, with ends, only what proposes a thing one of them admits.
-func readWaitingRecords(ctx context.Context, tx pgx.Tx, services []string, f ApprovalFilter, ends ...readFilter) ([]waitingRecord, error) {
+// and, with mine, only what proposes a thing one of them admits.
+func readWaitingRecords(ctx context.Context, tx pgx.Tx, services []string, f ApprovalFilter, mine ...readFilter) ([]waitingRecord, error) {
 	if len(services) == 0 {
 		return nil, nil
 	}
 	args := []any{services, nil, nil, nil, nullIfEmpty(f.Kind), f.within}
-	for _, e := range ends {
-		args = append(args, e.Args...)
+	for _, m := range mine {
+		args = append(args, m.Args...)
 	}
-	rows, err := tx.Query(ctx, waitingRecordsSQL(ends...), args...)
+	at := ""
+	if len(f.ends) > 0 {
+		args = append(args, f.ends)
+		at = "$" + strconv.Itoa(len(args))
+	}
+	rows, err := tx.Query(ctx, waitingRecordsSQL(at, mine...), args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read the records waiting for approval: %w", err)
 	}
@@ -373,13 +397,20 @@ func readWaitingRecords(ctx context.Context, tx pgx.Tx, services []string, f App
 }
 
 // servicesWaiting is the services with anything waiting that set admits (one,
-// when upstreamID names it), read by the partial index and bound into the
+// when the filter names it, and only those with a record that touches the
+// component or system it names), read by the partial indexes and bound into the
 // statement, then each held to the whole of its grant (an exclusion the filter
 // leaves to the check).
-func servicesWaiting(ctx context.Context, tx pgx.Tx, upstreamID string, set scope.Set) ([]string, error) {
+func servicesWaiting(ctx context.Context, tx pgx.Tx, f ApprovalFilter, set scope.Set) ([]string, error) {
 	rf := newReadFilter(componentTable, set, 2)
+	args := append([]any{nullIfEmpty(f.upstreamID)}, rf.Args...)
+	touches := ""
+	if len(f.ends) > 0 {
+		args = append(args, f.ends)
+		touches = " and " + touchesSQL("$"+strconv.Itoa(len(args)))
+	}
 	rows, err := tx.Query(ctx, rf.With+` select distinct s.service_id::text from service_record s
-		where `+mayWaitSQL+` and ($1::uuid is null or s.service_id = $1) and `+rf.Pred("s.service_id"), append([]any{nullIfEmpty(upstreamID)}, rf.Args...)...)
+		where `+mayWaitSQL+touches+` and ($1::uuid is null or s.service_id = $1) and `+rf.Pred("s.service_id"), args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read the services with records waiting: %w", err)
 	}
@@ -745,7 +776,7 @@ func (recordApprovals) Decide(ctx context.Context, p *PG, tx pgx.Tx, actorID str
 	if err := holdRecords(ctx, tx, it.service, recs...); err != nil {
 		return ApprovalDone{}, err
 	}
-	rows, err := tx.Query(ctx, waitingRecordsSQL(), []string{it.service}, it.service, it.keyID, it.value, it.kind, nil)
+	rows, err := tx.Query(ctx, waitingRecordsSQL(""), []string{it.service}, it.service, it.keyID, it.value, it.kind, nil)
 	if err != nil {
 		return ApprovalDone{}, fmt.Errorf("storage: read what the record waits for: %w", err)
 	}

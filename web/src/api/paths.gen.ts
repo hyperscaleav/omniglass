@@ -1248,6 +1248,16 @@ export interface paths {
       error: og.checkComponentNameResponseError["data"];
     };
   };
+  "/components:health": {
+    get: {
+      path: never;
+      query: NonNullable<Parameters<typeof og.listComponentHealth>[0]>;
+      body: never;
+      bodyRequired: false;
+      data: og.listComponentHealthResponseSuccess["data"];
+      error: og.listComponentHealthResponseError["data"];
+    };
+  };
   "/components:previewLabels": {
     post: {
       path: never;

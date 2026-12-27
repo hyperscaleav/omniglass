@@ -70,6 +70,11 @@ export function toggleFault(faults: readonly DeviceFault[], name: string, on: bo
 // faultWords is one planted fault as the summary says it.
 const faultWords = (f: DeviceFault) => (f.input ? `${f.name} on ${f.input}` : f.name);
 
+// mayChangeSim is whether the caller may break, repair and send to a simulated
+// component: the row's own answer, by the checks the routes make. The bare
+// permission says only that it is held somewhere (ADR-4076).
+export const mayChangeSim = (sim: Pick<SimComponent, "actions"> | undefined): boolean => sim?.actions?.includes("update") ?? false;
+
 // Every simulation read is named under this prefix, so one revalidate reaches them all.
 export const SIMULATION_KEY = "simulation";
 export const simulationQuery = query(getSimulation, SIMULATION_KEY);
@@ -210,10 +215,19 @@ export function impairmentSummary(i: ImpairmentLike | null | undefined): string 
 // A simulated component's status is the server's state, most urgent first:
 // offline (its simulator stopped reporting), failed (handed over, not served),
 // starting (added since the simulator's last pull, or handed over moments ago),
-// running. What an operator broke on it is not a status; it rides beside the
+// running. Elsewhere is none of these: another component's simulation answers
+// for this one (#4077). What an operator broke on it is not a status; it rides beside the
 // status as its own fact.
 export type SimState = SimComponent["status"];
-export const SIM_STATES: readonly SimState[] = ["offline", "failed", "starting", "running"];
+export const SIM_STATES: readonly SimState[] = ["offline", "failed", "starting", "running", "elsewhere"];
+
+// answeredByName is what the component that answers for this one is called: its
+// label, else its name.
+export const answeredByName = (s: { served_by?: string; served_by_label?: string }): string => s.served_by_label || s.served_by || "";
+
+// ownSimulations are the rows that are simulations of their own, not ones
+// another component answers for.
+export const ownSimulations = (n: Pick<SimOutpost, "components">): SimComponent[] => (n.components ?? []).filter((c) => c.status !== "elsewhere");
 export type SimStatus = {
   state: SimState;
   // The impairment set on the component, when one is.

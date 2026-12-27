@@ -55,7 +55,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | --- | --- | --- | --- | --- |
 | **UCC platform** | A unified-communications cloud service (a meeting platform) that registers rooms and the components in them and reports, over one account, each room's status, health and issues and each managed component's state. |  |  |  |
 | **action rule** | A rule that decides when a notification about an alarm is sent, and to which targets. | `/action-rules` | `rule` |  |
-| **approval** | A change that waits for someone who may approve it to say yes or no, such as the component or system a driver's match found for a service's record, or a link the match says belongs to something else. | `/approvals` |  |  |
+| **approval** | A change that is pending until someone who may approve it says yes or no, such as the component or system a driver's match found for a service's record, or a link the match says belongs to something else. | `/approvals` |  | waiting for approval |
 | **audit event** | One recorded privileged action or sign-in, with who did it, when and to what. | `/audit-log` | `audit` |  |
 | **calc rule** | A rule that derives a new value from other signals on each owner it applies to. | `/calc-rules` | `rule` |  |
 | **capacity** | How much more load the deployment can take before a queue falls behind, read from each queue's measured load and the costs measured on a test machine. |  |  |  |
@@ -102,7 +102,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **task** | An outpost's unit of collection, a poll it runs or a listener it holds on one endpoint. | `/tasks` | `task` |  |
 | **transport** | The wire an endpoint speaks over, such as ssh, https or snmp, built into Omniglass. | `/transports` | `endpoint` |  |
 | **unclaimed source** | A device an outpost heard from that no endpoint claims yet, waiting to be adopted or ignored. | `/unclaimed-sources` | `outpost` |  |
-| **unmatched record** | A record a service reported that has no relationship yet, so its values are kept but shown nowhere until an operator says which system or component it is about. The console lists it under Unmatched. |  |  | identity binding, unbound identity |
+| **unmatched record** | A record a service reported that has no relationship yet, so its values are kept but shown nowhere until an operator says which system or component it is about. It is a row with the status unmatched on the managing component's Relationships tab. |  |  | identity binding, unbound identity |
 | **user** | Who a role is granted to, a person who signs in or a machine user that holds tokens. | `/users` | `user` | principal, service account, human |
 | **user group** | A set of users granted roles together, each member inheriting the group's grants. | `/user-groups` | `user_group` | principal group |
 | **vendor** | An organization behind products, a manufacturer, an integrator or a developer. | `/vendors` | `vendor` |  |

@@ -49,7 +49,14 @@ func TestSimRoundTrip(t *testing.T) {
 	}
 	// Each is broken: dsp-1 and dsp-2 hold endpoints, so only their own
 	// outpost's list says so, and booking-1 only pushes, so it is asked for by
-	// name (#3633).
+	// name (#3633), as the user the lab grants to push as it.
+	if err := gw.EnsureRole(ctx, "", storage.Role{Name: "pusher", Permissions: []string{"telemetry:push"}}); err != nil {
+		t.Fatal(err)
+	}
+	service, err := gw.EnsureMachine(ctx, "", "booking-1")
+	if err != nil {
+		t.Fatal(err)
+	}
 	fault := impair.Impairment{Faults: []impair.ComponentFault{{Name: "stops-pushing"}}}
 	for _, c := range []string{"dsp-1", "dsp-2", "booking-1"} {
 		comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: c}, all, all, all, all, all)
@@ -58,6 +65,11 @@ func TestSimRoundTrip(t *testing.T) {
 		}
 		if _, err := gw.SetSimImpairment(ctx, "", comp.ID, fault); err != nil {
 			t.Fatal(err)
+		}
+		if c == "booking-1" {
+			if _, err := gw.CreateGrant(ctx, "", service, storage.GrantSpec{Role: "pusher", ScopeKind: "component", ScopeID: comp.ID, ScopeOp: scope.OpSelf}, all); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	conn, err := pgx.Connect(ctx, dsn)

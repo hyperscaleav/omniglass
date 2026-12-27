@@ -613,11 +613,15 @@ func (UnimplementedGateway) SweepCommandSettlements(context.Context) error { ret
 func (UnimplementedGateway) GetSimImpairment(context.Context, string) (impair.Impairment, error) {
 	return impair.Impairment{}, nil
 }
-func (UnimplementedGateway) SetSimImpairment(context.Context, string, string, impair.Impairment) (impair.Impairment, error) {
+func (UnimplementedGateway) SetSimImpairment(context.Context, string, string, impair.Impairment, ...SimAlso) (impair.Impairment, error) {
 	return impair.Impairment{}, nil
 }
 func (UnimplementedGateway) ComponentSimOutpost(context.Context, string) (string, error) {
 	return "", nil
+}
+
+func (UnimplementedGateway) SplitSimDevices(context.Context, []string) ([]SimDevice, error) {
+	return nil, nil
 }
 func (UnimplementedGateway) SimAddressesInUse(context.Context) (map[string]bool, error) {
 	return nil, nil
@@ -648,7 +652,10 @@ func (UnimplementedGateway) WithSimAddressLock(_ context.Context, fn func() erro
 func (UnimplementedGateway) WithSystemCountLock(_ context.Context, fn func() error) error {
 	return fn()
 }
-func (UnimplementedGateway) OutpostSimDevices(context.Context, string, scope.Set) ([]SimDevice, error) {
+func (UnimplementedGateway) OutpostsSimDevices(context.Context, []string, scope.Set, scope.Set) (map[string][]SimDevice, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) OutpostSimDevices(context.Context, string, scope.Set, scope.Set) ([]SimDevice, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) ComponentPlaces(context.Context, []string, scope.Set, scope.Set) (map[string]ComponentPlace, error) {
@@ -1200,6 +1207,9 @@ func (UnimplementedGateway) ComponentHealthReport(context.Context, string, Healt
 	return nil, nil
 }
 func (UnimplementedGateway) SystemHealths(context.Context, scope.Set) ([]SystemHealthEntry, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) ComponentHealths(context.Context, []string, scope.Set) ([]ComponentHealthEntry, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) LocationHealth(context.Context, string, HealthRange, scope.Set, scope.Set) (*HealthReport, error) {

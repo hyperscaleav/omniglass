@@ -6,7 +6,7 @@
     {
       "n": 1,
       "kind": "goto",
-      "caption": "Calc rules derive a value from others, on each component or each system.",
+      "caption": "A calc rule works out a new value from others.",
       "still": "step-01.png"
     },
     {
@@ -24,13 +24,13 @@
     {
       "n": 4,
       "kind": "select",
-      "caption": "It reads TCP connect time, one value per endpoint. Its alias, the name the expression uses, fills in from the key.",
+      "caption": "It reads each endpoint's TCP connect time. The alias, its name in the expression, fills in.",
       "still": "step-04.png"
     },
     {
       "n": 5,
       "kind": "click",
-      "caption": "It writes a metric of its own. Register it here, without leaving the drawer.",
+      "caption": "It writes its own metric. Make it here, in the drawer.",
       "still": "step-05.png"
     },
     {
@@ -42,13 +42,13 @@
     {
       "n": 7,
       "kind": "click",
-      "caption": "Create it. The rule now writes it, and the form says no other rule or collector may.",
+      "caption": "Create it. Now only this rule may write it.",
       "still": "step-07.png"
     },
     {
       "n": 8,
       "kind": "type",
-      "caption": "The alias is a list of the endpoints' values. Fold it with max, so the slowest wins; the editor checks that it yields a number.",
+      "caption": "The alias is a list of times. Take the max, the slowest. The editor checks it gives a number.",
       "still": "step-08.png"
     },
     {
@@ -60,7 +60,7 @@
     {
       "n": 10,
       "kind": "wait",
-      "caption": "A row per component, the value it would write there, in the same panel every rule kind's preview answers in.",
+      "caption": "One row per component, with the value it would write there.",
       "still": "step-10.png"
     },
     {
@@ -72,7 +72,7 @@
     {
       "n": 12,
       "kind": "click",
-      "caption": "The saved rule computes nothing until a binding says where. Bind it; a product covers every component built from it.",
+      "caption": "A saved rule does nothing until you bind it. A product covers every component built from it.",
       "still": "step-12.png"
     },
     {
@@ -102,15 +102,15 @@
     {
       "n": 17,
       "kind": "wait",
-      "caption": "Every panel built from it is now an owner, its value pending its next TCP probe, then listed here on each.",
+      "caption": "Each panel built from it is listed here, with its value after the next TCP check.",
       "still": "step-17.png"
     }
   ],
   "poster": "step-17.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 59.1,
-    "bytes": 1012594,
-    "previewBytes": 721816
+    "seconds": 103.7,
+    "bytes": 1360300,
+    "previewBytes": 1051610
   }
 }

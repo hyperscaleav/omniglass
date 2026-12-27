@@ -8,7 +8,7 @@ import { useShowcase } from "../lib/authStatus";
 import { describeError } from "../lib/format";
 import { pushToast } from "../lib/toast";
 import { applyFaultSteps, activeFaults, age, restoreSteps, skippedRestores, type HeldFault } from "../lib/simfaults";
-import { componentSimQuery, getComponentSim, componentSimPollMs, toImpairment, type SimComponent } from "../lib/simulation";
+import { componentSimQuery, getComponentSim, componentSimPollMs, mayChangeSim, toImpairment, type SimComponent } from "../lib/simulation";
 import Tooltip from "./ui/Tooltip";
 
 // SimFaultChip: what an operator has broken on a simulated component, as one chip
@@ -16,23 +16,22 @@ import Tooltip from "./ui/Tooltip";
 // simulator's own account (the impairment and the state paths it reports held
 // off their defaults), so a reload shows it; it renders nothing for a healthy
 // device. Clear is Restore: it repairs the impairment and sets every held path
-// back, and is offered only to a caller who may update the simulation (the
-// route's own permission), so a viewer sees the fault and cannot clear it.
+// back, and is offered only to a caller who may change this component's
+// simulation (the row's own actions, #4076), so a viewer sees the fault and cannot clear it.
 //
 // Plain props, so it mounts anywhere a simulated component is shown: the
 // Simulation row, the drawer, and the component's page beside the alarm it
 // causes (SimFaultChipFor).
 export default function SimFaultChip(props: {
   componentId: string;
-  sim: Pick<SimComponent, "impairment" | "impairment_since" | "faults"> | undefined;
+  sim: Pick<SimComponent, "impairment" | "impairment_since" | "faults" | "actions"> | undefined;
   // The device's name, for the clear button's accessible name.
   name?: string;
   size?: "xs" | "sm";
 }): JSX.Element {
-  const me = useMe();
   const [busy, setBusy] = createSignal(false);
   const faults = () => (props.sim ? activeFaults(props.sim) : []);
-  const canClear = () => can(me.data, "simulation", "update");
+  const canClear = () => mayChangeSim(props.sim);
 
   async function clear() {
     if (!props.sim) return;

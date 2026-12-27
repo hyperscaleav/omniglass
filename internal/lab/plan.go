@@ -908,6 +908,10 @@ func Plan(o Options) (Spec, error) {
 	}
 	outpostCmd := []string{"outpost", "run", "--simulate", "--impairments", "--heartbeat", cadence.Heartbeat,
 		"--probe-every", cadence.ProbeEvery, "--worklist-every", cadence.WorklistEvery, "--poll", cadence.SimPoll}
+	sysctls, err := OutpostSysctls()
+	if err != nil {
+		return Spec{}, err
+	}
 	// A scale lab's simulator holds the world its plan resolves to (#2773):
 	// the seed writes one world file per site outpost into the data volume,
 	// and each outpost reads its own through a read-only mount of it. The
@@ -949,7 +953,7 @@ func Plan(o Options) (Spec, error) {
 			// host's.
 			User:    "0:0",
 			CapAdd:  []string{"NET_ADMIN"},
-			Sysctls: map[string]string{"net.ipv4.ping_group_range": pingGroupRange},
+			Sysctls: sysctls,
 			Restart: "on-failure",
 			Labels:  svc(service, false),
 			Role:    role,
