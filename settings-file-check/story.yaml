@@ -1,0 +1,11 @@
+title: A bad settings file stops the server
+steps:
+  - cli:
+      run: 'printf ''retention: {metric_days: -5}\ncollection: {report_seconds: banana}\nui: {theme: purple}\n'' > /tmp/og.yaml; cat /tmp/og.yaml'
+      shows: banana
+    caption: Three wrong values in the settings file
+  - cli:
+      run: 'OMNIGLASS_SETTINGS_FILE=/tmp/og.yaml omniglass server'
+      exits: 1
+      shows: "retention.metric_days"
+    caption: The server now stops and lists all three
