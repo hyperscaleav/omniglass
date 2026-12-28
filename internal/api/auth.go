@@ -535,7 +535,7 @@ func (a *authenticator) gated(op huma.Operation, tokens ...string) huma.Operatio
 	}
 	op.Extensions["x-omniglass-permission"] = perm
 	if platformWrite(tokens...) {
-		op.Description += platformReach(tokens[1])
+		op = platformReach(op, tokens[1])
 	}
 	// authn then require, ahead of any operation-specific middleware the caller set.
 	op.Middlewares = append(huma.Middlewares{a.authn, a.require(tokens...)}, op.Middlewares...)
@@ -586,10 +586,18 @@ func platformWrite(tokens ...string) bool {
 	return len(tokens) == 2 && tokens[0] == platformTier && tokens[1] != "read"
 }
 
-// platformReach is the sentence every platform write's description ends with,
-// so the spec, the CLI help and the reference say what canPlatform enforces.
-func platformReach(action string) string {
-	return " platform:" + action + " counts only from a grant over the whole install."
+// platformReach adds the sentence every platform write's description carries, so
+// the spec, the CLI help and the reference say what canPlatform enforces. A
+// removal's own sentence stays last, where removes puts it.
+func platformReach(op huma.Operation, action string) huma.Operation {
+	kind, _ := op.Extensions[removalExtension].(string)
+	removal := removalSentence[removalKind(kind)]
+	body := strings.TrimSpace(strings.TrimSuffix(op.Description, removal))
+	op.Description = appendSentence(body, "platform:"+action+" counts only from a grant over the whole install.")
+	if removal != "" {
+		op.Description = appendSentence(op.Description, removal)
+	}
+	return op
 }
 
 // platformGated declares the SECOND permission a route needs when its write lands
@@ -609,7 +617,7 @@ func (a *authenticator) platformGated(op huma.Operation, action string) huma.Ope
 		op.Extensions = map[string]any{}
 	}
 	op.Extensions["x-omniglass-platform-permission"] = perm
-	op.Description += platformReach(action)
+	op = platformReach(op, action)
 	return op
 }
 

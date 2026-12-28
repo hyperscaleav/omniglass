@@ -8041,7 +8041,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "delete",
 						Short:   "Remove the platform's outpost",
-						Long:    "Removes the platform's placement binding, so endpoints no location or component binds go back to the server. An install with no platform binding is a 404. Gated by platform:update. Hard delete: the row is removed. platform:update counts only from a grant over the whole install.",
+						Long:    "Removes the platform's placement binding, so endpoints no location or component binds go back to the server. An install with no platform binding is a 404. Gated by platform:update. platform:update counts only from a grant over the whole install. Hard delete: the row is removed.",
 						Example: "  omniglass platform outpost-binding delete",
 						Args:    pathArgs(0),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -9068,7 +9068,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <secret>",
 					Short:   "Delete a secret",
-					Long:    "Removes a secret, by name or uuid. Gated by secret:delete, plus platform:delete when the secret sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. Hard delete: the row is removed. platform:delete counts only from a grant over the whole install.\n\nArguments:\n  <secret>  The secret: its name, or <owner>/<name> where more than one you can see shares it (the owner by name, dotted address or uuid, or $platform), or its uuid. The slash is percent-encoded in a URL, as the CLI does; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+					Long:    "Removes a secret, by name or uuid. Gated by secret:delete, plus platform:delete when the secret sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. platform:delete counts only from a grant over the whole install. Hard delete: the row is removed.\n\nArguments:\n  <secret>  The secret: its name, or <owner>/<name> where more than one you can see shares it (the owner by name, dotted address or uuid, or $platform), or its uuid. The slash is percent-encoded in a URL, as the CLI does; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 					Example: "  omniglass secret delete demo-panel-login",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -9243,7 +9243,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <namespace>",
 					Short:   "Restore a settings namespace to defaults",
-					Long:    "Drops the namespace's platform binding, restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update. Hard delete: the row is removed. platform:update counts only from a grant over the whole install.",
+					Long:    "Drops the namespace's platform binding, restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update. platform:update counts only from a grant over the whole install. Hard delete: the row is removed.",
 					Example: "  omniglass setting delete <namespace>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -14077,7 +14077,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <variable>",
 					Short:   "Delete a variable",
-					Long:    "Removes a variable, by name or uuid. Gated by variable:delete, plus platform:delete when the variable sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. Hard delete: the row is removed. platform:delete counts only from a grant over the whole install.\n\nArguments:\n  <variable>  The variable: its name, or <owner>/<name> where more than one you can see shares it (the owner by name, dotted address or uuid, or $platform), or its uuid. The slash is percent-encoded in a URL, as the CLI does; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+					Long:    "Removes a variable, by name or uuid. Gated by variable:delete, plus platform:delete when the variable sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. platform:delete counts only from a grant over the whole install. Hard delete: the row is removed.\n\nArguments:\n  <variable>  The variable: its name, or <owner>/<name> where more than one you can see shares it (the owner by name, dotted address or uuid, or $platform), or its uuid. The slash is percent-encoded in a URL, as the CLI does; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 					Example: "  omniglass variable delete poll-interval",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {

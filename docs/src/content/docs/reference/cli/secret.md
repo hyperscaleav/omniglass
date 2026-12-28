@@ -64,7 +64,7 @@ Delete a secret
 omniglass secret delete <secret>
 ```
 
-Removes a secret, by name or uuid. Gated by secret:delete, plus platform:delete when the secret sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. Hard delete: the row is removed. platform:delete counts only from a grant over the whole install.
+Removes a secret, by name or uuid. Gated by secret:delete, plus platform:delete when the secret sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. platform:delete counts only from a grant over the whole install. Hard delete: the row is removed.
 
 Arguments:
   <secret>  The secret: its name, or <owner>/<name> where more than one you can see shares it (the owner by name, dotted address or uuid, or $platform), or its uuid. The slash is percent-encoded in a URL, as the CLI does; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.

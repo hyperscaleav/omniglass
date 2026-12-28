@@ -42733,7 +42733,7 @@
     },
     "/platform/outpost-binding": {
       "delete": {
-        "description": "Removes the platform's placement binding, so endpoints no location or component binds go back to the server. An install with no platform binding is a 404. Gated by platform:update. Hard delete: the row is removed. platform:update counts only from a grant over the whole install.",
+        "description": "Removes the platform's placement binding, so endpoints no location or component binds go back to the server. An install with no platform binding is a 404. Gated by platform:update. platform:update counts only from a grant over the whole install. Hard delete: the row is removed.",
         "operationId": "delete-platform-outpost-binding",
         "responses": {
           "204": {
@@ -44369,7 +44369,7 @@
     },
     "/secrets/{secret}": {
       "delete": {
-        "description": "Removes a secret, by name or uuid. Gated by secret:delete, plus platform:delete when the secret sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. Hard delete: the row is removed. platform:delete counts only from a grant over the whole install.",
+        "description": "Removes a secret, by name or uuid. Gated by secret:delete, plus platform:delete when the secret sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. platform:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
         "operationId": "delete-secret",
         "parameters": [
           {
@@ -44615,7 +44615,7 @@
     },
     "/settings/{namespace}": {
       "delete": {
-        "description": "Drops the namespace's platform binding, restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update. Hard delete: the row is removed. platform:update counts only from a grant over the whole install.",
+        "description": "Drops the namespace's platform binding, restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update. platform:update counts only from a grant over the whole install. Hard delete: the row is removed.",
         "operationId": "delete-settings-namespace",
         "parameters": [
           {
@@ -52710,7 +52710,7 @@
     },
     "/variables/{variable}": {
       "delete": {
-        "description": "Removes a variable, by name or uuid. Gated by variable:delete, plus platform:delete when the variable sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. Hard delete: the row is removed. platform:delete counts only from a grant over the whole install.",
+        "description": "Removes a variable, by name or uuid. Gated by variable:delete, plus platform:delete when the variable sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. platform:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
         "operationId": "delete-variable",
         "parameters": [
           {

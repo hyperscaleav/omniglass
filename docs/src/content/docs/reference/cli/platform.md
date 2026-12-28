@@ -108,7 +108,7 @@ Remove the platform's outpost
 omniglass platform outpost-binding delete
 ```
 
-Removes the platform's placement binding, so endpoints no location or component binds go back to the server. An install with no platform binding is a 404. Gated by platform:update. Hard delete: the row is removed. platform:update counts only from a grant over the whole install.
+Removes the platform's placement binding, so endpoints no location or component binds go back to the server. An install with no platform binding is a 404. Gated by platform:update. platform:update counts only from a grant over the whole install. Hard delete: the row is removed.
 
 Example:
 

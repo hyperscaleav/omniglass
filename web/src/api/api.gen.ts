@@ -27264,7 +27264,7 @@ export const getDeletePlatformOutpostBindingUrl = () => {
 }
 
 /**
- * Removes the platform's placement binding, so endpoints no location or component binds go back to the server. An install with no platform binding is a 404. Gated by platform:update. Hard delete: the row is removed. platform:update counts only from a grant over the whole install.
+ * Removes the platform's placement binding, so endpoints no location or component binds go back to the server. An install with no platform binding is a 404. Gated by platform:update. platform:update counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Remove the platform's outpost
  */
 export const deletePlatformOutpostBinding = async ( options?: Parameters<typeof ogFetch>[1]): Promise<deletePlatformOutpostBindingResponse> => {
@@ -28730,7 +28730,7 @@ export const getDeleteSecretUrl = (secret: string,) => {
 }
 
 /**
- * Removes a secret, by name or uuid. Gated by secret:delete, plus platform:delete when the secret sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. Hard delete: the row is removed. platform:delete counts only from a grant over the whole install.
+ * Removes a secret, by name or uuid. Gated by secret:delete, plus platform:delete when the secret sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. platform:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Delete a secret
  */
 export const deleteSecret = async (secret: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteSecretResponse> => {
@@ -28993,7 +28993,7 @@ export const getDeleteSettingsNamespaceUrl = (namespace: string,) => {
 }
 
 /**
- * Drops the namespace's platform binding, restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update. Hard delete: the row is removed. platform:update counts only from a grant over the whole install.
+ * Drops the namespace's platform binding, restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update. platform:update counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Restore a settings namespace to defaults
  */
 export const deleteSettingsNamespace = async (namespace: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteSettingsNamespaceResponse> => {
@@ -36279,7 +36279,7 @@ export const getDeleteVariableUrl = (variable: string,) => {
 }
 
 /**
- * Removes a variable, by name or uuid. Gated by variable:delete, plus platform:delete when the variable sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. Hard delete: the row is removed. platform:delete counts only from a grant over the whole install.
+ * Removes a variable, by name or uuid. Gated by variable:delete, plus platform:delete when the variable sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. platform:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Delete a variable
  */
 export const deleteVariable = async (variable: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteVariableResponse> => {
