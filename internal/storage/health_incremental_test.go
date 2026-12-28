@@ -59,6 +59,15 @@ func TestHealthIncrementalMatchesFullRecompute(t *testing.T) {
 	f.staffIn(t, ctx, "eq-main", "main", "sys-o", "eq-b1-f1-r2", "o1")
 	f.staffIn(t, ctx, pair, "pair", "sys-c", "eq-b2-f1-r1", "c1", "c2")
 	f.staffIn(t, ctx, pair, "pair", "sys-d", "s2-r1", "d1", "d2")
+	// Two systems inside sys-a, one in the other, neither with a location.
+	f.staffIn(t, ctx, "eq-main", "main", "sys-in", "eq-b1-f1-r1", "in1")
+	f.staffIn(t, ctx, "eq-main", "main", "sys-in-in", "eq-b1-f1-r1", "in2")
+	nest := func(system, parent string) func() error {
+		return func() error {
+			_, err := f.gw.MoveSystem(ctx, "", system, storage.SystemMove{ParentName: &parent, LocationName: ptrStr("")}, f.all, f.all, all)
+			return err
+		}
+	}
 	f.assertMatchesFullRecompute(t, ctx, "the staffed fleet")
 
 	// raise runs concurrently under runTogether, so the map is guarded.
@@ -85,6 +94,9 @@ func TestHealthIncrementalMatchesFullRecompute(t *testing.T) {
 		what string
 		do   func() error
 	}{
+		{"put a system inside another", nest("sys-in", "sys-a")},
+		{"put a system inside that one", nest("sys-in-in", "sys-in")},
+		{"take the innermost system out", raise("in2", "high")},
 		{"degrade a room deep in the first building", raise("a1", "high")},
 		{"take its sibling floor's room out entirely", raise("o1", "high")},
 		{"a warning that moves nothing", raise("c1", "warning")},
@@ -104,6 +116,8 @@ func TestHealthIncrementalMatchesFullRecompute(t *testing.T) {
 			return f.gw.AssignSlot(ctx, "", "sys-b", "pair", "b2", f.all, f.all, f.all, f.all)
 		}},
 		{"take the outage system down again, under its moved floor", raise("o1", "high")},
+		{"give the inner system a new parent", nest("sys-in", "sys-d")},
+		{"bring the innermost system back", clear("in2")},
 		{"delete a system", func() error { return f.gw.DeleteSystem(ctx, "", "sys-c", f.all, f.all) }},
 		{"clear the moved system's alarm", clear("a1")},
 		{"restore the outage", clear("o1")},
@@ -116,10 +130,10 @@ func TestHealthIncrementalMatchesFullRecompute(t *testing.T) {
 
 	// Concurrent writes under shared ancestors: each holds the shared locks in
 	// turn, and the one that commits second must read the first's children.
-	runTogether(t, raise("b1", "high"), raise("o1", "high"), raise("d1", "high"), raise("bar-1", "high"))
-	f.assertMatchesFullRecompute(t, ctx, "four alarms raised together")
-	runTogether(t, clear("b1"), clear("o1"), clear("d1"), clear("bar-1"))
-	f.assertMatchesFullRecompute(t, ctx, "the same four cleared together")
+	runTogether(t, raise("b1", "high"), raise("o1", "high"), raise("d1", "high"), raise("bar-1", "high"), raise("in2", "high"))
+	f.assertMatchesFullRecompute(t, ctx, "five alarms raised together")
+	runTogether(t, clear("b1"), clear("o1"), clear("d1"), clear("bar-1"), clear("in2"))
+	f.assertMatchesFullRecompute(t, ctx, "the same five cleared together")
 	f.assertTransitionOnly(t, ctx)
 }
 
@@ -148,6 +162,8 @@ func (f *healthFixture) staffIn(t *testing.T, ctx context.Context, standard, slo
 // has never been unhealthy and reads as healthy.
 func (f *healthFixture) assertMatchesFullRecompute(t *testing.T, ctx context.Context, after string) {
 	t.Helper()
+	// A component's alarm reaches its system on the server's tick (#3697).
+	f.settle(t, ctx)
 	recorded := map[string]string{}
 	rows, err := f.conn.Query(ctx, `
 		select coalesce(system_id, location_id), value #>> '{}' from (
@@ -177,26 +193,28 @@ func (f *healthFixture) assertMatchesFullRecompute(t *testing.T, ctx context.Con
 
 	// Each system from its slots, live.
 	located := map[string][]health.Value{}
-	rows, err = f.conn.Query(ctx, `select id, name, location_id from system`)
+	rows, err = f.conn.Query(ctx, `select id, name, parent_id, location_id from system`)
 	if err != nil {
 		t.Fatalf("read systems: %v", err)
 	}
-	type system struct{ id, name string }
+	type system struct {
+		id, name    string
+		parent, loc *string
+	}
 	var systems []system
-	var placed []*string
+	byID := map[string]system{}
 	for rows.Next() {
 		var s system
-		var loc *string
-		if err := rows.Scan(&s.id, &s.name, &loc); err != nil {
+		if err := rows.Scan(&s.id, &s.name, &s.parent, &s.loc); err != nil {
 			t.Fatalf("scan system: %v", err)
 		}
 		systems = append(systems, s)
-		placed = append(placed, loc)
+		byID[s.id] = s
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatalf("read systems: %v", err)
 	}
-	for i, s := range systems {
+	for _, s := range systems {
 		rep, err := f.gw.SystemHealth(ctx, s.name, storage.HealthRange{}, f.all, f.all)
 		if err != nil {
 			t.Fatalf("system health %s: %v", s.name, err)
@@ -204,8 +222,14 @@ func (f *healthFixture) assertMatchesFullRecompute(t *testing.T, ctx context.Con
 		if got := read(s.id); got != rep.Verdict {
 			t.Errorf("after %s: system %s recorded %q, a full recompute says %q", after, s.name, got, rep.Verdict)
 		}
-		if placed[i] != nil {
-			located[*placed[i]] = append(located[*placed[i]], health.ParseValue(rep.Verdict))
+		// A system with no location is where the nearest one above it with a
+		// location is (#4030), walked here in Go.
+		at := s
+		for at.loc == nil && at.parent != nil {
+			at = byID[*at.parent]
+		}
+		if at.loc != nil {
+			located[*at.loc] = append(located[*at.loc], health.ParseValue(rep.Verdict))
 		}
 	}
 

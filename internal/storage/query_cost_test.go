@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -2267,6 +2268,127 @@ func seedLocationsAbove(t testing.TB, db *querycost.DB, gw *storage.PG, items in
 		from generate_series(1, $1::int) n join location l on l.name = 'b-' || (1 + n % greatest($1::int / 50, 1)), location_type t where t.name = 'room'`, items)
 	db.Exec(t, `insert into system (name, location_id) select 'sys-' || name, id from location where name like 'r-%'`)
 	db.Exec(t, `insert into component (name, product_id, location_id) select 'comp-' || l.name, p.id, l.id from location l, product p where l.name like 'r-%' and p.name = 'generic-device'`)
+}
+
+// healthFleet is a location with items systems in it, each recorded healthy,
+// beside three times as many in another location that no read here is about.
+// With inner, each has a system inside it, with no location of its own.
+func healthFleet(t testing.TB, db *querycost.DB, items int, inner bool) *storage.PG {
+	t.Helper()
+	gw := db.Gateway(t)
+	if err := seed.Run(context.Background(), gw); err != nil {
+		t.Fatal(err)
+	}
+	db.Exec(t, `insert into location (name, location_type) select 'top', id from location_type where name = 'campus'`)
+	db.Exec(t, `insert into location (name, location_type, parent_id) select n, t.id, l.id
+		from unnest(array['here', 'elsewhere', 'empty']) n, location_type t, location l where t.name = 'building' and l.name = 'top'`)
+	db.Exec(t, `insert into system (name, location_id) select l.name || '-' || n, l.id from location l
+		join lateral generate_series(1, case l.name when 'here' then $1::int else 3 * $1::int end) n on true where l.name in ('here', 'elsewhere')`, items)
+	if inner {
+		db.Exec(t, `insert into system (name, parent_id) select 'in-' || name, id from system where location_id is not null`)
+	}
+	db.Exec(t, `insert into property (ts, owner_kind, system_id, property_type_id, instance, value, provenance, source_rule)
+		select now(), 'system', s.id, (select id from property_type where name = 'health'), '', '"healthy"', 'calculated', 'health-rollup' from system s`)
+	db.Exec(t, `analyze`)
+	return gw
+}
+
+func systemID(t testing.TB, db *querycost.DB, name string) string {
+	t.Helper()
+	var id string
+	if err := db.Conn.QueryRow(context.Background(), `select id::text from system where name = $1`, name).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// locationsOut fails t unless the locations named, and no other, are recorded out.
+func locationsOut(t testing.TB, db *querycost.DB, want ...string) {
+	t.Helper()
+	var got []string
+	if err := db.Conn.QueryRow(context.Background(), `select coalesce(array_agg(name order by name), '{}') from (
+			select distinct on (l.id) l.name, p.value from location l join property p on p.location_id = l.id
+			where p.property_type_id = (select id from property_type where name = 'health') order by l.id, p.id desc) x
+		where value = '"outage"'`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("%v are recorded out, want %v", got, want)
+	}
+}
+
+// A system goes down in a location of many (#4061): its location's health is
+// worked out over every system at it, those inside another too, in one read.
+func TestQueryCostOfASystemGoingDownAmongManyAtItsLocation(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, system string }{
+		{"a system goes down in a location of many", "here-1"},
+		{"a system inside another goes down in a location of many", "in-here-1"},
+	} {
+		querycost.Check(t, querycost.Path{
+			Name: tc.name,
+			Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+				gw := healthFleet(t, db, items, strings.HasPrefix(tc.system, "in-"))
+				id := systemID(t, db, tc.system)
+				return func() error {
+					_, _, err := gw.ExportRaiseSystemAlarm(context.Background(), id, storage.SystemAlarmSpec{Severity: "high", Message: "down", DedupKey: "down"})
+					return err
+				}
+			},
+			Verify: func(t testing.TB, db *querycost.DB, _ int) { locationsOut(t, db, "here", "top") },
+		})
+	}
+}
+
+// Someone opens the health of a location with many systems (#4061), and of one
+// where each has another inside it.
+func TestQueryCostOfReadingALocationsHealth(t *testing.T) {
+	t.Parallel()
+	for _, inner := range []bool{false, true} {
+		querycost.Check(t, querycost.Path{
+			Name: fmt.Sprintf("read a location's health, systems inside others %v", inner),
+			Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+				gw := healthFleet(t, db, items, inner)
+				return func() error {
+					rep, err := gw.LocationHealth(context.Background(), "here", storage.HealthRange{}, all, all)
+					if err != nil {
+						return err
+					}
+					want := items
+					if inner {
+						want *= 2
+					}
+					if len(rep.Systems) != want {
+						return fmt.Errorf("%d systems, want %d", len(rep.Systems), want)
+					}
+					return nil
+				}
+			},
+		})
+	}
+}
+
+// A system with many inside it moves to another location (#4061), and all of
+// them with it.
+func TestQueryCostOfMovingASystemWithManyInsideIt(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name:         "move a system with many inside it",
+		LocksPerItem: "one health lock for each system that moves, so a change of its health waits for the move or the move for it; past 1,000 it is the one lock over all health",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw := healthFleet(t, db, items, false)
+			db.Exec(t, `insert into system (name, parent_id) select 'in-' || n, s.id from system s, generate_series(1, $1::int) n where s.name = 'here-1'`, items)
+			ctx := context.Background()
+			if _, _, err := gw.ExportRaiseSystemAlarm(ctx, systemID(t, db, "in-1"), storage.SystemAlarmSpec{Severity: "high", Message: "down", DedupKey: "down"}); err != nil {
+				t.Fatal(err)
+			}
+			return func() error {
+				_, err := gw.MoveSystem(ctx, "", "here-1", storage.SystemMove{LocationName: ptrStr("empty")}, all, all, all)
+				return err
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, _ int) { locationsOut(t, db, "empty", "top") },
+	})
 }
 
 // modulesInside puts a module with no location of its own in each component.

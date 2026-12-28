@@ -282,7 +282,7 @@ Warning and reads healthy, because during a rollout most of your fleet is in tha
 see past it to the systems that are broken. Older history can still show **incomplete**, from before
 the Warning replaced it.
 
-A location's health is the **worst** of every system placed anywhere beneath it, so a top-level location reads red
+A location's health is the **worst** of every system anywhere beneath it, one inside another too, so a top-level location reads red
 when one system anywhere beneath it is out. It lists only the systems you can open, so when your access
 reaches the location but not the system at fault, the location reads worse than every system it lists. A system's health is the worst of its **own open alarms**.
 The **Alarms** card on its page lists them, each with its slot and under the alarm that caused it. [Shipped rules](/admin-guide/catalog/standards/#the-rules-that-ship) raise those alarms. A fault in a slot matters only when

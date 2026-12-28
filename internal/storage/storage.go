@@ -1715,6 +1715,9 @@ type PG struct {
 	// healthSwitched is set once this gateway has seen every system's health
 	// come from its alarms (healthSwitchDone, #3656); it never goes back.
 	healthSwitched atomic.Bool
+	// nestedRecounted is set once this gateway has worked out again the health
+	// of the locations with a system inside another (recountNestedHealth).
+	nestedRecounted atomic.Bool
 	// switchFailAfterRecompute, set only by a test, fails the flip after
 	// its recompute and before its commit.
 	switchFailAfterRecompute error
