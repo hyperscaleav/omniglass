@@ -14,9 +14,9 @@ refs: [3534, 3356, 3454]
   20 ms or the database's clock is set. A sustain never restarts at an earlier time when another server's ticks fall at
   another moment.
 - **Context:** the tick reaches the system rules after its other work, and read the clock then. The tick that
-  sees a change does more work than the one a sustain later, so the later one usually read a time a few
-  milliseconds before the sustain was over, and the rule waited a whole tick more: 57% of system rules acted a tick late
-  on the evaluation bench (#3454). The cost taken on: counted from the moment the first tick reached the
+  sees a change does extra work, so it reaches the rule late. The tick that should end the sustain does less work,
+  so it reaches the rule sooner. It usually read a time a few milliseconds before the sustain was over, so the rule
+  waited one more tick. On the evaluation bench, 57% of system rules acted a tick late (#3454). The cost taken on: counted from the moment the first tick reached the
   rule, a sustain can end sooner by as much as that tick ran late, a fraction of a second as a rule and about
   a second at most.
 - **Rejected:** calling a sustain over when it is due within half a tick of now, which fires before the
