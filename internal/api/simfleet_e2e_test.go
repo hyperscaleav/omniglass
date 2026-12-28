@@ -493,6 +493,9 @@ func TestSimulationFleetAPI(t *testing.T) {
 		}
 		return r.Detail
 	}
+	// site-a serves claimant, so each caller may name it (ADR-4190) and the answer
+	// is about the address.
+	c.do(ownerTok, http.MethodPut, "/components/claimant/outpost-binding", map[string]any{"outpost": "site-a"}, http.StatusOK)
 	blindDetail := refusedDetail(claimWriter("claim-blind", "claimant"), http.StatusForbidden)
 	if want := "simulated address " + added.Address + " is not available to you; choose another"; blindDetail != want {
 		t.Fatalf("403 detail %q to a caller who cannot read panel-9, want %q", blindDetail, want)
