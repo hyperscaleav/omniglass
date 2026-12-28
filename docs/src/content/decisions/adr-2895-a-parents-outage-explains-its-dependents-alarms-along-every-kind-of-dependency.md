@@ -1,9 +1,9 @@
 ---
 title: "A parent's outage explains its dependents' alarms, along every kind of dependency"
 date: 2026-12-03
-status: "Accepted, amended (#3697, #3737, #3741)"
+status: "Accepted, amended (#3697, #3737, #3741, #4132)"
 summary: "A fourth dependency kind, signal, says a component's function depends on its upstream, with a role (media, audio, control) for wording; it holds nothing. An alarm whose upstream (any kind, transitively) is in outage is consequential (since #3737, only where that cause is defined): it names its root alarm (the nearest upstream in outage, a chain flattened to one root), stays its own row, and its notifications are written suppressed with a neutral reason, the root named at read time within the reader's scope, its clear only when its raise was. When the root clears, a consequence that cleared closes quietly, and one still failing once its rule's fire sustain has run since is promoted to a root and notifies. Health is severity plus a cause: each recorded transition carries own or impacted and the root it sits under, which is what #2607's availability reads."
-refs: [2895, 3099, 3100, 3101, 3102, 3108, 2607, 1648, 1652, 2875, 1318, 2927, 3741]
+refs: [2895, 3099, 3100, 3101, 3102, 3108, 2607, 1648, 1652, 2875, 1318, 2927, 3741, 4132]
 ---
 
 - **Date:** 2026-12-03 | **Status:** Accepted | **Pages:** [core entities](/concepts/fleet/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits), [alarms and actions](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms), [health](/concepts/health-and-alarms/health/#health-carries-its-cause), [alarms](/user-guide/daily-work/alarms/#one-outage-not-a-storm)
@@ -125,3 +125,8 @@ refs: [2895, 3099, 3100, 3101, 3102, 3108, 2607, 1648, 1652, 2875, 1318, 2927, 3
 - **Amended (2026-12-28, #3741):** point 3's flattening can miss an alarm another transaction holds. When an open alarm gets a
   new root and others still name it, their components are marked for the root check the rule sweep already runs, and
   they name the new root after it. They are not moved in the same step, so delivery locks no more alarm rows than before.
+- **Amended (2026-12-28, #4132):** nor can a round see an alarm that has not committed yet. So when an alarm that named no
+  open root moves under one, its own component is marked too, if something can sit behind it: a relationship leads down from
+  it, of a kind a defined cause travels along. An alarm whose root has cleared counts, since one opening below it names it.
+  The sweep checks a mark twice, the second time once every older transaction has ended, and finds the late alarm then. Not
+  every alarm that moves is marked: 5,000 displays behind a switch would write 5,000 marks that find nothing.

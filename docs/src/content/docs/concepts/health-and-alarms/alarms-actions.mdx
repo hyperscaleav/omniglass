@@ -813,7 +813,7 @@ rule says what it is about.
 - **An alarm follows the one above it to a new root.** An outage skips an alarm that other work is busy
   with, and that alarm can get its root a moment later, as its message comes up to be sent. The open
   alarms still under it are then checked on the next rule sweep, a few seconds later, and name the same
-  root. Nobody is told again because an alarm moved from one root to another.
+  root. An alarm that is still being opened below it at that moment is found by a later sweep, too. Nobody is told again because an alarm moved from one root to another.
 - **An alarm that opened long before the outage is not caused by it.** A display can be noticed a minute
   before the switch that took it down, so an alarm may open up to five minutes before its root. One
   that opened earlier had already failed for another reason, and stands alone. The time is compared

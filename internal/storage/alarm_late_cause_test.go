@@ -1,10 +1,13 @@
 package storage_test
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/correlate"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -85,8 +88,7 @@ func TestAnAlarmThatCommitsAsTheOneAboveItMovesFollowsIt(t *testing.T) {
 // promoted. In between, the edge switch's alarm still names the first outage,
 // so it reads as caused, but the chooser takes it as a root: a display that
 // goes down then names it. The server itself names it for display-2 here, which
-// commits in time. The ruling on #4132 does not cover this: it asks whether the
-// moved alarm was a root.
+// commits in time.
 func TestAnAlarmThatCommitsAsOneWithAClearedRootMovesFollowsIt(t *testing.T) {
 	t.Parallel()
 	r := newCauseRig(t)
@@ -203,5 +205,140 @@ func TestAnAlarmThatCommitsAfterTwoMovesFollowsBoth(t *testing.T) {
 		if got := r.root(t, late); got != "server-1" {
 			t.Errorf("sweep between %v: the late alarm is under %q, want server-1", sweepBetween, got)
 		}
+	}
+}
+
+// The core switch is coming back as the server above it goes down. The edge
+// switch's alarm stays under the core's until that has cleared, so it is not
+// moved off a root that is clearing at that moment: the sweep moves it after,
+// and a display's alarm that commits later follows it.
+func TestAnAlarmThatCommitsAsTheRootAboveItClearsFollowsIt(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	r.throughCore(t)
+	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "core-1", storage.ComponentDependencySpec{Upstream: "server-1", Kind: "host"}, r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	r.bound(t, "server-1")
+	core, edge := r.down(t, "core-1"), r.down(t, "switch-1")
+	clearing, err := r.conn.Begin(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = clearing.Rollback(r.ctx) }()
+	if _, err := clearing.Exec(r.ctx, `update alarm set cleared_at = now() - interval '1 minute' where id = $1::uuid`, core.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.fails(t, "server-1")
+	if a := r.alarm(t, "switch-1", edge.ID); a.RootAlarmID != core.ID {
+		t.Fatalf("the edge switch's alarm names %q, want the core's while that is clearing", a.RootAlarmID)
+	}
+	if err := clearing.Commit(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.sent(t)
+	tx, late := r.lateBelow(t, "display-1", edge)
+	r.sweep(t)
+	if got := r.root(t, edge); got != "server-1" {
+		t.Fatalf("the edge switch's alarm is under %q, want server-1", got)
+	}
+	if err := tx.Commit(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	for range 4 {
+		r.sweep(t)
+	}
+	if got := r.root(t, late); got != "server-1" {
+		t.Errorf("the late alarm is under %q, want server-1", got)
+	}
+	if sent := r.sent(t); sent[late.ID] != 0 {
+		t.Errorf("the late alarm was sent %d times, want it quiet", sent[late.ID])
+	}
+}
+
+// Two servers on one database take in the same alarms at once, each round
+// putting an outage above them, while both sweep, and then both deliver. No one
+// waits for another in a ring, and in the end every alarm names the top one.
+func TestTwoServersMoveTheSameAlarmsWithoutBlockingEachOther(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	r.throughCore(t)
+	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "core-1", storage.ComponentDependencySpec{Upstream: "server-1", Kind: "host"}, r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	other, err := storage.NewPG(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	all := []string{"server-1", "core-1", "switch-1", "display-1", "display-2", "decoder-1"}
+	r.bound(t, all...)
+	ctx, cancel := context.WithTimeout(r.ctx, 90*time.Second)
+	defer cancel()
+	// Each component reports to one of the two servers.
+	to := map[string]*storage.PG{"switch-1": r.gw, "display-2": r.gw, "core-1": r.gw, "display-1": other, "decoder-1": other, "server-1": other}
+	fail := func(comp string) func() error {
+		return func() error {
+			return insertProperties(ctx, to[comp], []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: comp,
+				Key: correlate.ReachableKey, Instance: "tcp", Value: "down", TS: time.Now().UTC()}})
+		}
+	}
+	sweeps := func(gw *storage.PG) func() error {
+		return func() error {
+			for range 4 {
+				if err := gw.SweepEventRules(ctx, time.Now()); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}
+	delivers := func(gw *storage.PG) func() error {
+		return func() error {
+			for range 20 {
+				if _, err := gw.DeliverNext(ctx, func(context.Context, storage.NotificationSend) storage.SendResult {
+					return storage.SendResult{OK: true, Status: 200}
+				}); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}
+	for range 5 {
+		runTogether(t, fail("switch-1"), fail("display-1"), fail("display-2"), fail("decoder-1"), sweeps(r.gw), sweeps(other))
+		runTogether(t, fail("core-1"), fail("server-1"), sweeps(r.gw), sweeps(other))
+		runTogether(t, delivers(r.gw), delivers(other), sweeps(r.gw), sweeps(other))
+		for range 4 {
+			r.sent(t)
+			r.sweep(t)
+		}
+		for _, comp := range all[1:] {
+			if got := r.root(t, r.raisedBy(t, comp, "reachability-lost")); got != "server-1" {
+				t.Errorf("%s's alarm is under %q, want server-1", comp, got)
+			}
+		}
+		for _, comp := range all {
+			readsReachable(t, r.ctx, to[comp], comp, "up")
+		}
+		r.sweep(t)
+		r.sent(t)
+	}
+	// A write that Postgres stopped to break a ring may be tried again and
+	// report nothing, so the database's own count is asked. A connection adds
+	// what it counted when it ends.
+	other.Close()
+	r.gw.Close()
+	for open := 1; open > 0; {
+		if err := r.conn.QueryRow(ctx, `select count(*) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid()`).Scan(&open); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var rings int
+	if err := r.conn.QueryRow(r.ctx, `select deadlocks from pg_stat_database where datname = current_database()`).Scan(&rings); err != nil {
+		t.Fatal(err)
+	}
+	if rings != 0 {
+		t.Errorf("Postgres broke %d deadlocks, want none", rings)
 	}
 }
