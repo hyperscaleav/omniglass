@@ -2865,3 +2865,40 @@ func TestQueryCostOfCheckingWhatABatchCreateReachesInManyLocations(t *testing.T)
 		},
 	})
 }
+
+// The capacity page reads the systems of each standard and the catalog's
+// structure on every load (#3619): neither read may grow per system.
+func TestQueryCostOfReadingTheCapacityCatalog(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "read the capacity catalog and the systems of each standard",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			std, err := gw.CreateStandard(ctx, "", storage.Standard{Name: "counted-room", Label: "Counted room"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into system (name, standard_id) select 'room-' || n, $2::uuid from generate_series(1, $1::int) n`, items, std.ID)
+			return func() error {
+				if _, err := gw.CapacityInputs(ctx); err != nil {
+					return err
+				}
+				_, err := gw.CatalogStructure(ctx)
+				return err
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			in, err := db.Gateway(t).CapacityInputs(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := in.SystemsByStandard["counted-room"]; got != items {
+				t.Errorf("counted-room systems = %d, want %d", got, items)
+			}
+		},
+	})
+}
