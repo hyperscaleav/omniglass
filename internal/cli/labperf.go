@@ -266,6 +266,9 @@ func newLabPerfBaselineCmd() *cobra.Command {
 			if err := f.Close(); err != nil {
 				return err
 			}
+			for _, n := range labfootprint.TooFewPollRuns(runs) {
+				fmt.Fprintf(cmd.ErrOrStderr(), "left out of the baseline: %s\n", n)
+			}
 			fmt.Fprintf(cmd.ErrOrStderr(), "wrote %s: %d figures over %d runs on %s\n", out, len(base.Figures), base.Runs, base.Host)
 			return nil
 		},

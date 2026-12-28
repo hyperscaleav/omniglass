@@ -49,6 +49,9 @@ then wait for it with a second background command, `until grep -q 'holding the l
 refused). It takes a few minutes: it brings up a throwaway lab (`omniglass lab run`, the image `make`
 built) and probes every surface first.
 
+A mission with `from` starts on that older release instead, and has no digest: use the upgrade lab
+([how](../hunt-bugs/SKILL.md#1-seek)) in place of this step, and `upgrade.sh release` at the end.
+
 It probes every route and walkthrough first, then holds the lab. Read
 `web/e2e/probe/out/digest.json` and nothing else from `out/` (raw.jsonl is not for reading).
 `node web/e2e/explorer.mjs digest-keys web/e2e/probe/out/digest.json` gives each digest

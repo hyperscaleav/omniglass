@@ -28,7 +28,8 @@ export function describeError(e: unknown): string {
   const seen = new Set<string>();
   for (const err of o?.errors ?? []) {
     const message = (err?.message ?? "").trim();
-    if (!message) continue;
+    // A refusal that sends one sentence as both is read once (#4185).
+    if (!message || message === head) continue;
     const where = (err?.location ?? "").replace(/^body\./, "").trim();
     seen.add(where ? `${where}: ${message}` : message);
   }

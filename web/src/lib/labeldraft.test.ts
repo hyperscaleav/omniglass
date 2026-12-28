@@ -132,8 +132,9 @@ describe("the refusals a create form acts on", () => {
     const refetch = vi.fn().mockResolvedValue(undefined);
     const msg = await recoverFromMovedName(refusal("body.expected_name", "display-4"), refetch);
     expect(refetch).toHaveBeenCalledTimes(1);
-    expect(msg).toContain("something happened");
-    expect(msg).toMatch(/create again/i);
+    // The server says to look before creating again, so the console only says
+    // what it did, and does not send the person straight back to Create.
+    expect(msg).toBe("something happened: expected_name: m The name below now shows what is free.");
   });
 
   it("leaves every other refusal exactly as it reads, and re-reads nothing", async () => {

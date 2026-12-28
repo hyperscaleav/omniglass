@@ -1,3 +1,4 @@
+import { bindSelectValue } from "../lib/selectvalue";
 import { For, Show, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { ChevronRight, Plus, Trash } from "./icons";
@@ -89,7 +90,7 @@ export function RelatedList(props: {
               />
             }
           >
-            <select class="select select-bordered select-sm min-w-0 flex-1 font-data" value={toAdd()} onChange={(e) => setToAdd(e.currentTarget.value)}>
+            <select class="select select-bordered select-sm min-w-0 flex-1 font-data" ref={bindSelectValue(toAdd, () => props.add?.options)} onChange={(e) => setToAdd(e.currentTarget.value)}>
               <option value="">{props.add!.placeholder}</option>
               <For each={props.add!.options}>{(o) => <option value={o.id}>{o.label}</option>}</For>
             </select>
