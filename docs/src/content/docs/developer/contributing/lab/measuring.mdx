@@ -582,10 +582,10 @@ figure, and its note says what was lost, where, and the largest outcome behind i
 table prints:
 
 ```
-STATUS  FIGURE                          CLASS  BASELINE  OBSERVED  DELTA  SPREAD (BASE/RUNS)  TOLERANCE  NOTE
-fail    delivery_loss/ingest/property   exact  0         0.3       0.3    -                   0          property lost 3 of 10 at ingest, cause missing
-fail    delivery_unsettled_boots        exact  0         1         1      -                   0          no ratio read from outpost edge-hq boot 019a6c1e
-pass    delivery_loss/ingest/metric     exact  0         0         0      -                   0
+STATUS  FIGURE                          CLASS  BASELINE  OBSERVED  DELTA  SPREAD (BASE/RUNS)  TOLERANCE  POLL RUNS  NOTE
+fail    delivery_loss/ingest/property   exact  0         0.3       0.3    -                   0          -          property lost 3 of 10 at ingest, cause missing
+fail    delivery_unsettled_boots        exact  0         1         1      -                   0          -          no ratio read from outpost edge-hq boot 019a6c1e
+pass    delivery_loss/ingest/metric     exact  0         0         0      -                   0          -
 ```
 
 `delivery_unsettled_boots` counts the boots no ratio was read from and names the first three. A run whose delivery read was not measured, or
