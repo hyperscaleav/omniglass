@@ -55,23 +55,37 @@ widgets:
   takes what to read from it, so its binding gives only the kind. The value is always a list, even
   when only one may be picked. This is not a [variable](/concepts/values/variables/) of the
   fleet, which is a value written into text as `$var`.
-- **`options`** are the settings of that type of widget, kept as they were written.
+- **`options`** are the settings of that type of widget. The server does not check what they mean, and
+  gives every value back as it was sent, down to the last digit. The order of the keys may change.
+
+YAML is read by the rules of [YAML 1.2](https://yaml.org/spec/1.2.2/#103-core-schema): `0123` is the
+number 123, `yes` is a word, and a date stays as it was typed. Put quotes around a value that looks
+like a number and is not one. An anchor or an alias (`&` and `*`) is refused with the line it is on,
+because a few of them can turn a short file into a very large document.
 
 The Go types in `internal/api/dashboard_document.go` are the source. `make gen` writes the JSON Schema
 from them to `api/dashboard.schema.json`, so an editor or an agent can check a document without a
-server, and a test fails when that file is out of date.
+server, and a test fails when that file is out of date. The schema covers the shape. Only the server
+can check that names are not used twice, that a widget ends inside the grid, that a binding would run,
+that a widget fits its variable, and that the variables and widgets together stay under 1 MiB.
 
 ## Writing one
 
 `POST /dashboards` creates one and `PATCH /dashboards/{namespace}/{name}` changes one. To change a
 single widget, patch `/dashboards/{namespace}/{name}/widgets/{widget}` with only the fields that
 change. The server takes the row's lock first, so two people changing two widgets at once both keep
-their change. To add or remove a widget, send the whole `widgets` list. All three take YAML with
-`Content-Type: application/yaml`, and every answer is JSON.
+their change. All three take YAML with `Content-Type: application/yaml`, and every answer is JSON.
 
-A document that is not valid is a 422 that lists every problem beside its field, such as
-`body.widgets[2].grid`, so one try is enough to find them all. The server checks that a binding is one
-a read would accept. It does not check that the things it names exist.
+To add or remove a widget, send the whole `widgets` list. That replaces what is stored, so it could
+undo what somebody else did since you read it. Every dashboard has a **`revision`** that goes up with
+each change. Send the one you read with the new list. If the dashboard has moved on, nothing is written
+and the answer is a 409: read it again and make your change to that. Replacing `variables` works the
+same way, and both need the `schema_version` they are written in.
+
+A document that is not valid is a 422 that names the field of each problem, such as
+`body.widgets[2].grid`. The shape is checked first, and the rest only once the shape is right, so
+fixing one round can bring out another. The server checks that a binding is one a read would accept.
+It does not check that the things it names exist.
 
 ## Who sees what
 
