@@ -131,6 +131,8 @@ export function GroupDetail(props: { id: string }) {
         const wire = (f: typeof opened) => ({ label: f.label.trim(), description: f.description.trim() });
         const changed = changedFields(wire(opened), wire({ label: label(), description: description() }));
         if (hasChanges(changed)) await updateGroup(props.id, changed);
+        // What landed is what a retry compares with, should a later step fail.
+        Object.assign(opened, changed);
         for (const id of pendRemove()) await removeGroupMember(props.id, id);
         for (const id of pendAdd()) await addGroupMember(props.id, id);
         for (const id of pendMapRemove()) await deleteGroupMapping(props.id, id);

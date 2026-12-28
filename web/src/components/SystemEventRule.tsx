@@ -407,7 +407,7 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
   const eventTypes = useRead(eventTypesQuery);
   const others = useRead(systemEventRulesQuery);
   // The rule as the form opened on it, which a save compares with (#4182).
-  const opened = p.rule;
+  let opened = p.rule;
   const [name, setName] = createSignal(p.rule?.name ?? "");
   const [draft, setDraft] = createSignal<RuleDraft>(draftOf(opened));
   const [fireType, setFireType] = createSignal(p.rule?.fire_event_type ?? "rule-fired");
@@ -450,6 +450,8 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
       let saved = was;
       // A rename alone, or nothing at all, sends no PATCH.
       if (hasChanges(changed)) saved = await updateSystemEventRule(was, changed);
+      // What landed is what a retry compares with, should the rename fail.
+      opened = saved;
       if (to !== was.name) saved = await renameSystemEventRule(was, to);
       await refresh();
       await p.onSaved(saved);

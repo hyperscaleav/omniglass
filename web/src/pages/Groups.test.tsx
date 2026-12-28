@@ -389,3 +389,31 @@ describe("saving a group (#4182, #4183)", () => {
     expect(f.sent()).toEqual([{ label: "Mine" }]);
   });
 });
+
+describe("a group save that lands in part (#4182)", () => {
+  it("sends a label put back after a refused member change", async () => {
+    const { server } = await mount();
+    server.set("PATCH /user-groups/{group}", group);
+    server.set("DELETE /user-groups/{group}/members/{principal}", () => reply({ detail: "refused" }, 409));
+    fireEvent.click(screen.getByText("Help Desk"));
+    const blade = await waitFor(() => {
+      const el = asides()[0] as HTMLElement | undefined;
+      if (!el) throw new Error("no blade yet");
+      return el;
+    });
+    await server.settle();
+    fireEvent.click(within(blade).getByLabelText("Edit"));
+    await server.settle();
+    fireEvent.click(within(blade).getAllByLabelText("Remove")[0]);
+    const label = within(blade).getByDisplayValue("Help Desk");
+    const save = async () => {
+      fireEvent.click(within(blade).getByRole("button", { name: "Save" }));
+      await server.settle();
+    };
+    fireEvent.input(label, { target: { value: "B" } });
+    await save();
+    fireEvent.input(label, { target: { value: "Help Desk" } });
+    await save();
+    expect(server.calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([{ label: "B" }, { label: "Help Desk" }]);
+  });
+});

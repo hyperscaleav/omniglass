@@ -335,15 +335,22 @@ export default function EntityForm(props: {
             { label: pen.value(), standard_id: standard(), system_type_id: systemType() },
           );
           if (hasChanges(changed)) await updateSystem(r.id, changed);
+          // What landed is what a retry compares with, should a later step fail.
+          Object.assign(opened, changed);
         } else if (props.kind === "location") {
           const changed = changedFields({ label: opened.label, location_type: opened.location_type }, { label: pen.value(), location_type: locationType() });
           if (hasChanges(changed)) await updateLocation(r.id, changed);
+          Object.assign(opened, changed);
           // The move posts the parent's uuid (#627): the API dual-accepts, and
           // a name would 409 on the legal duplicate.
-          if (moved) await moveLocation(r.id, parentName());
+          if (moved) {
+            await moveLocation(r.id, parentName());
+            setInitialParent(parentName());
+          }
         } else {
           const changed = changedFields({ label: opened.label }, { label: pen.value() });
           if (hasChanges(changed)) await updateComponent(r.id, changed);
+          Object.assign(opened, changed);
           // Membership is its own verb, not a field on the patch. After the
           // update, before the rename: addressed by uuid, so the rename moving
           // the name changes nothing here, and a refusal keeps the face open.

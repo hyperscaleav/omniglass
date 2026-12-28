@@ -184,6 +184,8 @@ export function UserDetail(props: { id: string }) {
           const wire = (f: typeof opened) => ({ username: f.username.trim(), label: f.label.trim(), email: f.email.trim() });
           const patch: UpdateUser = changedFields(wire(opened), wire({ username: username(), label: label(), email: email() }));
           if (hasChanges(patch)) await updateUser(props.id, patch);
+          // What landed is what a retry compares with, should the grants fail.
+          Object.assign(opened, patch);
         }
         await grantCommit();
         await revalidated(USERS_KEY);

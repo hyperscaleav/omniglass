@@ -734,7 +734,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
   const properties = useRead(propertiesQuery);
   const metrics = useRead(metricTypesQuery);
   // The rule as the drawer opened on it, which a save compares with (#4182).
-  const opened = p.rule;
+  let opened = p.rule;
   const [d, setD] = createStore<CalcDraft>(opened ? draftFromCalcRule(opened) : emptyCalcDraft());
   const [touched, setTouched] = createSignal(false);
   // Leaving the name says what is wrong with the name alone: revealing every
@@ -786,6 +786,8 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
       let saved = was;
       // A rename alone, or nothing at all, sends no PATCH.
       if (hasChanges(body)) saved = await updateCalcRule(was, body);
+      // What landed is what a retry compares with, should the rename fail.
+      opened = saved;
       if (to !== was.name) saved = await renameCalcRule(was, to);
       await revalidated(calcRulesQuery.key);
       p.onSaved(saved);

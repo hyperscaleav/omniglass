@@ -1118,3 +1118,26 @@ describe("the one form saves only what was changed (#4182)", () => {
   });
 });
 
+
+describe("a save that lands in part (#4182)", () => {
+  // The label is written, then the move is refused: putting the label back is a change again.
+  it("sends a label put back after a refused move", async () => {
+    const locations = await import("../lib/locations");
+    const bodies: unknown[] = [];
+    vi.mocked(locations.updateLocation).mockImplementation(async (_id, body) => { bodies.push(body); return {} as never; });
+    vi.mocked(locations.moveLocation).mockRejectedValueOnce(new Error("refused"));
+    const { slot } = await mount("location", uuidFor("ef-room"));
+    const form = await screen.findByTestId("entity-form");
+    slot().begin();
+    flush();
+    const par = await within(form).findByLabelText("Parent");
+    await waitFor(() => expect(treeValue(par)).toBe("West Building"));
+    await pickTree(par, "Headquarters");
+    const label = within(form).getByLabelText("Label");
+    fireEvent.input(label, { target: { value: "B" } });
+    await slot().save().catch(() => {});
+    fireEvent.input(label, { target: { value: "Huddle Room" } });
+    await slot().save();
+    expect(bodies).toEqual([{ label: "B" }, { label: "Huddle Room" }]);
+  });
+});

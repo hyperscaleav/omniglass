@@ -912,7 +912,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   const [applyTo, setApplyTo] = createSignal<ApplyTo | null>(null);
   const applied = (): ApplyTo => applyTo() ?? applyChoices()[0]?.value ?? "none";
   // The rule as the drawer opened on it, which a save compares with (#4182).
-  const opened = p.rule;
+  let opened = p.rule;
   const [d, setD] = createStore<RuleDraft>(
     opened ? draftFromRule(opened) : { ...emptyDraft(), previewAt: p.prefill?.component ? { kind: "component", id: p.prefill.component } : null },
   );
@@ -1102,6 +1102,8 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
       let saved = was;
       // A rename alone, or nothing at all, sends no PATCH.
       if (hasChanges(body)) saved = await updateEventRule(was, body);
+      // What landed is what a retry compares with, should the rename fail.
+      opened = saved;
       if (to !== was.name) saved = await renameEventRule(was, to);
       await revalidated(EVENT_RULES_KEY);
       p.onSaved(saved);
