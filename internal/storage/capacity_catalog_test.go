@@ -13,6 +13,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/devseed"
 	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
 	"github.com/hyperscaleav/omniglass/internal/labload"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -20,7 +21,8 @@ import (
 )
 
 // structure is a snapshot with its rates dropped and its lists in one order:
-// what the catalog says, not how fast its keys move. A standard rule renamed
+// what the catalog says, not how fast its keys move. A component rule names
+// only the products that fill the standards compared. A standard rule renamed
 // <standard>-<rule> for a name clash reads by the template's name.
 func structure(snap capacity.CatalogSnapshot, standards []string) capacity.CatalogSnapshot {
 	var out capacity.CatalogSnapshot
@@ -59,8 +61,20 @@ func structure(snap capacity.CatalogSnapshot, standards []string) capacity.Catal
 		out.Products = append(out.Products, np)
 	}
 	slices.SortFunc(out.Products, func(a, b capacity.SnapshotProduct) int { return strings.Compare(a.Name, b.Name) })
-	out.ComponentRules = slices.Clone(snap.ComponentRules)
-	slices.SortFunc(out.ComponentRules, func(a, b capacity.SnapshotComponentRule) int { return strings.Compare(a.Name, b.Name) })
+	for _, r := range snap.ComponentRules {
+		var ps []string
+		for _, p := range r.Products {
+			if used[p] {
+				ps = append(ps, p)
+			}
+		}
+		slices.Sort(ps)
+		r.Products, r.Transports = ps, slices.Sorted(slices.Values(r.Transports))
+		out.ComponentRules = append(out.ComponentRules, r)
+	}
+	slices.SortFunc(out.ComponentRules, func(a, b capacity.SnapshotComponentRule) int {
+		return strings.Compare(a.Name+"/"+strings.Join(a.Products, ","), b.Name+"/"+strings.Join(b.Products, ","))
+	})
 	out.CalcRules = slices.Clone(snap.CalcRules)
 	slices.SortFunc(out.CalcRules, func(a, b capacity.SnapshotCalcRule) int { return strings.Compare(a.Name, b.Name) })
 	out.PlatformRules = slices.Clone(snap.PlatformRules)
@@ -95,7 +109,8 @@ func diffStructure(got, want capacity.CatalogSnapshot) []string {
 // The catalog read from a database the lab seeded has the structure the
 // lab's own snapshot reads from its files (#3619): the same standards with
 // the same slots, counts and quorums, the same rules reading the same keys,
-// the same products reporting the same keys. Only how the bench drove its
+// the same products reporting the same keys, each component rule bound to
+// the same products and transports. Only how the bench drove its
 // fleet is left out of the lab's side: the rules it could not fire and the
 // keys it never landed are the bench's, not the catalog's. Rates are not
 // compared: the database holds none.
@@ -203,4 +218,38 @@ func TestTheCatalogReadFromTheDatabaseIsTheLabs(t *testing.T) {
 		t.Errorf("platform %+v, want %+v", got.Platform.Slots, want)
 	}
 	t.Logf("endpoints %+v", got.Endpoints)
+
+	// A binding switched off for one product drops that product from the
+	// rule, and only that one.
+	productsOf := func(s capacity.CatalogSnapshot, rule string) (out []string) {
+		for _, r := range s.ComponentRules {
+			if r.Name == rule {
+				out = append(out, r.Products...)
+			}
+		}
+		return out
+	}
+	var rule string
+	for _, r := range got.ComponentRules {
+		if len(r.Products) >= 2 {
+			rule = r.Name
+			break
+		}
+	}
+	if rule == "" {
+		t.Fatal("no component rule is bound to two products")
+	}
+	before := productsOf(got, rule)
+	off, all := false, scope.Set{All: true}
+	if _, err := gw.UpdateEventRuleBinding(ctx, "", rule, "product:"+before[0],
+		storage.EventRuleBindingPatch{Enabled: storage.PatchField[bool]{Set: true, Value: &off}}, all, all); err != nil {
+		t.Fatal(err)
+	}
+	after, err := gw.CatalogStructure(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := productsOf(after, rule); !reflect.DeepEqual(got, before[1:]) {
+		t.Errorf("%s switched off for %s is bound to %v, want %v", rule, before[0], got, before[1:])
+	}
 }

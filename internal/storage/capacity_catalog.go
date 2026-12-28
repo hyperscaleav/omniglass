@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"reflect"
 	"slices"
 
 	"github.com/jackc/pgx/v5"
@@ -29,14 +30,15 @@ import (
 //     with no name. Quorums are the standard's.
 //   - A standard's rules are the rules bound to it, each with the standard
 //     binding's overrides, compiled against its slots.
-//   - Component rules are the enabled rules with at least one binding that
-//     is not switched off. The snapshot binds a rule to every member that
-//     reports its key, wherever the binding points.
+//   - Component rules are the enabled rules, each naming the products and
+//     transports it is bound to and not switched off for, with each
+//     binding's overrides (boundComponentRules). A binding on one component
+//     is not read.
 //   - Calc rules are the enabled system calc rules that are bound.
 //   - Platform rules are the enabled rules bound at the platform.
-//   - Endpoints are the probe keys a component rule reads, each with the
-//     share of the standards' members that carry an endpoint whose
-//     transport lands it.
+//   - Endpoints are the probe keys a component rule bound to a transport
+//     reads, each with the share of the standards' members that carry an
+//     endpoint on a bound transport that lands it.
 //   - Products are those that fill the standards, with the keys their
 //     drivers' polls report, and the server and outpost products with the
 //     keys the platform lands on them. Platform counts the servers and
@@ -326,25 +328,31 @@ func withStandardOverrides(r SystemEventRule, o SystemEventRuleOverrides) (Syste
 	return r, on
 }
 
-// catalogComponentRules are the enabled component event rules with a
-// binding not switched off, each as catalogread reads it.
+// catalogComponentRules are the component event rules as their bindings at
+// products and transports make them (boundComponentRules).
 func (p *PG) catalogComponentRules(ctx context.Context) ([]capacity.SnapshotComponentRule, error) {
 	all := scope.Set{All: true}
 	rs, err := p.ListEventRules(ctx, all)
 	if err != nil {
 		return nil, err
 	}
-	var ids []string
-	if err := p.pool.QueryRow(ctx, `select coalesce(array_agg(distinct rule_id::text), '{}') from component_event_rule_binding
-		where coalesce(enabled, true)`).Scan(&ids); err != nil {
+	rows, err := p.pool.Query(ctx, `select b.rule_id::text, coalesce(pr.name, ''), coalesce(b.transport, ''),
+		b.enabled, b.severity, b.fire_criteria, b.clear_criteria,
+		(extract(epoch from b.fire_sustain) * 1000000)::bigint, (extract(epoch from b.clear_sustain) * 1000000)::bigint
+		from component_event_rule_binding b left join product pr on pr.id = b.product_id
+		where b.component_id is null order by b.id`)
+	if err != nil {
 		return nil, fmt.Errorf("storage: catalog event bindings: %w", err)
 	}
-	bound := map[string]bool{}
-	for _, id := range ids {
-		bound[id] = true
+	binds, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (catalogEventBinding, error) {
+		var b catalogEventBinding
+		return b, r.Scan(&b.RuleID, &b.Product, &b.Transport, &b.Enabled, &b.Severity, &b.Fire, &b.Clear, &b.FireUs, &b.ClearUs)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("storage: catalog event bindings: %w", err)
 	}
 	effects := map[string]string{}
-	rows, err := p.pool.Query(ctx, `select name, health_effect from severity_level where health_effect <> 'none'`)
+	rows, err = p.pool.Query(ctx, `select name, health_effect from severity_level where health_effect <> 'none'`)
 	if err != nil {
 		return nil, fmt.Errorf("storage: catalog severities: %w", err)
 	}
@@ -360,22 +368,90 @@ func (p *PG) catalogComponentRules(ctx context.Context) ([]capacity.SnapshotComp
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	return boundComponentRules(rs, binds, effects), nil
+}
+
+// catalogEventBinding is a component event rule's binding at a product (by
+// name) or a transport, with its overrides (nil inherits the rule's).
+type catalogEventBinding struct {
+	RuleID, Product, Transport string
+	Enabled                    *bool
+	Severity                   *string
+	Fire, Clear                *rules.Criteria
+	FireUs, ClearUs            *int64
+}
+
+// boundComponentRules are the rules as their product and transport bindings
+// make them, each read through catalogread with effects naming the health
+// each severity moves a component to.
+//
+//   - A rule applies to each product and transport it is bound to, the rule
+//     switched on and the binding not switched off: the evaluator's own merge
+//     (effectiveRule), at the product or transport level alone.
+//   - A binding's overrides are honored: its severity, criteria and sustains
+//     replace the rule's there. The bindings that make the rule the same are
+//     one entry naming their products and transports; a binding that makes
+//     it differ is another entry of the same name. No binding names another
+//     key: the key is the rule's.
+//   - A binding on one component is not read. The snapshot prices a product,
+//     not a component, so a rule switched on or off for a single component is
+//     priced as its product's binding says.
+//
+// Pure: rules in rs order, and each entry's products and transports sorted.
+func boundComponentRules(rs []EventRule, binds []catalogEventBinding, effects map[string]string) []capacity.SnapshotComponentRule {
 	var out []capacity.SnapshotComponentRule
 	for _, r := range rs {
-		if !r.Enabled || !bound[r.ID] {
-			continue
+		first := len(out)
+		for _, b := range binds {
+			if b.RuleID != r.ID || (b.Product == "" && b.Transport == "") {
+				continue
+			}
+			level := bindProduct
+			if b.Product == "" {
+				level = bindTransport
+			}
+			row := bindingRow{Rule: r.ID, Level: level, Enabled: b.Enabled, Severity: b.Severity, Fire: b.Fire, Clear: b.Clear, FireUs: b.FireUs, ClearUs: b.ClearUs}
+			e, on := effectiveRule(r, []*bindingRow{nil, &row, nil})
+			if !on {
+				continue
+			}
+			clear := ""
+			if e.ClearCriteria != nil {
+				clear = e.ClearCriteria.Expr
+			}
+			cr := catalogread.ComponentRule(catalogread.ComponentRuleText{
+				Name: e.Name, Key: e.SampleKey, Fire: e.FireCriteria.Expr, Clear: clear,
+				FireSustainS: e.FireSustain.Seconds(), ClearSustainS: e.ClearSustain.Seconds(),
+				Windowed: e.SampleWindow > 0, Effect: effects[e.Severity],
+			})
+			i := slices.IndexFunc(out[first:], func(o capacity.SnapshotComponentRule) bool { return sameRuleRead(o, cr) })
+			if i < 0 {
+				out = append(out, cr)
+				i = len(out) - 1
+			} else {
+				i += first
+			}
+			if b.Product != "" {
+				out[i].Products = append(out[i].Products, b.Product)
+			} else {
+				out[i].Transports = append(out[i].Transports, b.Transport)
+			}
 		}
-		clear := ""
-		if r.ClearCriteria != nil {
-			clear = r.ClearCriteria.Expr
+		for i := first; i < len(out); i++ {
+			slices.Sort(out[i].Products)
+			out[i].Products = slices.Compact(out[i].Products)
+			slices.Sort(out[i].Transports)
+			out[i].Transports = slices.Compact(out[i].Transports)
 		}
-		out = append(out, catalogread.ComponentRule(catalogread.ComponentRuleText{
-			Name: r.Name, Key: r.SampleKey, Fire: r.FireCriteria.Expr, Clear: clear,
-			FireSustainS: r.FireSustain.Seconds(), ClearSustainS: r.ClearSustain.Seconds(),
-			Windowed: r.SampleWindow > 0, Effect: effects[r.Severity],
-		}))
 	}
-	return out, nil
+	return out
+}
+
+// sameRuleRead is whether two entries read a rule the same way, wherever
+// they are bound.
+func sameRuleRead(a, b capacity.SnapshotComponentRule) bool {
+	a.Products, a.Transports, b.Products, b.Transports = nil, nil, nil, nil
+	return reflect.DeepEqual(a, b)
 }
 
 // catalogCalcRules are the enabled system calc rules with a binding not
@@ -404,8 +480,9 @@ func (p *PG) catalogCalcRules(ctx context.Context) ([]capacity.SnapshotCalcRule,
 	return out, nil
 }
 
-// catalogEndpoints are the probe keys a component rule reads, each with the
-// share of the standards' members that carry an endpoint landing it.
+// catalogEndpoints are the probe keys a component rule bound to a transport
+// reads, each with the share of the standards' members that carry an
+// endpoint on a bound transport landing it.
 func (p *PG) catalogEndpoints(ctx context.Context, rs []capacity.SnapshotComponentRule, lane func(string) string) ([]capacity.SnapshotEndpoint, error) {
 	var members int
 	if err := p.pool.QueryRow(ctx, `select count(distinct m.upstream_component_id)
@@ -439,18 +516,26 @@ func (p *PG) catalogEndpoints(ctx context.Context, rs []capacity.SnapshotCompone
 		return nil, err
 	}
 	// A component on several transports that land one key carries it once;
-	// the share is read per key, over the components on any such transport.
+	// the share is read per key, over the components on any transport that
+	// lands it and that a rule of the key is bound to. Two rules of one key
+	// bound to different transports share that one share: the snapshot holds
+	// one endpoint check per key.
 	var out []capacity.SnapshotEndpoint
 	var keys []string
+	bound := map[string][]string{}
 	for _, r := range rs {
+		if len(r.Transports) == 0 {
+			continue
+		}
 		if !slices.Contains(keys, r.Key) {
 			keys = append(keys, r.Key)
 		}
+		bound[r.Key] = append(bound[r.Key], r.Transports...)
 	}
 	for _, key := range keys {
 		var ts []string
 		for _, t := range transport.All() {
-			if carried[t.Name] > 0 && slices.Contains(t.ProbeKeys, key) {
+			if carried[t.Name] > 0 && slices.Contains(t.ProbeKeys, key) && slices.Contains(bound[key], t.Name) {
 				ts = append(ts, t.Name)
 			}
 		}
