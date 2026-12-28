@@ -13,7 +13,7 @@ import (
 // and one resource id, as "resource/current_resource/verb", oldest first.
 func auditRowsFor(t *testing.T, gw storage.Gateway, resource, id string) []string {
 	t.Helper()
-	rows, err := gw.ListAuditLog(t.Context(), storage.AuditFilter{Resource: resource, Limit: 500})
+	rows, err := gw.ListAuditLog(t.Context(), storage.AuditFilter{Resource: resource, Limit: 500}, scope.Set{All: true})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -62,7 +62,7 @@ func fixture(t *testing.T) *template.Catalog {
 
 func auditRows(t *testing.T, gw storage.Gateway, verb, resourceID string) []storage.AuditEntry {
 	t.Helper()
-	rows, err := gw.ListAuditLog(context.Background(), storage.AuditFilter{Limit: 500})
+	rows, err := gw.ListAuditLog(context.Background(), storage.AuditFilter{Limit: 500}, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("list audit: %v", err)
 	}

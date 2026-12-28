@@ -747,7 +747,7 @@ func (a *authenticator) ownerReadFor(ctx context.Context, ownerKind string) scop
 // the handler composes it (cheap: cached grants plus the role map). An
 // unauthenticated context or an index failure resolves to the empty scope, which
 // admits nothing.
-func (a *authenticator) scopeFor(ctx context.Context, resource, action string) scope.Set {
+func (a *authenticator) scopeFor(ctx context.Context, resource, action string, tier ...string) scope.Set {
 	pr, ok := userFrom(ctx)
 	if !ok {
 		return scope.Set{}
@@ -756,7 +756,7 @@ func (a *authenticator) scopeFor(ctx context.Context, resource, action string) s
 	// its bounded permissions allow: a reveal resolves to the empty scope, and
 	// so does any action the agent's roles do not name, whatever its person may.
 	// Within an allowed action the scope is the person's.
-	if constrained(ctx) && !a.allows(ctx, resource, action) {
+	if constrained(ctx) && !a.allows(ctx, append([]string{resource, action}, tier...)...) {
 		return scope.Set{}
 	}
 	idx, err := a.roleIndex(ctx)
@@ -771,7 +771,7 @@ func (a *authenticator) scopeFor(ctx context.Context, resource, action string) s
 		}
 		grants = append(grants, sg)
 	}
-	return scope.Resolve(grants, idx, resource, action)
+	return scope.Resolve(grants, idx, resource, action, tier...)
 }
 
 func bearerToken(header string) (string, bool) {

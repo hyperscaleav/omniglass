@@ -125,7 +125,7 @@ func TestRenameComponent(t *testing.T) {
 // trail the change orphans.
 func assertOneRenameAudit(t *testing.T, ctx context.Context, gw *storage.PG, resource, id string) {
 	t.Helper()
-	rows, err := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: resource, Verb: "rename", Limit: 100})
+	rows, err := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: resource, Verb: "rename", Limit: 100}, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("list audit: %v", err)
 	}
