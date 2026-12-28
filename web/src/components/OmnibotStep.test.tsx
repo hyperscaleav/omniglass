@@ -3,6 +3,8 @@ import { render, screen, cleanup, within, fireEvent } from "../testing/render";
 import OmnibotStep, { STEP_RENDERERS } from "./OmnibotStep";
 import type { Step } from "../lib/assistant";
 import { uuidFor } from "../lib/testids";
+import { serve } from "../testing/server";
+import type { Me } from "../lib/auth";
 
 // A step card is one tool call omnibot made (#1167): the tool, what it was
 // asked, and what came back. A tool with a renderer shows its result the way
@@ -93,9 +95,17 @@ describe("the tool renderers", () => {
     expect(places).toEqual(["Room A / Sys A", "Room B"]);
   });
 
-  it("says when a list came back empty", () => {
+  // The tool lists only what the person may read, so for one who may not read
+  // every component an empty answer is only about their scope (#4101).
+  it.each([
+    ["may read them all", ["component:read"], "No components."],
+    ["may not read them all", [], "No components in your scope."],
+  ])("says when a list came back empty to a person who %s", async (_who, fleet, words) => {
+    const me: Me = { user: { id: uuidFor("om-user"), kind: "person" }, permissions: ["component:read"], fleet_permissions: fleet, grants: [] };
+    const server = serve({ "/auth/me": me });
     show(step("list-components", {}, { components: [] }));
-    expect(screen.getByText("No components.")).toBeTruthy();
+    await server.settle();
+    expect(screen.getByText(words)).toBeTruthy();
   });
 
   it("shows reachability as each endpoint's ladder", () => {
