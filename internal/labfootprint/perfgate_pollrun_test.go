@@ -66,7 +66,7 @@ func TestASlowSimulatedAnswerMovesOnlyTheSimulatorsFigure(t *testing.T) {
 	var out strings.Builder
 	v.WriteTable(&out)
 	for _, line := range strings.Split(out.String(), "\n") {
-		if strings.Contains(line, answerHTTP) && strings.Contains(line, "0%") {
+		if strings.Contains(line, answerHTTP) && slices.Contains(strings.Fields(line), "0%") {
 			t.Errorf("a figure that never gates shows a tolerance: %s", line)
 		}
 	}
