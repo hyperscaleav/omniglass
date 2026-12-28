@@ -1,0 +1,28 @@
+# A location always opens its own page (#4154): a location with one system,
+# a spare component in it that is in no system, and the system it holds.
+title: A location opens its own page
+description: Open a location with one system, see the spare component in it, and open its system.
+setup:
+  - post: /components
+    body: { name: spare-display, label: Spare Display, product: generic-device, location: hq-tower-9-01 }
+steps:
+  - goto: /locations/hq-tower-9-01
+    caption: Bardeen holds one system. Its address now opens the location itself, not the system.
+  - wait: { selector: '[data-testid="location-systems"]' }
+    caption: At the top, the one system here, with its health.
+    hold: 2000
+  - wait: { selector: '[data-testid="beneath"] [role=treeitem]:has-text("Spare Display")' }
+    caption: Below it, the spare display. It is in the location but in no system.
+    hold: 2500
+    poster: true
+  - click: '[data-testid="location-systems"] [data-testid^="system-summary-"]'
+    caption: Open the system.
+  - wait: { selector: '[data-testid="location-card"]' }
+    caption: This is the system. The Location card at the top links back to the location.
+    hold: 2500
+  - click: { role: tab, name: Configure }
+    caption: Configure holds the system alone. The location is configured on its own page.
+    hold: 2500
+  - wait: { selector: '[data-testid="configure-face"] >> text=hq-mr75-1' }
+    caption: These are the system's own settings.
+    hold: 2000
