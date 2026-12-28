@@ -13,7 +13,7 @@ it the same way everywhere in the console.
 Click a row to open its **blade**, a panel that slides in from the right with the entity's
 details. From a blade you can drill into a child (it stacks another blade behind the first),
 step back with the breadcrumb, or **Expand** to the entity's own page: a fleet entity opens
-its [detail view](/user-guide/basics/fleet/#one-view-per-system), an identity entity its full detail. The page has its own URL, so it is
+its [detail view](/user-guide/basics/fleet/#a-systems-view), an identity entity its full detail. The page has its own URL, so it is
 shareable and bookmarkable. A row opened on a list page (any catalog page, users, roles,
 secrets, variables, outposts, files, alarms) is addressed too: its drawer puts
 `?open=<the row's name or id>` in the URL, so you can [link a colleague to it](#link-a-colleague-to-an-open-drawer).
@@ -130,9 +130,7 @@ the detail view's **Configure** tab, already editing (#800), so a "fix the label
 location" handoff is one link, not a link plus instructions. The same permission gates apply: without `<resource>:update` the
 link lands reading, quietly. Leaving edit (Cancel or Save) strips the param, so refreshing
 mid-edit keeps your place, while Back and a re-shared URL never reopen an edit you already
-left. A location holding one system is configured on its system's view, so `?edit=1` on that
-location's address lands on the system's Configure with the location's own form editing
-(`?edit=location`). The console uses these links for its handoffs, for example a user's
+left. A location is configured on its own view, however many systems it holds. The console uses these links for its handoffs, for example a user's
 `?open=<id>&edit=1` deep link on the identity pages (the older `?u=<id>` still opens). Creating a
 location, system or component does not: it lands on the new row's **Overview** with a "created" notice
 (#2465), since what you want next is to see it. The **back** link above a create form names the location

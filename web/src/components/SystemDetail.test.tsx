@@ -188,7 +188,7 @@ async function sectionsPerTab(root: () => HTMLElement, server: { settle(): Promi
     fireEvent.click(within(root()).getByRole("tab", { name: tab }));
     await waitFor(() => expect(within(root()).getByRole("tab", { name: tab }).getAttribute("aria-selected")).toBe("true"));
     await server.settle();
-    if (tab === "Configure") await waitFor(() => expect(within(root()).getAllByTestId("entity-form").length).toBe(2));
+    if (tab === "Configure") await waitFor(() => expect(within(root()).getAllByTestId("entity-form").length).toBe(1));
     out[tab] = sections(root());
   }
   return out;
@@ -233,7 +233,8 @@ describe("one body in two hosts", () => {
     expect(onPage.Overview).toEqual(expect.arrayContaining(["uptime-kpi", "health-history-30d"]));
     expect(onPage.Telemetry).toEqual(expect.arrayContaining(["telemetry-tab", "key-row-room-temperature"]));
     expect(onPage.Timeline).toEqual(expect.arrayContaining(["timeline-tab"]));
-    expect(onPage.Configure).toEqual(expect.arrayContaining(["configure-face-location", "configure-face"]));
+    expect(onPage.Configure).toEqual(expect.arrayContaining(["configure-face"]));
+    expect(onPage.Configure).not.toContain("configure-face-location");
     expect(within(blade).getByTestId("location-path").textContent).toBe("Level 2");
     expect(blade.getAttribute("data-blade-width")).toBe("wide");
   });
@@ -531,25 +532,6 @@ describe("the blade's tab and edit are its own", () => {
     fireEvent.click(await within(await within(blade).findByTestId("tab-rail")).findByRole("button", { name: "Edit" }));
     expect(await within(face).findByDisplayValue("boardroom")).toBeTruthy();
     expect(window.location.search).toBe("?edit=location");
-  });
-
-  // A sole system's location has no page of its own (its address lands on
-  // the system), so its section here carries the location's own Delete, on
-  // location:delete (#2463): without it a place holding one system could not
-  // be deleted from the console at all.
-  it("a sole system's location section carries the location's own Delete", async () => {
-    const asked = answerConfirms(false);
-    await mountPage(`/web/systems/${SID}?tab=configure`, world({ locations: [{ id: room, name: "boardroom-a", label: "Boardroom A", location_type: "room", actions: ["update", "delete"] }] }));
-    const face = await screen.findByTestId("configure-face-location");
-    await clickDelete(face);
-    await waitFor(() => expect(asked).toHaveBeenCalledWith(expect.stringContaining('Delete location "boardroom-a"?')));
-  });
-
-  it("the location section offers no Delete without location:delete", async () => {
-    await mountPage(`/web/systems/${SID}?tab=configure`);
-    const face = await screen.findByTestId("configure-face-location");
-    await within(face).findByRole("button", { name: "Edit" });
-    expect(within(face).queryByRole("button", { name: "More actions" })).toBeNull();
   });
 
   it("closing the blade with unsaved drafts asks first", async () => {

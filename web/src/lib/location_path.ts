@@ -51,9 +51,8 @@ export function systemPath(view: FleetView | undefined, systemId: string | null 
 }
 
 // A system's path in the top bar. A system alone at its location carries that
-// location in its title, so the path ends at the parent. A location shared by
-// several has a view of its own, and one the reader may not open is in no title,
-// so the path keeps both.
+// location in its title, so the path ends at the parent. Where several share it,
+// or the reader may not open it, it is in no title, so the path keeps it.
 export function systemTrail(view: FleetView, systemId: string): PathStep[] {
   const at = systemOf(view, systemId)?.location;
   const steps = systemPath(view, systemId);

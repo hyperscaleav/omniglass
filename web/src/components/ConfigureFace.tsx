@@ -72,10 +72,6 @@ function Actions(props: { slot: BladeEdit; onEdit: () => void }) {
 export default function ConfigureFace(props: {
   kind: ConfigureKind;
   id: string;
-  // Which edit intent this face answers, where a page holds two (#872): the
-  // system's own form takes `edit=1`, its sole location's `edit=location`.
-  editValue?: string;
-  testid?: string;
   // The page's leave guard: this face's slot is tracked into it, so the page
   // can ask before a tab switch drops unsaved drafts.
   guard?: LeaveGuard;
@@ -93,15 +89,14 @@ export default function ConfigureFace(props: {
   const slot = createEditSlot();
   if (props.guard) onCleanup(props.guard.track(slot));
   const canUpdate = () => can(me.data, props.kind, "update");
-  const value = props.editValue;
   // Ready once the form has bound the slot against a loaded row: editable()
   // is false until then, and false for good without the update verb.
   const editUrl =
     props.host === "blade"
       ? { request: () => { if (slot.editable() && canUpdate()) slot.begin(); } }
-      : useEditParam(slot, { ready: () => slot.editable(), canUpdate, value });
+      : useEditParam(slot, { ready: () => slot.editable(), canUpdate });
   return (
-    <section data-testid={props.testid ?? "configure-face"} class="flex flex-col">
+    <section data-testid="configure-face" class="flex flex-col">
       <Show
         when={props.mount?.()}
         fallback={

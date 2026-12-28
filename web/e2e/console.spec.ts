@@ -404,9 +404,12 @@ test.describe("operator console", () => {
     await rowOf(buildingLabel).click();
     await expect(page.locator("aside[data-blade]")).toHaveAttribute("aria-labelledby", `blade-title-system-${systemId}`);
 
-    // Its address lands on that system's view (#872): one view per system,
-    // titled by the location, the place a card of context.
+    // Its address opens the location all the same (#4154), which lists the one
+    // system there; that card opens the system.
     await page.goto(`/web/locations/${buildingId}`);
+    await expect(page.getByTestId("location-subject")).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/web/locations/${buildingId}$`));
+    await page.getByTestId(`system-summary-${systemId}`).click();
     await page.waitForURL(new RegExp(`/web/systems/${systemId}$`));
     // The title is the location's label, with the system's own name beside it
     // since the label alone does not name the system (#3314).
@@ -445,8 +448,7 @@ test.describe("operator console", () => {
     await page.goto(`/web/explore?node=${buildingId}`);
     await rowOf(buildingLabel).click();
     await page.locator("aside[data-blade]").getByRole("tab", { name: "Configure" }).click();
-    // The system's own face: its location's section above carries the
-    // location's Delete (#2463).
+    // The system's own face, and its only Delete.
     await deleteFrom(page, page.locator('aside[data-blade] [data-testid="tab-rail"]'));
     await confirmInDialog(page);
     await expect(page.locator("aside[data-blade]")).toHaveCount(0);
@@ -494,12 +496,12 @@ test.describe("operator console", () => {
     await expect(dialog).toHaveCount(0);
     await expect.poll(async () => (await page.request.get(`/api/v1/components/${compId}`)).status()).toBe(404);
 
-    // The location holds one system, so its address lands on the system,
-    // whose page carries the location's own section and Delete. Refused: the
-    // system is named as a link to its own page, deleted in place, and the
-    // location goes on the retry.
+    // The location has its own page though it holds one system (#4154), with
+    // its own Delete. Refused: the system is named as a link to its own page,
+    // deleted in place, and the location goes on the retry.
     await page.goto(`/web/locations/${site}?tab=configure`);
-    await deleteFrom(page, page.getByTestId("configure-face-location"));
+    await expect(page).toHaveURL(new RegExp(`/web/locations/`));
+    await deleteFrom(page, page.getByTestId("tab-rail"));
     await dialog.locator("footer").getByRole("button", { name: "Delete location" }).click();
     await expect(blockers.locator(`[data-blocker="system:${sys}"]`).getByRole("link")).toBeVisible();
     await blockers.getByRole("button", { name: /^Delete system/ }).click();

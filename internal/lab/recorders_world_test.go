@@ -68,9 +68,8 @@ func TestRecordersNameOnlyTheDefaultWorld(t *testing.T) {
 	}
 	name := regexp.MustCompile(`\b(?:` + strings.Join(prefixes, "|") + `)-(?:` + strings.Join(standards, "|") + `)-\d+(?:-[a-z][a-z-]*-\d+)?\b`)
 	room := regexp.MustCompile(`\b((?:` + strings.Join(buildings, "|") + `)-\d+)-\d{2}\b`)
-	// A room's address lands on its system only while it holds one (the
-	// console's landingFor); a room holding two opens the location's own view,
-	// so a recording that goes to it for a system's view goes to the system.
+	// A room's address opens the location's page, never its system's
+	// (ADR-4129), so a recording of a system's view goes to the system.
 	gotoRoom := regexp.MustCompile(`/locations/((?:` + strings.Join(buildings, "|") + `)-\d+-\d{2})\b`)
 	root := filepath.Join("..", "..")
 	var files []string
@@ -113,8 +112,8 @@ func TestRecordersNameOnlyTheDefaultWorld(t *testing.T) {
 			}
 		}
 		for _, m := range gotoRoom.FindAllStringSubmatch(string(b), -1) {
-			if held[m[1]] > 1 {
-				t.Errorf("%s goes to /locations/%s, a room holding %d systems, which opens the location's view rather than a system's: go to the system", f, m[1], held[m[1]])
+			if held[m[1]] > 0 {
+				t.Errorf("%s goes to /locations/%s, a room holding %d systems, which opens the location's page rather than a system's: go to the system", f, m[1], held[m[1]])
 			}
 		}
 	}

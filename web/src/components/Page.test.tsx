@@ -46,9 +46,8 @@ describe("Page header from the nav metadata", () => {
     expect(screen.getByTestId("page-header").textContent).toContain("Own words.");
   });
 
-  // A redirect mounts the next page before the last one is torn down (a
-  // location that holds one system becomes that system's page): the old page
-  // leaving must not wipe the header the new one already set.
+  // A redirect mounts the next page before the last one is torn down: the old
+  // page leaving must not wipe the header the new one already set.
   it("keeps the next page's header when the page before it leaves after", () => {
     const before = render(() => <Page title="Floor 7" name="hq-tower-7-01" trail={[{ key: "explore", label: "Explore", href: "/explore" }]}><p>a</p></Page>);
     render(() => <Page title="Wilkins" name="hq-mr65-1" trail={[{ key: "hq", label: "Headquarters", href: "/locations/hq" }]}><p>b</p></Page>);
