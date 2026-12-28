@@ -1,9 +1,11 @@
+import { flush } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, screen, waitFor, within, render } from "../testing/render";
 import ApprovalList from "./ApprovalList";
 import type { Approval } from "../lib/approvals";
 import { uuidFor } from "../lib/testids";
 import { reply, serve, type Req } from "../testing/server";
+import { FakeResizeObserver, installFakeResizeObserver } from "../testing/resize_observer";
 
 // ApprovalList: what is pending, on the Approvals page (#3889), with a new platform's
 // whole list. A Relationships tab decides its own rows by the same lib/decisions.
@@ -68,6 +70,51 @@ describe("ApprovalList", () => {
     render(() => <ApprovalList rows={[row]} />);
     expect(screen.getByTestId("approval-missing").textContent).toBe("Missing command:issue on Cloud");
     expect((screen.getByRole("checkbox", { name: "Pick D-0" }) as HTMLInputElement).disabled).toBe(true);
+  });
+
+  it("stacks each item when the list is too narrow for the table, with what it links to in view", async () => {
+    const undo = installFakeResizeObserver();
+    try {
+      serve(places);
+      const [mine] = pending(1);
+      const row = { ...mine!, choices: [{ kind: "component", id: uuidFor("bar-0"), name: "bar-0", slot: { kind: "slot", id: uuidFor("s"), name: "Display" } }] } as unknown as Approval;
+      const { container } = render(() => <ApprovalList rows={[row]} />);
+      expect(container.querySelector("table")).not.toBeNull();
+      const ro = FakeResizeObserver.all.at(-1)!;
+      ro.send(390);
+      flush();
+      expect(container.querySelector("table")).toBeNull();
+      const card = screen.getByTestId("approval-first_match-D-0");
+      for (const t of ["D-0", "Links to", "bar-0", "Matched on", "Serial number", "SN0"]) expect(card.textContent).toContain(t);
+      expect(within(card).getByTestId("approval-slot")).toBeTruthy();
+      expect(within(card).getByRole("checkbox", { name: "Pick D-0" })).toBeTruthy();
+      fireEvent.click(within(card).getByRole("checkbox", { name: "Pick D-0" }));
+      expect(card.getAttribute("data-picked")).toBe("true");
+      // The table's pick-all box is gone with its header, so the toolbar has one.
+      expect(screen.getAllByRole("checkbox", { name: "Pick every item" })).toHaveLength(1);
+      ro.send(1200);
+      flush();
+      expect(container.querySelector("table")).not.toBeNull();
+    } finally {
+      undo();
+    }
+  });
+
+  it("chooses from the candidates in the stacked item", async () => {
+    const undo = installFakeResizeObserver();
+    try {
+      serve(places);
+      const [mine] = pending(1);
+      const row = { ...mine!, id: uuidFor("ambiguous"), kind: "ambiguous_match", found: 2, choices: [{ kind: "component", id: uuidFor("a"), name: "a" }, { kind: "component", id: uuidFor("b"), name: "b" }] } as unknown as Approval;
+      render(() => <ApprovalList rows={[row]} />);
+      FakeResizeObserver.all.at(-1)!.send(390);
+      flush();
+      const card = screen.getByTestId("approval-ambiguous_match-D-0");
+      expect(within(card).getByTestId("approval-choice")).toBeTruthy();
+      expect(within(card).getByRole("combobox", { name: "What D-0 links to" })).toBeTruthy();
+    } finally {
+      undo();
+    }
   });
 
   it("draws nothing when nothing is pending", () => {
