@@ -74,7 +74,7 @@ let fake!: Server;
 // What the API answers the flow: the catalogs its pickers read, the system's slots,
 // the simulator's plan, and the writes it makes. `calls` lists the writes, each as
 // its method, path and body, in the order the flow made them.
-function stub(opts: { pollFails?: { status: number; detail: string }; endpointRefusedOnce?: boolean; addressTaken?: boolean; hiddenOccupants?: boolean; presentation?: string; bindings?: unknown[] } = {}) {
+function stub(opts: { pollFails?: { status: number; detail: string }; endpointRefusedOnce?: boolean; endpointLost?: boolean; addressTaken?: boolean; hiddenOccupants?: boolean; presentation?: string; bindings?: unknown[] } = {}) {
   const log: string[] = [];
   let endpoints: unknown[] = [];
   let created = false;
@@ -139,6 +139,7 @@ function stub(opts: { pollFails?: { status: number; detail: string }; endpointRe
     },
     "POST /endpoints": (req: Req) => {
       wrote(req);
+      if (opts.endpointLost) return Promise.reject(new TypeError("Failed to fetch"));
       if (opts.endpointRefusedOnce && !endpointRefused) {
         endpointRefused = true;
         return reply({ title: "Unprocessable Entity", status: 422, detail: "input host: not a valid address" }, 422);
@@ -514,6 +515,18 @@ describe("AddComponentFlow", () => {
     expect(calls.filter((c) => c.startsWith("POST /components "))).toHaveLength(1);
     expect(calls.filter((c) => c.startsWith("POST /endpoints "))).toHaveLength(2);
     expect(calls.filter((c) => c.startsWith("DELETE"))).toEqual([]);
+  });
+
+  // #4185: a lost answer is not a refusal, and the flow must not call it one.
+  it("does not call an endpoint with no answer refused", async () => {
+    stub({ endpointLost: true });
+    await mount();
+    await walkToCredentials();
+    await next("Create and test");
+    await waitFor(() => expect(current()).toBe("Endpoint"));
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Saved the component. Its endpoint: The server could not be reached. This may or may not have been saved. Check before you try again.",
+    );
   });
 
   it("creates nothing when cancelled before the commit", async () => {

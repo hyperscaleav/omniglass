@@ -174,11 +174,14 @@ export default function BladeStack(props: {
                     </header>
                     {/* A covered blade's body is out of reach (inert, and out of
                         the accessibility tree) until it is returned to, so two
-                        stacked detail bodies never offer two of every tab. */}
+                        stacked detail bodies never offer two of every tab.
+                        The body is held still while a save is on its way too: what
+                        was changed then would not be in it, and the form would close
+                        on it as saved (#4192). */}
                     <div
                       ref={edit.watch}
                       class={["flex-1 overflow-auto p-5", { "pointer-events-none opacity-55": !isTop() }]}
-                      inert={isTop() ? undefined : true}
+                      inert={isTop() && !edit.saving() ? undefined : true}
                       aria-hidden={isTop() ? undefined : "true"}
                     >
                       <Dynamic component={d().Body} id={ref.id} />

@@ -5984,6 +5984,15 @@ export type GaugeReading = {
   high_water?: EpochHigh[] | null;
 };
 
+export type PollRunTimes = {
+  /**
+     * @nullable
+     * @items.minimum 0
+     */
+  latency: number[] | null;
+  transport: string;
+};
+
 export type TallyCounters = {
   answered: number;
   connections: number;
@@ -6001,6 +6010,8 @@ export type RequestTallySnapshot = {
   batches_dropped: number;
   busy_workers?: GaugeReading;
   outpost: string;
+  /** @nullable */
+  poll_runs?: PollRunTimes[] | null;
   queue_depth?: GaugeReading;
   started: string;
   /** @nullable */

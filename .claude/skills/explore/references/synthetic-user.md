@@ -76,6 +76,8 @@ is the whole day, and `web/e2e/explorer.mjs` makes every decision in it that nee
    step, 2 never ran), which is how the run drives the console and how a repro is proven.
    `probe.sh outpost <name> <token>` runs an outpost the persona enrolled on the lab's network, how a
    fresh install gets a collector. `probe.sh release` tears it all down.
+   A mission with `from` starts on that older release and is upgraded to this tree's build, by
+   `web/e2e/upgrade.sh`, and `upgradesnap.mjs` lists what the upgrade changed.
 3. **Pursue the goal** as the persona: the CLI first, the API where the CLI has no verb, the
    console through replayed scripts, never screenshot by screenshot. The run keeps a journal of
    every step and every stumble.
