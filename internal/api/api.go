@@ -310,6 +310,9 @@ func NewHandler(gw storage.Gateway, opts ...Option) http.Handler {
 // (the live server) and OpenAPIJSON (the server-less spec dump), so the routed
 // surface and the generated spec can never drift.
 func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o options) {
+	// Ahead of every registration, so each route with a JSON body takes it.
+	api.OpenAPI().OnAddOperation = append(api.OpenAPI().OnAddOperation, refuseZeroBytes(api))
+
 	a := &authenticator{gw: gw, api: api, secureCookies: o.secureCookies, lab: o.lab, presentation: o.presentation, perms: map[string]struct{}{}, sso: o.ssoDialer, guest: newGuestLimits(o.guestRate, o.guestBurst, o.guestSessions)}
 	if a.sso == nil {
 		a.sso = &ssoDialer{gw: gw, eo: o.egressOpts, cache: sso.NewCache(ssoClientTTL)}

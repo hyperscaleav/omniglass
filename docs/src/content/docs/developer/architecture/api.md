@@ -174,13 +174,18 @@ names the same way, so a parent outside read is the 404 of a parent that does no
 403s it can earn name their cause: a parent it can read but not place a row under, and a root create
 no grant admits ([the three-way split](/concepts/access/identity-access/#the-three-way-status-split)).
 
+**A zero byte in text** is a 422 naming the field, because the database cannot store it. One check
+covers every route that takes a JSON body. A file's bytes may hold anything, since they travel
+base64-encoded. Device readings are kept instead: a `POST /telemetry:push` or a webhook
+post lands with each zero byte replaced.
+
 ## Every route is stamped and scoped
 
 Each operation declares its permission at registration, and the stamp lands in the document as
 `x-omniglass-permission`. A route whose write lands on the install-wide tier carries a second,
-`x-omniglass-platform-permission`; one whose second check depends on the body (a component create that
-names a system also writes a membership) carries `x-omniglass-conditional-permission`
-([ADR-0107](/developer/architecture/decisions/adr-0107/)).
+`x-omniglass-platform-permission`, which counts only from a grant over the whole install; one whose
+second check depends on the body (a component create that names a system also writes a membership) carries
+`x-omniglass-conditional-permission` ([ADR-0107](/developer/architecture/decisions/adr-0107/)).
 So the document is a machine-readable map of the authorization contract, and the set of stamps is the
 [permission universe](/concepts/access/identity-access/#the-permission-universe-published-per-route) the
 Roles page shows.

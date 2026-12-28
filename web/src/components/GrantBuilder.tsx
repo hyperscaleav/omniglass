@@ -2,19 +2,16 @@ import { For, Show, createEffect, createMemo, createSignal, createUniqueId, onSe
 import { flattenTree, type TreeNode } from "../lib/treeselect";
 import {
   chipStates,
-  draftFromGrants,
-  grantKey,
-  isDirty,
-  pendingDiff,
-  stageGrant,
-  toggleGrant,
+  sameGrant,
   validateStage,
   SCOPE_OPS,
   TREE_OP,
+  type ChipState,
   type ExistingGrant,
   type GrantRef,
   type ScopeOp,
 } from "../lib/grantdraft";
+import { mergeStaged, nothingStaged, stageAdd, stageRemove, unstage } from "../lib/staged";
 import type { ScopeKind } from "../lib/users";
 import { describeError } from "../lib/format";
 import { Save, X } from "./icons";
@@ -25,7 +22,7 @@ import Tooltip from "./ui/Tooltip";
 // (role -> scope kind -> entity) builds a chip, and the whole set of changes is
 // staged locally and applied only on Save (stage -> preview -> save, so there are
 // no accidental or unclear grant edits). The staging semantics live in the pure
-// grantdraft core; this is the input + chip UI over it, mirroring FilterBar's
+// staged and grantdraft cores; this is the input + chip UI over it, mirroring FilterBar's
 // key -> op -> value language. I/O stays at the edge: roles, entity trees, and the
 // save mutation are props, so the component tests without a server.
 type ScopedKind = Exclude<ScopeKind, "all" | "group">;
@@ -62,7 +59,11 @@ export default function GrantBuilder(props: {
   // grant commit as part of one edit session. `commit` rethrows on failure.
   bind?: (h: { commit: () => Promise<void>; cancel: () => void; dirty: () => boolean }) => void;
 }) {
-  const [draft, setDraft] = createSignal<GrantRef[]>(draftFromGrants(props.current));
+  // Only the changes are held here, never a copy of the stored grants, so reading
+  // those again cannot clear them.
+  const [staged, setStaged] = createSignal(nothingStaged<GrantRef, ExistingGrant>());
+  const same = createMemo(() => sameGrant(props.roles));
+  const merged = createMemo(() => mergeStaged(props.current, staged(), same()));
   const [stage, setStage] = createSignal<Stage>("role");
   const [pendRole, setPendRole] = createSignal("");
   const [pendKind, setPendKind] = createSignal<ScopedKind>("location");
@@ -75,10 +76,10 @@ export default function GrantBuilder(props: {
   const listId = createUniqueId();
   let inputRef: HTMLInputElement | undefined;
 
-  // Re-seed the draft when the user or its server grant set changes (a switch
-  // or a completed save), but not while the operator is editing locally.
-  const baseline = () => props.userId + "|" + props.current.map((g) => g.id).join(",");
-  createEffect(baseline, () => { resetAll(); }, { defer: true });
+  // Staged grants belong to one user. The memo keeps a re-read of that same user
+  // from counting as a switch: an effect alone would fire on it.
+  const user = createMemo(() => props.userId);
+  createEffect(user, () => { resetAll(); }, { defer: true });
 
   const resetStaging = () => {
     setStage("role");
@@ -89,7 +90,7 @@ export default function GrantBuilder(props: {
     setSel(-1);
   };
   const resetAll = () => {
-    setDraft(draftFromGrants(props.current));
+    setStaged(nothingStaged<GrantRef, ExistingGrant>());
     resetStaging();
     setErr(null);
   };
@@ -116,12 +117,12 @@ export default function GrantBuilder(props: {
 
   const commit = (role: string, kind: ScopeKind, scopeId?: string, op?: ScopeOp) => {
     const candidate: GrantRef = { role, scope_kind: kind, scope_id: scopeId, scope_op: op };
-    const bad = validateStage(draft(), candidate);
+    const bad = validateStage([...merged().kept, ...merged().adds], candidate, same());
     if (bad) {
       setErr(errMsg(bad));
       return;
     }
-    setDraft(stageGrant(draft(), candidate));
+    setStaged((s) => stageAdd(s, candidate, same()));
     setErr(null);
     resetStaging();
     inputRef?.focus();
@@ -164,6 +165,9 @@ export default function GrantBuilder(props: {
     commit(pendRole(), pendKind(), pendEntity(), s.value);
   };
 
+  // drop is a chip's X: a stored grant is marked for removal, a staged one is taken back.
+  const drop = (c: ChipState) => setStaged((s) => (c.kind === "added" ? unstage(s, c.grant, same()) : stageRemove(s, c.grant as ExistingGrant, same())));
+
   // Backspace on an empty input steps back a stage, or removes the last chip when
   // already at the role stage (mirrors FilterBar's chip backspace).
   const stepBack = () => {
@@ -173,9 +177,9 @@ export default function GrantBuilder(props: {
       setStage("role");
       setPendRole("");
     } else {
-      const states = chipStates(props.current, draft());
+      const states = chipStates(props.current, merged());
       const last = states[states.length - 1];
-      if (last && last.kind !== "removed") setDraft(toggleGrant(props.current, draft(), grantKey(last.grant)));
+      if (last && last.kind !== "removed") drop(last);
     }
   };
 
@@ -227,18 +231,24 @@ export default function GrantBuilder(props: {
     return `${roleName(g.role)} @ ${TREE_OP[g.scope_op ?? "subtree"].glyph} ${g.scope_kind}:${name}`;
   };
 
-  const diff = createMemo(() => pendingDiff(props.current, draft()));
-  const dirty = createMemo(() => isDirty(props.current, draft()));
+  const diff = createMemo(() => ({ adds: merged().adds, removes: merged().removes }));
+  const dirty = createMemo(() => diff().adds.length > 0 || diff().removes.length > 0);
+
+  // Staged changes are let go only once the save that carried them has worked.
+  const send = async () => {
+    await props.onSave(diff());
+    resetAll();
+  };
 
   // Bound mode: a parent blade's Save drives the commit. `commit` rethrows so the
   // blade can keep edit mode open and surface the error on failure.
-  onSettled(() => props.bind?.({ commit: () => props.onSave(diff()), cancel: resetAll, dirty }));
+  onSettled(() => props.bind?.({ commit: send, cancel: resetAll, dirty }));
 
   const save = async () => {
     setErr(null);
     setSaving(true);
     try {
-      await props.onSave(diff());
+      await send();
     } catch (e) {
       setErr(describeError(e));
     } finally {
@@ -247,11 +257,11 @@ export default function GrantBuilder(props: {
   };
 
   return (
-    <div>
+    <div inert={saving() ? true : undefined}>
       <div class="eyebrow mb-1.5">Role grants</div>
       {/* Chip row: existing grants (kept or marked for removal) then staged adds. */}
       <div class="flex flex-wrap items-center gap-1.5">
-        <For each={chipStates(props.current, draft())} fallback={<span class="text-xs text-faint">{props.emptyText}</span>}>
+        <For each={chipStates(props.current, merged())} fallback={<span class="text-xs text-faint">{props.emptyText}</span>}>
           {(c) => (
             <Tooltip as="span" tabIndex={0}
               class={["inline-flex items-center gap-1 rounded-field border py-[3px] pl-2.5 pr-1 font-data text-[11px]", {
@@ -266,14 +276,14 @@ export default function GrantBuilder(props: {
                 <Show
                   when={c.kind !== "removed"}
                   fallback={
-                    <button type="button" class="ml-px inline-flex text-faint no-underline hover:text-success" aria-label={`Restore ${chipLabel(c.grant)}`} onClick={() => setDraft(toggleGrant(props.current, draft(), grantKey(c.grant)))}>+</button>
+                    <button type="button" class="ml-px inline-flex text-faint no-underline hover:text-success" aria-label={`Restore ${chipLabel(c.grant)}`} onClick={() => setStaged((s) => unstage(s, c.grant, same()))}>+</button>
                   }
                 >
                   <button
                     type="button"
                     class="ml-px inline-flex text-faint hover:text-error"
                     aria-label={`${c.kind === "added" ? "Remove staged" : "Remove"} ${chipLabel(c.grant)}`}
-                    onClick={() => setDraft(toggleGrant(props.current, draft(), grantKey(c.grant)))}
+                    onClick={() => drop(c)}
                   >
                     <X size={13} />
                   </button>

@@ -257,6 +257,13 @@ export const settingsSchema = {
       "minimum": 1,
       "maximum": 36500,
       "format": "int64"
+    },
+    "unmatched_record_days": {
+      "description": "Days a record that no live link names stays on its service's unmatched list after it was last heard, then goes, entirely when nothing it sent is stored; what it did send is kept as metrics, properties and logs are; at least 2, since when a record was last heard is kept to within a day",
+      "type": "integer",
+      "minimum": 2,
+      "maximum": 36500,
+      "format": "int64"
     }
   },
   "sso": {

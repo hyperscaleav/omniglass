@@ -337,13 +337,6 @@ func landRecordsPath(name string, matched, compared bool) querycost.Path {
 			}
 			db.Exec(t, `update manages_relationship_live set last_reported_at = now() - interval '1 minute'`)
 			db.Exec(t, `delete from match_due`)
-			// As many records again as the batch names, not heard for longer
-			// than the unmatched list keeps one: the landing lets them go.
-			if compared && !matched {
-				db.Exec(t, `insert into service_record (service_id, key_id, value, heard_at)
-					select $1::uuid, (select id from property_type where name = $2), 'old-' || n, now() - $4::interval - interval '1 hour'
-					from generate_series(1, $3::int) n`, id, key, items, storage.UnmatchedMaxAge.String())
-			}
 			return func() error { return land("second", 2) }
 		},
 		Verify: func(t testing.TB, db *querycost.DB, items int) {
@@ -365,17 +358,9 @@ func landRecordsPath(name string, matched, compared bool) querycost.Path {
 					t.Fatal(err)
 				}
 				// Every record keeps what it says, past the unmatched list's
-				// bound too, and the aged ones went, a batch at a time.
-				var aged int
-				if err := db.Conn.QueryRow(ctx, `select count(*) from service_record where value like 'old-%'`).Scan(&aged); err != nil {
-					t.Fatal(err)
-				}
-				wantAged := 0
-				if !matched {
-					wantAged = max(0, items-storage.ServiceRecordAgeBatch)
-				}
-				if kept != 2*items || due != 0 || aged != wantAged {
-					t.Errorf("%d fields kept, %d records due a match again and %d aged ones left, want %d, none and %d", kept, due, aged, 2*items, wantAged)
+				// bound too.
+				if kept != 2*items || due != 0 {
+					t.Errorf("%d fields kept and %d records due a match again, want %d and none", kept, due, 2*items)
 				}
 			}
 			if landed != wantLanded || unmatched != wantUnmatched {
@@ -383,6 +368,42 @@ func landRecordsPath(name string, matched, compared bool) querycost.Path {
 			}
 		},
 	}
+}
+
+// The timed pass over the records of a service gone quiet (#3773): items on the
+// unmatched list with a value kept to read, and items more that keep nothing.
+// One part of each takes them in the same few statements at any number.
+func TestQueryCostOfExpiringUnmatchedRecords(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "expire a quiet service's unmatched records",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw, id := serviceOfRecords(t, db, items, 0)
+			db.Exec(t, `update service_record set heard_at = now() - interval '8 days', has_values = true`)
+			db.Exec(t, `insert into unmatched_record (upstream_component_id, key_id, value, heard_count, first_heard_at, last_heard_at)
+				select service_id, key_id, value, 1, heard_at, heard_at from service_record`)
+			db.Exec(t, `insert into service_record_field (service_id, key_id, value, property_type_id, compared, said_value)
+				select service_id, key_id, value, (select id from property_type where name = 'software-version'), false, '1.0' from service_record`)
+			db.Exec(t, `insert into service_record (service_id, key_id, value, heard_at)
+				select $1::uuid, (select id from property_type where name = 'ucc-room-id'), 'quiet-' || n, now() - interval '8 days'
+				from generate_series(1, $2::int) n`, id, items)
+			db.Exec(t, `analyze`)
+			return func() error {
+				_, err := gw.PruneUnmatchedRecords(context.Background(), time.Now().Add(-7*24*time.Hour), 10000)
+				return err
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var listed, kept, records int
+			if err := db.Conn.QueryRow(context.Background(), `select (select count(*) from unmatched_record),
+				(select count(*) from service_record_field), (select count(*) from service_record)`).Scan(&listed, &kept, &records); err != nil {
+				t.Fatal(err)
+			}
+			if listed != 0 || kept != 0 || records != items {
+				t.Errorf("%d listed, %d values kept and %d records, want none, none and %d", listed, kept, records, items)
+			}
+		},
+	})
 }
 
 // A service's poll lands on what its records are about, half of them

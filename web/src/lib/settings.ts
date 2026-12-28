@@ -47,11 +47,12 @@ export function useSettings() {
 
 // Every settings write lands at the platform tier, the least-specific level of the
 // cascade, so the server gates all three on platform:update on top of
-// settings:update. The console hides the controls from a user missing either
-// half, but a grant revoked mid-session still reaches the server: a 403 then reads
+// settings:update, the first from a grant over the whole install. The console hides
+// the controls from a user missing either half, but a grant revoked mid-session still
+// reaches the server: a 403 then reads
 // as the authority gap it is, not as a generic save failure.
 export const PLATFORM_AUTHORITY_HINT =
-  "A setting applies to the whole install, so changing one needs the platform:update permission as well as settings:update.";
+  "A setting applies to the whole install, so changing one needs settings:update, and platform:update from a grant over the whole install.";
 
 // writeErrorMessage maps a failed settings write to what the operator should read:
 // the install-wide authority hint on a 403, the caller's own wording otherwise. Pure,

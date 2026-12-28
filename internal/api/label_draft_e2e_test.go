@@ -558,6 +558,11 @@ func TestThePreconditionBindsTheNameTheFormShowed(t *testing.T) {
 	if !strings.Contains(string(raw), "monitor-1") || !strings.Contains(string(raw), drafted.Name) {
 		t.Errorf("409 body = %s, want it to name both what the form showed and what the create would produce", raw)
 	}
+	// The same 409 answers a person whose earlier try was saved and its answer
+	// lost, so it says to look before creating again (#4185).
+	if !strings.Contains(string(raw), "This try created nothing. An earlier try may have made it, so look before you create again.") {
+		t.Errorf("409 body = %s, want it to say an earlier try may have made it", raw)
+	}
 	// Nothing was created, so re-drafting is the whole recovery.
 	c.do(owner, http.MethodGet, "/components/monitor-1", nil, http.StatusNotFound)
 
