@@ -15,6 +15,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/auth"
 	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
 	"github.com/hyperscaleav/omniglass/internal/devseed"
+	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
@@ -102,13 +103,136 @@ func TestTheLabFleetsAlarmsKeepTheirRoots(t *testing.T) {
 	// reachability alarm of the amplifier it feeds, which raises nothing
 	// while the hold lasts, so it has no root to name.
 	from = r.now(t)
-	r.holdOutlet(t, pdu, 3, c("amplifier"))
+	r.holdOutlet(t, pdu, "3", c("amplifier"))
 	r.reach(t, "down", c("amplifier"))
 	r.sweep(t)
 	got["a held outlet"] = r.roots(t, from)
 	r.reach(t, "up", c("amplifier"))
 
+	// Signal links, which the seed has none of (#3752): the codec feeds the
+	// main display its picture, the DSP feeds the second one its sound, and
+	// the control system controls the huddle room's display, which nothing
+	// else here touches. Each reports that it has no signal while what feeds it
+	// is out. (No amplifier here: none reports a signal of its own.)
+	second, huddle := room+"-main-display-2", "hq-huddle-room-1-main-display-1"
+	r.depend(t, c("main-display"), storage.ComponentDependencySpec{Upstream: c("codec"), Kind: "signal", Role: "media"})
+	r.depend(t, second, storage.ComponentDependencySpec{Upstream: c("dsp"), Kind: "signal", Role: "audio"})
+	r.depend(t, huddle, storage.ComponentDependencySpec{Upstream: c("control-system"), Kind: "signal", Role: "control"})
+	r.noSignalRule(t, c("main-display"), second, huddle)
+	sources, shown := []string{c("codec"), c("dsp"), c("control-system")}, []string{c("main-display"), second, huddle}
+
+	// What feeds them goes out first, and each names it.
+	from = r.now(t)
+	r.reach(t, "down", sources...)
+	r.sweep(t)
+	r.signal(t, "absent", shown...)
+	r.sweep(t)
+	got["no signal from a source that is out"] = r.roots(t, from)
+	r.signal(t, "present", shown...)
+	r.reach(t, "up", sources...)
+
+	// The signal goes first, and the source's outage takes it in.
+	from = r.now(t)
+	r.signal(t, "absent", shown...)
+	r.sweep(t)
+	r.reach(t, "down", sources...)
+	r.sweep(t)
+	got["a source takes in what it feeds"] = r.roots(t, from)
+	r.signal(t, "present", shown...)
+	r.reach(t, "up", sources...)
+
+	// The PDU above the sources is out too: the chain names the PDU.
+	from = r.now(t)
+	r.reach(t, "down", append([]string{pdu}, sources...)...)
+	r.sweep(t)
+	r.signal(t, "absent", shown...)
+	r.sweep(t)
+	got["no signal below a dark pdu"] = r.roots(t, from)
+	r.signal(t, "present", shown...)
+	r.reach(t, "up", append([]string{pdu}, sources...)...)
+
+	// A signal that is lost while its source answers stands alone.
+	from = r.now(t)
+	r.signal(t, "absent", shown...)
+	r.sweep(t)
+	got["no signal from a source that answers"] = r.roots(t, from)
+	r.signal(t, "present", shown...)
+
+	// A port goes dark after what is plugged into it stopped answering: its
+	// alarm takes that one in. A port with nothing on it raises nothing.
+	from = r.now(t)
+	r.reach(t, "down", c("camera"), c("scheduling-panel"))
+	r.sweep(t)
+	r.link(t, sw, "ge2", "down")
+	r.link(t, sw, "ge99", "down")
+	r.sweep(t)
+	got["a port takes in what is plugged into it"] = r.roots(t, from)
+	r.link(t, sw, "ge2", "up")
+	r.link(t, sw, "ge99", "up")
+	r.reach(t, "up", c("camera"), c("scheduling-panel"))
+
+	// An outlet switched off on purpose darkens the codec and the switch port
+	// it is plugged into: neither raises an alarm while the hold lasts.
+	from = r.now(t)
+	outlet, port := r.linkOf(t, c("codec"), pdu), r.linkOf(t, c("codec"), sw)
+	r.holdOutlet(t, pdu, outlet, c("codec"))
+	r.reach(t, "down", c("codec"))
+	r.link(t, sw, port, "down")
+	r.sweep(t)
+	got["a held outlet and the port behind it"] = r.roots(t, from)
+	r.reach(t, "up", c("codec"))
+	r.link(t, sw, port, "up")
+
+	// What each of those two commands holds, and which component's polls each
+	// outpost holds while the switch does not answer.
+	if want := []string{c("amplifier")}; !slices.Equal(r.held["3"], want) {
+		t.Errorf("outlet 3 off holds %v, want %v", r.held["3"], want)
+	}
+	if want := []string{c("codec"), c("main-display"), second, c("video-bar")}; !slices.Equal(r.held[outlet], want) {
+		t.Errorf("outlet %s off holds %v, want %v", outlet, r.held[outlet], want)
+	}
+	gated := r.gatedBy(t, sw)
+	if want := []string{c("camera"), c("codec"), c("control-system"), c("people-counter"), c("scheduling-panel"), c("touch-control"), c("video-bar")}; !slices.Equal(gated, want) {
+		t.Errorf("held while the switch is out: %v, want %v", gated, want)
+	}
+
 	want := map[string]map[string]string{
+		"no signal from a source that is out": {
+			c("codec") + " reachability-lost":          "",
+			c("dsp") + " reachability-lost":            "",
+			c("control-system") + " reachability-lost": "",
+			c("main-display") + " no-signal":           c("codec") + " reachability-lost",
+			second + " no-signal":                      c("dsp") + " reachability-lost",
+			huddle + " no-signal":                      c("control-system") + " reachability-lost",
+		},
+		"a source takes in what it feeds": {
+			c("codec") + " reachability-lost":          "",
+			c("dsp") + " reachability-lost":            "",
+			c("control-system") + " reachability-lost": "",
+			c("main-display") + " no-signal":           c("codec") + " reachability-lost",
+			second + " no-signal":                      c("dsp") + " reachability-lost",
+			huddle + " no-signal":                      c("control-system") + " reachability-lost",
+		},
+		"no signal below a dark pdu": {
+			c("codec") + " reachability-lost":          pdu + " reachability-lost",
+			c("dsp") + " reachability-lost":            pdu + " reachability-lost",
+			c("control-system") + " reachability-lost": pdu + " reachability-lost",
+			c("main-display") + " no-signal":           pdu + " reachability-lost",
+			second + " no-signal":                      pdu + " reachability-lost",
+			huddle + " no-signal":                      pdu + " reachability-lost",
+			pdu + " reachability-lost":                 "",
+		},
+		"no signal from a source that answers": {
+			c("main-display") + " no-signal": "",
+			second + " no-signal":            "",
+			huddle + " no-signal":            "",
+		},
+		"a port takes in what is plugged into it": {
+			c("camera") + " reachability-lost":           sw + " port-link-down",
+			c("scheduling-panel") + " reachability-lost": "",
+			sw + " port-link-down":                       "",
+		},
+		"a held outlet and the port behind it": {},
 		"pdu under its displays": {
 			c("amplifier") + " reachability-lost":      pdu + " reachability-lost",
 			c("codec") + " hand":                       "",
@@ -170,6 +294,8 @@ type rootRig struct {
 	ids       map[string]string   // component id by name
 	endpoints map[string][]string // a component's endpoints, by its name
 	clock     time.Time
+	actor     string              // the person who issues commands, once one has
+	held      map[string][]string // the components each outlet command held, by outlet
 }
 
 func newRootRig(t *testing.T) *rootRig {
@@ -197,7 +323,7 @@ func rootRigOn(t *testing.T, ctx context.Context, gw *storage.PG, conn *pgx.Conn
 	if _, err := conn.Exec(ctx, `delete from system_slot where name = 'meeting-service'`); err != nil {
 		t.Fatal(err)
 	}
-	r := &rootRig{ctx: ctx, gw: gw, conn: conn, all: scope.Set{All: true}, ids: map[string]string{}, endpoints: map[string][]string{}}
+	r := &rootRig{ctx: ctx, gw: gw, conn: conn, all: scope.Set{All: true}, ids: map[string]string{}, endpoints: map[string][]string{}, held: map[string][]string{}}
 	rows, err := conn.Query(ctx, `select c.name, c.id::text, coalesce(e.name, '') from component c left join endpoint e on e.component = c.id order by c.name, e.name`)
 	if err != nil {
 		t.Fatal(err)
@@ -383,12 +509,98 @@ func (r *rootRig) routingFault(t *testing.T, sys string) {
 	}
 }
 
-// holdOutlet switches a PDU's outlet off through its switching API, delivers
-// the command to the PDU's outpost, and lands what that outpost publishes for
-// each endpoint of the component the outlet feeds: its gate closed with the
-// command's disrupted reason.
-func (r *rootRig) holdOutlet(t *testing.T, pdu string, outlet int, fed string) {
+// noSignalRule raises an alarm on each of comps while it reads no signal.
+func (r *rootRig) noSignalRule(t *testing.T, comps ...string) {
 	t.Helper()
+	crit := func(v string) rules.Criteria {
+		b, _ := json.Marshal(v)
+		return rules.Criteria{Op: "eq", Value: b}
+	}
+	clear := crit("present")
+	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "no-signal", SampleKey: "signal-state",
+		Fire: crit("absent"), Clear: &clear, Severity: "high"}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	for _, comp := range comps {
+		if _, err := r.gw.CreateEventRuleBinding(r.ctx, "", "no-signal", storage.EventRuleBindingSpec{Component: r.ids[comp], VariableRead: r.all}, r.all, r.all); err != nil {
+			t.Fatalf("bind no-signal to %s: %v", comp, err)
+		}
+	}
+}
+
+// signal has each component read its signal as value, in one push.
+func (r *rootRig) signal(t *testing.T, value string, comps ...string) {
+	t.Helper()
+	r.clock = later(r.clock)
+	var evs []storage.PropertySampleWrite
+	for _, comp := range comps {
+		evs = append(evs, storage.PropertySampleWrite{OwnerKind: "component", OwnerID: r.ids[comp], Key: "signal-state", Value: value, TS: r.clock})
+	}
+	if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), evs); err != nil {
+		t.Fatalf("signal %s on %v: %v", value, comps, err)
+	}
+}
+
+// linkOf is the outlet or the port of upstream that comp hangs off.
+func (r *rootRig) linkOf(t *testing.T, comp, upstream string) string {
+	t.Helper()
+	l, err := r.gw.ListComponentDependencies(r.ctx, r.ids[comp], r.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range l.Upstreams {
+		if d.UpstreamName == upstream && d.Outlet+d.Port != "" {
+			return d.Outlet + d.Port
+		}
+	}
+	t.Fatalf("%s hangs off no outlet or port of %s: %+v", comp, upstream, l.Upstreams)
+	return ""
+}
+
+// gatedBy is the components with an endpoint an outpost stops polling while
+// upstream does not answer, as the outposts' worklists say it.
+func (r *rootRig) gatedBy(t *testing.T, upstream string) []string {
+	t.Helper()
+	rows, err := r.conn.Query(r.ctx, `select name from outpost order by name`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outposts, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]bool{}
+	for _, o := range outposts {
+		wl, err := r.gw.OutpostWorklist(r.ctx, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, task := range wl.Tasks {
+			for _, up := range task.PathUpstreams {
+				if up.ComponentName == upstream {
+					found[r.componentOf(t, task.EndpointID)] = true
+				}
+			}
+		}
+	}
+	return slices.Sorted(maps.Keys(found))
+}
+
+func (r *rootRig) componentOf(t *testing.T, endpoint string) string {
+	t.Helper()
+	var name string
+	if err := r.conn.QueryRow(r.ctx, `select c.name from endpoint e join component c on c.id = e.component where e.id = $1::uuid`, endpoint).Scan(&name); err != nil {
+		t.Fatal(err)
+	}
+	return name
+}
+
+// issuer is the person the test issues commands as.
+func (r *rootRig) issuer(t *testing.T) string {
+	t.Helper()
+	if r.actor != "" {
+		return r.actor
+	}
 	_, hash, prefix, err := auth.NewBearerToken()
 	if err != nil {
 		t.Fatal(err)
@@ -396,22 +608,41 @@ func (r *rootRig) holdOutlet(t *testing.T, pdu string, outlet int, fed string) {
 	if _, err := r.gw.BootstrapOwner(r.ctx, storage.OwnerSpec{Username: "root", SecretHash: hash, Prefix: prefix}); err != nil {
 		t.Fatal(err)
 	}
-	var actor string
-	if err := r.conn.QueryRow(r.ctx, `select user_id::text from person where username = 'root'`).Scan(&actor); err != nil {
+	if err := r.conn.QueryRow(r.ctx, `select user_id::text from person where username = 'root'`).Scan(&r.actor); err != nil {
 		t.Fatal(err)
 	}
-	cmd, err := r.gw.IssueCommand(r.ctx, actor, "component", pdu, "set-outlet", "", nil, json.RawMessage(fmt.Sprintf(`{"outlet": %d, "state": "off"}`, outlet)))
+	return r.actor
+}
+
+// holdOutlet switches a PDU's outlet off through its switching API, delivers
+// the command to the PDU's outpost, and lands what that outpost publishes for
+// each endpoint of the component the outlet feeds: its gate closed with the
+// command's disrupted reason.
+func (r *rootRig) holdOutlet(t *testing.T, pdu, outlet, fed string) {
+	t.Helper()
+	cmd, err := r.gw.IssueCommand(r.ctx, r.issuer(t), "component", pdu, "set-outlet", "", nil, json.RawMessage(fmt.Sprintf(`{"outlet": %s, "state": "off"}`, outlet)))
 	if err != nil {
-		t.Fatalf("switch %s outlet %d off: %v", pdu, outlet, err)
+		t.Fatalf("switch %s outlet %s off: %v", pdu, outlet, err)
 	}
 	var outpost string
 	if err := r.conn.QueryRow(r.ctx, `select o.name from endpoint e join outpost o on o.user_id = e.outpost_id
 		where e.component = $1::uuid limit 1`, r.ids[pdu]).Scan(&outpost); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.gw.PendingOutpostCommands(r.ctx, outpost); err != nil {
+	sent, err := r.gw.PendingOutpostCommands(r.ctx, outpost)
+	if err != nil {
 		t.Fatal(err)
 	}
+	holds := map[string]bool{}
+	for _, d := range sent {
+		if d.ID != cmd.ID {
+			continue
+		}
+		for _, ep := range d.HoldEndpoints {
+			holds[r.componentOf(t, ep)] = true
+		}
+	}
+	r.held[outlet] = slices.Sorted(maps.Keys(holds))
 	var delivered time.Time
 	if err := r.conn.QueryRow(r.ctx, `select dispatched_at from command where id = $1`, cmd.ID).Scan(&delivered); err != nil {
 		t.Fatalf("the outlet command's delivery: %v", err)
