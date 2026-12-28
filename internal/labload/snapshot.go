@@ -4,11 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"regexp"
 	"slices"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/capacity"
+	"github.com/hyperscaleav/omniglass/internal/capacity/catalogread"
 	"github.com/hyperscaleav/omniglass/internal/devseed"
 	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
 	"github.com/hyperscaleav/omniglass/internal/labcatalog"
@@ -162,11 +162,6 @@ func (d Drive) fault(samplesPerS float64) capacity.CatalogFault {
 	return capacity.CatalogFault{PerS: 1 / (2*hold + float64((span-1)*every)), DurationS: hold, QuietS: hold}
 }
 
-// readsMore finds a criteria reading more of a sample than its value: its
-// instance, key, source or component, which a fault of the value alone does
-// not decide.
-var readsMore = regexp.MustCompile(`\b(instance|component|source|key)\b`)
-
 // componentRules are the official event rules that ship on, each firing on
 // a fault of its key unless it reads a window, a variable or more of the
 // sample than its value, or the drive cannot fire it.
@@ -176,20 +171,13 @@ func componentRules(f facts, d Drive) []capacity.SnapshotComponentRule {
 		if r.Disabled {
 			continue
 		}
-		fire := rules.Criteria{Expr: r.Fire}
-		var clear *rules.Criteria
-		if r.Clear != "" {
-			clear = &rules.Criteria{Expr: r.Clear}
-		}
-		vars, _ := rules.CriteriaVariableReads(fire, clear)
-		readsTime := r.SampleWindow != "" || len(vars) > 0
-		out = append(out, capacity.SnapshotComponentRule{
-			Name: r.Name, Key: r.SampleKey,
+		cr := catalogread.ComponentRule(catalogread.ComponentRuleText{
+			Name: r.Name, Key: r.SampleKey, Fire: r.Fire, Clear: r.Clear,
 			FireSustainS: seconds(r.FireSustain), ClearSustainS: seconds(r.ClearSustain),
-			ReadsTime: readsTime,
-			Fires:     !readsTime && !readsMore.MatchString(r.Fire+" "+r.Clear) && !slices.Contains(d.Undriven, r.Name),
-			Effect:    f.effect(r.Severity),
+			Windowed: r.SampleWindow != "", Effect: f.effect(r.Severity),
 		})
+		cr.Fires = cr.Fires && !slices.Contains(d.Undriven, r.Name)
+		out = append(out, cr)
 	}
 	return out
 }
@@ -226,27 +214,15 @@ func endpoints(rs []capacity.SnapshotComponentRule, f facts, d Drive) []capacity
 	return out
 }
 
-// platformEffect finds the effect a platform rule fires on: a component's
-// (not a service's) alarm of that effect.
-var platformEffect = regexp.MustCompile(`\.product_kind != "service" && \.alarm_effect == "(\w+)"`)
-
 // platformRules are the official system event rules, each with the effect of
 // the components' alarms it fires on, none for one that reads no component's.
 func platformRules(f facts) []capacity.SnapshotPlatformRule {
 	out := make([]capacity.SnapshotPlatformRule, 0, len(f.SystemEventRules))
 	for _, r := range f.SystemEventRules {
-		pr := capacity.SnapshotPlatformRule{Name: r.Name}
-		if m := platformEffect.FindStringSubmatch(r.Fire); m != nil {
-			pr.Alarm = m[1]
-		}
-		out = append(out, pr)
+		out = append(out, catalogread.PlatformRule(r.Name, r.Fire))
 	}
 	return out
 }
-
-// pictureKeys are the keys of a no-picture rule: one slot's power, input and
-// signal. The bench moves them as one (its stream's no-picture unit).
-var pictureKeys = []string{"power-state", "signal-state", "video-input"}
 
 // standards are the standards the scenario builds: each one's slots as its
 // first planned system fills them, its quorums and rules from its template.
@@ -296,25 +272,18 @@ func standards(scenarioName string, f facts, loads map[string]ProductLoad, d Dri
 			st.Slots = append(st.Slots, capacity.SnapshotSlot{Name: slot, Product: fill.Product, Count: fill.Count, Quorum: q})
 			products[fill.Slot] = append(products[fill.Slot], fill.Product)
 		}
+		spec := rules.StandardEnvSpec{Slots: slotNames, Property: f.propertyType, Metric: f.isMetric}
 		for _, r := range tmpl.Rules {
 			clear := ""
 			if r.ClearCriteria != nil {
 				clear = r.ClearCriteria.Expr
 			}
-			ev, err := rules.CompileStandard(rules.StandardEnvSpec{Slots: slotNames, Property: f.propertyType, Metric: f.isMetric}, r.FireCriteria.Expr, clear)
+			sr, err := catalogread.StandardRule(spec, r.Name, r.FireCriteria.Expr, clear, seconds(r.FireSustain), seconds(r.ClearSustain),
+				func(slot string) string { return expected[slot] })
 			if err != nil {
 				return nil, fmt.Errorf("labload: standard %s rule %s: %w", name, r.Name, err)
 			}
-			sr := capacity.SnapshotSystemRule{Name: r.Name, FireSustainS: seconds(r.FireSustain), ClearSustainS: seconds(r.ClearSustain)}
-			slots, keys := map[string]bool{}, []string{}
-			for _, rd := range ev.Reads() {
-				sr.Reads = append(sr.Reads, capacity.CatalogRead{Slot: rd.Slot, Key: rd.Key})
-				slots[rd.Slot] = true
-				keys = append(keys, rd.Key)
-			}
-			slices.Sort(keys)
-			if len(slots) == 1 && slices.Equal(keys, pictureKeys) && expected[sr.Reads[0].Slot] != "" {
-				sr.Fires, sr.Together = true, true
+			if sr.Fires {
 				sr.Fault = d.fault(fastestSamples(products[sr.Reads[0].Slot], loads))
 			}
 			st.Rules = append(st.Rules, sr)
@@ -330,7 +299,7 @@ func fastestSamples(products []string, loads map[string]ProductLoad) float64 {
 	var fastest KeyRate
 	for _, p := range products {
 		for _, k := range loads[p].Keys {
-			if slices.Contains(pictureKeys, k.Key) && k.ChangesPerS > fastest.ChangesPerS {
+			if catalogread.IsPictureKey(k.Key) && k.ChangesPerS > fastest.ChangesPerS {
 				fastest = k
 			}
 		}
@@ -441,10 +410,8 @@ func (f facts) isMetric(key string) bool { return f.metrics[key] }
 
 // lane is a key's lane: a metric's, else a property's.
 func (f facts) lane(key string) string {
-	if _, ok := f.props[key]; !ok && f.metrics[key] {
-		return capacity.LaneMetric
-	}
-	return capacity.LaneProperty
+	_, prop := f.props[key]
+	return catalogread.Lane(prop, f.metrics[key])
 }
 
 // effect is the health a severity's alarm moves its component to, empty for
