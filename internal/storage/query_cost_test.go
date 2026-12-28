@@ -852,18 +852,29 @@ func TestQueryCostOfEachWriteOfALargeServicesPresenceReadsOnlyItsPairs(t *testin
 			}
 		},
 	})
-	// Ten rows for each pair: itself, its relationship, that one's live row and
-	// what was last written, with room to spare, and far below the whole list.
-	most := int64(10 * storage.RecordPresenceWrite)
+	// Each pair has one relationship and one live row, and Postgres may count an
+	// index entry beside its row. Five rows for each pair is room to spare, and far
+	// below the service's whole list.
+	most := int64(5 * storage.RecordPresenceWrite)
+	// What was last written is one small row for each pair. Up to some tens of
+	// thousands of them, Postgres finds one scan of the whole table about as cheap
+	// as a lookup for each pair, and picks either as its statistics fall. Past that
+	// it uses the index. So a write may scan it once, and never once for each pair.
+	const lastWritten = "record_presence_state"
 	checked := 0
 	for _, c := range r.Large.Costs {
 		if c.Plan == "" || (!strings.Contains(c.SQL, "for update of l") && !strings.Contains(c.SQL, "as rel_presences")) {
 			continue
 		}
 		checked++
-		t.Logf("rows read in the slowest run at %d records: %d", r.Large.Items, c.Read)
-		if c.Read > most {
-			t.Errorf("one write of %d pairs reads %d rows of a list of %d, want at most %d\n%s", storage.RecordPresenceWrite, c.Read, r.Large.Items, most, c.Plan)
+		list := querycost.RowsRead(c.Plan, lastWritten)
+		noted := c.Read - list
+		t.Logf("rows read in the slowest run at %d records: %d of the list, %d of what was last written", r.Large.Items, list, noted)
+		if list > most {
+			t.Errorf("one write of %d pairs reads %d rows of a list of %d, want at most %d\n%s", storage.RecordPresenceWrite, list, r.Large.Items, most, c.Plan)
+		}
+		if noted > int64(r.Large.Items) {
+			t.Errorf("one write reads %d rows of %s, more than one scan of its %d\n%s", noted, lastWritten, r.Large.Items, c.Plan)
 		}
 	}
 	if checked != 2 {
