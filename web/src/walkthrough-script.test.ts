@@ -373,7 +373,9 @@ describe("walkthrough scripts", () => {
   it("find a component in the Alarms box by its label", () => {
     for (const [id, text] of scripts()) {
       for (const s of parseWalkthrough(text, id).steps) {
-        const target = typeof s.target === "string" ? s.target : "";
+        // A wait names its selector as { selector }, a click as a string.
+        const t = s.target;
+        const target = typeof t === "string" ? t : t && "selector" in t ? t.selector : "";
         if (target.includes("alarm")) expect(target, `${id} step ${s.n}`).not.toMatch(/has-text\(["'](hq|regional-01|branch-01)-/);
       }
     }
