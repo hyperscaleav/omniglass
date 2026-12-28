@@ -24,25 +24,25 @@
     {
       "n": 4,
       "kind": "click",
-      "caption": "Open the room. It holds one system.",
+      "caption": "Open Mille Lacs. It holds one system.",
       "still": "step-04.png"
     },
     {
       "n": 5,
       "kind": "wait",
-      "caption": "The panel is named by the room.",
+      "caption": "The panel is the system, named for its location.",
       "still": "step-05.png"
     },
     {
       "n": 6,
       "kind": "click",
-      "caption": "Expand it to the full view.",
+      "caption": "Open the location. It has a view of its own.",
       "still": "step-06.png"
     },
     {
       "n": 7,
       "kind": "wait",
-      "caption": "Titled by the room and its system.",
+      "caption": "The location lists what is in it, and is where it is configured.",
       "still": "step-07.png"
     },
     {
@@ -54,7 +54,7 @@
     {
       "n": 9,
       "kind": "click",
-      "caption": "Edit the location by itself.",
+      "caption": "Edit the location.",
       "still": "step-09.png"
     },
     {
@@ -97,8 +97,8 @@
   "poster": "step-15.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 58.4,
-    "bytes": 759550,
-    "previewBytes": 765674
+    "seconds": 63.2,
+    "bytes": 737305,
+    "previewBytes": 789680
   }
 }
