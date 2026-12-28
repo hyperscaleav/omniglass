@@ -104,16 +104,17 @@ async function work(table?: Table) {
   type("Name", "Acme");
   return server;
 }
-const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
-// polled waits until a timer as fast as the page's polls, set by now, has run a few
-// times. However slow the machine, a poll that still ran would have sent by then.
-const polled = () =>
-  new Promise<void>((done) => {
-    let left = 4;
-    const t = setInterval(() => --left || (clearInterval(t), done()), 20);
-  });
+// polled steps the clock by hand past several of the page's polls, then lets what
+// they sent come to rest. Every poll due has fired by then, however slow the machine.
+async function polled(server: Server) {
+  await vi.advanceTimersByTimeAsync(100);
+  await server.settle();
+}
 
 beforeEach(() => {
+  // The page's polls and its clock run on this one. It moves with real time, so
+  // waitFor still runs, until a test steps it.
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"], shouldAdvanceTime: true });
   session = ann;
   n = 0;
   fresh.mockClear();
@@ -121,6 +122,7 @@ beforeEach(() => {
   window.history.pushState({}, "", "/vendors");
 });
 afterEach(() => {
+  vi.useRealTimers();
   clearToasts();
   setUnauthorizedHandler(() => {});
 });
@@ -197,7 +199,7 @@ describe("a session that ends while somebody is working", () => {
     // An answer from before the session ended waits too.
     answer(Response.json({ approvals: [] }));
     document.dispatchEvent(new Event("visibilitychange"));
-    await polled();
+    await polled(server);
     expect(server.calls.length).toBe(sent);
     expect([screen.getByTestId("count").textContent, screen.getByTestId("now").textContent]).toEqual(shown);
     expect(landed).not.toHaveBeenCalled();
@@ -246,7 +248,7 @@ describe("a session that ends while somebody is working", () => {
     read();
     await waitFor(() => expect(screen.getByTestId("said")).toHaveTextContent("this was not saved. Try again."));
     expect(server.callsTo("POST", "/vendors")).toHaveLength(0);
-    await pause(10);
+    await server.settle();
     const before = read;
     fireEvent.click(save);
     await waitFor(() => expect(read).not.toBe(before));
@@ -267,7 +269,7 @@ describe("a session that ends while somebody is working", () => {
     fireEvent.click(await screen.findByText("Revoke"));
     const reads = server.callsTo("GET", "/healthz").length;
     await waitFor(() => expect(server.callsTo("GET", "/healthz").length).toBeGreaterThan(reads));
-    await polled();
+    await polled(server);
     expect(screen.queryByRole("dialog")).toBeNull();
     answer();
     expect(await screen.findByText("Sign in to the operator console.")).toBeInTheDocument();
@@ -298,7 +300,7 @@ describe("a session that ends while somebody is working", () => {
     ["nothing about them changed", ann],
     ["their access changed meanwhile", { ...ann, permissions: ["vendor:*", "*:read"] }],
   ])("keeps an open drawer and what is typed in it when %s", async (_, after) => {
-    open({
+    const server = open({
       "POST /auth/login": () => {
         session = { ...after };
         return reply(null, 204);
@@ -311,12 +313,12 @@ describe("a session that ends while somebody is working", () => {
     void get("/healthz");
     const b = await box();
     // The drawer hides from a screen reader what is outside it; not this box.
-    await pause(30);
+    await server.settle();
     expect(b.closest("[aria-hidden='true']")).toBeNull();
     expect(screen.getAllByRole("dialog")).toEqual([b]);
     await signIn("ann");
     await waitFor(() => expect(b).not.toBeInTheDocument());
-    await pause(30);
+    await server.settle();
     expect(screen.getByLabelText("Name")).toBe(field);
     expect(field).toHaveValue("Acme");
   });
@@ -336,7 +338,7 @@ describe("who the page is given back to", () => {
     await act();
     await waitFor(() => expect(fresh).toHaveBeenCalledWith(undefined));
     const sent = server.calls.filter((c) => !c.path.startsWith("/auth/")).length;
-    await polled();
+    await polled(server);
     expect(server.calls.filter((c) => !c.path.startsWith("/auth/")).length).toBe(sent);
     expect(screen.getByLabelText("Name").closest("[inert]")).not.toBeNull();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
@@ -412,7 +414,7 @@ describe("who the page is given back to", () => {
     const stopped = stopImpersonating();
     const reads = server.callsTo("GET", "/healthz").length;
     await waitFor(() => expect(server.callsTo("GET", "/healthz").length).toBeGreaterThan(reads));
-    await polled();
+    await polled(server);
     expect(screen.queryByRole("dialog")).toBeNull();
     answer();
     await stopped;
@@ -506,10 +508,10 @@ describe("signing out", () => {
   const signOut = () => fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
 
   it("goes to the sign-in page with no box, though the page's reads are refused", async () => {
-    await railed();
+    const server = await railed();
     signOut();
     expect(await screen.findByText("Sign in to the operator console.")).toBeInTheDocument();
-    await polled();
+    await polled(server);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(window.location.pathname).toBe("/login");
   });
