@@ -168,7 +168,7 @@ export function systemFromStandardBody(d: StandardSystemDraft): SystemFromStanda
 // products from do not block the create: without them every slot stays empty.
 export function standardSystemNeeds(at: { chosen: boolean; address: boolean }): (readonly [string, string])[] {
   if (!at.chosen) return [["system", "create"]];
-  const set: (readonly [string, string])[] = [["system", "create"], ["system", "read"], ["system", "update"], ["component", "create"], ["component", "update"]];
+  const set: (readonly [string, string])[] = [["system", "create"], ["system", "read"], ["system", "update"], ["component", "create"], ["component", "read"], ["component", "update"]];
   return at.address ? [...set, ["endpoint", "create"]] : set;
 }
 

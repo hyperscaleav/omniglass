@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
+	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 )
 
@@ -106,50 +108,39 @@ func (e *PlanReachError) Unwrap() error {
 // CheckPlanReach refuses, before any write, planned systems a right of sc does
 // not reach (#3306): the scope half of the check a create given slots makes
 // first, over the same list and the same scopes as the write. A refused system
-// is a BatchError at its position wrapping a PlanError. It reads only, and
-// decides nothing but reach: a system it cannot place (a parent or a location
-// that is unknown, or hidden from the caller) is left to the write, so that
-// answer stays the write's own and tells nothing more.
+// is a BatchError at its position wrapping a PlanError, and the first one in
+// order is the one refused. It reads only, and decides nothing but reach: a
+// system it cannot place (a parent or a location that is unknown, or hidden
+// from the caller) is left to the write, so that answer stays the write's own
+// and tells nothing more.
+//
+// Every place is resolved first and each right asked once over all of them, so
+// the statements follow the rights and not the rows of a batch.
 func (p *PG) CheckPlanReach(ctx context.Context, systems []PlannedSystem, sc PlanScopes) error {
 	if sc.reachEverything() {
 		return nil
 	}
-	made := map[string]planPlace{}
-	places := map[[2]string]planPlace{}
-	judged := map[string]error{}
+	places, err := p.planPlaces(ctx, systems, sc)
+	if err != nil {
+		return err
+	}
+	reach, err := p.planReach(ctx, places, sc)
+	if err != nil {
+		return err
+	}
+	secrets := p.planSecrets(sc)
 	for i, ps := range systems {
-		if ps.System.Name != "" && ValidateName("system", ps.System.Name) != nil {
-			continue // the write refuses the name before it looks at any place
-		}
-		place, err := p.planPlaceOf(ctx, ps.System, sc, made, places)
-		if err != nil {
-			return &BatchError{Index: i, Err: &PlanError{Stage: "system", Err: err}}
-		}
-		if name := ps.System.Name; name != "" {
-			if _, twice := made[name]; twice {
-				made[name] = planPlace{} // two of one name: the write judges what names it
-			} else {
-				made[name] = place
-			}
+		place := places[i]
+		if place.refused != nil {
+			return &BatchError{Index: i, Err: &PlanError{Stage: "system", Err: place.refused}}
 		}
 		if !place.known || len(ps.Components) == 0 {
 			continue
 		}
-		attaches := false
-		for _, pc := range ps.Components {
-			attaches = attaches || len(pc.Endpoints) > 0
-		}
-		// Many rows of a batch land in one place, and the answer is the place's.
-		key := fmt.Sprint(place, attaches)
-		refusal, done := judged[key]
-		if !done {
-			if refusal, err = p.planRefusal(ctx, place, attaches, sc); err != nil {
-				return err
-			}
-			judged[key] = refusal
-		}
+		attaches := slices.ContainsFunc(ps.Components, func(pc PlannedComponent) bool { return len(pc.Endpoints) > 0 })
+		refusal := reach.refusal(place, attaches)
 		if refusal == nil {
-			refusal = p.planSecretRefusal(ctx, ps, sc)
+			refusal = secrets.refusal(ctx, ps)
 		}
 		if refusal != nil {
 			return &BatchError{Index: i, Err: refusal}
@@ -172,130 +163,298 @@ func (sc PlanScopes) reachEverything() bool {
 // planPlace is where a planned system would land: the nearest parent that
 // exists already, the locations that place it (its own and those of parents
 // the same plan creates), and its own location, which its components share.
-// known is false when it cannot be told before the write.
+// known is false when it cannot be told before the write. refused is the
+// answer when the caller's system:create does not admit the place.
 type planPlace struct {
 	known     bool
 	parentID  string
 	locations []string
 	own       string
+	refused   error
 }
 
-// planPlaceOf places one planned system. The only errors are refusals of the
-// caller's system:create; made holds the systems placed before it, by name.
-func (p *PG) planPlaceOf(ctx context.Context, spec SystemSpec, sc PlanScopes, made map[string]planPlace, places map[[2]string]planPlace) (planPlace, error) {
-	key := [2]string{"", ""}
-	if spec.ParentName != nil {
-		key[0] = "/" + *spec.ParentName
-	}
-	if spec.LocationName != nil {
-		key[1] = "/" + *spec.LocationName
-	}
-	if at, ok := places[key]; ok {
-		return at, nil
-	}
-	parent, loc, err := resolveSystemPlace(ctx, p.pool, spec, sc.SystemRead, sc.SystemCreate, sc.LocationRead)
-	switch {
-	case errors.Is(err, ErrSystemForbidden):
-		return planPlace{}, err
-	case errors.Is(err, ErrParentSystemNotFound):
-		// An earlier system of the plan may be the parent.
-		up := made[*spec.ParentName]
-		if !up.known {
-			return planPlace{}, nil
+// planPlaces places every planned system, in order, answering for each what
+// resolveSystemPlace answers for one: a parent or a location resolves among
+// the rows the caller may read, and no others.
+func (p *PG) planPlaces(ctx context.Context, systems []PlannedSystem, sc PlanScopes) ([]planPlace, error) {
+	var parentRefs, locationRefs []string
+	for _, ps := range systems {
+		if ps.System.ParentName != nil {
+			parentRefs = append(parentRefs, *ps.System.ParentName)
 		}
-		at := planPlace{known: true, parentID: up.parentID, locations: up.locations}
-		if spec.LocationName != nil {
-			own, err := resolvePlacementRef(ctx, p.pool, locationConfig, *spec.LocationName, sc.LocationRead)
-			if err != nil {
-				return planPlace{}, nil // the write says why
+		if ps.System.LocationName != nil {
+			locationRefs = append(locationRefs, *ps.System.LocationName)
+		}
+	}
+	parents, err := p.planParents(ctx, parentRefs, sc)
+	if err != nil {
+		return nil, err
+	}
+	found, err := refIDsMany(ctx, p.pool, locationTable, locationRefs)
+	if err != nil {
+		return nil, err
+	}
+	candidates := allRefIDs(found)
+	readable, err := inScopeTreeMany(ctx, p.pool, locationTable, candidates, sc.LocationRead)
+	if err != nil {
+		return nil, err
+	}
+	// placeAdmits, for every location at once.
+	admitted, err := inScopeTreeMany(ctx, p.pool, locationTable, candidates, planPlacesOf(sc.SystemCreate))
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]planPlace, len(systems))
+	made := map[string]planPlace{} // the systems placed so far, by the name each was given
+	minted := false                // whether an earlier system's name is the platform's to choose
+	for i, ps := range systems {
+		spec := ps.System
+		if spec.Name != "" && ValidateName("system", spec.Name) != nil {
+			continue // the write refuses the name before it looks at any place
+		}
+		at := planPlace{known: true}
+		if spec.ParentName != nil {
+			parent := parents[*spec.ParentName]
+			up, earlier := made[*spec.ParentName]
+			switch {
+			case parent.absent:
+				// An earlier system of the plan may be the parent.
+				if !up.known {
+					at.known = false
+				}
+				at.parentID, at.locations = up.parentID, up.locations
+			case earlier, minted && parent.refused != nil:
+				// The write will find the earlier system by this name too, and
+				// which it takes, or that it can take neither, is its answer.
+				at.known = false
+			case parent.refused != nil:
+				at = planPlace{refused: parent.refused}
+			case parent.id == "":
+				at.known = false // the write says why
+			default:
+				at.parentID = parent.id
 			}
-			at.own = own.ID
-			at.locations = append([]string{own.ID}, up.locations...)
+		} else if !rootPlaceable(sc.SystemCreate, spec.LocationName != nil) {
+			at = planPlace{refused: ErrSystemRootForbidden}
 		}
-		return at, nil
-	case err != nil:
-		return planPlace{}, nil // the write says why
+		if at.known && spec.LocationName != nil {
+			ids := inScopeOnly(found[*spec.LocationName], readable)
+			switch {
+			case len(ids) != 1:
+				at = planPlace{} // the write says why
+			case spec.ParentName == nil && !admitted[ids[0]]:
+				at = planPlace{refused: ErrSystemRootForbidden}
+			default:
+				at.own, at.locations = ids[0], append([]string{ids[0]}, at.locations...)
+			}
+		}
+		out[i] = at
+		if spec.Name == "" {
+			minted = true
+		} else if _, twice := made[spec.Name]; twice {
+			made[spec.Name] = planPlace{} // two of one name: the write judges what names it
+		} else {
+			made[spec.Name] = at
+		}
 	}
-	at := planPlace{known: true}
-	if parent != nil {
-		at.parentID = parent.ID
-	}
-	if loc != nil {
-		at.own, at.locations = loc.ID, []string{loc.ID}
-	}
-	places[key] = at
-	return at, nil
+	return out, nil
 }
 
-// planRefusal is the first right that does not reach a system landing at
-// place or the components created with it, nil when all do. The refusal and a
-// failed read are told apart: the second is the error.
-func (p *PG) planRefusal(ctx context.Context, place planPlace, attaches bool, sc PlanScopes) (refusal, err error) {
-	for _, r := range PlanNeeds(attaches) {
-		if r.Resource == "system" && r.Action == "create" {
-			continue // judged on the parent or the location, by resolveSystemPlace
-		}
-		set := *r.set(&sc)
-		reaches := p.reachesNewComponent
-		if r.over == overSystem {
-			reaches = p.reachesNewSystem
-		}
-		ok, err := reaches(ctx, place, set)
+// planPlacesOf is the scope a location must sit in to be a place set admits: the
+// set's own cross-tier location roots, as placeAdmits asks for one location.
+func planPlacesOf(set scope.Set) scope.Set {
+	if set.All {
+		return set
+	}
+	return scope.Set{IDs: set.LocationIDs}
+}
+
+// planParent is what a parent reference resolves to for the caller: its id; a
+// refusal, for a system the caller may read but not create under; or absent,
+// for one that does not exist or that the caller may not read. With none of
+// the three, only the write can say what is wrong with it.
+type planParent struct {
+	id      string
+	refused error
+	absent  bool
+}
+
+// planParents is resolveSystemParent and refusePlatformSystem for many
+// references at once.
+func (p *PG) planParents(ctx context.Context, refs []string, sc PlanScopes) (map[string]planParent, error) {
+	found, err := refIDsMany(ctx, p.pool, systemTable, refs)
+	if err != nil {
+		return nil, err
+	}
+	candidates := allRefIDs(found)
+	creatable, err := inScopeTreeMany(ctx, p.pool, systemTable, candidates, sc.SystemCreate)
+	if err != nil {
+		return nil, err
+	}
+	readable, err := inScopeTreeMany(ctx, p.pool, systemTable, candidates, sc.SystemRead)
+	if err != nil {
+		return nil, err
+	}
+	platform := ""
+	if len(candidates) > 0 {
+		id, err := platformSystemID(ctx, p.pool)
 		if err != nil {
 			return nil, err
 		}
+		if id != nil {
+			platform = *id
+		}
+	}
+	out := map[string]planParent{}
+	for _, ref := range refs {
+		switch ids := inScopeOnly(found[ref], creatable); {
+		case len(ids) == 1 && ids[0] != platform:
+			out[ref] = planParent{id: ids[0]}
+		case len(ids) > 0:
+			out[ref] = planParent{} // ambiguous, or the platform system
+		case len(inScopeOnly(found[ref], readable)) > 0:
+			out[ref] = planParent{refused: ErrParentSystemForbidden}
+		default:
+			out[ref] = planParent{absent: true}
+		}
+	}
+	return out, nil
+}
+
+// inScopeOnly is the ids of ids that in admits.
+func inScopeOnly(ids []string, in map[string]bool) []string {
+	var out []string
+	for _, id := range ids {
+		if in[id] {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// planReaches is, for each right a planned create needs, the parents and the
+// locations it reaches.
+type planReaches []planReached
+
+type planReached struct {
+	right              PlanRight
+	all                bool
+	parents, locations map[string]bool
+}
+
+// planReach asks each right once over every place.
+func (p *PG) planReach(ctx context.Context, places []planPlace, sc PlanScopes) (planReaches, error) {
+	var parents, locations []string
+	for _, at := range places {
+		if at.known {
+			locations = append(locations, at.locations...)
+			if at.parentID != "" {
+				parents = append(parents, at.parentID)
+			}
+		}
+	}
+	parents, locations = distinctIDs(parents), distinctIDs(locations)
+	var out planReaches
+	for _, r := range PlanNeeds(true) {
+		if r.Resource == "system" && r.Action == "create" {
+			continue // judged on the parent or the location, by planPlaces
+		}
+		set := *r.set(&sc)
+		reached := planReached{right: r, all: set.All}
+		if !set.All {
+			var err error
+			if reached.locations, err = inScopeTreeMany(ctx, p.pool, locationTable, locations, planPlacesOf(set)); err != nil {
+				return nil, err
+			}
+			if r.over == overSystem {
+				// The new system sits strictly under the parent, so an excluded
+				// root that is the parent admits it, and a self root never does.
+				under := scope.Set{IDs: set.IDs, LocationIDs: set.LocationIDs, Resource: set.Resource}
+				if reached.parents, err = inScopeTreeMany(ctx, p.pool, systemTable, parents, under); err != nil {
+					return nil, err
+				}
+			}
+		}
+		out = append(out, reached)
+	}
+	return out, nil
+}
+
+// refusal is the first right that does not reach a system landing at place or
+// the components created with it, nil when all do. A system is reached through
+// its parent or through a location that places it, as inScopeTree judges the
+// row once it exists. A component created for a slot has no parent, so only
+// its own location places it.
+func (rs planReaches) refusal(place planPlace, attaches bool) error {
+	for _, r := range rs {
+		var ok bool
+		switch {
+		case r.all, r.right.over == overAttached && !attaches:
+			ok = true
+		case r.right.over == overSystem:
+			ok = r.parents[place.parentID] || slices.ContainsFunc(place.locations, func(l string) bool { return r.locations[l] })
+		default:
+			ok = r.locations[place.own]
+		}
 		if !ok {
-			return &PlanError{Stage: "slot", Err: &PlanReachError{Right: r}}, nil
+			return &PlanError{Stage: "slot", Err: &PlanReachError{Right: r.right}}
 		}
 	}
-	return nil, nil
+	return nil
 }
 
-// reachesNewSystem reports whether set would hold a system created at place,
-// as inScopeTree judges the row once it exists: through its parent, or
-// through a location that places it.
-func (p *PG) reachesNewSystem(ctx context.Context, place planPlace, set scope.Set) (bool, error) {
-	if set.All {
-		return true, nil
-	}
-	for _, l := range place.locations {
-		if ok, err := placeAdmits(ctx, p.pool, l, set); ok || err != nil {
-			return ok, err
-		}
-	}
-	if place.parentID == "" {
-		return false, nil
-	}
-	// The new system sits strictly under the parent, so an excluded root that
-	// is the parent admits it, and a self root never does.
-	return inScopeTree(ctx, p.pool, systemTable, place.parentID, scope.Set{IDs: set.IDs, LocationIDs: set.LocationIDs, Resource: set.Resource})
+// planSecretCheck refuses a secret an attach names that the caller may see but
+// not bind, as the attach itself judges it, reading each driver once and each
+// secret once however many components name them. Any other fault of an attach
+// is left to the write.
+type planSecretCheck struct {
+	p       *PG
+	sc      PlanScopes
+	drivers map[string]planDriver
+	secrets map[[3]string]error // by driver, input and secret
 }
 
-// reachesNewComponent is reachesNewSystem for a component created for a slot:
-// it has no parent, so only a location places it.
-func (p *PG) reachesNewComponent(ctx context.Context, place planPlace, set scope.Set) (bool, error) {
-	if set.All {
-		return true, nil
-	}
-	if place.own == "" {
-		return false, nil
-	}
-	return placeAdmits(ctx, p.pool, place.own, set)
+type planDriver struct {
+	driver *Driver
+	spec   *driver.Spec
 }
 
-// planSecretRefusal is the refusal of a secret an attach names that the caller
-// may see but not bind, as the attach itself judges it. Any other fault of the
-// attach is left to the write.
-func (p *PG) planSecretRefusal(ctx context.Context, ps PlannedSystem, sc PlanScopes) error {
-	if sc.SecretBind.All {
+func (p *PG) planSecrets(sc PlanScopes) planSecretCheck {
+	return planSecretCheck{p: p, sc: sc, drivers: map[string]planDriver{}, secrets: map[[3]string]error{}}
+}
+
+func (c planSecretCheck) refusal(ctx context.Context, ps PlannedSystem) error {
+	if c.sc.SecretBind.All {
 		return nil
 	}
 	for _, pc := range ps.Components {
 		for _, e := range pc.Endpoints {
-			if e.Driver == nil {
+			if e.Driver == nil || e.Transport != "" {
 				continue
 			}
-			if _, err := p.resolveAttach(ctx, p.pool, sc.endpoint(e)); errors.Is(err, ErrSecretForbidden) {
+			d, read := c.drivers[*e.Driver]
+			if !read {
+				if row, err := loadDriverRef(ctx, c.p.pool, *e.Driver); err == nil {
+					if spec, err := attachableSpec(row); err == nil {
+						d = planDriver{row, spec}
+					}
+				}
+				c.drivers[*e.Driver] = d
+			}
+			if d.spec == nil {
+				continue
+			}
+			_, err := checkedInputs(d.driver, d.spec, e.Inputs, func(in driver.Input, ref string) error {
+				key := [3]string{*e.Driver, in.Name, ref}
+				err, asked := c.secrets[key]
+				if !asked {
+					err = c.p.checkSecretReference(ctx, c.p.pool, in, ref, SecretUse{Read: c.sc.SecretRead, Bind: c.sc.SecretBind, CanAdmin: c.sc.CanAdmin})
+					c.secrets[key] = err
+				}
+				return err
+			})
+			if errors.Is(err, ErrSecretForbidden) {
 				return &PlanError{Stage: "endpoint", Slot: pc.Slot, Err: err}
 			}
 		}

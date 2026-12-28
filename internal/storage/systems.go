@@ -722,8 +722,9 @@ func resolveSystemParent(ctx context.Context, q querier, ref string, read, write
 
 // resolveSystemPlace resolves where a system create lands, its parent and its
 // location (each nil when not named), refusing a place the create scope does
-// not admit. The create and the check a create given slots makes before it
-// (CheckPlanReach) share it.
+// not admit. The check a create given slots makes first answers the same for a
+// whole batch at once (planPlaces, #3306): a change here is one there too, and
+// TestPlanReachAgreesWithTheWrite holds the two together.
 func resolveSystemPlace(ctx context.Context, q querier, spec SystemSpec, read, create, locationRead scope.Set) (*System, *Location, error) {
 	var parent *System
 	if spec.ParentName == nil {
