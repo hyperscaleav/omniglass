@@ -55,6 +55,11 @@ refs: [3820, 3624, 3739, 3760, 3778, 3889, 3773, 3840, 3879, 3987, 1282, 2865]
   11. **The upgrade moves no stored value.** A metric series is given its record where the service only ever had
       one link to that component or system. Older properties, events and log lines do not name their record, so
       purging a wrong link does not take those back.
+      **Amended (#4186):** version 0.3.0 counted only the links that were left at the upgrade, so what a
+      deleted or moved one had reported was named after the one still there. A later migration reads every
+      link there was from the audit log, and takes the name off where there was another, or where the log does
+      not go back far enough to say. When in doubt a value names no record and stays where it is. A link does
+      not take its last reported time from such a value either.
 - **Why this one:** both designs were tried first, and both passed the same tests. Each trial was run against
   the version before it on a fleet of 3,000 systems and 4,263 records. The two were compared with the version
   before in separate runs:

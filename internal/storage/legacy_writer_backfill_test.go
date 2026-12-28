@@ -75,6 +75,9 @@ const metricTrendFirstLastFile = "20261204202502_metric_trend_first_last_ts.sql"
 // metricSeriesRecordFile gives a metric series the record it is about (#3820).
 const metricSeriesRecordFile = "20261223183001_metric_series_names_its_record.sql"
 
+// metricSeriesDoubtFile takes back the ones the upgrade could not know (#4186).
+const metricSeriesDoubtFile = "20261228193846_metric_series_drops_a_doubtful_record.sql"
+
 // belowNarrowMetric stands a fixture's database just below the narrow metric
 // lane (#1275): the backfill is frozen at the wide metric table it ran
 // against, so it runs there, as it did on every install.
@@ -93,8 +96,8 @@ const metricSeriesRecordFile = "20261223183001_metric_series_names_its_record.sq
 // trend; the record a series is about, #3820, is its column) cannot stand beside the wide table and is left to that forward
 // migrate: metricTrendFile, metricMillisFile, metricDayMigration,
 // metricBlockFile, metricBlockLineageFile, metricTrendDirtyRawOnlyFile,
-// rekeyEmptyInstanceMigration, metricTrendFirstLastFile and
-// metricSeriesRecordFile.
+// rekeyEmptyInstanceMigration, metricTrendFirstLastFile,
+// metricSeriesRecordFile and metricSeriesDoubtFile.
 func belowNarrowMetric(t *testing.T, dsn string) {
 	t.Helper()
 	if err := migrate.RollbackBelow(dsn, metricNarrowVersion); err != nil {
@@ -121,7 +124,7 @@ func belowNarrowMetric(t *testing.T, dsn string) {
 		up, _, _ := strings.Cut(string(raw), "-- migrate:down")
 		if e.Name() == metricTrendFile || e.Name() == metricMillisFile || e.Name() == metricDayMigration || e.Name() == metricBlockFile ||
 			e.Name() == metricBlockLineageFile || e.Name() == metricTrendDirtyRawOnlyFile || e.Name() == rekeyEmptyInstanceMigration ||
-			e.Name() == metricTrendFirstLastFile || e.Name() == metricSeriesRecordFile {
+			e.Name() == metricTrendFirstLastFile || e.Name() == metricSeriesRecordFile || e.Name() == metricSeriesDoubtFile {
 			continue
 		}
 		// The migrate:up line goes with any options on it, such as transaction:false.

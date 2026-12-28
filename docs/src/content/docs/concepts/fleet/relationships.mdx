@@ -971,9 +971,9 @@ generated from them.
   address property only takes lowercase pairs with colons.
 - **How long an unmatched record is kept is not a setting of its own.** It follows the metric and property
   retention ([#3773](https://github.com/hyperscaleav/omniglass/issues/3773)).
-- **Values stored before version 0.3.0 may not name their record.** Metrics do where the service only ever had
-  one relationship to the component. Properties, events and log lines do not. Purging a wrong relationship
-  leaves those older ones on the component.
+- **Values stored before version 0.3.0 may not name their record.** Metrics do where the audit log shows the
+  service only ever had one relationship to the component. Properties, events and log lines do not. Purging a
+  wrong relationship leaves those older ones on the component.
 - **A part of a record is told apart only by its instance.** A camera in a room's record has no page and no
   relationship of its own ([#3840](https://github.com/hyperscaleav/omniglass/issues/3840)).
 - **Unmatched shows a service's 1,024 most recently heard records.** Every record is still matched, but

@@ -551,9 +551,9 @@ func TestAMovedRecordTakesTheTimeOfTheNewestValueItsServiceLanded(t *testing.T) 
 		t.Fatal(err)
 	}
 	newestMetric := newestAt.UTC().Format("2006-01-02 15:04")
-	if err := migrate.Run(o.dsn); err != nil {
-		t.Fatalf("migrate forward: %v", err)
-	}
+	// A later migration takes these times back where the record is in doubt
+	// (#4186), as it is with no audit row. This is about the one that gives them.
+	migrateBelow(t, o.conn, bindingsMoveVersion, metricSeriesDoubtVersion)
 	reported := func(service, key, value string) string {
 		t.Helper()
 		var at *time.Time
