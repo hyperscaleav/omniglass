@@ -9,6 +9,7 @@ import { Show } from "solid-js";
 import { uuidFor } from "../lib/testids";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { pageHeader } from "../lib/handover";
+import { comeBack } from "../testing/tab";
 import { serve, reply, type Server, type Req } from "../testing/server";
 
 // The Groups page is a config over the shared FlatList (rooted on group): a row per
@@ -378,6 +379,15 @@ describe("saving a group (#4182, #4183)", () => {
     expect(f.sent()).toEqual([{ [field]: "" }]);
   });
 
+  it("sends no label when only someone else changed it (#4202)", async () => {
+    const f = await editing();
+    f.state.rows = [{ ...group, label: "New from B" }];
+    refetch();
+    await f.server.settle();
+    await f.save();
+    expect(f.sent()).toEqual([]);
+  });
+
   it("leaves what someone else changed", async () => {
     const f = await editing();
     f.server.set("PATCH /user-groups/{group}", group);
@@ -415,5 +425,144 @@ describe("a group save that lands in part (#4182)", () => {
     fireEvent.input(label, { target: { value: "Help Desk" } });
     await save();
     expect(server.calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([{ label: "B" }, { label: "Help Desk" }]);
+  });
+});
+
+// What an admin has staged on a group is theirs until Save or Cancel (#4192):
+// its grants, its members and its identity provider groups alike.
+describe("staged changes to a group and a tab switch", () => {
+  afterEach(() => window.history.pushState({}, "", "/"));
+  const issuer = "https://login.example.com/tenant";
+  const roles = [{ id: uuidFor("r-viewer"), name: "viewer", label: "Viewer", permissions: [] }, { id: uuidFor("r-operator"), name: "operator", label: "Operator", permissions: [] }];
+  const viewer = { id: uuidFor("g-v"), role: "viewer", scope_kind: "all" };
+  const operator = { id: uuidFor("g-o"), role: "operator", scope_kind: "all" };
+  const mapping = (id: string, claim_value: string): GroupMapping => ({ id: uuidFor(id), group_id: group.id, issuer, claim_value });
+  const at = `/user-groups/${group.id}`;
+
+  async function edit(first: { grants?: unknown[]; mappings?: GroupMapping[]; members?: GroupMember[] } = {}) {
+    window.history.pushState({}, "", `/?g=${group.id}&edit=1`);
+    const { server } = await mount({ mappings: first.mappings, members: first.members });
+    server.set("/roles", { roles, permission_universe: [] });
+    server.set("/user-groups/{group}/grants", { grants: first.grants ?? [] });
+    server.set("POST /user-groups/{group}/grants", reply(operator, 201));
+    server.set("DELETE /user-groups/{group}/grants/{grant}", () => reply(null, 204));
+    server.set("POST /user-groups/{group}/members", () => reply(null, 204));
+    server.set("DELETE /user-groups/{group}/members/{user}", () => reply(null, 204));
+    server.set("POST /user-groups/{group}/idp-mappings", (req: Req) => reply(mapping("m-new", (req.body as { claim_value: string }).claim_value), 201));
+    server.set("DELETE /user-groups/{group}/idp-mappings/{id}", () => reply(null, 204));
+    await waitFor(() => expect(screen.getByText("Save")).toBeTruthy());
+    await comeBack(server); // the roles and grants above
+    return server;
+  }
+  const writes = (server: Server) => server.calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path.replace(at, "")} ${JSON.stringify(c.body ?? null)}`);
+  const save = async (server: Server) => {
+    fireEvent.click(screen.getByText("Save"));
+    await server.settle();
+    await waitFor(() => expect(screen.queryByText("Save")).toBeNull());
+  };
+  const stageOperator = () => {
+    const box = screen.getByRole("combobox", { name: "Add a grant" });
+    for (const v of ["operator", "all"]) {
+      fireEvent.input(box, { target: { value: v } });
+      fireEvent.keyDown(box, { key: "Enter" });
+    }
+  };
+  const row = (name: string) => screen.getByText(name).closest("div")!;
+  const map = (value: string) => {
+    const entry = screen.getByPlaceholderText(/groups claim value/);
+    fireEvent.input(entry, { target: { value } });
+    fireEvent.keyDown(entry, { key: "Enter" });
+  };
+
+  it("saves a staged grant after a tab switch, with nobody else changing anything", async () => {
+    const server = await edit();
+    stageOperator();
+    await comeBack(server);
+    expect(screen.getByLabelText("Remove staged operator @ all")).toBeTruthy();
+    await save(server);
+    expect(writes(server)).toEqual([`POST /grants {"role":"${uuidFor("r-operator")}","scope_kind":"all"}`]);
+  });
+
+  it("takes a grant away after a tab switch, though someone else added one", async () => {
+    const server = await edit({ grants: [operator] });
+    fireEvent.click(screen.getByLabelText("Remove operator @ all"));
+    server.set("/user-groups/{group}/grants", { grants: [operator, viewer] });
+    await comeBack(server);
+    await save(server);
+    expect(writes(server)).toEqual([`DELETE /grants/${operator.id} null`]);
+  });
+
+  it("does not map an identity provider group twice when someone else mapped it", async () => {
+    const server = await edit();
+    map("av-support");
+    map("night-ops");
+    server.set("/user-groups/{group}/idp-mappings", { mappings: [mapping("m-av", "av-support")] });
+    await comeBack(server);
+    expect(screen.getAllByText("av-support")).toHaveLength(1);
+    await save(server);
+    expect(writes(server)).toEqual([`POST /idp-mappings {"claim_value":"night-ops"}`]);
+  });
+
+  it("does not unmap an identity provider group that is already gone, and unmaps one given back", async () => {
+    const server = await edit({ mappings: [mapping("m-av", "av-support"), mapping("m-no", "night-ops")] });
+    fireEvent.click(within(row("av-support")).getByLabelText("Remove"));
+    fireEvent.click(within(row("night-ops")).getByLabelText("Remove"));
+    server.set("/user-groups/{group}/idp-mappings", { mappings: [mapping("m-no-2", "night-ops")] });
+    await comeBack(server);
+    expect(screen.queryByText("night-ops")).toBeNull();
+    await save(server);
+    expect(writes(server)).toEqual([`DELETE /idp-mappings/${uuidFor("m-no-2")} null`]);
+  });
+
+  // One claim value may be mapped under two providers, after a change of provider.
+  const elsewhere = { ...mapping("m-old", "av-support"), issuer: "https://old.example.com" };
+
+  it("unmaps the same claim value of two providers in one save", async () => {
+    const server = await edit({ mappings: [mapping("m-av", "av-support"), elsewhere] });
+    fireEvent.click(within(screen.getAllByText("av-support")[0].closest("div")!).getByLabelText("Remove"));
+    fireEvent.click(within(row("av-support")).getByLabelText("Remove"));
+    expect(screen.queryByText("av-support")).toBeNull();
+    await save(server);
+    expect(writes(server)).toEqual([`DELETE /idp-mappings/${uuidFor("m-av")} null`, `DELETE /idp-mappings/${uuidFor("m-old")} null`]);
+  });
+
+  it("leaves the other provider's mapping when the one to remove is already gone", async () => {
+    const server = await edit({ mappings: [elsewhere, mapping("m-av", "av-support")] });
+    fireEvent.click(within(screen.getAllByText("av-support")[0].closest("div")!).getByLabelText("Remove"));
+    server.set("/user-groups/{group}/idp-mappings", { mappings: [mapping("m-av", "av-support")] });
+    await comeBack(server);
+    expect(screen.getAllByText("av-support")).toHaveLength(1);
+    await save(server);
+    expect(writes(server)).toEqual([]);
+  });
+
+  it("shows a staged member once when someone else added them, and does not add them twice", async () => {
+    const server = await edit({ members: [] });
+    fireEvent.change(screen.getByText("Add a member...").closest("select")!, { target: { value: alice.id } });
+    fireEvent.click(screen.getAllByText("Add")[0]);
+    server.set("/user-groups/{group}/members", { members });
+    await comeBack(server);
+    expect(document.querySelectorAll("aside[data-blade]")[0].textContent!.match(/alice/g)).toHaveLength(1);
+    await save(server);
+    expect(writes(server)).toEqual([]);
+  });
+
+  // The box forgot the pick when its options were built again, while the page still
+  // held it: Add then put in a person who was not shown.
+  it("keeps showing the member who is picked but not added yet", async () => {
+    const server = await edit({ members: [] });
+    const picker = () => screen.getByText("Add a member...").closest("select")! as HTMLSelectElement;
+    fireEvent.change(picker(), { target: { value: alice.id } });
+    await comeBack(server);
+    expect(picker().value).toBe(alice.id);
+  });
+
+  it("does not remove a member who is already gone", async () => {
+    const server = await edit();
+    fireEvent.click(within(row("alice")).getByLabelText("Remove"));
+    server.set("/user-groups/{group}/members", { members: [] });
+    await comeBack(server);
+    await save(server);
+    expect(writes(server)).toEqual([]);
   });
 });

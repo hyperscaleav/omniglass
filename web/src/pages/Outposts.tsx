@@ -1,5 +1,4 @@
 import { createIdentity } from "../lib/entities";
-import { changedFields, hasChanges } from "../lib/changes";
 import Page from "../components/Page";
 import LocationPath from "../components/LocationPath";
 import { pathOf } from "../lib/location_path";
@@ -30,6 +29,7 @@ import {
   outpostsQuery,
   createOutpost,
   updateOutpost,
+  type OutpostPatch,
   deleteOutpost,
   previewDeleteOutpost,
   enrollOutpost,
@@ -221,33 +221,31 @@ function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput)
 
   // The editable identity fields (label, description, location), the same
   // read-edit-save shape the component/location blades use. The location is a
-  // descriptive placement, not scope, picked from the location tree. The signals
-  // re-sync from the live outpost whenever it changes or edit mode toggles, so Cancel
-  // reverts and a Save reflects.
-  const [label, setLabel] = createSignal("");
-  const [description, setDescription] = createSignal("");
-  const [location, setLocation] = createSignal("");
-  // The fields as the form opened, which a save compares with (#4182).
-  let opened = { label: "", description: "", location: "" };
-  createEffect(
-    () => [n(), edit.editing()] as const,
-    ([outpost]) => {
-      opened = { label: outpost?.label ?? "", description: outpost?.description ?? "", location: outpost?.location ?? "" };
-      setLabel(opened.label);
-      setDescription(opened.description);
-      setLocation(opened.location);
-      setErr(null);
-    },
-  );
+  // descriptive placement, not scope, picked from the location tree. Only what the
+  // operator typed is held here: an untouched field shows the live outpost, so
+  // reading it again clears nothing, and a save sends only the touched ones.
+  const [typed, setTyped] = createSignal<OutpostPatch>({});
+  const draft = (field: keyof OutpostPatch) => typed()[field] ?? n()?.[field] ?? "";
+  // The location tree reports its own value back when its options arrive; that is
+  // not a choice someone made, so a value already shown is not one to send.
+  const type = (field: keyof OutpostPatch) => (value: string) => {
+    if (value !== draft(field)) setTyped((t) => ({ ...t, [field]: value }));
+  };
+  const session = createMemo(() => `${props.name}|${edit.editing()}`);
+  createEffect(session, () => {
+    setTyped({});
+    setErr(null);
+  });
 
   async function save() {
     const outpost = n();
     if (!outpost) return;
     setErr(null);
     try {
-      const wire = (f: typeof opened) => ({ label: f.label.trim(), description: f.description.trim(), location: f.location });
-      const changed = changedFields(wire(opened), wire({ label: label(), description: description(), location: location() }));
-      if (hasChanges(changed)) await updateOutpost(outpost.name, changed);
+      const patch = { ...typed() };
+      if (patch.label !== undefined) patch.label = patch.label.trim();
+      if (patch.description !== undefined) patch.description = patch.description.trim();
+      if (Object.keys(patch).length) await updateOutpost(outpost.name, patch);
       await revalidated(outpostsQuery.key);
     } catch (e) {
       setErr(describeError(e));
@@ -336,8 +334,8 @@ function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput)
             bind="label"
             placeholder={outpost().name}
             value={() => outpost().label ?? ""}
-            draft={label}
-            onInput={setLabel}
+            draft={() => draft("label")}
+            onInput={type("label")}
             read={
               <Show when={outpost().label} fallback={<span class="text-faint">{outpost().name}</span>}>
                 {outpost().label}
@@ -356,7 +354,7 @@ function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput)
             {/* An outpost's location is held by name. The tree derives its
                 selection from value and options together, so a directory that
                 answers after the blade opens still shows the stored location. */}
-            <LocationSelect value={location()} onChange={setLocation} addressOf={(l) => l.name} rootLabel="(unplaced)" />
+            <LocationSelect value={draft("location")} onChange={type("location")} addressOf={(l) => l.name} rootLabel="(unplaced)" />
           </BladeField>
 
           <BladeField
@@ -364,8 +362,8 @@ function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput)
             multiline
             placeholder="HQ network closet"
             value={() => outpost().description ?? ""}
-            draft={description}
-            onInput={setDescription}
+            draft={() => draft("description")}
+            onInput={type("description")}
           />
 
           <TagAdder

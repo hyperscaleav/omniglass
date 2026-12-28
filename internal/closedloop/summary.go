@@ -28,7 +28,7 @@ type EndpointReport struct {
 }
 
 // EndpointProtocol is one protocol's window, summed over the outposts: the sim's
-// counters from the first read to the last, the service time merged across
+// counters from the first read to the last, both times merged across
 // outposts, and each outpost's in-flight high water.
 type EndpointProtocol struct {
 	Protocol      string `json:"protocol"`
@@ -46,8 +46,12 @@ type EndpointProtocol struct {
 	PollTargets  int64   `json:"poll_targets"`
 	Overlapped   int64   `json:"overlapped"`
 	OverlapRatio float64 `json:"overlap_ratio"`
-	// Latency is the sim's service time, in milliseconds.
-	Latency      Quantiles        `json:"latency_ms"`
+	// SimulatorAnswer is how long the simulator took to answer a request, in
+	// milliseconds. It is the simulator's time, not ours.
+	SimulatorAnswer Quantiles `json:"simulator_answer_ms"`
+	// PollRun is how long the outposts' poll runs took, start to end, in
+	// milliseconds, each run counted once however many requests it made.
+	PollRun      Quantiles        `json:"poll_run_ms"`
 	InFlightHigh map[string]int64 `json:"in_flight_high"`
 }
 
@@ -114,7 +118,7 @@ func SummarizeEndpoints(brackets []OutpostBracket) EndpointReport {
 	bs := append([]OutpostBracket(nil), brackets...)
 	sort.Slice(bs, func(i, j int) bool { return bs[i].Outpost < bs[j].Outpost })
 	var r EndpointReport
-	latency := map[string][]uint64{}
+	latency, runs := map[string][]uint64{}, map[string][]uint64{}
 	for _, b := range bs {
 		gaps := Reconcile(b)
 		r.Gaps = append(r.Gaps, gaps...)
@@ -145,6 +149,13 @@ func SummarizeEndpoints(brackets []OutpostBracket) EndpointReport {
 				}
 			}
 		}
+		if !n.Restarted {
+			for _, p2 := range b.End.Outpost.PollRuns {
+				r.row(p2.Transport)
+				runs[p2.Transport] = obsstat.MergeLatency(runs[p2.Transport],
+					obsstat.SubtractLatency(p2.Latency, pollRunsOf(b.Start.Outpost, p2.Transport)))
+			}
+		}
 		for _, v := range arrivals {
 			n.ArrivalHigh = max(n.ArrivalHigh, v)
 		}
@@ -172,17 +183,8 @@ func SummarizeEndpoints(brackets []OutpostBracket) EndpointReport {
 		if p.Received > 0 {
 			p.OverlapRatio = float64(p.Overlapped) / float64(p.Received)
 		}
-		h := latency[p.Protocol]
-		var total uint64
-		for _, c := range h {
-			total += c
-		}
-		p.Latency = Quantiles{
-			P50: obsstat.LatencyQuantile(h, 0.50) / 1000,
-			P95: obsstat.LatencyQuantile(h, 0.95) / 1000,
-			P99: obsstat.LatencyQuantile(h, 0.99) / 1000,
-			N:   int(total),
-		}
+		p.SimulatorAnswer = quantiles(latency[p.Protocol])
+		p.PollRun = quantiles(runs[p.Protocol])
 	}
 	sort.SliceStable(r.WorstFaces, func(i, j int) bool { return r.WorstFaces[i].Overlapped > r.WorstFaces[j].Overlapped })
 	if len(r.WorstFaces) > worstFaceCount {
@@ -212,4 +214,29 @@ func SummarizeEndpoints(brackets []OutpostBracket) EndpointReport {
 		r.GapTotals = append(r.GapTotals, t)
 	}
 	return r
+}
+
+// pollRunsOf is one transport's poll run histogram in a tally read, nil when
+// it holds none.
+func pollRunsOf(s collection.RequestTallySnapshot, transport string) []uint64 {
+	for _, p := range s.PollRuns {
+		if p.Transport == transport {
+			return p.Latency
+		}
+	}
+	return nil
+}
+
+// quantiles reads a histogram's p50, p95 and p99 in milliseconds.
+func quantiles(h []uint64) Quantiles {
+	var total uint64
+	for _, c := range h {
+		total += c
+	}
+	return Quantiles{
+		P50: obsstat.LatencyQuantile(h, 0.50) / 1000,
+		P95: obsstat.LatencyQuantile(h, 0.95) / 1000,
+		P99: obsstat.LatencyQuantile(h, 0.99) / 1000,
+		N:   int(total),
+	}
 }
