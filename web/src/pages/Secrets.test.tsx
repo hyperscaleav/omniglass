@@ -28,8 +28,11 @@ const seed: Secret[] = [
   { id: uuidFor("env-bedrock-key"), name: "bedrock-key", secret_type: "api-key", owner_kind: "platform", fields: [], source: "env", source_var: "OMNIGLASS_SECRET__BEDROCK_KEY" },
 ];
 
-const owner: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
-const fleetWriter: Me = { user: { id: "u-est", kind: "person" }, person: { username: "sam" }, permissions: ["secret:>"], grants: [] };
+const owner: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
+const fleetWriter: Me = { user: { id: "u-est", kind: "person" }, person: { username: "sam" }, permissions: ["secret:>"], fleet_permissions: ["secret:>"], grants: [] };
+// Every permission, but only at one location: the platform right counts from a
+// grant over the whole install alone (#4209).
+const siteOwner: Me = { user: { id: "u-site", kind: "person" }, person: { username: "kit" }, permissions: [">"], fleet_permissions: [], grants: [] };
 
 const asides = () => document.querySelectorAll("aside[data-blade]");
 
@@ -127,6 +130,24 @@ describe("Secrets page platform-tier authority", () => {
     expect(within(blade).queryByText(/platform:update/)).not.toBeInTheDocument();
     fireEvent.click(within(blade).getByLabelText("Edit"));
     expect(within(blade).getByRole("button", { name: /delete/i })).toBeInTheDocument();
+  });
+
+  it("withholds the platform tier from an owner of one location and says why", async () => {
+    const { server } = await mount(siteOwner);
+    expect(await screen.findByText("poll_community")).toBeInTheDocument();
+    await openCreate();
+    expect(scopeOptions()).not.toContain("platform");
+    expect(screen.getByText(/needs secret:create and platform:create from a grant over the whole install/)).toBeInTheDocument();
+    await server.settle();
+  });
+
+  it("hides Edit and Delete on a platform-tier row from an owner of one location", async () => {
+    const { server } = await mount(siteOwner);
+    expect(await screen.findByText("poll_community")).toBeInTheDocument();
+    const blade = await openBlade("poll_community");
+    await server.settle();
+    expect(within(blade).queryByLabelText("Edit")).not.toBeInTheDocument();
+    expect(within(blade).getByText(/from a grant over the whole install/)).toBeInTheDocument();
   });
 
   it("keeps Edit and Delete on a platform-tier row for an owner", async () => {

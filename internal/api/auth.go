@@ -502,8 +502,14 @@ func (a *authenticator) require(tokens ...string) func(huma.Context, func(huma.C
 		// view-as read-only is enforced in authn (a method-based choke point over
 		// every route, including the capability-less self-scoped ones), not here.
 		perms, ok := permsFrom(ctx.Context())
-		if !ok || !perms.Allows(tokens...) {
-			_ = huma.WriteErr(a.api, ctx, http.StatusForbidden, "forbidden")
+		allowed, refusal := ok && perms.Allows(tokens...), "forbidden"
+		// A route whose own permission is a platform write is held to the
+		// whole-install rule here, before its handler runs.
+		if platformWrite(tokens...) {
+			allowed, refusal = allowed && a.canPlatform(ctx.Context(), tokens[1]), platformRefusal(tokens[1])
+		}
+		if !allowed {
+			_ = huma.WriteErr(a.api, ctx, http.StatusForbidden, refusal)
 			return
 		}
 		next(ctx)
@@ -528,6 +534,9 @@ func (a *authenticator) gated(op huma.Operation, tokens ...string) huma.Operatio
 		op.Extensions = map[string]any{}
 	}
 	op.Extensions["x-omniglass-permission"] = perm
+	if platformWrite(tokens...) {
+		op.Description += platformReach(tokens[1])
+	}
 	// authn then require, ahead of any operation-specific middleware the caller set.
 	op.Middlewares = append(huma.Middlewares{a.authn, a.require(tokens...)}, op.Middlewares...)
 	// A catalog row's {namespace}/{key} resolves after the gate (#1434).
@@ -571,6 +580,18 @@ func (a *authenticator) requireEither(primary, alternate []string) func(huma.Con
 // a write reaches only with platform:<action>.
 const platformTier = "platform"
 
+// platformWrite reports whether a permission is platform:<action> for a change.
+// platform:read is not one: each read decides its own reach.
+func platformWrite(tokens ...string) bool {
+	return len(tokens) == 2 && tokens[0] == platformTier && tokens[1] != "read"
+}
+
+// platformReach is the sentence every platform write's description ends with,
+// so the spec, the CLI help and the reference say what canPlatform enforces.
+func platformReach(action string) string {
+	return " platform:" + action + " counts only from a grant over the whole install."
+}
+
 // platformGated declares the SECOND permission a route needs when its write lands
 // at the platform tier, the least-specific level of the cascade. The route keeps
 // its own resource gate (gated(...) is what enforces admission); this adds
@@ -588,6 +609,7 @@ func (a *authenticator) platformGated(op huma.Operation, action string) huma.Ope
 		op.Extensions = map[string]any{}
 	}
 	op.Extensions["x-omniglass-platform-permission"] = perm
+	op.Description += platformReach(action)
 	return op
 }
 
@@ -602,15 +624,28 @@ func (a *authenticator) allows(ctx context.Context, tokens ...string) bool {
 	return ok && perms.Allows(tokens...)
 }
 
-// canPlatform reports whether the caller holds platform:<action>, the install-wide
-// authority a write at the platform tier needs on top of the resource permission.
-// Full-fleet SCOPE deliberately does not imply it: a senior operator may hold an
-// all-scoped grant over every entity without being able to change the one value
-// that applies to the whole install. Handlers that know the target tier from the
-// request use requirePlatform; the Gateway takes this as a flag where only the
-// stored row knows its tier (update and delete by id).
+// canPlatform reports whether the caller holds platform:<action> from a grant
+// over the whole install, the authority a write at the platform tier needs on top
+// of the resource permission. It is the one place that decides this (ADR-4209).
+// The permission and the reach must come from the same grant: a grant over
+// everything whose role lacks the permission does not lend its reach to a grant
+// at one location that has it. Full-fleet SCOPE alone does not imply it either: a
+// senior operator may hold an all-scoped grant over every entity without being
+// able to change the one value that applies to the whole install. Handlers that
+// know the target tier from the request use requirePlatform; the Gateway takes
+// this as a flag where only the stored row knows its tier (update and delete by id).
 func (a *authenticator) canPlatform(ctx context.Context, action string) bool {
-	return a.allows(ctx, "platform", action)
+	return a.scopeFor(ctx, platformTier, action).All
+}
+
+// platformRefusal is what a caller reads when canPlatform says no.
+func platformRefusal(action string) string {
+	return "a change to the whole install needs platform:" + action + " from a grant over the whole install"
+}
+
+// platformForbidden is platformRefusal as the 403 a handler returns.
+func platformForbidden(action string) error {
+	return huma.Error403Forbidden(platformRefusal(action))
 }
 
 // readsPlatformFleetWide reports whether the caller holds platform:read across
@@ -619,15 +654,15 @@ func (a *authenticator) canPlatform(ctx context.Context, action string) bool {
 // platform:read, which every viewer grant at a location carries, is not enough:
 // what these reads show is about every location at once.
 func (a *authenticator) readsPlatformFleetWide(ctx context.Context) bool {
-	return a.scopeFor(ctx, "platform", "read").All
+	return a.canPlatform(ctx, "read")
 }
 
 // requirePlatform is the tier gate for a handler whose request already says the
-// write lands at the platform tier: nil when the caller holds platform:<action>,
-// a 403 otherwise.
+// write lands at the platform tier: nil when canPlatform says yes, a 403 that
+// says what is missing otherwise.
 func (a *authenticator) requirePlatform(ctx context.Context, action string) error {
 	if !a.canPlatform(ctx, action) {
-		return huma.Error403Forbidden("writing at the platform tier requires platform:" + action)
+		return platformForbidden(action)
 	}
 	return nil
 }

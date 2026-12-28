@@ -25526,7 +25526,7 @@ export const getSetMetricTypeRetentionUrl = (namespace: string,
 }
 
 /**
- * Sets how many days this type's samples are kept, overriding the metric lane's window (retention.metric_days), or with null returns it to the lane's. Works on an official type: a shipped type's definition is read-only, but how long an install keeps its samples is the install's, and the boot seed never resets it. A command's intended values are never removed; a series with no sample inside the window reads as no reading within retention (ADR-1275). 3 to 36,500 days (a metric day folds into blocks 48 hours after it starts, so a shorter window folds nothing). Audited as set_retention. Gated by metric_type:update and platform:update.
+ * Sets how many days this type's samples are kept, overriding the metric lane's window (retention.metric_days), or with null returns it to the lane's. Works on an official type: a shipped type's definition is read-only, but how long an install keeps its samples is the install's, and the boot seed never resets it. A command's intended values are never removed; a series with no sample inside the window reads as no reading within retention (ADR-1275). 3 to 36,500 days (a metric day folds into blocks 48 hours after it starts, so a shorter window folds nothing). Audited as set_retention. Gated by metric_type:update and platform:update. platform:update counts only from a grant over the whole install.
  * @summary Set a metric type's retention window
  */
 export const setMetricTypeRetention = async (namespace: string,
@@ -27264,7 +27264,7 @@ export const getDeletePlatformOutpostBindingUrl = () => {
 }
 
 /**
- * Removes the platform's placement binding, so endpoints no location or component binds go back to the server. An install with no platform binding is a 404. Gated by platform:update. Hard delete: the row is removed.
+ * Removes the platform's placement binding, so endpoints no location or component binds go back to the server. An install with no platform binding is a 404. Gated by platform:update. Hard delete: the row is removed. platform:update counts only from a grant over the whole install.
  * @summary Remove the platform's outpost
  */
 export const deletePlatformOutpostBinding = async ( options?: Parameters<typeof ogFetch>[1]): Promise<deletePlatformOutpostBindingResponse> => {
@@ -27308,7 +27308,7 @@ export const getSetPlatformOutpostBindingUrl = () => {
 }
 
 /**
- * Sets the outpost that collects every unpinned endpoint no location or component binds: the floor of placement. One binding for the platform: this creates it or changes it. server_collects true makes the server collect, which is also what an install with no binding does. Gated by platform:update, the install-wide authority; a fleet-wide scope does not stand in for it.
+ * Sets the outpost that collects every unpinned endpoint no location or component binds: the floor of placement. One binding for the platform: this creates it or changes it. server_collects true makes the server collect, which is also what an install with no binding does. Gated by platform:update, the install-wide authority; a fleet-wide scope does not stand in for it. platform:update counts only from a grant over the whole install.
  * @summary Set the platform's outpost
  */
 export const setPlatformOutpostBinding = async (setOutpostBindingBody: NonReadonly<SetOutpostBindingBody>, options?: Parameters<typeof ogFetch>[1]): Promise<setPlatformOutpostBindingResponse> => {
@@ -28236,7 +28236,7 @@ export const getSetPropertyTypeRetentionUrl = (namespace: string,
 }
 
 /**
- * Sets how many days this type's transitions are kept, overriding the property lane's window (retention.property_days), or with null returns it to the lane's. Works on an official type: a shipped type's definition is read-only, but how long an install keeps its samples is the install's, and the boot seed never resets it. The retention floor still holds: a declared value and a series' latest value are never removed. 1 to 36,500 days. Audited as set_retention. Gated by property_type:update and platform:update.
+ * Sets how many days this type's transitions are kept, overriding the property lane's window (retention.property_days), or with null returns it to the lane's. Works on an official type: a shipped type's definition is read-only, but how long an install keeps its samples is the install's, and the boot seed never resets it. The retention floor still holds: a declared value and a series' latest value are never removed. 1 to 36,500 days. Audited as set_retention. Gated by property_type:update and platform:update. platform:update counts only from a grant over the whole install.
  * @summary Set a property type's retention window
  */
 export const setPropertyTypeRetention = async (namespace: string,
@@ -28688,7 +28688,7 @@ export const getCreateSecretUrl = () => {
 }
 
 /**
- * Seals a secret at an owner scope. Fields are validated and encrypted against the type shape. An owner the caller cannot read (its read on the owner's tier) answers the 422 an owner that does not exist gets, and one it can read but may not create a secret on is a 403. Gated by secret:create, plus platform:create when owner_kind is platform (the install-wide tier).
+ * Seals a secret at an owner scope. Fields are validated and encrypted against the type shape. An owner the caller cannot read (its read on the owner's tier) answers the 422 an owner that does not exist gets, and one it can read but may not create a secret on is a 403. Gated by secret:create, plus platform:create when owner_kind is platform (the install-wide tier). platform:create counts only from a grant over the whole install.
  * @summary Create a secret
  */
 export const createSecret = async (createSecretInputBody: NonReadonly<CreateSecretInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createSecretResponse> => {
@@ -28730,7 +28730,7 @@ export const getDeleteSecretUrl = (secret: string,) => {
 }
 
 /**
- * Removes a secret, by name or uuid. Gated by secret:delete, plus platform:delete when the secret sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. Hard delete: the row is removed.
+ * Removes a secret, by name or uuid. Gated by secret:delete, plus platform:delete when the secret sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. Hard delete: the row is removed. platform:delete counts only from a grant over the whole install.
  * @summary Delete a secret
  */
 export const deleteSecret = async (secret: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteSecretResponse> => {
@@ -28774,7 +28774,7 @@ export const getUpdateSecretUrl = (secret: string,) => {
 }
 
 /**
- * Replaces the given field values on a secret, re-sealing secret fields, and patches its label. Only those change; name, type, and owner are fixed at creation. An omitted field keeps its value, an omitted label leaves it alone, and an empty label clears it. Gated by secret:update, plus platform:update when the secret sits at the platform tier.
+ * Replaces the given field values on a secret, re-sealing secret fields, and patches its label. Only those change; name, type, and owner are fixed at creation. An omitted field keeps its value, an omitted label leaves it alone, and an empty label clears it. Gated by secret:update, plus platform:update when the secret sits at the platform tier. platform:update counts only from a grant over the whole install.
  * @summary Update a secret
  */
 export const updateSecret = async (secret: string,
@@ -28993,7 +28993,7 @@ export const getDeleteSettingsNamespaceUrl = (namespace: string,) => {
 }
 
 /**
- * Drops the namespace's platform binding, restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update. Hard delete: the row is removed.
+ * Drops the namespace's platform binding, restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update. Hard delete: the row is removed. platform:update counts only from a grant over the whole install.
  * @summary Restore a settings namespace to defaults
  */
 export const deleteSettingsNamespace = async (namespace: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteSettingsNamespaceResponse> => {
@@ -29037,7 +29037,7 @@ export const getPatchSettingsNamespaceUrl = (namespace: string,) => {
 }
 
 /**
- * Applies an RFC 7386 JSON Merge Patch to the namespace's platform binding; null on a key restores it (for example {"egress_allow":null}). Gated by settings:update and platform:update.
+ * Applies an RFC 7386 JSON Merge Patch to the namespace's platform binding; null on a key restores it (for example {"egress_allow":null}). Gated by settings:update and platform:update. platform:update counts only from a grant over the whole install.
  * @summary Update a settings namespace
  */
 export const patchSettingsNamespace = async (namespace: string,
@@ -29080,7 +29080,7 @@ export const getRestoreSettingsDefaultsUrl = () => {
 }
 
 /**
- * Removes every platform binding (a factory reset), restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update.
+ * Removes every platform binding (a factory reset), restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update. platform:update counts only from a grant over the whole install.
  * @summary Restore all settings to defaults
  */
 export const restoreSettingsDefaults = async ( options?: Parameters<typeof ogFetch>[1]): Promise<restoreSettingsDefaultsResponse> => {
@@ -33938,7 +33938,7 @@ export const getClearPlatformTagUrl = (name: string,) => {
 }
 
 /**
- * Removes the platform-tier binding for a key. Gated by tag:update (all-scope) and platform:update.
+ * Removes the platform-tier binding for a key. Gated by tag:update (all-scope) and platform:update. platform:update counts only from a grant over the whole install.
  * @summary Clear a platform tag value
  */
 export const clearPlatformTag = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<clearPlatformTagResponse> => {
@@ -33982,7 +33982,7 @@ export const getSetPlatformTagUrl = (name: string,) => {
 }
 
 /**
- * Binds an install-wide default value for a key at the platform tier. Gated by tag:update (all-scope) and platform:update.
+ * Binds an install-wide default value for a key at the platform tier. Gated by tag:update (all-scope) and platform:update. platform:update counts only from a grant over the whole install.
  * @summary Set a platform tag value
  */
 export const setPlatformTag = async (name: string,
@@ -36237,7 +36237,7 @@ export const getCreateVariableUrl = () => {
 }
 
 /**
- * Sets a variable at an owner scope. The value is validated against value_type; the optional label is what an operator reads instead of the name. An owner the caller cannot read (its read on the owner's tier) answers the 422 an owner that does not exist gets, and one it can read but may not create a variable on is a 403. Gated by variable:create, plus platform:create when owner_kind is platform (the install-wide tier).
+ * Sets a variable at an owner scope. The value is validated against value_type; the optional label is what an operator reads instead of the name. An owner the caller cannot read (its read on the owner's tier) answers the 422 an owner that does not exist gets, and one it can read but may not create a variable on is a 403. Gated by variable:create, plus platform:create when owner_kind is platform (the install-wide tier). platform:create counts only from a grant over the whole install.
  * @summary Create a variable
  */
 export const createVariable = async (createVariableInputBody: NonReadonly<CreateVariableInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createVariableResponse> => {
@@ -36279,7 +36279,7 @@ export const getDeleteVariableUrl = (variable: string,) => {
 }
 
 /**
- * Removes a variable, by name or uuid. Gated by variable:delete, plus platform:delete when the variable sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. Hard delete: the row is removed.
+ * Removes a variable, by name or uuid. Gated by variable:delete, plus platform:delete when the variable sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. Hard delete: the row is removed. platform:delete counts only from a grant over the whole install.
  * @summary Delete a variable
  */
 export const deleteVariable = async (variable: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteVariableResponse> => {
@@ -36323,7 +36323,7 @@ export const getUpdateVariableUrl = (variable: string,) => {
 }
 
 /**
- * Replaces a variable's value (validated against its fixed value_type) and patches its label; either may be omitted, and an empty label clears it. Name, type, and owner are fixed at creation. Gated by variable:update, plus platform:update when the variable sits at the platform tier.
+ * Replaces a variable's value (validated against its fixed value_type) and patches its label; either may be omitted, and an empty label clears it. Name, type, and owner are fixed at creation. Gated by variable:update, plus platform:update when the variable sits at the platform tier. platform:update counts only from a grant over the whole install.
  * @summary Update a variable
  */
 export const updateVariable = async (variable: string,

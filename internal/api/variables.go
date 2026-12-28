@@ -237,6 +237,9 @@ func registerVariableRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 			return nil, e
 		}
 		if err != nil {
+			if errors.Is(err, storage.ErrPlatformForbidden) {
+				return nil, platformForbidden("update")
+			}
 			return nil, mapVariableErr(err)
 		}
 		return &variableOutput{Body: toVariableBody(v)}, nil
@@ -255,6 +258,9 @@ func registerVariableRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 			a.canPlatform(ctx, "delete")); err != nil {
 			if e := a.variableInUse(ctx, gw, err); e != nil {
 				return nil, e
+			}
+			if errors.Is(err, storage.ErrPlatformForbidden) {
+				return nil, platformForbidden("delete")
 			}
 			return nil, mapVariableErr(err)
 		}

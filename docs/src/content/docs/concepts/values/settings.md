@@ -101,7 +101,7 @@ them from `GET /auth/me/agent-policy`
   all of them.
 
 Every write lands at the platform level by definition, so each takes `settings:update` **and**
-`platform:update`, the install-wide authority a platform-tier variable needs
+`platform:update` from a grant over the whole install, the authority a platform-tier variable needs
 ([install-wide authority is not fleet scope](/concepts/access/identity-access/#install-wide-authority-is-not-fleet-scope)).
 A patch that names a secret (the mail relay, the assistant's key, the identity provider's client
 secret) also takes `secret:bind` on it. Every write records an audit row in the same transaction.

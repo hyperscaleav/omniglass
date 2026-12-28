@@ -383,7 +383,8 @@ signed-in caller reads it; an admin writes it on the [Settings page](/admin-guid
 | error and worse log lines | `retention.log_error_days` | 90 |
 
 A metric or property type can keep a window of its own (`POST /metric-types/{namespace}/{name}:setRetention`
-and the property twin), which the boot seed never writes. An outpost's own logs may keep a band of
+and the property twin), which the boot seed never writes. Setting one is a platform change, so it takes
+`platform:update` from a grant over the whole install. An outpost's own logs may keep a band of
 their own (`retention.outpost_log_debug_days` and its siblings), unset by default, and follow the
 shared band while unset
 ([ADR-1350](/developer/architecture/decisions/adr-1350/)).

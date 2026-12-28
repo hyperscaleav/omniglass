@@ -19,7 +19,7 @@ Restore a settings namespace to defaults
 omniglass setting delete <namespace>
 ```
 
-Drops the namespace's platform binding, restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update. Hard delete: the row is removed.
+Drops the namespace's platform binding, restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update. Hard delete: the row is removed. platform:update counts only from a grant over the whole install.
 
 Example:
 
@@ -71,7 +71,7 @@ Restore all settings to defaults
 omniglass setting restoreDefaults
 ```
 
-Removes every platform binding (a factory reset), restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update.
+Removes every platform binding (a factory reset), restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update. platform:update counts only from a grant over the whole install.
 
 Example:
 
@@ -87,7 +87,7 @@ Update a settings namespace
 omniglass setting update <namespace> [flags]
 ```
 
-Applies an RFC 7386 JSON Merge Patch to the namespace's platform binding; null on a key restores it (for example {"egress_allow":null}). Gated by settings:update and platform:update.
+Applies an RFC 7386 JSON Merge Patch to the namespace's platform binding; null on a key restores it (for example {"egress_allow":null}). Gated by settings:update and platform:update. platform:update counts only from a grant over the whole install.
 
 The request body is a JSON object: pass it inline with --body, or from a file (or - for stdin) with --body-file. A malformed document is refused before any request is made.
 

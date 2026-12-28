@@ -373,8 +373,15 @@ settings:update + platform:update   every settings write
 ```
 
 A scope says how much of the fleet a grant reaches; `platform:<action>` says whether the user may
-change the value under all of it. `platform` is a sensitive resource, so a custom role with
-`*:update` still holds no install-wide authority. Only `admin` is seeded `platform:*`.
+change the value under all of it. A platform value reaches every location, so `platform:create`,
+`platform:update` and `platform:delete` count only from a grant over the whole install
+([ADR-4209](/developer/architecture/decisions/adr-4209/)). An admin or owner of one location runs that
+location and cannot change a platform value. Two grants do not add up: the grant over everything must
+be the one whose role holds the platform permission. A refusal is a 403 that names the permission and
+the grant it needs.
+
+`platform` is a sensitive resource, so a custom role with `*:update` still holds no install-wide
+authority. Only `admin` is seeded `platform:*`.
 
 `platform:read` is the read side of the same resource: the permission for every platform read, the
 Platform health page (`GET /views/platform`) and the capacity routes (`GET /platform/capacity`,

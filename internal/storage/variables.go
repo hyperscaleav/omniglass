@@ -27,6 +27,10 @@ var (
 	// default window past what a rule reading it can read (#3172).
 	ErrVariableRefused  = errors.New("storage: variable write refused")
 	ErrUnknownValueType = errors.New("storage: unknown value_type")
+	// ErrPlatformForbidden is a change to a platform variable or secret by a
+	// caller without the platform right for it (canPlatform). It comes wrapped
+	// with the row's own ErrVariableForbidden or ErrSecretForbidden.
+	ErrPlatformForbidden = errors.New("storage: the caller may not change the whole install")
 )
 
 // Variable is one cascaded, plaintext value: its name (the cascade key), its
@@ -583,12 +587,12 @@ func (p *PG) variableRowForAction(ctx context.Context, q querier, ref string, re
 	} else if !ok {
 		return variableRow{}, ErrVariableNotFound
 	}
+	if row.ownerKind == "platform" && !canPlatform {
+		return variableRow{}, fmt.Errorf("%w: %w", ErrVariableForbidden, ErrPlatformForbidden)
+	}
 	if ok, err := p.variableOwnerInScope(ctx, q, row.ownerKind, row.ownerID, action); err != nil {
 		return variableRow{}, err
 	} else if !ok {
-		return variableRow{}, ErrVariableForbidden
-	}
-	if row.ownerKind == "platform" && !canPlatform {
 		return variableRow{}, ErrVariableForbidden
 	}
 	return row, nil

@@ -24,14 +24,13 @@ label reads as its name exactly.
   resolves by), pick a **type** and
   a **scope**, choose the entity from the shared tree picker, then enter the value in a
   **type-aware editor** (a number input, a toggle for a bool, a textarea for json). A **platform**
-  variable is install-wide, so it needs an all-scope grant plus `platform:create` on top of
-  `variable:create`. `variable:create` is on the **operator** role; `platform:*` starts at **admin**.
-  Without `platform:create` the **Platform** scope is not offered at all, and the form says which
-  capability that takes.
+  variable is install-wide, so it needs `variable:create` and `platform:create` from a grant over the
+  whole install. `variable:create` is on the **operator** role; `platform:*` starts at **admin**.
+  Without them the **Platform** scope is not offered at all, and the form says what is missing.
 - Pick a row to open its **detail blade**. The footer **Edit** pencil (with `variable:update`, also an
   operator permission) opens the type-aware value editor; **Delete** (with `variable:delete`, admin and
-  owner) sits behind a confirm. On a **Platform** row both also need the matching `platform:<action>`;
-  holding only the variable half leaves the blade read-only with a note naming what is missing.
+  owner) sits behind a confirm. On a **Platform** row both also need the matching `platform:<action>`,
+  from a grant over the whole install; otherwise the blade is read-only with a note naming what is missing.
 
 A rule's criteria may read a number variable (`int` or `float`) by name, `var["max-temperature"]`
 ([reading a variable](/concepts/rules/expressions/#reading-a-variable)), `int` and `float` only (tracked
