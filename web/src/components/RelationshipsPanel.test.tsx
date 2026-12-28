@@ -254,6 +254,8 @@ describe("RelationshipsPanel", () => {
       const q = await mount({ rels: { relationships: [boardroom, ...three] }, fleet: [inRoom], health });
       const calls = q.server.callsTo("GET", HEALTHS);
       expect(calls.map((c) => asked(c.query).sort())).toEqual([Object.keys(health).sort()]);
+      // The fleet view puts the codec in the system, which folds it.
+      fold(q, "Boardroom A");
       expect([boardroom, ...three].map((r) => q.queryByTestId(`relationship-${r.id}`) && cell(row(q, r), "Status"))).toEqual(["degraded", "outage", "healthy", "degraded"]);
       cleanup();
       // Nothing to ask for when the view has them all.
@@ -280,6 +282,95 @@ describe("RelationshipsPanel", () => {
       expect(room().getAttribute("aria-expanded")).toBe("true");
       fireEvent.click(q.getByRole("button", { name: "Collapse Boardroom A" }));
       expect(things(q)).toHaveLength(2);
+    });
+
+    // A component in two systems (#4075): the fleet view lists it under both.
+    describe("a component in two systems", () => {
+      const annex = onSystem("zr-annex", "annex", "Annex");
+      const shared = rel("dev-7", { downstream: "bar", downstream_id: uuidFor("bar"), downstream_label: "Bar" });
+      const bar: Comp = { id: uuidFor("bar"), name: "bar", label: "Bar", system: "annex", system_id: uuidFor("annex"), system_count: 2, actions: ["update", "link"] };
+      const dot = { component: uuidFor("bar"), name: "bar", health: "outage", primary: false, shared: true };
+      const inFleet = (...inSystems: string[]) => inSystems.map((n) => ({ id: uuidFor(n), name: n, label: n === "annex" ? "Annex" : "Boardroom A", health: "healthy", dots: [dot] }));
+      const alsoIn = (el: Element) => el.querySelector("[data-also-in]")?.textContent ?? "";
+
+      it("is under both, each marked with the other, and is one row to open", async () => {
+        const q = await mount({ rels: { relationships: [boardroom, annex, shared] }, components: [...components, bar], fleet: inFleet("boardroom-a", "annex"), health: {} });
+        fold(q, "Boardroom A");
+        fold(q, "Annex");
+        const lines = things(q).filter((r) => r.getAttribute("data-panel-key") === shared.id || r.querySelector("[data-also-in]"));
+        expect(lines).toHaveLength(2);
+        expect(new Set(lines.map((r) => r.getAttribute("data-key"))).size).toBe(2);
+        expect(lines.map(alsoIn).sort()).toEqual(["also in Annex+1", "also in Boardroom A+1"]);
+        // Each system counts it, and it is not a third thing in the list.
+        expect(names(q).filter((n) => n.startsWith("Boardroom A") || n.startsWith("Annex")).every((n) => n.includes("1 component"))).toBe(true);
+      });
+
+      it("opens the one link from either row, and takes the focus back to the row used", async () => {
+        const q = await mount({ rels: { relationships: [boardroom, annex, shared] }, components: [...components, bar], fleet: inFleet("boardroom-a", "annex") });
+        fold(q, "Boardroom A");
+        fold(q, "Annex");
+        const [first, second] = things(q).filter((r) => r.querySelector("[data-also-in]")) as HTMLElement[];
+        for (const line of [second!, first!]) {
+          line.focus();
+          fireEvent.click(line);
+          const panel = await screen.findByTestId("related-panel");
+          expect(panel).toBeTruthy();
+          fireEvent.keyDown(panel, { key: "Escape" });
+          await waitFor(() => expect(screen.queryByTestId("related-panel")).toBeNull());
+          await waitFor(() => expect(document.activeElement).toBe(line));
+        }
+      });
+
+      it("keeps the arrow keys on one line, never jumping to its other line", async () => {
+        const q = await mount({ rels: { relationships: [boardroom, annex, shared] }, components: [...components, bar], fleet: inFleet("boardroom-a", "annex") });
+        fold(q, "Boardroom A");
+        fold(q, "Annex");
+        const all = things(q);
+        const at = all.findIndex((r) => r.querySelector("[data-also-in]"));
+        (all[at] as HTMLElement).focus();
+        fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+        expect(document.activeElement).toBe(all[at + 1]);
+        fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+        expect(document.activeElement).toBe(all[at]);
+      });
+
+      it("is under the linked system when the primary one is not linked, and with no mark when it is in one system", async () => {
+        const q = await mount({ rels: { relationships: [annex, shared] }, components: [...components, bar], fleet: inFleet("boardroom-a", "annex") });
+        fold(q, "Annex");
+        expect(names(q).map((n) => n.replace(/\s+/g, " "))).toEqual([expect.stringMatching(/^Annex/), expect.stringMatching(/^Baralso in Boardroom A\+1/)]);
+      });
+
+      it("heads both systems, unlinked, when neither is linked, and is last when it is in none", async () => {
+        const q = await mount({ rels: { relationships: [shared] }, components: [...components, bar], fleet: inFleet("boardroom-a", "annex") });
+        expect(names(q).map((n) => n.replace(/1 component.*/, ""))).toEqual(["Annex", "Boardroom A"]);
+        expect(names(q)).toHaveLength(2);
+        cleanup();
+        const none = await mount({ rels: { relationships: [shared] }, components: [...components, { ...bar, system_id: undefined, system_count: 0 }], fleet: [] });
+        expect(names(none)[0]).toMatch(/^Bar/);
+      });
+
+      it("counts a failing one in each system", async () => {
+        const q = await mount({ rels: { relationships: [boardroom, annex, shared] }, components: [...components, bar], fleet: inFleet("boardroom-a", "annex") });
+        expect(names(q).map((n) => /1 not healthy/.test(n))).toEqual([true, true]);
+      });
+
+      it("is a flat list once, with no mark, while a chip narrows the list", async () => {
+        const q = await mount({ rels: { relationships: [boardroom, annex, shared] }, components: [...components, bar], fleet: inFleet("boardroom-a", "annex") });
+        chip(q, "kind:=component");
+        await waitFor(() => expect(things(q)).toHaveLength(1));
+        expect(things(q)[0]!.querySelector("[data-also-in]")).toBeNull();
+      });
+
+      it("names only a system the reader can open: one the fleet view leaves out is not named", async () => {
+        const q = await mount({ rels: { relationships: [boardroom, shared] }, components: [...components, bar], fleet: inFleet("boardroom-a") });
+        fold(q, "Boardroom A");
+        expect(things(q).some((r) => r.querySelector("[data-also-in]"))).toBe(false);
+      });
+
+      it("is pending on both systems when a record waits for it", async () => {
+        const q = await mount({ rels: { relationships: [boardroom, annex] }, components: [...components, bar], fleet: inFleet("boardroom-a", "annex"), approvals: [approvalOf("dev-9", ["bar"])] });
+        expect(names(q).filter((n) => /1 pending/.test(n))).toHaveLength(2);
+      });
     });
 
     it("is walked with the arrows, and a tab stop at a time", async () => {

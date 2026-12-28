@@ -1,11 +1,13 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { Dynamic } from "@solidjs/web";
 import Popover from "./ui/Popover";
-import { CircleCheck, LayoutDashboard, OctagonX, Plus, TriangleAlert, resolveIcon } from "./icons";
+import { CircleCheck, OctagonX, Plus, TriangleAlert, resolveIcon } from "./icons";
+import SubjectIcon from "./SubjectIcon";
 import type { ComponentGroup, ComponentRow, Lights, LocationNode } from "../lib/outline";
 import { isOpenable, NO_COMPONENTS, looseOf, wornSystem } from "../lib/outline";
 import { HEALTH_HUE, type HealthState } from "../lib/health";
-import OutlineName from "./OutlineName";
+import OutlineName, { InSystems } from "./OutlineName";
+import AlsoIn from "./AlsoIn";
 import Tooltip from "./ui/Tooltip";
 import { CHEV, INDENT_VARS, TREE_HEAD, TREE_ROW, TREE_SELECTED, TreeChevron, guides, indentOf } from "./TreeRow";
 import { createTreeKeys } from "../lib/tree_keys";
@@ -129,8 +131,8 @@ export default function Outline(props: {
   onAdd: (locationId: string, kind: AddKind) => void;
   // The active alarm behind a component's light, when the caller has read one.
   issueOf?: (componentId: string) => string | undefined;
-  // The location the roots sit under, on its own page: its components in no
-  // system are rows too (#4099).
+  // The location the roots sit under, on its own page: the components it lists
+  // outside any system there are rows too (#4099, #4115).
   own?: LocationNode | null;
 }) {
   // What the row's + offers: a section per location the row stands for. A folded
@@ -236,6 +238,9 @@ export default function Outline(props: {
           const issue = () => { const x = r(); return x.kind === "component" ? props.issueOf?.(x.row.id) : undefined; };
           const isOpen = () => r().kind === "location" && props.expanded.has(node()!.id);
           const isSel = () => props.selected !== null && answersTo(r(), props.selected);
+          // A component that names its system takes the Type column too, which
+          // it leaves blank: the name of the system is what the row has to say.
+          const wide = () => comp()?.inSystems !== undefined;
           return (
             <div
               role="treeitem"
@@ -253,7 +258,7 @@ export default function Outline(props: {
               {/* A location the reader may not open has a name and nothing else, so
                   its name takes the whole row (ADR-3888): the locations above a
                   thing are what the row is there to say, and none is cut short. */}
-              <span class={["flex min-w-0 items-center gap-2 pr-4", { "col-span-full": plain() }]} style={indentOf(r().depth)}>
+              <span class={["flex min-w-0 items-center gap-2 pr-4", { "col-span-full": plain(), "col-span-2 @max-[40rem]:col-span-1": wide() }]} style={indentOf(r().depth)}>
                 <Show
                   when={r().kind === "location" && expandable(r())}
                   fallback={<span class="w-4 flex-none" aria-hidden="true" />}
@@ -305,7 +310,7 @@ export default function Outline(props: {
                   })()}
                 </Show>
                 <Show when={r().kind === "group"}>
-                  <span class="flex-none text-faint"><LayoutDashboard size={16} /></span>
+                  <span class="flex flex-none"><SubjectIcon kind="system" size={16} /></span>
                   <OutlineName kind="group" label={(r() as { group: ComponentGroup }).group.system!.label} />
                 </Show>
                 <Show when={r().kind === "component"}>
@@ -315,22 +320,17 @@ export default function Outline(props: {
                       <>
                         <span class="flex-none text-faint"><Dynamic component={resolveIcon(c().icon)} size={16} /></span>
                         <OutlineName kind="component" label={c().label} class="min-w-[4rem]" />
-                        {/* The chip gives way first, so the name stays readable beside it: it
-                            shrinks before the name does, and in a narrow outline it is a bare
-                            count whose title carries the systems. */}
-                        <Show when={c().also.length > 0}>
-                          <Tooltip as="span" class="shrink-[999] truncate rounded border border-base-content/15 px-1.5 text-[11px] leading-4 text-muted @max-[56rem]:px-1" data-also-in content={`Also in ${c().also.join(", ")}`}>
-                            <span class="@max-[56rem]:hidden">also in {c().also.join(", ")}</span>
-                            <span class="hidden @max-[56rem]:inline">+{c().also.length}</span>
-                          </Tooltip>
-                        </Show>
+                        <Show when={c().inSystems}>{(labels) => <InSystems labels={labels()} />}</Show>
+                        <AlsoIn systems={c().also} />
                       </>
                     );
                   })()}
                 </Show>
               </span>
               <Show when={!plain()}>
-                <span class={`truncate pr-4 text-muted ${ROOMY_ONLY}`}>{r().kind === "location" ? node()!.type : ""}</span>
+                <Show when={!wide()}>
+                  <span class={`truncate pr-4 text-muted ${ROOMY_ONLY}`}>{r().kind === "location" ? node()!.type : ""}</span>
+                </Show>
                 <span data-testid={r().kind === "location" && wornSystem(node()!) ? "standard" : undefined} class={`truncate pr-4 text-base-content/75 ${WIDE_ONLY}`}>
                   {r().kind === "location"
                     ? (wornSystem(node()!)?.standard ?? "")

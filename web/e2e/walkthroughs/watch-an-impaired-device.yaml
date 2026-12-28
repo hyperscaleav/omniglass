@@ -26,6 +26,7 @@
 # polls every 5s. The gap opens 8 to 12s after Save; the attribution clears
 # about 14s after Repair, once the window's start is past the change, and the
 # row may take a window more to read calm, so the wait for it allows 40s.
+lab: [shaping]
 setup:
   - put: '/components/hq-auditorium-1-dsp-1/impairment'
     body: { unplugged: false, latency_ms: 0, jitter_ms: 0, loss_pct: 0, rate_kbit: 0 }

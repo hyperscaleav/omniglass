@@ -8,7 +8,8 @@ import ListShell from "./ListShell";
 import Eyebrow from "./Eyebrow";
 import Button from "./Button";
 import Outline, { DetailText, HealthSlots, OUTLINE_COLS, NARROW_HIDDEN, OUTLINE_FRAME, WIDE_ONLY, type AddKind, type OpenTarget } from "./Outline";
-import { LayoutDashboard, Plus, resolveIcon } from "./icons";
+import { Plus, resolveIcon } from "./icons";
+import SubjectIcon from "./SubjectIcon";
 import { can, canFleet, useMe } from "../lib/auth";
 import { useBlades } from "../lib/blades";
 import { useDrawerAddress } from "../lib/drawer_address";
@@ -26,7 +27,7 @@ import { canHoldChildren } from "../lib/location_type_graph";
 import { ancestorsOf, buildOutline, entriesOf, rootAt, type OutlineEntry, type LocationNode, looseOf } from "../lib/outline";
 import { buildPredicate, parseChips, tagFilterKeys, type Chip, type FilterKey } from "../lib/predicate";
 import { ATTENTION, ATTENTION_CHIP, attentionCount, attentionParts, calmWords } from "../lib/attention";
-import OutlineName, { type NameKind } from "./OutlineName";
+import OutlineName, { InSystems, type NameKind } from "./OutlineName";
 import { describeError } from "../lib/format";
 import { entityLabel } from "../lib/entities";
 import Tooltip from "./ui/Tooltip";
@@ -141,7 +142,8 @@ export default function OutlineWorkspace(props: { rootId?: string; cards?: boole
     if (props.rootId) return root()?.children ?? [];
     return outline().unplaced ? [...outline().roots, outline().unplaced!] : outline().roots;
   });
-  // Rooted, the location's own components in no system are rows too (#4099).
+  // Rooted, the components the location lists outside any system there are rows
+  // too (#4099, #4115).
   const hasLoose = () => looseOf(root()).length > 0;
   const plainIds = createMemo(() => {
     const out = new Set<string>();
@@ -170,7 +172,7 @@ export default function OutlineWorkspace(props: { rootId?: string; cards?: boole
       { key: "type", type: "string", get: (e) => e.type, values: (es) => [...new Set(es.map((e) => e.type).filter(Boolean))].sort() },
       { key: "standard", type: "string", get: (e) => e.standard, values: (es) => [...new Set(es.map((e) => e.standard).filter(Boolean))].sort() },
       { key: "product", type: "string", get: (e) => e.product, values: (es) => [...new Set(es.map((e) => e.product).filter(Boolean))].sort() },
-      { key: "path", type: "string", hint: "substring", get: (e) => e.path.join(" / ") },
+      { key: "path", type: "string", hint: "substring", get: (e) => [e.path, ...(e.otherPaths ?? [])].map((p) => p.join(" / ")).join("\n") },
       ...tagFilterKeys<OutlineEntry>(tagNames, new Set(["name", "health", "type", "standard", "product", "path"])),
     ];
   });
@@ -449,7 +451,7 @@ export default function OutlineWorkspace(props: { rootId?: string; cards?: boole
       <Show when={!props.cards || !empty()}>
         <section data-testid="beneath" class="flex flex-col gap-2">
           <Show when={props.cards}>
-            <Eyebrow label="Beneath" hint="The locations inside this one and its components in no system, as Explore draws them. Locations are counted by the systems they hold." />
+            <Eyebrow label="Beneath" hint="The locations inside this one and the components placed here that no system here lists, as Explore draws them. Locations are counted by the systems they hold." />
           </Show>
           {content()}
         </section>
@@ -483,7 +485,7 @@ function Results(props: { entries: OutlineEntry[]; outlineRoots: LocationNode[];
       <For each={props.entries} keyed={(e) => `${e.kind}:${e.id}`}>
         {(e) => {
           const location = () => (e().kind === "location" ? findLocation(props.outlineRoots, e().id) : undefined);
-          const Icon = () => (e().kind === "system" ? LayoutDashboard : resolveIcon(location()?.icon || (e().kind === "component" ? "box" : "map-pin")));
+          const Icon = () => resolveIcon(location()?.icon || (e().kind === "component" ? "box" : "map-pin"));
           const nameKind = (): NameKind => e().kind;
           return (
             <Tooltip as="li"
@@ -498,7 +500,7 @@ function Results(props: { entries: OutlineEntry[]; outlineRoots: LocationNode[];
               }}
             >
               <span class="col-span-2 flex min-w-0 items-center gap-2 pr-4 @max-[40rem]:col-span-1">
-                <span class="flex-none text-faint"><Dynamic component={Icon()} size={16} /></span>
+                <span class="flex flex-none">{e().kind === "system" ? <SubjectIcon kind="system" size={16} /> : <span class="text-faint"><Dynamic component={Icon()} size={16} /></span>}</span>
                 <span class="flex min-w-0 items-baseline">
                   <Show when={e().name}>
                     {(name) => (
@@ -513,6 +515,7 @@ function Results(props: { entries: OutlineEntry[]; outlineRoots: LocationNode[];
                     <Show when={e().path.length > 0}><span class="mr-1.5 min-w-0 shrink-[999] truncate text-faint">{e().path.join(" / ")} /</span></Show>
                     <OutlineName kind={e().name ? "address" : nameKind()} label={e().label} class="min-w-0" />
                   </Tooltip>
+                  <Show when={e().inSystems}>{(labels) => <span class="ml-2 flex min-w-0"><InSystems labels={labels()} /></span>}</Show>
                 </span>
               </span>
               <span class={`truncate pr-4 text-base-content/75 ${WIDE_ONLY}`}>{e().kind === "component" ? e().product : e().standard}</span>
