@@ -28,7 +28,7 @@ import Vendors from "./Vendors";
 // and read the PATCH. "Someone else" is a second editor: the row changes on the
 // server, and is read again, after this editor opened it.
 
-const owner: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
+const owner: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 
 // Every read a catalog blade may make beside its own list.
 const beside: Table = {
