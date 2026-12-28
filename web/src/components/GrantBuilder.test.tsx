@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
+import { uuidFor } from "../lib/testids";
 import { createSignal } from "solid-js";
-import { render, fireEvent } from "../testing/render";
+import { render, fireEvent, flush } from "../testing/render";
 import GrantBuilder from "./GrantBuilder";
 import type { TreeNode } from "../lib/treeselect";
 import type { ExistingGrant } from "../lib/grantdraft";
@@ -95,6 +96,17 @@ describe("GrantBuilder", () => {
     expect(onSave.mock.calls[0][0]).toEqual({ adds: [], removes: [{ id: "g1", role: "viewer", scope_kind: "all" }] });
   });
 
+  it("says a role is already granted when the stored grant names it and the pick is its id", () => {
+    const stored: ExistingGrant[] = [{ id: "g1", role: "viewer", scope_kind: "all" }];
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const { getByRole, queryByText } = render(() => (
+      <GrantBuilder emptyText="none" userId="p1" current={stored} roles={[{ id: uuidFor("id-viewer"), name: "viewer", label: "Viewer", title: "" }]} entities={entities} scopeName={scopeName} canGrant canRevoke onSave={onSave} />
+    ));
+    typeEnter(getByRole("combobox"), "viewer");
+    typeEnter(getByRole("combobox"), "all");
+    expect(queryByText(/already granted/i)).toBeTruthy();
+  });
+
   it("undoes a marked removal, leaving nothing to save", () => {
     const current: ExistingGrant[] = [{ id: "g1", role: "viewer", scope_kind: "all" }];
     const { getByLabelText, queryByText } = mount(current);
@@ -175,6 +187,123 @@ describe("GrantBuilder", () => {
     // The id is still what is sent: a bare name can be ambiguous (ADR-0318).
     fireEvent.click(getByText("Save grants"));
     expect(onSave.mock.calls[0][0].adds[0].role).toBe(id);
+  });
+});
+
+// What is staged belongs to the person editing (#4192): the page reads again on
+// every tab switch, each time with new objects, and none of that may clear it.
+describe("GrantBuilder when the page reads again", () => {
+  // Real roles: a staged grant holds the role's id, a stored one its name.
+  const byId = [
+    { id: uuidFor("id-viewer"), name: "viewer", label: "Viewer", title: "" },
+    { id: uuidFor("id-operator"), name: "operator", label: "Operator", title: "" },
+  ];
+  const viewer = (id = "g1"): ExistingGrant => ({ id, role: "viewer", scope_kind: "all" });
+  const operator = (id = "g2"): ExistingGrant => ({ id, role: "operator", scope_kind: "all" });
+
+  function live(first: ExistingGrant[], rolePicks = byId) {
+    const [user, setUser] = createSignal({ id: "p1", grants: first });
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const utils = render(() => (
+      <GrantBuilder emptyText="none" userId={user().id} current={user().grants} roles={rolePicks} entities={entities} scopeName={scopeName} canGrant canRevoke onSave={onSave} />
+    ));
+    const reread = (grants: ExistingGrant[], id = "p1") => { setUser({ id, grants: grants.map((g) => ({ ...g })) }); flush(); };
+    return { onSave, reread, ...utils };
+  }
+  const stageOperator = (input: HTMLElement) => { typeEnter(input, "operator"); typeEnter(input, "all"); };
+
+  it("keeps a staged grant when nothing changed", () => {
+    const { reread, onSave, getByRole, getByText, queryByLabelText } = live([viewer()]);
+    stageOperator(getByRole("combobox"));
+    reread([viewer()]);
+    expect(queryByLabelText("Remove staged operator @ all")).toBeTruthy();
+    fireEvent.click(getByText("Save grants"));
+    expect(onSave.mock.calls[0][0].adds).toEqual([{ role: uuidFor("id-operator"), scope_kind: "all" }]);
+  });
+
+  it("keeps a staged grant and shows it beside one someone else added", () => {
+    const { reread, onSave, getByRole, getByText, queryByLabelText } = live([]);
+    stageOperator(getByRole("combobox"));
+    reread([viewer()]);
+    expect(queryByLabelText("Remove viewer @ all")).toBeTruthy();
+    expect(queryByLabelText("Remove staged operator @ all")).toBeTruthy();
+    fireEvent.click(getByText("Save grants"));
+    expect(onSave.mock.calls[0][0]).toEqual({ adds: [{ role: uuidFor("id-operator"), scope_kind: "all" }], removes: [] });
+  });
+
+  it("keeps a staged removal when someone else added a grant", () => {
+    const { reread, onSave, getByLabelText, getByText, queryByLabelText } = live([operator()]);
+    fireEvent.click(getByLabelText("Remove operator @ all"));
+    reread([operator(), viewer()]);
+    expect(queryByLabelText("Restore operator @ all")).toBeTruthy();
+    fireEvent.click(getByText("Save grants"));
+    expect(onSave.mock.calls[0][0]).toEqual({ adds: [], removes: [operator()] });
+  });
+
+  it("has nothing left to do when the grant to remove is already gone", () => {
+    const { reread, getByLabelText, queryByText, queryByLabelText } = live([operator(), viewer()]);
+    fireEvent.click(getByLabelText("Remove operator @ all"));
+    reread([viewer()]);
+    expect(queryByLabelText("Restore operator @ all")).toBeNull();
+    expect(queryByText("Save grants")).toBeNull();
+  });
+
+  it("removes a grant that was taken away and given back, by the id it has now", () => {
+    const { reread, onSave, getByLabelText, getByText } = live([operator("old")]);
+    fireEvent.click(getByLabelText("Remove operator @ all"));
+    reread([operator("new")]);
+    fireEvent.click(getByText("Save grants"));
+    expect(onSave.mock.calls[0][0].removes).toEqual([operator("new")]);
+  });
+
+  it("does not send a staged grant that is stored now", () => {
+    const { reread, getByRole, queryByText, queryByLabelText } = live([]);
+    stageOperator(getByRole("combobox"));
+    reread([operator()]);
+    expect(queryByLabelText("Remove staged operator @ all")).toBeNull();
+    expect(queryByLabelText("Remove operator @ all")).toBeTruthy();
+    expect(queryByText("Save grants")).toBeNull();
+  });
+
+  // The API names a stored grant's role without saying whose it is, so where two
+  // roles share a name the page cannot tell that the grant is there. It sends it,
+  // and the server says so if it is.
+  it("still sends a grant when two roles share its name", () => {
+    const twins = [...byId, { id: uuidFor("id-operator-local"), name: "operator", label: "Operator (ours)", title: "" }];
+    const { reread, onSave, getByRole, getByText } = live([], twins);
+    const input = getByRole("combobox");
+    typeEnter(input, "ours");
+    typeEnter(input, "all");
+    fireEvent.keyDown(input, { key: "Escape" });
+    reread([operator()]);
+    fireEvent.click(getByText("Save grants"));
+    expect(onSave.mock.calls[0][0].adds).toEqual([{ role: uuidFor("id-operator-local"), scope_kind: "all" }]);
+  });
+
+  it("keeps a grant that is half picked", () => {
+    const { reread, container, getByRole } = live([]);
+    typeEnter(getByRole("combobox"), "operator");
+    reread([viewer()]);
+    expect(container.textContent).toContain("operator @");
+  });
+
+  it("starts clean for another user", () => {
+    const { reread, getByRole, queryByLabelText, queryByText } = live([]);
+    stageOperator(getByRole("combobox"));
+    reread([viewer()], "p2");
+    expect(queryByLabelText("Remove staged operator @ all")).toBeNull();
+    expect(queryByText("Save grants")).toBeNull();
+  });
+
+  it("clears what is staged once it is saved, and keeps it when the save is refused", async () => {
+    const { onSave, getByRole, getByText, findByText, queryByLabelText } = live([]);
+    stageOperator(getByRole("combobox"));
+    onSave.mockRejectedValueOnce({ detail: "the server said no" });
+    fireEvent.click(getByText("Save grants"));
+    expect(await findByText(/the server said no/)).toBeTruthy();
+    expect(queryByLabelText("Remove staged operator @ all")).toBeTruthy();
+    fireEvent.click(getByText("Save grants"));
+    await vi.waitFor(() => expect(queryByLabelText("Remove staged operator @ all")).toBeNull());
   });
 });
 
