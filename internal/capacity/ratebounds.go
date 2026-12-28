@@ -11,8 +11,9 @@ import (
 // low end, and at the highest at the high end.
 //
 // A key's kind is two plain facts the catalog holds on any install: its lane
-// (property or metric) and whether a component rule reads its value (not
-// over a window or a variable), which is what makes a fault of it count. So
+// (property or metric) and whether a component rule bound to its product, or
+// to a transport, reads its value (not over a window or a variable), which is
+// what makes a fault of it count. So
 // there are at most four kinds. A fault is a faulted kind's alone: a key no
 // rule reads by value has no fault to count.
 //
@@ -47,15 +48,40 @@ type RateValue struct {
 	FaultS      float64 `json:"fault_s"`
 }
 
-// faultedKeys are the keys a component rule reads by value.
-func faultedKeys(snap CatalogSnapshot) map[string]bool {
-	out := map[string]bool{}
+// faulted is which keys a component rule reads by value, product by product.
+// A product's key is faulted when a rule bound to that product reads it, or
+// when a rule bound to a transport reads it: every component carries the
+// endpoint checks (bindsMember), and a member reads its product's own value
+// of a key before an endpoint's. An endpoint's key is faulted only when a
+// rule bound to a transport reads it.
+type faulted struct {
+	product  map[[2]string]bool // product, key
+	endpoint map[string]bool
+}
+
+func faultedKeys(snap CatalogSnapshot) faulted {
+	out := faulted{product: map[[2]string]bool{}, endpoint: map[string]bool{}}
+	landed := map[string]bool{}
+	for _, e := range snap.Endpoints {
+		landed[e.Key] = true
+	}
 	for _, r := range snap.ComponentRules {
-		if !r.ReadsTime {
-			out[r.Key] = true
+		if r.ReadsTime {
+			continue
+		}
+		for _, p := range r.Products {
+			out.product[[2]string{p, r.Key}] = true
+		}
+		if len(r.Transports) > 0 && landed[r.Key] {
+			out.endpoint[r.Key] = true
 		}
 	}
 	return out
+}
+
+// of is whether product's key is faulted.
+func (f faulted) of(product, key string) bool {
+	return f.product[[2]string{product, key}] || f.endpoint[key]
 }
 
 // RateBoundsOf are the bounds of each kind of key among the keys of the
@@ -74,7 +100,7 @@ func RateBoundsOf(snap CatalogSnapshot, standards []string) []RateBound {
 		}
 		for _, sl := range s.Slots {
 			for _, k := range products[sl.Product].Keys {
-				f := faulted[k.Key]
+				f := faulted.of(sl.Product, k.Key)
 				v := RateValue{SamplesPerS: k.SamplesPerS, ChangesPerS: k.ChangesPerS * k.Fault.upShare()}
 				if f {
 					v.FaultsPerS, v.FaultS = k.Fault.PerS, k.Fault.DurationS
@@ -204,7 +230,8 @@ func FillRates(snap CatalogSnapshot, bounds []RateBound, e RangeEnd) CatalogSnap
 		np := SnapshotProduct{Name: p.Name, Keys: make([]SnapshotKey, len(p.Keys))}
 		for j, k := range p.Keys {
 			nk := SnapshotKey{Key: k.Key, Lane: k.Lane}
-			nk.SamplesPerS, nk.ChangesPerS, nk.Fault = rateFor(bounds, k.Lane, faulted[k.Key], e).series(faulted[k.Key])
+			f := faulted.of(p.Name, k.Key)
+			nk.SamplesPerS, nk.ChangesPerS, nk.Fault = rateFor(bounds, k.Lane, f, e).series(f)
 			np.Keys[j] = nk
 		}
 		out.Products[i] = np
@@ -212,7 +239,8 @@ func FillRates(snap CatalogSnapshot, bounds []RateBound, e RangeEnd) CatalogSnap
 	out.Endpoints = make([]SnapshotEndpoint, len(snap.Endpoints))
 	for i, ep := range snap.Endpoints {
 		ne := SnapshotEndpoint{Key: ep.Key, Lane: ep.Lane, Share: ep.Share}
-		ne.SamplesPerS, ne.ChangesPerS, ne.Fault = rateFor(bounds, ep.Lane, faulted[ep.Key], e).series(faulted[ep.Key])
+		f := faulted.endpoint[ep.Key]
+		ne.SamplesPerS, ne.ChangesPerS, ne.Fault = rateFor(bounds, ep.Lane, f, e).series(f)
 		out.Endpoints[i] = ne
 	}
 	_, _, ruleFault := widest(bounds, true, e).series(true)

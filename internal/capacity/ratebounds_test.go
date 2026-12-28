@@ -27,8 +27,8 @@ func boundsSnapshot() CatalogSnapshot {
 			{Name: "other", Slots: []SnapshotSlot{{Name: "x", Product: "unbenched", Count: 1}}},
 		},
 		ComponentRules: []SnapshotComponentRule{
-			{Name: "power-off", Key: "power", Fires: true},
-			{Name: "hot", Key: "temp", ReadsTime: true},
+			{Name: "power-off", Key: "power", Fires: true, Products: []string{"display", "camera"}, Transports: []string{"icmp"}},
+			{Name: "hot", Key: "temp", ReadsTime: true, Products: []string{"display"}},
 		},
 		Endpoints: []SnapshotEndpoint{{Key: "power", Lane: LaneProperty, Share: 0.5}},
 	}
@@ -92,7 +92,7 @@ func TestAFillReadsEachRateFromItsKind(t *testing.T) {
 		t.Errorf("endpoint %+v", e)
 	}
 	// metric and faulted: no benched key of that kind.
-	snap.ComponentRules = append(snap.ComponentRules, SnapshotComponentRule{Name: "too-hot", Key: "temp"})
+	snap.ComponentRules = append(snap.ComponentRules, SnapshotComponentRule{Name: "too-hot", Key: "temp", Products: []string{"display"}})
 	if k := FillRates(snap, bounds, RangeHigh).Products[0].Keys[1]; k.SamplesPerS != 1.0/30 || k.Fault.PerS != 1.0/1230 {
 		t.Errorf("a kind with no bound %+v", k)
 	}
@@ -112,5 +112,50 @@ func TestRateBoundsRoundTripThroughTheTable(t *testing.T) {
 	bad.Low.SamplesPerS = bad.High.SamplesPerS * 2
 	if err := (PhaseModel{HeldOut: PhaseModelHeldOut{Verdict: VerdictProven}, RateBounds: []RateBound{bad}}).check(); err == nil {
 		t.Error("a low above its high passed the check")
+	}
+}
+
+// A key is faulted for a product only when a rule bound to that product, or
+// to a transport whose check lands the key, reads it by value. A rule bound
+// to another product does not make the key faulted here, and an endpoint key
+// is faulted only when a rule bound to a transport reads it.
+func TestAKeyIsFaultedOnlyForTheProductsItsRuleIsBoundTo(t *testing.T) {
+	t.Parallel()
+	snap := boundsSnapshot()
+	snap.ComponentRules[0].Products = []string{"camera"}
+	snap.ComponentRules[0].Transports = nil
+	got := RateBoundsOf(snap, []string{"room"})
+	want := []RateBound{
+		{Lane: LaneProperty, Faulted: false,
+			Low:  RateValue{SamplesPerS: 1.0 / 300},
+			High: RateValue{SamplesPerS: 1.0 / 30, ChangesPerS: displayChanges}},
+		{Lane: LaneProperty, Faulted: true,
+			Low:  RateValue{SamplesPerS: 1.0 / 300, FaultsPerS: 1.0 / 1500, FaultS: 600},
+			High: RateValue{SamplesPerS: 1.0 / 300, FaultsPerS: 1.0 / 1500, FaultS: 600}},
+		{Lane: LaneMetric, Faulted: false, Low: RateValue{SamplesPerS: 1.0 / 60, ChangesPerS: 1.0 / 60}, High: RateValue{SamplesPerS: 1.0 / 60, ChangesPerS: 1.0 / 60}},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("bound %d: got %+v, want %+v", i, got[i], want[i])
+		}
+	}
+	filled := FillRates(snap, got, RangeHigh)
+	if k := filled.Products[0].Keys[0]; k.Fault != (CatalogFault{}) {
+		t.Errorf("the display's power faulted with no rule bound to the display: %+v", k)
+	}
+	if k := filled.Products[1].Keys[0]; k.Fault.PerS == 0 {
+		t.Errorf("the camera's power did not fault: %+v", k)
+	}
+	if e := filled.Endpoints[0]; e.Fault != (CatalogFault{}) {
+		t.Errorf("the endpoint faulted with no rule bound to a transport: %+v", e)
+	}
+	// A rule bound to a transport reads the key on every product that reports
+	// it, since every component carries the endpoint.
+	snap.ComponentRules[0].Transports = []string{"icmp"}
+	if k := FillRates(snap, RateBoundsOf(snap, []string{"room"}), RangeHigh).Products[0].Keys[0]; k.Fault.PerS == 0 {
+		t.Errorf("a transport rule left the display's power steady: %+v", k)
 	}
 }
