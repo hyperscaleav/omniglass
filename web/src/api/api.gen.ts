@@ -11611,6 +11611,12 @@ export type RetentionSettings = {
      * @maximum 36500
      */
   trend_days: number;
+  /**
+     * Days a record that no live link names stays on its service's unmatched list after it was last heard, then goes, entirely when nothing it sent is stored; what it did send is kept as metrics, properties and logs are; at least 2, since when a record was last heard is kept to within a day
+     * @minimum 2
+     * @maximum 36500
+     */
+  unmatched_record_days: number;
 };
 
 export type RetryEndpointInputBody = {
@@ -21040,7 +21046,7 @@ export const getListUnmatchedRecordsUrl = (name: string,) => {
 }
 
 /**
- * A service reports records about other systems and components. A record's values land on the system or component its relationship (manages or schedules) names. A record with no relationship is about none of them yet: its values are kept, and it is listed here, one row per key and value, with how many samples named it, when it was first and last heard, what its samples carried, what the service says the thing is, the latest value of each metric and property it sent, and, when the service's driver matches records to components and systems, what it found for this one: one that fits is pending in GET /approvals. A component or system it found that the caller cannot read is counted, never named. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making a relationship for a record (POST /relationships) takes it off this list, and the values it sent since the relationship starts show on what it names. Only someone who may update the service sees the list, its values included: gated by component:update on it. Making a relationship takes more, on both of its ends: POST /relationships says what. A service outside the caller's read is a non-disclosing 404, and one it reads but cannot update a 403.
+ * A service reports records about other systems and components. A record's values land on the system or component its relationship (manages or schedules) names. A record with no relationship is about none of them yet: its values are kept, and it is listed here, one row per key and value, with how many samples named it, when it was first and last heard, what its samples carried, what the service says the thing is, the latest value of each metric and property it sent, and, when the service's driver matches records to components and systems, what it found for this one: one that fits is pending in GET /approvals. A component or system it found that the caller cannot read is counted, never named. A service keeps at most 1024, the least recently heard going first, and one not heard for its time to live (the retention.unmatched_record_days setting, seven days by default) goes, keeping what it sent for as long as metrics, properties and logs are kept. Making a relationship for a record (POST /relationships) takes it off this list, and the values it sent since the relationship starts show on what it names. Only someone who may update the service sees the list, its values included: gated by component:update on it. Making a relationship takes more, on both of its ends: POST /relationships says what. A service outside the caller's read is a non-disclosing 404, and one it reads but cannot update a 403.
  * @summary List the records a service reported that no relationship names
  */
 export const listUnmatchedRecords = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listUnmatchedRecordsResponse> => {

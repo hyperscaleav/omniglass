@@ -117,7 +117,7 @@ func (f fakeStore) LandBatch(context.Context, storage.IngestBatch) (storage.Land
 }
 func (f fakeStore) RetentionWindows(context.Context) (settings.RetentionSettings, error) {
 	return settings.RetentionSettings{MetricDays: 14, PropertyDays: 90, TrendDays: 730,
-		DebugLogDays: 3, InfoLogDays: 14, WarningLogDays: 30, ErrorLogDays: 90}, nil
+		DebugLogDays: 3, InfoLogDays: 14, WarningLogDays: 30, ErrorLogDays: 90, UnmatchedRecordDays: 7}, nil
 }
 func (f fakeStore) RetentionOverrides(context.Context) ([]storage.TypeRetention, error) {
 	return nil, nil
@@ -149,6 +149,10 @@ func (f fakeStore) AssistantSettings(context.Context) (settings.AssistantSetting
 	return settings.AssistantSettings{}, nil
 }
 func (f fakeStore) SettleRecordValues(context.Context) error { return nil }
+func (f fakeStore) PruneUnmatchedRecords(context.Context, time.Time, int) (int64, error) {
+	return 0, nil
+}
+
 func (f fakeStore) PruneRecords(context.Context, time.Time, int) (int64, error) {
 	return 0, nil
 }
