@@ -310,46 +310,16 @@ func TestASecretAndAnOutpostKeepTheirOwnChecks(t *testing.T) {
 		t.Errorf("a secret the caller may not bind answers %q, want secret:bind named", got)
 	}
 	deploy := f.who(f.at("deploy", "hq"))
-	a := strings.ReplaceAll(f.anyWay(deploy, attach("edge-1", "std-comm")), "std-comm", "NAME")
-	b := strings.ReplaceAll(f.anyWay(deploy, attach("edge-1", "no-such")), "no-such", "NAME")
+	a := strings.ReplaceAll(f.everyWay(deploy, attach("edge-1", "std-comm"), http.StatusUnprocessableEntity), "std-comm", "NAME")
+	b := strings.ReplaceAll(f.everyWay(deploy, attach("edge-1", "no-such"), http.StatusUnprocessableEntity), "no-such", "NAME")
 	if a != b {
 		t.Errorf("a secret the caller may not see answers %q and a missing one %q", a, b)
 	}
+	// An outpost that is not there refuses the whole create.
+	f.everyWay(f.who(append(places, everywhere("sr-endpoint"), everywhere("sr-bind"))...), attach("no-such", "std-comm"), http.StatusUnprocessableEntity)
 	if got := f.everyWay(f.who(places...), attach("edge-1", "std-comm"), http.StatusForbidden); !strings.Contains(got, "endpoint:create") {
 		t.Errorf("attaching without endpoint:create answers %q", got)
 	}
-}
-
-// anyWay is everyWay for a refusal whose status is not known ahead: it returns
-// the status with the words.
-func (f *slotRights) anyWay(tok string, body map[string]any) string {
-	f.t.Helper()
-	before := f.rows()
-	raw, err := json.Marshal(body)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	req, err := http.NewRequestWithContext(f.ctx, http.MethodPost, f.base+"/api/v1/systems", strings.NewReader(string(raw)))
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	req.Header.Set("Authorization", "Bearer "+tok)
-	req.Header.Set("Content-Type", "application/json")
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	defer res.Body.Close()
-	var out struct {
-		Detail string `json:"detail"`
-	}
-	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
-		f.t.Fatal(err)
-	}
-	if res.StatusCode < 400 || f.rows() != before {
-		f.t.Fatalf("answered %d, want a refusal that leaves nothing", res.StatusCode)
-	}
-	return res.Status + " " + out.Detail
 }
 
 // TestTheSameCreateTwiceTouchesNothing: creates carry no request key, so the

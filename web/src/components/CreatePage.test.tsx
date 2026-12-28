@@ -238,7 +238,7 @@ describe("CreatePage's From a standard (#3289, #3291)", () => {
   it("refuses submit while the caller lacks what the create writes, naming it", async () => {
     await mount("/systems/create", { ...admin, permissions: ["*:read", "system:create"] }, [mr55]);
     fireEvent.change(await fromStandard(), { target: { value: "mr55" } });
-    expect(await screen.findByTestId("start-missing")).toHaveTextContent("Creating a system with components needs component:create");
+    expect(await screen.findByTestId("start-missing")).toHaveTextContent("Starting this as filled in needs component:create.");
     expect(screen.getByRole("button", { name: "Create system" })).toBeDisabled();
     // With every slot left empty it is the plain create, which system:create alone admits.
     fireEvent.change(within(screen.getByTestId("standard-create-slots")).getByLabelText("Product for Main Display"), { target: { value: "" } });
