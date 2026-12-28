@@ -157,7 +157,7 @@ type createEndpointInput struct {
 		Transport string          `json:"transport,omitempty" doc:"A transport name from the built-in transports (GET /transports); the endpoint is named by it, unique within the component. Exactly one of transport (a bare probe endpoint) or driver (an attach) is set"`
 		Label     string          `json:"label,omitempty" maxLength:"200" doc:"What an operator reads in lists (Control processor). Settable here because the name is derived from the transport, so it says how the device is reached and never what the connection is for"`
 		Component *string         `json:"component,omitempty" doc:"Owning component, by name or id; omit for a server-hosted endpoint (needs an all-scoped grant)"`
-		Outpost   *string         `json:"outpost,omitempty" doc:"Outpost placement, by name or id. Omit it to leave the endpoint to the outpost bound above it, or to the server when nothing is bound there"`
+		Outpost   *string         `json:"outpost,omitempty" doc:"Outpost placement, by name or id. Omit it to leave the endpoint to the outpost bound above it, or to the server when nothing is bound there. Without a fleet-wide outpost:read it must be one that already serves a location or component you can read"`
 		Server    bool            `json:"pinned_to_server,omitempty" doc:"Pin the endpoint to the server: it is collected there on purpose, whatever is placed later. Not with outpost, and not on a webhook"`
 		Params    json.RawMessage `json:"params,omitempty" doc:"Address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss); an attach derives them from the inputs instead"`
 		Driver    *string         `json:"driver,omitempty" doc:"Attach this driver (by name or id): the spec derives the transport and params, and the endpoint's tasks derive from the spec's functions"`
@@ -169,7 +169,7 @@ type createEndpointInput struct {
 type updateEndpointInput struct {
 	Endpoint string `path:"endpoint" doc:"The endpoint, as <component>/<endpoint name> (the component by name, dotted address or uuid) or by its uuid. The slash is percent-encoded in a URL, as the CLI does" example:"boi.17c.415a.$comp.display-1/https"`
 	Body     struct {
-		Outpost   *string         `json:"outpost,omitempty" doc:"Pin the endpoint to an outpost, by name or id. An empty string clears the endpoint's own outpost pin, so it follows its location, component and platform bindings again. Not with pinned_to_server true"`
+		Outpost   *string         `json:"outpost,omitempty" doc:"Pin the endpoint to an outpost, by name or id. An empty string clears the endpoint's own outpost pin, so it follows its location, component and platform bindings again. Not with pinned_to_server true. Without a fleet-wide outpost:read it must be one that already serves a location or component you can read"`
 		Server    *bool           `json:"pinned_to_server,omitempty" doc:"true pins the endpoint to the server; false takes the server pin off, so the endpoint follows its bindings again. Not true together with outpost"`
 		Label     *string         `json:"label,omitempty" maxLength:"200" doc:"A new label; an empty string clears it, and the surface falls back to the derived name. Omit to leave it alone"`
 		Params    json.RawMessage `json:"params,omitempty" doc:"Replace the address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss). On a driver-attached endpoint only the timeout is set here: its address derives from its host and port inputs"`
@@ -291,6 +291,7 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 				// does (#3022).
 				ComponentRead:    a.scopeFor(ctx, "component", "read"),
 				SimulationUpdate: a.scopeFor(ctx, "simulation", "update"),
+				Choice:           a.outpostChoice(ctx),
 			}, a.scopeFor(ctx, "endpoint", "create"))
 			if err != nil {
 				return nil, a.mapEndpointWriteErr(ctx, gw, err)
@@ -347,6 +348,8 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 			CanAdmin:   use.CanAdmin,
 
 			SimulationUpdate: a.scopeFor(ctx, "simulation", "update"),
+
+			Choice: a.outpostChoice(ctx),
 		}, a.scopeFor(ctx, "endpoint", "read"), a.scopeFor(ctx, "endpoint", "update"))
 		if err != nil {
 			return nil, a.mapEndpointWriteErr(ctx, gw, err)

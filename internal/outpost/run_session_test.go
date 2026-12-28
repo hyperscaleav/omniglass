@@ -88,7 +88,7 @@ func TestOutpostHoldsASessionThroughADeviceOutage(t *testing.T) {
 	}
 	comp, drv, outpostName := "panel-1", "newtron-panel-nvp", "edge-s"
 	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-		Driver: &drv, Component: &comp, Outpost: &outpostName,
+		Driver: &drv, Component: &comp, Outpost: &outpostName, Choice: storage.AnyOutpost,
 		Inputs:     map[string]string{"host": panelIP, "port": fmt.Sprint(nvpPort)},
 		SecretRead: all, SecretBind: all, CanAdmin: true,
 	}, all)
@@ -262,7 +262,7 @@ func TestOutpostLandsPushedSamplesThroughARecover(t *testing.T) {
 	}
 	comp, drv, outpostName := "panel-2", "newtron-panel-nvp", "edge-l"
 	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-		Driver: &drv, Component: &comp, Outpost: &outpostName,
+		Driver: &drv, Component: &comp, Outpost: &outpostName, Choice: storage.AnyOutpost,
 		Inputs:     map[string]string{"host": panelIP, "port": fmt.Sprint(nvpPort)},
 		SecretRead: all, SecretBind: all, CanAdmin: true,
 	}, all)
@@ -545,7 +545,7 @@ func TestOutpostRestartHoldsFiftySessionsAndIsolatesAPanic(t *testing.T) {
 			t.Fatalf("create component: %v", err)
 		}
 		ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-			Driver: &drv, Component: &comp, Outpost: &outpostName,
+			Driver: &drv, Component: &comp, Outpost: &outpostName, Choice: storage.AnyOutpost,
 			Inputs:     map[string]string{"host": ip, "port": fmt.Sprint(port)},
 			SecretRead: all, SecretBind: all, CanAdmin: true,
 		}, all)

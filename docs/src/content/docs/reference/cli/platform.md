@@ -124,11 +124,11 @@ Set the platform's outpost
 omniglass platform outpost-binding set [flags]
 ```
 
-Sets the outpost that collects every unpinned endpoint no location or component binds: the floor of placement. One binding for the platform: this creates it or changes it. server_collects true makes the server collect, which is also what an install with no binding does. Gated by platform:update, the install-wide authority; a fleet-wide scope does not stand in for it.
+Sets the outpost that collects every unpinned endpoint no location or component binds: the floor of placement. One binding for the platform: this creates it or changes it. server_collects true makes the server collect, which is also what an install with no binding does. An outpost the caller may not choose answers as one that does not exist, a 422: without a fleet-wide outpost:read, choose one that already serves a location or component you can read. Gated by platform:update, the install-wide authority; a fleet-wide scope does not stand in for it.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--outpost` | string | (none) | The outpost that collects every unpinned endpoint under this owner, by name. Give this or server_collects, not both |
+| `--outpost` | string | (none) | The outpost that collects every unpinned endpoint under this owner, by name. Give this or server_collects, not both. Without a fleet-wide outpost:read it must be one that already serves a location or component you can read |
 | `--server-collects` | bool | `false` | true makes the server collect under this owner, whatever is bound above. Give this or outpost, not both |
 
 Example:

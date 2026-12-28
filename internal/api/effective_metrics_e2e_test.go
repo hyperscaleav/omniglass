@@ -177,7 +177,7 @@ func TestComponentMetricsNameTheShownEndpoint(t *testing.T) {
 	outpost := "edge"
 	for _, ep := range []struct{ transport, target string }{{"http", "10.0.0.1:80"}, {"tcp", "10.0.0.1:1710"}} {
 		if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-			Transport: ep.transport, Component: &comp.ID, Outpost: &outpost,
+			Transport: ep.transport, Component: &comp.ID, Outpost: &outpost, Choice: storage.AnyOutpost,
 			Params: []byte(`{"target":"` + ep.target + `"}`),
 		}, all); err != nil {
 			t.Fatalf("create %s endpoint: %v", ep.transport, err)

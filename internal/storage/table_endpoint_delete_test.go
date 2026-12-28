@@ -28,7 +28,7 @@ func TestADeletedEndpointsTableInstancesAgeOutLikeEndedOnes(t *testing.T) {
 		t.Fatalf("create the second driver: %v", err)
 	}
 	drv2, node, c := "rack-tcp", "edge-t", "rack-t"
-	if _, err := r.gw.CreateEndpoint(r.ctx, "", storage.EndpointSpec{Driver: &drv2, Component: &c, Outpost: &node,
+	if _, err := r.gw.CreateEndpoint(r.ctx, "", storage.EndpointSpec{Driver: &drv2, Component: &c, Outpost: &node, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": "10.0.0.2"}}, all); err != nil {
 		t.Fatalf("attach the second endpoint: %v", err)
 	}
@@ -126,7 +126,7 @@ func TestARecreatedEndpointKeepsTheSeriesItReadsAndNotTheOnesItDoesNot(t *testin
 		t.Fatalf("delete the endpoint: %v", err)
 	}
 	name, node, c := "rack-table", "edge-t", "rack-t"
-	if _, err := r.gw.CreateEndpoint(r.ctx, "", storage.EndpointSpec{Driver: &name, Component: &c, Outpost: &node,
+	if _, err := r.gw.CreateEndpoint(r.ctx, "", storage.EndpointSpec{Driver: &name, Component: &c, Outpost: &node, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": "10.0.0.1"}}, all); err != nil {
 		t.Fatalf("recreate the endpoint: %v", err)
 	}

@@ -60,7 +60,7 @@ func TestCollectionReferencesSurviveARename(t *testing.T) {
 	// the outpost. Creating it derives the reachability task, so the worklist below is
 	// the real resolved thing rather than a hand-built row.
 	iface, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-		Transport: "icmp", Component: strptr("old-codec"), Outpost: strptr("edge"),
+		Transport: "icmp", Component: strptr("old-codec"), Outpost: strptr("edge"), Choice: storage.AnyOutpost,
 		Params: []byte(`{"target":"10.0.0.1"}`)}, all)
 	if err != nil {
 		t.Fatalf("interface: %v", err)

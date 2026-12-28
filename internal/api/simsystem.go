@@ -318,7 +318,7 @@ func registerSimSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway,
 					SystemUpdate: a.scopeFor(ctx, "system", "update"), EndpointCreate: a.scopeFor(ctx, "endpoint", "create"),
 					SecretRead: use.Read, SecretBind: use.Bind, CanAdmin: use.CanAdmin,
 					ComponentRead: a.scopeFor(ctx, "component", "read"), ComponentUpdate: a.scopeFor(ctx, "component", "update"),
-					SimulationUpdate: a.scopeFor(ctx, "simulation", "update"),
+					SimulationUpdate: a.scopeFor(ctx, "simulation", "update"), OutpostRead: a.scopeFor(ctx, "outpost", "read"),
 				})
 				if err != nil {
 					return nil, mapSimSystemErr(err)

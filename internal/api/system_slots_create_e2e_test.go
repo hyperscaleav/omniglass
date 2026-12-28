@@ -358,7 +358,7 @@ func TestCreateSystemAimsOnlyAtASimulationInReach(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &other.ID, Outpost: &outpost,
+	if _, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &other.ID, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Params: []byte(`{"target":"127.60.0.2:51325"}`)}, all); err != nil {
 		t.Fatal(err)
 	}

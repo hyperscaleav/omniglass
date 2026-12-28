@@ -73,7 +73,7 @@ func newFanRig(t *testing.T) *fanRig {
 		t.Fatalf("create a driver emitting fan-speed[intake] and fan-speed[exhaust]: %v", err)
 	}
 	name, node, c := "fans", "edge", "rack-1"
-	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &name, Component: &c, Outpost: &node,
+	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &name, Component: &c, Outpost: &node, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": "10.0.0.1"}}, all); err != nil {
 		t.Fatalf("attach: %v", err)
 	}

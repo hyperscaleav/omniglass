@@ -1104,7 +1104,7 @@ type Gateway interface {
 	// system band). One binding per owner; a nil outpost means the server.
 	// ResolvePlacement is the per-component view down the cascade, the winner
 	// and the bindings it shadows.
-	SetOutpostBinding(ctx context.Context, actorID, kind, owner string, outpost *string, read, action scope.Set, canPlatform bool, use SecretUse) (*OutpostBinding, error)
+	SetOutpostBinding(ctx context.Context, actorID, kind, owner string, outpost *string, may OutpostChoice, read, action scope.Set, canPlatform bool, use SecretUse) (*OutpostBinding, error)
 	DeleteOutpostBinding(ctx context.Context, actorID, kind, owner string, read, action scope.Set, canPlatform bool, use SecretUse) error
 	// ResolveLocationPlacement is a location's effective placement from the
 	// same views routing uses (#3514).

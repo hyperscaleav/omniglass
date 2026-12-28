@@ -182,6 +182,12 @@ Setting a binding on a location needs `location:update` on that location, on a c
 pull their new worklists at once. Each endpoint and component read shows its `placement`: the outpost
 and what set it. Deleting an outpost deletes the bindings that named it.
 
+Which outposts you can name depends on your role
+([the rule](/concepts/access/identity-access/#which-outposts-you-may-choose)). With a role over the whole
+fleet, you can name any. With a role at one location or component, you can name an outpost that already
+serves a location or component you can open; any other name answers "outpost not found". If your location is new and has no
+outpost yet, ask someone with a role over the whole fleet to set the first one.
+
 Moving where an endpoint is collected sends its attached secrets to the new collector, so any write that
 does it also needs `secret:bind` over each secret: setting or removing a binding, moving a component or a
 location, clearing an endpoint's pin, and deleting an outpost that endpoints inherited. If you lack it, the

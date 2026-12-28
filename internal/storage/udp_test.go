@@ -23,7 +23,7 @@ func TestListenPortIsADriverInputAndMovesTheFingerprint(t *testing.T) {
 	t.Parallel()
 	f := newTLSFixture(t)
 	drv := "newtron-nvp-udp"
-	ep, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Driver: &drv, Component: &f.component, Outpost: &f.outpost,
+	ep, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Driver: &drv, Component: &f.component, Outpost: &f.outpost, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": "10.0.0.9"}, SecretRead: f.all, SecretBind: f.all}, f.all)
 	if err != nil {
 		t.Fatalf("attach newtron-nvp-udp: %v", err)
@@ -73,7 +73,7 @@ func TestListenPortIsADriverInputAndMovesTheFingerprint(t *testing.T) {
 func TestABareUDPEndpointsListenPortIsCheckedAtWrite(t *testing.T) {
 	t.Parallel()
 	f := newTLSFixture(t)
-	if _, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Transport: "udp", Component: &f.component, Outpost: &f.outpost,
+	if _, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Transport: "udp", Component: &f.component, Outpost: &f.outpost, Choice: storage.AnyOutpost,
 		Params: []byte(`{"target":"10.0.0.9:51327","listen-port":"any"}`)}, f.all); !errors.Is(err, storage.ErrEndpointParamsInvalid) || !strings.Contains(err.Error(), driver.ListenPortInput) {
 		t.Fatalf("a bare udp endpoint with listen port any = %v, want ErrEndpointParamsInvalid naming %s", err, driver.ListenPortInput)
 	}
@@ -84,7 +84,7 @@ func TestABareUDPEndpointsListenPortIsCheckedAtWrite(t *testing.T) {
 		if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: comp}, f.all, f.all, f.all, f.all, f.all); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Transport: "udp", Component: &comp, Outpost: &f.outpost,
+		if _, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Transport: "udp", Component: &comp, Outpost: &f.outpost, Choice: storage.AnyOutpost,
 			Params: []byte(`{"target":"10.0.0.9:51327","listen-port":` + good + `}`)}, f.all); err != nil {
 			t.Fatalf("a bare udp endpoint with listen port %s: %v", good, err)
 		}
@@ -108,7 +108,7 @@ func TestAUDPCommandDeliveryCarriesItsRetries(t *testing.T) {
 		t.Fatal(err)
 	}
 	for comp, drv := range map[string]string{f.component: "newtron-nvp-udp", other: "udp-no-retry"} {
-		if _, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &f.outpost,
+		if _, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &f.outpost, Choice: storage.AnyOutpost,
 			Inputs: map[string]string{"host": "10.0.0.9"}, SecretRead: f.all, SecretBind: f.all}, f.all); err != nil {
 			t.Fatalf("attach %s: %v", drv, err)
 		}

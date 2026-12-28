@@ -105,7 +105,7 @@ func TestAPinBeatsTheDriversDeclaration(t *testing.T) {
 		t.Fatal(err)
 	}
 	all := scope.Set{All: true}
-	if _, err := r.gw.UpdateEndpoint(context.Background(), "", r.snmp.ID, storage.EndpointPatch{Outpost: strptr("edge-b"), SecretRead: all, SecretBind: all, CanAdmin: true}, all, all); err != nil {
+	if _, err := r.gw.UpdateEndpoint(context.Background(), "", r.snmp.ID, storage.EndpointPatch{Outpost: strptr("edge-b"), Choice: storage.AnyOutpost, SecretRead: all, SecretBind: all, CanAdmin: true}, all, all); err != nil {
 		t.Fatal(err)
 	}
 	if p := r.placement(t); p.SourceKind != storage.PlacementPin || p.Outpost == nil || *p.Outpost != "edge-b" {
