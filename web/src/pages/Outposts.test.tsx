@@ -11,6 +11,7 @@ import { uuidFor } from "../lib/testids";
 import { toasts } from "../lib/toast";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { reply, serve, type Table, type Req } from "../testing/server";
+import { comeBack } from "../testing/tab";
 import { SignedIn } from "../testing/signed_in";
 import { revalidated } from "../lib/read";
 import { ago, freezeClock } from "../testing/clock";
@@ -356,5 +357,57 @@ describe("Outposts page", () => {
     fireEvent.input(name, { target: { value: "edge-hq-1" } });
     fireEvent.input(display, { target: { value: "HQ Closet Outpost 2" } });
     expect(name.value).toBe("edge-hq-1");
+  });
+});
+
+// What is typed into an outpost is the operator's until Save or Cancel (#4192):
+// the page reads the outposts again on every tab switch.
+describe("an outpost's edit and a tab switch", () => {
+  afterEach(() => window.history.pushState({}, "", "/"));
+
+  async function edit() {
+    window.history.pushState({}, "", "/outposts?n=edge-hq");
+    const patches: unknown[] = [];
+    const m = await mount(owner, false, { "PATCH /outposts/{name}": (req: Req) => { patches.push(req.body); return wire(seed[0]); } });
+    const blade = await screen.findByRole("dialog");
+    fireEvent.click(within(blade).getByLabelText("Edit"));
+    const label = () => within(blade).getByPlaceholderText("edge-hq") as HTMLInputElement;
+    const save = async () => {
+      fireEvent.click(within(blade).getByText("Save"));
+      await m.server.settle();
+      await waitFor(() => expect(within(blade).queryByText("Save")).toBeNull());
+    };
+    return { ...m, blade, label, save, patches };
+  }
+  const now = (o: Partial<Outpost>) => ({ outposts: [wire({ ...seed[0], ...o }), ...seed.slice(1).map(wire)] });
+
+  it("keeps a typed label and saves it", async () => {
+    const { server, label, save, patches } = await edit();
+    fireEvent.input(label(), { target: { value: "Lobby rack" } });
+    await comeBack(server);
+    expect(label().value).toBe("Lobby rack");
+    await save();
+    expect(patches).toEqual([{ label: "Lobby rack" }]);
+  });
+
+  it("keeps what was typed and leaves alone what someone else changed", async () => {
+    const { server, blade, label, save, patches } = await edit();
+    fireEvent.input(label(), { target: { value: "Lobby rack" } });
+    server.set("/outposts", now({ location: "east", description: "moved east" }));
+    await comeBack(server);
+    expect(label().value).toBe("Lobby rack");
+    expect((within(blade).getByPlaceholderText("HQ network closet") as HTMLTextAreaElement).value).toBe("moved east");
+    await save();
+    expect(patches).toEqual([{ label: "Lobby rack" }]);
+  });
+
+  it("Cancel drops what was typed", async () => {
+    const { server, blade, label, patches } = await edit();
+    fireEvent.input(label(), { target: { value: "Lobby rack" } });
+    await comeBack(server);
+    fireEvent.click(within(blade).getByText("Cancel"));
+    fireEvent.click(within(blade).getByLabelText("Edit"));
+    expect(label().value).toBe("HQ Edge Outpost");
+    expect(patches).toEqual([]);
   });
 });
