@@ -20,12 +20,8 @@ import (
 // TickEvery is how often a server runs a pass of the evaluation pipeline.
 const TickEvery = time.Second
 
-// maxPlannedLag is the furthest one server's planned start can be behind
-// another's reading of the time: a tick, and what plannedStart holds back.
-const maxPlannedLag = TickEvery + TickEvery/plannedSlack
-
-// plannedSlack is the part of a tick (one over it) that the planned starts
-// may drift behind the ticks before they are set again.
+// plannedSlack sets how far the planned starts may drift behind the ticks
+// before they are set again: a tick divided by it, 40 ms for a tick of 1 s.
 const plannedSlack = 25
 
 // tickSchedule is when a caller's ticks are due: every every from start, on

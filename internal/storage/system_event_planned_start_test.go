@@ -81,6 +81,19 @@ func (s *plannedServer) fail() {
 	}
 }
 
+// mark has the next pass evaluate the system, with nothing new reported.
+func (r *plannedRig) mark() {
+	r.t.Helper()
+	c, err := pgx.Connect(r.ctx, r.dsn)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer func() { _ = c.Close(context.Background()) }()
+	if _, err := c.Exec(r.ctx, `insert into system_event_rule_due (system_id) select distinct system_id from system_event_rule_state`); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
 // fired is how many times the rule has fired, whatever is open now.
 func (r *plannedRig) fired() int {
 	r.t.Helper()
@@ -195,4 +208,64 @@ func TestASystemRuleWaitSurvivesATakeover(t *testing.T) {
 	r.wantFired(2, "on the new server's first tick at or after its due time")
 	a.tick(5, 5*time.Millisecond)
 	r.wantFired(2, "after the first server's next pass")
+}
+
+// A long pass is planned, then waits for a system whose wait another writer
+// starts meanwhile, more than a tick after the pass's own planned start. The
+// wait keeps its start, so it still ends on time and not early.
+func TestAWaitStartedWhileAPassRunsIsNotCutShort(t *testing.T) {
+	t.Parallel()
+	r := newPlannedRig(t, 3*time.Second)
+	s := r.server(0, 0)
+	s.tick(0, 0)
+	s.fail()
+	s.tick(1, 10*time.Millisecond) // a wait, which the write below starts again
+	r.mark()
+	hold, err := pgx.Connect(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = hold.Close(context.Background()) }()
+	tx, err := hold.Begin(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(r.ctx, `select pg_advisory_xact_lock(hashtextextended('standard-rules:' || system_id::text, 0))
+		from (select distinct system_id from system_event_rule_state) s`); err != nil {
+		t.Fatal(err)
+	}
+	waitFor := lockWaiters(t, r.ctx, r.dsn)
+	passed := make(chan struct{})
+	go func() { defer close(passed); s.tick(2, 900*time.Millisecond) }() // planned for 2 s
+	waitFor(1, "the pass")
+	storagetest.StopClock(t, r.dsn, r.t0.Add(3600*time.Millisecond))
+	since := r.t0.Add(3500 * time.Millisecond)
+	if tag, err := tx.Exec(r.ctx, `update system_event_rule_state set since = $1, due_at = $2`, since, since.Add(3*time.Second)); err != nil || tag.RowsAffected() != 2 {
+		t.Fatalf("start the waits again: %v, %d rows, want 2", err, tag.RowsAffected())
+	}
+	if err := tx.Commit(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	<-passed
+	s.tick(5, 5*time.Millisecond)
+	s.tick(6, 5*time.Millisecond)
+	r.wantFired(0, "before the wait from 3.5 s was over")
+	s.tick(7, 5*time.Millisecond)
+	r.wantFired(2, "on the first tick at or after its due time")
+}
+
+// The database's clock is set back an hour inside a wait. The wait starts again
+// at the new time, and does not go on for the hour too.
+func TestAWaitStartsAgainWhenTheDatabasesClockIsSetBack(t *testing.T) {
+	t.Parallel()
+	r := newPlannedRig(t, 3*time.Second)
+	s := r.server(0, 0)
+	s.tick(0, 0)
+	s.fail()
+	s.tick(1, 0)
+	r.mark()
+	s.tick(-3600, 0)
+	r.wantFired(0, "before its wait was over")
+	s.tick(-3597, 0)
+	r.wantFired(2, "one wait after the clock was set")
 }

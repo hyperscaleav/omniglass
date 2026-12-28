@@ -1136,12 +1136,20 @@ func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r ev
 	if (action == rules.Fire && inForce) || (action == rules.Clear && !inForce) {
 		action = rules.Hold
 	}
-	// A planned start can be a little before a streak another writer began (a
-	// server whose ticks fall at another moment, a binding write, a server from
-	// before #3534): it goes on from its own start, never an earlier one, which
-	// would end its wait early. A start further ahead is a clock that was set.
-	if d := prev.Since.Sub(now); prev.Pending == action && d > 0 && d <= maxPlannedLag {
-		now = prev.Since
+	// A planned start can be before a streak another writer began (a server whose
+	// ticks fall at another moment, a binding write while this pass ran, a server
+	// from before #3534): the streak goes on from its own start, never an earlier
+	// one, which would end its wait early. Only a start the database's clock has
+	// not reached yet is not kept: that clock was set back. It is read as it is
+	// now, since this transaction can be older than the streak.
+	if prev.Pending == action && prev.Since.After(now) {
+		var clock time.Time
+		if err := tx.QueryRow(ctx, `select clock_timestamp()`).Scan(&clock); err != nil {
+			return fmt.Errorf("storage: read database time: %w", err)
+		}
+		if !prev.Since.After(clock) {
+			now = prev.Since
+		}
 	}
 	next, effect := rules.Step(prev, action, now, r.FireSustain, r.ClearSustain)
 	// The streak is written when it moved, or when the time it comes due moved
