@@ -119,7 +119,7 @@ to, so an editor never copies the stored rows into its draft and resets it when 
 editor keeps only the changes and lays them over the rows as they now read (`web/src/lib/staged.ts`). A changed route id
 keys a fresh Configure face, so one entity's half-typed edit never shows under another.
 
-One leave guard does that last part (`web/src/lib/leave_guard.ts`), so a page writes none of its own.
+One leave guard holds typed text and running saves (`web/src/lib/leave_guard.ts`), so a page writes none of its own.
 The Configure tab, each blade and each drawer register two facts: something is typed, and a save is
 out. Typed text is read off the fields themselves (`web/src/lib/drawerdraft.ts`), so a new form is
 covered with no wiring. While a panel or Configure is editing, a changed select, checkbox or picker
