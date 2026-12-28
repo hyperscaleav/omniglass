@@ -49,6 +49,24 @@ export function pct(ratio: number): string {
   return `${Math.round(p)}%`;
 }
 
+// forecastText is a queue's forecast as it reads on its bar: the evaluation
+// queue's priced range as "2% to 7%", else the one figure (#3621). Ends that
+// round to the same percent read as that one figure.
+export function forecastText(q: CapacityQueue): string | undefined {
+  const lo = q.forecast_utilization_low;
+  const hi = q.forecast_utilization_high;
+  if (lo !== undefined && hi !== undefined && pct(lo) !== pct(hi)) return `${pct(lo)} to ${pct(hi)}`;
+  if (q.forecast_utilization === undefined) return undefined;
+  return pct(q.forecast_utilization);
+}
+
+// rangeTip says what a forecast range means, for the queue's InfoTip; empty
+// when the forecast is one figure.
+export function rangeTip(q: CapacityQueue): string {
+  if (q.forecast_utilization_low === undefined || q.forecast_utilization_high === undefined) return "";
+  return "The forecast is a range: this install's rules priced at the lowest and highest rates the evaluation bench saw. The bar, headroom and limits read the high end.";
+}
+
 // A bar's fill, clamped: a forecast past 100 percent fills the bar, the label
 // still carries the real figure.
 export function barWidth(ratio: number): string {

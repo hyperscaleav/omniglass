@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { costHostsText, diskWhen, fmtCores, keepUpText, limitTip, missingGroups, notMeasuredName, planText, queueName, queueTip, targetText, toneOf, type CapacityQueue } from "./capacity";
+import { costHostsText, diskWhen, fmtCores, forecastText, keepUpText, limitTip, missingGroups, notMeasuredName, planText, queueName, queueTip, rangeTip, targetText, toneOf, type CapacityQueue } from "./capacity";
 
 // The not-yet-calibrated keys the lab's capacity read returned (#3281), in the
 // order the server lists them.
@@ -131,5 +131,22 @@ describe("keepUpText and targetText", () => {
     expect(tip).toContain("Target 70% is a fallback, not measured yet.");
     expect(tip).toContain("100% was measured flat out on the bench.");
     expect(limitTip(q({ target: 0.55, target_measured: true }))).toContain("Target 55% was measured on the bench.");
+  });
+});
+
+describe("forecastText", () => {
+  const q = (over: Partial<CapacityQueue>): CapacityQueue => ({ queue: "evaluation", bottleneck: false, calibrated: true, scale_action: "none", target_measured: false, max_measured: false, full_at_least: false, late_at_least: false, backlog_growing: false, ...over });
+  it("reads a priced range as low to high (#3621)", () => {
+    expect(forecastText(q({ forecast_utilization: 0.07, forecast_utilization_low: 0.02, forecast_utilization_high: 0.07 }))).toBe("2% to 7%");
+    expect(forecastText(q({ forecast_utilization: 0.07, forecast_utilization_low: 0.004, forecast_utilization_high: 0.07 }))).toBe("<1% to 7%");
+  });
+  it("reads one figure when both ends round the same, or there is no range", () => {
+    expect(forecastText(q({ forecast_utilization: 0.071, forecast_utilization_low: 0.069, forecast_utilization_high: 0.071 }))).toBe("7%");
+    expect(forecastText(q({ forecast_utilization: 0.85 }))).toBe("85%");
+    expect(forecastText(q({}))).toBeUndefined();
+  });
+  it("explains a range on the tip, and says nothing for one figure", () => {
+    expect(rangeTip(q({ forecast_utilization: 0.07, forecast_utilization_low: 0.02, forecast_utilization_high: 0.07 }))).toContain("read the high end");
+    expect(rangeTip(q({ forecast_utilization: 0.85 }))).toBe("");
   });
 });
