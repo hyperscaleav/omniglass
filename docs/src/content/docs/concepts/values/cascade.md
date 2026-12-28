@@ -25,8 +25,9 @@ band 3  component tree   chassis -> card                          (deepest wins,
 ```
 
 - **`platform` is a rung, not a floor.** It is an admin's decision for the whole install, written
-  only with the install-wide `platform:<action>` permission on top of the resource's own
-  ([ADR-0057](/developer/architecture/decisions/adr-0057/)).
+  only with `platform:<action>` from a grant over the whole install, on top of the resource's own
+  permission ([ADR-0057](/developer/architecture/decisions/adr-0057/),
+  [ADR-4209](/developer/architecture/decisions/adr-4209/)).
 - **There is no root location.** The location tree is a forest of tops, so a binding at one campus
   misses the next, and a top added next quarter starts uncovered. "Everything" is `platform`.
 - **Within a band, depth decides**: the nearest binding up the tree wins, weight-free.

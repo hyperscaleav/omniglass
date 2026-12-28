@@ -5,7 +5,7 @@ import PlatformServiceHours from "../components/PlatformServiceHours";
 import KVRow from "../components/KVRow";
 import { toast } from "../components/ui/Toast";
 import { RotateCcw, Save, Pencil, Check } from "../components/icons";
-import { useMe, can } from "../lib/auth";
+import { useMe, can, canChangePlatform } from "../lib/auth";
 import {
   PLATFORM_AUTHORITY_HINT,
   useSettings,
@@ -76,13 +76,13 @@ export default function Settings() {
   const restoreAll = useRestoreAllDefaults();
 
   // A settings write always lands at the platform tier, so the server gates all
-  // three write routes on platform:update (install-wide authority) on top of
-  // settings:update. The console gates the controls on BOTH, so an operator never
+  // three write routes on platform:update from a grant over the whole install, on
+  // top of settings:update. The console gates the controls on BOTH, so an operator never
   // earns a 403 from a control the console offered. Holding the resource half
   // without the tier half is the one state worth explaining: the page says which
   // capability is missing instead of going silently read-only.
   const canWriteSettings = () => can(me.data, "settings", "update");
-  const hasPlatformAuthority = () => can(me.data, "platform", "update");
+  const hasPlatformAuthority = () => canChangePlatform(me.data, "update");
   const canEdit = () => canWriteSettings() && hasPlatformAuthority();
   const platformGapExplained = () => canWriteSettings() && !hasPlatformAuthority();
 

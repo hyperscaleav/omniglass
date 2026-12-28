@@ -103,6 +103,7 @@ import (
 //	record presence         9, 10, 11
 //	server identity         9, 10, 11
 //	record prune            6 (service_record rows, by service, key and value)
+//	record time to live     6 (unmatched_record rows, then on their own service_record rows; passes over held ones)
 //	approval                2 for a system, 4, 5 key share when it moves a link, 6, 7, 8, 12, 13
 //	slot assign             2, 3 for a member or 4 for a service, 13
 //	slot unassign           2, 8, 13

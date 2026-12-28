@@ -77,6 +77,15 @@ describe("filterNav", () => {
   // outpost read over the whole fleet), so an outpost read held at some
   // locations neither shows the door nor opens the page, which names the
   // permission and that it must reach the whole fleet.
+  it("shows Audit, and opens its page, only for an audit read over the whole fleet", () => {
+    expect(section("Admin", ["audit:read:admin"])).toContain("Audit");
+    expect(section("Admin", ["audit:read:admin"], [])).not.toContain("Audit");
+    // A wide grant of another role does not make up for it.
+    expect(section("Admin", ["audit:read:admin", "*:read"], ["*:read"])).not.toContain("Audit");
+    expect(routeAllowed("/web/audit", navAllow(meWith(["audit:read:admin"])))).toBe(true);
+    expect(routeAllowed("/web/audit", navAllow(meWith(["audit:read:admin"], [])))).toBe(false);
+  });
+
   it("shows Outposts, and opens its page, only for an outpost read over the whole fleet", () => {
     expect(section("Admin", ["outpost:read"], [])).not.toContain("Outposts");
     expect(section("Admin", ["outpost:read"], ["outpost:read"])).toContain("Outposts");
