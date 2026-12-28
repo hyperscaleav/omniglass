@@ -1,3 +1,4 @@
+import OccurrenceFilters from "./OccurrenceFilters";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createSignal, Show } from "solid-js";
 import { render, screen, fireEvent, waitFor, within, flush } from "../testing/render";
@@ -520,6 +521,22 @@ describe("BladeStack and unsaved text", () => {
 
   beforeEach(() => resetConfirm());
   afterEach(() => { resetConfirm(); clearToasts(); });
+
+  it("closes at once after typing in a log filter, which is not a draft", () => {
+    const ctl = createBladeController();
+    const Body = () => <OccurrenceFilters kind="logs" filter={{}} onChange={() => {}} />;
+    render(() => <BladeStack controller={ctl} registry={{ thing: { Title: () => <>T</>, Body } }} />);
+    ctl.push({ kind: "thing", id: "1" });
+    flush();
+    const el = screen.getByLabelText("Message contains");
+    fireEvent.focusIn(el);
+    fireEvent.input(el, { target: { value: "boot" } });
+    flush();
+    fireEvent.keyDown(window, { key: "Escape" });
+    flush();
+    expect(asked()).toBeNull();
+    expect(asides().length).toBe(0);
+  });
 
   for (const [how, close] of ways) {
     it(`asks before ${how} drops typed text, and goes on Discard`, async () => {

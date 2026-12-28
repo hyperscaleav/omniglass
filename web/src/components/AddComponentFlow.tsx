@@ -68,6 +68,8 @@ import { can, useMe } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { entityLabel } from "../lib/entities";
 import { useNavigate, withBase } from "../lib/base";
+import { whenGone } from "../lib/leave_guard";
+import { pushToast, toast } from "../lib/toast";
 
 // AddComponentFlow (#2460): adding a component is one path that ends with data.
 // Six steps on one page: the product and the name, where it sits (system,
@@ -264,6 +266,12 @@ export default function AddComponentFlow(): JSX.Element {
   }
   createEffect(simulated, (s) => { if (s && param("simulated") === "1" && !d.inputs.host) useSimulated(); });
 
+  // The save can land after the person left (#4180): it says so and moves nobody.
+  const gone = whenGone();
+  const open = (component: string) => navigate(`/components/${encodeURIComponent(component)}?tab=telemetry`);
+  const landedLate = (component: string) =>
+    pushToast({ tone: "success", title: "Component created.", action: { label: "Open", onClick: () => open(component) } });
+
   async function commit() {
     setBusy(true);
     setErr(null);
@@ -304,6 +312,10 @@ export default function AddComponentFlow(): JSX.Element {
       // by) is not sent: the Where step said so, and the server would refuse it.
       const send = { ...draft, driver: sendsOwn() ? "" : draft.driver, system: mayBind() ? draft.system : "", slot: mayBind() ? draft.slot : "" };
       const made = sim ? await commitReplanning(send, IO, replan) : await commitFlow(send, IO);
+      if (gone()) {
+        await revalidated([componentsQuery.key, endpointsQuery.key, fleetViewQuery.key]);
+        return void landedLate(made.component);
+      }
       if (!made.endpoint) return await finish(made);
       // Saved means listed (#3881): the lists show it now, before its test.
       await revalidated([componentsQuery.key, endpointsQuery.key, fleetViewQuery.key]);
@@ -311,7 +323,15 @@ export default function AddComponentFlow(): JSX.Element {
       setCreated(made);
       setStep("test");
     } catch (e) {
-      if (e instanceof PartialSave) {
+      if (gone()) {
+        const kept = e instanceof PartialSave;
+        const why = describeError(kept ? e.cause : e);
+        if (kept) await revalidated([componentsQuery.key, endpointsQuery.key, fleetViewQuery.key]);
+        toast.error(kept ? "Component created, but not all of it was saved." : "The component was not saved.", {
+          body: () => why,
+          action: kept ? { label: "Open", onClick: () => open(e.made.component) } : undefined,
+        });
+      } else if (e instanceof PartialSave) {
         // Saved, but part of it was refused: the component is kept (ADR-3881.2),
         // and the Endpoint step is where the next save makes what is missing.
         setCreated(e.made);
@@ -369,7 +389,8 @@ export default function AddComponentFlow(): JSX.Element {
     if (!made) return;
     await revalidated([componentsQuery.key, fleetViewQuery.key]);
     // Its values are on Telemetry (#3093): the flow lands there.
-    navigate(`/components/${encodeURIComponent(made.component)}?tab=telemetry`);
+    if (gone()) landedLate(made.component);
+    else open(made.component);
   }
 
   const simServing = () =>
