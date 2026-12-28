@@ -337,31 +337,32 @@ func TestQueryCostOfReadingOneComponentOfAServiceWithThousands(t *testing.T) {
 	readsNoMore(t, r, "linked as materialized")
 }
 
-// Every landing of an unmatched record lets go of records long silent that keep
-// nothing. It must not read the ones that do keep something, linked once or
-// waiting for their retention, however many there are: none of them may go.
-func TestQueryCostOfLandingBesideSilentRecords(t *testing.T) {
+// The timed pass lets go of records long silent that keep nothing (#3773). It
+// must not read the ones that do keep something, linked once or waiting for
+// their retention, however many there are: none of them may go.
+func TestQueryCostOfExpiringBesideSilentRecords(t *testing.T) {
 	t.Parallel()
-	n := 0
 	r := querycost.Check(t, querycost.Path{
-		Name:         "land an unmatched record beside 25 silent records an item that keep their values",
+		Name:         "expire a record beside 25 silent records an item that keep their values",
 		LogEveryPlan: true,
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw, id := serviceOfRecords(t, db, items*25, items*10)
 			db.Exec(t, `update manages_relationship set ended_at = now()`)
 			db.Exec(t, `update service_record set heard_at = now() - interval '20 days', has_values = true`)
+			db.Exec(t, `insert into service_record (service_id, key_id, value, heard_at)
+				select $1::uuid, (select id from property_type where name = 'ucc-room-id'), 'quiet', now() - interval '20 days'`, id)
 			db.Exec(t, `analyze service_record`)
 			return func() error {
-				n++
-				now := time.Now()
-				_, err := gw.LandBatch(ctx, storage.IngestBatch{BatchID: fmt.Sprint("silent-", n), Writer: storage.PushWriter(),
-					Unmatched: []storage.UnmatchedRecordWrite{{ManagedByID: id, Key: "ucc-room-id", Value: "heard", Count: 1, FirstAt: now, LastAt: now}}})
+				n, err := gw.PruneUnmatchedRecords(ctx, time.Now().Add(-7*24*time.Hour), 1000)
+				if err == nil && n != 1 {
+					return fmt.Errorf("%d rows went, want the one that keeps nothing", n)
+				}
 				return err
 			}
 		},
 	})
-	readsNoMore(t, r, "with aged as")
+	readsNoMore(t, r, "delete from service_record s using doomed")
 }
 
 // Links approved together leave as many moves to work through. Each turn takes

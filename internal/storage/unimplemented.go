@@ -1485,6 +1485,10 @@ func (UnimplementedGateway) ResolveRecordOwners(context.Context, map[string][]Id
 	return nil, nil
 }
 func (UnimplementedGateway) SettleRecordValues(context.Context) error { return nil }
+func (UnimplementedGateway) PruneUnmatchedRecords(context.Context, time.Time, int) (int64, error) {
+	return 0, nil
+}
+
 func (UnimplementedGateway) PruneRecords(context.Context, time.Time, int) (int64, error) {
 	return 0, nil
 }

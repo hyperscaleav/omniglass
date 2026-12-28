@@ -117,6 +117,9 @@ type keyedContext struct {
 // Context method.
 type humaContext = huma.Context
 
+// Unwrap lets humachi.Unwrap reach the request behind it (refuseZeroBytes).
+func (c keyedContext) Unwrap() huma.Context { return c.humaContext }
+
 func (c keyedContext) Param(name string) string {
 	if id, ok := c.keys[name]; ok {
 		return id

@@ -167,7 +167,7 @@ func registerOutpostBindingRoutes(api huma.API, a *authenticator, gw storage.Gat
 		Summary:     "List placement bindings",
 		Description: "Lists the placement bindings the caller may read: a location's inside the caller's location read scope, a component's inside its component read scope, and the platform's with platform:read. Each says which outpost collects the unpinned endpoints under its owner (none: the server). Gated by location:read or component:read.",
 	}, []string{"location", "read"}, []string{"component", "read"}), "platform", "read"), func(ctx context.Context, _ *struct{}) (*listOutpostBindingsOutput, error) {
-		bs, err := gw.ListOutpostBindings(ctx, a.scopeFor(ctx, "location", "read"), a.scopeFor(ctx, "component", "read"), a.canPlatform(ctx, "read"))
+		bs, err := gw.ListOutpostBindings(ctx, a.scopeFor(ctx, "location", "read"), a.scopeFor(ctx, "component", "read"), a.allows(ctx, "platform", "read"))
 		if err != nil {
 			return nil, mapOutpostBindingErr(err)
 		}
@@ -327,7 +327,7 @@ func mapOutpostBindingErr(err error) error {
 	case errors.Is(err, storage.ErrSimAddressTaken):
 		return simAddressTakenByMove(err)
 	case errors.Is(err, storage.ErrOutpostBindingForbidden):
-		return huma.Error403Forbidden("writing at the platform tier requires platform:update")
+		return platformForbidden("update")
 	case errors.Is(err, storage.ErrOutpostNotFound):
 		return huma.Error422UnprocessableEntity("outpost not found")
 	case errors.Is(err, storage.ErrLocationNotFound), errors.Is(err, storage.ErrLocationForbidden):

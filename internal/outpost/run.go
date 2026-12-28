@@ -458,6 +458,7 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	// window's worth however late the housekeep tick takes it.
 	reportStart, reportSeed := time.Now(), phaseSeed(cfg.Name)
 	report := newCollectionReport(cfg.ReportEvery, reportSeed, reportStart)
+	report.requests = tally
 	// self is the outpost's account of itself (#1625): its dispatch, schedule,
 	// spool, sessions and process, sent as platform metrics in the outpost-self
 	// block of the batch each tick publishes, on the same window. It starts

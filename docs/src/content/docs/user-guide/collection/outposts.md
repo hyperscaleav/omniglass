@@ -157,7 +157,7 @@ omniglass location outpost-binding set <location> --outpost edge-1
 # Collect one component, and the components below it, on edge-2
 omniglass component outpost-binding set <component> --outpost edge-2
 
-# The platform-wide default (needs platform:update)
+# The platform-wide default (needs platform:update over the whole install)
 omniglass platform outpost-binding set --outpost edge-1
 
 # Take a binding away; the endpoints go back to what is above it
@@ -178,8 +178,8 @@ omniglass location outpost-binding set <location> --server-collects
 ```
 
 Setting a binding on a location needs `location:update` on that location, on a component needs
-`component:update` on it, and on the platform needs `platform:update`. The outposts whose work moved
-pull their new worklists at once. Each endpoint and component read shows its `placement`: the outpost
+`component:update` on it, and on the platform needs `platform:update` from a grant over the whole
+install. The outposts whose work moved pull their new worklists at once. Each endpoint and component read shows its `placement`: the outpost
 and what set it. Deleting an outpost deletes the bindings that named it.
 
 Which outposts you can name depends on your role

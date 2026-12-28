@@ -43,6 +43,41 @@ export function isDenied(err: unknown): boolean {
   return denied.has(err) || (err as { status?: unknown }).status === 403;
 }
 
+// A lost answer is not a refusal (#4185). A refusal is the server's reply, and
+// keeps the server's own words. A lost answer is a request with no reply (no
+// network, a dropped connection), so nobody knows whether a write landed. It is
+// told apart here, the one transport, and thrown with its words as the detail
+// every surface already reads. A request that saves nothing says less.
+const NOT_REACHED = "The server could not be reached.";
+export class NoAnswerError extends Error {
+  readonly detail: string;
+  constructor(mayHaveSaved: boolean, cause: unknown) {
+    const detail = mayHaveSaved ? `${NOT_REACHED} This may or may not have been saved. Check before you try again.` : NOT_REACHED;
+    super(detail, { cause });
+    this.detail = detail;
+  }
+}
+
+// The POSTs that save nothing: a draft, a preview, a check, a sum, a read of a
+// value, and signing in. A POST not listed here gets the careful words.
+const SAVES_NOTHING = /(:renderLabel|:preview|:previewDelete|:plan|:checkName|:testDraft|:validate|:size|:reveal|:copy|\/views:run|\/polls\/[^/]+:run|\/auth\/(login|guest))$/;
+function mayHaveSaved(method: string, url: string, body: BodyInit | null | undefined): boolean {
+  if (method === "GET" || method === "HEAD") return false;
+  if (SAVES_NOTHING.test(url.split("?")[0])) return false;
+  return !(typeof body === "string" && body.includes('"validate_only":true'));
+}
+
+// answered waits for part of the server's reply, and turns its loss into a
+// NoAnswerError. A request the console called off (abort) is left as it is.
+async function answered<T>(reply: Promise<T>, url: string, init: RequestInit): Promise<T> {
+  try {
+    return await reply;
+  } catch (e) {
+    if ((e as { name?: string } | null)?.name === "AbortError") throw e;
+    throw new NoAnswerError(mayHaveSaved((init.method ?? "GET").toUpperCase(), url, init.body), e);
+  }
+}
+
 // onUnauthorized fires when a request to a protected route is rejected with 401,
 // which means a session that WAS valid has ended (expired, revoked by a password
 // reset, or the account locked out). The app registers a handler (in index.tsx)
@@ -71,7 +106,7 @@ async function send(url: string, init: RequestInit): Promise<{ request: Request;
   const request = new Request(`${BASE_URL}${url}`, { redirect: "follow", ...init, credentials: "include" });
   const token = getToken();
   if (token) request.headers.set("Authorization", `Bearer ${token}`);
-  const response = await globalThis.fetch(request);
+  const response = await answered(globalThis.fetch(request), url, init);
   if (response.status === 401 && !isAuthEndpoint(request.url)) onUnauthorized?.();
   return { request, response };
 }
@@ -86,7 +121,7 @@ export async function sendRaw(url: string, init: RequestInit): Promise<Response>
 // each of them goes through send and returns orval's { data, status, headers }.
 export async function ogFetch<T>(url: string, init: RequestInit): Promise<T> {
   const { response } = await send(url, init);
-  const text = [204, 205, 304].includes(response.status) ? "" : await response.text();
+  const text = [204, 205, 304].includes(response.status) ? "" : await answered(response.text(), url, init);
   const data = text ? JSON.parse(text) : {};
   return { data, status: response.status, headers: response.headers } as T;
 }
@@ -137,18 +172,15 @@ async function call(method: string, route: string, init: { params?: Params; body
   const { params = {}, body, ...rest } = init;
   const headers = new Headers(rest.headers);
   if (body !== undefined && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
-  const { request, response } = await send(routeUrl(route, params), {
-    ...rest,
-    method,
-    headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  const url = routeUrl(route, params);
+  const sent = { ...rest, method, headers, body: body === undefined ? undefined : JSON.stringify(body) };
+  const { request, response } = await send(url, sent);
   const length = response.headers.get("Content-Length");
   const chunked = response.headers.get("Transfer-Encoding")?.includes("chunked");
   if (response.status === 204 || request.method === "HEAD" || (length === "0" && !chunked)) {
     return response.ok ? { data: undefined, response } : { error: undefined, response };
   }
-  const text = await response.text();
+  const text = await answered(response.text(), url, sent);
   if (response.ok) return { data: text ? JSON.parse(text) : undefined, response };
   let error: unknown = text;
   try {

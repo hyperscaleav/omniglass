@@ -1111,7 +1111,8 @@ standards:
 // takes commands), every divisible-conference system's video-bar fill for
 // its control socket (the bar talks over two protocols), every people-counter
 // fill for its raw-TCP head-count band (#2757), every conference PDU for its
-// switching face (#2915, so a console reboots an outlet), and no other fill
+// switching face (#2915, so a console reboots an outlet), every conference switch for its
+// web API (#4168, so a console turns a port's power off and on), and no other fill
 // of any system is.
 func TestCorporateControlsOnlyTheBoardroomDisplaysAndConferenceBars(t *testing.T) {
 	m, cat := corporate(t)
@@ -1126,8 +1127,9 @@ func TestCorporateControlsOnlyTheBoardroomDisplaysAndConferenceBars(t *testing.T
 			bar := s.Standard == "divisible-conference" && f.Slot == "video-bar"
 			counter := s.Standard == "divisible-conference" && f.Slot == "people-counter"
 			pdu := s.Standard == "divisible-conference" && f.Slot == "power"
-			if f.Control != (display || bar || counter || pdu) {
-				t.Fatalf("system %s (%s) slot %s: control = %v, want %v", s.Name, s.Standard, f.Slot, f.Control, display || bar || counter || pdu)
+			sw := s.Standard == "divisible-conference" && f.Slot == "network-switch"
+			if f.Control != (display || bar || counter || pdu || sw) {
+				t.Fatalf("system %s (%s) slot %s: control = %v, want %v", s.Name, s.Standard, f.Slot, f.Control, display || bar || counter || pdu || sw)
 			}
 			if display {
 				boardrooms++

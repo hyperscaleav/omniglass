@@ -155,8 +155,8 @@ func TestAnOutpostIsChosenFromThoseThatServeYourPlaces(t *testing.T) {
 		"deploy on the location":    {yours, no, yours, yours, yours, no, no},
 		"deploy on the component":   {yours, yours, no, no, gone, yours, no},
 		"deploy everywhere":         {any, any, any, any, any, any, no},
-		"admin on the location":     {yours, no, yours, yours, yours, no, yours},
-		"admin on the component":    {yours, yours, no, no, gone, yours, yours},
+		"admin on the location":     {yours, no, yours, yours, yours, no, no},
+		"admin on the component":    {yours, yours, no, no, gone, yours, no},
 		"admin everywhere":          {any, any, any, any, any, any, any},
 		"owner everywhere":          {any, any, any, any, any, any, any},
 	}
@@ -271,10 +271,11 @@ func TestWhatServesAPlace(t *testing.T) {
 	binds(room, roomBinding, "edge-2", refused)
 
 	// The binding already there, sent again, is no new choice, even where it
-	// serves none of the caller's places.
-	adminHQ := f.tok["admin on the location"]
-	binds(f.owner, "/locations/hq/outpost-binding", "edge-1", http.StatusOK)
-	binds(adminHQ, "/platform/outpost-binding", "edge-2", http.StatusOK)
+	// serves none of the caller's places. This role may change the platform's
+	// value and reads no outpost.
+	setter := userWithGrants(t, f.ctx, f.dsn, "choice-setter", []grant{{role: "platform-setter", scopeKind: "all"}})
+	binds(setter, "/platform/outpost-binding", "edge-2", http.StatusOK)
+	binds(setter, "/platform/outpost-binding", "edge-1", refused)
 }
 
 // TestOutpostToolsTakeAFleetWideOutpostRead: running a driver preview through an
