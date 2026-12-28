@@ -327,8 +327,8 @@ reach: a parent's reboot holds none of its children for being its children.
 
 ### Dependency edges: what a component needs, apart from where it sits
 
-What a component **needs** is a separate fact from where it sits: a `component_dependency` row from
-the dependent to its upstream, of one kind.
+What a component **needs** is a separate fact from where it sits: an edge from the dependent to its
+upstream, of one kind.
 
 | Kind | Reads as | What it widens |
 |---|---|---|
@@ -345,7 +345,7 @@ A `power` edge names its outlet and no other kind does; a `path` edge may name t
 `port` (#2875) and no other kind does; a `signal` edge names its `role` and no other kind does
 (#3099); one pair may carry several kinds (a decoder's switch is both its management path and its
 stream's transport); a component never depends on itself; an edge that would close
-a cycle within its kind is refused; deleting either end deletes the edge.
+a cycle within its kind is refused; deleting either component deletes the edge.
 Recording one costs `component:update` on the dependent and `component:read` on the upstream. The
 edges feed a disruptive command's [hold set](/concepts/telemetry/commands/#the-hold-set-follows-dependency-edges).
 
@@ -369,9 +369,40 @@ Every kind also says which alarm caused which. When a component stops answering,
 `power`, `host` or `path` stops answering because of it, and what it feeds by `signal` has no signal
 because of it. Any other alarm on the dependent stands alone
 ([the causes Omniglass knows](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).
-A `signal` edge exists for that alone: its role says what flows, and every role behaves the same.
+A `signal` edge exists for that alone. Its role says what flows. An edge with the role `control` explains no
+alarm: a control processor sends a display commands, not a picture, so when the processor goes down the
+display's missing signal has some other cause.
 
-<SchemaTable table="component_dependency" notes={{ component_id: 'The dependent', upstream_id: 'What it depends on', outlet: 'The upstream outlet that feeds it; power edges only', port: "The upstream's port it is plugged into; path edges only, optional", signal: 'What flows from the upstream, the edge\'s role (media, audio or control); signal edges only, required there' }} />
+#### How an edge is stored
+
+A `power`, `path` or `signal` edge is stored as a **connection**: one cable or link, from an output on one component to
+an input on another ([ADR-3752](/developer/architecture/decisions/adr-3752/)). Each kind of connection
+says what it is made of and which protocols it carries:
+
+| Edge | Kind of connection | Carries |
+|---|---|---|
+| `power` | `power-cord` | `ac_power` |
+| `path` | `network-link` | `network` |
+| `signal`, role `media` | `hdmi-cable` | `video` and `audio` |
+| `signal`, role `audio` | `speaker-wire` | `audio` |
+| `signal`, role `control` | `rs232-control` | `rs232_control` |
+
+**Carrying is not depending.** Data flows both ways on a network cable, yet only one end needs the other. So each
+protocol on a connection says two things: which way it flows, and which end provides it. The other end depends on
+the one that provides it. A protocol that neither end provides joins nothing.
+
+An input port takes one connection at a time. When you accept a proposal that puts a component on another port, the
+old connection ends and a new one is made. The ended one keeps its row, so what was plugged in before is not lost.
+
+<SchemaTable table="connection_relationship" notes={{ from_component_id: 'What feeds, or leads to, the other end', from_port: 'The outlet or switch port it leaves from; empty when nobody named it', to_component_id: 'The dependent, in every edge above', to_port: 'The input it goes into; no edge names one today, so it is empty', reached_through: 'Whether the far end is polled through the near one, so its polls wait while that one does not answer', ended_at: 'When it was removed or moved; empty while it is live' }} />
+
+A `host` edge is no cable, so it stays in a table of its own:
+
+<SchemaTable table="component_dependency" notes={{ component_id: 'The dependent', upstream_id: 'What it runs on', kind: 'Always host' }} />
+
+Alarms, holds and polling all read one more table, `connection_edge`. It holds one row for each protocol one component
+depends on another for, worked out from both tables above and written with them. An HDMI cable has two rows there,
+one for the picture and one for the sound.
 
 ### Proposed dependencies: discovery proposes, an operator decides
 
