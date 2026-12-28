@@ -27,8 +27,8 @@ refs: [3752, 3624, 3779, 3808, 2895, 1652, 1648, 2875, 3635, 3663]
      provider. The host links, which stay in `component_dependency` until
      [#3635](https://github.com/hyperscaleav/omniglass/issues/3635), are copied in. The choice of an
      alarm's cause, the hold sets, the path gate and the simulator's wiring read it and nothing
-     else, so no read joins two stores. A cable with two protocols has two rows, so a read that wants pairs asks
-     for each pair once, through one shared helper.
+     else, so no read joins two stores. A cable with two protocols has two rows, so a read that wants pairs must
+     ask for each pair once.
   4. **One write rule, in Go.** A new connection is made, or takes the place of the one there, or is
      refused. Two connections cannot share a known input port, nor join the same two components for the
      same protocol while either names no input port. A person's write is then refused, and an accepted
@@ -37,10 +37,12 @@ refs: [3752, 3624, 3779, 3808, 2895, 1652, 1648, 2875, 3635, 3663]
      for the input port, and another for a pair with no input port.
   5. **A control link explains no missing signal.** It carries commands, not a picture. This amends
      [ADR-2895](/developer/architecture/decisions/adr-2895/), where every role behaved the same.
-     An open alarm that named such a cause is checked again after the upgrade.
+     An open alarm that named such a cause is checked again after the upgrade, loses it, and people are
+     told about the alarm.
   6. **The dependency routes stay as they were.** They read and write the same words, and their audit rows keep
      the name `component_dependency`. An accepted move is one update, on the link that ended, and
-     names the connection that took its place.
+     names the connection that took its place. The move answers with that connection, so its id and
+     its creation time are new. Before, the old row was changed in place and kept both.
 - **Rejected:**
   - A trigger on the old table that keeps the new ones in step. Two shapes would hold the same fact,
     and the rule for who may move a link would live in SQL.

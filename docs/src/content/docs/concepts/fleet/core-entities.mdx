@@ -391,8 +391,9 @@ says what it is made of and which protocols it carries:
 protocol on a connection says two things: which way it flows, and which end provides it. The other end depends on
 the one that provides it. A protocol that neither end provides joins nothing.
 
-An input port takes one connection at a time. When you accept a proposal that puts a component on another port, the
-old connection ends and a new one is made. The ended one keeps its row, so what was plugged in before is not lost.
+An input port takes one connection at a time. When you accept a proposal that puts a component on another port of
+the same switch, the old connection ends and a new one is made. The ended one keeps its row, so what was plugged in
+before is not lost.
 
 <SchemaTable table="connection_relationship" notes={{ from_component_id: 'What feeds, or leads to, the other end', from_port: 'The outlet or switch port it leaves from; empty when nobody named it', to_component_id: 'The dependent, in every edge above', to_port: 'The input it goes into; no edge names one today, so it is empty', reached_through: 'Whether the far end is polled through the near one, so its polls wait while that one does not answer', ended_at: 'When it was removed or moved; empty while it is live' }} />
 
