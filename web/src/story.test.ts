@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { CLIP_END, CLIP_START } from "../e2e/walkthroughpr.mjs";
 import {
   MAX_VISIBLE_LINES,
+  breakingProblem,
   checkBody,
   hasClip,
   sentences,
@@ -48,6 +49,41 @@ const good = (top: string, middle = [CLIP_START, CLIP, CLIP_END].join("\n")) =>
 
 const SUMMARY =
   "A PR now opens with a few plain sentences and a short video. Everything else is folded away. A reviewer gets the point in a minute.";
+
+// The release notes are built from PR titles alone, so a breaking change the text
+// tells and the title does not is left out of them (#4146).
+describe("breakingProblem", () => {
+  const LINE = "BREAKING CHANGE: the alarm field `old` is now `new`.";
+
+  it("refuses a body that tells a breaking change under a title with no !", () => {
+    const said = breakingProblem("fix: the alarm field has a new name", `Text.\n\n${LINE}\n`);
+    expect(said).toContain('"fix!: the alarm field has a new name"');
+  });
+
+  it.each([
+    ["inside a fold", `<details>\n\n${LINE}\n\n</details>`],
+    ["in bold", "**BREAKING CHANGE:** a field is gone."],
+    ["in a list", "- BREAKING CHANGE: a field is gone."],
+    ["with a hyphen", "BREAKING-CHANGE: a field is gone."],
+  ])("finds the line %s", (_where, body) => {
+    expect(breakingProblem("feat: a new name", body)).not.toBeNull();
+  });
+
+  it("keeps a scope where it was", () => {
+    expect(breakingProblem("feat(api): a new name", LINE)).toContain('"feat(api)!: a new name"');
+  });
+
+  it("passes a title with !, a body with no such line, and one that only shows it in a code block", () => {
+    expect(breakingProblem("feat!: a new name", LINE)).toBeNull();
+    expect(breakingProblem("feat(api)!: a new name", LINE)).toBeNull();
+    expect(breakingProblem("feat: a new name", "Nothing breaks. No BREAKING CHANGE: here.")).toBeNull();
+    expect(breakingProblem("docs: how to write one", `\`\`\`\n${LINE}\n\`\`\``)).toBeNull();
+  });
+
+  it("says nothing when no title is given, as when a body is checked by hand", () => {
+    expect(breakingProblem("", LINE)).toBeNull();
+  });
+});
 
 describe("checkBody", () => {
   it("passes a body with a plain summary, a story clip, Needs you, Risk and folded details", () => {
