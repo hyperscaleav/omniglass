@@ -18,6 +18,7 @@ import {
   idProblem,
   parseWalkthrough,
   runSetup,
+  awaitShaping,
   setupBudget,
   probeTimeout,
   setupCollisions,
@@ -304,10 +305,78 @@ describe("walkthrough lab", () => {
     expect(ok(done, { lab: ["sso"] }).lab).toEqual(["sso"]);
   });
   it("refuses a need outside the list, a repeat, or a list that is not one", () => {
-    expect(bad({ title: "T", steps: done, lab: ["kafka"] })).toContain('w.yaml: lab: unknown need "kafka" (one of sso)');
+    expect(bad({ title: "T", steps: done, lab: ["kafka"] })).toContain('w.yaml: lab: unknown need "kafka" (one of sso, shaping)');
     expect(bad({ title: "T", steps: done, lab: ["sso", "sso"] })).toContain("w.yaml: lab: sso is listed twice");
-    expect(bad({ title: "T", steps: done, lab: "sso" })).toContain("w.yaml: lab must be a list drawn from sso");
-    expect(bad({ title: "T", steps: done, lab: [] })).toContain("w.yaml: lab must be a list drawn from sso");
+    expect(bad({ title: "T", steps: done, lab: "sso" })).toContain("w.yaml: lab must be a list drawn from sso, shaping");
+    expect(bad({ title: "T", steps: done, lab: [] })).toContain("w.yaml: lab must be a list drawn from sso, shaping");
+  });
+});
+
+// Loss and delay need the kernel's netem. Without it the simulator's apply
+// fails and a walkthrough waits for a gap that never opens (#4119), so one that
+// shapes traffic says so and stops before recording.
+describe("walkthrough shaping", () => {
+  // The simulation read each call answers, in turn; the last one repeats.
+  const reads = (...impairments: object[]) => {
+    const urls: string[] = [];
+    let t = 0;
+    return {
+      urls,
+      at: {
+        base: "http://lab",
+        token: "tk",
+        fetch: async (url: string) => {
+          urls.push(url);
+          return new Response(JSON.stringify({ impairments: impairments[Math.min(urls.length, impairments.length) - 1] }));
+        },
+        sleep: async (ms: number) => void (t += ms),
+        now: () => t,
+      },
+    };
+  };
+  const cannot = { available: true, error: "impair: shaping: netem for 127.60.0.6: no such file or directory" };
+
+  it("says plainly why a machine with no shaping cannot record it", async () => {
+    const { at, urls } = reads({ available: false }, cannot);
+    await expect(awaitShaping(at)).rejects.toThrow("this machine's kernel cannot shape network traffic (netem)");
+    expect(urls[0]).toBe("http://lab/api/v1/outposts/edge-hq/simulation");
+  });
+  it("goes on once the simulator reports a component impaired", async () => {
+    const { at, urls } = reads({ available: true, impaired: ["c-1"] });
+    await awaitShaping(at);
+    expect(urls).toHaveLength(1);
+  });
+  it("goes on after a while when there is nothing to judge by", async () => {
+    const { at } = reads({ available: true });
+    await awaitShaping(at);
+  });
+  it("is named by every script that drops or delays traffic", () => {
+    const shapes = /Loss \(%\)|Latency \(ms\)|latency_ms: [1-9]|loss_pct: [1-9]|rate_kbit: [1-9]/;
+    for (const [id, text] of scripts()) {
+      if (shapes.test(text)) expect(parseWalkthrough(text, id).lab, id).toContain("shaping");
+    }
+  });
+});
+
+// What the scripts say and select, held to the product's words and screens.
+describe("walkthrough scripts", () => {
+  // A system is not a room (#4118). A location of type room may be called one.
+  it("never call a system a room", () => {
+    const wrong = /kind of room|every room|one room\b|room's own values|own starred values of its room|its room's own|room's alarm|on the room\b|room is built to|to the room\b/i;
+    for (const [id, text] of scripts()) {
+      const w = parseWalkthrough(text, id);
+      for (const said of [w.title, w.description, ...w.steps.map((s) => s.caption)]) expect(said, id).not.toMatch(wrong);
+    }
+  });
+  // An alarm row names its component by label, not name (#4050), so a selector
+  // that looks for the name in the Alarms box waits for text that never shows.
+  it("find a component in the Alarms box by its label", () => {
+    for (const [id, text] of scripts()) {
+      for (const s of parseWalkthrough(text, id).steps) {
+        const target = typeof s.target === "string" ? s.target : "";
+        if (target.includes("alarm")) expect(target, `${id} step ${s.n}`).not.toMatch(/has-text\(["'](hq|regional-01|branch-01)-/);
+      }
+    }
   });
 });
 
@@ -728,3 +797,10 @@ describe("read-platform-health", () => {
     expect(sim.map((s) => s.caption).join(" ")).toMatch(/loss ratio.*0 is healthy/);
   });
 });
+
+function scripts(): [string, string][] {
+  const dir = join(process.cwd(), "e2e/walkthroughs");
+  return readdirSync(dir)
+    .filter((f) => f.endsWith(".yaml"))
+    .map((f) => [f, readFileSync(join(dir, f), "utf8")]);
+}

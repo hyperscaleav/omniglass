@@ -332,7 +332,7 @@
     {
       "id": "read-a-component-at-a-glance",
       "title": "Read a component at a glance",
-      "description": "Open a video bar and read its driver's starred values on Overview, see the same keys open its Timeline's lanes, then read its room's own starred values, a meeting platform's, and every member's on the system's Overview.",
+      "description": "Open a video bar and read its driver's starred values on Overview, see the same keys open its Timeline's lanes, then read its system's own starred values, a meeting platform's, and every member's on the system's Overview.",
       "lab": [],
       "setup": []
     },
@@ -515,7 +515,9 @@
       "id": "watch-an-impaired-device",
       "title": "Watch an impaired device",
       "description": "Drop a simulated device's packets from its drawer, watch Platform health read its protocol's gap as impaired, then repair it and watch the gap return to 0 as the window slides.",
-      "lab": [],
+      "lab": [
+        "shaping"
+      ],
       "setup": []
     },
     {
@@ -526,9 +528,9 @@
       "setup": []
     },
     {
-      "id": "write-a-rule-for-every-room",
-      "title": "Write a rule for every room",
-      "description": "Add a rule to the meeting room standard that reads its display slot, then preview it against the Hubble room, where the display has lost its signal and the rule would fire.",
+      "id": "write-a-rule-for-every-system",
+      "title": "Write a rule for every system",
+      "description": "Add a rule to the meeting room standard that reads its display slot, then preview it against the Hubble system, where the display has lost its signal and the rule would fire.",
       "lab": [],
       "setup": []
     }

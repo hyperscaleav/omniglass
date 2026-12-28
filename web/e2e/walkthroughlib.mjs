@@ -86,6 +86,10 @@
 //
 //   lab: [sso]
 //
+// shaping is the machine's rather than the lab's: the walkthrough drops or
+// delays a component's traffic, which needs the kernel's netem. The recorder
+// stops before recording on a machine without it (awaitShaping, #4119).
+//
 // A wait names its result by a data-testid, an attribute or a role, not by copy
 // that follows a count ("1 system needs attention" against "2 systems need
 // attention"): the lab's alarms fire on their own clock, so the wording at the
@@ -126,7 +130,7 @@ import { PREVIEW } from './walkthroughcore.mjs';
  */
 /** @typedef {{ method: 'POST' | 'PUT', path: string, body: Record<string, unknown> } | { method: 'UNTIL', path: string, contains: string, timeout: number } | { method: 'PAUSE', seconds: number }} SetupItem */
 /** @typedef {{ path: string, target: Target, timeout: number }} Ready */
-/** @typedef {'sso'} LabNeed */
+/** @typedef {'sso' | 'shaping'} LabNeed */
 /** @typedef {{ title: string, description: string, lab: LabNeed[], setup: SetupItem[], ready: Ready | null, steps: Step[], poster: number }} Walkthrough */
 /**
  * Where a step failed: waiting for its target to be visible, scrolling to it,
@@ -229,7 +233,7 @@ const TOP = ['title', 'description', 'lab', 'setup', 'ready', 'steps'];
 // flag a script's lab (walkthroughs.sh, probe.sh) always passes: sso is the
 // identity provider (--sso), which only a script's lab runs, since its issuer
 // is an address on the lab network a learner's browser does not reach.
-export const LAB_NEEDS = ['sso'];
+export const LAB_NEEDS = ['sso', 'shaping'];
 
 /**
  * @param {unknown} raw
@@ -584,6 +588,30 @@ export async function runSetup(setup, { base, token, fetch, sleep = (ms) => new 
     const text = (await res.text().catch(() => '')).slice(0, 300);
     throw new Error(`walkthrough setup ${i + 1}: ${item.method} ${item.path} answered ${res.status}${text ? `: ${text}` : ''}`);
   }
+}
+
+// How long the recorder waits to see whether the lab's simulator can shape
+// traffic.
+const SHAPING_WAIT_MS = 30_000;
+
+// Throws, saying why, on a machine that cannot shape traffic: the lab plants
+// slow components, so its simulator has tried within seconds of coming up. Run
+// before the setup, which lifts them. With nothing shaped to judge by, it goes
+// on and the walkthrough's own waits decide.
+/**
+ * @param {{ base: string, token: string | undefined, fetch: (url: string, init: RequestInit) => Promise<Response>, sleep?: (ms: number) => Promise<void>, now?: () => number }} at
+ */
+export async function awaitShaping({ base, token, fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now }) {
+  const until = now() + SHAPING_WAIT_MS;
+  do {
+    const res = await fetch(`${base}/api/v1/outposts/edge-hq/simulation`, { method: 'GET', headers: { Authorization: `Bearer ${token}` } });
+    const state = res.ok ? (await res.json()).impairments : undefined;
+    if (state?.error?.includes('impair: shaping:')) {
+      throw new Error(`this machine's kernel cannot shape network traffic (netem), which this walkthrough needs; record it on one that can. The simulator said: ${state.error}`);
+    }
+    if (state?.impaired?.length) return;
+    await sleep(2000);
+  } while (now() < until);
 }
 
 // The longest runSetup can take, in ms: each pause in full, each wait for a
