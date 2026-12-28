@@ -1,0 +1,18 @@
+title: The console asks before it drops your typing
+steps:
+  - goto: /vendors
+    caption: Start on Vendors.
+  - click: { role: button, name: New vendor }
+    caption: Add one to work on.
+  - type: { target: '[role=dialog] input >> nth=0', text: Acme }
+    caption: Name it.
+  - click: { role: button, name: Create vendor }
+    caption: Create it. Its panel opens.
+  - click: 'aside[data-blade] >> role=button[name="Edit"]'
+    caption: Edit it.
+  - type: { target: 'aside[data-blade] input >> nth=0', text: ' Audio' }
+    caption: Type a new label.
+  - press: Escape
+    caption: Press Escape by mistake.
+  - wait: { text: Discard your unsaved changes? }
+    caption: It asks first. Nothing is lost.
