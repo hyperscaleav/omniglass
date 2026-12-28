@@ -1,5 +1,7 @@
 package capacity
 
+import "slices"
+
 // The catalog snapshot (#3619): what an install's catalog says about its
 // standards, as plain values, and the one step that turns it into the
 // CatalogStandard the estimator reads. A lab fills the snapshot from its
@@ -20,8 +22,9 @@ const (
 type CatalogSnapshot struct {
 	Products  []SnapshotProduct
 	Standards []SnapshotStandard
-	// ComponentRules bind to every component whose product reports their
-	// key, or that carries an endpoint check of their key.
+	// ComponentRules bind to every component of a product they are bound to
+	// that reports their key, and, when they are bound to a transport, to
+	// every component that carries an endpoint check of their key.
 	ComponentRules []SnapshotComponentRule
 	// CalcRules are the system calc rules, bound to every standard: each
 	// reads its keys on every member in a slot that reports them.
@@ -84,6 +87,15 @@ type SnapshotComponentRule struct {
 	// Effect is the health its alarm moves its component to (EffectOutage,
 	// EffectDegraded), empty for none.
 	Effect string
+	// Products are the products it is bound to and switched on for: a member
+	// of one of them that reports its key carries it. None binds it to no
+	// product. A rule bound with different overrides on two products is two
+	// entries of one name, each with its own products.
+	Products []string
+	// Transports are the transports it is bound to and switched on for: a
+	// member that carries an endpoint check of its key carries it. None binds
+	// it to no endpoint.
+	Transports []string
 }
 
 // SnapshotSystemRule is a standard's own system event rule.
@@ -136,8 +148,10 @@ const togetherLabel = "together"
 // standard, by name.
 //
 //   - A slot of Count components is Count members (in no slot when it has no
-//     name), each reporting its
-//     product's keys and carrying every component rule bound to one of them.
+//     name), each reporting its product's keys and carrying every component
+//     rule bound to its product that reads one of them.
+//   - A component rule bound to a transport binds to every member that
+//     carries an endpoint check of its key.
 //   - An endpoint check reaches a share of the components. Each member
 //     carries it with its rates and faults scaled by that share, so its work,
 //     and the alarms it moves, are that share of a whole endpoint's: exact in
@@ -193,7 +207,7 @@ func buildStandard(s SnapshotStandard, products map[string]SnapshotProduct, snap
 
 // buildMember is one component of product p in slot: its product's keys and
 // the endpoint checks it carries at their share, and the component rules
-// bound to any of them.
+// bound to any of them (bindsMember).
 func buildMember(slot string, p SnapshotProduct, snap CatalogSnapshot) CatalogMember {
 	m := CatalogMember{Slot: slot}
 	for _, k := range p.Keys {
@@ -206,13 +220,23 @@ func buildMember(slot string, p SnapshotProduct, snap CatalogSnapshot) CatalogMe
 			ChangesPerS: e.ChangesPerS * e.Share, Fault: f})
 	}
 	for _, r := range snap.ComponentRules {
-		if _, ok := seriesOf(m, r.Key); !ok {
+		if !bindsMember(r, p, snap.Endpoints) {
 			continue
 		}
 		m.Rules = append(m.Rules, CatalogComponentRule{Key: r.Key, FireSustainS: r.FireSustainS, ClearSustainS: r.ClearSustainS,
 			ReadsTime: r.ReadsTime, Fires: r.Fires, Effect: r.Effect})
 	}
 	return m
+}
+
+// bindsMember is whether a component of product p carries r: r is bound to
+// p and p reports its key, or r is bound to a transport and an endpoint check
+// lands its key. A member carries a rule once, however it is bound.
+func bindsMember(r SnapshotComponentRule, p SnapshotProduct, endpoints []SnapshotEndpoint) bool {
+	if slices.Contains(r.Products, p.Name) && slices.ContainsFunc(p.Keys, func(k SnapshotKey) bool { return k.Key == r.Key }) {
+		return true
+	}
+	return len(r.Transports) > 0 && slices.ContainsFunc(endpoints, func(e SnapshotEndpoint) bool { return e.Key == r.Key })
 }
 
 // moveTogether labels the series that the Together rules read as one

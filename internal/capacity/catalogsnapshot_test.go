@@ -41,18 +41,53 @@ func TestASlotIsItsCountOfMembers(t *testing.T) {
 	}
 }
 
-// A component rule binds to every member whose product reports its key, and
-// to no other.
+// A component rule binds to every member of a product it is bound to that
+// reports its key, and to no other.
 func TestAComponentRuleBindsWhereItsKeyIsReported(t *testing.T) {
 	t.Parallel()
 	snap := oneProduct(SnapshotKey{Key: "lamp-state", Lane: LaneProperty, SamplesPerS: 1.0 / 30, Fault: snapFault})
 	snap.ComponentRules = []SnapshotComponentRule{
-		{Name: "lamp-out", Key: "lamp-state", Fires: true, Effect: EffectDegraded},
-		{Name: "battery-low", Key: "battery-charge", Fires: true},
+		{Name: "lamp-out", Key: "lamp-state", Fires: true, Effect: EffectDegraded, Products: []string{"box"}},
+		{Name: "battery-low", Key: "battery-charge", Fires: true, Products: []string{"box"}},
 	}
 	st := buildOne(t, snap)
 	if got := st.Members[0].Rules; len(got) != 1 || got[0].Key != "lamp-state" {
 		t.Fatalf("rules %+v", got)
+	}
+}
+
+// A rule bound to one product is not carried by a member of another product
+// that reports the same key (#3619): on an install a rule applies where it is
+// bound, not wherever its key is reported.
+func TestAComponentRuleBindsOnlyToTheProductsItIsBoundTo(t *testing.T) {
+	t.Parallel()
+	lamp := SnapshotKey{Key: "lamp-state", Lane: LaneProperty, SamplesPerS: 1.0 / 30, Fault: snapFault}
+	snap := CatalogSnapshot{
+		Products: []SnapshotProduct{{Name: "a", Keys: []SnapshotKey{lamp}}, {Name: "b", Keys: []SnapshotKey{lamp}}},
+		Standards: []SnapshotStandard{{Name: "room", Slots: []SnapshotSlot{
+			{Name: "first", Product: "a", Count: 1, Quorum: 1}, {Name: "second", Product: "b", Count: 1, Quorum: 1}}}},
+		ComponentRules: []SnapshotComponentRule{{Name: "lamp-out", Key: "lamp-state", Fires: true, Effect: EffectDegraded, Products: []string{"a"}}},
+	}
+	st := buildOne(t, snap)
+	if got := st.Members[0].Rules; len(got) != 1 {
+		t.Errorf("a member of a, the bound product, carries %+v, want lamp-out", got)
+	}
+	if got := st.Members[1].Rules; len(got) != 0 {
+		t.Errorf("a member of b, a product the rule is not bound to, carries %+v, want none", got)
+	}
+}
+
+// A rule bound to no product, or to none but transports, is carried by no
+// member's own keys.
+func TestAComponentRuleBoundToNoProductBindsNoMember(t *testing.T) {
+	t.Parallel()
+	snap := oneProduct(SnapshotKey{Key: "lamp-state", Lane: LaneProperty, SamplesPerS: 1.0 / 30, Fault: snapFault})
+	snap.ComponentRules = []SnapshotComponentRule{
+		{Name: "lamp-out", Key: "lamp-state", Fires: true},
+		{Name: "lamp-probe", Key: "lamp-state", Fires: true, Transports: []string{"icmp"}},
+	}
+	if got := buildOne(t, snap).Members[0].Rules; len(got) != 0 {
+		t.Fatalf("rules %+v, want none", got)
 	}
 }
 
@@ -62,7 +97,7 @@ func TestAnEffectMovesThePlatformRuleOfThatEffect(t *testing.T) {
 	t.Parallel()
 	for _, effect := range []string{EffectOutage, EffectDegraded} {
 		snap := oneProduct(SnapshotKey{Key: "k", Lane: LaneProperty, SamplesPerS: 1.0 / 30, Fault: snapFault})
-		snap.ComponentRules = []SnapshotComponentRule{{Name: "r", Key: "k", Fires: true, Effect: effect}}
+		snap.ComponentRules = []SnapshotComponentRule{{Name: "r", Key: "k", Fires: true, Effect: effect, Products: []string{"box"}}}
 		snap.PlatformRules = []SnapshotPlatformRule{{Name: "component-outage", Alarm: EffectOutage}, {Name: "component-degraded", Alarm: EffectDegraded}}
 		st := buildOne(t, snap)
 		if len(st.SystemRules) != 2 {
@@ -81,7 +116,7 @@ func TestAnEffectMovesThePlatformRuleOfThatEffect(t *testing.T) {
 func TestAPlatformRuleWithNoAlarmFiresOnNoFault(t *testing.T) {
 	t.Parallel()
 	snap := oneProduct(SnapshotKey{Key: "k", Lane: LaneProperty, SamplesPerS: 1.0 / 30, Fault: snapFault})
-	snap.ComponentRules = []SnapshotComponentRule{{Name: "r", Key: "k", Fires: true, Effect: EffectOutage}}
+	snap.ComponentRules = []SnapshotComponentRule{{Name: "r", Key: "k", Fires: true, Effect: EffectOutage, Products: []string{"box"}}}
 	snap.PlatformRules = []SnapshotPlatformRule{{Name: "system-incomplete"}}
 	o := plain
 	o.AlarmsMarkSystems = true
@@ -99,7 +134,7 @@ func TestAnEndpointCheckIsScaledByItsShareForAComponentRule(t *testing.T) {
 	snap := oneProduct()
 	snap.Standards[0].Slots[0].Count = 4
 	snap.Endpoints = []SnapshotEndpoint{{Key: "endpoint-reachable", Lane: LaneProperty, Share: 1.0 / 8, SamplesPerS: 1.0 / 30, Fault: snapFault}}
-	snap.ComponentRules = []SnapshotComponentRule{{Name: "reachability-lost", Key: "endpoint-reachable", Fires: true, Effect: EffectOutage, FireSustainS: 15}}
+	snap.ComponentRules = []SnapshotComponentRule{{Name: "reachability-lost", Key: "endpoint-reachable", Fires: true, Effect: EffectOutage, FireSustainS: 15, Transports: []string{"icmp"}}}
 	w := EstimateCatalogWork(buildOne(t, snap), plain)
 	// Four members, an eighth of an endpoint each: half an endpoint.
 	wantNear(t, "transitions", w.ComponentEvent.Transitions, 0.5*2.0/1000)
@@ -113,7 +148,7 @@ func TestAnEndpointCheckIsScaledByItsShareForASystemRule(t *testing.T) {
 	snap := oneProduct()
 	snap.Standards[0].Slots = []SnapshotSlot{{Name: "a", Product: "box", Count: 1, Quorum: 1}, {Name: "b", Product: "box", Count: 1, Quorum: 1}}
 	snap.Endpoints = []SnapshotEndpoint{{Key: "endpoint-reachable", Lane: LaneProperty, Share: 0.25, SamplesPerS: 1.0 / 30, Fault: snapFault}}
-	snap.ComponentRules = []SnapshotComponentRule{{Name: "reachability-lost", Key: "endpoint-reachable", Fires: true, Effect: EffectOutage}}
+	snap.ComponentRules = []SnapshotComponentRule{{Name: "reachability-lost", Key: "endpoint-reachable", Fires: true, Effect: EffectOutage, Transports: []string{"icmp"}}}
 	snap.PlatformRules = []SnapshotPlatformRule{{Name: "component-outage", Alarm: EffectOutage}}
 	o := plain
 	o.AlarmsMarkSystems = true
@@ -189,7 +224,7 @@ func TestThePlatformSystemHoldsItsComponentsInNoSlot(t *testing.T) {
 	t.Parallel()
 	snap := CatalogSnapshot{
 		Products:       []SnapshotProduct{{Name: "server", Keys: []SnapshotKey{{Key: "checkin-age", Lane: LaneMetric, SamplesPerS: 1.0 / 30, Fault: snapFault}}}},
-		ComponentRules: []SnapshotComponentRule{{Name: "outpost-silent", Key: "checkin-age", Fires: true, Effect: EffectOutage}},
+		ComponentRules: []SnapshotComponentRule{{Name: "outpost-silent", Key: "checkin-age", Fires: true, Effect: EffectOutage, Products: []string{"server"}}},
 		PlatformRules:  []SnapshotPlatformRule{{Name: "component-outage", Alarm: EffectOutage}},
 		Platform:       SnapshotStandard{Name: "platform", Slots: []SnapshotSlot{{Product: "server", Count: 1}}},
 	}

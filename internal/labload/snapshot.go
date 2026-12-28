@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/capacity/catalogread"
 	"github.com/hyperscaleav/omniglass/internal/devseed"
+	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
 	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/rules"
@@ -79,8 +81,12 @@ func CatalogSnapshot(scenarioName string, d Drive) (capacity.CatalogSnapshot, er
 	if err != nil {
 		return capacity.CatalogSnapshot{}, err
 	}
+	reports, err := productReports()
+	if err != nil {
+		return capacity.CatalogSnapshot{}, err
+	}
 	var snap capacity.CatalogSnapshot
-	snap.ComponentRules = componentRules(facts, d)
+	snap.ComponentRules = componentRules(facts, d, reports)
 	// The drive faults a key a rule reads by its value, whether or not the
 	// fault fires the rule; a key read only over time is landed steadily.
 	faults := map[string]bool{}
@@ -164,8 +170,16 @@ func (d Drive) fault(samplesPerS float64) capacity.CatalogFault {
 
 // componentRules are the official event rules that ship on, each firing on
 // a fault of its key unless it reads a window, a variable or more of the
-// sample than its value, or the drive cannot fire it.
-func componentRules(f facts, d Drive) []capacity.SnapshotComponentRule {
+// sample than its value, or the drive cannot fire it. Each is bound where the
+// seed binds an official rule (storage.BindOfficialEventRules): a rule on a
+// key a transport's probe lands to every such transport, any other to every
+// product of the snapshot that reports its key.
+func componentRules(f facts, d Drive, reports map[string]func(string) bool) []capacity.SnapshotComponentRule {
+	names := make([]string, 0, len(reports))
+	for name := range reports {
+		names = append(names, name)
+	}
+	slices.Sort(names)
 	var out []capacity.SnapshotComponentRule
 	for _, r := range f.EventRules {
 		if r.Disabled {
@@ -177,13 +191,68 @@ func componentRules(f facts, d Drive) []capacity.SnapshotComponentRule {
 			Windowed: r.SampleWindow != "", Effect: f.effect(r.Severity),
 		})
 		cr.Fires = cr.Fires && !slices.Contains(d.Undriven, r.Name)
+		if probing := transport.Probing(r.SampleKey); len(probing) > 0 {
+			cr.Transports = slices.Sorted(slices.Values(probing))
+		} else {
+			for _, name := range names {
+				if reports[name](r.SampleKey) {
+					cr.Products = append(cr.Products, name)
+				}
+			}
+		}
 		out = append(out, cr)
 	}
 	return out
 }
 
+// productReports is, for each product of the snapshot, whether its
+// components report a key as the seed reads it when it binds an official
+// rule (storage's reportedBySQL): a key of its contract, a key its driver's
+// polls or listeners emit (or an instance of one, key[...]), heard-age-ratio
+// for a driver that only receives pushes and expects them, and
+// listed-by-service, which every product may carry. The platform's products
+// report the keys the platform lands on them.
+func productReports() (map[string]func(string) bool, error) {
+	out := map[string]func(string) bool{}
+	keysOf := func(keys, emitted []string) func(string) bool {
+		return func(k string) bool {
+			return k == writerclass.ListedByService || slices.Contains(keys, k) ||
+				slices.ContainsFunc(emitted, func(e string) bool { return e == k || strings.HasPrefix(e, k+"[") })
+		}
+	}
+	out[storage.ServerProductName] = keysOf(writerclass.ServerComponentKeys(), nil)
+	out[storage.OutpostProductName] = keysOf(writerclass.OutpostComponentKeys(), nil)
+	for _, p := range labcatalog.Products() {
+		var keys, emitted []string
+		for _, pp := range p.Properties {
+			keys = append(keys, pp.Name)
+		}
+		if p.Driver != "" {
+			spec, err := labcatalog.DriverSpec(p.Driver)
+			if err != nil {
+				return nil, err
+			}
+			for _, poll := range spec.Polls {
+				for _, e := range poll.Emits {
+					emitted = append(emitted, e.Name)
+				}
+			}
+			for _, l := range spec.Listeners {
+				for _, e := range l.Emits {
+					emitted = append(emitted, e.Name)
+				}
+			}
+			if spec.Transport == "" && slices.ContainsFunc(spec.Provides, func(pr driver.Provide) bool { return pr.ExpectEvery != "" }) {
+				keys = append(keys, writerclass.HeardAgeRatio)
+			}
+		}
+		out[p.Name] = keysOf(keys, emitted)
+	}
+	return out, nil
+}
+
 // endpoints are the keys the drive's endpoint transport probes that a rule
-// reads: sampled at the cadence, never moving but for their faults.
+// bound to that transport reads: sampled at the cadence, never moving but for their faults.
 func endpoints(rs []capacity.SnapshotComponentRule, f facts, d Drive) []capacity.SnapshotEndpoint {
 	if d.EndpointShare <= 0 {
 		return nil
@@ -198,7 +267,7 @@ func endpoints(rs []capacity.SnapshotComponentRule, f facts, d Drive) []capacity
 	for _, key := range probes {
 		faults, read := false, false
 		for _, r := range rs {
-			if r.Key == key {
+			if r.Key == key && slices.Contains(r.Transports, d.EndpointTransport) {
 				read, faults = true, faults || !r.ReadsTime
 			}
 		}

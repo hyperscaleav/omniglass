@@ -2,6 +2,7 @@ package labload
 
 import (
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/capacity"
@@ -143,5 +144,44 @@ func TestThePlatformIsAServerAndItsOutposts(t *testing.T) {
 	p := benchSnapshot(t).Platform
 	if len(p.Slots) != 2 || p.Slots[0].Count != 1 || p.Slots[1].Count != benchDrive.Outposts || p.Slots[0].Name != "" {
 		t.Fatalf("%+v", p)
+	}
+}
+
+// Each rule is bound where the seed binds it (#3619): reachability-lost, on a
+// probe key, to the transports whose probe lands it and to no product;
+// battery-low to the products reporting battery-charge, and to no product
+// that does not.
+func TestARuleIsBoundWhereTheSeedBindsIt(t *testing.T) {
+	t.Parallel()
+	snap := benchSnapshot(t)
+	reports := map[string]bool{}
+	for _, p := range snap.Products {
+		for _, k := range p.Keys {
+			if k.Key == "battery-charge" {
+				reports[p.Name] = true
+			}
+		}
+	}
+	if len(reports) == 0 {
+		t.Fatal("no lab product reports battery-charge")
+	}
+	for _, r := range snap.ComponentRules {
+		switch r.Name {
+		case "reachability-lost":
+			if len(r.Products) != 0 || !slices.Contains(r.Transports, "icmp") {
+				t.Errorf("reachability-lost bound to products %v, transports %v; want icmp among its transports and no product", r.Products, r.Transports)
+			}
+		case "battery-low":
+			for name := range reports {
+				if !slices.Contains(r.Products, name) {
+					t.Errorf("battery-low is not bound to %s, which reports battery-charge: %v", name, r.Products)
+				}
+			}
+			for _, name := range r.Products {
+				if !reports[name] {
+					t.Errorf("battery-low is bound to %s, which does not report battery-charge", name)
+				}
+			}
+		}
 	}
 }
