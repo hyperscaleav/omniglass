@@ -129,7 +129,8 @@ A target can name people instead of a URL: a `user_group` target tells every mem
 group, and a `user` target one person, on the channels it names. `inbox` is the console inbox
 (the bell in the shell); `email` is each person's directory email, sent through the install's mail
 relay (below). Binding a group takes `user_group:read:admin` and binding a person
-`user:read:admin`, both admin's.
+`user:read:admin`, both admin's, each from [one grant over the whole
+fleet](/concepts/access/identity-access/#grants-cannot-exceed-the-granter).
 
 On the Notification targets page these are the **Group** and **Person** kinds, each with the channels it tells
 on; neither takes a test, since people are told only about alarms.
@@ -162,7 +163,7 @@ omniglass notification-target test ops-mailbox
 
 A `role` target tells everyone holding a role, directly or through a user group's grant, read from the
 grants at every alarm: grant someone `admin` and the next alarm tells them, with no group to keep in
-step. Binding one takes `role:read:admin` and `user:read:admin`. The Notification targets page lists,
+step. Binding one takes `role:read:admin`, and `user:read:admin` from one grant over the whole fleet. The Notification targets page lists,
 shows and edits a role target; its create form does not offer the kind yet (#2017), so make one with
 the CLI:
 
