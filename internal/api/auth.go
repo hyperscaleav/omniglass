@@ -501,15 +501,8 @@ func (a *authenticator) require(tokens ...string) func(huma.Context, func(huma.C
 	return func(ctx huma.Context, next func(huma.Context)) {
 		// view-as read-only is enforced in authn (a method-based choke point over
 		// every route, including the capability-less self-scoped ones), not here.
-		perms, ok := permsFrom(ctx.Context())
-		allowed, refusal := ok && perms.Allows(tokens...), "forbidden"
-		// A route whose own permission is a platform write is held to the
-		// whole-install rule here, before its handler runs.
-		if platformWrite(tokens...) {
-			allowed, refusal = allowed && a.canPlatform(ctx.Context(), tokens[1]), platformRefusal(tokens[1])
-		}
-		if !allowed {
-			_ = huma.WriteErr(a.api, ctx, http.StatusForbidden, refusal)
+		if !a.allows(ctx.Context(), tokens...) {
+			_ = huma.WriteErr(a.api, ctx, http.StatusForbidden, refusalFor(tokens...))
 			return
 		}
 		next(ctx)
@@ -534,9 +527,7 @@ func (a *authenticator) gated(op huma.Operation, tokens ...string) huma.Operatio
 		op.Extensions = map[string]any{}
 	}
 	op.Extensions["x-omniglass-permission"] = perm
-	if platformWrite(tokens...) {
-		op = platformReach(op, tokens[1])
-	}
+	op = wholeInstallReach(op, tokens...)
 	// authn then require, ahead of any operation-specific middleware the caller set.
 	op.Middlewares = append(huma.Middlewares{a.authn, a.require(tokens...)}, op.Middlewares...)
 	// A catalog row's {namespace}/{key} resolves after the gate (#1434).
@@ -560,16 +551,21 @@ func (a *authenticator) gatedEither(op huma.Operation, primary, alternate []stri
 	}
 	op.Extensions["x-omniglass-permission"] = perm
 	op.Extensions["x-omniglass-alternate-permission"] = alt
+	op = wholeInstallReach(wholeInstallReach(op, primary...), alternate...)
 	op.Middlewares = append(huma.Middlewares{a.authn, a.requireEither(primary, alternate)}, op.Middlewares...)
 	return a.catalogKeyed(op)
 }
 
-// requireEither admits a caller holding either permission.
+// requireEither admits a caller holding either permission. A side that changes a
+// shared list counts only from a grant over everything, so a refusal names it.
 func (a *authenticator) requireEither(primary, alternate []string) func(huma.Context, func(huma.Context)) {
 	return func(ctx huma.Context, next func(huma.Context)) {
-		perms, ok := permsFrom(ctx.Context())
-		if !ok || !(perms.Allows(primary...) || perms.Allows(alternate...)) {
-			_ = huma.WriteErr(a.api, ctx, http.StatusForbidden, "forbidden")
+		if !a.allows(ctx.Context(), primary...) && !a.allows(ctx.Context(), alternate...) {
+			refusal := refusalFor(primary...)
+			if wholeInstallWrite(alternate...) {
+				refusal = refusalFor(alternate...)
+			}
+			_ = huma.WriteErr(a.api, ctx, http.StatusForbidden, refusal)
 			return
 		}
 		next(ctx)
@@ -580,20 +576,18 @@ func (a *authenticator) requireEither(primary, alternate []string) func(huma.Con
 // a write reaches only with platform:<action>.
 const platformTier = "platform"
 
-// platformWrite reports whether a permission is platform:<action> for a change.
-// platform:read is not one: each read decides its own reach.
-func platformWrite(tokens ...string) bool {
-	return len(tokens) == 2 && tokens[0] == platformTier && tokens[1] != "read"
-}
-
-// platformReach adds the sentence every platform write's description carries, so
-// the spec, the CLI help and the reference say what canPlatform enforces. A
-// removal's own sentence stays last, where removes puts it.
-func platformReach(op huma.Operation, action string) huma.Operation {
+// wholeInstallReach adds the sentence every whole-install write's description
+// carries, so the spec, the CLI help and the reference say what allows enforces.
+// Any other permission leaves the operation as it is. A removal's own sentence
+// stays last, where removes puts it.
+func wholeInstallReach(op huma.Operation, tokens ...string) huma.Operation {
+	if !wholeInstallWrite(tokens...) {
+		return op
+	}
 	kind, _ := op.Extensions[removalExtension].(string)
 	removal := removalSentence[removalKind(kind)]
 	body := strings.TrimSpace(strings.TrimSuffix(op.Description, removal))
-	op.Description = appendSentence(body, "platform:"+action+" counts only from a grant over the whole install.")
+	op.Description = appendSentence(body, strings.Join(tokens, ":")+" counts only from a grant over the whole install.")
 	if removal != "" {
 		op.Description = appendSentence(op.Description, removal)
 	}
@@ -617,44 +611,69 @@ func (a *authenticator) platformGated(op huma.Operation, action string) huma.Ope
 		op.Extensions = map[string]any{}
 	}
 	op.Extensions["x-omniglass-platform-permission"] = perm
-	op = platformReach(op, action)
-	return op
+	return wholeInstallReach(op, platformTier, action)
 }
 
-// allows reports whether the request user's flattened permissions allow a
-// permission, given as its tokens. It is the in-handler form of the same check
-// require(...) runs as middleware, for a SECOND permission a route enforces only
-// on some requests: the middleware cannot see the body, so a gate that depends on
-// what the body carries has to ask here. Every such site pairs with a
-// conditionalGated stamp, so the spec still publishes what the route enforces.
+// allows reports whether the caller may use a permission, given as its tokens. It
+// is the one check behind every gate: require and requireEither run it as
+// middleware, and a handler asks it for a SECOND permission a route enforces only
+// on some requests, because the middleware cannot see the body. Every such site
+// pairs with a conditionalGated stamp, so the spec still publishes what the route
+// enforces.
+//
+// A permission that changes something the whole install shares counts only from a
+// grant over everything (ADR-4209, ADR-4229). The permission and the reach must
+// come from the same grant: a grant over everything whose role lacks the
+// permission does not lend its reach to a grant at one location that has it. For
+// any other permission the reach is the Gateway's to check, row by row.
 func (a *authenticator) allows(ctx context.Context, tokens ...string) bool {
 	perms, ok := permsFrom(ctx)
-	return ok && perms.Allows(tokens...)
+	if !ok || !perms.Allows(tokens...) {
+		return false
+	}
+	return !wholeInstallWrite(tokens...) || a.scopeFor(ctx, tokens[0], tokens[1], tokens[2:]...).All
 }
 
 // canPlatform reports whether the caller holds platform:<action> from a grant
 // over the whole install, the authority a write at the platform tier needs on top
-// of the resource permission. It is the one place that decides this (ADR-4209).
-// The permission and the reach must come from the same grant: a grant over
-// everything whose role lacks the permission does not lend its reach to a grant
-// at one location that has it. Full-fleet SCOPE alone does not imply it either: a
-// senior operator may hold an all-scoped grant over every entity without being
-// able to change the one value that applies to the whole install. Handlers that
-// know the target tier from the request use requirePlatform; the Gateway takes
-// this as a flag where only the stored row knows its tier (update and delete by id).
+// of the resource permission. Full-fleet SCOPE alone does not imply it: a senior
+// operator may hold an all-scoped grant over every entity without being able to
+// change the one value that applies to the whole install. A read asks for the
+// same reach here, which allows does not. Handlers that know the target tier from
+// the request use requirePlatform; the Gateway takes this as a flag where only
+// the stored row knows its tier (update and delete by id).
 func (a *authenticator) canPlatform(ctx context.Context, action string) bool {
 	return a.scopeFor(ctx, platformTier, action).All
-}
-
-// platformRefusal is what a caller reads when canPlatform says no.
-func platformRefusal(action string) string {
-	return wholeInstallRefusal(platformTier, action)
 }
 
 // wholeInstallRefusal names the permission a change to the whole install is
 // missing, and the grant it has to come from.
 func wholeInstallRefusal(resource, action string) string {
-	return "a change to the whole install needs " + resource + ":" + action + " from a grant over the whole install"
+	what := "the whole install"
+	if sharedLists[resource] {
+		what = "a shared list"
+	}
+	return "a change to " + what + " needs " + resource + ":" + action + " from a grant over the whole install"
+}
+
+// refusalFor is what a caller reads when allows says no at a route's gate.
+func refusalFor(tokens ...string) string {
+	if !wholeInstallWrite(tokens...) {
+		return "forbidden"
+	}
+	return wholeInstallRefusal(tokens[0], tokens[1])
+}
+
+// requireAt is allows for a handler's second permission, as the 403 to return:
+// the whole-install refusal for a permission held to that rule, else otherwise.
+func (a *authenticator) requireAt(ctx context.Context, otherwise, resource, action string) error {
+	switch {
+	case a.allows(ctx, resource, action):
+		return nil
+	case wholeInstallWrite(resource, action):
+		return huma.Error403Forbidden(wholeInstallRefusal(resource, action))
+	}
+	return huma.Error403Forbidden(otherwise)
 }
 
 // platformRowForbidden is the 403 for a refused change to a platform row of a
@@ -670,9 +689,9 @@ func platformRowForbidden(err error, resource, action string) error {
 	return nil
 }
 
-// platformForbidden is platformRefusal as the 403 a handler returns.
+// platformForbidden is the 403 for a caller canPlatform says no to.
 func platformForbidden(action string) error {
-	return huma.Error403Forbidden(platformRefusal(action))
+	return huma.Error403Forbidden(wholeInstallRefusal(platformTier, action))
 }
 
 // readsPlatformFleetWide reports whether the caller holds platform:read across
@@ -715,7 +734,7 @@ func (a *authenticator) conditionalGated(op huma.Operation, tokens ...string) hu
 		op.Extensions = map[string]any{}
 	}
 	op.Extensions["x-omniglass-conditional-permission"] = perm
-	return op
+	return wholeInstallReach(op, tokens...)
 }
 
 // registeredPerms returns the permission universe (every capability declared via
@@ -756,8 +775,10 @@ func (a *authenticator) scopeFor(ctx context.Context, resource, action string, t
 	// its bounded permissions allow: a reveal resolves to the empty scope, and
 	// so does any action the agent's roles do not name, whatever its person may.
 	// Within an allowed action the scope is the person's.
-	if constrained(ctx) && !a.allows(ctx, append([]string{resource, action}, tier...)...) {
-		return scope.Set{}
+	if constrained(ctx) {
+		if perms, ok := permsFrom(ctx); !ok || !perms.Allows(append([]string{resource, action}, tier...)...) {
+			return scope.Set{}
+		}
 	}
 	idx, err := a.roleIndex(ctx)
 	if err != nil {

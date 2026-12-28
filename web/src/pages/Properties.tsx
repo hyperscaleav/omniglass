@@ -94,7 +94,7 @@ export default function Properties(): JSX.Element {
 
 // propertyBlade renders one property on the shared blade stack. The title is what the
 // list shows, the label, falling back to the name; official properties are
-// read-only (the Edit / Delete pair greys).
+// read-only (the footer says so in place of Edit / Delete).
 export const propertyBlade: BladeDef = {
   Title: (p) => <PropertyBladeTitle name={p.id} />,
   Body: (p) => <PropertyBladeBody name={p.id} />,
@@ -166,7 +166,7 @@ function PropertyBladeBody(p: { name: string }): JSX.Element {
       row() && !row()!.official && can(me.data, "property_type", "delete")
         ? { label: "Delete", tone: "danger", onClick: removeProperty }
         : undefined,
-    locked: () => catalogLock(row(), me.data, "property_type"),
+    locked: () => catalogLock(row()),
   });
 
   return (

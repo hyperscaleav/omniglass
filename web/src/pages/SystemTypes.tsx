@@ -232,7 +232,7 @@ function SystemTypeBladeBody(p: { id: string }): JSX.Element {
       row() && !row()!.official && can(me.data, "system_type", "delete")
         ? { label: "Delete", tone: "danger", onClick: removeType }
         : undefined,
-    locked: () => catalogLock(row(), me.data, "system_type"),
+    locked: () => catalogLock(row()),
   });
 
   return (

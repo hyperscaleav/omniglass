@@ -23,7 +23,6 @@ import {
 } from "../lib/tags";
 import { createIdentity, entityLabel } from "../lib/entities";
 import { useMe, can } from "../lib/auth";
-import { catalogLock } from "../lib/catalog";
 import { describeError } from "../lib/format";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
 import { confirmDelete } from "../lib/confirm";
@@ -171,7 +170,6 @@ function TagBladeBody(p: { name: string }): JSX.Element {
     destructive: () => (tag() && can(me.data, "tag", "delete") ? { label: "Delete", tone: "danger", onClick: removeTag } : undefined),
     // A tag key has no official flag (every key is operator-owned), so the
     // lock is judged on the permission arm alone.
-    locked: () => catalogLock(tag() && { official: false }, me.data, "tag"),
   });
 
   return (

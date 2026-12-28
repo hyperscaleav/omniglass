@@ -1,8 +1,8 @@
 ## platform-stamp-without-check (fixed; found by the #417 review)
 
 - **Cue:** a route registered with `a.platformGated(...)` (or `conditionalGated`) whose handler
-  calls neither `requirePlatform` nor `canPlatform`. For a platform change, `allows` is not a
-  check: it does not ask whether the grant covers the whole install (ADR-4209).
+  calls neither `requirePlatform` nor `canPlatform`, the two that ask for `platform:<action>` from
+  a grant over the whole install (ADR-4209).
 - **Failure:** `platformGated` only stamps `x-omniglass-platform-permission` on the operation for
   the spec and the console; it enforces nothing. The spec, the CLI help and the docs all claim the
   second permission, while any caller holding the primary one passes. The first `setRetention`

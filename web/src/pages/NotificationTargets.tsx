@@ -16,8 +16,7 @@ import { Eye, EyeOff, Pencil, Plus, Save, Trash, Zap } from "../components/icons
 import { createIdentity, entityLabel } from "../lib/entities";
 import { useFormActions } from "../lib/formactions";
 import { bindSelectValue } from "../lib/selectvalue";
-import { can, canFleet, fleetView, useMe } from "../lib/auth";
-import { catalogLock } from "../lib/catalog";
+import { can, canFleet, useMe } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { type BladeDef, createBladeController, useBlades, useBladeEdit } from "../lib/blades";
 import { toggled, PILL_NEUTRAL } from "../lib/subscriptions";
@@ -244,13 +243,6 @@ function TargetBladeBody(p: { name: string }): JSX.Element {
       // A shipped target is never deleted: the seed would put it back.
       if (!t || t.official || !canDelete()) return [];
       return [{ label: "Delete", icon: <Trash size={15} />, tone: "danger", onClick: () => void remove(t) }];
-    },
-    locked: () => {
-      const t = row();
-      if (!t || canUpdate()) return null;
-      // Judged on the permission arm alone: an official target's enabled
-      // switch and label are the operator's, so official is no lock here.
-      return catalogLock({ official: false }, fleetView(me.data), "notification_target");
     },
   });
 

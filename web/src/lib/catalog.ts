@@ -19,7 +19,6 @@ import { severityLevelsQuery } from "./severity";
 import { tagsQuery } from "./tags";
 import { templatesQuery } from "./templates";
 import { query } from "@solidjs/router";
-import { type Me, can } from "./auth";
 import { type BladeLock } from "./blades";
 
 // The Event rules slot counts both tiers (#3329), as its page lists them.
@@ -177,7 +176,7 @@ export const CATALOG_GROUPS: CatalogGroup[] = [
 ];
 
 // The catalogs' shared official-row sentence, formerly each blade's in-body
-// banner, now the lock reason on the greyed Edit / Delete pair. Operator copy
+// banner, now the note in the footer where Edit / Delete would sit. Operator copy
 // says official, never seed: the seeding mechanics are not operator vocabulary.
 export const OFFICIAL_LOCK = "Official: ships with Omniglass and updates with it.";
 
@@ -217,45 +216,18 @@ export const ROOT_STEM_HINT = "Leave blank to inherit the parent's; required on 
 export const TYPE_PARENT_HINT =
   "Where this type grafts in the tree. Root creates a new top-level type and then needs a stem of its own; the gateway has no reparent leg, so choose carefully.";
 
-// catalogLock is the catalog blades' one read-only state: the value the
-// edit slot's `locked` binding carries, one voice on every catalog page. An
-// official row wears the OFFICIAL_LOCK string for everyone, owner included:
-// both buttons greyed with the one sentence. A custom row locks per verb: each
-// side of the footer pair greys only when the caller lacks THAT side's
-// permission, named exactly (`Requires <resource>:update` on Edit, `Requires
-// <resource>:delete` on Delete), so a delete-only caller sees a live Delete
-// beside a greyed Edit and vice versa, and a greyed button never names a
-// permission that would not unlock it. Both verbs held collapses to null (no
-// lock; the body's live bindings render untouched). A row that has not
-// resolved locks nothing; a row with no official flag (a tag) is judged on
-// the permission arm alone.
+// catalogLock is the note a catalog blade's footer wears for a shipped row, one
+// voice on every catalog page: official and read-only, for everyone, owner
+// included. It says nothing about permission: a button a caller may not use is not
+// drawn at all (#4229). A row that has not resolved, one the operator made and one
+// they have changed have no note.
 //
-// `forkable` is the opt-in for a catalog that has adopted the fork (#655,
-// ADR-0095): an edit there does not write the shipped row, it stores the
-// operator's version over it, so Edit is live on a shipped row and judged on
-// the update permission like any other. Delete stays locked with the forkable
-// sentence, because a shipped row still cannot be deleted (restoring, which
-// discards the operator's version, is the footer's destructive action
-// instead). Default false: the catalogs that have not adopted yet keep the
-// flat read-only state, which is still the truth for them.
-export function catalogLock(
-  row: { official?: boolean; forked?: boolean } | undefined,
-  me: Me | null | undefined,
-  resource: string,
-  opts?: { forkable?: boolean },
-): BladeLock {
-  if (!row) return null;
-  const edit = can(me, resource, "update") ? null : `Requires ${resource}:update`;
-  if (row.official) {
-    if (!opts?.forkable) return OFFICIAL_LOCK;
-    // A shipped row is never deleted, so the destructive slot is greyed with
-    // the forkable sentence while the row is still pristine: there is neither
-    // a row to remove nor changes to discard. Once forked it unlocks, because
-    // the page puts Restore (discard the fork) in that slot.
-    return { edit, delete: row.forked ? null : FORKABLE_LOCK };
-  }
-  const del = can(me, resource, "delete") ? null : `Requires ${resource}:delete`;
-  return edit == null && del == null ? null : { edit, delete: del };
+// `mayFork` is for a catalog that has adopted the fork (#655, ADR-0095), and says
+// whether this caller may save their own version over the shipped row. One who may
+// keeps Edit live beside a note that says so. One who may not reads the plain note.
+export function catalogLock(row: { official?: boolean; forked?: boolean } | undefined, mayFork = false): BladeLock {
+  if (!row?.official || row.forked) return null;
+  return mayFork ? { edit: null, delete: FORKABLE_LOCK } : OFFICIAL_LOCK;
 }
 
 // catalogOrigin is the three-state provenance a fork-adopting catalog shows:

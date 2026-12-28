@@ -21,8 +21,8 @@ import { Ban, Pencil, Plus, RotateCcw, Save, X } from "../components/icons";
 import { entityLabel } from "../lib/entities";
 import { useFormActions } from "../lib/formactions";
 import { bindSelectValue } from "../lib/selectvalue";
-import { useMe, canFleet, fleetView } from "../lib/auth";
-import { OFFICIAL_LOCK, catalogLock } from "../lib/catalog";
+import { useMe, canFleet } from "../lib/auth";
+import { catalogLock } from "../lib/catalog";
 import { describeError, fmtTime, rel } from "../lib/format";
 import { type BladeDef, createBladeController, useBlades, useBladeEdit } from "../lib/blades";
 import { propertiesQuery, PROPERTY_DATA_TYPES, type PropertyDataType, createProperty } from "../lib/properties";
@@ -80,7 +80,7 @@ import { withBase } from "../lib/base";
 // with the state per owner, in the server's order; New and Edit open the one
 // form in a Drawer: the inputs (a key, its alias pre-filled), the expression
 // editor with starters, and a preview that computes the draft now
-// without saving. Writing a rule needs an all-scope grant (fleetView), as for
+// without saving. Writing a rule needs an all-scope grant (canFleet), as for
 // event rules.
 
 export const CALC_HINTS = {
@@ -463,12 +463,7 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
           : { label: "Enable", icon: <RotateCcw size={15} />, onClick: () => void toggleEnabled(r) },
       ];
     },
-    locked: () => {
-      const r = row();
-      if (!r) return null;
-      if (r.official) return OFFICIAL_LOCK;
-      return canUpdate() ? null : catalogLock(r, fleetView(me.data), "rule");
-    },
+    locked: () => catalogLock(row()),
   });
 
   return (

@@ -42,7 +42,7 @@ import CatalogKey from "../components/CatalogKey";
 // types), it may be a VARIANT of another standard, and it declares the
 // property CONTRACT every conforming system exposes (the ContractEditor on the
 // detail). Official rows are read-only, same as the product catalog:
-// the Edit / Delete pair greys, and the contract is read-only.
+// the footer says so in place of Edit / Delete, and the contract is read-only.
 //
 // A standard lives here rather than as a Types tab because it is no longer a bare
 // classifier catalog row: it carries a contract and its own authorization
@@ -104,7 +104,7 @@ export default function Standards() {
 }
 
 // standardBlade renders an id on the shared blade stack. An official row is
-// read-only (the Edit / Delete pair greys); a custom row carries Edit + Delete
+// read-only (the footer says so in place of Edit / Delete); a custom row carries Edit + Delete
 // plus a writable contract.
 export const standardBlade: BladeDef = {
   Title: (p) => <StandardBladeTitle id={p.id} />,
@@ -174,7 +174,7 @@ function StandardBladeBody(p: { id: string }): JSX.Element {
       row() && !row()!.official && can(me.data, "standard", "delete")
         ? { label: "Delete", tone: "danger", onClick: removeStandard }
         : undefined,
-    locked: () => catalogLock(row(), me.data, "standard"),
+    locked: () => catalogLock(row()),
   });
 
   return (

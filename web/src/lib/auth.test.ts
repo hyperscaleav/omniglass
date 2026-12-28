@@ -14,8 +14,8 @@ const me = (permissions: string[], fleet_permissions: string[]): Me => ({
 describe("canFleet", () => {
   it("judges the all-scope permissions, not the flattened set", () => {
     const locationOwner = me([">"], ["*:read"]);
-    expect(can(locationOwner, "rule", "create")).toBe(true);
-    expect(canFleet(locationOwner, "rule", "create")).toBe(false);
+    expect(can(locationOwner, "component", "create")).toBe(true);
+    expect(canFleet(locationOwner, "component", "create")).toBe(false);
     expect(canFleet(locationOwner, "rule", "read")).toBe(true);
   });
 
@@ -29,6 +29,29 @@ describe("canFleet", () => {
   it("grants nothing without the field or a user", () => {
     expect(canFleet({ ...me([">"], []), fleet_permissions: undefined }, "rule", "read")).toBe(false);
     expect(canFleet(null, "rule", "read")).toBe(false);
+  });
+});
+
+// A change to a shared list counts only from a grant over everything (#4229), so
+// can itself asks for one: a catalog page needs no second check.
+describe("can, on a shared list", () => {
+  const siteAdmin = me(["*:read", "vendor:*", "rule:*", "tag:*", "component:*"], ["*:read"]);
+
+  it("refuses a change held at one location", () => {
+    for (const list of ["vendor", "rule", "tag"]) {
+      for (const action of ["create", "update", "rename", "delete"]) expect(can(siteAdmin, list, action)).toBe(false);
+    }
+  });
+
+  it("allows it over everything", () => {
+    expect(can(me(["vendor:*"], ["vendor:*"]), "vendor", "update")).toBe(true);
+    expect(can(me([">"], [">"]), "tag", "create")).toBe(true);
+  });
+
+  it("leaves reading a list, trying a driver and every other permission to the grant that carries it", () => {
+    expect(can(me(["vendor:read"], []), "vendor", "read")).toBe(true);
+    expect(can(me(["driver:preview"], []), "driver", "preview")).toBe(true);
+    expect(can(siteAdmin, "component", "update")).toBe(true);
   });
 });
 

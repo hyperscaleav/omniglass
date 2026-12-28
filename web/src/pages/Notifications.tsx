@@ -165,7 +165,7 @@ function NotificationTypeBladeBody(p: { name: string }): JSX.Element {
       row() && !row()!.official && can(me.data, "notification_type", "delete")
         ? { label: "Delete", tone: "danger", onClick: remove }
         : undefined,
-    locked: () => catalogLock(row(), me.data, "notification_type"),
+    locked: () => catalogLock(row()),
   });
 
   // The preview renders the drafts while editing and the stored rules
