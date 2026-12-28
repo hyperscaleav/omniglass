@@ -47,6 +47,8 @@ export const calmWords = (seesAll: boolean): string => (seesAll ? "Nothing needs
 
 export function attentionPhrase(c: AttentionCount, seesAll: boolean): string {
   if (c.total === 0) return calmWords(seesAll);
+  // A number over only what the reader may read could be too low (#4100).
+  if (!seesAll) return "Something needs attention in your scope";
   return `${attentionParts(c).map((p) => `${p.n} ${p.noun}`).join(", ")} ${c.total === 1 ? "needs" : "need"} attention`;
 }
 

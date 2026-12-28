@@ -328,15 +328,18 @@ describe("Rules page", () => {
     expect(within(b).getByTestId("rule-judged").textContent).toBe("never");
   });
 
-  it("caps a long live list at eight rows and counts the rest", async () => {
-    const { server } = await mount();
+  it.each([
+    ["a reader of everything", viewer, "and 3 more"],
+    ["a reader of one location", scoped, "and more"],
+  ])("caps a long live list at eight rows, and counts the rest only for who sees them all: %s", async (_who, who, rest) => {
+    const { server } = await mount(who);
     const open = Array.from({ length: 11 }, (_, i) => ({ ...reachState.open[0], alarm_id: uuidFor(`alarm-cap-${i}`) }));
     server.set("/event-rules/{namespace}/{name}/state", { firings: [], open, pending: [] });
     fireEvent.click(screen.getByText("Reachability lost"));
     const b = await blade();
     const region = within(b).getByRole("region", { name: "Open alarms" });
     expect(within(region).getAllByRole("listitem")).toHaveLength(8);
-    expect(within(region).getByText("and 3 more")).toBeTruthy();
+    expect(within(region).getByText(rest)).toBeTruthy();
   });
 
   it("keeps an official rule read-only: the pair greys with the official reason, no toggle", async () => {
@@ -781,6 +784,42 @@ describe("Rules page", () => {
     const conds = within(b).getByRole("region", { name: "Firing" });
     expect(await within(conds).findByText("display-1")).toBeTruthy();
     expect(within(conds).getByText("tcp")).toBeTruthy();
+  });
+
+  // A rule's live numbers count only the components the reader may read (#4100).
+  it.each([
+    ["a reader of everything", viewer, true],
+    ["a reader of one location", scoped, false],
+  ])("numbers a rule's live state only for who sees it all: %s", async (_who, who, counted) => {
+    window.history.pushState({}, "", "/event-rules?open=reachability-lost");
+    try {
+      await mount(who);
+      const b = await blade();
+      const conds = within(b).getByRole("region", { name: "Firing" });
+      expect(await within(conds).findByText("display-1")).toBeTruthy();
+      expect(/Firing \(\d+\)/.test(conds.textContent!)).toBe(counted);
+      expect(/Open alarms \(\d+\)/.test(b.textContent!)).toBe(counted);
+      expect(/Waiting out a sustain \(\d+\)/.test(b.textContent!)).toBe(counted);
+      const live = document.querySelector("[data-live=reachability-lost]")!;
+      expect(/\d (firing|open|pending)/.test(live.textContent!)).toBe(counted);
+      expect(live.textContent).toContain("firing");
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
+  });
+
+  // "clear" says nothing is firing anywhere, which the same reader cannot know.
+  it.each([
+    ["a reader of everything", viewer, true],
+    ["a reader of one location", scoped, false],
+  ])("calls a rule clear only for who sees it all: %s", async (_who, who, said) => {
+    await mount(who, [stale]);
+    const live = await waitFor(() => {
+      const el = document.querySelector("[data-live=stale-watch]");
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    await waitFor(() => expect(live.textContent!.includes("clear")).toBe(said));
   });
 
   it("opens the rule a link names, so an event row can point at the rule that wrote it", async () => {
