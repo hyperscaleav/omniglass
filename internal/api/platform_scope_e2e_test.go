@@ -49,6 +49,10 @@ func platformWrites(t *testing.T, gw storage.Gateway) []platformWrite {
 			} `json:"requestBody"`
 			Permission         string `json:"x-omniglass-permission"`
 			PlatformPermission string `json:"x-omniglass-platform-permission"`
+			// The two stamps a platform write must not use: neither runs the
+			// whole-install rule.
+			ConditionalPermission string `json:"x-omniglass-conditional-permission"`
+			AlternatePermission   string `json:"x-omniglass-alternate-permission"`
 		} `json:"paths"`
 		Components struct {
 			Schemas map[string]map[string]any `json:"schemas"`
@@ -58,13 +62,19 @@ func platformWrites(t *testing.T, gw storage.Gateway) []platformWrite {
 		t.Fatalf("parse openapi: %v", err)
 	}
 	var out []platformWrite
+	isWrite := func(perm string) bool {
+		return strings.HasPrefix(perm, "platform:") && perm != "platform:read"
+	}
 	for path, methods := range doc.Paths {
 		for method, op := range methods {
+			if isWrite(op.ConditionalPermission) || isWrite(op.AlternatePermission) || (op.AlternatePermission != "" && isWrite(op.Permission)) {
+				t.Errorf("%s asks for a platform write with conditionalGated or gatedEither: declare it with platformGated, or as the route's own permission with gated", op.OperationID)
+			}
 			perm := op.PlatformPermission
 			if perm == "" {
 				perm = op.Permission
 			}
-			if !strings.HasPrefix(perm, "platform:") || perm == "platform:read" {
+			if !isWrite(perm) {
 				continue
 			}
 			w := platformWrite{id: op.OperationID, method: strings.ToUpper(method), path: path, perm: perm}
@@ -331,5 +341,55 @@ func TestPlatformReadsKeepTheirScope(t *testing.T) {
 	tok := setupScopedUser(t, ctx, dsn, "site-admin", grantSpec{role: "admin", scopeKind: "location", scopeID: site})
 	if out := c.do(tok, http.MethodGet, "/outpost-bindings", nil, http.StatusOK); !strings.Contains(string(out), `"owner_kind":"platform"`) {
 		t.Fatalf("bindings = %s, want the platform's among them", out)
+	}
+}
+
+// TestPlatformRowNeedsTheResourceRightEverywhereToo covers the other half: the
+// platform right over everything, and the variable or secret right only at one
+// location. The refusal names the right that falls short.
+func TestPlatformRowNeedsTheResourceRightEverywhereToo(t *testing.T) {
+	t.Parallel()
+	dsn := seededDSN(t)
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, dsn, storage.WithSecretProvider(secret.NewStaticProvider(bytes.Repeat([]byte{0x7}, 32))))
+	if err != nil {
+		t.Fatalf("open gateway: %v", err)
+	}
+	defer gw.Close()
+	insertRole(t, ctx, dsn, "platform-only", []string{"platform:*", "variable:read", "secret:read"})
+	ownerTok := bootstrapOwnerTok(t, ctx, gw)
+	srv := httptest.NewServer(api.NewHandler(gw))
+	defer srv.Close()
+	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
+	site := createdID(t, c.do(ownerTok, http.MethodPost, "/locations", map[string]any{"name": "ceres", "location_type": "campus"}, http.StatusCreated))
+	variableID := createdID(t, c.do(ownerTok, http.MethodPost, "/variables", varReq("kept", "string", "platform", "", "x"), http.StatusCreated))
+	secretID := createdID(t, c.do(ownerTok, http.MethodPost, "/secrets", secretReq("kept", "platform", "", "public"), http.StatusCreated))
+	tok := setupScopedUser(t, ctx, dsn, "half",
+		grantSpec{role: "platform-only", scopeKind: "all"},
+		grantSpec{role: "admin", scopeKind: "location", scopeID: site})
+
+	for _, tc := range []struct {
+		perm, method, path string
+		body               any
+	}{
+		{"variable:create", http.MethodPost, "/variables", varReq("new", "string", "platform", "", "x")},
+		{"variable:update", http.MethodPatch, "/variables/" + variableID, map[string]any{"value": "y"}},
+		{"variable:delete", http.MethodDelete, "/variables/" + variableID, nil},
+		{"secret:create", http.MethodPost, "/secrets", secretReq("new", "platform", "", "public")},
+		{"secret:update", http.MethodPatch, "/secrets/" + secretID, secretFieldsReq("rotated")},
+		{"secret:delete", http.MethodDelete, "/secrets/" + secretID, nil},
+	} {
+		t.Run(tc.perm, func(t *testing.T) {
+			before := tableDigests(t, ctx, dsn)
+			code, out := c.send(tok, tc.method, tc.path, tc.body)
+			if want := tc.perm + " from a grant over the whole install"; code != http.StatusForbidden || !strings.Contains(string(out), want) {
+				t.Errorf("%s %s = %d %s, want a 403 naming %q", tc.method, tc.path, code, out, want)
+			}
+			for table, sum := range tableDigests(t, ctx, dsn) {
+				if sum != before[table] {
+					t.Errorf("a refused %s %s changed %s", tc.method, tc.path, table)
+				}
+			}
+		})
 	}
 }

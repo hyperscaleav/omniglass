@@ -648,7 +648,26 @@ func (a *authenticator) canPlatform(ctx context.Context, action string) bool {
 
 // platformRefusal is what a caller reads when canPlatform says no.
 func platformRefusal(action string) string {
-	return "a change to the whole install needs platform:" + action + " from a grant over the whole install"
+	return wholeInstallRefusal(platformTier, action)
+}
+
+// wholeInstallRefusal names the permission a change to the whole install is
+// missing, and the grant it has to come from.
+func wholeInstallRefusal(resource, action string) string {
+	return "a change to the whole install needs " + resource + ":" + action + " from a grant over the whole install"
+}
+
+// platformRowForbidden is the 403 for a refused change to a platform row of a
+// resource (a variable, a secret), naming whichever right falls short. Nil when
+// the Gateway refused for another reason.
+func platformRowForbidden(err error, resource, action string) error {
+	switch {
+	case errors.Is(err, storage.ErrPlatformForbidden):
+		return platformForbidden(action)
+	case errors.Is(err, storage.ErrPlatformReach):
+		return huma.Error403Forbidden(wholeInstallRefusal(resource, action))
+	}
+	return nil
 }
 
 // platformForbidden is platformRefusal as the 403 a handler returns.
