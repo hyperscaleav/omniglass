@@ -22,7 +22,7 @@ vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
 // type, health, since-when and tags in the header, what it holds, the systems
 // bound here, the outline beneath, and the one form.
 
-const me: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
+const me: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 const FLOOR = uuidFor("ld-floor");
 const ROOM = uuidFor("ld-room");
 const HALL = uuidFor("ld-hall");
@@ -271,6 +271,17 @@ describe("one body in two hosts", () => {
     const room = await screen.findByRole("dialog");
     await within(room).findByTestId("location-systems");
     expect(within(room).queryByTestId("location-holds")).toBeNull();
+  });
+
+  // The counts hold only the locations the reader may read (#4100).
+  it.each([
+    ["a reader of every location", ["location:read"], true],
+    ["a reader of one location", [], false],
+  ])("counts what it holds only for who sees every location: %s", async (_who, fleet, counted) => {
+    await mountBlade(FLOOR, "/web/explore", { ...me, permissions: ["location:read"], fleet_permissions: fleet });
+    const blade = await screen.findByRole("dialog");
+    await within(blade).findByTestId("beneath");
+    expect(within(blade).queryByTestId("location-holds") !== null).toBe(counted);
   });
 
   it("in a blade, a system card opens the system over the location, on the same stack", async () => {

@@ -32,6 +32,8 @@ function input(view: Partial<FleetView>, over: Partial<OutlineInput> = {}): Outl
     productLabel: (h) => h,
     seesEveryComponent: true,
     seesWholeFleet: true,
+    seesEveryLocation: true,
+    seesEverySystem: true,
     ...over,
   };
 }
@@ -175,9 +177,9 @@ describe("a system with no components (#2464)", () => {
       const seen = child(buildOutline(input(view)).roots[0], "Annex");
       expect(seen.groups.map((g) => !!g.knownEmpty)).toEqual([true, false]);
     });
-    it("keeps the count of systems placed nowhere, without calling them empty", () => {
-      const o = buildOutline(input({ locations: [], systems: [sys("s-lost", "Lost", "", "healthy")] }, scoped));
-      expect(o.unplaced?.contents).toBe("1 system");
+    it("calls systems placed nowhere neither empty nor, without the whole fleet, a number (#4100)", () => {
+      const o = buildOutline(input({ locations: [], systems: [sys("s-lost", "Lost", "", "healthy")] }, { ...scoped, seesEverySystem: false, seesWholeFleet: false }));
+      expect(o.unplaced?.contents).toBe("");
     });
   });
 });
@@ -191,6 +193,30 @@ describe("a location with nothing listed (#4087)", () => {
   });
   it("is not called Empty to a reader who may not read everything in it", () => {
     expect(buildOutline(input(bare, { seesEveryComponent: false, seesWholeFleet: false })).roots[0].contents).toBe("");
+  });
+});
+
+// The fleet view holds only what the reader may read, so a count over it could
+// be too low for one who may not read it all (#4100).
+describe("the Detail column's counts", () => {
+  const view = {
+    locations: [loc("c", "Campus One", "campus"), loc("b", "Hall", "building", "c"), loc("b2", "Annex", "building", "c")],
+    systems: [sys("s-a", "A", "b2", "healthy"), sys("s-b", "B", "b2", "healthy", [dot("x")]), sys("s-lost", "Lost", "", "healthy")],
+  };
+  const loose = [{ id: uuidFor("ol-loose"), name: "loose", label: "Loose" }];
+  const of = (over: Partial<OutlineInput>) => {
+    const o = buildOutline(input(view, { components: loose, ...over }));
+    return [o.roots[0].contents, child(o.roots[0], "Annex").contents, o.unplaced!.contents];
+  };
+  it("counts for a reader of everything", () => {
+    expect(of({})).toEqual(["2 buildings", "2 systems, 1 component", "1 system, 1 component"]);
+  });
+  it("leaves every count off for a reader of one location", () => {
+    expect(of({ seesEveryComponent: false, seesEverySystem: false, seesEveryLocation: false, seesWholeFleet: false })).toEqual(["", "", ""]);
+  });
+  // Each count waits only on what it counts.
+  it("still counts locations and systems for a reader of every one of them", () => {
+    expect(of({ seesEveryComponent: false, seesWholeFleet: false })).toEqual(["2 buildings", "2 systems", "1 system"]);
   });
 });
 

@@ -23,6 +23,9 @@ export type UsedByGroup = {
   loading?: boolean;
   // The group's read failed with nothing to show: no count, and not "None".
   failed?: boolean;
+  // The count may leave out what the reader may not see, so no number is shown
+  // for it; the rows and the link to them stay (#4100).
+  uncounted?: boolean;
   // What an empty group says; defaults to "None".
   empty?: string;
 };
@@ -50,7 +53,7 @@ function Group(props: { group: UsedByGroup; limit: number }): JSX.Element {
     <div data-testid={`used-by-${slug(props.group.label)}`} class="flex flex-col gap-1">
       <div class="flex items-baseline gap-2 text-sm">
         <span class="font-medium">{props.group.label}</span>
-        <Show when={!props.group.failed}>
+        <Show when={!props.group.failed && !props.group.uncounted}>
           <span class="badge badge-ghost badge-sm tabular-nums" data-testid="used-by-count">
             {props.group.loading ? "…" : props.group.count}
           </span>
@@ -76,9 +79,9 @@ function Group(props: { group: UsedByGroup; limit: number }): JSX.Element {
           <Show when={props.group.seeAll && props.group.count > props.group.rows.length}>
             <Show
               when={inRouter}
-              fallback={<a class="text-primary hover:underline" href={props.group.seeAll!.href}>{props.group.seeAll!.text ?? `See all ${props.group.count}`}</a>}
+              fallback={<a class="text-primary hover:underline" href={props.group.seeAll!.href}>{props.group.seeAll!.text ?? (props.group.uncounted ? "See all" : `See all ${props.group.count}`)}</a>}
             >
-              <a class="text-primary hover:underline" href={withBase(props.group.seeAll!.href)}>{props.group.seeAll!.text ?? `See all ${props.group.count}`}</a>
+              <a class="text-primary hover:underline" href={withBase(props.group.seeAll!.href)}>{props.group.seeAll!.text ?? (props.group.uncounted ? "See all" : `See all ${props.group.count}`)}</a>
             </Show>
           </Show>
         </div>
