@@ -31,6 +31,8 @@ type capacityWire struct {
 		ActualUtilization   *float64 `json:"actual_utilization"`
 		ForecastUtilization *float64 `json:"forecast_utilization"`
 		ForecastWithheld    string   `json:"forecast_withheld"`
+		ForecastLow         *float64 `json:"forecast_utilization_low"`
+		ForecastHigh        *float64 `json:"forecast_utilization_high"`
 		Headroom            *float64 `json:"headroom"`
 		FullAtSystems       *int     `json:"full_at_systems"`
 		LateAtSystems       *int     `json:"late_at_systems"`
@@ -349,10 +351,10 @@ func sizeFleetRig(t *testing.T) (*platformViewRig, string) {
 	return r, userWithGrants(t, r.ctx, r.dsn, "capacity-size-admin", []grant{{role: "admin", scopeKind: "all"}})
 }
 
-// assertEvaluationForecastHidden: the evaluation queue carries its reason and
-// none of the figures that come from its forecast (#3613), and no queue's
-// forecast is its bottleneck.
-func assertEvaluationForecastHidden(t *testing.T, w capacityWire) {
+// assertEvaluationForecastHidden: the evaluation queue carries its reason
+// (why) and none of the figures that come from its forecast (#3613, #3621),
+// and no queue's forecast is its bottleneck.
+func assertEvaluationForecastHidden(t *testing.T, w capacityWire, why string) {
 	t.Helper()
 	found := false
 	for _, q := range w.Queues {
@@ -366,10 +368,10 @@ func assertEvaluationForecastHidden(t *testing.T, w capacityWire) {
 			continue
 		}
 		found = true
-		if q.ForecastWithheld != capacity.ForecastNotProven {
-			t.Errorf("evaluation reason = %q, want %q", q.ForecastWithheld, capacity.ForecastNotProven)
+		if q.ForecastWithheld != why {
+			t.Errorf("evaluation reason = %q, want %q", q.ForecastWithheld, why)
 		}
-		if q.ForecastUtilization != nil || q.Headroom != nil || q.FullAtSystems != nil || q.LateAtSystems != nil {
+		if q.ForecastUtilization != nil || q.ForecastLow != nil || q.ForecastHigh != nil || q.Headroom != nil || q.FullAtSystems != nil || q.LateAtSystems != nil {
 			t.Errorf("evaluation still carries forecast figures: %+v", q)
 		}
 		if q.ScaleAction != "none" {
@@ -428,8 +430,10 @@ func TestCapacitySizeLeftEmptyUsesTheFleetMix(t *testing.T) {
 	if five.EvaluationsPerSecond <= 0 {
 		t.Errorf("evaluations a second for 500 systems = %v, want the fleet's mix to price it", five.EvaluationsPerSecond)
 	}
-	assertEvaluationForecastHidden(t, five)
-	assertEvaluationForecastHidden(t, thousand)
+	// A sizing prices no catalog, so it has no range to show: the
+	// evaluation forecast is withheld as not priced (#3621).
+	assertEvaluationForecastHidden(t, five, capacity.ForecastNotPriced)
+	assertEvaluationForecastHidden(t, thousand, capacity.ForecastNotPriced)
 	// The fleet's mix still prices the load: the evaluations a second are
 	// the rate per system times the systems, so 1,000 systems is twice 500.
 	if e5, e10 := five.EvaluationsPerSecond, thousand.EvaluationsPerSecond; e10 < 1.99*e5 || e10 > 2.01*e5 {
@@ -532,8 +536,10 @@ func TestCapacityViewPutsAGrowingBacklogFirst(t *testing.T) {
 		}
 	}
 	for _, q := range w.Queues {
-		if q.Queue == "evaluation" && (q.ForecastUtilization != nil || q.ForecastWithheld == "" || q.ActualUtilization != nil && *q.ActualUtilization < 0) {
-			t.Errorf("evaluation = %+v, want the reason in place of a forecast, and its backlog kept", q)
+		// The shipped phase model is proven and the rig's catalog prices, so
+		// the range is shown (#3621); the growing backlog still leads.
+		if q.Queue == "evaluation" && (q.ForecastWithheld != "" || q.ForecastHigh == nil || q.ForecastUtilization == nil || *q.ForecastUtilization != *q.ForecastHigh || q.ActualUtilization != nil && *q.ActualUtilization < 0) {
+			t.Errorf("evaluation = %+v, want its range shown beside the growing backlog", q)
 		}
 	}
 	if w.HostFacts.ServerCores <= 0 || w.HostFacts.SpeedRatio <= 0 {

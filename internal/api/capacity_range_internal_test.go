@@ -49,8 +49,9 @@ func TestTheEvaluationRangeIsShownOnlyWithTheForecast(t *testing.T) {
 
 // The live view prices the lab's catalog as a range on a database the lab
 // seeded with a fleet of every benched standard: low above zero and never
-// above high, phase by phase and in all. The gate still withholds the
-// evaluation forecast, so the answer carries neither end.
+// above high, phase by phase and in all. The shipped cost table's phase
+// model is proven, so the gate shows the range (#3621): the answer carries
+// both ends, and its one figure is the high end, not the old figure.
 func TestTheLiveViewPricesTheLabCatalogAsARange(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -116,9 +117,17 @@ func TestTheLiveViewPricesTheLabCatalogAsARange(t *testing.T) {
 	if systems == 0 {
 		t.Fatalf("no system counted by standard: %v", in.SystemsByStandard)
 	}
-	r, ok, err := evaluationRange(ctx, gw, costs, in, capacity.Deployment{})
-	if err != nil || !ok {
-		t.Fatalf("range %+v, ok %v, err %v", r, ok, err)
+	if costs.PhaseModel == nil || costs.PhaseModel.HeldOut.Verdict != capacity.VerdictProven {
+		t.Fatalf("the shipped cost table's phase model is not proven: %+v", costs.PhaseModel)
+	}
+	snap, err := gw.CatalogStructure(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep := capacity.DefaultDeployment()
+	r, err := capacity.PriceEvaluationRange(snap, costs.PhaseModel.RateBounds, *costs.PhaseModel, in.SystemsByStandard, dep.Speed.Ratio)
+	if err != nil {
+		t.Fatalf("range %+v, err %v", r, err)
 	}
 	for _, p := range r.Phases {
 		if p.LowMs <= 0 || p.LowMs > p.HighMs {
@@ -130,7 +139,7 @@ func TestTheLiveViewPricesTheLabCatalogAsARange(t *testing.T) {
 	}
 	t.Logf("%d systems of %d standards: %.2f..%.2f ms a second, busy %.4f..%.4f", systems, len(in.SystemsByStandard), r.LowMs, r.HighMs, r.LowBusy, r.HighBusy)
 
-	view, err := liveView(ctx, gw, costs, capacity.DefaultDeployment())
+	view, err := liveView(ctx, gw, costs, dep)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,13 +152,32 @@ func TestTheLiveViewPricesTheLabCatalogAsARange(t *testing.T) {
 	if !ev.HasRange || ev.ForecastLow != r.LowBusy || ev.ForecastHigh != r.HighBusy {
 		t.Errorf("evaluation queue %+v, want the range %v..%v", ev, r.LowBusy, r.HighBusy)
 	}
-	if ev.Calibrated && ev.Withheld != capacity.ForecastNotProven {
-		t.Errorf("the gate let the evaluation forecast through: %+v", ev)
+	t.Logf("shown: full at %d systems (at least %v), late at %d (at least %v), target %v, bottleneck %v", ev.FullAtSystems, ev.FullAtLeast, ev.LateAtSystems, ev.LateAtLeast, ev.Target, ev.Bottleneck)
+	if ev.Withheld != "" || ev.Forecast != r.HighBusy {
+		t.Errorf("the gate withheld a proven range, or the row reads another figure: %+v", ev)
 	}
 	body := toCapacityBody(view, nil, capacity.BasisInstall, time.Now())
 	for _, q := range body.Queues {
-		if q.Queue == string(capacity.QueueEvaluation) && (q.ForecastLow != nil || q.ForecastHigh != nil) {
-			t.Errorf("a withheld evaluation forecast showed its range: %+v", q)
+		if q.Queue != string(capacity.QueueEvaluation) {
+			continue
+		}
+		if q.ForecastLow == nil || q.ForecastHigh == nil || q.ForecastUtilization == nil || *q.ForecastUtilization != *q.ForecastHigh || q.ForecastWithheld != "" {
+			t.Errorf("the evaluation row did not show its range: %+v", q)
+		}
+	}
+
+	// The same table with its verdict unproven withholds the range.
+	unproven := costs
+	pm := *costs.PhaseModel
+	pm.HeldOut.Verdict = capacity.VerdictUnproven
+	unproven.PhaseModel = &pm
+	view, err = liveView(ctx, gw, unproven, dep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range toCapacityBody(view, nil, capacity.BasisInstall, time.Now()).Queues {
+		if q.Queue == string(capacity.QueueEvaluation) && (q.ForecastWithheld != capacity.ForecastNotProven || q.ForecastLow != nil || q.ForecastHigh != nil || q.ForecastUtilization != nil) {
+			t.Errorf("an unproven table showed the evaluation forecast: %+v", q)
 		}
 	}
 }
