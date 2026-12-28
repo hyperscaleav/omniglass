@@ -9,24 +9,15 @@ import BladeStack from "../components/BladeStack";
 import { BladesContext, createBladeController } from "../lib/blades";
 import { fleetRegistry } from "../lib/fleetBlades";
 import { fleetViewQuery, locationIndex } from "../lib/fleet";
-import { landingFor } from "../lib/detail";
 import { pathCrumbs, pathOf } from "../lib/location_path";
 import { entityLabel } from "../lib/entities";
 import { describeError } from "../lib/format";
 
-// A location's detail view (#635, reoriented in #872). Systems are the unit
-// Omniglass monitors and locations are folders and metadata, so a location holding
-// exactly one system has no view of its own: its address lands on that
-// system, whose view shows the location as a card of context. What remains here
-// is the folder: a location holding no system (a campus, a building, a floor),
-// or one shared by several. The page is the address (the breadcrumb, the
-// name and sole-system landings, the miss faces) around LocationDetail, the
-// one body the fleet blade renders too (#2423).
-//
-// A location holding one system configures on that system's Configure tab, in a
-// Location section of its own (#872), so even an address asking to configure
-// the location lands there: ?tab=configure opens the tab, and ?edit=1 carries
-// over as edit=location, the location form's own intent.
+// A location's detail view (#635, #872). Its address opens it however many
+// systems it holds (ADR-4129): it says what is in this place and is where the
+// place is configured. The page is the address (the breadcrumb, the name
+// resolution, the miss faces) around LocationDetail, the one body the fleet
+// blade renders too (#2423).
 export default function LocationZoom() {
   const params = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -52,27 +43,6 @@ export default function LocationZoom() {
       if (uuid) navigate(`/locations/${uuid}${route.search}`, { replace: true });
     },
   );
-  // A location holding one system lands on it, query kept; a configure intent
-  // becomes the system's Configure tab and the location's own edit.
-  createEffect(
-    () => {
-      if (!view.data || !location()) return undefined;
-      const landing = landingFor(view.data, id());
-      return landing.kind === "system" ? landing.id : undefined;
-    },
-    (systemId) => {
-      if (!systemId) return;
-      const q = new URLSearchParams(route.search);
-      if (q.get("edit") === "1") {
-        q.delete("edit");
-        q.set("tab", "configure");
-        q.set("edit", "location");
-      }
-      const qs = q.toString();
-      navigate(`/systems/${systemId}${qs ? `?${qs}` : ""}`, { replace: true });
-    },
-  );
-
   const crumbs = createMemo(() => {
     if (!view.data) return [];
     // The path ends at the parent: the location itself is the page title.

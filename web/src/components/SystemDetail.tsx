@@ -22,8 +22,7 @@ import AtAGlance from "./AtAGlance";
 import { orderMembers, starredOf, systemGlanceLive } from "../lib/glance";
 import SystemEmpty from "./SystemEmpty";
 import RelationshipsPanel from "./RelationshipsPanel";
-import OutlineWorkspace from "./OutlineWorkspace";
-import { fleetViewQuery, childrenIndex } from "../lib/fleet";
+import { fleetViewQuery } from "../lib/fleet";
 import { systemHealthLive, healthOf, hiddenCount } from "../lib/health";
 import { systemSlotsLive } from "../lib/system_slots";
 import { standardsQuery } from "../lib/standards";
@@ -48,7 +47,7 @@ import TimeRangePicker from "./TimeRangePicker";
 import TimelineOverlay from "./TimelineOverlay";
 import { CursorProvider } from "../lib/cursor";
 import { DEFAULT_RANGE, rangePhrase, useHostTimeRange, type TimeRange } from "../lib/time_range";
-import { glanceMembers, memberModel, systemsAtLocation, type MemberContext } from "../lib/detail";
+import { glanceMembers, memberModel, type MemberContext } from "../lib/detail";
 import { systemPath } from "../lib/location_path";
 import { systemMembersLive } from "../lib/members";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
@@ -56,7 +55,6 @@ import { useBlades } from "../lib/blades";
 import { type DetailHost } from "../lib/tabstate";
 import { useEntityDelete } from "../lib/entity_delete";
 import { deleteSystem } from "../lib/systems";
-import { deleteLocation, locationsQuery } from "../lib/locations";
 
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { useNavigate } from "../lib/base";
@@ -72,10 +70,8 @@ import { useNavigate } from "../lib/base";
 // Telemetry lists the system's own values; the Timeline is the history, the
 // events and the logs on one axis; Configure is the one form.
 //
-// A sole system's view is titled by its name with its location as the address, and its path ends at the
-// location's parent, so the room is named once. A location shared by several
-// systems keeps its own view and stays in the path. A location with locations
-// beneath it lists them under the system, as the outline rooted there.
+// The location has a page of its own (ADR-4129): the card links to it, and what
+// else is in the location, and its configuration, are there and not here.
 //
 // It refreshes on its own while open (#940), the way a component's view does
 // (#934): the system's own reads (its health report, which carries the
@@ -110,7 +106,6 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
   const id = () => props.id;
   const navigate = useNavigate();
   const me = useMe();
-  // Unsaved Configure drafts (the system's and its sole location's) the tab rail asks about.
   // Every age on the card reads one ticking clock: a poll that returns the
   // same report changes nothing a query can see, so an age pinned to the data
   // (or to the mount) would stop moving. The history and the charts read a
@@ -147,12 +142,6 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
   const system = createMemo(() => (view.data?.systems ?? []).find((s) => s.id === id()));
 
   const locationId = () => system()?.location ?? null;
-  const location = createMemo(() => (locationId() ? (view.data?.locations ?? []).find((l) => l.id === locationId()) : undefined));
-  // A sole system is the room: the view names it by its own name and the address (#2757). A shared
-  // location keeps its own view, so a system there wears its own.
-  const sole = createMemo(() => (view.data && locationId() ? systemsAtLocation(view.data, locationId()!).length === 1 : false));
-  const hasBeneath = createMemo(() => (view.data && locationId() ? (childrenIndex(view.data).get(locationId()!) ?? []).length > 0 : false));
-
   const systemsList = useRead(systemsQuery);
   const listed = createMemo(() => (systemsList.data ?? []).find((x) => x.id === id()));
   const standard = () => listed()?.standard;
@@ -320,8 +309,8 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
   // every member, alarm and map marker opens the component's blade on it
   // (ADR-0129's altitude rule), stacking wherever the body is.
   const blades = useBlades();
-  // Unsaved Configure drafts (the system's and its sole location's) the tab
-  // rail asks about; in a blade, closing or popping it asks too.
+  // Unsaved Configure drafts the tab rail asks about; in a blade, closing or
+  // popping it asks too.
   const leave = createLeaveGuard();
   // The tab rail's right end, where Configure draws its actions (#2439).
   const [railEnd, setRailEnd] = createSignal<HTMLElement>();
@@ -337,21 +326,6 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     onDeleted: () => (props.host === "blade" ? blades.close() : navigate("/explore")),
     invalidate: () => revalidate([systemsQuery.key, fleetViewQuery.key]),
   });
-  // A sole system's location has no page of its own (its address lands
-  // here), so its section below carries the location's own Delete (#2463).
-  const locations = useRead(locationsQuery);
-  const locationRow = () => (locations.data ?? []).find((l) => l.id === locationId());
-  const locationDelete = useEntityDelete({
-    kindLabel: "location",
-    get id() {
-      return locationId() ?? "";
-    },
-    name: () => locationRow()?.name,
-    actions: () => locationRow()?.actions ?? [],
-    remove: (lid) => deleteLocation(lid),
-    onDeleted: () => (props.host === "blade" ? blades.close() : navigate("/explore")),
-    invalidate: () => revalidate([locationsQuery.key, systemsQuery.key, fleetViewQuery.key]),
-  });
   const pending = () => view.isPending || health.isPending || declared.isPending;
 
   return (
@@ -365,7 +339,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     >
       <div data-testid="system-detail" data-host={props.host} class="@container flex flex-col gap-3">
           <Show when={steps().length > 0}>
-            <LocationCard steps={steps()} locationId={locationId() ?? undefined} showName={!sole()} provenance={system()?.location_inherited ? "from the system it is in" : undefined} path={props.host === "blade"} />
+            <LocationCard steps={steps()} locationId={locationId() ?? undefined} provenance={system()?.location_inherited ? "from the system it is in" : undefined} path={props.host === "blade"} />
           </Show>
           <section data-testid="system-card" class="card overflow-hidden border border-base-300 bg-base-200 p-0">
             <div data-testid="system-header" class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-base-300 px-4 py-3 text-sm">
@@ -400,23 +374,6 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
               </p>
             </Show>
             <Show when={tab() === "configure"}>
-              {/* A sole system's location has no page of its own: it configures
-                  here, first, as the page reads (its card sits above the
-                  system's), in its own section with its own Edit (#872). A
-                  location shared by several systems keeps its own view and is
-                  configured there. */}
-              <Show when={sole() && locationId()} keyed>
-                {(pid) => (
-                  <section class="border-b border-base-300">
-                    <div class="px-4 pt-4"><Eyebrow label="Location" hint="Where this system sits: the location's own name, type, parent, properties and tags. Its edit is its own, beside the system's." /></div>
-                    <ConfigureFace kind="location" id={pid} editValue="location" testid="configure-face-location" guard={leave} host={props.host} destructive={locationDelete.destructive} />
-                  </section>
-                )}
-              </Show>
-              {/* Named only beside the location's section; alone it needs no name. */}
-              <Show when={sole() && locationId()}>
-                <div class="px-4 pt-4"><Eyebrow label="System" /></div>
-              </Show>
               {/* The host keys the body on the id: another system is another
                   face, so the edit slot and drafts never carry over (#854). */}
               <ConfigureFace mount={railEnd} kind="system" id={id()} guard={leave} host={props.host} destructive={destructive} />
@@ -596,14 +553,6 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
               )}
             </Show>
           </section>
-          <Show when={sole() && hasBeneath() && locationId()}>
-            {(pid) => (
-              <section data-testid="beneath" class="flex flex-col gap-2">
-                <Eyebrow label={`Beneath ${location() ? entityLabel(location()!) : "this location"}`} hint="The locations inside this one and the components placed here that no system here lists, as Explore draws them. Locations are counted by the systems they hold." />
-                <OutlineWorkspace rootId={pid()} host={props.host} />
-              </section>
-            )}
-          </Show>
       </div>
     </DetailGate>
   );

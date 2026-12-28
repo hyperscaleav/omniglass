@@ -186,31 +186,59 @@ async function mount(path = `/web/locations/${uuidFor("lz-hq")}`, opts: { lateTy
 
 afterEach(cleanup);
 
-describe("where a location lands (#872)", () => {
-  it("lands a location holding one system on that system, query kept", async () => {
-    await mount(`/web/locations/${uuidFor("lz-room")}?chips=x`);
+// A location's address opens the location, however many systems it holds (#4154,
+// ADR-4129): a system's address is the one that opens a system.
+describe("a location's address opens the location (#4154)", () => {
+  const second = { id: uuidFor("lz-s-second"), name: "second", label: "Second", location: uuidFor("lz-room"), health: "healthy", dots: [] };
+  const twoSystems = { ...view, systems: [...view.systems!, second] } as unknown as FleetView;
+  const room = `/web/locations/${uuidFor("lz-room")}`;
+
+  for (const [count, fleet] of [["one system", view], ["two systems", twoSystems]] as const) {
+    it(`stays on the location holding ${count}, query kept`, async () => {
+      await mount(`${room}?chips=x`, { fleet });
+      expect(await screen.findByTestId("location-subject")).toBeTruthy();
+      expect(window.location.pathname + window.location.search).toBe(`${room}?chips=x`);
+      expect(screen.queryByTestId("system-page")).toBeNull();
+    });
+  }
+
+  it("shows the one system it holds as a card that opens it", async () => {
+    await mount(room);
+    const here = await screen.findByTestId("location-systems");
+    fireEvent.click(within(here).getByTestId(`system-summary-${uuidFor("lz-s-board")}`));
     expect(await screen.findByTestId("system-page")).toBeTruthy();
     expect(window.location.pathname).toBe(`/web/systems/${uuidFor("lz-s-board")}`);
-    expect(window.location.search).toBe("?chips=x");
   });
 
-  // A one-system room has one page (#872): its location configures on the
-  // system's Configure tab, so even a configure address lands there, the
-  // location's own edit intent carried as edit=location.
-  it("lands a configure address on the system's Configure, the location's edit intent kept", async () => {
-    await mount(`/web/locations/${uuidFor("lz-room")}?edit=1`);
-    expect(await screen.findByTestId("system-page")).toBeTruthy();
-    expect(window.location.pathname + window.location.search).toBe(`/web/systems/${uuidFor("lz-s-board")}?tab=configure&edit=location`);
+  it("opens the location's own Configure, editing, from a configure address", async () => {
+    const rows = [{ id: uuidFor("lz-room"), name: "boardroom-a", label: "Boardroom A", location_type: "room", parent_id: uuidFor("lz-b1"), actions: ["update"] }];
+    await mount(`${room}?edit=1`, { over: { "/locations": { locations: rows } } });
+    const face = await screen.findByTestId("configure-face");
+    expect(await within(face).findByDisplayValue("boardroom-a")).toBeTruthy();
+    expect(window.location.pathname).toBe(room);
   });
 
-  // Followed inside the console (#932), not loaded: the router's own location
-  // carries the query, where the window's lags a client-side navigation.
-  it("lands a configure link followed in the console on the system's Configure", async () => {
+  it("follows a configure link clicked in the console to the location", async () => {
     await mount(`/web/start`);
     fireEvent.click(await screen.findByTestId("configure-link"));
-    expect(await screen.findByTestId("system-page")).toBeTruthy();
-    expect(window.location.pathname + window.location.search).toBe(`/web/systems/${uuidFor("lz-s-board")}?tab=configure`);
+    expect(await screen.findByTestId("configure-face")).toBeTruthy();
+    expect(window.location.pathname + window.location.search).toBe(`${room}?tab=configure`);
   });
+
+  // The location's Delete was offered on its system's page (#2463); it is offered
+  // here, to the same people: location:delete, with or without location:update.
+  for (const [who, permissions, actions, offered] of [
+    ["may delete it and not change it", ["location:read", "location:delete", "system:read"], ["delete"], true],
+    ["may only read it", ["location:read", "system:read"], [], false],
+  ] as const) {
+    it(`offers Delete on a one-system location by what the reader may do: ${who}`, async () => {
+      const reader: Me = { ...me, permissions: [...permissions], fleet_permissions: [...permissions] };
+      const rows = [{ id: uuidFor("lz-room"), name: "boardroom-a", label: "Boardroom A", location_type: "room", parent_id: uuidFor("lz-b1"), actions }];
+      await mount(`${room}?tab=configure`, { over: { "/auth/me": reader, "/locations": { locations: rows } } });
+      await screen.findByTestId("configure-face");
+      expect(screen.queryByRole("button", { name: "More actions" }) !== null).toBe(offered);
+    });
+  }
 
   it("a name-shaped address resolves to the uuid, keeping the param (#759's rule)", async () => {
     await mount(`/web/locations/west`);
@@ -469,7 +497,7 @@ describe("the locations above one, for a reader who may not open them (#4029)", 
 // draws it: without it the page of a store room said "Nothing here yet." (#4099).
 describe("a location's loose components (#4099)", () => {
   const spare = (handle: string, label: string, at: string) => ({ id: uuidFor(handle), name: handle, label, location_id: uuidFor(at), system_count: 0 });
-  // Boardroom A with a second system, so it keeps its own page and has nothing beneath.
+  // Boardroom A with a second system, and nothing beneath.
   const twoSystems = { ...view, systems: [...view.systems!, { id: uuidFor("lz-s-second"), name: "second", label: "Second", location: uuidFor("lz-room"), health: "healthy", dots: [] }] } as unknown as FleetView;
   const rows = () => within(screen.getByTestId("beneath")).getAllByRole("treeitem").map((r) => r.querySelector("[data-label]")?.textContent);
 
@@ -514,6 +542,14 @@ describe("a location's loose components (#4099)", () => {
 
   it("opens the component's panel", async () => {
     await mount(`/web/locations/${uuidFor("lz-shed")}`, { over: { ...panelReads, "/components": { components: [spare("lz-c-spare", "Spare Display", "lz-shed")] } } });
+    fireEvent.click(within(screen.getByTestId("beneath")).getByRole("treeitem", { name: /Spare Display/ }));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
+
+  // The case that had no page at all: one system, no smaller location (#4114).
+  it("lists and opens a component in no system on a location holding one system", async () => {
+    await mount(`/web/locations/${uuidFor("lz-room")}`, { over: { ...panelReads, "/components": { components: [spare("lz-c-spare", "Spare Display", "lz-room")] } } });
+    expect(rows()).toEqual(["Spare Display"]);
     fireEvent.click(within(screen.getByTestId("beneath")).getByRole("treeitem", { name: /Spare Display/ }));
     expect(await screen.findByRole("dialog")).toBeTruthy();
   });

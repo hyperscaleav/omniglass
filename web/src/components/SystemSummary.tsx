@@ -15,7 +15,7 @@ import { entityLabel } from "../lib/entities";
 import { fmtTime } from "../lib/format";
 import { durationText } from "../lib/timeline";
 
-// SystemSummary (#872): one system at a location holding several, in brief. What
+// SystemSummary (#872): one system at a location, in brief. What
 // it is (label, standard), whether it needs somebody (health, since-when,
 // its alarms), and how many components and
 // child systems it holds. Choosing it opens the system's own view, where

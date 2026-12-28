@@ -367,7 +367,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
             strip says where the location sits. A plain click on a system
             opens it over this view. */}
         <SystemsStrip systems={stripSystems()} refused={stripRefused()} loading={view.isPending || memberships.isPending} onOpen={(id) => blades.push({ kind: "system", id })} />
-        <LocationCard steps={steps()} locationId={locationId() ?? undefined} showName provenance={provenance()} path={props.host === "blade"} />
+        <LocationCard steps={steps()} locationId={locationId() ?? undefined} provenance={provenance()} path={props.host === "blade"} />
           <section data-testid="component-card" class="card overflow-hidden border border-base-300 bg-base-200 p-0">
             {/* Health and facts, the header every detail view opens with. What
                 is wrong, since when and what caused it are the Alarms card's

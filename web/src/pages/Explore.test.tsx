@@ -358,6 +358,18 @@ describe("the side panel", () => {
     expect(blade.getAttribute("aria-labelledby")).toBe(`blade-title-system-${uuidFor("s-huddle")}`);
   });
 
+  // The location has a page of its own (#4154), and its shared row still opens
+  // the system, a spare component beside it or not.
+  it("opens the shared row as the system when the location holds a component in no system too", async () => {
+    const spare = { id: uuidFor("spare"), name: "spare", label: "Spare Display", product: "boreal", system_count: 0, location_id: uuidFor("huddle"), actions: [] };
+    await mount("/web/explore", owner, view, false, [...components, spare]);
+    await screen.findByRole("tree");
+    expand("Headquarters");
+    expand("West Building");
+    fireEvent.click(row("Huddle Room"));
+    expect((await screen.findByRole("dialog")).getAttribute("aria-labelledby")).toBe(`blade-title-system-${uuidFor("s-huddle")}`);
+  });
+
   it("opens any other location as the location", async () => {
     await mount();
     await screen.findByRole("tree");

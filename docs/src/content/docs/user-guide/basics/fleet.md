@@ -1,6 +1,6 @@
 ---
 title: Fleet explorer
-description: "Explore: every location in the fleet as one outline, and the detail view for each system, with its location as context."
+description: "Explore: every location in the fleet as one outline, and the detail views for each system, location and component."
 sidebar:
   order: 103
 ---
@@ -139,22 +139,20 @@ sit, and only what you hold the create permission for.
 Everything on the page is already filtered to [your scope](#scope). Health values here are a
 glance; monitoring lives on the detail views.
 
-## One view per system
+## A system's view
 
-Omniglass monitors **systems**. A location is a folder and its facts; a component is a piece of
-a system. So the fleet has one detail view per system, and a location does not have a second,
-thinner view of its own: a location holding exactly one system (most of them) opens **as
-that system**. Its address lands there, and so does the panel's Expand.
+Omniglass monitors **systems**, so this is where you find out how one is doing. A location has
+[a view of its own](#a-locations-view), which says what is in the location. Each has its own address,
+and adding a second system to a location does not change what either address opens.
 
 ::screenshot{#fleet-system}
 
 The view reads top-down:
 
 - **The location card**: where the system sits, as context. It names the location's type in your
-  catalog's words and its tags, and **Location details** opens the location's own panel (its
-  form, its Edit) without leaving the view. The view is titled by the location, so the card
-  does not name it again, and the breadcrumb ends at the location's parent: the location is named
-  once. The breadcrumb's **Explore** goes back up to where you were: the outline, opened down
+  catalog's words and its tags. The location's name opens the location's view, and **Location details** opens
+  it in a panel without leaving this one. When the system is the only one at its location, the title
+  carries the location and the breadcrumb ends at its parent. The breadcrumb's **Explore** goes back up to where you were: the outline, opened down
   to this row and selected. A location you may not open is named here as plain text, with no link.
 - **The system card**: the health, the standard it is built to, and how many components and
   systems it holds. The header states facts and never grows: what is wrong, on which slot and what
@@ -168,9 +166,6 @@ The view reads top-down:
   **Activity** tab (or to its history, events or logs) opens the Timeline, and one to the old data tab opens
   Telemetry.
 
-A location holding a system and locations beneath it lists those locations under the system, as the
-outline rooted there.
-
 The system's view refreshes on its own while it is open, every 5 seconds: its health, its **Alarms**,
 the slots and who is staffing them, each component's health light and its Uptime, and on **Telemetry**
 and **Timeline** what they list. A component going down shows up as the system's new
@@ -182,17 +177,18 @@ A system's label is its location's by default, so a location and its one system 
 holding several systems names each one's kind ("Lobby Meeting", "Lobby Signage"),
 and a system with no location reads its kind. Type your own label and it stays yours.
 
-## A location's own view
+## A location's view
 
-A location holding no system (one that only holds other locations) or more than one keeps a view of
-its own. Its card is the subject, with its own **Overview** and **Configure** tabs.
+When you want to know what is in a location, open the location. It lists the systems there and
+everything else physically there, however many systems it holds. It is also where you configure the
+location. Its card has its own **Overview** and **Configure** tabs.
 
 ::screenshot{#fleet-location}
 
-Overview lists what is beneath the location as the outline rooted there: the same columns,
-contents lines, health counts, chip filter, **need attention** and **+** as Explore, counted
-over this subtree. A location holding two or more systems shows a brief card per system first
-(health, since when, standard, size, why), each opening that system's view.
+Overview shows a brief card per system at the location (health, since when, standard, size, why),
+each opening that system's view. Below them, the outline shows what is beneath the location: the
+same columns, contents lines, health counts, chip filter, **need attention** and **+** as Explore,
+counted over this subtree.
 
 A component in the location that is in no system is listed too, below the smaller locations.
 So is one whose system is somewhere else, marked **in system** and the system's name.
@@ -200,14 +196,6 @@ Click it to open it. Where the location has systems and no smaller location, the
 the system cards, headed **Beneath**.
 
 ::screenshot{#fleet-location-systems}
-
-A location holding one system has no view of its own even to be configured: its location is
-configured on the system's **Configure** tab, in a **Location** section with its own Edit, so the
-location and its system are one page. An address asking to configure such a location lands there (`?edit=1` on the
-location becomes `?tab=configure&edit=location` on its system).
-
-When such a location also holds smaller locations, the system's page lists them under **Beneath**,
-together with the location's components in no system and those whose system is somewhere else.
 
 ## Overview: why, then the components
 
@@ -372,15 +360,15 @@ product is fixed at creation). **Placement** moves a location under a new parent
 permission and its own audit verb; a component's and a system's edit face carries **Move to...** (see [Work with an entity](/user-guide/fleet-setup/entities/)).
 A component's **Effective values** list what applies to it; secrets that win from the platform band sit behind **Show platform values**, closed by default. **Tags** edit in place. One save model everywhere: Edit stages drafts, Save commits them
 together (the rename last, so a refusal leaves the rest saved), Cancel reverts. A
-`?edit=1` address lands already editing. A sole system's Configure also carries its location's
-form, in its own section with its own Edit (`?edit=location` opens that one). A location's and a
-component's views carry the same tab. A blade opened from Explore carries this same Configure
+`?edit=1` address lands already editing. A location's and a component's views carry the same
+tab. A blade opened from Explore carries this same Configure
 tab, panels, Edit and Delete included: it is the detail view in a side panel (ADR-2423).
 
 ::screenshot{#fleet-configure}
 
-Finding a location and fixing its label runs the whole path: Explore down to the location, its system's
-view, the location's own section under Configure, and the new label read everywhere the location appears.
+Finding a location and fixing its label runs the whole path: Explore down to the location, its
+system's panel, the location's own view, its Configure tab, and the new label read everywhere the
+location appears.
 
 ::walkthrough{#find-and-fix-a-location}
 
@@ -782,7 +770,6 @@ A location with nothing of yours beneath it does not show at all.
 ## Limits today
 
 - **Only the Timeline marks where history begins.** The Telemetry trend cells and the value drawer's plot do not draw the stripes yet, and the range picker gives no hint. Tracked in [#3596](https://github.com/hyperscaleav/omniglass/issues/3596).
-- **A location with one system and no smaller location does not show its other components.** The location opens that system's page, and a component in no system, or in a system somewhere else, is not listed there. Explore lists it under the location. Tracked in [#4114](https://github.com/hyperscaleav/omniglass/issues/4114).
 - **A half-built system reads healthy.** A system with empty slots reads healthy while its Warning is open, and the Warning can notify anyone who asked to hear about Warnings. A "not in service" state will stop that. Tracked in [#3648](https://github.com/hyperscaleav/omniglass/issues/3648).
 - **No dashboards.** The fleet page is the one view of your scope; there is no grid of draggable widgets you choose a part of the fleet for. Tracked in [#1833](https://github.com/hyperscaleav/omniglass/issues/1833).
 - **A system's At a glance can trail its values.** The system's cards re-read when the system's health is recomputed (as a member's health is), not when a value changes, so on a system page left open a value can lag its owner's own page and come to read as stale. Open the member for its current values. Tracked in [#2781](https://github.com/hyperscaleav/omniglass/issues/2781).

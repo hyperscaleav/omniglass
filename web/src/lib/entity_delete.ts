@@ -29,8 +29,7 @@ export function useEntityDelete(opts: {
           tone: "danger" as const,
           onClick: async () => {
             // The id is read once, at the click: clearing a blocker in the
-            // dialog can refetch the body under it (a sole system's location
-            // section goes when its system does), and the retry must still
+            // dialog can refetch the body under it, and the retry must still
             // address the row the operator asked to delete.
             const name = opts.name();
             const id = opts.id;

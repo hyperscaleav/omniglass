@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contentsOf, glanceMembers, landingFor, memberModel, slotsOf, systemsAtLocation } from "./detail";
+import { contentsOf, glanceMembers, memberModel, slotsOf, systemsAtLocation } from "./detail";
 import { type FleetView } from "./fleet";
 import { uuidFor } from "./testids";
 
@@ -25,16 +25,7 @@ const view = {
   ],
 } as unknown as FleetView;
 
-describe("where a location lands", () => {
-  it("lands a location holding exactly one system on that system", () => {
-    expect(landingFor(view, uuidFor("aud"))).toEqual({ kind: "system", id: uuidFor("s-aud") });
-  });
-
-  it("keeps a place holding two systems, or none, as a location", () => {
-    expect(landingFor(view, uuidFor("lab"))).toEqual({ kind: "location" });
-    expect(landingFor(view, uuidFor("hall"))).toEqual({ kind: "location" });
-  });
-
+describe("the systems at a location", () => {
   it("lists the systems at a location by label", () => {
     expect(systemsAtLocation(view, uuidFor("lab")).map((s) => s.label)).toEqual(["Media Lab", "Media Lab Teaching 2"]);
   });

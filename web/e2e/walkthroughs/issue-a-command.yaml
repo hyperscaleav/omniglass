@@ -8,7 +8,7 @@
 title: Issue a command and follow it
 description: Tell a video bar its volume from its Timeline tab, watch the toast follow the command until the bar's reply settles it, and open the command to read its reply and timing.
 steps:
-  - goto: /locations/hq-tower-9-01
+  - goto: /systems/hq-mr75-1
     caption: The Bardeen room's system. Its video bar is collected by an outpost over https.
   - click: 'button:has([data-label]:text-is("Video Bar"))'
     caption: Open the video bar.
