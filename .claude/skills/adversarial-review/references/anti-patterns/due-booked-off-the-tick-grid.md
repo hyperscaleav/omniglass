@@ -12,3 +12,8 @@
   next run on the task's phase grid (`slotAfter` in `internal/outpost/scheduler.go`), a slot at least
   half an interval past the due it ran for, so no jitter in when it ran moves the cadence. Pinned by
   `internal/outpost/scheduler_test.go` and `internal/outpost/probe_interval_test.go`.
+- **Instance (#3534):** the server's system event rules started a sustain at, and checked it against, the
+  database's clock read after the tick's other work, so more than half of them acted a tick late. Fixed by
+  both reading the tick's planned start (`plannedStart`, internal/storage/tick_schedule.go), and by keeping
+  those starts whole ticks apart: a fresh estimate each tick is off by its own read time and misses the same
+  way. Pinned by `TestASystemRuleActsOnTheFirstTickAtOrAfterItsWait`.

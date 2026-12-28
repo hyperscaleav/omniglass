@@ -356,6 +356,14 @@ evaluates them on its tick ([ADR-3359](/developer/architecture/decisions/adr-335
 amendment to [ADR-0148](/developer/architecture/decisions/adr-0148/)). Only the bench's per-mark-serial
 reference landing takes the rule rows. A deadlock abort still retries the whole batch.
 
+The transition locks are 1,024, shared by every property series, so a batch never holds more of them than
+that. A lock per series would let a few large batches fill the one table in which Postgres keeps every
+transaction's locks, and then any write can fail. A series takes the lock its owner's id picks, so two writers of
+one series always meet at one lock. Two batches also wait for each other when they share a lock by chance: two of
+a few owners each seldom do, and two of a hundred owners each nearly always do, so one of them waits for the other
+to commit. All servers must pick locks the same way, so a release that changes the number or the choice says so
+([ADR-3765](/developer/architecture/decisions/adr-3765/)).
+
 The server's landing pool confines and persists inline, and answers the outpost only after the commit
 ([messaging](/developer/architecture/messaging/#ingest-a-batch-is-a-request)).
 

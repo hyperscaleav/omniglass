@@ -21,6 +21,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 	"github.com/hyperscaleav/omniglass/sim/impair"
 	"github.com/hyperscaleav/omniglass/sim/simhub"
 )
@@ -620,15 +621,28 @@ func TestAnEndpointIsAimedOnlyAtASimulationInReach(t *testing.T) {
 		Params: []byte(`{"target":"10.0.0.5:80"}`)}, all); err != nil {
 		t.Fatal(err)
 	}
+	// panel-out holds its address through a driver too.
+	driver, inputs := "telnet-proto", map[string]string{"host": "127.60.0.2"}
+	if _, err := s.gw.CreateDriver(ctx, "", storage.Driver{Name: driver, Label: "Telnet Proto", Version: "1.0.0", Spec: []byte(`{"version": 1, "transport": "telnet",
+		"inputs": [{"name": "host", "kind": "string", "required": true}, {"name": "port", "kind": "number", "default": "23"}],
+		"polls": [{"name": "status", "schedule": {"every": "30s"}, "request": {"line": "GET STATUS"},
+			"emits": [{"name": "video-input", "extract": {"regex": "^INPUT (\\S+)$"}}]}]}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &driver, Component: &out, Outpost: &outpost, Inputs: inputs}, all); err != nil {
+		t.Fatal(err)
+	}
 	target := func(to string) map[string]any { return map[string]any{"target": to} }
 	refused := func(who, method, path string, body map[string]any) {
 		t.Helper()
 		code, raw := s.c.send(s.tok[who], method, path, body)
-		if code != http.StatusForbidden || !strings.Contains(string(raw), "simulated address 127.60.0.2") {
-			t.Errorf("%s: %s %s %v = %d %s, want a 403 naming the simulated address", who, method, path, body, code, raw)
+		var got struct{ Detail string }
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
 		}
-		if strings.Contains(string(raw), "panel-out") || strings.Contains(string(raw), out) {
-			t.Errorf("%s: %s %s names the other component: %s", who, method, path, raw)
+		// Word for word, so the answer is the same whatever the reason is.
+		if want := "simulated address 127.60.0.2 is not available to you; choose another"; code != http.StatusForbidden || got.Detail != want {
+			t.Errorf("%s: %s %s %v = %d %q, want a 403 %q", who, method, path, body, code, got.Detail, want)
 		}
 	}
 	endpointOf := func(comp string) string { return "/endpoints/" + url.PathEscape(s.ids[comp]+"/tcp") }
@@ -644,6 +658,12 @@ func TestAnEndpointIsAimedOnlyAtASimulationInReach(t *testing.T) {
 		}
 		// With no outpost it is refused too: a later placement could bring the two together.
 		refused(who, http.MethodPost, "/endpoints", map[string]any{"component": s.ids["panel-in"], "transport": "icmp", "params": target("127.60.0.2")})
+		// A driver attach gets the same answer, on the same outpost or on none.
+		for _, on := range []map[string]any{{"outpost": outpost}, {}} {
+			body := map[string]any{"component": s.ids["panel-in"], "driver": driver, "inputs": inputs}
+			maps.Copy(body, on)
+			refused(who, http.MethodPost, "/endpoints", body)
+		}
 	}
 	for _, who := range []string{"operator on the component", "viewer everywhere, operator on", "endpoints everywhere, operator on"} {
 		refused(who, http.MethodPatch, endpointOf("panel-in"), map[string]any{"params": target("127.60.0.2:51325")})
@@ -672,6 +692,68 @@ func TestAnEndpointIsAimedOnlyAtASimulationInReach(t *testing.T) {
 		{"operator everywhere", "panel-in", "https", "127.60.0.2:443"},
 	} {
 		s.c.do(s.tok[c.who], http.MethodPost, "/endpoints", map[string]any{"component": s.ids[c.comp], "transport": c.transport, "outpost": outpost, "params": target(c.to)}, http.StatusCreated)
+	}
+}
+
+// lateAim is a gateway where one more endpoint takes a simulated address just
+// after the addresses in use were read.
+type lateAim struct {
+	*storage.PG
+	take func()
+}
+
+func (g *lateAim) SimAddressesInUse(ctx context.Context) (map[string]bool, error) {
+	used, err := g.PG.SimAddressesInUse(ctx)
+	g.take()
+	return used, err
+}
+
+// TestAPlannedSimulatedAddressIsCheckedAgain: adding a simulated component or
+// system takes an address that was free when it was planned. When it no longer is
+// at the write, the add is refused and lands nothing.
+func TestAPlannedSimulatedAddressIsCheckedAgain(t *testing.T) {
+	t.Parallel()
+	s := newSimScopeStack(t)
+	storagetest.CreateShippedStandards(t, s.gw)
+	ctx, all, outpost, in := context.Background(), scope.Set{All: true}, "site-a", s.ids["panel-in"]
+	panel, _ := lineProtocolProduct(t, ctx, s.gw)
+	var transport, address string
+	gw := &lateAim{PG: s.gw, take: func() {
+		if _, err := s.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: transport, Component: &in, Outpost: &outpost,
+			Params: []byte(`{"target":"` + address + `:8080"}`)}, all); err != nil {
+			t.Error(err)
+		}
+	}}
+	srv := httptest.NewServer(api.NewHandler(gw, api.WithSimHub(s.hub)))
+	t.Cleanup(srv.Close)
+	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
+	count := func() int {
+		comps, err := s.gw.ListComponents(ctx, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		systems, err := s.gw.ListSystems(ctx, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(comps) + len(systems)
+	}
+	before := count()
+	for _, add := range []struct {
+		transport, address, path string
+		body                     map[string]any
+	}{
+		{"http", "127.60.0.3", "/outposts/site-a/simulation/components", map[string]any{"name": "late", "product": panel}},
+		{"ssh", "127.60.0.4", "/outposts/site-a/simulation/systems", map[string]any{"standard": "meeting-room", "system_type": "meeting"}},
+	} {
+		transport, address = add.transport, add.address
+		body := string(c.do(s.tok["owner"], http.MethodPost, add.path, add.body, http.StatusConflict))
+		if !strings.Contains(body, "simulated address "+add.address+" is not available") {
+			t.Errorf("%s = %s, want %s not available", add.path, body, add.address)
+		}
+		if n := count(); n != before {
+			t.Errorf("%s left %d rows", add.path, n-before)
+		}
 	}
 }
 

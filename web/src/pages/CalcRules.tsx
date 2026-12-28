@@ -165,24 +165,29 @@ function ReduceCell(p: { rule: CalcRule }): JSX.Element {
 // failing owners in error; a disabled rule says so first.
 function CalcLive(p: { rule: CalcRule }): JSX.Element {
   const r = () => p.rule;
+  const me = useMe();
+  // The counts are of the owners the reader may read, so a number, and "nothing
+  // yet", are given only to one who may read them all (#4100).
+  const counted = () => canFleet(me.data, "component", "read") && canFleet(me.data, "system", "read");
+  const say = (n: number, word: string) => (counted() ? `${n} ${word}` : word);
   return (
-    <Tooltip as="span" tabIndex={0} class="inline-flex flex-wrap items-center gap-1" data-live={r().name} content={liveWords(r())}>
+    <Tooltip as="span" tabIndex={0} class="inline-flex flex-wrap items-center gap-1" data-live={r().name} content={counted() ? liveWords(r()) : undefined}>
       <Show when={!r().enabled}>
         <span class="badge badge-ghost badge-sm">disabled</span>
       </Show>
       <Show when={r().owners_computed > 0}>
-        <span class="badge badge-soft badge-success badge-sm whitespace-nowrap tabular-nums">{r().owners_computed} computed</span>
+        <span class="badge badge-soft badge-success badge-sm whitespace-nowrap tabular-nums">{say(r().owners_computed, "computed")}</span>
       </Show>
       <Show when={r().owners_pending > 0}>
-        <span class="badge badge-soft badge-info badge-sm whitespace-nowrap tabular-nums">{r().owners_pending} pending</span>
+        <span class="badge badge-soft badge-info badge-sm whitespace-nowrap tabular-nums">{say(r().owners_pending, "pending")}</span>
       </Show>
       <Show when={r().owners_unsupported > 0}>
-        <span class="badge badge-soft badge-warning badge-sm whitespace-nowrap tabular-nums">{r().owners_unsupported} without inputs</span>
+        <span class="badge badge-soft badge-warning badge-sm whitespace-nowrap tabular-nums">{say(r().owners_unsupported, "without inputs")}</span>
       </Show>
       <Show when={r().owners_failed > 0}>
-        <span class="badge badge-soft badge-error badge-sm whitespace-nowrap tabular-nums">{r().owners_failed} failing</span>
+        <span class="badge badge-soft badge-error badge-sm whitespace-nowrap tabular-nums">{say(r().owners_failed, "failing")}</span>
       </Show>
-      <Show when={r().enabled && r().owners_computed + r().owners_pending + r().owners_unsupported + r().owners_failed === 0}>
+      <Show when={counted() && r().enabled && r().owners_computed + r().owners_pending + r().owners_unsupported + r().owners_failed === 0}>
         <span class="text-[12px] text-faint">nothing yet</span>
       </Show>
     </Tooltip>
@@ -412,6 +417,7 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
   );
   const canUpdate = () => canFleet(me.data, "rule", "update");
   const canDelete = () => canFleet(me.data, "rule", "delete");
+  const counted = () => canFleet(me.data, "component", "read") && canFleet(me.data, "system", "read");
 
   async function toggleEnabled(r: CalcRule) {
     setErr(null);
@@ -540,7 +546,7 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
 
           <section class="flex flex-col gap-2" aria-label="State">
             <Eyebrow
-              label={`State${state.data ? ` (${state.data.total} owners, ${state.data.pending_depth} pending)` : ""}`}
+              label={`State${state.data && counted() ? ` (${state.data.total} owners, ${state.data.pending_depth} pending)` : ""}`}
               hint={CALC_HINTS.state}
             />
             <Show when={state.data} fallback={<span class="text-[12px] text-faint">{state.isError ? describeError(state.error) : "Loading…"}</span>}>
@@ -559,7 +565,7 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
                     disabled={stateLimit() === STATE_ALL}
                     onClick={() => setStateLimit(STATE_ALL)}
                   >
-                    and {state.data!.total - state.data!.owners.length} more
+                    {counted() ? `and ${state.data!.total - state.data!.owners.length} more` : "Show more"}
                   </Button>
                 </Show>
               </Show>

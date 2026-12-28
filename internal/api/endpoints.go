@@ -261,7 +261,7 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		Path:          "/endpoints",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create an endpoint",
-		Description:   "Creates an endpoint owned by a component (or a server-hosted one, which needs an all-scoped grant), named by its transport; the optional label is the only identity string an operator types, and is where what the connection is FOR goes. A secret input hands that credential to the endpoint's host, so it takes secret:bind on the secret: one the caller cannot read is a 422, one it can read but not bind a 403. The create scope cascades through the owning component: a component the caller cannot read answers the 422 a component that does not exist gets, and one it can read but not attach to is a 403 naming endpoint:create. A driver attach aimed at a simulated address (127.60.0.0/16) that another component's attach on the same outpost already targets is a 409 naming the address, and the holder only when the caller can read that component, so two adds at once never land one simulated address twice. Any endpoint, a bare probe too, aimed at a simulated address that a component outside the caller's reach uses is a 403 naming the address and no component: the caller's endpoint:create must cover that component, and so must their simulation:update when it covers the one the endpoint is for. Admission: a driver attach adds its poll tasks' samples at their cadence, so when that takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the attach would exceed it. A bare probe endpoint is not admitted. Gated by endpoint:create.",
+		Description:   "Creates an endpoint owned by a component (or a server-hosted one, which needs an all-scoped grant), named by its transport; the optional label is the only identity string an operator types, and is where what the connection is FOR goes. A secret input hands that credential to the endpoint's host, so it takes secret:bind on the secret: one the caller cannot read is a 422, one it can read but not bind a 403. The create scope cascades through the owning component: a component the caller cannot read answers the 422 a component that does not exist gets, and one it can read but not attach to is a 403 naming endpoint:create. The server checks who may use a simulated address (127.60.0.0/16): one that is not available to the caller is a 403, for a bare probe too, and says no more than that. A driver attach can aim at a simulated address the caller may use. If another component's attach on the same outpost already targets it, the answer is a 409 naming the address. It names the holder only when the caller can read that component. So two adds at once never land one simulated address twice. Sharing an address with another component takes endpoint:create on that component, and simulation:update on it when the caller holds that on the one the endpoint is for. Admission: a driver attach adds its poll tasks' samples at their cadence, so when that takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the attach would exceed it. A bare probe endpoint is not admitted. Gated by endpoint:create.",
 	}), "endpoint", "create"), "secret", "bind"), func(ctx context.Context, in *createEndpointInput) (*endpointOutput, error) {
 		if in.Body.Transport == "" && in.Body.Driver == nil {
 			return nil, huma.Error422UnprocessableEntity("set a transport (a bare probe endpoint) or a driver (an attach)")
@@ -328,7 +328,7 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		Method:      http.MethodPatch,
 		Path:        "/endpoints/{endpoint}",
 		Summary:     "Update an endpoint",
-		Description: "Patches an endpoint's outpost placement, params, label, out-of-band mark, or (driver-attached) its connection inputs in place: the host, port and attached secret references (a secret taking secret:bind, as on create), validated against the driver's declared inputs, the endpoint's tasks re-derived in the same transaction. A value the driver refuses is a 400 naming the field. An edit that moves a driver attach onto a simulated address another component's attach on the same outpost holds is a 409, as on create, and one that aims an endpoint at a simulated address used by a component outside the caller's reach is a 403, as on create, read over endpoint:update. An empty label clears it and the surface falls back to the derived name. An empty outpost clears the endpoint's outpost pin, and pinned_to_server false clears the server pin, so the endpoint follows its bindings again. Any edit that changes the collector an endpoint resolves to takes secret:bind over its attached secrets. Gated by endpoint:update; read and update scopes (through the component) drive the 404 versus 403 split.",
+		Description: "Patches an endpoint's outpost placement, params, label, out-of-band mark, or (driver-attached) its connection inputs in place: the host, port and attached secret references (a secret taking secret:bind, as on create), validated against the driver's declared inputs, the endpoint's tasks re-derived in the same transaction. A value the driver refuses is a 400 naming the field. An edit that moves a driver attach onto a simulated address the caller may use, but that another component's attach on the same outpost holds, is a 409, as on create, and one that gives it a simulated address that is not available to the caller is a 403, as on create, read over endpoint:update. An empty label clears it and the surface falls back to the derived name. An empty outpost clears the endpoint's outpost pin, and pinned_to_server false clears the server pin, so the endpoint follows its bindings again. Any edit that changes the collector an endpoint resolves to takes secret:bind over its attached secrets. Gated by endpoint:update; read and update scopes (through the component) drive the 404 versus 403 split.",
 	}, "endpoint", "update"), "secret", "bind"), func(ctx context.Context, in *updateEndpointInput) (*endpointOutput, error) {
 		use := a.secretBind(ctx)
 		it, err := gw.UpdateEndpoint(ctx, actorID(ctx), in.Endpoint, storage.EndpointPatch{
@@ -423,10 +423,11 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 }
 
 // simAddressTakenDetail is the 409's text: the address, and the holder when
-// the caller was shown it.
+// the caller was shown it. With no holder it says no more than that the address
+// cannot be used.
 func simAddressTakenDetail(address, holder string) string {
 	if holder == "" {
-		return "simulated address " + address + " is already taken by another component"
+		return "simulated address " + address + " is not available; choose another"
 	}
 	return "simulated address " + address + " is already taken by component " + holder
 }
@@ -441,8 +442,8 @@ const ErrEndpointComponentOutOfScope = "you can read this component, but it is o
 // mapEndpointWriteErr is mapEndpointErr for a create or an edit, which can
 // be refused for a held simulated address. It names the holder only when the
 // caller's component read scope reaches it (a scoped read through the Storage
-// Gateway); otherwise the refusal says another component holds it, so the
-// refusal never discloses a component outside the caller's scope.
+// Gateway); otherwise the refusal says the address is not available, so it never
+// discloses a component outside the caller's scope.
 func (a *authenticator) mapEndpointWriteErr(ctx context.Context, gw storage.Gateway, err error) error {
 	var taken *storage.SimAddressTakenError
 	if errors.As(err, &taken) {
@@ -484,11 +485,11 @@ func mapEndpointErr(err error) error {
 		if errors.As(err, &taken) {
 			return huma.Error409Conflict(simAddressTakenDetail(taken.Address, ""))
 		}
-		return huma.Error409Conflict("simulated address already taken")
+		return huma.Error409Conflict("simulated address not available")
 	case errors.Is(err, storage.ErrSimAddressOutOfReach):
 		var out *storage.SimAddressOutOfReachError
 		if errors.As(err, &out) {
-			return huma.Error403Forbidden("simulated address " + out.Address + " is used by a component your grants do not cover, so an endpoint of yours may not be aimed at it")
+			return huma.Error403Forbidden("simulated address " + out.Address + " is not available to you; choose another")
 		}
 		return huma.Error403Forbidden("forbidden")
 	case errors.Is(err, storage.ErrUnknownTransport):

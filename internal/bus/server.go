@@ -1044,7 +1044,7 @@ func (s *Server) startDiscovery() error {
 // (storage.Pipeline, #3419); a backlog larger than one pass drains over
 // successive ticks, oldest first.
 const (
-	calcTickEvery   = time.Second
+	calcTickEvery   = storage.TickEvery
 	calcTickTimeout = 10 * time.Second
 )
 
@@ -1060,6 +1060,9 @@ func (s *Server) startCalcTick() {
 	s.sweepDone.Add(1)
 	go func() {
 		defer s.sweepDone.Done()
+		// When the ticks are due, so a rule's wait is timed from them (#3534).
+		// Read before the ticker starts, so no tick comes before it is due.
+		ticks := storage.WithTickSchedule(ctx, time.Now(), calcTickEvery)
 		t := time.NewTicker(calcTickEvery)
 		defer t.Stop()
 		// A landing that woke an evaluator asks for the component event pass at
@@ -1079,7 +1082,7 @@ func (s *Server) startCalcTick() {
 				s.eventPass(ctx, et)
 				continue
 			}
-			s.calcPass(ctx)
+			s.calcPass(ticks)
 		}
 	}()
 }

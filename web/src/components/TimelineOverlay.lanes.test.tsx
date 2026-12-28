@@ -32,7 +32,7 @@ const ago = (m: number) => agoMs(m * MIN);
 const hour: TimeRange = { kind: "preset", preset: "1h" };
 const ruleMetric = uuidFor("lane-rule-m");
 
-type Opts = { permissions?: string[]; commands?: unknown[]; events?: unknown[]; members?: boolean; firstRecorded?: Record<string, string> };
+type Opts = { permissions?: string[]; fleet?: string[]; commands?: unknown[]; events?: unknown[]; members?: boolean; firstRecorded?: Record<string, string> };
 
 function stub(o: Opts = {}) {
   const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "content-type": "application/json" } });
@@ -63,7 +63,7 @@ function stub(o: Opts = {}) {
         });
       if (path.endsWith("/alarms")) return json({ alarms: [] });
       if (path.endsWith("/commands")) return json({ commands: o.commands ?? [] });
-      if (path === "/auth/me") return json({ username: "dev", permissions: o.permissions ?? ["*:*"] });
+      if (path === "/auth/me") return json({ username: "dev", permissions: o.permissions ?? ["*:*"], fleet_permissions: o.fleet ?? o.permissions ?? ["*:*"] });
       if (path === "/event-rules") return json({ event_rules: [{ id: ruleMetric, name: "loss-high", sample_lane: "metric", sample_key: "packet-loss" }] });
       if (path === "/components/disp/properties")
         return json({ properties: [{ property_type_name: "signal-state", label: "Signal State", property_type_id: "p", data_type: "string", from_contract: true, is_set: false, required: false }] });
@@ -138,6 +138,20 @@ describe("TimelineOverlay as the one home", () => {
     cursor.set(now - 30 * MIN);
     await waitFor(() => expect(screen.getByTestId("timeline-readout").textContent).toContain("Packet Loss 4%"));
     expect(screen.getByTestId("timeline-readout").textContent).not.toContain("0.04");
+  });
+
+  // A system's lanes hold the members and alarms the reader may read (#4100).
+  it.each([
+    ["a reader of everything", ["*:*"], true],
+    ["a reader of one location", [], false],
+  ])("counts a system's members and alarms only for who sees them all: %s", async (_who, fleet, counted) => {
+    stub({ fleet, members: true });
+    mount({ kind: "systems", id: "sys" });
+    const members = await screen.findByTestId("timeline-lane-members");
+    const alarms = screen.getByTestId("timeline-lane-alarms");
+    await waitFor(() => expect(screen.getByTestId("timeline-overlay").textContent).toContain("Disk full"));
+    expect(/\d/.test(members.textContent!)).toBe(counted);
+    expect(/\d/.test(alarms.textContent!)).toBe(counted);
   });
 
   it("keeps the teaching line in an InfoTip, not on the page, and draws no second heading", async () => {

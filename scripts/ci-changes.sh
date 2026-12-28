@@ -60,6 +60,7 @@ while IFS= read -r f; do
       web/src/lib/products.ts | \
       web/src/lib/routemanifest.ts | \
       web/src/lib/sso_errors.gen.ts | \
+      web/src/lib/system_from_standard.ts | \
       web/src/lib/system_page_reads.gen.ts | \
       web/src/lib/users.ts | \
       web/src/components/AddComponentFlow.tsx | \

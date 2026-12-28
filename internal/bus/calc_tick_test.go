@@ -16,6 +16,7 @@ type calcStore struct {
 	fakeStore
 	passes      atomic.Int64
 	hadDeadline atomic.Bool
+	unscheduled atomic.Int64 // passes not told when their tick was due
 	block       chan struct{}
 	once        sync.Once
 }
@@ -23,6 +24,9 @@ type calcStore struct {
 func (s *calcStore) CalcTick(ctx context.Context) (storage.CalcDrain, error) {
 	_, ok := ctx.Deadline()
 	s.hadDeadline.Store(ok)
+	if _, ok := storage.TickLateness(ctx, time.Now()); !ok {
+		s.unscheduled.Add(1)
+	}
 	switch s.passes.Add(1) {
 	case 1:
 		panic("a drain fault")
@@ -60,5 +64,9 @@ func TestCalcTickDrains(t *testing.T) {
 	}
 	if !st.hadDeadline.Load() {
 		t.Error("a calc pass ran with no deadline")
+	}
+	// A rule's wait is timed from when the tick was due (#3534).
+	if n := st.unscheduled.Load(); n != 0 {
+		t.Errorf("%d calc passes were not told when their tick was due", n)
 	}
 }

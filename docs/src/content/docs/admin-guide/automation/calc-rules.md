@@ -34,7 +34,9 @@ input changed and the server's tick, about once a second, has not computed yet),
 for (**without inputs**: no value of an input, or a system with no members), and owners it **failed**
 on. A rule whose stored reduce no longer compiles (an input key retyped) says so on its row. **All**,
 **Component** and **System** above the list show one tier or both, the same filter as typing
-`tier:system` (each moves the other), as on the Event rules page.
+`tier:system` (each moves the other), as on the Event rules page. The live counts and the **State**
+heading cover only the owners you may read, so a number is shown only if you may read every component
+and system.
 
 Open a row for its blade: the rule's facts, its inputs, the reduce, and its **state** per
 owner you can read, the owners that need a look first: those it **failed** on, then those **pending**,

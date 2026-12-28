@@ -218,7 +218,7 @@ func (p *PG) ExportOnSlotOverrideRead(fn func()) { p.slotOverrideRead = fn }
 
 // ExportDueSystems is the systems a tick at now would evaluate.
 func (p *PG) ExportDueSystems(ctx context.Context, now time.Time) ([]string, error) {
-	return p.dueStandardSystems(ctx, now, false)
+	return p.dueStandardSystems(ctx, tickTimes{planned: now, now: now}, false)
 }
 
 // ExportMarkStandardRulesDue writes systems' durable due marks in q, the

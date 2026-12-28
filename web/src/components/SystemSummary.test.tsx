@@ -71,6 +71,32 @@ describe("SystemSummary", () => {
     expect(screen.getByTestId(`system-summary-${sys}`).textContent!.includes("0 components")).toBe(says);
   });
 
+  // A component in no slot is counted nowhere the reader can be told of it, so
+  // any count they are shown could be too low (#4100).
+  it.each([
+    ["a reader of everything", ["component:read", "system:read"], true],
+    ["a reader of one location", [], false],
+  ])("counts components and child systems only for who sees them all: %s", async (_who, fleet, counted) => {
+    const child = { kind: "system", id: uuidFor("half"), name: "half", health: "healthy", slot: "halves", outside_slot: false, alarms: [] };
+    const dots = [{ component: uuidFor("ss-c1"), name: "display-1", health: "healthy", primary: true, shared: false }];
+    const server = serve({ "/auth/me": who(fleet), "/views/fleet": { ...view, systems: [{ ...view.systems![0], dots }] }, "/systems/{name}/health": { ...health, members: [child] }, "/systems": { systems: [] }, "/standards": { standards: [] }, "/severity-levels": { severity_levels: SEEDED_LEVELS } });
+    render(() => <SystemSummary systemId={sys} />);
+    await server.settle();
+    const text = screen.getByTestId(`system-summary-${sys}`).textContent!;
+    expect(text.includes("1 component")).toBe(counted);
+    expect(text.includes("1 system")).toBe(counted);
+  });
+
+  // With the counts left off, no separator is left hanging after the standard.
+  it("ends its line with the standard when no count is given", async () => {
+    const server = serve({ "/auth/me": who([]), "/views/fleet": view, "/systems/{name}/health": health, "/systems": { systems: [{ id: sys, name: "boardroom", standard: "huddle" }] }, "/standards": { standards: [] }, "/severity-levels": { severity_levels: SEEDED_LEVELS } });
+    render(() => <SystemSummary systemId={sys} />);
+    await server.settle();
+    const card = screen.getByTestId(`system-summary-${sys}`);
+    const line = within(card).getByText("huddle").parentElement!;
+    expect(line.textContent).toBe("huddle");
+  });
+
   it("renders each alarm's severity by the catalog's label and color, worst first", async () => {
     await mount();
     const card = screen.getByTestId(`system-summary-${sys}`);

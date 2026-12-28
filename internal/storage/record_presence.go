@@ -123,16 +123,34 @@ var recordPresenceBeforeWrite sync.Map
 // recordPresenceBatch bounds the pairs one read of changed presence finds.
 const recordPresenceBatch = 5000
 
-// recordPresenceWrite bounds the pairs one transaction writes. Each pair's
-// owner takes a lock of its own, held to the end of the transaction, and all
-// the server's transactions share one lock table. So a large service that goes
-// quiet is written in several short transactions, not in one that fills it.
-const recordPresenceWrite = 1000
+// recordPresenceWrite bounds the pairs one transaction writes. It holds a lock
+// that all property series share (propertyLocks) for each owner, to its end, and
+// a landing about any owner of those locks waits. So a large service that goes
+// quiet is written in many short transactions, which hold few locks at a time.
+//
+// 100 is measured (ADR-3765). At 1,000, one held about 640 of the 1,024 locks for
+// a tenth of a second, and nearly every landing of many owners waited for it.
+// Below 100 the waits hardly shrink and the whole pass takes much longer.
+const recordPresenceWrite = 100
 
 // relationshipPresenceSQL is the presence of one relationship r with its live
 // row l: ended once it has ended, missing while missing_since is set, else
 // live.
 const relationshipPresenceSQL = `case when r.ended_at is not null then 'ended' when l.missing_since is not null then 'missing' else 'live' end`
+
+// lockPresencePairsSQL locks the live rows of the (service, owner) pairs, in a
+// fixed order. It finds the relationships of each pair by its owner, on the
+// index that each kind of owner has. A plain join reads the service's whole
+// list instead, once for every write of a pass; "offset 0" keeps Postgres from
+// making it one.
+const lockPresencePairsSQL = `
+	select l.relationship_id from manages_relationship_live l
+	join (select o.id from unnest($1::uuid[], $2::uuid[]) c(service, owner)
+		cross join lateral (select r.id from manages_relationship r
+			where r.upstream_component_id = c.service
+			  and (r.downstream_component_id = c.owner or r.downstream_system_id = c.owner)
+			offset 0) o) p on p.id = l.relationship_id
+	order by l.relationship_id for update of l`
 
 // presencePairsSQL reads, for each (service, owner) pair, the presence it has
 // now, the instance and presence last noted, the service's name, and each of
@@ -236,20 +254,29 @@ func (p *PG) syncRecordPresence(ctx context.Context, services, ids []string) err
 }
 
 // writeRecordPresence writes the presence of these (service, owner) pairs in
-// one transaction: at most recordPresenceWrite of them, as each takes a lock.
+// one transaction: at most recordPresenceWrite of them.
 func (p *PG) writeRecordPresence(ctx context.Context, pairService, pairOwner, pairKind []string) error {
 	return p.sampleWrite(ctx, "record presence", func(ctx context.Context, tx pgx.Tx) error {
+		// The marks and the property locks of the pairs' owners before their live
+		// rows, the order a landing takes them in (Locking): it holds the locks
+		// when it notes what a service's list named, and an owner it reports on can
+		// share a lock with an owner here (#3765).
+		// Each owner is named by its id, which is its primary key, so the
+		// batch is told so and does not look each one up again.
+		bt := newBatchTx(tx)
+		about := IngestGroup{Writer: gatewayWriter(writerclass.Process)}
+		for i, id := range pairOwner {
+			bt.arcs[pairKind[i]+"\x00"+id] = id
+			about.Properties = append(about.Properties, PropertySampleWrite{OwnerKind: pairKind[i], OwnerID: id, Key: writerclass.ListedByService})
+		}
+		if err := p.lockGroups(ctx, bt, []landGroup{{IngestGroup: about}}); err != nil {
+			return err
+		}
 		// The pairs above are only a hint. Lock the live rows of the pairs
 		// in a fixed order, then work out each presence, so that no
 		// landing changes a row between the read and the write. A pass
-		// that waits here reads what the one before it committed. The
-		// subject is one column or the other, read as one value so the
-		// pairs join by hash: an "or" compares every pair with every row.
-		if _, err := tx.Exec(ctx, `select l.relationship_id from manages_relationship_live l
-			join manages_relationship r on r.id = l.relationship_id
-			join unnest($1::uuid[], $2::uuid[]) c(service, owner)
-				on r.upstream_component_id = c.service and coalesce(r.downstream_component_id, r.downstream_system_id) = c.owner
-			order by l.relationship_id for update of l`, pairService, pairOwner); err != nil {
+		// that waits here reads what the one before it committed.
+		if _, err := tx.Exec(ctx, lockPresencePairsSQL, pairService, pairOwner); err != nil {
 			return err
 		}
 		var rowService, kind, owner, svcName, presence, oldInstance, oldPresence []string
@@ -297,12 +324,6 @@ func (p *PG) writeRecordPresence(ctx context.Context, pairService, pairOwner, pa
 			}
 			stService, stOwner, stKind = append(stService, rowService[i]), append(stOwner, owner[i]), append(stKind, kind[i])
 			stInstance, stPresence = append(stInstance, svcName[i]), append(stPresence, want)
-		}
-		// Each owner is named by its id, which is its primary key, so the
-		// batch is told so and does not look each one up again.
-		bt := newBatchTx(tx)
-		for i := range writes {
-			bt.arcs[writes[i].OwnerKind+"\x00"+writes[i].OwnerID] = writes[i].OwnerID
 		}
 		if len(writes) > 0 {
 			if err := p.writePropertySamples(ctx, bt, gatewayWriter(writerclass.Process), writes, true); err != nil {

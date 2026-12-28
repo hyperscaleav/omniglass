@@ -478,6 +478,22 @@ describe("a system with no components (#2464)", () => {
     expect(await screen.findByTestId("system-empty")).toHaveTextContent("No components yet");
     expect(within(screen.getByTestId("system-header")).getByTestId("component-count")).toHaveTextContent("0 components");
   });
+  // A hidden component in no slot is counted nowhere, so a reader of one
+  // location is shown no number the page could have left something out of (#4100).
+  it.each([
+    ["a reader of everything", true],
+    ["a reader of one location", false],
+  ])("counts its components, its loose ones and its alarms only for who sees them all: %s", async (_who, counted) => {
+    const loose = { kind: "component", id: MIC, name: "mic-1", health: "healthy", slot: "", outside_slot: true, alarms: [] };
+    const who = counted ? me : { ...me, fleet_permissions: [] };
+    await mountPage(undefined, world({ me: who, health: { ...health, members: [loose] } }));
+    const header = await screen.findByTestId("system-header");
+    expect(!!within(header).queryByTestId("component-count")).toBe(counted);
+    const notice = await screen.findByTestId("outside-slot-notice");
+    expect(/1 component is not in a slot/.test(notice.textContent!)).toBe(counted);
+    expect(/Alarms \(\d+\)/.test(screen.getByTestId("alarms-box").textContent!)).toBe(counted);
+  });
+
   it("a system with members shows no empty state", async () => {
     await mountPage(undefined, world());
     await screen.findByTestId("system-detail");
@@ -1041,6 +1057,14 @@ describe("a system's Relationships panel (#3632)", () => {
     expect(tree.textContent).toContain("not reported yet");
     // A system has no dependency of its own to add.
     expect(screen.queryByRole("button", { name: "Add relationship" })).toBeNull();
+  });
+
+  it("leaves the number off the tab for a reader who may not see it all (#4100)", async () => {
+    const item = { id: "first_match~1", // an item's address, not a uuid
+      kind: "first_match", subject: { kind: "record", name: "R-9", key: "ucc-room-id" }, upstream: { kind: "component", id: uuidFor("sd-ucc"), name: "ucc", label: "UCC Platform" },
+      matched_on: { field: "UCC room id", value: "R-9", components: [] }, choices: [{ kind: "system", id: SID, name: "sys" }], found: 1, can_approve: true, permissions: [], missing: [], proposed_at: ago(60_000) };
+    await mountPage(`/web/systems/${SID}`, world({ approvals: [item], me: { user: { id: "u-v", kind: "person" }, person: { username: "v" }, permissions: ["*:read", "component:update"], fleet_permissions: [], grants: [] } }));
+    expect(await screen.findByRole("tab", { name: "Relationships (pending)" })).toBeTruthy();
   });
 
   it("wears the count of what is pending on its tab, and lists it there", async () => {
