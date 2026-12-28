@@ -805,6 +805,20 @@ describe("Rules page", () => {
     }
   });
 
+  // "clear" says nothing is firing anywhere, which the same reader cannot know.
+  it.each([
+    ["a reader of everything", viewer, true],
+    ["a reader of one location", scoped, false],
+  ])("calls a rule clear only for who sees it all: %s", async (_who, who, said) => {
+    await mount(who, [stale]);
+    const live = await waitFor(() => {
+      const el = document.querySelector("[data-live=stale-watch]");
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    await waitFor(() => expect(live.textContent!.includes("clear")).toBe(said));
+  });
+
   it("opens the rule a link names, so an event row can point at the rule that wrote it", async () => {
     window.history.pushState({}, "", "/event-rules?open=reachability-lost");
     try {

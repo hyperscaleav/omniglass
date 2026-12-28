@@ -211,7 +211,7 @@ function severityCell(severity: string | undefined): JSX.Element {
 // The live state at a glance, from the counts the server puts on either
 // tier's row (one rendering, #3329): firings in the info hue, open alarms in
 // the error hue, streaks in the warning hue, and a quiet "clear" when the
-// rule holds nothing right now. A disabled rule says so first (disabling
+// rule holds nothing right now, to a reader of everything. A disabled rule says so first (disabling
 // ended what it held). A component rule's (i) says when it last evaluated a
 // sample. That moves only on a changed value (or a streak, window, age or variable),
 // so an old time is not proof the key stopped arriving;
@@ -239,7 +239,7 @@ function RuleLive(p: { rule: Row }): JSX.Element {
       <Show when={pending() > 0}>
         <Tooltip as="span" tabIndex={0} class="badge badge-soft badge-warning badge-sm whitespace-nowrap tabular-nums" content={say(pending(), "waiting out a sustain")}>{say(pending(), "pending")}</Tooltip>
       </Show>
-      <Show when={p.rule.enabled && firing() === 0 && open() === 0 && pending() === 0}>
+      <Show when={counted() && p.rule.enabled && firing() === 0 && open() === 0 && pending() === 0}>
         <span class="text-[12px] text-faint">clear</span>
       </Show>
       <Show when={p.rule.tier === "component" ? p.rule : undefined}>
