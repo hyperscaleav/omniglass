@@ -75,7 +75,8 @@ import (
 //
 // Amended (#4061): 24. A location counts the systems inside the systems in it,
 // and finding them is one read of its own, whatever their number (systemsAt).
-// Inside the read of their health it had Postgres compile that one each time.
+// It is not part of the read of their health: together, Postgres took the whole
+// for a costly query and compiled it on every call, which was slower than both.
 
 // alarmProbe is a fleet whose two growth dimensions are set independently:
 // `staffs` systems, spread across `roomsN` rooms under one building under one
@@ -237,7 +238,8 @@ func TestAlarmRecomputeCostIsFlatInAlarmCount(t *testing.T) {
 // their locks, their own open alarms, #3204, and their recorded health are a
 // statement each whatever their number). The locations are one batch too
 // (#3366): their locks in one statement, the systems at them in one (#4061),
-// their children's recorded health in one, and their records in one, with the rollup between levels folded in Go,
+// their children's recorded health in one, and their records in one, with the
+// rollup between levels folded in Go,
 // so a deep chain costs no more than a shallow one. The five statements the
 // batch costs are the same at one room and at three, over one slot and over six.
 //
@@ -259,7 +261,8 @@ func TestAlarmRecomputeCostIsFlatInTheOwnersItTouches(t *testing.T) {
 			// A raise's root choosing nets zero (#3632): its one read balances
 			// the component lookup its recompute no longer makes (#3102).
 			// The ancestor locations add five statements in all, whatever their
-			// number (#3366): their locks, the systems at them (#4061), their children's recorded health,
+			// number (#3366): their locks, the systems at them (#4061), their
+			// children's recorded health,
 			// the records' own lock (taken again, free since it is held) and
 			// the records.
 			const want = 19 + 5
