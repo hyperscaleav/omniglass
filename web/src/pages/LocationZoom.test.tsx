@@ -531,3 +531,30 @@ describe("a location's loose components (#4099)", () => {
     expect(screen.queryByText("Nothing here yet.")).toBeNull();
   });
 });
+
+// A component sits in the location it is placed in, whatever system it is in.
+// The page listed only those in no system, and said "Nothing here yet." (#4115).
+describe("a location's component whose system is elsewhere (#4115)", () => {
+  const horn = { id: uuidFor("lz-c-horn"), name: "speaker-1", label: "Speaker", location_id: uuidFor("lz-shed"), system_id: uuidFor("lz-s-yard"), system: "yard-av", system_label: "Yard AV", system_count: 1 };
+  const places: Me = { ...me, permissions: ["location:read", "component:read"], fleet_permissions: ["location:read", "component:read"] };
+  const row = () => within(screen.getByTestId("beneath")).getByRole("treeitem", { name: /Speaker/ });
+
+  it("lists it, says which system it is in, and does not say there is nothing", async () => {
+    await mount(`/web/locations/${uuidFor("lz-shed")}`, { over: { "/components": { components: [horn] } } });
+    expect(row().querySelector("[data-in-system]")?.textContent).toBe("in system Yard AV");
+    expect(screen.queryByText("Nothing here yet.")).toBeNull();
+  });
+
+  it("says it in the filter's matches too", async () => {
+    const chips = encodeURIComponent(JSON.stringify([{ key: "name", op: "contains", values: ["speaker"] }]));
+    await mount(`/web/locations/${uuidFor("lz-shed")}?chips=${chips}`, { over: { "/components": { components: [horn] } } });
+    expect(within(screen.getByRole("list", { name: "Matches" })).getByRole("listitem").querySelector("[data-in-system]")?.textContent).toBe("in system Yard AV");
+  });
+
+  it("names a system the reader may not open as plain text, with no link", async () => {
+    const hidden = { ...horn, system_id: undefined };
+    await mount(`/web/locations/${uuidFor("lz-shed")}`, { fleet: { ...view, systems: [] } as unknown as FleetView, over: { "/auth/me": places, "/components": { components: [hidden] } } });
+    expect(row().querySelector("[data-in-system]")?.textContent).toBe("in system Yard AV");
+    expect(row().querySelector("a")).toBeNull();
+  });
+});

@@ -70,7 +70,8 @@ type FactVolume struct {
 // its scene in a learner's lab (its setup, which the recorder makes off
 // camera). Lab names what its lab runs beyond the dev fleet (#2362): sso is
 // the identity provider, which only a script's lab runs (lab run --sso), so a
-// learner's lab cannot follow that walkthrough.
+// learner's lab cannot follow that walkthrough. shaping is what the machine
+// needs: a kernel that can drop and delay traffic (netem).
 type Walkthrough struct {
 	ID          string   `json:"id"`
 	Title       string   `json:"title"`

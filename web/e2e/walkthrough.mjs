@@ -66,6 +66,7 @@ import {
   previewScanProblem,
   previewStartFromLumas,
   runSetup,
+  awaitShaping,
   readyFailure,
   stepFailure,
   stillName,
@@ -169,7 +170,9 @@ async function record(file, out) {
   }
 
   try {
-    await runSetup(w.setup, { base, token: process.env.OG_TOKEN, fetch: consoleFetch(process.env) });
+    const api = { base, token: process.env.OG_TOKEN, fetch: consoleFetch(process.env) };
+    if (w.lab.includes('shaping')) await awaitShaping(api);
+    await runSetup(w.setup, api);
   } catch (e) {
     console.error(`walkthrough ${id}: ${e.message}`);
     return 1;

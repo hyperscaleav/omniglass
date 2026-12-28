@@ -256,6 +256,51 @@ describe("two systems, shared components, and components in no system", () => {
   });
 });
 
+// A component sits where it is placed, whatever system it is in: without a row
+// there the location read Empty (#4115).
+describe("a component placed here whose system is elsewhere", () => {
+  const view = {
+    locations: [loc("hq", "Headquarters", "campus"), loc("store", "Store", "room", "hq"), loc("lab", "Lab", "room", "hq")],
+    systems: [sys("s-lab", "Lab AV", "lab", "outage", [dot("amp", "outage")])],
+  };
+  const amp = { id: uuidFor("amp"), name: "amp", label: "Spare Amp", system_id: uuidFor("s-lab"), system: "s-lab", system_label: "Lab AV", system_count: 1, location_id: uuidFor("store") };
+  const at = (o: { roots: LocationNode[] }, label: string) => child(o.roots[0], label);
+  const listed = (n: LocationNode) => n.groups.flatMap((g) => g.components.map((c) => [c.label, c.inSystems, c.health]));
+
+  it("lists it under its location, naming its system", () => {
+    const store = at(buildOutline(input(view, { components: [amp] })), "Store");
+    expect(listed(store)).toEqual([["Spare Amp", ["Lab AV"], "outage"]]);
+    expect(store.contents).toBe("1 component");
+    expect(store.lights).toEqual({ healthy: 0, degraded: 0, outage: 0 });
+  });
+
+  it("is one row to filter and count, found by where it is and where its system is", () => {
+    const entries = entriesOf(buildOutline(input(view, { components: [amp] }))).filter((e) => e.label === "Spare Amp");
+    expect(entries.map((e) => [e.path.join(" / "), e.otherPaths?.map((p) => p.join(" / ")), e.inSystems])).toEqual([
+      ["Headquarters / Store", ["Headquarters / Lab"], ["Lab AV"]],
+    ]);
+  });
+
+  it("names a system the reader may not open, from the component's own row", () => {
+    const hidden = { ...amp, system_id: undefined };
+    const store = at(buildOutline(input({ ...view, systems: [] }, { components: [hidden] })), "Store");
+    expect(listed(store)).toEqual([["Spare Amp", ["Lab AV"], null]]);
+  });
+
+  it("does not list it twice where its system is there too", () => {
+    const here = { ...amp, location_id: uuidFor("lab") };
+    const o = buildOutline(input(view, { components: [here] }));
+    expect(listed(at(o, "Lab"))).toEqual([["Spare Amp", undefined, "outage"]]);
+    expect(at(o, "Store").contents).toBe("Empty");
+  });
+
+  it("adds no row for one with no location of its own", () => {
+    const o = buildOutline(input(view, { components: [{ ...amp, location_id: undefined }] }));
+    expect(o.unplaced).toBeNull();
+    expect(at(o, "Store").contents).toBe("Empty");
+  });
+});
+
 describe("folding", () => {
   const view = {
     locations: [loc("hq", "Headquarters", "campus"), loc("w", "West Building", "building", "hq"), loc("l2", "Level 2", "floor", "w"), loc("l3", "Level 3", "floor", "w")],

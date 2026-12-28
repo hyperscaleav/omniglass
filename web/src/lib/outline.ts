@@ -35,6 +35,10 @@ export type ComponentRow = {
   health: HealthState | null;
   // The other systems a shared component serves, by label.
   also: string[];
+  // The systems of a component listed where it is placed, none of which is
+  // there, by label (#4115). A name and no more: one of them may be a system
+  // the reader may not open.
+  inSystems?: string[];
 };
 
 // knownEmpty marks a system that has no components, as opposed to none the
@@ -86,7 +90,7 @@ type TypeInfo = { name: string; label: string; icon: string };
 
 export type OutlineInput = {
   view: FleetView;
-  components: Array<{ id: string; name: string; label?: string; product?: string; system_id?: string; system_count?: number; location_id?: string; location?: string; location_label?: string }>;
+  components: Array<{ id: string; name: string; label?: string; product?: string; system_id?: string; system?: string; system_label?: string; system_count?: number; location_id?: string; location?: string; location_label?: string }>;
   systems: Array<{ id: string; standard?: string; system_type?: string }>;
   types: TypeInfo[];
   // Whether the reader may read every component. The fleet view lists only the
@@ -212,10 +216,12 @@ export function buildOutline(input: OutlineInput): Outline {
       .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 
   const systemsAt = new Map<string, (typeof fleetSystems)[number][]>();
+  const placeOf = new Map<string, string>();
   const unplacedSystems: (typeof fleetSystems)[number][] = [];
   for (const s of fleetSystems) {
     const at = s.location ?? placed(s.above);
     if (at && locationIds.has(at)) {
+      placeOf.set(s.id, at);
       const list = systemsAt.get(at) ?? [];
       list.push(s);
       systemsAt.set(at, list);
@@ -224,21 +230,43 @@ export function buildOutline(input: OutlineInput): Outline {
     }
   }
 
-  // Components in no system the reader sees, under the location they sit at. One
-  // with no location joins the "Not placed" group, so a component created a
-  // moment ago without a placement is never invisible.
-  const drawn = new Set((input.view.systems ?? []).flatMap((s) => (s.dots ?? []).map((d) => d.component)));
+  // The systems that list each component, the platform's included.
+  const viewSystems = input.view.systems ?? [];
+  const holdersOf = new Map<string, { id: string; label: string; health: HealthState | null }[]>();
+  for (const s of viewSystems) for (const d of s.dots ?? []) {
+    const list = holdersOf.get(d.component) ?? [];
+    list.push({ id: s.id, label: entityLabel(s), health: healthOf(d.health) });
+    holdersOf.set(d.component, list);
+  }
+
+  // Components under the location they sit at, where no system there lists them:
+  // one in no system the reader sees, and one placed here whose system is
+  // somewhere else, which names it (#4115). One in no system with no location
+  // joins the "Not placed" group, so a component created a moment ago without a
+  // placement is never invisible.
   const looseAt = new Map<string, ComponentRow[]>();
   const looseNowhere: ComponentRow[] = [];
   for (const c of input.components) {
-    if (c.system_id || drawn.has(c.id)) continue;
-    const row: ComponentRow = { id: c.id, name: c.name, label: entityLabel({ name: c.name, label: c.label }), product: c.product ? input.productLabel(c.product) : "", icon: iconFor(c.product), health: null, also: [] };
-    // The component's own row names its location where the reader may not open
-    // it, so one the fleet view has not caught up with still reads as placed. One
-    // with none of its own is where the fleet view says the one it sits in is.
-    const seen = looseComponent.get(c.id);
-    const at = c.location_id ?? seen?.location ?? placed(seen?.above ?? (c.location ? [{ name: c.location, label: c.location_label }] : undefined));
-    if (!at || !locationIds.has(at)) { looseNowhere.push(row); continue; }
+    const holders = holdersOf.get(c.id) ?? [];
+    // The component's own row names its primary system even to a reader who may
+    // not open it, who is told the name and nothing else (ADR-3888).
+    const named = holders.map((h) => h.label);
+    if (c.system && !holders.some((h) => h.id === c.system_id)) named.unshift(entityLabel({ name: c.system, label: c.system_label }));
+    const row: ComponentRow = { id: c.id, name: c.name, label: entityLabel({ name: c.name, label: c.label }), product: c.product ? input.productLabel(c.product) : "", icon: iconFor(c.product), health: holders[0]?.health ?? null, also: [], inSystems: named.length > 0 ? named : undefined };
+    let at: string | undefined;
+    if (c.system_id || holders.length > 0) {
+      // Only a location of its own: a system already says where the rest are.
+      at = c.location_id;
+      const ids = [...holders.map((h) => h.id), c.system_id ?? ""];
+      if (!at || !locationIds.has(at) || ids.some((id) => placeOf.get(id) === at)) continue;
+    } else {
+      // The component's own row names its location where the reader may not open
+      // it, so one the fleet view has not caught up with still reads as placed.
+      // One with none of its own is where the fleet view says the one it sits in is.
+      const seen = looseComponent.get(c.id);
+      at = c.location_id ?? seen?.location ?? placed(seen?.above ?? (c.location ? [{ name: c.location, label: c.location_label }] : undefined));
+      if (!at || !locationIds.has(at)) { looseNowhere.push(row); continue; }
+    }
     const list = looseAt.get(at) ?? [];
     list.push(row);
     looseAt.set(at, list);
@@ -380,6 +408,10 @@ export type OutlineEntry = {
   // location's own (#2757): the location is the address, this the name.
   name?: string;
   path: string[];
+  // A component listed where it is placed and under a system elsewhere: the
+  // other places, which the path filter matches too, and the systems it names.
+  otherPaths?: string[][];
+  inSystems?: string[];
   type: string;
   standard: string;
   product: string;
@@ -388,28 +420,46 @@ export type OutlineEntry = {
   search: string;
 };
 
-// A location's components in no system.
+// The components a location lists outside any system there.
 export const looseOf = (n: LocationNode | null | undefined): ComponentRow[] => n?.groups.find((g) => !g.system)?.components ?? [];
 
-// own is the location the roots sit under, on its own page: its components in
-// no system are listed too (#4099).
+// own is the location the roots sit under, on its own page: the components it
+// lists outside any system there are listed too (#4099, #4115).
 export function entriesOf(outline: Outline, roots?: LocationNode[], own?: LocationNode | null): OutlineEntry[] {
   const out: OutlineEntry[] = [];
-  // A component serving several systems is listed under each in the tree, but
-  // is one row to filter and to count.
-  const seen = new Set<string>();
-  const componentEntry = (c: ComponentRow, path: string[], standard: string): OutlineEntry => ({
-    kind: "component",
-    id: c.id,
-    label: c.label,
-    path,
-    type: "",
-    standard,
-    product: c.product,
-    health: c.health,
-    tags: outline.tags.get(c.id) ?? {},
-    search: [c.label, c.name, c.product].join(" "),
-  });
+  // A component listed in several places in the tree is one row to filter and to
+  // count. Where one of them is where it is placed, the row reads that one.
+  const seen = new Map<string, OutlineEntry>();
+  const addComponent = (c: ComponentRow, path: string[], standard: string) => {
+    const had = seen.get(c.id);
+    if (had) {
+      if (c.inSystems) {
+        had.otherPaths = [had.path];
+        had.path = path;
+        had.inSystems = c.inSystems;
+        had.search = [had.search, ...c.inSystems].join(" ");
+      } else if (had.inSystems) {
+        had.otherPaths = [...(had.otherPaths ?? []), path];
+        had.standard ||= standard;
+      }
+      return;
+    }
+    const entry: OutlineEntry = {
+      kind: "component",
+      id: c.id,
+      label: c.label,
+      path,
+      inSystems: c.inSystems,
+      type: "",
+      standard,
+      product: c.product,
+      health: c.health,
+      tags: outline.tags.get(c.id) ?? {},
+      search: [c.label, c.name, c.product, ...(c.inSystems ?? [])].join(" "),
+    };
+    seen.set(c.id, entry);
+    out.push(entry);
+  };
   const visit = (n: LocationNode, above: string[]) => {
     const own = n.chain[n.chain.length - 1].label;
     const path = [...above, ...n.chain.slice(0, -1).map((c) => c.label)];
@@ -448,17 +498,13 @@ export function entriesOf(outline: Outline, roots?: LocationNode[], own?: Locati
           search: [g.system.label, g.system.name, g.system.standard].join(" "),
         });
       }
-      for (const c of g.components) {
-        if (seen.has(c.id)) continue;
-        seen.add(c.id);
-        out.push(componentEntry(c, below, g.system?.standard ?? ""));
-      }
+      for (const c of g.components) addComponent(c, below, g.system?.standard ?? "");
     }
     for (const k of n.children) visit(k, below);
   };
   if (roots) {
     for (const r of roots) visit(r, []);
-    for (const c of looseOf(own)) out.push(componentEntry(c, [], ""));
+    for (const c of looseOf(own)) addComponent(c, [], "");
   } else {
     for (const r of outline.roots) visit(r, []);
     if (outline.unplaced) visit(outline.unplaced, []);

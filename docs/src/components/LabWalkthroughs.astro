@@ -9,7 +9,7 @@
 // recorder makes off camera), so a learner's lab can follow along. One whose
 // lab runs the identity provider (lab: sso, #2362) says it is a script lab's:
 // the provider's address is on the lab network, out of a learner's browser's
-// reach.
+// reach. One that shapes traffic (lab: shaping) names what the machine needs.
 import { getCollection } from 'astro:content';
 import facts from '../generated/lab.json';
 
@@ -44,6 +44,9 @@ const script = (id: string) =>
               It needs an identity provider, which only a script's lab runs (<code>lab run --sso</code>), so it is recorded
               rather than followed in your lab.{' '}
             </>
+          )}
+          {w.lab.includes('shaping') && (
+            <>It drops packets, which needs a machine whose kernel can shape network traffic (netem). </>
           )}
           {w.setup.length > 0 && (
             <>
