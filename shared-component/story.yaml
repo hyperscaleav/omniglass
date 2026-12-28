@@ -1,0 +1,17 @@
+title: A component in two systems shows under both
+description: On a platform's Relationships tab, a conferencing bar that is in two systems is listed under each, marked with the other.
+setup:
+  - put: /systems/hq-huddle-room-2/members/hq-huddle-room-1-conf-bar-1
+    body: {}
+steps:
+  - goto: /components/hq-meeting-1?tab=relationships
+    caption: A platform lists the systems it manages, with their components folded under them.
+  - click: '[role=row]:has-text("hq-huddle-room-1") button[aria-label="Expand Huddle 1"]'
+    caption: Open Huddle 1. Its conferencing bar says it is also in Huddle 2.
+  - click: '[role=row]:has-text("hq-huddle-room-2") button[aria-label="Expand Huddle 2"]'
+    caption: Open Huddle 2. The same bar is here too, marked with Huddle 1.
+    poster: true
+  - click: '[role=row][aria-level="2"]:has([data-also-in]) >> nth=0'
+    caption: It is one link. A row in either system opens the same panel.
+  - wait: { selector: '[data-testid=related-panel]' }
+    caption: The panel names the platform's one link to it.
