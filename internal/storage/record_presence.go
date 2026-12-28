@@ -138,6 +138,20 @@ const recordPresenceWrite = 100
 // live.
 const relationshipPresenceSQL = `case when r.ended_at is not null then 'ended' when l.missing_since is not null then 'missing' else 'live' end`
 
+// lockPresencePairsSQL locks the live rows of the (service, owner) pairs, in a
+// fixed order. It finds the relationships of each pair by its owner, on the
+// index that each kind of owner has. A plain join reads the service's whole
+// list instead, once for every write of a pass; "offset 0" keeps Postgres from
+// making it one.
+const lockPresencePairsSQL = `
+	select l.relationship_id from manages_relationship_live l
+	join (select o.id from unnest($1::uuid[], $2::uuid[]) c(service, owner)
+		cross join lateral (select r.id from manages_relationship r
+			where r.upstream_component_id = c.service
+			  and (r.downstream_component_id = c.owner or r.downstream_system_id = c.owner)
+			offset 0) o) p on p.id = l.relationship_id
+	order by l.relationship_id for update of l`
+
 // presencePairsSQL reads, for each (service, owner) pair, the presence it has
 // now, the instance and presence last noted, the service's name, and each of
 // the pair's relationships with its own presence. It is run inside the write,
@@ -261,14 +275,8 @@ func (p *PG) writeRecordPresence(ctx context.Context, pairService, pairOwner, pa
 		// The pairs above are only a hint. Lock the live rows of the pairs
 		// in a fixed order, then work out each presence, so that no
 		// landing changes a row between the read and the write. A pass
-		// that waits here reads what the one before it committed. The
-		// subject is one column or the other, read as one value so the
-		// pairs join by hash: an "or" compares every pair with every row.
-		if _, err := tx.Exec(ctx, `select l.relationship_id from manages_relationship_live l
-			join manages_relationship r on r.id = l.relationship_id
-			join unnest($1::uuid[], $2::uuid[]) c(service, owner)
-				on r.upstream_component_id = c.service and coalesce(r.downstream_component_id, r.downstream_system_id) = c.owner
-			order by l.relationship_id for update of l`, pairService, pairOwner); err != nil {
+		// that waits here reads what the one before it committed.
+		if _, err := tx.Exec(ctx, lockPresencePairsSQL, pairService, pairOwner); err != nil {
 			return err
 		}
 		var rowService, kind, owner, svcName, presence, oldInstance, oldPresence []string

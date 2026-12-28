@@ -725,6 +725,67 @@ func TestQueryCostOfThePassOverRecordsNotReportedInTime(t *testing.T) {
 	})
 }
 
+// A pass over what a large service lists writes it in many short transactions, so
+// each one may read only the pairs it writes. If it read the service's whole list,
+// ten times the records would cost a pass a hundred times the rows (#3765).
+func TestQueryCostOfEachWriteOfALargeServicesPresenceReadsOnlyItsPairs(t *testing.T) {
+	t.Parallel()
+	r := querycost.Check(t, querycost.Path{
+		Name:         "write the presence of a large service that went quiet",
+		Items:        5000,
+		LogEveryPlan: true,
+		LocksUpTo:    presenceLocks,
+		Each:         storage.RecordPresenceWrite,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'bookings', id from product where name = 'generic-service'`)
+			db.Exec(t, `insert into system (name) select 'sys-' || n from generate_series(1, $1::int) n`, items)
+			db.Exec(t, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
+				select c.id, s.name, s.id, k.id, s.name, 'seed' from component c, system s, property_type k
+				where c.name = 'bookings' and s.name like 'sys-%' and k.name = 'ucc-room-id'`)
+			db.Exec(t, `insert into manages_relationship_live (relationship_id, last_reported_at, missing_since, presence_written)
+				select id, now(), now(), 'live' from manages_relationship`)
+			db.Exec(t, `insert into record_presence_state (service_id, owner_id, owner_kind, instance, presence)
+				select upstream_component_id, downstream_system_id, 'system', 'bookings', 'live' from manages_relationship`)
+			db.Exec(t, `analyze`)
+			return func() error {
+				_, err := gw.RecordPresencePass(ctx)
+				return err
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var written int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from record_presence_state where presence = 'missing'`).Scan(&written); err != nil {
+				t.Fatal(err)
+			}
+			if written != items {
+				t.Errorf("%d written, want %d", written, items)
+			}
+		},
+	})
+	// Ten rows for each pair: itself, its relationship, that one's live row and
+	// what was last written, with room to spare, and far below the whole list.
+	most := int64(10 * storage.RecordPresenceWrite)
+	checked := 0
+	for _, c := range r.Large.Costs {
+		if c.Plan == "" || (!strings.Contains(c.SQL, "for update of l") && !strings.Contains(c.SQL, "as rel_presences")) {
+			continue
+		}
+		checked++
+		t.Logf("rows read in the slowest run at %d records: %d", r.Large.Items, c.Read)
+		if c.Read > most {
+			t.Errorf("one write of %d pairs reads %d rows of a list of %d, want at most %d\n%s", storage.RecordPresenceWrite, c.Read, r.Large.Items, most, c.Plan)
+		}
+	}
+	if checked != 2 {
+		t.Fatalf("found the plans of %d statements, want 2: the lock of the pairs and the read of their presence", checked)
+	}
+}
+
 // reportedFixture fills db with a managing component that manages items records, half
 // components and half systems, and lands a metric, a property and an event on
 // each, and a log line on each component, all through the managing component (#3739).

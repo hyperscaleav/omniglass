@@ -769,6 +769,36 @@ func TestARelationshipEndedWhileAPassWritesStillEndsItsPresence(t *testing.T) {
 	}
 }
 
+// A pass finds that a component's one record has ended, and before it locks
+// anything the service reports another record of the same component. The pass
+// must work the presence out from the relationships there are when it writes, so
+// the component is still listed and nothing is written.
+func TestARelationshipMadeBetweenAPassesReadAndItsWriteCounts(t *testing.T) {
+	t.Parallel()
+	r := newPresenceRig(t)
+	r.sweep(time.Now().UTC().Add(-time.Hour))
+	r.subject("codec-1", "D-1")
+	r.report("D-1")
+	r.sweep(r.last.Add(15 * time.Second))
+	if got := r.written("codec-1"); got != "live@ucc" {
+		t.Fatalf("before: %q, want live@ucc", got)
+	}
+	r.end("codec-1", "D-1")
+	made := false
+	storage.OnRecordPresenceRead(r.svc, func() { r.relate("codec-1", "D-2"); r.report("D-2"); made = true })
+	r.sweep(r.last.Add(15 * time.Second))
+	if !made {
+		t.Fatal("the pass did not stop between its read and its write")
+	}
+	if got := r.written("codec-1"); got != "live@ucc" {
+		t.Fatalf("written %q, want only live@ucc: the component is still on the list", got)
+	}
+	r.sweep(r.last.Add(15 * time.Second))
+	if got := r.written("codec-1"); got != "live@ucc" {
+		t.Fatalf("after another pass %q, want only live@ucc", got)
+	}
+}
+
 // A large service that goes quiet is written in many short transactions. One of
 // many owners would hold most of the locks that property series share, and nearly
 // every landing would wait for it to end.
