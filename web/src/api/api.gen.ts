@@ -2421,8 +2421,12 @@ export type CapacityQueueBody = {
   calibration_factor?: number;
   /** The queue whose measured maximum already holds this one's work (the calc tick and the sweep, on the evaluation pipeline's one worker): this row is shown for its own figures and is read through that queue */
   counted_in?: string;
-  /** The model's utilization at the deployment's current volumes: 1 (100 percent) is the very limit of what the queue can keep up with (see basis); past it its backlog grows without end. Absent while the queue is not yet calibrated, and on a per-kind evaluation row, which the model prices as one queue */
+  /** The model's utilization at the deployment's current volumes: 1 (100 percent) is the very limit of what the queue can keep up with (see basis); past it its backlog grows without end. On the evaluation row, the high end of its range (forecast_utilization_high) when one is priced. Absent while the queue is not yet calibrated, and on a per-kind evaluation row, which the model prices as one queue */
   forecast_utilization?: number;
+  /** The high end of the evaluation queue's forecast: the catalog priced with every rate at the highest the evaluation bench saw. Never below forecast_utilization_low. Only on the evaluation row, and absent with the forecast */
+  forecast_utilization_high?: number;
+  /** The low end of the evaluation queue's forecast, in forecast_utilization's unit: this install's catalog priced with every rate (samples, changes and faults a second of each kind of key) at the lowest the evaluation bench saw. Until the install measures its own rates the evaluation forecast is this range, and forecast_utilization carries its high end. Only on the evaluation row, and absent with the forecast */
+  forecast_utilization_low?: number;
   /** Why this queue's forecast is left out: the forecast, headroom, full_at_systems and late_at_systems are absent and its scale action is none. Today the evaluation queue's, the database pool's and the server CPU's, until its forecast passes its accuracy check (#3612); its actual utilization, backlog and target still stand. Absent when the forecast is shown */
   forecast_withheld?: string;
   /** True when full_at_systems is the largest fleet the bench has measured, not where the queue reaches 100 percent: it keeps up at least that far, and nothing larger is claimed */
