@@ -609,8 +609,8 @@ func attachSystemPaths(ctx context.Context, q querier, ss []*System, full bool) 
 // the same act RemoveMember performs and subject to the same rules.
 //
 // afterDelete records the room's recovery. A location's verdict is the rollup of
-// the systems at it, one inside another too (#4061), so deleting the system that was dragging it down improves it,
-// and that improvement is a transition an operator has to be able to read back. The
+// the systems at it, one inside another too (#4061), so deleting the system that
+// was dragging it down improves it, and that improvement is a transition an operator has to be able to read back. The
 // system's own rows go with it (cascade), but the location's history is the
 // location's, and it has to say when it got better.
 var systemConfig = scopedConfig[System]{

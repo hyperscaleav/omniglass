@@ -349,9 +349,9 @@ type locationChild struct {
 	valued  health.Valued
 }
 
-// locationChildren reads, in two statements however many, the recorded health of every direct
-// child of the locations ids: the systems at each and the locations
-// under each, one latest row a child, by the owner indexes. A location is a
+// locationChildren reads, in two statements however many the locations, the
+// recorded health of every direct child of the locations ids: the systems at
+// each and the locations under each, one latest row a child, by the owner indexes. A location is a
 // batch of one when it is read alone (locationHealthCause).
 func locationChildren(ctx context.Context, q querier, ids []string) ([]locationChild, error) {
 	if len(ids) == 0 {

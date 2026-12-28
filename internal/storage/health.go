@@ -1776,19 +1776,19 @@ func (p *PG) explainSlot(ctx context.Context, q txQuerier, r resolvedSlot, activ
 	return row, nil
 }
 
-// subtreeSystemHealth reads the verdict of every system at a
-// location or anywhere under it (systemsAt) and the systems among them that read
-// admits, ordered by name, each with its recorded verdict. It returns the fold
-// of every verdict, worst wins (the location's own health, read live), and the
+// subtreeSystemHealth reads the verdict of every system at a location or
+// anywhere under it (systemsAt) and the systems among them that read admits,
+// ordered by name, each with its recorded verdict. It returns the fold of every
+// verdict, worst wins (the location's own health, read live), and the
 // admitted systems (the drill-down). One statement reads the verdicts, so the
 // fold and the drill-down are one snapshot: the location never reads better
 // than a system it lists.
 //
 // The fold is over every system on purpose (ADR-2487), and only the verdicts
 // leave the database for it, each value once: it rides on every row, so a list
-// of them all would grow with the square of the systems. The system read scope is injected into the query
-// through the same read filter every derived system read uses, never filtered
-// in Go afterwards: a system the caller cannot read is never fetched (#2487, as
+// of them all would grow with the square of the systems. The system read scope
+// is injected into the query through the same read filter every derived system
+// read uses, never filtered in Go afterwards: a system the caller cannot read is never fetched (#2487, as
 // systemMembersOf holds for #458). Takes the location's id directly (see
 // activeAlarmSeverities).
 func (p *PG) subtreeSystemHealth(ctx context.Context, q txQuerier, locationID string, read scope.Set) (health.Value, []HealthSystem, error) {
