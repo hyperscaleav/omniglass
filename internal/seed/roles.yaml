@@ -185,6 +185,10 @@ roles:
       - "metric_type:*"
       - "event_type:*"
       - "severity_level:*"
+      # service_schedule is the catalog of the hours a place is in service
+      # (#4172): one entry reaches many places, so writing it takes an
+      # all-scope grant. Assigning one is the owner's own update permission.
+      - "service_schedule:*"
       - "rule:*"
       - "command_type:*"
       - "notification_type:*"

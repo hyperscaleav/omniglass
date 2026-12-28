@@ -388,7 +388,7 @@ func applicableKinds(resource string) map[string]bool {
 		"location_type", "metric_type", "outpost", "notification_target",
 		"notification_type", "platform", "relationship_type", "user", "user_grant",
 		"user_group", "product", "property_type", "role", "rule", "settings",
-		"severity_level", "standard", "system_type", "tag", "template",
+		"service_schedule", "severity_level", "standard", "system_type", "tag", "template",
 		"vendor":
 		// Fleet-wide: no tier contains these, so only an all-scoped grant confers
 		// them and any other resolves to the empty set (the all-scope directory).

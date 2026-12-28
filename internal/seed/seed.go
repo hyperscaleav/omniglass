@@ -17,6 +17,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/servicehours"
 	"io"
 	"time"
 
@@ -234,6 +235,11 @@ func Run(ctx context.Context, gw storage.Gateway) error {
 	// The severity levels before anything that names one: an alarm references
 	// a level by name, so the catalog lands first.
 	if err := seedSeverityLevels(ctx, gw); err != nil {
+		return err
+	}
+	// The service schedules, and the platform's starting one (#4172): "Always",
+	// open around the clock. The assignment never replaces an operator's choice.
+	if err := seedServiceSchedules(ctx, gw); err != nil {
 		return err
 	}
 	// The global label rules before any classifier: they are the outermost tier
@@ -613,6 +619,18 @@ func seedSeverityLevels(ctx context.Context, gw storage.Gateway) error {
 		}
 	}
 	return nil
+}
+
+// seedServiceSchedules installs the built-in "Always" schedule, taken from the
+// pure package so the shipped hours and the function that reads them cannot
+// drift, and gives the platform its starting assignment when it has none.
+func seedServiceSchedules(ctx context.Context, gw storage.Gateway) error {
+	if err := gw.UpsertServiceSchedule(ctx, storage.ServiceSchedule{
+		Name: storage.ServiceScheduleAlways, Label: "Always", Official: true, Definition: servicehours.Always(),
+	}); err != nil {
+		return err
+	}
+	return gw.EnsurePlatformServiceSchedule(ctx, storage.ServiceScheduleAlways)
 }
 
 // seedEventTypes installs the ship-with event_type catalog (the occurrence

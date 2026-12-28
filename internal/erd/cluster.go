@@ -19,6 +19,9 @@ var Subsystems = []Cluster{
 	{Name: "fleet", Tables: []string{
 		"location", "location_type", "location_type_property", "location_type_metric",
 		"system",
+		// The hours a place is in service (#4172): the catalog and where each
+		// entry is assigned.
+		"service_schedule", "service_schedule_assignment",
 		"component", "component_dependency", "dependency_proposal",
 		"endpoint", "endpoint_live",
 		// A component that only pushes its values (#3633): when it last

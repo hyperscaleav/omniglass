@@ -1315,6 +1315,35 @@ func (UnimplementedGateway) UpdateSeverityLevel(context.Context, string, string,
 func (UnimplementedGateway) DeleteSeverityLevel(context.Context, string, string, scope.Set) error {
 	return nil
 }
+func (UnimplementedGateway) UpsertServiceSchedule(context.Context, ServiceSchedule) error { return nil }
+func (UnimplementedGateway) ListServiceSchedules(context.Context) ([]ServiceSchedule, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) GetServiceSchedule(context.Context, string) (*ServiceSchedule, error) {
+	return nil, ErrServiceScheduleNotFound
+}
+func (UnimplementedGateway) CreateServiceSchedule(context.Context, string, ServiceSchedule, scope.Set) (*ServiceSchedule, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) UpdateServiceSchedule(context.Context, string, string, ServiceSchedulePatch, scope.Set) (*ServiceSchedule, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) DeleteServiceSchedule(context.Context, string, string, scope.Set) error {
+	return nil
+}
+func (UnimplementedGateway) SetServiceScheduleAssignment(context.Context, string, string, string, string, scope.Set, scope.Set, bool) (*ServiceScheduleAssignment, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) DeleteServiceScheduleAssignment(context.Context, string, string, string, scope.Set, scope.Set) error {
+	return nil
+}
+func (UnimplementedGateway) EnsurePlatformServiceSchedule(context.Context, string) error { return nil }
+func (UnimplementedGateway) GetPlatformServiceSchedule(context.Context) (*ServiceScheduleAssignment, error) {
+	return nil, ErrServiceScheduleAssignmentNotFound
+}
+func (UnimplementedGateway) ResolveServiceSchedule(context.Context, string, string, scope.Set) (*ResolvedServiceSchedule, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) ListEventRules(context.Context, scope.Set) ([]EventRule, error) {
 	return nil, nil
 }
