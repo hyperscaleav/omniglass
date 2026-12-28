@@ -87,6 +87,16 @@ describe("SystemSummary", () => {
     expect(text.includes("1 system")).toBe(counted);
   });
 
+  // With the counts left off, no separator is left hanging after the standard.
+  it("ends its line with the standard when no count is given", async () => {
+    const server = serve({ "/auth/me": who([]), "/views/fleet": view, "/systems/{name}/health": health, "/systems": { systems: [{ id: sys, name: "boardroom", standard: "huddle" }] }, "/standards": { standards: [] }, "/severity-levels": { severity_levels: SEEDED_LEVELS } });
+    render(() => <SystemSummary systemId={sys} />);
+    await server.settle();
+    const card = screen.getByTestId(`system-summary-${sys}`);
+    const line = within(card).getByText("huddle").parentElement!;
+    expect(line.textContent).toBe("huddle");
+  });
+
   it("renders each alarm's severity by the catalog's label and color, worst first", async () => {
     await mount();
     const card = screen.getByTestId(`system-summary-${sys}`);

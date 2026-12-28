@@ -65,7 +65,10 @@ export default function SystemSummary(props: { systemId: string; onOpen?: (id: s
         </Show>
       </span>
       <span class="flex flex-wrap items-center gap-x-2 text-muted">
-        <Show when={standard()}><span>{standard()}</span><span class="text-faint">·</span></Show>
+        <Show when={standard()}>
+          <span>{standard()}</span>
+          <Show when={showsComponents() || showsSystems() || hiddenNote(health.data)}><span class="text-faint">·</span></Show>
+        </Show>
         {/* A count the reader may only see part of would be wrong, so it is left out. */}
         <Show when={showsComponents()}>
           <span class="tabular-nums">{components()} {components() === 1 ? "component" : "components"}</span>
@@ -75,7 +78,7 @@ export default function SystemSummary(props: { systemId: string; onOpen?: (id: s
           <span class="tabular-nums">{children()} {children() === 1 ? "system" : "systems"}</span>
         </Show>
         <Show when={hiddenNote(health.data)}>
-          {(note) => <><span class="text-faint">·</span><span data-testid="summary-hidden-occupants" class="tabular-nums text-muted">{note()}</span></>}
+          {(note) => <><Show when={showsComponents() || showsSystems()}><span class="text-faint">·</span></Show><span data-testid="summary-hidden-occupants" class="tabular-nums text-muted">{note()}</span></>}
         </Show>
       </span>
       <For each={alarms()} keyed={(a) => a.id}>
