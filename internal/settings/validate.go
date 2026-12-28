@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"regexp"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -78,7 +78,8 @@ func problems(namespace string, patch map[string]any) []*FieldError {
 		path := namespace + "." + key
 		huma.Validate(reg, prop, huma.NewPathBuffer([]byte(path), 0), huma.ModeWriteToServer, val, res)
 		for _, err := range res.Errors {
-			fail(err.Error(), schemaPlain(path, err))
+			field, _ := childType(namespaceType[namespace], key)
+			fail(err.Error(), schemaPlain(path, err, val, field))
 		}
 		if check, ok := valueChecks[path]; ok {
 			for _, p := range check(val) {
@@ -91,7 +92,8 @@ func problems(namespace string, patch map[string]any) []*FieldError {
 
 // schemaPlain is a schema failure without the value huma appends to it, led by
 // where inside the setting it is when that is deeper than the setting itself.
-func schemaPlain(path string, err error) string {
+// val is the setting's value and t its type.
+func schemaPlain(path string, err error, val any, t reflect.Type) string {
 	var d *huma.ErrorDetail
 	if !errors.As(err, &d) {
 		return "is not a value this setting accepts"
@@ -100,21 +102,7 @@ func schemaPlain(path string, err error) string {
 	if inner == "" {
 		return d.Message
 	}
-	return printableName(inner) + ": " + d.Message
-}
-
-var plainName = regexp.MustCompile(`^[A-Za-z0-9_.\[\]-]{1,64}$`)
-
-// printableName is a name the operator typed, safe to print. Anything that is
-// not shaped like a name may be a value that landed where a name goes
-// (key_secret:abc with no space is one name to YAML), so it is cut at the
-// first colon, or left out.
-func printableName(s string) string {
-	s, _, _ = strings.Cut(s, ":")
-	if !plainName.MatchString(s) {
-		return "(a name not shown)"
-	}
-	return s
+	return shownPath(inner, val, t) + ": " + d.Message
 }
 
 // withoutNulls is a patch value with every nested null dropped: a merge
@@ -193,7 +181,7 @@ var valueChecks = map[string]func(any) []problem{
 			case !known:
 				out = append(out, problem{
 					fmt.Sprintf("max_utilization names %q, which is not a measured queue", name),
-					fmt.Sprintf("max_utilization names %q, which is not a measured queue", printableName(name)),
+					fmt.Sprintf("max_utilization names %q, which is not a measured queue", shownName(name, ceilings[name])),
 				})
 			// The outbox is measured but not forecast yet (#3411): a
 			// ceiling on it could never refuse a write.

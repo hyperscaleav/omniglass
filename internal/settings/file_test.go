@@ -46,7 +46,7 @@ func TestLoadFileRefusesABadValue(t *testing.T) {
 		{"unknown section", "retension: {metric_days: 5}", "retension: there is no settings section with this name"},
 		{"misspelled section with a value", "retension: 5", "retension: there is no settings section with this name"},
 		{"no value", "retention:\n  metric_days:", "retention.metric_days: has no value"},
-		{"no value inside a setting", "agent: {roles: {viewer: {read: null}}}", "agent.roles.viewer.read: has no value"},
+		{"no value inside a setting", "agent: {roles: {viewer: {read: null}}}", "agent.roles: a name under it has no value"},
 		{"section that is not a set", "retention: 5", "retention: must be a set of settings"},
 		{"file that is not a set", "- retention", "the file must be a set of sections"},
 		{"not finite", "database: {slow_query_ms: .nan}", "database.slow_query_ms: is not a value a setting can hold"},
@@ -234,5 +234,52 @@ func TestLoadFileRefusesAnUnquotedDate(t *testing.T) {
 	doc, err := LoadFile(writeSettings(t, `sso: {client_secret: "2026-12-28"}`))
 	if err != nil || doc["sso"]["client_secret"] != "2026-12-28" {
 		t.Errorf("quoted date: %v, %v", doc, err)
+	}
+}
+
+// A name with no value is never shown, at any depth.
+func TestLoadFileNeverShowsANameWithNoValueAtAnyDepth(t *testing.T) {
+	const typed = "hunter2-my-key"
+	for name, body := range map[string]string{
+		"braces":            "sso: {client_secret: {" + typed + ": {a}}}",
+		"indented":          "sso:\n  client_secret:\n    " + typed + ":\n      a:\n",
+		"json":              `{"sso": {"client_secret": {"` + typed + `": {"a": null}}}}`,
+		"deeper":            "sso: {client_secret: {" + typed + ": {" + typed + ": {a}}}}",
+		"under a section":   "assistant: {" + typed + ": {a}}",
+		"a section":         typed + ": {a: {b}}",
+		"under a field":     "capacity: {plan_limit: {" + typed + ": {a}}}",
+		"under a queue map": "capacity: {plan_limit: {max_utilization: {" + typed + ": {a}}}}",
+		"under a map":       "agent: {tools: {" + typed + ": {a}}}",
+		"under a role map":  "agent: {roles: {" + typed + ": {a}}}",
+		"not a name key":    "assistant: {" + typed + ": {12345}}",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if msg, _ := refusal(t, body); strings.Contains(msg, typed) {
+				t.Errorf("message shows the name: %q", msg)
+			}
+		})
+	}
+}
+
+func TestLoadFileGivesTheLineOfAMissingValue(t *testing.T) {
+	for body, want := range map[string]string{
+		"retention:\n  log_info_days: 5\n  metric_day:\n":               "is not a setting here (name not shown) (line 3)",
+		"retention:\n  metric_days:\n":                                  "retention.metric_days: has no value: give it one, or remove the line (line 2)",
+		"ui: {}\nretension:\n":                                          "is not a settings section (name not shown) (line 2)",
+		"capacity:\n  plan_limit:\n    max_utilization:\n      nope:\n": "a name under it has no value (name not shown) (line 4)",
+	} {
+		if msg, _ := refusal(t, body); !strings.Contains(msg, want) {
+			t.Errorf("%q: message = %q, want %q", body, msg, want)
+		}
+	}
+}
+
+// Quoting a date only helps where the setting takes text.
+func TestLoadFileDoesNotSayToQuoteADateForANumber(t *testing.T) {
+	for _, body := range []string{"retention: {metric_days: 2026-12-28}", "capacity: {plan_limit: {max_systems: 2026-12-28}}"} {
+		msg, _ := refusal(t, body)
+		if !strings.Contains(msg, "is read as a date, which this setting does not take") || strings.Contains(msg, "quotes") {
+			t.Errorf("%q: message = %q", body, msg)
+		}
 	}
 }

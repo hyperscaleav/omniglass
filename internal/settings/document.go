@@ -103,3 +103,29 @@ func jsonNumber(s string) any {
 	f, _ := strconv.ParseFloat(s, 64)
 	return f
 }
+
+// keyLines gives " (line N)" for the name at a path, or "" when the YAML
+// parser cannot say: a JSON file it does not read, or a name an alias brought.
+func keyLines(b []byte) func(...string) string {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(b, &doc); err != nil || len(doc.Content) == 0 {
+		return func(...string) string { return "" }
+	}
+	return func(path ...string) string {
+		node, line := doc.Content[0], 0
+		for _, name := range path {
+			var next *yaml.Node
+			for i := 0; node.Kind == yaml.MappingNode && i+1 < len(node.Content); i += 2 {
+				if node.Content[i].Value == name {
+					line, next = node.Content[i].Line, node.Content[i+1]
+					break
+				}
+			}
+			if next == nil {
+				return ""
+			}
+			node = next
+		}
+		return fmt.Sprintf(" (line %d)", line)
+	}
+}

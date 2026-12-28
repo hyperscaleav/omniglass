@@ -51,6 +51,7 @@ func parseFile(b []byte) (Doc, []string) {
 	if top == nil {
 		return doc, nil
 	}
+	line := keyLines(b)
 	sections, ok := asMap(top)
 	if !ok {
 		return nil, []string{"the file must be a set of sections, each written as a name and a colon, such as retention:"}
@@ -59,10 +60,10 @@ func parseFile(b []byte) (Doc, []string) {
 	for _, ns := range slices.Sorted(maps.Keys(sections)) {
 		if _, known := namespaceType[ns]; !known {
 			if sections[ns] == nil {
-				bad = append(bad, "a name with no value is not a settings section (name not shown)")
+				bad = append(bad, "a name with no value is not a settings section (name not shown)"+line(ns))
 				continue
 			}
-			bad = append(bad, printableName(ns)+": there is no settings section with this name")
+			bad = append(bad, shownName(ns, sections[ns])+": there is no settings section with this name")
 			continue
 		}
 		if sections[ns] == nil {
@@ -78,14 +79,22 @@ func parseFile(b []byte) (Doc, []string) {
 		for _, key := range slices.Sorted(maps.Keys(keys)) {
 			// A name with no value that is no setting's may be the value
 			// itself, typed after a comma where the colon goes.
-			if _, known := indexSettingFields()[ns][key]; !known && keys[key] == nil {
-				bad = append(bad, ns+": a name with no value is not a setting here (name not shown)")
+			field, known := childType(namespaceType[ns], key)
+			if !known && keys[key] == nil {
+				bad = append(bad, ns+": a name with no value is not a setting here (name not shown)"+line(ns, key))
 				continue
 			}
-			name := ns + "." + printableName(key)
-			if hasTime(keys[key]) {
-				bad = append(bad, name+": is read as a date: put it in quotes to keep it as text")
-				continue
+			name := ns + "." + shownName(key, keys[key])
+			if known {
+				name = ns + "." + key
+				if found, text := dateAt(keys[key], field); found {
+					say := "is read as a date, which this setting does not take"
+					if text {
+						say = "is read as a date: put it in quotes to keep it as text"
+					}
+					bad = append(bad, name+": "+say)
+					continue
+				}
 			}
 			v, err := jsonShape(keys[key])
 			if err != nil {
@@ -94,12 +103,11 @@ func parseFile(b []byte) (Doc, []string) {
 			}
 			// A null is a delete to a console save; in a file it is a line
 			// left unfinished, and would shadow the default with nothing.
-			field := indexSettingFields()[ns][key]
-			bad = append(bad, nulls(name, v, field.Type)...)
+			bad = append(bad, nulls(ns, map[string]any{key: v}, namespaceType[ns], line, ns)...)
 			patch[key] = v
 		}
 		for _, p := range problems(ns, patch) {
-			bad = append(bad, ns+"."+printableName(p.Key)+": "+p.Plain)
+			bad = append(bad, ns+"."+shownName(p.Key, keys[p.Key])+": "+p.Plain)
 		}
 	}
 	return doc, bad
@@ -120,56 +128,67 @@ func asMap(v any) (map[string]any, bool) {
 	return nil, false
 }
 
-// nulls reports every null at or under v, a value of type t (nil when the
-// name is no setting's). A name with no value is never shown unless it is a
-// setting's or a field's own.
-func nulls(name string, v any, t reflect.Type) []string {
-	const noValue = ": has no value: give it one, or remove the line"
-	if v == nil {
-		return []string{name + noValue}
-	}
+// nulls reports every null under v, a value of type t at path. The message's
+// name stops at the last setting's or field's own name, so a name the operator
+// typed beside no value is not shown.
+func nulls(name string, v any, t reflect.Type, line func(...string) string, path ...string) []string {
 	m, _ := v.(map[string]any)
 	var out []string
 	for _, k := range slices.Sorted(maps.Keys(m)) {
 		child, known := childType(t, k)
-		if m[k] == nil && !known {
-			out = append(out, name+": a name under it has no value (name not shown)")
-			continue
+		at := append(slices.Clip(path), k)
+		switch {
+		case known && m[k] == nil:
+			out = append(out, name+"."+k+": has no value: give it one, or remove the line"+line(at...))
+		case known:
+			out = append(out, nulls(name+"."+k, m[k], child, line, at...)...)
+		default:
+			for _, under := range nullPaths(m[k], at) {
+				out = append(out, name+": a name under it has no value (name not shown)"+line(under...))
+			}
 		}
-		out = append(out, nulls(name+"."+printableName(k), m[k], child)...)
 	}
 	return out
 }
 
-// childType is the type under key in a value of type t, and whether key is a
-// field's own name, matched in any capitals as the decoder matches it. A map's
-// keys are whatever the operator typed, so none is known.
-func childType(t reflect.Type, key string) (reflect.Type, bool) {
-	switch {
-	case t == nil:
-	case t.Kind() == reflect.Map:
-		return t.Elem(), false
-	case t.Kind() == reflect.Struct:
-		for i := range t.NumField() {
-			if f := t.Field(i); strings.EqualFold(jsonName(f), key) {
-				return f.Type, true
+// nullPaths is the path of every null at or under v, which is at path.
+func nullPaths(v any, path []string) [][]string {
+	if v == nil {
+		return [][]string{path}
+	}
+	m, _ := v.(map[string]any)
+	var out [][]string
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		out = append(out, nullPaths(m[k], append(slices.Clip(path), k))...)
+	}
+	return out
+}
+
+// dateAt reports whether YAML read anything at or under v, a value of type t,
+// as a date, and whether text goes where it is, so that quoting it would help.
+func dateAt(v any, t reflect.Type) (found, text bool) {
+	switch d := v.(type) {
+	case time.Time:
+		return true, t != nil && t.Kind() == reflect.String
+	case map[string]any:
+		for _, k := range slices.Sorted(maps.Keys(d)) {
+			child, _ := childType(t, k)
+			if found, text = dateAt(d[k], child); found {
+				return found, text
+			}
+		}
+	case []any:
+		var elem reflect.Type
+		if t != nil && t.Kind() == reflect.Slice {
+			elem = t.Elem()
+		}
+		for _, e := range d {
+			if found, text = dateAt(e, elem); found {
+				return found, text
 			}
 		}
 	}
-	return nil, false
-}
-
-// hasTime reports whether YAML read anything at or under v as a date.
-func hasTime(v any) bool {
-	switch t := v.(type) {
-	case time.Time:
-		return true
-	case map[string]any:
-		return slices.ContainsFunc(slices.Collect(maps.Values(t)), hasTime)
-	case []any:
-		return slices.ContainsFunc(t, hasTime)
-	}
-	return false
+	return false, false
 }
 
 var yamlLine = regexp.MustCompile(`line (\d+)`)
