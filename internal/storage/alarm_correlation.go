@@ -176,7 +176,8 @@ func readRound(ctx context.Context, q querier, raised []string, adopt bool) (cor
 // each raised alarm it rooted, to its root. A skipped (locked) alarm keeps
 // its root, or none, until it is judged again (the delivery tick judges its
 // queued raise; ADR-2895 point 3). One still under an alarm that got a new
-// root here is marked for the sweep's check (markBelowMoved, #3741).
+// root here is marked for the sweep's check (markBelowMoved, #3741), and so is
+// a moved alarm that named no open root (markMovedRoots, #4132).
 func rootRoundTx(ctx context.Context, tx pgx.Tx, raised []string, adopt bool) (map[string]string, error) {
 	if len(raised) == 0 {
 		return nil, nil
@@ -187,7 +188,7 @@ func rootRoundTx(ctx context.Context, tx pgx.Tx, raised []string, adopt bool) (m
 	}
 	d := correlate.Decide(round)
 	rooted := map[string]string{}
-	var changed []string
+	var changed, wereRoots []string
 	if len(d.Raised) > 0 {
 		ids, roots := splitRoots(d.Raised)
 		rows, err := tx.Query(ctx, `update alarm a set root_alarm_id = t.root, root_gone = false, updated_at = now()
@@ -213,6 +214,7 @@ func rootRoundTx(ctx context.Context, tx pgx.Tx, raised []string, adopt bool) (m
 		// delivery tick asks without it, for an alarm that has been open.
 		if !adopt {
 			changed, _ = splitRoots(rooted)
+			wereRoots = append(wereRoots, changed...)
 		}
 	}
 	if len(d.Adopted) > 0 {
@@ -224,6 +226,11 @@ func rootRoundTx(ctx context.Context, tx pgx.Tx, raised []string, adopt bool) (m
 			return nil, fmt.Errorf("storage: adopt %d alarms: %w", len(ids), err)
 		}
 		changed = append(changed, ids...)
+		for _, a := range round.Alarms {
+			if _, ok := d.Adopted[a.ID]; ok && a.Root == "" {
+				wereRoots = append(wereRoots, a.ID)
+			}
+		}
 		moved := map[string]bool{}
 		for _, id := range ids {
 			moved[comps[id]] = true
@@ -235,7 +242,34 @@ func rootRoundTx(ctx context.Context, tx pgx.Tx, raised []string, adopt bool) (m
 	if err := markBelowMoved(ctx, tx, changed); err != nil {
 		return nil, err
 	}
+	if err := markMovedRoots(ctx, tx, wereRoots); err != nil {
+		return nil, err
+	}
 	return rooted, nil
+}
+
+// markMovedRoots marks, for the sweep's root check, the components of moved,
+// alarms that named no open root until this transaction put them under another
+// (#4132). One whose root had cleared counts: it passes itself on as a root
+// until it is promoted. An alarm opening below one at that moment may name it
+// and not have committed, so markBelowMoved cannot see it. The sweep checks a
+// mark a second time once every older transaction has ended, and finds it then.
+// Only a component something can sit behind is marked: one that a relationship
+// leads down from, of a kind that a defined cause travels along from the value
+// the alarm's rule reads. It reads, and inserts marks, and waits on no one.
+func markMovedRoots(ctx context.Context, tx pgx.Tx, moved []string) error {
+	if len(moved) == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `with cause(key, along, on_port, causes) as (values `+causeRowsSQL()+`)
+		insert into alarm_root_recheck_due (component_id)
+		select distinct a.component_id from unnest($1::uuid[]) as m(id) join alarm a on a.id = m.id
+		join component_event_rule r on r.id = a.raised_by_rule_id
+		where a.component_id is not null and exists (select 1 from component_dependency d join cause c on d.kind = any(c.along)
+			where d.upstream_id = a.component_id and c.key = r.sample_key and r.sample_lane = 'property')`, moved); err != nil {
+		return fmt.Errorf("storage: mark %d alarms that were roots: %w", len(moved), err)
+	}
+	return nil
 }
 
 // markBelowMoved marks, for the sweep's root check (recheckRoots), the
@@ -411,6 +445,10 @@ func (p *PG) promoteOne(ctx context.Context, alarmID string, now time.Time) erro
 		if err := markBelowMoved(ctx, tx, []string{alarmID}); err != nil {
 			return err
 		}
+		// Its root had cleared or was gone, so one opening below it now names it.
+		if err := markMovedRoots(ctx, tx, []string{alarmID}); err != nil {
+			return err
+		}
 		if err := p.RecomputeHealth(ctx, tx, compID); err != nil {
 			return err
 		}
@@ -462,8 +500,9 @@ const takeRootRechecksSQL = `with due as (
 // component (alarm_root_recheck_due): one whose relationship was removed or
 // changed, which the trigger on component_dependency marks (#3663), one with
 // a caused alarm when the defined causes shipped, which that migration marked
-// (#3737), or one with an alarm under another that got a new root
-// (markBelowMoved, #3741). The alarms to check are the open, unpromoted ones
+// (#3737), one with an alarm under another that got a new root
+// (markBelowMoved, #3741), or one whose alarm was a root and got one
+// (markMovedRoots, #4132). The alarms to check are the open, unpromoted ones
 // on it and on everything below it that name a still-open root. They are read
 // together and decided together (correlate.Recheck): the same root, nothing
 // to do; another open alarm, it moves there and stays quiet; none, its root
