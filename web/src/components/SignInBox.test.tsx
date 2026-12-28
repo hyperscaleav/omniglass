@@ -8,6 +8,7 @@ import { api, setUnauthorizedHandler } from "../api/client";
 import { can, dropUser, meQuery, useMe, type Me } from "../lib/auth";
 import { useRevokeSession } from "../lib/sessions";
 import { actingAs, impersonate, stopImpersonating } from "../lib/impersonation";
+import { uuidFor } from "../lib/testids";
 import { describeError } from "../lib/format";
 import { revalidated, useRead } from "../lib/read";
 import { createClock } from "../lib/clock";
@@ -358,7 +359,7 @@ describe("who the page is given back to", () => {
   });
 
   it("loads it fresh for a machine user, whose token several people may hold", async () => {
-    const machine: Me = { ...ann, user: { id: "u-robot", kind: "machine" }, person: undefined, machine: { name: "robot" } };
+    const machine: Me = { ...ann, user: { id: uuidFor("robot"), kind: "machine" }, person: undefined, machine: { name: "robot" } };
     session = machine;
     const server = await work({
       "/auth/me/sessions": () => ({ sessions: [{ id: "s", current: true }] }),
