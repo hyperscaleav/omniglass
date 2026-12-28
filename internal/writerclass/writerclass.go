@@ -97,7 +97,7 @@ const (
 
 // Writers is every writer.
 func Writers() []Writer {
-	return []Writer{Outpost, Push, Fanout, CalcRule, Process, Command, CommandReply, Operator, KeyPin, EventRule}
+	return []Writer{Outpost, Push, Fanout, CalcRule, Process, Command, CommandReply, Operator, KeyPin, EventRule, HandAlarm}
 }
 
 // Health is the platform key the health rollup writes: the rolled-up verdict

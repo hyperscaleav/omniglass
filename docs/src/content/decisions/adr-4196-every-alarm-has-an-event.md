@@ -6,7 +6,7 @@ summary: "Every alarm names the event that opened it: a rule's fire event, or `a
 refs: [4196, 4174, 1159]
 ---
 
-- **Date:** 2026-12-28 | **Status:** Accepted | **Pages:** [alarms and actions](/concepts/health-and-alarms/alarms-actions/), [events](/concepts/telemetry/events/), [properties](/concepts/telemetry/properties/), [alarms](/user-guide/daily-work/alarms/), [event types](/admin-guide/catalog/events/), [ADR-0145](/developer/architecture/decisions/adr-0145/)
+- **Date:** 2026-12-28 | **Status:** Accepted | **Pages:** [alarms and actions](/concepts/health-and-alarms/alarms-actions/), [events](/concepts/telemetry/events/), [properties](/concepts/telemetry/properties/), [alarms](/user-guide/daily-work/alarms/), [event types](/admin-guide/catalog/events/), [ADR-0145](/developer/architecture/decisions/adr-0145/), [ADR-0161](/developer/architecture/decisions/adr-0161/)
 - **Decision:** An alarm names the event that opened it, in `alarm.opening_event_id`.
   1. **A person's raise writes `alarm-raised`, and the clear of that alarm writes `alarm-cleared`.** Both
      say who did it. A rule's alarm keeps its rule's own events and gets neither, even when a person
