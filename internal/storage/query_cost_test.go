@@ -39,9 +39,7 @@ func TestQueryCostOfCheckingAlarmsBelowARemovedRelationship(t *testing.T) {
 			}
 			db.Exec(t, `insert into component (name, product_id) select n, (select id from product limit 1) from unnest(array['core', 'access']) n`)
 			db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
-			db.Exec(t, `insert into component_dependency (component_id, upstream_id, kind)
-				select c.id, u.id, 'path' from component c join component u on u.name = case when c.name = 'access' then 'core' else 'access' end
-				where c.name = 'access' or c.name like 'leaf-%'`)
+			db.Exec(t, networkLinksSQL(`from component c join component u on u.name = case when c.name = 'access' then 'core' else 'access' end where c.name = 'access' or c.name like 'leaf-%'`))
 			db.Exec(t, unreachableSQL, `core`)
 			db.Exec(t, unreachableSQL, `leaf-%`)
 			db.Exec(t, `update alarm set root_alarm_id = (select a.id from alarm a join component c on c.id = a.component_id where c.name = 'core')
@@ -61,6 +59,21 @@ func TestQueryCostOfCheckingAlarmsBelowARemovedRelationship(t *testing.T) {
 			}
 		},
 	})
+}
+
+// networkLinksSQL connects component c to the network through component u, for
+// each pair ends (a FROM clause) gives, as the write rule stores such a link.
+func networkLinksSQL(ends string) string {
+	return `with made as (
+		insert into connection_relationship (from_component_id, to_component_id, kind, medium, reached_through)
+		select u.id, c.id, 'network-link', 'cat6', true ` + ends + ` returning id, from_component_id, to_component_id
+	), carried as (
+		insert into connection_relationship_protocol (connection_id, protocol, direction, provider) select id, 'network', 'both', 'from' from made
+	), claimed as (
+		insert into connection_claim (connection_id, source) select id, 'hand' from made
+	)
+	insert into connection_edge (connection_id, protocol, provider_component_id, dependent_component_id, reached_through)
+	select id, 'network', from_component_id, to_component_id, true from made`
 }
 
 // unreachableSQL opens a Reachability lost alarm, as the shipped rule raises
@@ -83,9 +96,7 @@ func TestQueryCostOfAnOutageMovingTheAlarmsBelowIt(t *testing.T) {
 			}
 			db.Exec(t, `insert into component (name, product_id) select n, (select id from product limit 1) from unnest(array['core', 'access']) n`)
 			db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
-			db.Exec(t, `insert into component_dependency (component_id, upstream_id, kind)
-				select c.id, u.id, 'path' from component c join component u on u.name = case when c.name = 'access' then 'core' else 'access' end
-				where c.name = 'access' or c.name like 'leaf-%'`)
+			db.Exec(t, networkLinksSQL(`from component c join component u on u.name = case when c.name = 'access' then 'core' else 'access' end where c.name = 'access' or c.name like 'leaf-%'`))
 			db.Exec(t, unreachableSQL, `access`)
 			db.Exec(t, unreachableSQL, `leaf-%`)
 			db.Exec(t, `update alarm set root_alarm_id = (select a.id from alarm a join component c on c.id = a.component_id where c.name = 'access')
@@ -153,8 +164,7 @@ func TestQueryCostOfAnOutageTakingInAlarmsThatWereRoots(t *testing.T) {
 			}
 			db.Exec(t, `insert into component (name, product_id) select 'core', (select id from product limit 1)`)
 			db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
-			db.Exec(t, `insert into component_dependency (component_id, upstream_id, kind)
-				select c.id, u.id, 'path' from component c join component u on u.name = 'core' where c.name like 'leaf-%'`)
+			db.Exec(t, networkLinksSQL(`from component c join component u on u.name = 'core' where c.name like 'leaf-%'`))
 			db.Exec(t, unreachableSQL, `leaf-%`)
 			db.Exec(t, unreachableSQL, `core`)
 			var core string
@@ -236,9 +246,7 @@ func queuedAboveFleet(t testing.TB, db *querycost.DB, items int) *storage.PG {
 	}
 	db.Exec(t, `insert into component (name, product_id) select n, (select id from product limit 1) from unnest(array['core', 'access']) n`)
 	db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
-	db.Exec(t, `insert into component_dependency (component_id, upstream_id, kind)
-		select c.id, u.id, 'path' from component c join component u on u.name = case when c.name = 'access' then 'core' else 'access' end
-		where c.name = 'access' or c.name like 'leaf-%'`)
+	db.Exec(t, networkLinksSQL(`from component c join component u on u.name = case when c.name = 'access' then 'core' else 'access' end where c.name = 'access' or c.name like 'leaf-%'`))
 	for _, name := range []string{"core", "access", "leaf-%"} {
 		db.Exec(t, unreachableSQL, name)
 	}

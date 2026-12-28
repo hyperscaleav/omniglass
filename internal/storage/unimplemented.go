@@ -1131,6 +1131,9 @@ func (UnimplementedGateway) ListComponentDependencies(context.Context, string, s
 func (UnimplementedGateway) ComponentPorts(context.Context, string, scope.Set, scope.Set) ([]Port, error) {
 	return nil, nil
 }
+func (UnimplementedGateway) SeedConnectionCatalog(context.Context, []connection.Medium, []connection.Protocol, []connection.Kind) error {
+	return nil
+}
 func (UnimplementedGateway) ReconcilePortTypes(context.Context, []connection.PortType) error {
 	return nil
 }

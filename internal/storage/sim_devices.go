@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/sim/impair"
@@ -220,9 +221,9 @@ func (p *PG) simPowerFeeds(ctx context.Context, lists ...[]SimDevice) error {
 		return nil
 	}
 	rows, err := p.pool.Query(ctx, `
-		select component_id::text, upstream_id::text, outlet from component_dependency
-		where kind = 'power' and component_id = any($1::uuid[])
-		order by component_id, upstream_id, outlet`, ids)
+		select distinct dependent_component_id::text, provider_component_id::text, provider_port from connection_edge
+		where protocol = '`+connection.ProtocolACPower+`' and provider_port is not null and dependent_component_id = any($1::uuid[])
+		order by 1, 2, 3`, ids)
 	if err != nil {
 		return fmt.Errorf("storage: sim power feeds: %w", err)
 	}

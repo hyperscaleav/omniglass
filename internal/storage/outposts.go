@@ -5,11 +5,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/hyperscaleav/omniglass/internal/driver"
-	"github.com/hyperscaleav/omniglass/internal/fingerprint"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
+	"github.com/hyperscaleav/omniglass/internal/driver"
+	"github.com/hyperscaleav/omniglass/internal/fingerprint"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/transport"
 	"github.com/jackc/pgx/v5"
@@ -865,10 +865,10 @@ func pathUpstreams(ctx context.Context, q querier, held []string, name string) (
 	rows, err := q.Query(ctx, `
 		select i.id::text, d.upstream_id::text, c.name, array_agg(u.id::text order by u.id)
 		from endpoint i
-		join component_dependency d on d.component_id = i.component and d.kind = 'path'
+		join `+linkedPairsSQL("e.dependent_component_id = i.component and e.reached_through")+` d on true
 		join component c on c.id = d.upstream_id
 		join endpoint u on u.component = d.upstream_id and not u.out_of_band
-		`+placementForSQL("u", "pu", `select u2.id from endpoint u2 where u2.component in (select upstream_id from component_dependency where kind = 'path')`)+`
+		`+placementForSQL("u", "pu", `select u2.id from endpoint u2 where u2.component in (select provider_component_id from connection_edge where reached_through)`)+`
 		where i.id = any($1::uuid[]) and not i.out_of_band
 			and `+collectedBySQL("pu.outpost_id", "u.transport", "$2")+`
 		group by i.id, d.upstream_id, c.name

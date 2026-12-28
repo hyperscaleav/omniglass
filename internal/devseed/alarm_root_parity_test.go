@@ -113,7 +113,8 @@ func TestTheLabFleetsAlarmsKeepTheirRoots(t *testing.T) {
 	// main display its picture, the DSP feeds the second one its sound, and
 	// the control system controls the huddle room's display, which nothing
 	// else here touches. Each reports that it has no signal while what feeds it
-	// is out. (No amplifier here: none reports a signal of its own.)
+	// is out. The control link explains none of it: it carries commands, not a
+	// picture. (No amplifier here: none reports a signal of its own.)
 	second, huddle := room+"-main-display-2", "hq-huddle-room-1-main-display-1"
 	r.depend(t, c("main-display"), storage.ComponentDependencySpec{Upstream: c("codec"), Kind: "signal", Role: "media"})
 	r.depend(t, second, storage.ComponentDependencySpec{Upstream: c("dsp"), Kind: "signal", Role: "audio"})
@@ -121,7 +122,8 @@ func TestTheLabFleetsAlarmsKeepTheirRoots(t *testing.T) {
 	r.noSignalRule(t, c("main-display"), second, huddle)
 	sources, shown := []string{c("codec"), c("dsp"), c("control-system")}, []string{c("main-display"), second, huddle}
 
-	// What feeds them goes out first, and each names it.
+	// What feeds them goes out first, and each display fed a picture or sound
+	// names it.
 	from = r.now(t)
 	r.reach(t, "down", sources...)
 	r.sweep(t)
@@ -203,7 +205,7 @@ func TestTheLabFleetsAlarmsKeepTheirRoots(t *testing.T) {
 			c("control-system") + " reachability-lost": "",
 			c("main-display") + " no-signal":           c("codec") + " reachability-lost",
 			second + " no-signal":                      c("dsp") + " reachability-lost",
-			huddle + " no-signal":                      c("control-system") + " reachability-lost",
+			huddle + " no-signal":                      "",
 		},
 		"a source takes in what it feeds": {
 			c("codec") + " reachability-lost":          "",
@@ -211,7 +213,7 @@ func TestTheLabFleetsAlarmsKeepTheirRoots(t *testing.T) {
 			c("control-system") + " reachability-lost": "",
 			c("main-display") + " no-signal":           c("codec") + " reachability-lost",
 			second + " no-signal":                      c("dsp") + " reachability-lost",
-			huddle + " no-signal":                      c("control-system") + " reachability-lost",
+			huddle + " no-signal":                      "",
 		},
 		"no signal below a dark pdu": {
 			c("codec") + " reachability-lost":          pdu + " reachability-lost",
@@ -219,7 +221,7 @@ func TestTheLabFleetsAlarmsKeepTheirRoots(t *testing.T) {
 			c("control-system") + " reachability-lost": pdu + " reachability-lost",
 			c("main-display") + " no-signal":           pdu + " reachability-lost",
 			second + " no-signal":                      pdu + " reachability-lost",
-			huddle + " no-signal":                      pdu + " reachability-lost",
+			huddle + " no-signal":                      "",
 			pdu + " reachability-lost":                 "",
 		},
 		"no signal from a source that answers": {

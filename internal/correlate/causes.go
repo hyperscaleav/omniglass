@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
+	"github.com/hyperscaleav/omniglass/internal/connection"
 )
 
 // The values a defined cause reads. Each is a shipped property type.
@@ -14,21 +15,19 @@ const (
 	SignalKey    = "signal-state"
 )
 
-// The kinds of relationship a cause travels along, as storage names them.
-const (
-	alongPath   = "path"
-	alongPower  = "power"
-	alongHost   = "host"
-	alongSignal = "signal"
-)
-
 // Cause is one way an open alarm on a component can cause an alarm on a
 // component that depends on it.
 type Cause struct {
 	// Key is the value the cause's rule reads.
 	Key string `json:"key"`
-	// Along is the kinds of relationship it travels along.
+	// Along is the kinds of dependency it travels along, as the API and the
+	// docs name them.
 	Along []string `json:"along"`
+	// Protocols is the same, as what one component depends on another for: the
+	// connection protocols it travels along. The walk reads these. A signal
+	// dependency of the control role is a protocol no cause names, so it
+	// explains nothing (#3752).
+	Protocols []string `json:"-"`
 	// OnPort is whether it reaches only what is plugged into the port the
 	// alarm is about. Any other cause needs an alarm at a level that takes
 	// its component out.
@@ -44,12 +43,15 @@ type Cause struct {
 // alone and people are told. Storage reads the same list (causeRowsSQL), and
 // the docs table is made from it (make gen).
 var Causes = []Cause{
-	{Key: ReachableKey, Along: []string{alongPath, alongPower, alongHost}, Causes: ReachableKey,
-		Says: "a component stops answering", Then: "a component that depends on it stops answering"},
-	{Key: LinkKey, Along: []string{alongPath}, OnPort: true, Causes: ReachableKey,
-		Says: "a switch port goes dark", Then: "the component plugged into that port stops answering"},
-	{Key: ReachableKey, Along: []string{alongSignal}, Causes: SignalKey,
-		Says: "a component stops answering", Then: "a component it feeds has no signal"},
+	{Key: ReachableKey, Along: []string{"path", "power", "host"}, Causes: ReachableKey,
+		Protocols: []string{connection.ProtocolNetwork, connection.ProtocolACPower, connection.ProtocolHost},
+		Says:      "a component stops answering", Then: "a component that depends on it stops answering"},
+	{Key: LinkKey, Along: []string{"path"}, OnPort: true, Causes: ReachableKey,
+		Protocols: []string{connection.ProtocolNetwork},
+		Says:      "a switch port goes dark", Then: "the component plugged into that port stops answering"},
+	{Key: ReachableKey, Along: []string{"signal"}, Causes: SignalKey,
+		Protocols: []string{connection.ProtocolVideo, connection.ProtocolAudio},
+		Says:      "a component stops answering", Then: "a component it feeds has no signal"},
 }
 
 // NoticeGap is how long before its cause an alarm may open and still be caused
