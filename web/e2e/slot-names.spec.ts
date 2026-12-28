@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./lib/test";
 
 // The names in a system's slots stay inside their boxes at any width (#3700).
 // Measured in a real browser, since jsdom has no layout. The names are set on the

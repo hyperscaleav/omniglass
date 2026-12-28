@@ -68,6 +68,9 @@ Each was checked against the console at the time this was written.
 - **Never `networkidle` on a live page.** A page bound to live data (a system's page) holds a
   `/views:watch` stream open, so it never comes; many other pages do reach it, which hides the
   problem. Always `gotoSettled` and `settle`, and never a fixed sleep.
+- **A spec that routes requests imports `test` from `./lib/test`.** A routed read still in flight
+  when a test ends fails the run with every test passed. The shared `test` waits for it, so a
+  test that holds a request unanswered on purpose aborts or answers it before it ends.
 - **A segmented control is radios, not buttons.** The radio sits invisibly over its label, so
   clicking the label's text waits until it times out. Click the radio by its name,
   which needs no `force`: `chooseSegment` does that. Avoid `force: true` elsewhere; it can hide a
