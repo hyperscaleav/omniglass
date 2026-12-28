@@ -1,6 +1,6 @@
 import { For, Show, children, createEffect, createSignal, onCleanup, onSettled } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import type { LeaveGuard } from "../lib/leave_guard";
+import { pass, type LeaveGuard } from "../lib/leave_guard";
 import type { TabDef, TabState } from "../lib/tabstate";
 
 // TabRail: the workspace's facet switcher (#790). Which facet shows is the
@@ -77,7 +77,7 @@ export default function TabRail(props: { tabs: TabDef[]; state: TabState; guard?
               onClick={() => {
                 const leave = t.key === props.state.active() || !props.guard ? true : props.guard.confirmLeave();
                 if (leave === true) return props.state.select(t.key);
-                void leave.then((ok) => ok && props.state.select(t.key));
+                void leave.then((ok) => ok && pass(() => props.state.select(t.key)));
               }}
             >
               {t.label}

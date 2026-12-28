@@ -1,6 +1,8 @@
-import { describe, it, expect, vi } from "vitest";
-import { createSignal } from "solid-js";
-import { render, screen, fireEvent, waitFor, flush } from "../testing/render";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { createSignal, Show } from "solid-js";
+import { render, screen, fireEvent, waitFor, within, flush } from "../testing/render";
+import { resetConfirm } from "../lib/confirm";
+import { clearToasts, toasts } from "../lib/toast";
 import { createBladeController, useBladeEdit, type BladeDef } from "../lib/blades";
 import { OFFICIAL_LOCK } from "../lib/catalog";
 import BladeStack from "./BladeStack";
@@ -477,5 +479,87 @@ describe("BladeStack", () => {
     fail = false;
     fireEvent.click(screen.getByText("Save"));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+});
+
+// An edit blade asks before typed text is dropped, whichever way it is closed
+// (#4181), and does nothing while its save is out (#4180).
+describe("BladeStack and unsaved text", () => {
+  const ASK = "Discard your unsaved changes?";
+  const asked = () => screen.queryByRole("alertdialog", { name: ASK });
+
+  function open(save: () => Promise<void> = async () => {}) {
+    const ctl = createBladeController();
+    const Body = () => {
+      const edit = useBladeEdit();
+      edit.bind({ save });
+      return (
+        <Show when={edit.editing()} fallback={<p>read</p>}>
+          <input aria-label="Label" />
+        </Show>
+      );
+    };
+    render(() => <BladeStack controller={ctl} registry={{ thing: { Title: () => <>T</>, Body } }} />);
+    ctl.push({ kind: "thing", id: "1" });
+    flush();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    flush();
+    return ctl;
+  }
+  const type = () => {
+    const el = screen.getByLabelText("Label");
+    fireEvent.focusIn(el);
+    fireEvent.input(el, { target: { value: "Typed" } });
+    flush();
+  };
+  const ways: [string, () => void][] = [
+    ["Escape", () => fireEvent.keyDown(window, { key: "Escape" })],
+    ["Close", () => fireEvent.click(screen.getByRole("button", { name: "Close" }))],
+    ["a click outside", () => fireEvent.click(document.querySelector("aside[data-blade]")!.previousElementSibling!)],
+  ];
+
+  beforeEach(() => resetConfirm());
+  afterEach(() => { resetConfirm(); clearToasts(); });
+
+  for (const [how, close] of ways) {
+    it(`asks before ${how} drops typed text, and goes on Discard`, async () => {
+      open();
+      type();
+      close();
+      await waitFor(() => expect(asked()).toBeTruthy());
+      expect(asides().length).toBe(1);
+      fireEvent.click(within(asked()!).getByRole("button", { name: "Discard changes" }));
+      await waitFor(() => expect(asides().length).toBe(0));
+    });
+
+    it(`closes at once on ${how} with nothing typed`, () => {
+      open();
+      close();
+      flush();
+      expect(asides().length).toBe(0);
+      expect(asked()).toBeNull();
+    });
+
+    it(`does nothing on ${how} while the save is out`, () => {
+      open(() => new Promise<void>(() => {}));
+      type();
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      flush();
+      close();
+      flush();
+      expect(asides().length).toBe(1);
+      expect(asked()).toBeNull();
+    });
+  }
+
+  it("says a refused save even when the blade was taken away", async () => {
+    let refuse!: (e: Error) => void;
+    const ctl = open(() => new Promise<void>((_, no) => (refuse = no)));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    flush();
+    ctl.close();
+    flush();
+    refuse(new Error("boom"));
+    await waitFor(() => expect(toasts().map((t) => t.title)).toContain("Your change was not saved."));
   });
 });

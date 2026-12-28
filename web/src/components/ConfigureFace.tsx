@@ -9,7 +9,7 @@ import { MoreHorizontal, Trash } from "./icons";
 import type { DetailHost } from "../lib/tabstate";
 import { useEditParam } from "../lib/editurl";
 import { can, useMe } from "../lib/auth";
-import type { LeaveGuard } from "../lib/leave_guard";
+import { holdUnsaved, type LeaveGuard } from "../lib/leave_guard";
 
 // ConfigureFace: the workspace's Configure tab, which is the page host of the
 // ONE form (EntityForm, #826). The page owns the edit slot and the rail;
@@ -60,7 +60,7 @@ function Actions(props: { slot: BladeEdit; onEdit: () => void }) {
           </>
         }
       >
-        <Button size="sm" onClick={() => props.slot.cancel()}>Cancel</Button>
+        <Button size="sm" disabled={props.slot.saving()} onClick={() => props.slot.cancel()}>Cancel</Button>
         <Button intent="action" size="sm" loading={props.slot.saving()} disabled={!props.slot.valid()} onClick={() => props.slot.save().catch(() => { /* the slot keeps the reason (SaveError) and stays editing */ })}>
           Save
         </Button>
@@ -88,6 +88,8 @@ export default function ConfigureFace(props: {
   const me = useMe();
   const slot = createEditSlot();
   if (props.guard) onCleanup(props.guard.track(slot));
+  // The router and a reload ask about this face too (#4181).
+  onCleanup(holdUnsaved({ dirty: slot.dirty, saving: slot.saving }));
   const canUpdate = () => can(me.data, props.kind, "update");
   // Ready once the form has bound the slot against a loaded row: editable()
   // is false until then, and false for good without the update verb.
@@ -96,7 +98,7 @@ export default function ConfigureFace(props: {
       ? { request: () => { if (slot.editable() && canUpdate()) slot.begin(); } }
       : useEditParam(slot, { ready: () => slot.editable(), canUpdate });
   return (
-    <section data-testid="configure-face" class="flex flex-col">
+    <section ref={slot.watch} data-testid="configure-face" class="flex flex-col">
       <Show
         when={props.mount?.()}
         fallback={

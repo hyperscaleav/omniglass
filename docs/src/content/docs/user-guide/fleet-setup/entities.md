@@ -95,6 +95,11 @@ A side panel (a new or edit form, say) that holds something you typed and have n
 **Keep editing** takes you back; **Discard** closes it. A panel with nothing typed closes at once,
 and so does the form's own **Cancel**.
 
+A blade and the **Configure** tab ask too, with **Discard your unsaved changes?**: a blade before
+you close it, and Configure before you follow a link, go back, reload or switch tab. While a save
+is still going, **Cancel**, Escape, close and a click outside do nothing. If you leave the page
+first, a message tells you when a create lands, or when a save was refused.
+
 Every delete in the console asks first in the same dialog: its title names the thing (**Delete
 component "display-1"?**), its body says what goes with it, and the red button carries the verb
 (**Delete component**, **Remove simulated component**, **Withdraw slot**). Cancel holds the focus

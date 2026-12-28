@@ -1,4 +1,4 @@
-import { Show, createEffect, createSignal, useContext } from "solid-js";
+import { Show, createEffect, createSignal, onCleanup, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import ModalDialog, { DialogClose, DialogHeading } from "./ui/ModalDialog";
 import ConfirmDialog from "./ui/ConfirmDialog";
@@ -7,6 +7,7 @@ import FormActionBar from "./FormActionBar";
 import { FormActionsContext, createFormActions } from "../lib/formactions";
 import { BladeEditContext } from "../lib/blades";
 import { layerStyle } from "../lib/layers";
+import { holdUnsaved } from "../lib/leave_guard";
 import { DrawerDraftContext, createDrawerDraft } from "../lib/drawerdraft";
 
 // Drawer: a right slide-over on Kobalte Dialog. Kobalte owns focus-trap, focus
@@ -51,7 +52,11 @@ export default function Drawer(props: {
       setAsking(false);
     }
   });
+  const saving = () => props.open && !!actions.binding()?.busy?.();
+  onCleanup(holdUnsaved({ dirty: () => props.open && draft.dirty(), saving, modal: true }));
   const close = () => {
+    // A save is out: Escape, the X and a click outside do nothing (#4180).
+    if (saving()) return;
     if (draft.dirty()) setAsking(true);
     else props.onClose();
   };

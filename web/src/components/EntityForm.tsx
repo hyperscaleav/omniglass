@@ -19,6 +19,8 @@ import { bindSelectValue } from "../lib/selectvalue";
 import { createPen } from "../lib/namegen";
 import { can, useMe } from "../lib/auth";
 import { describeError } from "../lib/format";
+import { whenGone } from "../lib/leave_guard";
+import { pushToast } from "../lib/toast";
 import { entityLabel } from "../lib/entities";
 import { systemsQuery, updateSystem, renameSystem, checkSystemRename, type NameCheck } from "../lib/systems";
 import { fleetViewQuery } from "../lib/fleet";
@@ -716,6 +718,9 @@ export function EntityCreateForm(props: {
     return bucketPhrase(props.kind, b, path);
   });
 
+  // Refused after the person left, it is still reported (#4180).
+  const gone = whenGone();
+
   async function create() {
     setBusy(true);
     setFormErr(null);
@@ -737,6 +742,7 @@ export function EntityCreateForm(props: {
       }
       props.onCreated(created);
     } catch (er) {
+      if (gone()) return void pushToast({ tone: "error", title: `The ${KIND_NOUN[props.kind]} was not created.`, body: () => describeError(er) });
       setFormErr(await recoverFromMovedName(er, async () => revalidate(labelDraftQuery.key)));
       setBusy(false);
     }

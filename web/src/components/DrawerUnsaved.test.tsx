@@ -4,6 +4,7 @@ import { render, fireEvent, screen, waitFor, flush } from "../testing/render";
 import Drawer from "./Drawer";
 import { useDrawerDraft } from "../lib/drawerdraft";
 import { BladeEditContext, createEditSlot } from "../lib/blades";
+import { useFormActions } from "../lib/formactions";
 
 // A Drawer that holds typing asks before a close throws it away (#3913):
 // Escape, a click outside and the X. A drawer with nothing typed closes at once.
@@ -185,4 +186,25 @@ describe("a drawer holding typed input", () => {
     const ask = asked()!;
     expect(Number(ask.parentElement!.style.zIndex)).toBeGreaterThan(under);
   });
+});
+
+// While a create is out there is nothing to discard: the drawer's ways out do
+// nothing until the answer is in (#4180).
+describe("a drawer whose save is out", () => {
+  const Saving = () => {
+    useFormActions().bind({ submitLabel: "Create", submit: () => {}, busy: () => true });
+    return <input aria-label="Label" />;
+  };
+  for (const [how, close] of ways) {
+    it(`stays open on ${how}, and asks nothing`, async () => {
+      const { onClose } = mount(() => <Saving />);
+      await settle();
+      type(screen.getByLabelText("Label"), "Room is warm");
+      close();
+      await settle();
+      expect(asked()).toBeNull();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(drawer()).toBeTruthy();
+    });
+  }
 });

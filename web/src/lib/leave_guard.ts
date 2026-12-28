@@ -1,31 +1,132 @@
+import { flush, getOwner, onCleanup, onSettled } from "solid-js";
+import { useBeforeLeave, type BeforeLeaveEventArgs } from "@solidjs/router";
 import type { BladeEdit } from "./blades";
 import { confirmAction } from "./confirm";
+import { pendingConfirm } from "./confirm_store";
+import { DRAWER_PARAM } from "./drawer_address";
 
-// The leave guard: a page that hosts edit slots (a workspace's Configure faces)
-// asks it before it drops them, so switching tab with unsaved drafts is a
-// question rather than a silent loss. The page creates one guard, each face
-// tracks its slot into it, and the tab rail asks confirmLeave() before it moves.
-// It guards the page's own facets only; the router as a whole is not guarded.
+// The one leave guard (#3913, #4180, #4181): every place that holds typed text
+// or a running save says so here, and everything that could drop it asks. Each
+// drawer, each blade and each Configure face registers itself with holdUnsaved.
+// The router and a page reload read the registry (installLeaveGuard); a page's
+// tab rail and the blade stack ask through createLeaveGuard and lib/blades.
+
+export type Unsaved = {
+  // Something is typed or staged that nobody has saved.
+  dirty: () => boolean;
+  // A save is out and has not been answered.
+  saving?: () => boolean;
+};
+
+// What the router and a reload see. A modal holder (a drawer, a blade) covers
+// the page, so while it saves, Back does nothing, as its Close does.
+type Holder = Unsaved & { modal?: boolean };
+
+const holders = new Set<Holder>();
+
+export function holdUnsaved(holder: Holder): () => void {
+  holders.add(holder);
+  return () => void holders.delete(holder);
+}
+
+export const modalSaving = () => [...holders].some((h) => h.modal && h.saving?.());
+
+// Typed and not on its way to the server: what leaving would lose.
+const losing = (u: Unsaved) => u.dirty() && !u.saving?.();
+
+export const LEAVE_PROMPT = "Discard your unsaved changes?";
+
+export const confirmDiscard = () =>
+  confirmAction({ title: LEAVE_PROMPT, body: "What you typed is lost.", confirmLabel: "Discard changes", tone: "danger" });
+
+// A navigation the person already answered for (a tab switch after "Discard").
+let passing = false;
+export function pass(go: () => void) {
+  passing = true;
+  try {
+    go();
+  } finally {
+    passing = false;
+  }
+}
+
+// A move inside a page that drops nothing (?edit=1, a time range) is not a
+// leave. Back may also close an addressed drawer; a link or a body's own close
+// never does so behind the person's back.
+function leaves(from: { pathname: string; search: string }, to: URL, back: boolean): boolean {
+  if (to.pathname !== from.pathname) return true;
+  const was = new URLSearchParams(from.search);
+  const keys = back ? ["tab", DRAWER_PARAM] : ["tab"];
+  return keys.some((k) => was.get(k) !== to.searchParams.get(k));
+}
+
+function onLeave(e: BeforeLeaveEventArgs) {
+  if (passing || e.defaultPrevented) return;
+  const back = typeof e.to === "number";
+  // A traversal has already moved the address bar; e.from is still the old one.
+  const to = new URL(typeof e.to === "number" ? window.location.href : e.to, window.location.href);
+  // A session that ended, or a sign-out, goes to the sign-in page regardless.
+  if (to.pathname.endsWith("/login") || !leaves(e.from, to, back)) return;
+  // A body that closes its drawer and then navigates has not been applied yet.
+  try {
+    flush();
+  } catch {
+    // Already inside a flush: the registry is as fresh as it can be.
+  }
+  if (back && modalSaving()) return e.preventDefault();
+  if (![...holders].some(losing)) return;
+  e.preventDefault();
+  // A question already open stays the one question.
+  if (pendingConfirm()) return;
+  void confirmDiscard().then((ok) => ok && e.retry(true));
+}
+
+const onUnload = (e: BeforeUnloadEvent) => {
+  if (![...holders].some((h) => h.dirty() || h.saving?.())) return;
+  e.preventDefault();
+  // Older browsers ask only when this is set.
+  e.returnValue = true;
+};
+
+// Mounted once, under the router (AppRoot).
+export function installLeaveGuard() {
+  useBeforeLeave(onLeave);
+  onSettled(() => window.addEventListener("beforeunload", onUnload));
+  onCleanup(() => window.removeEventListener("beforeunload", onUnload));
+}
+
+// whenGone answers true once the component that asked is off the page: a save
+// that lands late says so in a toast rather than to a form nobody is on.
+export function whenGone(): () => boolean {
+  let gone = false;
+  if (getOwner()) onCleanup(() => (gone = true));
+  return () => gone;
+}
+
+// The page's guard: a page that hosts edit slots (a workspace's Configure
+// faces) asks it before it drops them, so switching tab with unsaved drafts is
+// a question rather than a silent loss.
 export type LeaveGuard = {
   // Track a slot; the returned function untracks it (call it on cleanup).
-  track: (slot: Pick<BladeEdit, "dirty">) => () => void;
+  track: (slot: Pick<BladeEdit, "dirty"> & Partial<Pick<BladeEdit, "saving">>) => () => void;
+  dirty: () => boolean;
+  saving: () => boolean;
   // True when the operator may leave: nothing is dirty, or they confirmed
   // discarding what is (in the one confirm dialog, #2463). Clean answers
   // true at once, so a tab with nothing to lose switches without a tick.
   confirmLeave: () => true | Promise<boolean>;
 };
 
-export const LEAVE_PROMPT = "Discard your unsaved changes?";
-
 export function createLeaveGuard(): LeaveGuard {
-  const slots = new Set<Pick<BladeEdit, "dirty">>();
+  const slots = new Set<Unsaved>();
+  const dirty = () => [...slots].some(losing);
   return {
     track: (slot) => {
       slots.add(slot);
       return () => slots.delete(slot);
     },
-    confirmLeave: () =>
-      ![...slots].some((s) => s.dirty()) ||
-      confirmAction({ title: LEAVE_PROMPT, body: "What you typed on this tab is lost.", confirmLabel: "Discard changes", tone: "danger" }),
+    dirty,
+    saving: () => [...slots].some((s) => s.saving?.()),
+    confirmLeave: () => !dirty() || confirmDiscard(),
   };
 }

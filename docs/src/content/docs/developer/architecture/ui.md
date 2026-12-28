@@ -113,8 +113,18 @@ edit someone left (`web/src/lib/editurl.ts`). Every state a URL reaches is one t
 
 One edit slot per host knows an editor is open, and three rules hang off it: a delete invalidates every
 read that held the row, a failed save keeps the editor open with the server's reason beside Save, and
-leaving Configure with unsaved drafts asks first (`web/src/lib/leave_guard.ts`). A changed route id
+nothing drops typed text or a running save without saying so. A changed route id
 keys a fresh Configure face, so one entity's half-typed edit never shows under another.
+
+One leave guard does that last part (`web/src/lib/leave_guard.ts`), so a page writes none of its own.
+The Configure tab, each blade and each drawer register two facts: something is typed, and a save is
+out. Typed text is read off the fields themselves (`web/src/lib/drawerdraft.ts`), so a new form is
+covered with no wiring. The router, a page reload, the tab rail and the blade stack ask those facts:
+
+- **Typed text** is asked about before a link, Back, a reload or a close drops it.
+- **While a save is out**, Cancel, Escape, Close and a click outside do nothing.
+- **A save that lands late**, after the person left, shows a toast. A refusal is always said, and
+  a create never moves them off the page they went to.
 
 ## Tooltips, not prose
 
