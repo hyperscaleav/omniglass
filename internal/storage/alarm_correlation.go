@@ -530,6 +530,14 @@ func (p *PG) recheckRoots(ctx context.Context) error {
 	if len(marked) == 0 {
 		return nil
 	}
+	if err := recheckBelow(ctx, tx, marked); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// recheckBelow is recheckRoots for the marked components it took, in tx.
+func recheckBelow(ctx context.Context, tx pgx.Tx, marked []string) error {
 	if err := noJIT(ctx, tx); err != nil {
 		return err
 	}
@@ -544,16 +552,14 @@ func (p *PG) recheckRoots(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("storage: alarms to check for a root: %w", err)
 	}
-	if len(ids) > 0 {
-		round, comps, err := readRound(ctx, tx, ids, false)
-		if err != nil {
-			return err
-		}
-		if err := moveRoots(ctx, tx, round, comps, correlate.Recheck(round)); err != nil {
-			return err
-		}
+	if len(ids) == 0 {
+		return nil
 	}
-	return tx.Commit(ctx)
+	round, comps, err := readRound(ctx, tx, ids, false)
+	if err != nil {
+		return err
+	}
+	return moveRoots(ctx, tx, round, comps, correlate.Recheck(round))
 }
 
 // moveRoots writes the roots recheckRoots decided, in one statement.

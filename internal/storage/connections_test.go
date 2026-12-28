@@ -381,8 +381,8 @@ func TestTheBootSeedOwnsTheConnectionCatalog(t *testing.T) {
 	}
 }
 
-// The reads that run with every alarm, command and poll find their few rows by
-// an index, in a fleet of 20,000 links.
+// The reads of connection_edge that run with every alarm, command, poll and
+// simulator pull find their few rows by an index, in a fleet of 20,000 links.
 func TestTheHotReadsNeverScanEveryConnection(t *testing.T) {
 	t.Parallel()
 	r := newConnRig(t, "core")
@@ -401,7 +401,15 @@ func TestTheHotReadsNeverScanEveryConnection(t *testing.T) {
 	mustExec(t, r.conn, unreachableSQL, "hub-9")
 	alarm := scalar(t, r.conn, `select id::text from alarm`)
 	hub := scalar(t, r.conn, `select id::text from component where name = 'hub-9'`)
-	scans, err := r.gw.ExportEdgeScans(r.ctx, hub, "ge3", alarm)
+	r.ids["hub-9"], r.ids["leaf-8"] = hub, scalar(t, r.conn, `select id::text from component where name = 'leaf-8'`)
+	r.endpoint(t, "hub-9", "icmp", false)
+	leaf := r.endpoint(t, "leaf-8", "icmp", false)
+	// Every other component is polled too, or the planner starts from the two
+	// endpoints there are and no read looks wrong.
+	mustExec(t, r.conn, `insert into endpoint select (jsonb_populate_record(e, jsonb_build_object('id', uuidv7(), 'component', c.id))).*
+		from endpoint e, component c where e.id = '`+leaf+`' and not exists (select 1 from endpoint x where x.component = c.id)`)
+	mustExec(t, r.conn, `analyze endpoint`)
+	scans, err := r.gw.ExportEdgeScans(r.ctx, hub, "ge3", leaf, r.outpost, alarm)
 	if err != nil {
 		t.Fatal(err)
 	}

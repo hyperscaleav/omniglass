@@ -48,9 +48,10 @@ func (p *PG) ExportPathUpstreams(ctx context.Context, held []string, collector s
 	return pathUpstreams(ctx, p.pool, held, collector)
 }
 
-// ExportEdgeScans runs each hot read of connection_edge around component and
-// alarmID, and returns how many times each read the whole table.
-func (p *PG) ExportEdgeScans(ctx context.Context, component, port, alarmID string) (map[string]int64, error) {
+// ExportEdgeScans runs each hot read of connection_edge around component, the
+// endpoint of a component that hangs off it, and alarmID, and returns how many
+// times each read the whole table.
+func (p *PG) ExportEdgeScans(ctx context.Context, component, port, endpoint, collector, alarmID string) (map[string]int64, error) {
 	out := map[string]int64{}
 	for name, read := range map[string]func(pgx.Tx) error{
 		"the round of an alarm": func(tx pgx.Tx) error {
@@ -68,6 +69,21 @@ func (p *PG) ExportEdgeScans(ctx context.Context, component, port, alarmID strin
 		},
 		"the hold set of a command": func(tx pgx.Tx) error {
 			return holdSets(ctx, tx, []holdAsk{{HoldInput: HoldInput{Target: component, Outpost: "edge", Power: true}}})
+		},
+		"the path gates of a poll": func(tx pgx.Tx) error {
+			gates, err := pathUpstreams(ctx, tx, []string{endpoint}, collector)
+			if err == nil && len(gates) == 0 {
+				err = fmt.Errorf("the endpoint has no gate, so nothing was read")
+			}
+			return err
+		},
+		"the outposts a rename tells": func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `select * from (`+pathDependentOutpostsSQL+`) o where $1::text is not null`, "scan", component)
+			return err
+		},
+		"the check for a new root": func(tx pgx.Tx) error { return recheckBelow(ctx, tx, []string{component}) },
+		"the simulator's power feeds": func(tx pgx.Tx) error {
+			return simPowerFeeds(ctx, tx, []SimDevice{{ComponentID: component}})
 		},
 		"the look for a loop": func(tx pgx.Tx) error {
 			err := refuseLoop(ctx, tx, component, component, connection.ProtocolNetwork)
