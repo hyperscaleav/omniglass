@@ -43,6 +43,11 @@ refs: [1640, 1639, 1641, 1632, 1695, 1719, 1662, 1749, 1750, 1751]
      - **Host-dependent:** endpoint latency p95 per protocol (20 percent), ingest lag p95 (20 percent),
        server millicores and working set (15 percent), fleet view p95 (20 percent). Each fails only on its
        worse side.
+     **Amended (#4155):** there are now five classes: a ceiling class
+     ([ADR-1896.2](/developer/architecture/decisions/adr-1896-2/)) and a reported class that never gates.
+     The endpoint latency p95 per protocol listed above is replaced by the p95 of Omniglass's poll runs;
+     the simulator's answer time is only reported
+     ([ADR-4155](/developer/architecture/decisions/adr-4155/)).
   3. **The noise rule.** Each gated figure is the median of the runs, with its spread (highest less
      lowest) beside it. It **fails** only when the median is past the baseline's by more than the
      tolerance *and* by more than the baseline's spread plus the runs' spread. When the runs' own spread
