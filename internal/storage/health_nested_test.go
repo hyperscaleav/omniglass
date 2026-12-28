@@ -267,33 +267,74 @@ func TestALocationAnOlderServerLeftInOutageIsPutRightAtStart(t *testing.T) {
 // left and nowhere else.
 func TestASystemMadeInsideOneOnTheMoveWaitsForIt(t *testing.T) {
 	t.Parallel()
+	south, annex := "south-r1", "annex"
+	for name, tc := range map[string]struct {
+		system string
+		move   storage.SystemMove
+	}{
+		"to another location": {"hall", storage.SystemMove{LocationName: &south}},
+		"to another parent":   {"stage", storage.SystemMove{ParentName: &annex}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			n := newNestedFixture(t)
+			h := newLockHolder(t, n.dsn)
+			h.lock(n.ctx, t, "health/system/"+n.ids["lights"])
+			moved, made := make(chan error, 1), make(chan error, 1)
+			go func() {
+				_, err := n.gw.MoveSystem(n.ctx, "", tc.system, tc.move, n.all, n.all, n.all)
+				moved <- err
+			}()
+			h.awaitWaiter(t, "health/system/"+n.ids["lights"], moved)
+			var spot *storage.System
+			go func() {
+				var err error
+				spot, err = n.gw.CreateSystem(n.ctx, "", storage.SystemSpec{Name: "spot", ParentName: &tc.system}, n.all, n.all, n.all)
+				made <- err
+			}()
+			h.awaitWaiter(t, "label/recompute", made)
+			h.commit(n.ctx, t)
+			for what, done := range map[string]chan error{"the move": moved, "the create": made} {
+				if err := <-done; err != nil {
+					t.Fatalf("%s: %v", what, err)
+				}
+			}
+			n.ids["spot"] = spot.ID
+			n.down(t, "spot")
+			n.outAt(t, "spot went down", "south-r1", "south-b", "south")
+		})
+	}
+}
+
+// A move that waited for another one leaves the location the other one took the
+// system to, not the one it was at before the wait.
+func TestAMoveThatWaitedLeavesWhereTheSystemIsNow(t *testing.T) {
+	t.Parallel()
 	n := newNestedFixture(t)
-	h := newLockHolder(t, n.dsn)
-	h.lock(n.ctx, t, "health/system/"+n.ids["lights"])
-	moved, made := make(chan error, 1), make(chan error, 1)
-	south := "south-r1"
-	go func() {
-		_, err := n.gw.MoveSystem(n.ctx, "", "hall", storage.SystemMove{LocationName: &south}, n.all, n.all, n.all)
-		moved <- err
-	}()
-	h.awaitWaiter(t, "health/system/"+n.ids["lights"], moved)
-	var spot *storage.System
-	go func() {
-		hall := "hall"
-		var err error
-		spot, err = n.gw.CreateSystem(n.ctx, "", storage.SystemSpec{Name: "spot", ParentName: &hall}, n.all, n.all, n.all)
-		made <- err
-	}()
-	h.awaitWaiter(t, "label/recompute", made)
-	h.commit(n.ctx, t)
-	for what, done := range map[string]chan error{"the move": moved, "the create": made} {
-		if err := <-done; err != nil {
-			t.Fatalf("%s: %v", what, err)
+	n.down(t, "lights")
+	n.move(t, "hall", nil, ptrStr("north-r2"))
+	place := func(location string) {
+		t.Helper()
+		if _, err := n.conn.Exec(n.ctx, `update system set location_id = (select id from location where name = $1) where name = 'hall'`, location); err != nil {
+			t.Fatal(err)
 		}
 	}
-	n.ids["spot"] = spot.ID
-	n.down(t, "spot")
-	n.outAt(t, "spot went down", "south-r1", "south-b", "south")
+	// Back in the first room, as if the other move had not committed yet.
+	place("north-r1")
+	h := newLockHolder(t, n.dsn)
+	h.lock(n.ctx, t, "label/recompute")
+	moved := make(chan error, 1)
+	go func() {
+		_, err := n.gw.MoveSystem(n.ctx, "", "hall", storage.SystemMove{LocationName: ptrStr("south-r1")}, n.all, n.all, n.all)
+		moved <- err
+	}()
+	h.awaitWaiter(t, "label/recompute", moved)
+	place("north-r2")
+	h.commit(n.ctx, t)
+	if err := <-moved; err != nil {
+		t.Fatal(err)
+	}
+	n.outAt(t, "hall moved", "south-r1", "south-b", "south")
 }
 
 // Two servers at once: the inner system goes down and comes back on one while
