@@ -12839,7 +12839,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "update <name>",
 					Short:   "Update a tag key",
-					Long:    "Replaces a key's governance fields (applies_to, propagates) and patches its label; the name is fixed. Gated by tag:update (all-scope).",
+					Long:    "Patches a key's label and governance fields; the name is fixed. The fields present in the body change and the rest are left alone; an empty list or string clears. Gated by tag:update (all-scope).",
 					Example: "  omniglass tag update <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -12860,10 +12860,10 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "PATCH", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fAllowedValues, "allowed-values", "", "The value enum a bound value must belong to; omit for free text (a JSON array)")
-				cmd.Flags().StringVar(&fAppliesTo, "applies-to", "", "Entity kinds this key may bind to; omit for universal (a JSON array)")
+				cmd.Flags().StringVar(&fAllowedValues, "allowed-values", "", "The value enum a bound value must belong to; an empty list makes it free text; omit to leave unchanged (a JSON array)")
+				cmd.Flags().StringVar(&fAppliesTo, "applies-to", "", "Entity kinds this key may bind to; an empty list makes it universal; omit to leave unchanged (a JSON array)")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A new label; an empty string clears it, and the surface falls back to the name. Omit to leave it alone")
-				cmd.Flags().BoolVar(&fPropagates, "propagates", false, "Whether bindings cascade to descendants; defaults true")
+				cmd.Flags().BoolVar(&fPropagates, "propagates", false, "Whether bindings cascade to descendants; omit to leave unchanged")
 				return cmd
 			}()
 			return cmd
