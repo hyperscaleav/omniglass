@@ -1,0 +1,28 @@
+# A person raises an alarm by hand, then clears it. Each now shows as an event on
+# the component's Timeline, naming the person, beside the alarm itself (#4196).
+title: An alarm you raise by hand is an event too
+description: Raise an alarm by hand, clear it, and read both as events that say who did it.
+setup:
+  - post: /components
+    body: { name: story-display, label: Lobby display, product: boreal-edge-55, location: hq-tower-12-01 }
+steps:
+  - goto: /components/story-display?tab=configure
+    caption: Someone sees a cracked screen on the lobby display.
+  - cli: { run: "omniglass component alarm create story-display --severity high --message 'the screen is cracked'", shows: cracked }
+    caption: They raise an alarm by hand.
+  - goto: /components/story-display?tab=configure
+    caption: The alarm is open on the display.
+  - click: { role: button, name: Edit, exact: true }
+    caption: The screen is replaced, so they clear it.
+  - click: 'button[aria-label^="Clear alarm"]'
+    caption: Clear the alarm.
+  - wait: { selector: '[role=group][aria-label="Recently cleared alarms"] >> text=lasted' }
+    caption: It is cleared.
+  - goto: /components/story-display?tab=timeline&range=1h
+    caption: Now open the display's Timeline.
+  - click: '[data-testid=timeline-events-row] [role=button] >> nth=0'
+    caption: Both are on the Events lane. Click the mark.
+  - wait: { selector: '[data-testid=timeline-detail] >> text=cleared an alarm' }
+    caption: The raise and the clear are events, and each says who did it.
+    poster: true
+    hold: 3000
