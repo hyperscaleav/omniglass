@@ -89,6 +89,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **scene** | Content layered onto a scenario's world, such as the training scene's people, rules and planted faults, which a lab asks for by name. |  |  |  |
 | **secret type** | A shape a secret can take, such as a password or an API key, built into Omniglass. | `/secret-types` | `secret` |  |
 | **server collection** | The server collecting an endpoint that no outpost holds, by default, with no outpost row of its own. An endpoint can also be pinned to it. |  |  |  |
+| **service schedule** | The hours a location or a system is in service, in a time zone, with the dates that differ. Assigned to the platform, a location or a system; the closest assignment wins. | `/service-schedules` | `service_schedule` |  |
 | **setting** | A platform or user preference, resolved from the user up to the platform default. | `/settings` | `settings` |  |
 | **severity level** | How bad an alarm is, ranked, with its color and whether it takes its component out. | `/severity-levels` | `severity_level` |  |
 | **simulated component** | A fictional component the lab simulator serves on a loopback address, speaking its product's real protocols from one live state so collection, alarms and the console run against it. |  |  | simulated device |

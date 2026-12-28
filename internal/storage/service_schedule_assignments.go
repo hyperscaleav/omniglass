@@ -14,7 +14,7 @@ import (
 // A service schedule is assigned to the platform, a location or a system, on
 // the cascade's exclusive owner arc, and everything beneath inherits it: the
 // closest assignment wins (#4172). The answer is worked out on every read from
-// the assignments; nothing is stored on the place.
+// the assignments; nothing is stored on the location or system.
 //
 // For a system the order is: the system itself, the systems it sits inside
 // (nearest first), the location it is placed at and that location's parents
@@ -55,7 +55,7 @@ type ServiceScheduleAssignment struct {
 	UpdatedAt       time.Time
 }
 
-// ServiceScheduleCandidate is one assignment that reaches a place: the winner
+// ServiceScheduleCandidate is one assignment that reaches a location or system: the winner
 // or a shadowed one. Band orders the tiers as the cascade does (0 platform, 1
 // location, 2 system) and Depth is the distance up that tier's tree.
 type ServiceScheduleCandidate struct {
@@ -70,8 +70,8 @@ type ServiceScheduleCandidate struct {
 	Winner          bool
 }
 
-// ResolvedServiceSchedule is the schedule that applies to a place and where it
-// came from, with every assignment that reaches the place, the winner first.
+// ResolvedServiceSchedule is the schedule that applies to a location or system and where it
+// came from, with every assignment that reaches the location or system, the winner first.
 type ResolvedServiceSchedule struct {
 	// Schedule is the winning entry in full.
 	Schedule   ServiceSchedule
@@ -234,7 +234,7 @@ func (p *PG) SetServiceScheduleAssignment(ctx context.Context, actorID, kind, ow
 }
 
 // DeleteServiceScheduleAssignment removes a location's or a system's
-// assignment, so the place uses what resolves above. The scope split is
+// assignment, so the location or system uses what resolves above. The scope split is
 // SetServiceScheduleAssignment's. An owner with no assignment is
 // ErrServiceScheduleAssignmentNotFound. The platform's cannot be removed.
 func (p *PG) DeleteServiceScheduleAssignment(ctx context.Context, actorID, kind, owner string, read, action scope.Set) error {
@@ -280,12 +280,12 @@ func (p *PG) GetPlatformServiceSchedule(ctx context.Context) (*ServiceScheduleAs
 	return serviceScheduleAssignmentAt(ctx, p.pool, "platform", nil, false)
 }
 
-// resolveServiceScheduleSQL walks the trees up from a place and lists every
+// resolveServiceScheduleSQL walks the trees up from a location or system and lists every
 // assignment that reaches it, highest band then nearest first, so the first row
 // is the winner. $1 is a location, $2 a system, $3 a component; one is set.
 // A component follows its PRIMARY membership (the rule the variable cascade
-// uses, single-valued so the ordering needs no tiebreak) and, for its place, its
-// own location, else the place of its primary system. A system with no location
+// uses, single-valued so the ordering needs no tiebreak) and, for its location, its
+// own location, else the location or system of its primary system. A system with no location
 // of its own is placed where the nearest system around it is. variableCascadeCTE
 // is not reused: it cannot start from a location and gives a system inside
 // another no location at all, and a service schedule must reach it.
@@ -343,7 +343,7 @@ order by o.band desc, o.depth asc`
 
 // ResolveServiceSchedule is the schedule that applies to a location, a system
 // or a component, and every assignment that reaches it, the winner first. The
-// place must be within the read scope; one outside is the tier's
+// location must be within the read scope; one outside is the tier's
 // non-disclosing not-found.
 func (p *PG) ResolveServiceSchedule(ctx context.Context, kind, id string, read scope.Set) (*ResolvedServiceSchedule, error) {
 	var tbl scopeTable

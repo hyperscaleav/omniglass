@@ -454,6 +454,14 @@ terms:
     schema: SeverityLevelBody
     permission: severity_level
     nav: /severity-levels
+  - word: service schedule
+    plural: service schedules
+    definition: The hours a location or a system is in service, in a time zone, with the dates that differ. Assigned to the platform, a location or a system; the closest assignment wins.
+    audience: admin
+    collection: service-schedules
+    schema: ServiceScheduleBody
+    permission: service_schedule
+    nav: /service-schedules
   - word: event rule
     plural: event rules
     definition: A rule that watches signals and fires when its criteria hold, raising an alarm if it carries a severity.

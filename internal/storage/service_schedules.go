@@ -19,7 +19,7 @@ import (
 const ServiceScheduleAlways = "always"
 
 // ServiceSchedule is one entry of the service schedule catalog (#4172): the
-// hours a place is in service. Official entries ship with the boot seed and are
+// hours a location or system is in service. Official entries ship with the boot seed and are
 // read-only. Nothing reads the hours yet: availability counts them in a later
 // slice.
 type ServiceSchedule struct {
@@ -198,7 +198,7 @@ func lockMutableServiceSchedule(ctx context.Context, tx pgx.Tx, ref string) (Ser
 }
 
 // UpdateServiceSchedule patches an operator schedule, audited; it needs an
-// all-scope update grant. Every place assigned it follows at once, since an
+// all-scope update grant. Every location assigned it follows at once, since an
 // assignment holds the entry's id and not a copy of its hours.
 func (p *PG) UpdateServiceSchedule(ctx context.Context, actorID, ref string, patch ServiceSchedulePatch, action scope.Set) (*ServiceSchedule, error) {
 	if !action.All {

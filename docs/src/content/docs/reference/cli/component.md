@@ -469,6 +469,29 @@ Example:
 omniglass component effective-secret list <name>
 ```
 
+### `omniglass component effective-service-schedule`
+
+Commands for the effective-service-schedule resource
+
+#### `omniglass component effective-service-schedule list`
+
+Effective service schedule for a component
+
+```
+omniglass component effective-service-schedule list <name>
+```
+
+Resolves the service schedule that applies to a component. A component has none of its own: it follows its primary system (that system's own, else the systems around it, else the location it is at and the locations above), else the location it is placed at, else the platform's. The one that applies, where it was assigned, and every assignment it shadows. A location the caller may not read is left unnamed; its schedule still applies. Gated by component:read; the component must be in the caller's component read scope.
+
+Arguments:
+  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass component effective-service-schedule list <name>
+```
+
 ### `omniglass component effective-tag`
 
 Commands for the effective-tag resource

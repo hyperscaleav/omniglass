@@ -1,5 +1,5 @@
 // Package servicehours is the pure core of a service schedule (#4172): the
-// hours a place is in service. A schedule has a time zone, the open hours for
+// hours a location or system is in service. A schedule has a time zone, the open hours for
 // each weekday, and dates that differ from the week (closed on a holiday, open
 // late for an event). It answers one question, how much of a time range was
 // open, and the intervals behind the answer. It is the one primitive bookings

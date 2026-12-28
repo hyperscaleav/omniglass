@@ -663,6 +663,18 @@
       "labelled": false
     },
     {
+      "table": "service_schedule",
+      "shape": "key-bearing",
+      "reason": "campus-hours, a named set of open hours a place is assigned",
+      "labelled": true
+    },
+    {
+      "table": "service_schedule_assignment",
+      "shape": "id only",
+      "reason": "a service schedule assignment is set on a location, a system or the platform and is addressed through its owner, never named",
+      "labelled": false
+    },
+    {
       "table": "setting_binding",
       "shape": "id only",
       "labelled": false

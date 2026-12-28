@@ -14,6 +14,7 @@ export const SYSTEM_PAGE_READS: readonly string[] = [
   "/severity-levels",
   "/standards",
   "/systems",
+  "/systems/{system}/effective-service-schedule",
   "/systems/{system}/health",
   "/systems/{system}/members",
   "/systems/{system}/slots",

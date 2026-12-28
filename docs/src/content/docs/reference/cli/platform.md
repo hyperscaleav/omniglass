@@ -137,3 +137,43 @@ Example:
 omniglass platform outpost-binding set
 ```
 
+### `omniglass platform service-schedule`
+
+Commands for the service-schedule resource
+
+#### `omniglass platform service-schedule get`
+
+Get the platform's service schedule
+
+```
+omniglass platform service-schedule get
+```
+
+Returns the schedule the platform is on, the floor every location without a nearer assignment inherits. A new install starts on the built-in always. Gated by platform:read.
+
+Example:
+
+```sh
+omniglass platform service-schedule get
+```
+
+#### `omniglass platform service-schedule set`
+
+Set the platform's service schedule
+
+```
+omniglass platform service-schedule set [flags]
+```
+
+Sets the schedule every location inherits when no location or system above it names one. The platform always has one, so it is replaced and never removed. Audited. Gated by platform:update, the install-wide authority, held over the whole install: a grant at one location does not reach it, and a fleet-wide scope does not stand in for the permission.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--service-schedule` | string | (none) | The schedule to assign, by name or uuid |
+
+Example:
+
+```sh
+omniglass platform service-schedule set --service-schedule service_schedule
+```
+
