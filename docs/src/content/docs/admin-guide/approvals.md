@@ -16,7 +16,8 @@ compared and its value, such as "Serial number SN4". **Links to** is what approv
 is a system with a slot that asks for this service, the row names the slot too, such as "Slot: Meeting service", and
 approving [fills it](/concepts/fleet/relationships/#how-a-service-fills-a-slot). No slot is named when none fits, or
 when several do; approving then makes only the link. And
-**Proposed** is since when. Today every item comes from the
+**Proposed** is since when. On a phone, or anywhere the list is too narrow for a table, each item is stacked
+instead, with the same facts in the same order, so what it links to is in view before you approve. Today every item comes from the
 [driver's match](/concepts/fleet/relationships/#when-a-driver-matches-its-records):
 
 - **First match.** A record has no link yet, and one thing fits it. Until you approve it, no page shows the

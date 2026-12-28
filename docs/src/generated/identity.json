@@ -27,7 +27,7 @@
     {
       "table": "alarm_root_recheck_due",
       "shape": "id only",
-      "reason": "a component whose dependency was removed or changed, so the quiet alarms below it are checked again (#3663); the sweep's work list, never named",
+      "reason": "a component whose dependency was removed or changed (#3663), or whose alarm's root got a root of its own (#3741), so the quiet alarms on and below it are checked again; the sweep's work list, never named",
       "labelled": false
     },
     {

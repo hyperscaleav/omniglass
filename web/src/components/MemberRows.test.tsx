@@ -34,6 +34,12 @@ describe("MemberRows", () => {
     expect(chip.textContent).toContain("also in Auditorium, Boardroom B, Briefing Room");
   });
 
+  it("draws a system as the system mark and a component as its type icon (#4056)", () => {
+    render(() => <MemberRows rows={[row({}), row({ kind: "system", id: "s1", label: "Half A", noSlot: false })]} groups={[]} onOpen={() => {}} />);
+    expect(screen.getByTestId("member-s1").querySelector('[data-subject="system"]')).toBeTruthy();
+    expect(screen.getByTestId(`member-${C1}`).querySelector("[data-subject]")).toBeNull();
+  });
+
   it("draws no chip for a component in one system", () => {
     render(() => <MemberRows rows={[row({})]} groups={[]} onOpen={() => {}} />);
     expect(screen.getByTestId(`member-${C1}`).querySelector("[data-also-in]")).toBeNull();
