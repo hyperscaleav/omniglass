@@ -175,7 +175,7 @@ func TestTheBarsDocumentsHoldItsState(t *testing.T) {
 	}
 }
 
-// Someone may hold a value from the simulation page, and a head count held at
+// The engine can hold a value at anything (a pin), and a head count held at
 // 2.6 is still a whole number of people.
 func TestTheBarsCountsAreWholeWhateverIsHeld(t *testing.T) {
 	f := barOf(t)
