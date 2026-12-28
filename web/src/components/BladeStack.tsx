@@ -6,7 +6,8 @@ import Button from "./Button";
 import PanelFooter from "./PanelFooter";
 import { OFFICIAL_NOTES } from "../lib/catalog";
 import SaveError from "./SaveError";
-import { holdUnsaved } from "../lib/leave_guard";
+import { createSlow, tellWhenAnswered, holdUnsaved } from "../lib/leave_guard";
+import StillSaving from "./StillSaving";
 import { type BladeController, type BladeDef, BladeEditContext, createEditSlot } from "../lib/blades";
 
 // BladeStack: the Azure-style right-hand blade stack, lifted out of TreeList so
@@ -105,7 +106,16 @@ export default function BladeStack(props: {
           // Save / Cancel (edit); the body reads it to switch its sections. Provided
           // via context so the header chrome and the body share one editing state.
           const edit = createEditSlot();
-          const unsaved = { dirty: edit.dirty, saving: () => edit.saving() || !!edit.primary()?.busy?.() };
+          const busy = () => !!edit.primary()?.busy?.();
+          const busySlow = createSlow(busy);
+          const waiting = () => edit.slow() || busySlow();
+          // The edit slot reports its own late answer; a create form cannot.
+          const unsaved = {
+            dirty: edit.dirty,
+            saving: () => edit.saving() || busy(),
+            slow: waiting,
+            left: () => busySlow() && tellWhenAnswered(),
+          };
           onCleanup(props.controller.hold(ref, unsaved));
           onCleanup(holdUnsaved({ ...unsaved, modal: true }));
           // The lock, split per footer side. A string reason locks both sides
@@ -201,8 +211,8 @@ export default function BladeStack(props: {
                         carries the reason as aria-label for AT; app.css reveals the
                         tooltip when the wrapper itself is focus-visible, the keyboard
                         path. */}
-                    <Show when={edit.editable() || !!edit.destructive() || edit.secondary().length > 0 || !!edit.primary() || editLock() != null || deleteLock() != null}>
-                      <PanelFooter dimmed={!isTop()} notice={<SaveError slot={edit} />}>
+                    <Show when={edit.editable() || !!edit.destructive() || edit.secondary().length > 0 || !!edit.primary() || editLock() != null || deleteLock() != null || waiting()}>
+                      <PanelFooter dimmed={!isTop()} notice={<><SaveError slot={edit} /><StillSaving when={waiting()} /></>}>
                         <Show
                           when={!lockAll() && deleteLock()}
                           fallback={
@@ -268,7 +278,7 @@ export default function BladeStack(props: {
                                   when={edit.editing()}
                                   fallback={<Button intent="action" icon={Pencil} label="Edit" onClick={() => edit.begin()}>Edit</Button>}
                                 >
-                                  <Button icon={X} onClick={() => edit.cancel()} disabled={edit.saving()}>Cancel</Button>
+                                  <Button icon={X} onClick={() => edit.cancel()} disabled={edit.saving() && !edit.slow()}>Cancel</Button>
                                   <Button intent="action" icon={Save} onClick={() => { edit.save().catch(() => { /* the slot keeps the reason; SaveError shows it in this footer */ }); }} loading={edit.saving()} disabled={!edit.valid()}>Save</Button>
                                 </Show>
                               </Show>

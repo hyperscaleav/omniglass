@@ -1,9 +1,12 @@
-import { flush, getOwner, onCleanup, onSettled } from "solid-js";
+import { createEffect, createSignal, flush, getOwner, onCleanup, onSettled } from "solid-js";
 import { useBeforeLeave, type BeforeLeaveEventArgs } from "@solidjs/router";
+import { NoAnswerError, writesOut } from "../api/client";
 import type { BladeEdit } from "./blades";
 import { confirmAction } from "./confirm";
 import { pendingConfirm } from "./confirm_store";
 import { DRAWER_PARAM } from "./drawer_address";
+import { describeError } from "./format";
+import { toast } from "./toast";
 
 // The one leave guard (#3913, #4180, #4181): every place that holds typed text
 // or a running save says so here, and everything that could drop it asks. Each
@@ -16,6 +19,10 @@ export type Unsaved = {
   dirty: () => boolean;
   // A save is out and has not been answered.
   saving?: () => boolean;
+  // That save has gone unanswered so long the person may leave it (createSlow).
+  slow?: () => boolean;
+  // The person is leaving: whoever can no longer report the answer arranges it.
+  left?: () => void;
 };
 
 // What the router and a reload see. A modal holder (a drawer, a blade) covers
@@ -29,10 +36,49 @@ export function holdUnsaved(holder: Holder): () => void {
   return () => void holders.delete(holder);
 }
 
-export const modalSaving = () => [...holders].some((h) => h.modal && h.saving?.());
+// A save that holds the person where they are (#4180).
+export const blocking = (u: Unsaved) => !!u.saving?.() && !u.slow?.();
+
+export const modalSaving = () => [...holders].some((h) => h.modal && blocking(h));
 
 // Typed and not on its way to the server: what leaving would lose.
-const losing = (u: Unsaved) => u.dirty() && !u.saving?.();
+export const losing = (u: Pick<Unsaved, "dirty" | "saving">) => u.dirty() && !u.saving?.();
+
+// How long a save may go unanswered before the person may leave it.
+export const saveWait = { ms: 10_000 };
+
+// createSlow answers true once saving has been true for saveWait.ms.
+export function createSlow(saving: () => boolean): () => boolean {
+  if (!getOwner()) return () => false;
+  const [slow, setSlow] = createSignal(false, { ownedWrite: true });
+  createEffect(saving, (out) => {
+    if (!out) return void setSlow(false);
+    const timer = setTimeout(() => setSlow(true), saveWait.ms);
+    return () => clearTimeout(timer);
+  });
+  return () => slow() && saving();
+}
+
+// How a save that outlived its form ended. A lost answer is not a refusal
+// (#4185), so it keeps its own words.
+export const savedLate = () => void toast.success("Your save went through.");
+export function notSaved(title: string, e: unknown) {
+  if (e instanceof NoAnswerError) toast.error(e.detail);
+  else toast.error(title, { body: () => describeError(e) });
+}
+
+// For a form that cannot report its own answer: watch the writes it has out.
+export function tellWhenAnswered() {
+  const writes = writesOut().filter((w) => !w.told);
+  if (!writes.length) return;
+  writes.forEach((w) => (w.told = true));
+  const refused = (e: unknown) => notSaved("Your change was not saved.", e);
+  Promise.all(writes.map((w) => w.done)).then((ends) => {
+    const refusal = ends.find(Boolean);
+    if (refusal) refused(refusal);
+    else savedLate();
+  }, refused);
+}
 
 export const LEAVE_PROMPT = "Discard your unsaved changes?";
 
@@ -74,11 +120,16 @@ function onLeave(e: BeforeLeaveEventArgs) {
     // Already inside a flush: the registry is as fresh as it can be.
   }
   if (back && modalSaving()) return e.preventDefault();
-  if (![...holders].some(losing)) return;
+  const left = () => holders.forEach((h) => h.left?.());
+  if (![...holders].some(losing)) return left();
   e.preventDefault();
   // A question already open stays the one question.
   if (pendingConfirm()) return;
-  void confirmDiscard().then((ok) => ok && e.retry(true));
+  void confirmDiscard().then((ok) => {
+    if (!ok) return;
+    left();
+    e.retry(true);
+  });
 }
 
 const onUnload = (e: BeforeUnloadEvent) => {

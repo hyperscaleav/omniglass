@@ -16,6 +16,7 @@ import { useMe } from "../lib/auth";
 import { entityLabel } from "../lib/entities";
 import { type Chip } from "../lib/predicate";
 import { type BladeDef, createBladeController, useBladeEdit } from "../lib/blades";
+import { whenGone } from "../lib/leave_guard";
 import {
   type Template,
   templatesQuery,
@@ -81,11 +82,15 @@ export default function Templates(): JSX.Element {
         }}
       />
       <Show when={starting() ? startRow() : undefined}>
-        {(t) => (
-          <Drawer open={true} onClose={() => setStarting(null)} title={<span>Start from {entityLabel(t())}</span>}>
-            <StartFromTemplateForm template={t()} all={rows()} onDone={(href) => { setStarting(null); navigate(href); }} />
-          </Drawer>
-        )}
+        {(t) => {
+          // Closed while unanswered: the late answer moves nothing (#4180).
+          const gone = whenGone();
+          return (
+            <Drawer open={true} onClose={() => setStarting(null)} title={<span>Start from {entityLabel(t())}</span>}>
+              <StartFromTemplateForm template={t()} all={rows()} onDone={(href) => { if (gone()) return; setStarting(null); navigate(href); }} />
+            </Drawer>
+          );
+        }}
       </Show>
     </TemplatesUiContext>
   );

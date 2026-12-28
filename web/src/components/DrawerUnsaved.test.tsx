@@ -1,7 +1,11 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createSignal, Show } from "solid-js";
 import { render, fireEvent, screen, waitFor, flush } from "../testing/render";
 import Drawer from "./Drawer";
+import { api } from "../api/client";
+import { saveWait } from "../lib/leave_guard";
+import { clearToasts, toasts } from "../lib/toast";
+import { reply, serve } from "../testing/server";
 import { useDrawerDraft } from "../lib/drawerdraft";
 import { BladeEditContext, createEditSlot } from "../lib/blades";
 import { useFormActions } from "../lib/formactions";
@@ -207,4 +211,63 @@ describe("a drawer whose save is out", () => {
       expect(drawer()).toBeTruthy();
     });
   }
+});
+
+// After a while with no answer the drawer says so and can be closed (#4180).
+describe("a drawer whose save is not answered", () => {
+  const WAITING = /Still saving/;
+  beforeEach(() => (saveWait.ms = 40));
+  afterEach(() => { saveWait.ms = 10_000; clearToasts(); });
+  const titles = () => toasts().map((t) => t.title);
+
+  async function sent() {
+    let answer!: (r: Response) => void;
+    const wait = new Promise<Response>((r) => (answer = r));
+    serve({ "POST /vendors": () => wait });
+    const onCancel = vi.fn();
+    const Body = () => {
+      const [busy, setBusy] = createSignal(false);
+      useFormActions().bind({
+        submitLabel: "Create",
+        submit: () => { setBusy(true); void api.POST("/vendors", { body: { name: "x" } as never }); },
+        busy,
+        cancel: onCancel,
+      });
+      return <input aria-label="Label" />;
+    };
+    const m = mount(() => <Body />);
+    await settle();
+    type(screen.getByLabelText("Label"), "Room is warm");
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    flush();
+    expect(screen.queryByText(WAITING)).toBeNull();
+    await screen.findByText(WAITING);
+    return { ...m, answer, onCancel };
+  }
+
+  for (const [how, close] of [...ways, ["Cancel", () => fireEvent.click(screen.getByRole("button", { name: "Cancel" }))] as const]) {
+    it(`closes on ${how}, asks nothing, and tells them how it ended`, async () => {
+      const { onClose, answer } = await sent();
+      close();
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(asked()).toBeNull();
+      answer(reply({ id: "1" }, 200));
+      await waitFor(() => expect(titles()).toContain("Your save went through."));
+    });
+  }
+
+  it("tells them a refusal that comes after they closed it", async () => {
+    const { answer } = await sent();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    flush();
+    answer(reply({ status: 409, detail: "name taken" }, 409));
+    await waitFor(() => expect(titles()).toContain("Your change was not saved."));
+  });
+
+  it("says nothing more when they stayed for the answer", async () => {
+    const { answer } = await sent();
+    answer(reply({ id: "1" }, 200));
+    await settle();
+    expect(titles()).toEqual([]);
+  });
 });

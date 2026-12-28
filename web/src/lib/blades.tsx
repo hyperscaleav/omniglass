@@ -2,8 +2,7 @@ import { type Context, createContext, createSignal, useContext } from "solid-js"
 import type { JSX } from "@solidjs/web";
 import { describeError } from "./format";
 import { createDrawerDraft } from "./drawerdraft";
-import { confirmDiscard, modalSaving, whenGone, type Unsaved } from "./leave_guard";
-import { toast } from "./toast";
+import { blocking, confirmDiscard, createSlow, losing, modalSaving, notSaved, savedLate, saveWait, whenGone, type Unsaved } from "./leave_guard";
 
 // The blade stack's shared state and cross-entity refs. A stack entry is a
 // { kind, id } ref (not a bare node id), so one stack can hold a user blade with
@@ -120,12 +119,13 @@ export function createBladeController(): BladeController {
     const dropped = s.slice(Math.max(0, keep));
     const held = dropped.flatMap((r) => [holds.get(key(r)), guards.get(key(r))]).filter((u) => !!u);
     // A save in a drawer opened over a blade holds the stack too.
-    if (modalSaving() || held.some((u) => u.saving?.())) return;
+    if (modalSaving() || held.some((u) => "saving" in u && blocking(u as Unsaved))) return;
     const drop = () => {
+      dropped.forEach((r) => holds.get(key(r))?.left?.());
       set(s.slice(0, Math.max(0, keep)));
       then?.();
     };
-    if (held.some((u) => u.dirty?.())) return void confirmDiscard().then((ok) => ok && current === s && drop());
+    if (held.some((u) => !!u.dirty && losing(u as Unsaved))) return void confirmDiscard().then((ok) => ok && current === s && drop());
     whenMayDrop(dropped, drop);
   };
   const filter = (pred: (r: BladeRef) => boolean) => {
@@ -189,6 +189,8 @@ export type BladeEdit = {
   editable: () => boolean;
   editing: () => boolean;
   saving: () => boolean;
+  // The save out has gone unanswered so long the person may leave it (#4180).
+  slow: () => boolean;
   // Why the last save failed, in the operator's words, or null. Set when a save
   // rejects (the slot stays editing), cleared by the next save, begin or cancel.
   // The host shows it beside Save: a long form scrolled to its last section
@@ -270,6 +272,10 @@ export function createEditSlot(): BladeEdit {
   const typed = createDrawerDraft();
   // A save refused after its host left the page is still reported (#4180).
   const gone = whenGone();
+  // out stays true while a save the person walked away from is unanswered.
+  const [out, setOut] = createSignal(false, { ownedWrite: true });
+  const slow = createSlow(out);
+  let attempt = 0;
   let destructivePred: () => BladeDestructive | undefined = () => undefined;
   let secondaryPred: () => BladeSecondary[] = () => [];
   let primaryPred: () => BladePrimary | undefined = () => undefined;
@@ -279,7 +285,9 @@ export function createEditSlot(): BladeEdit {
   // primary save.
   const contributors = new Set<() => Promise<void>>();
   return {
-    editable: () => bound() && editablePred(),
+    // Not while a save left behind is out: editing would change what it sends.
+    editable: () => bound() && editablePred() && !(out() && !saving()),
+    slow,
     editing,
     saving,
     valid: () => validPred(),
@@ -295,27 +303,40 @@ export function createEditSlot(): BladeEdit {
     },
     reseed: () => seedFn(),
     cancel: () => {
-      // The save is out: there is nothing left to take back (#4180).
-      if (saving()) return;
+      // The save is out: there is nothing left to take back (#4180). Once it
+      // is slow the person may walk away, and the drafts wait for its answer.
+      if (saving() && !slow()) return;
       typed.clear();
-      handler.cancel();
+      if (saving()) {
+        attempt++;
+        setSaving(false);
+      } else handler.cancel();
       setSaveError(null);
       setEditing(false);
     },
     save: async () => {
+      const mine = ++attempt;
+      const sentAt = Date.now();
+      const walkedAway = () => mine !== attempt || gone();
       setSaving(true);
+      setOut(true);
       setSaveError(null);
       try {
         for (const contribute of [...contributors]) await contribute();
         await handler.save();
-        typed.clear();
-        setEditing(false);
+        if (walkedAway() && Date.now() - sentAt >= saveWait.ms) savedLate();
+        if (mine === attempt) {
+          typed.clear();
+          setEditing(false);
+        }
       } catch (e) {
-        setSaveError(describeError(e));
-        if (gone()) toast.error("Your change was not saved.", { body: () => describeError(e) });
+        if (mine === attempt) setSaveError(describeError(e));
+        if (walkedAway()) notSaved("Your change was not saved.", e);
         throw e;
       } finally {
-        setSaving(false);
+        if (mine === attempt) setSaving(false);
+        else if (!gone()) handler.cancel();
+        setOut(false);
       }
     },
     onSave: (saver) => {

@@ -98,8 +98,13 @@ and so does the form's own **Cancel**.
 A blade and the **Configure** tab ask too, with **Discard your unsaved changes?**: a blade before
 you close it, and Configure before you follow a link, go back, reload or switch tab. A change you picked
 and did not type counts too: a role grant, a member, a tag value, a checkbox or a menu choice. While a save
-is still going, **Cancel**, Escape, close and a click outside do nothing. If you leave the page
-first, a message tells you when a create lands, or when a save was refused.
+is still going, **Cancel**, Escape, close and a click outside do nothing. After 10 seconds with no
+answer the form says it is still saving, and they work again. If you leave before the answer, a
+message tells you how a slow save ended, and always tells you when a create lands or a save was
+refused.
+
+The pages that add a component, system or location, your name on your profile and signing out do
+not ask.
 
 Every delete in the console asks first in the same dialog: its title names the thing (**Delete
 component "display-1"?**), its body says what goes with it, and the red button carries the verb

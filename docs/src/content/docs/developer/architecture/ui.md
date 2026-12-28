@@ -128,8 +128,14 @@ A New drawer counts typed text only. The router, a page reload, the tab rail and
 
 - **Typed text** is asked about before a link, Back, a reload or a close drops it.
 - **While a save is out**, Cancel, Escape, Close and a click outside do nothing.
-- **A save that lands late**, after the person left, shows a toast. A refusal is always said, and
-  a create never moves them off the page they went to.
+- **After 10 seconds with no answer** the panel says the save is still going, and those exits work
+  again, with no question: what was typed has been sent. Configure's **Edit** stays off until the
+  answer is in, so a second edit cannot change what the first goes on to send.
+- **A save that lands late**, after the person left, shows a toast. A refusal is always said, a
+  lost answer says the save may or may not have happened, and nothing late moves them off the page
+  they went to.
+- **A redirect** (`/components` to Explore, a name to its uuid) is part of the move already
+  answered for, so it goes through `pass()` and asks nothing.
 
 ## Tooltips, not prose
 

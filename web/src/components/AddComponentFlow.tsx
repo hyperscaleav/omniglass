@@ -69,7 +69,7 @@ import { NoAnswerError } from "../api/client";
 import { describeError } from "../lib/format";
 import { entityLabel } from "../lib/entities";
 import { useNavigate, withBase } from "../lib/base";
-import { whenGone } from "../lib/leave_guard";
+import { notSaved, whenGone } from "../lib/leave_guard";
 import { pushToast, toast } from "../lib/toast";
 
 // AddComponentFlow (#2460): adding a component is one path that ends with data.
@@ -328,9 +328,10 @@ export default function AddComponentFlow(): JSX.Element {
         const kept = e instanceof PartialSave;
         const why = describeError(kept ? e.cause : e);
         if (kept) await revalidated([componentsQuery.key, endpointsQuery.key, fleetViewQuery.key]);
-        toast.error(kept ? "Component created, but not all of it was saved." : "The component was not saved.", {
+        if (!kept) return notSaved("The component was not saved.", e);
+        toast.error("Component created, but not all of it was saved.", {
           body: () => why,
-          action: kept ? { label: "Open", onClick: () => open(e.made.component) } : undefined,
+          action: { label: "Open", onClick: () => open(e.made.component) },
         });
       } else if (e instanceof PartialSave) {
         // Saved, but part of it was refused: the component is kept (ADR-3881.2),

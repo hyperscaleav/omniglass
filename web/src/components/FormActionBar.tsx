@@ -12,12 +12,18 @@ import { type FormActions, type FormBinding } from "../lib/formactions";
 // a full-page create form draws it inline, the unpinned `border-t pt-4` row the
 // page forms already use, for a body that binds rather than draws (#1329: the
 // create page's "From a template" face). Either way the body writes no buttons.
-export default function FormActionBar(props: { actions: FormActions; inline?: boolean }): JSX.Element {
+export default function FormActionBar(props: {
+  actions: FormActions;
+  inline?: boolean;
+  // Set once a save has gone unanswered (#4180): Cancel stays usable, and
+  // closes the panel this way.
+  onLeaveSlow?: () => void;
+}): JSX.Element {
   return (
     <Show when={props.actions.binding()}>
       {(b) => (
         <Show when={props.inline || drawn(b())} fallback={null}>
-        <Show when={props.inline} fallback={<PanelFooter notice={<Missing actions={props.actions} b={b()} />}><Buttons actions={props.actions} b={b()} /></PanelFooter>}>
+        <Show when={props.inline} fallback={<PanelFooter notice={<Missing actions={props.actions} b={b()} />}><Buttons actions={props.actions} b={b()} onLeaveSlow={props.onLeaveSlow} /></PanelFooter>}>
           <div class="flex flex-col gap-3">
             <Missing actions={props.actions} b={b()} />
             <div class="flex items-center gap-2 border-t border-base-300 pt-4"><Buttons actions={props.actions} b={b()} /></div>
@@ -43,7 +49,7 @@ function Missing(props: { actions: FormActions; b: FormBinding }): JSX.Element {
   );
 }
 
-function Buttons(props: { actions: FormActions; b: FormBinding }): JSX.Element {
+function Buttons(props: { actions: FormActions; b: FormBinding; onLeaveSlow?: () => void }): JSX.Element {
   const b = () => props.b;
   return (
     <>
@@ -71,7 +77,7 @@ function Buttons(props: { actions: FormActions; b: FormBinding }): JSX.Element {
         </For>
         <Show when={b().cancel}>
           {(c) => (
-            <Button icon={X} onClick={() => c()()} disabled={b().busy?.()}>
+            <Button icon={X} onClick={() => (props.onLeaveSlow ?? c())()} disabled={b().busy?.() && !props.onLeaveSlow}>
               {b().cancelLabel ?? "Cancel"}
             </Button>
           )}

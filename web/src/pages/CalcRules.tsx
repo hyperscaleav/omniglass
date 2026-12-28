@@ -67,6 +67,7 @@ import type { Chip } from "../lib/predicate";
 import RulePreview, { pointBody } from "../components/RulePreview";
 import { fromCalcPreview } from "../lib/rule_preview";
 import { withBase } from "../lib/base";
+import { whenGone } from "../lib/leave_guard";
 
 // Calc rules (Catalog > Actions > Calc rules, #999, #1018; epic #525): the
 // calc rule catalog, a sibling of Rules and Severity in the catalog's Actions
@@ -274,18 +275,22 @@ export default function CalcRules(): JSX.Element {
         />
       </div>
       <Show when={editing() ? editRow() : undefined}>
-        {(r) => (
-          <Drawer open={true} onClose={() => backToBlade(calcRowId(r()))} title={<span>Edit {entityLabel(r())}</span>}>
-            <CalcRuleForm
-              mode="edit"
-              rule={r()}
-              onSaved={async (saved) => {
-                await revalidated(calcRulesQuery.key);
-                backToBlade(calcRowId(saved));
-              }}
-            />
-          </Drawer>
-        )}
+        {(r) => {
+          // Closed while unanswered: the late answer moves nothing (#4180).
+          const gone = whenGone();
+          return (
+            <Drawer open={true} onClose={() => backToBlade(calcRowId(r()))} title={<span>Edit {entityLabel(r())}</span>}>
+              <CalcRuleForm
+                mode="edit"
+                rule={r()}
+                onSaved={async (saved) => {
+                  await revalidated(calcRulesQuery.key);
+                  if (!gone()) backToBlade(calcRowId(saved));
+                }}
+              />
+            </Drawer>
+          );
+        }}
       </Show>
     </CalcUiContext>
   );

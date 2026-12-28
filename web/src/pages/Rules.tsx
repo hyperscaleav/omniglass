@@ -101,6 +101,7 @@ import RuleBindings from "../components/RuleBindings";
 import TierFilter from "../components/TierFilter";
 import type { Chip } from "../lib/predicate";
 import { withBase } from "../lib/base";
+import { whenGone } from "../lib/leave_guard";
 
 // Event rules (Catalog > Event rules, #921): both event rule catalogs on one
 // page (#3329, architect ruling), as Calc rules serves both calc tiers. A row's
@@ -427,34 +428,38 @@ export default function Rules(): JSX.Element {
         </Show>
       </div>
       <Show when={editing() ? editRow() : undefined}>
-        {(r) => (
-          <Drawer open={true} onClose={() => backToBlade(r())} title={<span>Edit {entityLabel(r())}</span>}>
-            {(() => {
-              const row = r();
-              return row.tier === "system"
-                ? (
-                  <SystemEventRuleForm
-                    mode="edit"
-                    rule={row}
-                    onSaved={async (saved) => {
-                      await revalidated(SYSTEM_EVENT_RULES_KEY);
-                      backToBlade({ ...saved, tier: "system" });
-                    }}
-                  />
-                )
-                : (
-                  <RuleForm
-                    mode="edit"
-                    rule={row}
-                    onSaved={async (saved) => {
-                      await revalidated(EVENT_RULES_KEY);
-                      backToBlade({ ...saved, tier: "component" });
-                    }}
-                  />
-                );
-            })()}
-          </Drawer>
-        )}
+        {(r) => {
+          // Closed while unanswered: the late answer moves nothing (#4180).
+          const gone = whenGone();
+          return (
+            <Drawer open={true} onClose={() => backToBlade(r())} title={<span>Edit {entityLabel(r())}</span>}>
+              {(() => {
+                const row = r();
+                return row.tier === "system"
+                  ? (
+                    <SystemEventRuleForm
+                      mode="edit"
+                      rule={row}
+                      onSaved={async (saved) => {
+                        await revalidated(SYSTEM_EVENT_RULES_KEY);
+                        if (!gone()) backToBlade({ ...saved, tier: "system" });
+                      }}
+                    />
+                  )
+                  : (
+                    <RuleForm
+                      mode="edit"
+                      rule={row}
+                      onSaved={async (saved) => {
+                        await revalidated(EVENT_RULES_KEY);
+                        if (!gone()) backToBlade({ ...saved, tier: "component" });
+                      }}
+                    />
+                  );
+              })()}
+            </Drawer>
+          );
+        }}
       </Show>
     </RulesUiContext>
   );

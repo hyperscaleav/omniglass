@@ -5,6 +5,9 @@ import { fireEvent, flush, renderRoutes, screen, waitFor, within } from "../test
 import { useLocation } from "@solidjs/router";
 import AppRoot from "./AppRoot";
 import ConfigureFace from "./ConfigureFace";
+import FleetRedirect from "../pages/FleetRedirect";
+import { ROUTE_MANIFEST } from "../lib/routemanifest";
+import { saveWait } from "../lib/leave_guard";
 import { BladesContext, createBladeController } from "../lib/blades";
 import { createLeaveGuard, type LeaveGuard } from "../lib/leave_guard";
 import { resetConfirm } from "../lib/confirm";
@@ -41,6 +44,9 @@ const table: Table = {
   "/views/fleet": { locations: [], systems: [], components: [] },
 };
 
+// Every address that only sends the person on.
+const REDIRECTS = ROUTE_MANIFEST.filter((r) => r.page === "FleetRedirect").map((r) => r.path);
+
 let at = "";
 let guard: LeaveGuard;
 function Face() {
@@ -51,6 +57,7 @@ function Face() {
   return (
     <BladesContext value={blades}>
       <a href="/elsewhere">Alarms</a>
+      {REDIRECTS.map((p) => <a href={p}>{`to ${p}`}</a>)}
       <ConfigureFace kind="system" id={id} guard={guard} />
     </BladesContext>
   );
@@ -64,7 +71,15 @@ const Elsewhere = () => (
 async function mount(over: Table = {}, path = "/face") {
   const server = serve({ ...table, ...over });
   window.history.pushState({}, "", path);
-  renderRoutes([{ path: "/face", component: Face }, { path: "/elsewhere", component: Elsewhere }], { root: AppRoot });
+  renderRoutes(
+    [
+      { path: "/face", component: Face },
+      { path: "/elsewhere", component: Elsewhere },
+      { path: "/explore", component: () => <div data-testid="explore" /> },
+      ...REDIRECTS.map((p) => ({ path: p, component: FleetRedirect })),
+    ],
+    { root: AppRoot },
+  );
   await server.settle();
   return server;
 }
@@ -189,5 +204,107 @@ describe("a Configure save that is out (#4180)", () => {
     await waitFor(() => expect(screen.getByTestId("elsewhere")).toBeTruthy());
     h.answer(reply({ status: 500, detail: "boom-from-server" }, 500));
     await waitFor(() => expect(toasts().map((t) => t.title)).toContain("Your change was not saved."));
+  });
+});
+
+// A redirect is part of the move the person already answered for (#4181).
+describe("leaving Configure for an address that redirects", () => {
+  const go = (path: string) => fireEvent.click(screen.getByRole("link", { name: `to ${path}` }), { button: 0 });
+  const settle = () => new Promise((r) => setTimeout(r, 50));
+
+  it("covers every redirecting route", () => expect(REDIRECTS).toEqual(["/fleet", "/locations", "/systems", "/components"]));
+
+  for (const path of REDIRECTS) {
+    it(`asks once for ${path}, and Discard lands on Explore`, async () => {
+      await mount();
+      await edit();
+      typeLabel();
+      go(path);
+      await waitFor(() => expect(asked()).toBeTruthy());
+      fireEvent.click(within(asked()!).getByRole("button", { name: "Discard changes" }));
+      await waitFor(() => expect(screen.getByTestId("explore")).toBeTruthy());
+      await settle();
+      expect(asked()).toBeNull();
+      expect(window.location.pathname).toBe("/explore");
+    });
+
+    it(`stays on the form when ${path} is called off`, async () => {
+      await mount();
+      await edit();
+      typeLabel();
+      go(path);
+      await waitFor(() => expect(asked()).toBeTruthy());
+      fireEvent.click(within(asked()!).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(asked()).toBeNull());
+      expect(screen.getByTestId("configure-face")).toBeTruthy();
+      expect(window.location.pathname).toBe("/face");
+    });
+  }
+});
+
+// A save that never answers must not hold the person for good (#4180).
+describe("a Configure save the server does not answer", () => {
+  const WAITING = /Still saving/;
+  beforeEach(() => (saveWait.ms = 40));
+  afterEach(() => (saveWait.ms = 10_000));
+  const held = () => {
+    let answer!: (r: Response) => void;
+    const wait = new Promise<Response>((r) => (answer = r));
+    return { answer, over: { "PATCH /systems/{name}": () => wait } };
+  };
+  const saveAndWait = async () => {
+    await edit();
+    typeLabel();
+    fireEvent.click(button("Save"));
+    await waitFor(() => expect(button("Cancel")).toBeDisabled());
+    expect(screen.queryByText(WAITING)).toBeNull();
+    await screen.findByText(WAITING);
+  };
+  const titles = () => toasts().map((t) => t.title);
+
+  it("says so, lets Cancel out, and tells them it saved", async () => {
+    const h = held();
+    await mount(h.over);
+    await saveAndWait();
+    fireEvent.click(button("Cancel"));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Save" })).toBeNull());
+    // Editing again would change what the save still out goes on to send.
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.getByText(WAITING)).toBeTruthy();
+    h.answer(reply({ id }, 200));
+    await waitFor(() => expect(titles()).toContain("Your save went through."));
+    await waitFor(() => expect(screen.queryByText(WAITING)).toBeNull());
+    expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
+  });
+
+  it("tells them a refusal that comes after Cancel", async () => {
+    const h = held();
+    await mount(h.over);
+    await saveAndWait();
+    fireEvent.click(button("Cancel"));
+    h.answer(reply({ status: 500, detail: "boom-from-server" }, 500));
+    await waitFor(() => expect(titles()).toContain("Your change was not saved."));
+  });
+
+  it("tells them it saved after they left by a link, with no question", async () => {
+    const h = held();
+    await mount(h.over);
+    await saveAndWait();
+    toElsewhere();
+    await waitFor(() => expect(screen.getByTestId("elsewhere")).toBeTruthy());
+    expect(asked()).toBeNull();
+    h.answer(reply({ id }, 200));
+    await waitFor(() => expect(titles()).toContain("Your save went through."));
+  });
+
+  it("says a lost answer may have saved, not that it did not", async () => {
+    let lose!: (e: Error) => void;
+    const wait = new Promise<Response>((_, r) => (lose = r));
+    await mount({ "PATCH /systems/{name}": () => wait });
+    await saveAndWait();
+    fireEvent.click(button("Cancel"));
+    lose(new TypeError("Failed to fetch"));
+    await waitFor(() => expect(titles().join(" ")).toMatch(/may or may not have been saved/));
+    expect(titles()).not.toContain("Your change was not saved.");
   });
 });

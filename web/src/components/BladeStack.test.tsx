@@ -1,3 +1,4 @@
+import { saveWait } from "../lib/leave_guard";
 import OccurrenceFilters from "./OccurrenceFilters";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createSignal, Show } from "solid-js";
@@ -579,4 +580,27 @@ describe("BladeStack and unsaved text", () => {
     refuse(new Error("boom"));
     await waitFor(() => expect(toasts().map((t) => t.title)).toContain("Your change was not saved."));
   });
+
+  for (const [how, leave] of [...ways, ["Cancel", () => fireEvent.click(screen.getByRole("button", { name: "Cancel" }))] as const]) {
+    it(`lets ${how} out once the save has gone unanswered`, async () => {
+      saveWait.ms = 40;
+      try {
+        let answer!: () => void;
+        open(() => new Promise<void>((r) => (answer = r)));
+        type();
+        fireEvent.click(screen.getByRole("button", { name: "Save" }));
+        flush();
+        await screen.findByText(/Still saving/);
+        leave();
+        flush();
+        expect(asked()).toBeNull();
+        if (how === "Cancel") await waitFor(() => expect(screen.getByText("read")).toBeTruthy());
+        else await waitFor(() => expect(document.querySelector("aside[data-blade]")).toBeNull());
+        answer();
+        await waitFor(() => expect(toasts().map((t) => t.title)).toContain("Your save went through."));
+      } finally {
+        saveWait.ms = 10_000;
+      }
+    });
+  }
 });

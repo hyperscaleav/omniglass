@@ -40,6 +40,7 @@ import { confirmDelete } from "../lib/confirm";
 import Truncate from "../components/ui/Truncate";
 import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
 import CatalogKey from "../components/CatalogKey";
+import { whenGone } from "../lib/leave_guard";
 
 // Action rules (Catalog > Actions > Action rules, #1346): when a message about
 // an alarm is sent. On an alarm's raise, clear or both, when the rule's
@@ -156,18 +157,22 @@ export default function ActionRules(): JSX.Element {
         />
       </div>
       <Show when={editing() ? editRow() : undefined}>
-        {(r) => (
-          <Drawer open={true} onClose={() => backToBlade(r().name)} title={<span>Edit {entityLabel(r())}</span>}>
-            <ActionRuleForm
-              mode="edit"
-              rule={r()}
-              onSaved={async (saved) => {
-                await revalidated(actionRulesQuery.key);
-                backToBlade(saved.name);
-              }}
-            />
-          </Drawer>
-        )}
+        {(r) => {
+          // Closed while unanswered: the late answer moves nothing (#4180).
+          const gone = whenGone();
+          return (
+            <Drawer open={true} onClose={() => backToBlade(r().name)} title={<span>Edit {entityLabel(r())}</span>}>
+              <ActionRuleForm
+                mode="edit"
+                rule={r()}
+                onSaved={async (saved) => {
+                  await revalidated(actionRulesQuery.key);
+                  if (!gone()) backToBlade(saved.name);
+                }}
+              />
+            </Drawer>
+          );
+        }}
       </Show>
     </ActionRulesUiContext>
   );

@@ -51,6 +51,7 @@ import {
 } from "../lib/notification_targets";
 import { confirmDelete } from "../lib/confirm";
 import Tooltip from "../components/ui/Tooltip";
+import { whenGone } from "../lib/leave_guard";
 
 // Notification targets (Catalog > Actions > Targets, #1346): where a message
 // about an alarm goes. A webhook (its URL masked on every read, revealed whole
@@ -152,18 +153,22 @@ export default function NotificationTargets(): JSX.Element {
         />
       </div>
       <Show when={editing() ? editRow() : undefined}>
-        {(t) => (
-          <Drawer open={true} onClose={() => backToBlade(t().name)} title={<span>Edit {entityLabel(t())}</span>}>
-            <TargetForm
-              mode="edit"
-              target={t()}
-              onSaved={async (saved) => {
-                await revalidated(notificationTargetsQuery.key);
-                backToBlade(saved.name);
-              }}
-            />
-          </Drawer>
-        )}
+        {(t) => {
+          // Closed while unanswered: the late answer moves nothing (#4180).
+          const gone = whenGone();
+          return (
+            <Drawer open={true} onClose={() => backToBlade(t().name)} title={<span>Edit {entityLabel(t())}</span>}>
+              <TargetForm
+                mode="edit"
+                target={t()}
+                onSaved={async (saved) => {
+                  await revalidated(notificationTargetsQuery.key);
+                  if (!gone()) backToBlade(saved.name);
+                }}
+              />
+            </Drawer>
+          );
+        }}
       </Show>
     </TargetsUiContext>
   );

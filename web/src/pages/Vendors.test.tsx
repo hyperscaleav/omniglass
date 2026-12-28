@@ -7,6 +7,8 @@ import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
 import { reply, serve, type Table } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
+import { saveWait } from "../lib/leave_guard";
+import { clearToasts, toasts } from "../lib/toast";
 
 // Vendors is the manufacturer catalog on the flat FlatList surface (the
 // vendor picker on the component_model form). An official row is
@@ -223,5 +225,32 @@ describe("Vendors create form identity", () => {
     // And the field says so, so the operator is not left guessing whether it
     // still follows.
     expect(screen.queryByText(/Derived from the label/)).toBeNull();
+  });
+});
+
+// A create closed while unanswered opens nothing when it lands (#4180).
+describe("a New vendor closed before its answer", () => {
+  it("opens no drawer on top of the person, and says it saved", async () => {
+    saveWait.ms = 40;
+    try {
+      let answer!: (r: Response) => void;
+      const wait = new Promise<Response>((r) => (answer = r));
+      const { server } = await mount(admin, { "POST /vendors": () => wait });
+      fireEvent.click(await screen.findByRole("button", { name: "New vendor" }));
+      const form = await screen.findByRole("dialog", { name: "New vendor" });
+      fireEvent.input(within(form).getByPlaceholderText("Boreal"), { target: { value: "Boreal" } });
+      fireEvent.click(within(form).getByRole("button", { name: "Create vendor" }));
+      await screen.findByText(/Still saving/);
+      fireEvent.click(within(form).getByRole("button", { name: "Close" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      answer(reply({ id: uuidFor("ven-boreal"), name: "boreal", label: "Boreal", kind: "manufacturer", official: false }, 201));
+      await waitFor(() => expect(toasts().map((t) => t.title)).toContain("Your save went through."));
+      await server.settle();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(window.location.search).toBe("");
+    } finally {
+      saveWait.ms = 10_000;
+      clearToasts();
+    }
   });
 });

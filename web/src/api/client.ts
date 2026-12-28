@@ -95,6 +95,25 @@ function isAuthEndpoint(url: string): boolean {
   return /\/auth\/(me|login|status)$/.test(url.split("?")[0]);
 }
 
+// The writes out and not yet answered, so a panel closed on one that is slow can
+// still say how it ended (#4180, lib/leave_guard). done answers null, or the
+// refusal's body, and rejects with a NoAnswerError.
+export type Write = { done: Promise<unknown>; told?: boolean };
+const writing = new Set<Write>();
+export const writesOut = (): Write[] => [...writing];
+// Chained onto the reply before its caller, so the refusal is copied unread.
+function track(reply: Promise<Response>) {
+  const write: Write = {
+    done: reply.then(
+      (r) => (r.ok ? null : r.clone().json().catch(() => ({ status: r.status }))),
+      (e) => Promise.reject(new NoAnswerError(true, e)),
+    ),
+  };
+  writing.add(write);
+  const settled = () => void writing.delete(write);
+  write.done.then(settled, settled);
+}
+
 // send is the one transport: it resolves a route-relative url under the api base,
 // includes credentials (the console is same-origin, served by the binary with vite
 // proxying /api in dev, so the session cookie rides anyway; include is for
@@ -106,7 +125,9 @@ async function send(url: string, init: RequestInit): Promise<{ request: Request;
   const request = new Request(`${BASE_URL}${url}`, { redirect: "follow", ...init, credentials: "include" });
   const token = getToken();
   if (token) request.headers.set("Authorization", `Bearer ${token}`);
-  const response = await answered(globalThis.fetch(request), url, init);
+  const reply = globalThis.fetch(request);
+  if (mayHaveSaved((init.method ?? "GET").toUpperCase(), url, init.body)) track(reply);
+  const response = await answered(reply, url, init);
   if (response.status === 401 && !isAuthEndpoint(request.url)) onUnauthorized?.();
   return { request, response };
 }

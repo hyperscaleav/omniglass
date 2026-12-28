@@ -7,7 +7,8 @@ import FormActionBar from "./FormActionBar";
 import { FormActionsContext, createFormActions } from "../lib/formactions";
 import { BladeEditContext } from "../lib/blades";
 import { layerStyle } from "../lib/layers";
-import { holdUnsaved } from "../lib/leave_guard";
+import { createSlow, holdUnsaved, tellWhenAnswered } from "../lib/leave_guard";
+import StillSaving from "./StillSaving";
 import { DrawerDraftContext, createDrawerDraft } from "../lib/drawerdraft";
 
 // Drawer: a right slide-over on Kobalte Dialog. Kobalte owns focus-trap, focus
@@ -53,11 +54,15 @@ export default function Drawer(props: {
     }
   });
   const saving = () => props.open && !!actions.binding()?.busy?.();
-  onCleanup(holdUnsaved({ dirty: () => props.open && draft.dirty(), saving, modal: true }));
+  const slow = createSlow(saving);
+  const left = () => slow() && tellWhenAnswered();
+  onCleanup(holdUnsaved({ dirty: () => props.open && draft.dirty(), saving, slow, left, modal: true }));
   const close = () => {
-    // A save is out: Escape, the X and a click outside do nothing (#4180).
-    if (saving()) return;
-    if (draft.dirty()) setAsking(true);
+    // A save is out: Escape, the X and a click outside do nothing (#4180),
+    // until it is slow. Then they close, and a toast says how it ended.
+    if (saving() && !slow()) return;
+    left();
+    if (draft.dirty() && !saving()) setAsking(true);
     else props.onClose();
   };
   const discard = () => {
@@ -89,7 +94,8 @@ export default function Drawer(props: {
         <Show when={props.footer}>
           <div class="border-t border-base-300 p-3">{props.footer}</div>
         </Show>
-        <FormActionBar actions={actions} />
+        <StillSaving when={slow()} class="border-t border-base-300 px-4 py-2" />
+        <FormActionBar actions={actions} onLeaveSlow={slow() ? close : undefined} />
       </FormActionsContext>
       </DrawerDraftContext>
       </div>
