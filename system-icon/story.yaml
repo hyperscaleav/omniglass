@@ -1,0 +1,15 @@
+title: A system has one mark
+description: Explore draws a system with the three blue boxes, the same mark the alarms use.
+steps:
+  - goto: /explore
+    caption: Explore lists every place in the fleet, and the systems in it.
+  - click: '[aria-label^="Expand Headquarters"]'
+    caption: Open a campus.
+  - click: '[aria-label^="Expand Tower"]'
+    caption: Open a building.
+  - click: '[aria-label^="Expand Auditorium"]'
+    caption: Open a room that holds a system.
+  - wait: { selector: 'text=Divisible Conference' }
+    caption: The system wears the three blue boxes. Its components keep their own icons.
+    hold: 2500
+    poster: true
