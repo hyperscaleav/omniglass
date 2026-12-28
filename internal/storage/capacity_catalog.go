@@ -140,7 +140,7 @@ func (p *PG) CatalogStructure(ctx context.Context) (capacity.CatalogSnapshot, er
 	snap.Products = append(snap.Products, keys(ServerProductName, writerclass.ServerComponentKeys()), keys(OutpostProductName, writerclass.OutpostComponentKeys()))
 	var servers, outposts int
 	if err := p.pool.QueryRow(ctx, `select
-		(select count(*) from component c join product p on p.id = c.product_id where p.name = $1),
+		(select count(*) from component c join product_in_effect() p on p.id = c.product_id where p.name = $1),
 		(select count(*) from outpost)`, ServerProductName).Scan(&servers, &outposts); err != nil {
 		return snap, fmt.Errorf("storage: catalog platform: %w", err)
 	}
