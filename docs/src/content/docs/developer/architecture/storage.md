@@ -382,6 +382,11 @@ signed-in caller reads it; an admin writes it on the [Settings page](/admin-guid
 | warning log lines | `retention.log_warning_days` | 30 |
 | error and worse log lines | `retention.log_error_days` | 90 |
 
+Health changes have no window. `health_transition` keeps every row for as long as its component, system or
+location exists, and no pass deletes from it
+([health](/concepts/health-and-alarms/health/#health-is-recorded-as-a-transition)). The `health` series on the property
+lane, which the console and the API read, follows the property window like any other.
+
 A metric or property type can keep a window of its own (`POST /metric-types/{namespace}/{name}:setRetention`
 and the property twin), which the boot seed never writes. An outpost's own logs may keep a band of
 their own (`retention.outpost_log_debug_days` and its siblings), unset by default, and follow the
