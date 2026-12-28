@@ -12,6 +12,9 @@ refs: [4196, 4174, 1159]
      say who did it. A rule's alarm keeps its rule's own events and gets neither, even when a person
      clears it. Only a person's raise or clear may write the two types: a rule, a push and a command
      are refused, as they are for a command's own events.
+     The two names are now reserved. An operator's own type of either name takes no more events, and a
+     rule that wrote one is moved to `rule-fired` or `rule-cleared` by the upgrade, so it keeps raising
+     its alarms. Events already written keep their type.
   2. **One save writes, in this order: the alarm, its event, its cause, its notifications.** So whatever
      chooses a cause can read the event. The event's id is drawn before either row is written, so each
      can name the other with no extra update.
