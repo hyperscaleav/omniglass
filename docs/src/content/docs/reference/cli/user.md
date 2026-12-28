@@ -39,7 +39,7 @@ Get a user's profile picture
 omniglass user avatar list <id>
 ```
 
-Returns the user's profile picture as a base64-encoded JPEG. Gated by user:read:admin. A user without a picture is a 404.
+Returns the user's profile picture as a base64-encoded JPEG. Gated by user:read:admin, held over the whole fleet. A user without a picture is a 404.
 
 Example:
 
@@ -126,7 +126,7 @@ Get a user
 omniglass user get <id>
 ```
 
-Fetches one user by id with its profile and grants. Gated by user:read:admin.
+Fetches one user by id with its profile and grants. Gated by user:read:admin, held over the whole fleet.
 
 Example:
 
@@ -262,7 +262,7 @@ List users
 omniglass user list [flags]
 ```
 
-Lists all users (people and machine users) with their grants. Gated by user:read:admin.
+Lists all users (people and machine users) with their grants. Gated by user:read:admin, held over the whole fleet.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|

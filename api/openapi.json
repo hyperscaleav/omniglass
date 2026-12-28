@@ -50701,7 +50701,7 @@
     },
     "/user-groups": {
       "get": {
-        "description": "Every user group. Gated by user_group:read:admin.",
+        "description": "Every user group. Gated by user_group:read:admin, held over the whole fleet.",
         "operationId": "list-groups",
         "responses": {
           "200": {
@@ -50806,7 +50806,7 @@
         "x-removal": "hard"
       },
       "get": {
-        "description": "One user group, by name or uuid. Gated by user_group:read:admin.",
+        "description": "One user group, by name or uuid. Gated by user_group:read:admin, held over the whole fleet.",
         "operationId": "get-group",
         "parameters": [
           {
@@ -50904,7 +50904,7 @@
     },
     "/user-groups/{group}/grants": {
       "get": {
-        "description": "The role x scope grants a group confers on its members. Gated by user_group:read:admin.",
+        "description": "The role x scope grants a group confers on its members. Gated by user_group:read:admin, held over the whole fleet.",
         "operationId": "list-group-grants",
         "parameters": [
           {
@@ -51051,7 +51051,7 @@
     },
     "/user-groups/{group}/idp-mappings": {
       "get": {
-        "description": "The identity provider groups that put a person in this group: each a value of the provider's groups claim, keyed by its issuer. At each single sign-on sign-in, and each re-check refresh whose id_token carries the claim, a person's idp memberships from that issuer are set to exactly the mapped set. Gated by user_group:read:admin.",
+        "description": "The identity provider groups that put a person in this group: each a value of the provider's groups claim, keyed by its issuer. At each single sign-on sign-in, and each re-check refresh whose id_token carries the claim, a person's idp memberships from that issuer are set to exactly the mapped set. Gated by user_group:read:admin, held over the whole fleet.",
         "operationId": "list-group-idp-mappings",
         "parameters": [
           {
@@ -51198,7 +51198,7 @@
     },
     "/user-groups/{group}/members": {
       "get": {
-        "description": "The users in a group, each with its source: local (an admin added it) or idp (synced from an identity provider's groups claim through a mapping, with the issuer). Gated by user_group:read:admin.",
+        "description": "The users in a group, each with its source: local (an admin added it) or idp (synced from an identity provider's groups claim through a mapping, with the issuer). Gated by user_group:read:admin, held over the whole fleet.",
         "operationId": "list-group-members",
         "parameters": [
           {
@@ -51396,7 +51396,7 @@
     },
     "/users": {
       "get": {
-        "description": "Lists all users (people and machine users) with their grants. Gated by user:read:admin.",
+        "description": "Lists all users (people and machine users) with their grants. Gated by user:read:admin, held over the whole fleet.",
         "operationId": "list-users",
         "parameters": [
           {
@@ -51525,7 +51525,7 @@
         "x-removal": "soft"
       },
       "get": {
-        "description": "Fetches one user by id with its profile and grants. Gated by user:read:admin.",
+        "description": "Fetches one user by id with its profile and grants. Gated by user:read:admin, held over the whole fleet.",
         "operationId": "get-user",
         "parameters": [
           {
@@ -51617,7 +51617,7 @@
     },
     "/users/{id}/avatar": {
       "get": {
-        "description": "Returns the user's profile picture as a base64-encoded JPEG. Gated by user:read:admin. A user without a picture is a 404.",
+        "description": "Returns the user's profile picture as a base64-encoded JPEG. Gated by user:read:admin, held over the whole fleet. A user without a picture is a 404.",
         "operationId": "get-user-avatar",
         "parameters": [
           {

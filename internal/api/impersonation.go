@@ -54,7 +54,8 @@ func registerImpersonationRoutes(api huma.API, a *authenticator, gw storage.Gate
 		}
 		// Resolve the target (uuid or username) before the self-check, so impersonating
 		// yourself by username is caught too.
-		id, rerr := a.resolveUserRef(ctx, in.ID)
+		read := a.scopeFor(ctx, "user", "read")
+		id, rerr := a.resolveUserRefFor(ctx, in.ID, read.All && a.allows(ctx, "user", "read", "admin"))
 		if rerr != nil {
 			return nil, rerr
 		}
@@ -63,7 +64,7 @@ func registerImpersonationRoutes(api huma.API, a *authenticator, gw storage.Gate
 			return nil, huma.Error422UnprocessableEntity("cannot impersonate yourself")
 		}
 		// The target must be readable, which for a user is all-scope only.
-		target, err := gw.GetUser(ctx, in.ID, a.scopeFor(ctx, "user", "read"))
+		target, err := gw.GetUser(ctx, in.ID, read)
 		if err != nil {
 			return nil, mapUserErr(err)
 		}

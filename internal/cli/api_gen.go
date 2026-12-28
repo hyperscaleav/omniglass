@@ -13124,7 +13124,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "list <id>",
 						Short:   "Get a user's profile picture",
-						Long:    "Returns the user's profile picture as a base64-encoded JPEG. Gated by user:read:admin. A user without a picture is a 404.",
+						Long:    "Returns the user's profile picture as a base64-encoded JPEG. Gated by user:read:admin, held over the whole fleet. A user without a picture is a 404.",
 						Example: "  omniglass user avatar list <id>",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -13233,7 +13233,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "get <id>",
 					Short:   "Get a user",
-					Long:    "Fetches one user by id with its profile and grants. Gated by user:read:admin.",
+					Long:    "Fetches one user by id with its profile and grants. Gated by user:read:admin, held over the whole fleet.",
 					Example: "  omniglass user get <id>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -13410,7 +13410,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "list",
 					Short:   "List users",
-					Long:    "Lists all users (people and machine users) with their grants. Gated by user:read:admin.",
+					Long:    "Lists all users (people and machine users) with their grants. Gated by user:read:admin, held over the whole fleet.",
 					Example: "  omniglass user list",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -13711,7 +13711,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "get <group>",
 					Short:   "Get a user group",
-					Long:    "One user group, by name or uuid. Gated by user_group:read:admin.",
+					Long:    "One user group, by name or uuid. Gated by user_group:read:admin, held over the whole fleet.",
 					Example: "  omniglass user-group get night-shift",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -13790,7 +13790,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "list <group>",
 						Short:   "List a group's grants",
-						Long:    "The role x scope grants a group confers on its members. Gated by user_group:read:admin.",
+						Long:    "The role x scope grants a group confers on its members. Gated by user_group:read:admin, held over the whole fleet.",
 						Example: "  omniglass user-group grant list night-shift",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -13860,7 +13860,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "list <group>",
 						Short:   "List a group's identity provider mappings",
-						Long:    "The identity provider groups that put a person in this group: each a value of the provider's groups claim, keyed by its issuer. At each single sign-on sign-in, and each re-check refresh whose id_token carries the claim, a person's idp memberships from that issuer are set to exactly the mapped set. Gated by user_group:read:admin.",
+						Long:    "The identity provider groups that put a person in this group: each a value of the provider's groups claim, keyed by its issuer. At each single sign-on sign-in, and each re-check refresh whose id_token carries the claim, a person's idp memberships from that issuer are set to exactly the mapped set. Gated by user_group:read:admin, held over the whole fleet.",
 						Example: "  omniglass user-group idp-mapping list night-shift",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -13879,7 +13879,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "list",
 					Short:   "List user groups",
-					Long:    "Every user group. Gated by user_group:read:admin.",
+					Long:    "Every user group. Gated by user_group:read:admin, held over the whole fleet.",
 					Example: "  omniglass user-group list",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -13942,7 +13942,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "list <group>",
 						Short:   "List a group's members",
-						Long:    "The users in a group, each with its source: local (an admin added it) or idp (synced from an identity provider's groups claim through a mapping, with the issuer). Gated by user_group:read:admin.",
+						Long:    "The users in a group, each with its source: local (an admin added it) or idp (synced from an identity provider's groups claim through a mapping, with the issuer). Gated by user_group:read:admin, held over the whole fleet.",
 						Example: "  omniglass user-group member list night-shift",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {

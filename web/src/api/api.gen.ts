@@ -34371,7 +34371,7 @@ export const getListGroupsUrl = () => {
 }
 
 /**
- * Every user group. Gated by user_group:read:admin.
+ * Every user group. Gated by user_group:read:admin, held over the whole fleet.
  * @summary List user groups
  */
 export const listGroups = async ( options?: Parameters<typeof ogFetch>[1]): Promise<listGroupsResponse> => {
@@ -34501,7 +34501,7 @@ export const getGetGroupUrl = (group: string,) => {
 }
 
 /**
- * One user group, by name or uuid. Gated by user_group:read:admin.
+ * One user group, by name or uuid. Gated by user_group:read:admin, held over the whole fleet.
  * @summary Get a user group
  */
 export const getGroup = async (group: string, options?: Parameters<typeof ogFetch>[1]): Promise<getGroupResponse> => {
@@ -34588,7 +34588,7 @@ export const getListGroupGrantsUrl = (group: string,) => {
 }
 
 /**
- * The role x scope grants a group confers on its members. Gated by user_group:read:admin.
+ * The role x scope grants a group confers on its members. Gated by user_group:read:admin, held over the whole fleet.
  * @summary List a group's grants
  */
 export const listGroupGrants = async (group: string, options?: Parameters<typeof ogFetch>[1]): Promise<listGroupGrantsResponse> => {
@@ -34721,7 +34721,7 @@ export const getListGroupIdpMappingsUrl = (group: string,) => {
 }
 
 /**
- * The identity provider groups that put a person in this group: each a value of the provider's groups claim, keyed by its issuer. At each single sign-on sign-in, and each re-check refresh whose id_token carries the claim, a person's idp memberships from that issuer are set to exactly the mapped set. Gated by user_group:read:admin.
+ * The identity provider groups that put a person in this group: each a value of the provider's groups claim, keyed by its issuer. At each single sign-on sign-in, and each re-check refresh whose id_token carries the claim, a person's idp memberships from that issuer are set to exactly the mapped set. Gated by user_group:read:admin, held over the whole fleet.
  * @summary List a group's identity provider mappings
  */
 export const listGroupIdpMappings = async (group: string, options?: Parameters<typeof ogFetch>[1]): Promise<listGroupIdpMappingsResponse> => {
@@ -34854,7 +34854,7 @@ export const getListGroupMembersUrl = (group: string,) => {
 }
 
 /**
- * The users in a group, each with its source: local (an admin added it) or idp (synced from an identity provider's groups claim through a mapping, with the issuer). Gated by user_group:read:admin.
+ * The users in a group, each with its source: local (an admin added it) or idp (synced from an identity provider's groups claim through a mapping, with the issuer). Gated by user_group:read:admin, held over the whole fleet.
  * @summary List a group's members
  */
 export const listGroupMembers = async (group: string, options?: Parameters<typeof ogFetch>[1]): Promise<listGroupMembersResponse> => {
@@ -35037,7 +35037,7 @@ export const getListUsersUrl = (params?: ListUsersParams,) => {
 }
 
 /**
- * Lists all users (people and machine users) with their grants. Gated by user:read:admin.
+ * Lists all users (people and machine users) with their grants. Gated by user:read:admin, held over the whole fleet.
  * @summary List users
  */
 export const listUsers = async (params?: ListUsersParams, options?: Parameters<typeof ogFetch>[1]): Promise<listUsersResponse> => {
@@ -35167,7 +35167,7 @@ export const getGetUserUrl = (id: string,) => {
 }
 
 /**
- * Fetches one user by id with its profile and grants. Gated by user:read:admin.
+ * Fetches one user by id with its profile and grants. Gated by user:read:admin, held over the whole fleet.
  * @summary Get a user
  */
 export const getUser = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<getUserResponse> => {
@@ -35254,7 +35254,7 @@ export const getGetUserAvatarUrl = (id: string,) => {
 }
 
 /**
- * Returns the user's profile picture as a base64-encoded JPEG. Gated by user:read:admin. A user without a picture is a 404.
+ * Returns the user's profile picture as a base64-encoded JPEG. Gated by user:read:admin, held over the whole fleet. A user without a picture is a 404.
  * @summary Get a user's profile picture
  */
 export const getUserAvatar = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<getUserAvatarResponse> => {

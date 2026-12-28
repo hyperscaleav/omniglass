@@ -44,7 +44,7 @@ the read floor resolved exactly as the authorizer resolves them at runtime:
 
 ## User groups
 
-**Admin > User groups** (with `user_group:read:admin`) is the admin surface for **user groups**: a group holds
+**Admin > User groups** (with `user_group:read:admin` over the whole fleet) is the admin surface for **user groups**: a group holds
 `role @ scope` grants, and every member **inherits** them, so you assign access to a team once instead of per
 user. Pick a row to open the group's **blade**: its **members** (add any user, remove one, or open a member to
 stack that user's blade over the group) and its **grants**, built with the same grant builder the user detail uses. A grant added to the group takes effect for every member

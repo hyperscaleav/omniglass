@@ -11,6 +11,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/auth"
 	"github.com/hyperscaleav/omniglass/internal/avatar"
 	"github.com/hyperscaleav/omniglass/internal/rbac"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -176,9 +177,9 @@ func registerUserRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/users",
 		Summary:     "List users",
-		Description: "Lists all users (people and machine users) with their grants. Gated by user:read:admin.",
+		Description: "Lists all users (people and machine users) with their grants. Gated by user:read:admin, held over the whole fleet.",
 	}, "user", "read", "admin"), func(ctx context.Context, in *listUsersInput) (*listUsersOutput, error) {
-		prs, err := gw.ListUsers(ctx, a.scopeFor(ctx, "user", "read"), in.IncludeArchived)
+		prs, err := gw.ListUsers(ctx, a.directoryScope(ctx, "user"), in.IncludeArchived)
 		if err != nil {
 			return nil, mapUserErr(err)
 		}
@@ -198,14 +199,14 @@ func registerUserRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/users/{id}",
 		Summary:     "Get a user",
-		Description: "Fetches one user by id with its profile and grants. Gated by user:read:admin.",
+		Description: "Fetches one user by id with its profile and grants. Gated by user:read:admin, held over the whole fleet.",
 	}, "user", "read", "admin"), func(ctx context.Context, in *userPathInput) (*userOutput, error) {
 		id, rerr := a.resolveUserRef(ctx, in.ID)
 		if rerr != nil {
 			return nil, rerr
 		}
 		in.ID = id
-		pr, err := gw.GetUser(ctx, in.ID, a.scopeFor(ctx, "user", "read"))
+		pr, err := gw.GetUser(ctx, in.ID, a.directoryScope(ctx, "user"))
 		if err != nil {
 			return nil, mapUserErr(err)
 		}
@@ -543,13 +544,13 @@ func registerUserRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/users/{id}/avatar",
 		Summary:     "Get a user's profile picture",
-		Description: "Returns the user's profile picture as a base64-encoded JPEG. Gated by user:read:admin. A user without a picture is a 404.",
+		Description: "Returns the user's profile picture as a base64-encoded JPEG. Gated by user:read:admin, held over the whole fleet. A user without a picture is a 404.",
 	}, "user", "read", "admin"), func(ctx context.Context, in *avatarPathInput) (*avatarOutput, error) {
 		id, rerr := a.resolveUserRef(ctx, in.ID)
 		if rerr != nil {
 			return nil, rerr
 		}
-		b64, ok, err := gw.GetUserAvatar(ctx, id, a.scopeFor(ctx, "user", "read"))
+		b64, ok, err := gw.GetUserAvatar(ctx, id, a.directoryScope(ctx, "user"))
 		if err != nil {
 			return nil, mapUserErr(err)
 		}
@@ -718,7 +719,13 @@ func normalizeAvatar(imageB64 string) (string, error) {
 // same all-scope 403 for every name. A uuid passes straight through, and the
 // gateway decides it exactly as before.
 func (a *authenticator) resolveUserRef(ctx context.Context, ref string) (string, error) {
-	if !storage.IsUUID(ref) && !a.canListUsers(ctx) {
+	return a.resolveUserRefFor(ctx, ref, a.canListUsers(ctx))
+}
+
+// resolveUserRefFor is resolveUserRef for a route that decides for itself who may
+// address a user by name (byName).
+func (a *authenticator) resolveUserRefFor(ctx context.Context, ref string, byName bool) (string, error) {
+	if !storage.IsUUID(ref) && !byName {
 		return "", mapUserErr(storage.ErrUserForbidden)
 	}
 	id, err := a.gw.ResolveUserRef(ctx, ref)
@@ -740,14 +747,19 @@ func (a *authenticator) canListUsers(ctx context.Context) bool {
 	return a.canReadDirectory(ctx, "user")
 }
 
-// canReadDirectory reports whether the caller reads an IAM directory
-// (user, user_group) the way its own list route requires: the
-// admin-tier read permission, held on an all-scope grant. The permission
-// alone is scope-blind (the flattened set ignores where a grant is scoped),
-// so a location-scoped admin holds it without reading the directory, and any
-// check that stands in for the directory's read takes both halves (#1341).
+// directoryScope is the scope every read of an IAM directory (user, user_group)
+// takes: that of the grants whose own role carries the admin-tier read (#4232), as
+// the audit log's is. The directories are fleet-wide, so the gateway answers
+// only an all-scope one.
+func (a *authenticator) directoryScope(ctx context.Context, resource string) scope.Set {
+	return a.scopeFor(ctx, resource, "read", "admin")
+}
+
+// canReadDirectory reports whether the caller reads an IAM directory the way
+// its own list route requires. Any check that stands in for the directory's
+// read uses this one (#1341).
 func (a *authenticator) canReadDirectory(ctx context.Context, resource string) bool {
-	return a.allows(ctx, resource, "read", "admin") && a.scopeFor(ctx, resource, "read").All
+	return a.allows(ctx, resource, "read", "admin") && a.directoryScope(ctx, resource).All
 }
 
 // mapBoundErr maps a delete refused because a notification target binds the

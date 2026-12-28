@@ -14,8 +14,8 @@ builder](/admin-guide/access/roles/#the-grant-builder) on the next page. The mod
 Every row leads with the user's avatar, its uploaded picture when it has one and its
 initials otherwise. You see the directory only if you hold `user:read:admin`, the
 admin-tier read that a plain `*:read` cannot reach, so a viewer or field tech cannot enumerate
-users. Because a user is not part of any location or system tree, that grant is inherently
-**all-scope**: a location-scoped admin cannot list users.
+users. Users belong to the whole fleet, so the role must too: an administrator of one location does not see this
+page, whatever else they hold.
 
 ::screenshot{#users}
 
