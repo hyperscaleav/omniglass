@@ -235,7 +235,7 @@ function CommandTypeBladeBody(p: { name: string }): JSX.Element {
   // "judge this at issue", so the window is read against the target as it stands
   // in the form, not as it stands on the row.
   const targeted = createMemo(() => target() !== "");
-  const settleDraft = createMemo(() => readSettleWindow(settle(), targeted()));
+  const settleDraft = createMemo(() => readSettleWindow(settle(), targeted(), true));
 
   // Fill the drafts from the row as it stands; bound below, the slot runs this
   // on entering edit and again on reseed (#748).

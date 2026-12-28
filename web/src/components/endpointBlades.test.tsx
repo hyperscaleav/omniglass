@@ -289,6 +289,21 @@ describe("endpoint edit blade, driver-attached", () => {
     expect(bodies[0]).toEqual({ label: "Mine" });
   });
 
+  it("an emptied probe target is sent empty, so the server refuses it by name (#4183)", async () => {
+    const bodies: unknown[] = [];
+    const slot = await mountEdit({
+      "/endpoints": { endpoints: [{ id: row.id, name: "telnet", transport: "telnet", params: { target: "10.0.0.5:2399" } }] },
+      "PATCH /endpoints/{endpoint}": (req: Req) => {
+        bodies.push(req.body);
+        return row;
+      },
+    });
+    fireEvent.input(await screen.findByDisplayValue("10.0.0.5:2399"), { target: { value: "" } });
+    await slot.save();
+    await waitFor(() => expect(bodies.length).toBe(1));
+    expect(bodies[0]).toEqual({ params: { target: "" } });
+  });
+
   it("a cleared input is sent empty, so the server clears it (or refuses a required one)", async () => {
     const bodies: unknown[] = [];
     const slot = await mountEdit({

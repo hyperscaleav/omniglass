@@ -194,7 +194,7 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
     // A driver-attached endpoint's target derives from its host and port
     // inputs (edited below, #1061), so a raw target patch is a bare probe
     // endpoint's alone.
-    if (!iface.driver && target() && target() !== endpointTarget(iface)) patch.params = { target: target().trim() };
+    if (!iface.driver && target().trim() !== endpointTarget(iface)) patch.params = { target: target().trim() };
     // The label is sent whenever it differs, including when it is now empty:
     // clearing one is an instruction, not an omission.
     Object.assign(patch, changedFields({ label: iface.label ?? "" }, { label: label() }));
