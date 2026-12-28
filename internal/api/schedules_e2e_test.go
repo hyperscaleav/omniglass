@@ -226,9 +226,12 @@ func TestScheduleAPI(t *testing.T) {
 	}
 	c.do(inBldg, http.MethodDelete, "/locations/bldg/service-hours", nil, http.StatusNoContent)
 	// The platform's is install-wide authority, not a place's.
-	if body := c.do(inBldg, http.MethodPut, "/platform/service-hours", map[string]any{"schedule": "always"}, http.StatusForbidden); !strings.Contains(string(body), "all-scope") {
+	if body := c.do(inBldg, http.MethodPut, "/platform/service-hours", map[string]any{"schedule": "always"}, http.StatusForbidden); !strings.Contains(string(body), "from a grant over the whole install") {
 		t.Errorf("the platform refusal should say what is needed: %s", body)
 	}
+
+	// Reading it takes the same reach: what applies to a place is on its own page.
+	c.do(inBldg, http.MethodGet, "/platform/service-hours", nil, http.StatusForbidden)
 
 	// The platform is replaced, never removed, and a place with nothing nearer follows.
 	if err := json.Unmarshal(c.do(ownerTok, http.MethodPut, "/platform/service-hours", map[string]any{"schedule": "campus-hours"}, http.StatusOK), &asg); err != nil || asg.Schedule.Name != "campus-hours" {

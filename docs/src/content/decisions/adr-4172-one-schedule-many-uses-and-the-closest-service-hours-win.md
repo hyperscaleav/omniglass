@@ -32,7 +32,7 @@ refs: [4172, 3331]
   6. **Who may do what.** The catalog has its own `schedule` permissions and every write needs an
      all-scope grant, since one row can serve many uses. Setting service hours takes the owner's own
      `location:update` or `system:update` inside the grant's scope; the platform's takes
-     `platform:update` with an all-scope grant. The effective read names an owner only to a reader who
+     `platform:update` from a grant over the whole install, and reading it `platform:read` from one. The effective read names an owner only to a reader who
      can open it.
   7. **One function for time inside the hours.** `schedule` turns a schedule and a time range into the
      intervals inside its hours, in the schedule's zone. A time the clocks skip (spring forward) falls

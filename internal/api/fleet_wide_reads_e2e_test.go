@@ -30,7 +30,7 @@ var readAnywhere = map[string]string{
 	// The catalogs: what a thing in the fleet may be.
 	"command_type": "a catalog", "component_type": "a catalog", "driver": "a catalog", "event_type": "a catalog",
 	"location_type": "a catalog", "metric_type": "a catalog", "notification_type": "a catalog", "product": "a catalog",
-	"property_type": "a catalog", "relationship_type": "a catalog", "severity_level": "a catalog", "standard": "a catalog",
+	"property_type": "a catalog", "relationship_type": "a catalog", "schedule": "a catalog", "severity_level": "a catalog", "standard": "a catalog",
 	"system_type": "a catalog", "template": "a catalog", "vendor": "a catalog",
 }
 

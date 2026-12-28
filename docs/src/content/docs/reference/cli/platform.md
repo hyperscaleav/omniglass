@@ -149,7 +149,7 @@ Get the platform's service hours
 omniglass platform service-hours get
 ```
 
-Returns the schedule the platform's service hours use, the floor every location without nearer service hours inherits. A new install starts on the built-in always. Gated by platform:read.
+Returns the schedule the platform's service hours use, the floor every location without nearer service hours inherits. A new install starts on the built-in always. Gated by platform:read from a grant over the whole install.
 
 Example:
 
@@ -165,7 +165,7 @@ Set the platform's service hours
 omniglass platform service-hours set [flags]
 ```
 
-Sets the schedule the service hours of every location use when no location or system above it names one. The platform always has one, so it is replaced and never removed. Audited. Gated by platform:update held with an all-scope grant: a grant at one location does not reach it.
+Sets the schedule the service hours of every location use when no location or system above it names one. The platform always has one, so it is replaced and never removed. Audited. Gated by platform:update from a grant over the whole install. platform:update counts only from a grant over the whole install.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|

@@ -27775,7 +27775,7 @@ export const getGetPlatformServiceHoursUrl = () => {
 }
 
 /**
- * Returns the schedule the platform's service hours use, the floor every location without nearer service hours inherits. A new install starts on the built-in always. Gated by platform:read.
+ * Returns the schedule the platform's service hours use, the floor every location without nearer service hours inherits. A new install starts on the built-in always. Gated by platform:read from a grant over the whole install.
  * @summary Get the platform's service hours
  */
 export const getPlatformServiceHours = async ( options?: Parameters<typeof ogFetch>[1]): Promise<getPlatformServiceHoursResponse> => {
@@ -27819,7 +27819,7 @@ export const getSetPlatformServiceHoursUrl = () => {
 }
 
 /**
- * Sets the schedule the service hours of every location use when no location or system above it names one. The platform always has one, so it is replaced and never removed. Audited. Gated by platform:update held with an all-scope grant: a grant at one location does not reach it.
+ * Sets the schedule the service hours of every location use when no location or system above it names one. The platform always has one, so it is replaced and never removed. Audited. Gated by platform:update from a grant over the whole install. platform:update counts only from a grant over the whole install.
  * @summary Set the platform's service hours
  */
 export const setPlatformServiceHours = async (setScheduleBody: NonReadonly<SetScheduleBody>, options?: Parameters<typeof ogFetch>[1]): Promise<setPlatformServiceHoursResponse> => {

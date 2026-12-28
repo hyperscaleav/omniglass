@@ -67,11 +67,12 @@ applies with its hours and time zone, lists every setting that reaches it with t
 lets you choose a schedule with **Set schedule**, or remove the one set on this owner. Hover the name to see
 where it was set.
 
-The platform's service hours are on **Settings**, in their own **Service hours** card. Anyone who can
-read the platform sees it. Setting them needs `platform:update` with an all-scope grant.
+The platform's service hours are on **Settings**, in their own **Service hours** card. Seeing
+it needs `platform:read` from a grant over the whole install. To change it, press **Edit**, choose a
+schedule and press **Set schedule**. That needs `platform:update` from a grant over the whole install.
 
 Setting service hours needs the update permission on the owner (`location:update` or `system:update`,
-within your scope), and the platform's needs `platform:update` with an all-scope grant. A person who can
+within your scope), and the platform's needs `platform:update` from a grant over the whole install. A person who can
 read a location but not the one the service hours were set at still sees the schedule, and the owner is
 shown as a location they cannot open, with no name.
 

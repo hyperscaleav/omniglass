@@ -8189,7 +8189,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "get",
 						Short:   "Get the platform's service hours",
-						Long:    "Returns the schedule the platform's service hours use, the floor every location without nearer service hours inherits. A new install starts on the built-in always. Gated by platform:read.",
+						Long:    "Returns the schedule the platform's service hours use, the floor every location without nearer service hours inherits. A new install starts on the built-in always. Gated by platform:read from a grant over the whole install.",
 						Example: "  omniglass platform service-hours get",
 						Args:    pathArgs(0),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -8207,7 +8207,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "set",
 						Short:   "Set the platform's service hours",
-						Long:    "Sets the schedule the service hours of every location use when no location or system above it names one. The platform always has one, so it is replaced and never removed. Audited. Gated by platform:update held with an all-scope grant: a grant at one location does not reach it.",
+						Long:    "Sets the schedule the service hours of every location use when no location or system above it names one. The platform always has one, so it is replaced and never removed. Audited. Gated by platform:update from a grant over the whole install. platform:update counts only from a grant over the whole install.",
 						Example: "  omniglass platform service-hours set --schedule schedule",
 						Args:    pathArgs(0),
 						RunE: func(cmd *cobra.Command, args []string) error {

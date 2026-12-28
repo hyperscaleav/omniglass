@@ -3,7 +3,7 @@ import type { JSX } from "@solidjs/web";
 import { revalidated, useRead } from "../lib/read";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
-import { canFleet, can, useMe } from "../lib/auth";
+import { canChangePlatform, canFleet, useMe } from "../lib/auth";
 import { entityLabel } from "../lib/entities";
 import { effectiveServiceHoursQuery, hoursSummary, platformServiceHoursQuery, schedulesQuery, setPlatformServiceHours } from "../lib/schedule";
 import { bindSelectValue } from "../lib/selectvalue";
@@ -11,13 +11,14 @@ import { describeError } from "../lib/format";
 
 // PlatformServiceHours (#4172): the service hours the whole install is on
 // when no location or system names one. It sits with the platform's other
-// install-wide choices, on Settings. It can be replaced and never removed. Whoever
-// may read the platform sees it; setting it needs platform:update held over the
-// whole install, the same pair the server asks.
-export default function PlatformServiceHours(): JSX.Element {
+// install-wide choices, on Settings. It can be replaced and never removed. Seeing it
+// needs platform:read, and setting it platform:update, both from a grant over the
+// whole install, as the server asks. The picker shows only while the page is
+// being edited, like every other setting there.
+export default function PlatformServiceHours(props: { editing: boolean }): JSX.Element {
   const me = useMe();
-  const mayRead = () => can(me.data, "platform", "read");
-  const mayEdit = () => can(me.data, "platform", "update") && canFleet(me.data, "platform", "update");
+  const mayRead = () => canFleet(me.data, "platform", "read");
+  const mayEdit = () => props.editing && canChangePlatform(me.data, "update");
   const assignment = useRead(platformServiceHoursQuery, () => mayRead() && ([] as const));
   const schedules = useRead(schedulesQuery, () => mayRead() && ([] as const));
   const current = () => (schedules.data ?? []).find((s) => s.name === assignment.data?.schedule.name);

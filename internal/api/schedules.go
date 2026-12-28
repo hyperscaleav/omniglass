@@ -282,8 +282,11 @@ func registerScheduleRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Method:      http.MethodGet,
 		Path:        "/platform/service-hours",
 		Summary:     "Get the platform's service hours",
-		Description: "Returns the schedule the platform's service hours use, the floor every location without nearer service hours inherits. A new install starts on the built-in always. Gated by platform:read.",
+		Description: "Returns the schedule the platform's service hours use, the floor every location without nearer service hours inherits. A new install starts on the built-in always. Gated by platform:read from a grant over the whole install.",
 	}, "platform", "read"), func(ctx context.Context, _ *struct{}) (*serviceHoursOutput, error) {
+		if !a.readsPlatformFleetWide(ctx) {
+			return nil, huma.Error403Forbidden("forbidden")
+		}
 		as, err := gw.GetPlatformServiceHours(ctx)
 		if err != nil {
 			return nil, mapScheduleErr(err)
@@ -296,9 +299,9 @@ func registerScheduleRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Method:      http.MethodPut,
 		Path:        "/platform/service-hours",
 		Summary:     "Set the platform's service hours",
-		Description: "Sets the schedule the service hours of every location use when no location or system above it names one. The platform always has one, so it is replaced and never removed. Audited. Gated by platform:update held with an all-scope grant: a grant at one location does not reach it.",
+		Description: "Sets the schedule the service hours of every location use when no location or system above it names one. The platform always has one, so it is replaced and never removed. Audited. Gated by platform:update from a grant over the whole install.",
 	}, "platform", "update"), func(ctx context.Context, in *setPlatformServiceHoursInput) (*serviceHoursOutput, error) {
-		as, err := gw.SetServiceHours(ctx, actorID(ctx), "platform", "", in.Body.Schedule, scope.Set{}, scope.Set{}, a.canPlatform(ctx, "update") && a.scopeFor(ctx, "platform", "update").All)
+		as, err := gw.SetServiceHours(ctx, actorID(ctx), "platform", "", in.Body.Schedule, scope.Set{}, scope.Set{}, a.canPlatform(ctx, "update"))
 		if err != nil {
 			return nil, mapServiceHoursErr(err)
 		}
@@ -409,7 +412,7 @@ func mapServiceHoursErr(err error) error {
 	case errors.Is(err, storage.ErrServiceHoursNotFound):
 		return huma.Error404NotFound("no service hours set here")
 	case errors.Is(err, storage.ErrServiceHoursForbidden):
-		return huma.Error403Forbidden("setting the platform's service hours needs platform:update with an all-scope grant")
+		return platformForbidden("update")
 	case errors.Is(err, storage.ErrLocationNotFound), errors.Is(err, storage.ErrLocationForbidden):
 		return mapLocationErr(err)
 	case errors.Is(err, storage.ErrSystemNotFound), errors.Is(err, storage.ErrSystemForbidden):

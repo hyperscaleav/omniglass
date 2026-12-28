@@ -142,8 +142,8 @@ export default function Settings() {
         <div class="alert alert-error text-sm" role="alert">{pageErr()}</div>
       </Show>
 
-      {/* The schedule the install is on (#4172): an install-wide choice, read with platform:read. */}
-      <PlatformServiceHours />
+      {/* The schedule the install is on (#4172): an install-wide choice. */}
+      <PlatformServiceHours editing={editing()} />
 
       <PageGate query={settings} section="Settings" needs={["settings:read"]} loading="Loading settings.">
       <Show when={settings.data}>
