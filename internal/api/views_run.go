@@ -310,7 +310,7 @@ type viewEventBody struct {
 }
 
 type viewLogBody struct {
-	Entity        string                 `json:"entity" doc:"The writing component's uuid"`
+	Entity        string                 `json:"entity" doc:"The uuid of the component or system the line is about"`
 	ID            int64                  `json:"id"`
 	TS            time.Time              `json:"ts" doc:"The time the line carried, else its arrival"`
 	ReceivedAt    *time.Time             `json:"received_at,omitempty" doc:"When the server received the line, the order the read pages in"`
@@ -322,8 +322,8 @@ type viewLogBody struct {
 	Attributes    json.RawMessage        `json:"attributes,omitempty"`
 	Labels        json.RawMessage        `json:"labels,omitempty" doc:"History rows only"`
 	CorrelationID string                 `json:"correlation_id,omitempty" doc:"History rows only"`
-	ManagedBy     *upstreamComponentBody `json:"managed_by,omitempty" doc:"The component that manages the writer and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line the component reported itself, and when scheduled_by is set"`
-	ScheduledBy   *upstreamComponentBody `json:"scheduled_by,omitempty" doc:"The component that schedules the writer and the line came through (#3739), named as managed_by names its component. Absent otherwise"`
+	ManagedBy     *upstreamComponentBody `json:"managed_by,omitempty" doc:"The component that manages what the line is about and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line a component reported itself, and when scheduled_by is set"`
+	ScheduledBy   *upstreamComponentBody `json:"scheduled_by,omitempty" doc:"The component that schedules what the line is about and the line came through (#3739), named as managed_by names its component. Absent otherwise"`
 	// upstreamID is the upstream component's id as the store kept it;
 	// fillViewUpstreams turns it into ManagedBy or ScheduledBy.
 	upstreamID string

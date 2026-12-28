@@ -1,7 +1,8 @@
 -- migrate:up
 
 -- The check and the indexes of a system's log lines (#3772). Each reads the
--- whole table once: reads go on meanwhile, and writes to it wait.
+-- whole table once. Writes to log_line wait until this commits, and from the
+-- drop of the reported-lines index, reads of it wait too.
 ALTER TABLE public.log_line VALIDATE CONSTRAINT log_line_subject_check;
 
 -- One system's lines, newest first. Partial, as the next, so a line about a

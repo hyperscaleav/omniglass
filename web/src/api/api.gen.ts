@@ -11971,19 +11971,19 @@ export type ViewLogBody = {
   attributes?: unknown;
   /** History rows only */
   correlation_id?: string;
-  /** The writing component's uuid */
+  /** The uuid of the component or system the line is about */
   entity: string;
   facility?: string;
   id: number;
   instance?: string;
   /** History rows only */
   labels?: unknown;
-  /** The component that manages the writer and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line the component reported itself, and when scheduled_by is set */
+  /** The component that manages what the line is about and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line a component reported itself, and when scheduled_by is set */
   managed_by?: UpstreamComponentBody;
   message: string;
   /** When the server received the line, the order the read pages in */
   received_at?: string;
-  /** The component that schedules the writer and the line came through (#3739), named as managed_by names its component. Absent otherwise */
+  /** The component that schedules what the line is about and the line came through (#3739), named as managed_by names its component. Absent otherwise */
   scheduled_by?: UpstreamComponentBody;
   severity?: string;
   /** The channel it arrived on */
