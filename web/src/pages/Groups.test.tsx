@@ -466,6 +466,16 @@ describe("staged changes to a group and a tab switch", () => {
     expect(writes(server)).toEqual([]);
   });
 
+  // The box forgot the pick when its options were built again, while the page still
+  // held it: Add then put in a person who was not shown.
+  it("keeps showing the member who is picked but not added yet", async () => {
+    const server = await edit({ members: [] });
+    const picker = () => screen.getByText("Add a member...").closest("select")! as HTMLSelectElement;
+    fireEvent.change(picker(), { target: { value: alice.id } });
+    await comeBack(server);
+    expect(picker().value).toBe(alice.id);
+  });
+
   it("does not remove a member who is already gone", async () => {
     const server = await edit();
     fireEvent.click(within(row("alice")).getByLabelText("Remove"));
