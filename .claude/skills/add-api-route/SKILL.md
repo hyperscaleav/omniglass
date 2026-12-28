@@ -73,7 +73,7 @@ jq -r '.paths | keys[]' api/openapi.json | grep -o ':[A-Za-z]*$' | sort | uniq -
 A verb already on that list means the same thing everywhere it appears. A released route you
 replace stays as a working alias: wrap it in `deprecatedFor("<METHOD /path of the replacement>",
 huma.Operation{...})`, which marks it `deprecated`, stamps `x-replaced-by` and says so in its
-description, and the PR carries a `BREAKING CHANGE:` footer.
+description, and the PR title carries a `!`, with a `BREAKING CHANGE:` line in its text.
 
 ## The Storage Gateway (the only DB path)
 
