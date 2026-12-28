@@ -72,11 +72,6 @@ import (
 // and the new verdicts are recorded in one. So the L term is gone: a raise or
 // a clear costs 23 statements however many rooms, buildings and campuses sit
 // above the systems it moves, and the pin below holds that constant.
-//
-// Amended (#4061): 24. A location counts the systems inside the systems in it,
-// and finding them is one read of its own, whatever their number (systemsAt).
-// It is not part of the read of their health: together, Postgres took the whole
-// for a costly query and compiled it on every call, which was slower than both.
 
 // alarmProbe is a fleet whose two growth dimensions are set independently:
 // `staffs` systems, spread across `roomsN` rooms under one building under one
@@ -202,8 +197,7 @@ func TestAlarmRecomputeCostIsFlatInAlarmCount(t *testing.T) {
 	// members' alarms, two fewer (#3697).
 	// The ancestor locations are one batch of statements (#3366), so the
 	// ceiling is the cost at every shape, not the cost at the smallest one.
-	// Finding the systems at those locations is a read of its own (#4061).
-	const ceiling = 24
+	const ceiling = 23
 	const correlation = 0
 
 	quiet, qc := alarmProbe(t, 1, 1)
@@ -237,10 +231,9 @@ func TestAlarmRecomputeCostIsFlatInAlarmCount(t *testing.T) {
 // It is now a constant. The staffed systems were already one batch (#3447:
 // their locks, their own open alarms, #3204, and their recorded health are a
 // statement each whatever their number). The locations are one batch too
-// (#3366): their locks in one statement, the systems at them in one (#4061),
-// their children's recorded health in one, and their records in one, with the
-// rollup between levels folded in Go,
-// so a deep chain costs no more than a shallow one. The five statements the
+// (#3366): their locks in one statement, their children's recorded health in
+// one, and their records in one, with the rollup between levels folded in Go,
+// so a deep chain costs no more than a shallow one. The four statements the
 // batch costs are the same at one room and at three, over one slot and over six.
 //
 // The number is held as one value, the way the equation it replaced was, so a
@@ -260,14 +253,13 @@ func TestAlarmRecomputeCostIsFlatInTheOwnersItTouches(t *testing.T) {
 			// transition so a fleet component skips the shipped rule's facts.
 			// A raise's root choosing nets zero (#3632): its one read balances
 			// the component lookup its recompute no longer makes (#3102).
-			// The ancestor locations add five statements in all, whatever their
-			// number (#3366): their locks, the systems at them (#4061), their
-			// children's recorded health,
+			// The ancestor locations add four statements in all, whatever their
+			// number (#3366): their locks, their children's recorded health,
 			// the records' own lock (taken again, free since it is held) and
 			// the records.
-			const want = 19 + 5
+			const want = 19 + 4
 			if raise != want || clear != want {
-				t.Errorf("the alarm recompute cost %d statements to raise and %d to clear with %d slots filled over %d ancestor locations, want %d to raise and %d to clear whatever the slots and locations (19, #674, #3447's batched systems, #3204's system alarm read, #618's savepointed action rule read and #1987's platform flag, and the five #3366's batched locations cost, #4061's read of the systems at them among them; a raise's root choosing nets zero, #3632).\n"+
+				t.Errorf("the alarm recompute cost %d statements to raise and %d to clear with %d slots filled over %d ancestor locations, want %d to raise and %d to clear whatever the slots and locations (19, #674, #3447's batched systems, #3204's system alarm read, #618's savepointed action rule read and #1987's platform flag, and the four #3366's batched locations cost; a raise's root choosing nets zero, #3632).\n"+
 					"If a term grew with the owners, the write path got worse in a dimension nothing else measures: a lock, a read or a record is being made one owner at a time again.",
 					raise, clear, tc.staffs, tc.rooms+2, want, want)
 			}

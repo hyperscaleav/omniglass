@@ -49,8 +49,7 @@ an alarm on a system, raised by a system event rule
   reported the system does not count as in the slot yet.
 - A fault reaches its system's health only through an alarm on the system. The shipped rules pass
   component and service alarms up. The system takes the worst of its open alarms; a location takes the worst across
-  its subtree. A system inside another, with no location of its own, counts at the location the outer
-  one is at, however deep it sits.
+  its subtree.
 
 A component's health and a system's are made the same way, from their alarms
 ([ADR-3331](/developer/architecture/decisions/adr-3331/), amending
@@ -260,13 +259,9 @@ health commit together or not at all:
 | change a slot's quorum, or one system's override of it | the same staffing crosses a different line |
 | create a system | its opening health starts its history |
 | change the standard a system conforms to | its inherited slot set is swapped, its staffing carried onto the slots that remain |
-| move a system to another location | the contribution moves, so both locations recompute; the systems inside it with no location of their own move with it |
-| give a system another parent | with no location of its own, it is now where the new outer system is, so both locations recompute |
+| move a system to another location | the contribution moves, so both locations recompute |
 | move a location under another parent | its subtree's contribution moves, so both ancestor chains recompute |
-| delete a system | the location it was at may have just improved |
-
-A system that stays where it was, such as one with a location of its own that gets a new parent, moves no
-health.
+| delete a system | the location it sat in may have just improved |
 
 The location a system or a location **left** is named explicitly, because a recovery is a transition as real
 as a failure. A location holding anything cannot be deleted, so a deletable location is empty and needs
@@ -300,9 +295,7 @@ move and recomputes them together at its end, as a composite write does.
 ### A location rolls up from its children
 
 A location's recorded health is the worst of its **direct children's recorded health**: the systems in
-it and the locations under it, one latest row each. The systems in it are those with it as their own location, and
-those inside them with none of their own, at any depth (the same rule every page uses to say
-[where a system is](/user-guide/basics/fleet/)).
+it and the locations under it, one latest row each.
 That equals the worst over its whole subtree, because the rollup is worst-wins and each child location
 already holds the worst of its own. A write pays for the chain it touches, not for the fleet under each
 location. It holds only while every child is current, so a recompute locks its whole chain first, then
@@ -329,16 +322,6 @@ rules run. The rest of the fleet does not wait for it.
 A component's, system's or location's health changes only where the new rules say it should, for example
 a Warning no longer degrades it, and a component in no slot now moves its system
 ([ADR-3331](/developer/architecture/decisions/adr-3331/)).
-
-### Location health recorded before nested systems counted
-
-An older release left a system inside another out of its location's health, so an upgraded install can
-hold a location recorded healthy over a system that is down. Each time a server starts, it works out
-once the health of every location with such a system in it, of every location recorded as less than
-healthy, and of the locations above them. Where the
-last recorded health is wrong, it records a new transition at that time. It changes no row already in
-the history, so the time before the upgrade still reads as it was recorded. While an older server still
-runs beside a new one, it can record the old answer again, and the next start puts it right.
 
 ## Reading health
 
@@ -392,8 +375,8 @@ the system's health is named to every reader too: `root_alarm` names that compon
 reader sees what is hurting the system
 ([ADR-3869](/developer/architecture/decisions/adr-3869/)).
 
-**A location's explanation** is its health plus every system beneath it with its own health and where it
-is: a map, not a duplicated explanation. The map follows the caller's system read scope, so it names exactly the
+**A location's explanation** is its health plus every system beneath it with its own health: a map, not
+a duplicated explanation. The map follows the caller's system read scope, so it names exactly the
 systems the caller can list and open, while the health is the same for everyone who may read the
 location, folded over every system beneath it. **A component's** is the same envelope with no slots and no systems.
 
@@ -412,6 +395,7 @@ reads as the grey of an unknown health
 
 - **A half-built system reads healthy.** A system with empty slots reads `healthy` while the Warning from `system-incomplete` is open, and the Warning can notify anyone who asked to hear about Warnings. A "not in service" state will stop that. Tracked in [#3648](https://github.com/hyperscaleav/omniglass/issues/3648).
 - **Stale and unmeasured members.** A stale or never-measured member does not show in its system's health: `unknown` is a reading on the component's own reads and never enters the rollup. Tracked in [#2608](https://github.com/hyperscaleav/omniglass/issues/2608).
+- **A location counts only the systems placed in it.** A system inside another, with no location of its own, shows at the outer system's location but is not in that location's health. Tracked in [#4061](https://github.com/hyperscaleav/omniglass/issues/4061).
 - **No alarm belongs to a location.** An alarm is owned by a component or a system; a location's health comes only from the systems under it. Tracked in [#3659](https://github.com/hyperscaleav/omniglass/issues/3659).
 - **No fleet top, service levels or KPIs.** The rollup ends at a top location. There is no `global` owner, no service level target (SLO, SLA) and no KPI set; availability over a window is a system rule's fold of experienced availability, with no attributable availability or minutes lost by root. Tracked in [#2607](https://github.com/hyperscaleav/omniglass/issues/2607).
 
