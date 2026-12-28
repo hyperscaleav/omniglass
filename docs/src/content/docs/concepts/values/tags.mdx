@@ -46,6 +46,9 @@ The vocabulary stays curated while tagging stays routine. Reading rides the view
   distinct values already in use (`GET /tags/{name}:values`); a non-empty set is enforced on the
   binding write and refused with a 422 otherwise.
 
+An update to a key changes only the fields it sends. Send an empty list to clear `applies_to` or
+`allowed_values`.
+
 ## Values resolve union-on-key, shadow-on-value
 
 An entity's effective tags resolve down the [cascade](/concepts/values/cascade/), whose chain and

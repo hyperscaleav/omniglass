@@ -13639,12 +13639,12 @@ export type UpdateTagInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * The value enum a bound value must belong to; omit for free text
+     * The value enum a bound value must belong to; an empty list makes it free text; omit to leave unchanged
      * @nullable
      */
   allowed_values?: string[] | null;
   /**
-     * Entity kinds this key may bind to; omit for universal
+     * Entity kinds this key may bind to; an empty list makes it universal; omit to leave unchanged
      * @nullable
      */
   applies_to?: string[] | null;
@@ -13653,7 +13653,7 @@ export type UpdateTagInputBody = {
      * @maxLength 200
      */
   label?: string;
-  /** Whether bindings cascade to descendants; defaults true */
+  /** Whether bindings cascade to descendants; omit to leave unchanged */
   propagates?: boolean;
 };
 
@@ -33884,7 +33884,7 @@ export const getUpdateTagUrl = (name: string,) => {
 }
 
 /**
- * Replaces a key's governance fields (applies_to, propagates) and patches its label; the name is fixed. Gated by tag:update (all-scope).
+ * Patches a key's label and governance fields; the name is fixed. The fields present in the body change and the rest are left alone; an empty list or string clears. Gated by tag:update (all-scope).
  * @summary Update a tag key
  */
 export const updateTag = async (name: string,
