@@ -142,14 +142,14 @@ func systemFiringEvent(ctx context.Context, tx pgx.Tx, r *SystemEventRule, syste
 	}
 	if err := tx.QueryRow(ctx, `select f.fire_event_id, f.since, coalesce(
 			(select e.id from event e where e.id = f.fire_event_id),
-			(select e.id from event e join event_type t on t.id = e.event_type_id
+			(select e.id from event e
 				where e.system_id = f.system_id and e.ts = f.since and e.attributes ->> 'rule_id' = f.rule_id::text
 				order by coalesce(e.attributes -> 'slots', '{}') @> (
 						select coalesce(jsonb_object_agg(m.slot, coalesce(c.name, s.name)), '{}') from unnest($4::text[], $5::text[]) as m(slot, id)
 						left join component c on c.id = m.id::uuid left join system s on s.id = m.id::uuid) desc,
-					t.name = $6 desc, e.id desc limit 1))
+					e.event_type_id = (select r.fire_event_type_id from system_event_rule r where r.id = f.rule_id) desc, e.id desc limit 1))
 		from system_event_rule_firing f where f.rule_id = $1::uuid and f.system_id = $2::uuid and f.identity = $3`,
-		r.ID, systemID, identity, textArray(slots), textArray(members), r.FireEventType).Scan(&kept, &since, &found); errors.Is(err, pgx.ErrNoRows) {
+		r.ID, systemID, identity, textArray(slots), textArray(members)).Scan(&kept, &since, &found); errors.Is(err, pgx.ErrNoRows) {
 		return 0, nil
 	} else if err != nil {
 		return 0, fmt.Errorf("storage: the event rule %s fired with on system %s: %w", r.Name, systemID, err)

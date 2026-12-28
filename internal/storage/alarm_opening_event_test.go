@@ -19,6 +19,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -86,7 +87,11 @@ func TestAHandRaiseAndClearEachWriteAnEvent(t *testing.T) {
 func TestAHandRaiseWithAnOperatorsTypeOfTheSameName(t *testing.T) {
 	t.Parallel()
 	r := newTransitionRig(t)
+	mustExec(t, r.f.conn, `delete from event_type where name = 'alarm-raised'`)
 	mustExec(t, r.f.conn, `insert into event_type (name, namespace) values ('alarm-raised', 'local')`)
+	if err := seed.Run(r.ctx, r.f.gw); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := r.f.gw.RaiseAlarm(r.ctx, "", "bar-1", storage.AlarmSpec{Severity: "high", Message: "m"}); err != nil {
 		t.Fatal(err)
 	}

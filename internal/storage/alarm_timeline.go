@@ -106,7 +106,7 @@ func (p *PG) AlarmTimeline(ctx context.Context, componentID, alarmID string, vie
 				'' as channel, false as personal, '' as recipient, '' as rid
 			from event e join event_type t on t.id = e.event_type_id
 			where e.alarm_id = $1::uuid
-			  and not (t.name = any($3) and exists (select 1 from audit_log d
+			  and not (t.namespace = 'builtin' and t.name = any($3) and exists (select 1 from audit_log d
 				where d.resource = 'alarm' and d.resource_id = $2 and d.verb in ('create', 'update') and d.ts = e.ts))
 			union all
 			select l.ts, 'audit', l.verb, coalesce(l.actor_username, ''), '', '', coalesce(l.new->>'Message', ''), 1, l.seq,
