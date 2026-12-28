@@ -203,5 +203,5 @@ export async function recoverFromMovedName(
 ): Promise<string> {
   if (draftedNameMoved(e) === null) return describeError(e);
   await refetch();
-  return `${describeError(e)} The name below now shows what is free; create again to take it.`;
+  return `${describeError(e)} The name below now shows what is free.`;
 }

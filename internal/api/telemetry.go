@@ -153,6 +153,7 @@ func registerTelemetryRoutes(api huma.API, a *authenticator, gw storage.Gateway,
 		Method:        http.MethodPost,
 		Path:          "/telemetry:push",
 		DefaultStatus: http.StatusAccepted,
+		Metadata:      map[string]any{keepZeroBytes: true},
 		Summary:       "Push telemetry for a component",
 		Description: "Accepts per-lane observations (metrics, properties, events) and raw log lines for one component and " +
 			"publishes them onto the ingest lane. Each lane validates against its own catalog: an unregistered name is " +

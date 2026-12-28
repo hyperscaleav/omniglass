@@ -848,6 +848,10 @@ type Gateway interface {
 	// PruneRecords is retention for the records a service reported that were
 	// never linked to anything: with all they sent, once silent since before.
 	PruneRecords(ctx context.Context, before time.Time, limit int) (int64, error)
+	// PruneUnmatchedRecords takes the records not heard since before off their
+	// services' unmatched lists, and lets go of those no link ever named that
+	// keep nothing, up to limit rows at once.
+	PruneUnmatchedRecords(ctx context.Context, before time.Time, limit int) (int64, error)
 	// ComparedRecordFields is the fields kept with each record a service
 	// reports, for the ingest to keep beside its catalog.
 	ComparedRecordFields(ctx context.Context) (map[string]bool, error)

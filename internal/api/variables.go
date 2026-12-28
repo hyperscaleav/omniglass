@@ -208,6 +208,9 @@ func registerVariableRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 			return nil, e
 		}
 		if err != nil {
+			if e := platformRowForbidden(err, "variable", "create"); e != nil {
+				return nil, e
+			}
 			return nil, mapVariableErr(err)
 		}
 		return &variableOutput{Body: toVariableBody(v)}, nil
@@ -237,6 +240,9 @@ func registerVariableRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 			return nil, e
 		}
 		if err != nil {
+			if e := platformRowForbidden(err, "variable", "update"); e != nil {
+				return nil, e
+			}
 			return nil, mapVariableErr(err)
 		}
 		return &variableOutput{Body: toVariableBody(v)}, nil
@@ -254,6 +260,9 @@ func registerVariableRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 			a.scopeFor(ctx, "variable", "read"), a.scopeFor(ctx, "variable", "delete"),
 			a.canPlatform(ctx, "delete")); err != nil {
 			if e := a.variableInUse(ctx, gw, err); e != nil {
+				return nil, e
+			}
+			if e := platformRowForbidden(err, "variable", "delete"); e != nil {
 				return nil, e
 			}
 			return nil, mapVariableErr(err)

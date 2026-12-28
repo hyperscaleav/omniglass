@@ -299,6 +299,13 @@
    "family": "OMNIGLASS_SETTING__"
   },
   {
+   "key": "OMNIGLASS_SETTING__RETENTION__UNMATCHED_RECORD_DAYS",
+   "default": "7",
+   "scope": "server",
+   "doc": "Days a record that no live link names stays on its service's unmatched list after it was last heard, then goes, entirely when nothing it sent is stored; what it did send is kept as metrics, properties and logs are; at least 2, since when a record was last heard is kept to within a day",
+   "family": "OMNIGLASS_SETTING__"
+  },
+  {
    "key": "OMNIGLASS_SETTING__RETENTION__LOG_DEBUG_DAYS",
    "default": "3",
    "scope": "server",

@@ -71,6 +71,29 @@ func TestLatencyQuantileWithinOneBucket(t *testing.T) {
 	}
 }
 
+// Two runs whose p95 sits a hair either side of a bucket's edge read almost the
+// same. The bucket's midpoint put them a whole bucket apart, about 10%, which is
+// half the speed check's tolerance (#4155).
+func TestLatencyQuantileDoesNotJumpAtABucketEdge(t *testing.T) {
+	lo, hi := LatencyBucketBounds(100)
+	mid := uint64((lo + hi) / 2)
+	read := func(above int) float64 {
+		var h LatencyHistogram
+		for i := range 1000 {
+			us := mid
+			if i < above {
+				us = uint64(hi) + 1
+			}
+			h.Record(time.Duration(us) * time.Microsecond)
+		}
+		return LatencyQuantile(h.Counts(), 0.95)
+	}
+	under, over := read(49), read(51)
+	if over < under || (over-under)/under > 0.01 {
+		t.Fatalf("p95 went from %v to %v us when 2 in 1000 samples crossed the edge", under, over)
+	}
+}
+
 func TestHighWaterRingKeepsTheMaxPerEpochAndForgetsOldOnes(t *testing.T) {
 	var r HighWaterRing
 	r.Observe(100, 3)
