@@ -1,4 +1,5 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
+import { changedFields, hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import Page from "../components/Page";
 import { revalidated, useRead } from "../lib/read";
@@ -133,13 +134,16 @@ function SecretBladeBody(p: { id: string }): JSX.Element {
 
   // Fill the drafts from the row as it stands; bound below, the slot runs this
   // on entering edit and again on reseed (#748).
+  // The fields as the form opened, which a save compares with (#4182).
+  let opened: { label: string; fields: Record<string, string> } = { label: "", fields: {} };
   const seedDrafts = () => {
     const seed: Record<string, string> = {};
     for (const f of secret()?.fields ?? []) seed[f.name] = f.secret ? "" : f.value;
-    setInputs(seed);
     // The RAW column, never entityLabel: seeding the editor with the fallback
     // would turn "no label" into a label the operator never typed.
-    setLabel(secret()?.label ?? "");
+    opened = { label: secret()?.label ?? "", fields: seed };
+    setInputs(opened.fields);
+    setLabel(opened.label);
     setErr(null);
   };
 
@@ -160,13 +164,15 @@ function SecretBladeBody(p: { id: string }): JSX.Element {
   async function save() {
     const s = secret();
     if (!s) return;
-    // Send only the fields the operator filled; a blank secret field is left
-    // unchanged (the server merges over the stored value).
-    const fields: Record<string, string> = {};
-    for (const [k, v] of Object.entries(inputs())) if (v !== "") fields[k] = v;
+    // Only the fields the operator changed: the server merges over the stored
+    // value, so a secret field left blank is left alone, and a plain field
+    // emptied is sent emptied.
+    const fields = changedFields(opened.fields, inputs()) as Record<string, string>;
+    const body: { fields?: Record<string, string>; label?: string } = changedFields({ label: opened.label }, { label: label() });
+    if (hasChanges(fields)) body.fields = fields;
     setErr(null);
     try {
-      await updateSecret(s.id, { fields, label: label() });
+      if (hasChanges(body)) await updateSecret(s.id, body);
       await revalidated(secretsQuery.key);
     } catch (e) {
       setErr(describeError(e));

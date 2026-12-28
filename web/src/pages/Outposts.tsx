@@ -1,4 +1,5 @@
 import { createIdentity } from "../lib/entities";
+import { changedFields, hasChanges } from "../lib/changes";
 import Page from "../components/Page";
 import LocationPath from "../components/LocationPath";
 import { pathOf } from "../lib/location_path";
@@ -226,12 +227,15 @@ function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput)
   const [label, setLabel] = createSignal("");
   const [description, setDescription] = createSignal("");
   const [location, setLocation] = createSignal("");
+  // The fields as the form opened, which a save compares with (#4182).
+  let opened = { label: "", description: "", location: "" };
   createEffect(
     () => [n(), edit.editing()] as const,
     ([outpost]) => {
-      setLabel(outpost?.label ?? "");
-      setDescription(outpost?.description ?? "");
-      setLocation(outpost?.location ?? "");
+      opened = { label: outpost?.label ?? "", description: outpost?.description ?? "", location: outpost?.location ?? "" };
+      setLabel(opened.label);
+      setDescription(opened.description);
+      setLocation(opened.location);
       setErr(null);
     },
   );
@@ -241,7 +245,9 @@ function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput)
     if (!outpost) return;
     setErr(null);
     try {
-      await updateOutpost(outpost.name, { label: label().trim(), description: description().trim(), location: location() });
+      const wire = (f: typeof opened) => ({ label: f.label.trim(), description: f.description.trim(), location: f.location });
+      const changed = changedFields(wire(opened), wire({ label: label(), description: description(), location: location() }));
+      if (hasChanges(changed)) await updateOutpost(outpost.name, changed);
       await revalidated(outpostsQuery.key);
     } catch (e) {
       setErr(describeError(e));

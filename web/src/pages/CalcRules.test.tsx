@@ -579,3 +579,19 @@ describe("Calc rules page", () => {
     expect(reqs.find((r) => r.method === "DELETE")!.url).toMatch(/\/system-calc-rules\/local\/room-mean$/);
   });
 });
+
+describe("saving a calc rule (#4182)", () => {
+  it("sends nothing when nothing changed", async () => {
+    const reqs = routes();
+    await mount();
+    fireEvent.click(screen.getByText("Room mean"));
+    await blade();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await current.settle();
+    const submit = screen.getByText("Save rule").closest("button") as HTMLButtonElement;
+    await waitFor(() => expect(submit.disabled).toBe(false));
+    fireEvent.click(submit);
+    await current.settle();
+    expect(reqs.filter((r) => r.method === "PATCH")).toEqual([]);
+  });
+});

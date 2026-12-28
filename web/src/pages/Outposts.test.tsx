@@ -358,3 +358,16 @@ describe("Outposts page", () => {
     expect(name.value).toBe("edge-hq-1");
   });
 });
+
+describe("saving an outpost (#4182)", () => {
+  it("sends nothing when nothing changed", async () => {
+    const { server } = await mount(owner, false, { "PATCH /outposts/edge-hq": {} });
+    fireEvent.click(screen.getByText("HQ Edge Outpost"));
+    const blade = await screen.findByRole("dialog");
+    fireEvent.click(await within(blade).findByLabelText("Edit"));
+    await server.settle();
+    fireEvent.click(within(blade).getByText("Save"));
+    await server.settle();
+    expect(server.calls.filter((c) => c.method === "PATCH")).toEqual([]);
+  });
+});

@@ -1,3 +1,4 @@
+import { revalidate as refetch } from "@solidjs/router";
 import { describe, it, expect } from "vitest";
 import { render, fireEvent, flush, screen, waitFor } from "../testing/render";
 import { CreateEndpointForm, endpointBlade, endpointCreateBlade } from "./endpointBlades";
@@ -266,6 +267,26 @@ describe("endpoint edit blade, driver-attached", () => {
     await waitFor(() => expect(bodies.length).toBe(1));
     expect(bodies[0]).toEqual({ inputs: { port: "23" } });
     expect(screen.queryByText(/re-attach/i)).toBeNull();
+  });
+
+  it("leaves what someone else changed while the edit was open (#4182)", async () => {
+    const bodies: unknown[] = [];
+    let port = "2399";
+    const slot = await mountEdit({
+      "/endpoints": () => ({ endpoints: [{ ...row, inputs: { ...row.inputs, port } }] }),
+      "PATCH /endpoints/{endpoint}": (req: Req) => {
+        bodies.push(req.body);
+        return row;
+      },
+    });
+    await screen.findByLabelText("port");
+    port = "8023";
+    refetch();
+    await new Promise((r) => setTimeout(r, 0));
+    fireEvent.input(screen.getByPlaceholderText("Control processor"), { target: { value: "Mine" } });
+    await slot.save();
+    await waitFor(() => expect(bodies.length).toBe(1));
+    expect(bodies[0]).toEqual({ label: "Mine" });
   });
 
   it("a cleared input is sent empty, so the server clears it (or refuses a required one)", async () => {

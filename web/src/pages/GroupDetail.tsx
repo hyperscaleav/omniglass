@@ -1,4 +1,5 @@
 import { entityLabel } from "../lib/entities";
+import { changedFields, hasChanges } from "../lib/changes";
 import { createEffect, createMemo, createSignal, Show } from "solid-js";
 import { query, useSearchParams } from "@solidjs/router";
 import { revalidated, useRead } from "../lib/read";
@@ -66,10 +67,13 @@ export function GroupDetail(props: { id: string }) {
 
   // Seed the profile inputs from the group when edit mode opens (untracked on the
   // group data, so a background refetch does not clobber in-progress edits).
+  // The fields as the form opened, which a save compares with (#4182).
+  let opened = { label: "", description: "" };
   createEffect(() => edit.editing(), (isEditing) => {
     if (isEditing) {
-      setLabel(group.data?.label ?? "");
-      setDescription(group.data?.description ?? "");
+      opened = { label: group.data?.label ?? "", description: group.data?.description ?? "" };
+      setLabel(opened.label);
+      setDescription(opened.description);
     }
   });
 
@@ -123,9 +127,10 @@ export function GroupDetail(props: { id: string }) {
     save: async () => {
       setErr(null);
       try {
-        if (label() !== (group.data?.label ?? "") || description() !== (group.data?.description ?? "")) {
-          await updateGroup(props.id, { label: label().trim() || undefined, description: description().trim() || undefined });
-        }
+        // An emptied field is sent empty, which clears it (#4183).
+        const wire = (f: typeof opened) => ({ label: f.label.trim(), description: f.description.trim() });
+        const changed = changedFields(wire(opened), wire({ label: label(), description: description() }));
+        if (hasChanges(changed)) await updateGroup(props.id, changed);
         for (const id of pendRemove()) await removeGroupMember(props.id, id);
         for (const id of pendAdd()) await addGroupMember(props.id, id);
         for (const id of pendMapRemove()) await deleteGroupMapping(props.id, id);

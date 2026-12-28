@@ -1,4 +1,5 @@
 import { createIdentity, entityLabel } from "../lib/entities";
+import { changedFields, hasChanges } from "../lib/changes";
 import { For, Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { revalidated, useRead } from "../lib/read";
@@ -238,12 +239,20 @@ function CommandTypeBladeBody(p: { name: string }): JSX.Element {
 
   // Fill the drafts from the row as it stands; bound below, the slot runs this
   // on entering edit and again on reseed (#748).
+  // The fields as the form opened, which a save compares with (#4182).
+  const fieldsOf = (r?: CommandTypeRow) => ({
+    label: r?.label ?? "",
+    description: r?.description ?? "",
+    settle_window_seconds: r?.settle_window_seconds ?? 0,
+    target: joinTarget(r),
+  });
+  let opened = fieldsOf();
   const seedDrafts = () => {
-    const r = row();
-    setLabel(r?.label ?? "");
-    setDescription(r?.description ?? "");
-    setSettle(String(r?.settle_window_seconds ?? 0));
-    setTarget(joinTarget(r));
+    opened = fieldsOf(row());
+    setLabel(opened.label);
+    setDescription(opened.description);
+    setSettle(String(opened.settle_window_seconds));
+    setTarget(opened.target);
     setErr(null);
   };
 
@@ -273,14 +282,12 @@ function CommandTypeBladeBody(p: { name: string }): JSX.Element {
       throw new Error("settle window unstated"); // keep the blade in edit mode
     }
     try {
-      // Both target arms ride every save: the chosen arm set, the other
-      // explicitly cleared, so a PATCH can change or clear the target wholesale.
-      // An unstated window sends no window at all, leaving the row's own.
-      await updateCommandType(r, {
-        label: label(), description: description(),
-        settle_window_seconds: w.seconds,
-        ...splitTarget(target()),
-      });
+      // A changed target sends the arms that moved: the chosen one set, the one
+      // it replaces cleared with "". An unstated window sends no window at all,
+      // leaving the row's own.
+      const wire = ({ target, ...rest }: { label: string; description: string; settle_window_seconds?: number; target: string }) => ({ ...rest, ...splitTarget(target) });
+      const changed = changedFields(wire(opened), wire({ label: label(), description: description(), settle_window_seconds: w.seconds, target: target() }));
+      if (hasChanges(changed)) await updateCommandType(r, changed);
       await revalidated(commandTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));

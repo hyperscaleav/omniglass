@@ -1,4 +1,5 @@
 import { createIdentity, entityLabel } from "../lib/entities";
+import { changedFields, hasChanges } from "../lib/changes";
 import Page from "../components/Page";
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
@@ -124,11 +125,14 @@ function VariableBladeBody(p: { id: string }): JSX.Element {
 
   // Fill the drafts from the row as it stands; bound below, the slot runs this
   // on entering edit and again on reseed (#748).
+  // The fields as the form opened, which a save compares with (#4182).
+  let opened = { value: "", label: "" };
   const seedDrafts = () => {
-    setInput(displayValue(variable()?.value));
     // The RAW column, never entityLabel: seeding the editor with the fallback
     // would turn "no label" into a label the operator never typed.
-    setLabel(variable()?.label ?? "");
+    opened = { value: displayValue(variable()?.value), label: variable()?.label ?? "" };
+    setInput(opened.value);
+    setLabel(opened.label);
     setErr(null);
   };
 
@@ -150,15 +154,19 @@ function VariableBladeBody(p: { id: string }): JSX.Element {
     const v = variable();
     if (!v) return;
     setErr(null);
-    let value: unknown;
-    try {
-      value = parseInput(v.value_type as ValueType, input());
-    } catch (e) {
-      setErr(describeError(e));
-      throw e;
+    const changed = changedFields(opened, { value: input(), label: label() });
+    const body: { value?: unknown; label?: string } = {};
+    if (changed.label !== undefined) body.label = changed.label;
+    if (changed.value !== undefined) {
+      try {
+        body.value = parseInput(v.value_type as ValueType, changed.value);
+      } catch (e) {
+        setErr(describeError(e));
+        throw e;
+      }
     }
     try {
-      await updateVariable(v.id, { value, label: label() });
+      if (hasChanges(body)) await updateVariable(v.id, body);
       await revalidated(variablesQuery.key);
     } catch (e) {
       setErr(describeError(e));

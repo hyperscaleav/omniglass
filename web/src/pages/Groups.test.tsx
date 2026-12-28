@@ -1,3 +1,4 @@
+import { revalidate as refetch } from "@solidjs/router";
 import { describe, it, expect, afterEach } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import Groups from "./Groups";
@@ -343,5 +344,48 @@ describe("Groups page chrome (#2447)", () => {
     expect(empty.textContent).toMatch(/grants/i);
     fireEvent.click(within(empty).getByRole("button", { name: /New user group/ }));
     expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
+});
+
+describe("saving a group (#4182, #4183)", () => {
+  async function editing() {
+    const f = await mount();
+    fireEvent.click(screen.getByText("Help Desk"));
+    const blade = await waitFor(() => {
+      const el = asides()[0] as HTMLElement | undefined;
+      if (!el) throw new Error("no blade yet");
+      return el;
+    });
+    await f.server.settle();
+    fireEvent.click(within(blade).getByLabelText("Edit"));
+    await f.server.settle();
+    const save = async () => {
+      fireEvent.click(within(blade).getByRole("button", { name: "Save" }));
+      await f.server.settle();
+    };
+    const sent = () => f.server.calls.filter((c) => c.method === "PATCH").map((c) => c.body);
+    return { ...f, blade, save, sent };
+  }
+
+  it.each([
+    ["label", "Help Desk"],
+    ["description", "Support crew"],
+  ])("sends an emptied %s as emptied", async (field, was) => {
+    const f = await editing();
+    f.server.set("PATCH /user-groups/{group}", group);
+    fireEvent.input(within(f.blade).getByDisplayValue(was), { target: { value: "" } });
+    await f.save();
+    expect(f.sent()).toEqual([{ [field]: "" }]);
+  });
+
+  it("leaves what someone else changed", async () => {
+    const f = await editing();
+    f.server.set("PATCH /user-groups/{group}", group);
+    f.state.rows = [{ ...group, description: "theirs" }];
+    refetch();
+    await f.server.settle();
+    fireEvent.input(within(f.blade).getByDisplayValue("Help Desk"), { target: { value: "Mine" } });
+    await f.save();
+    expect(f.sent()).toEqual([{ label: "Mine" }]);
   });
 });
