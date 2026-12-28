@@ -163,31 +163,65 @@ type EvaluationRange struct {
 // bench's (1, or 0, for the same): the milliseconds are the bench's, the
 // busy share this host's.
 func PriceEvaluationRange(snap CatalogSnapshot, bounds []RateBound, m PhaseModel, systems map[string]int, speed float64) (EvaluationRange, error) {
+	p, err := newRangePricer(snap, bounds, m, speed)
+	if err != nil {
+		return EvaluationRange{}, err
+	}
+	n := map[string]float64{}
+	for name, c := range systems {
+		n[name] = float64(c)
+	}
+	return p.price(n)
+}
+
+// rangePricer holds each standard's work per system, and the platform's, at
+// both ends of the rate bounds, so a fleet of any size is priced without
+// building the standards again.
+type rangePricer struct {
+	m        PhaseModel
+	speed    float64
+	work     map[RangeEnd]map[string]CatalogWork
+	platform map[RangeEnd]CatalogWork
+}
+
+func newRangePricer(snap CatalogSnapshot, bounds []RateBound, m PhaseModel, speed float64) (rangePricer, error) {
 	if len(bounds) == 0 {
-		return EvaluationRange{}, errors.New("no rate bounds to price at")
+		return rangePricer{}, errors.New("no rate bounds to price at")
 	}
 	if speed <= 0 {
 		speed = 1
 	}
 	o := CurrentCatalogOptions()
+	p := rangePricer{m: m, speed: speed, work: map[RangeEnd]map[string]CatalogWork{}, platform: map[RangeEnd]CatalogWork{}}
+	for _, e := range []RangeEnd{RangeLow, RangeHigh} {
+		filled := FillRates(snap, bounds, e)
+		p.work[e] = map[string]CatalogWork{}
+		for name, st := range BuildCatalogStandards(filled) {
+			p.work[e][name] = EstimateCatalogWork(st, o)
+		}
+		p.platform[e] = EstimateCatalogWork(BuildPlatformStandard(filled), o)
+	}
+	return p, nil
+}
+
+// price is the range for systems, a count (not always whole) by standard.
+func (p rangePricer) price(systems map[string]float64) (EvaluationRange, error) {
 	var out EvaluationRange
 	ms := map[RangeEnd]map[string]float64{}
 	for _, e := range []RangeEnd{RangeLow, RangeHigh} {
-		filled := FillRates(snap, bounds, e)
-		standards := BuildCatalogStandards(filled)
 		var f FleetWork
 		// In name order, so the same fleet sums to the same figure.
 		for _, name := range slices.Sorted(maps.Keys(systems)) {
-			if st, ok := standards[name]; ok && systems[name] > 0 {
-				f.Add(EstimateCatalogWork(st, o), float64(systems[name]))
+			if w, ok := p.work[e][name]; ok && systems[name] > 0 {
+				f.Add(w, systems[name])
 			}
 		}
-		f.Add(EstimateCatalogWork(BuildPlatformStandard(filled), o), 1)
-		p, err := m.PhaseMs(f, e)
+		f.Add(p.platform[e], 1)
+		ph, err := p.m.PhaseMs(f, e)
 		if err != nil {
 			return EvaluationRange{}, err
 		}
-		ms[e] = p
+		ms[e] = ph
 	}
 	for _, ph := range CostPhases {
 		lo, hi := ms[RangeLow][ph], ms[RangeHigh][ph]
@@ -195,6 +229,6 @@ func PriceEvaluationRange(snap CatalogSnapshot, bounds []RateBound, m PhaseModel
 		out.LowMs += lo
 		out.HighMs += hi
 	}
-	out.LowBusy, out.HighBusy = out.LowMs/1000*speed, out.HighMs/1000*speed
+	out.LowBusy, out.HighBusy = out.LowMs/1000*p.speed, out.HighMs/1000*p.speed
 	return out, nil
 }

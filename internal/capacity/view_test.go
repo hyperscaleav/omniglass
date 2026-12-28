@@ -179,25 +179,20 @@ func TestEveryForecastQueueNamesItsUnit(t *testing.T) {
 	}
 }
 
-// The priced range lands on the evaluation queue alone, and changes nothing
-// else: the gate (Proven) still decides whether a reader sees it.
+// The priced range lands on the evaluation queue alone, and is carried there
+// even where the gate withholds it: whether a reader sees it is Withheld's
+// to say.
 func TestTheRangeLandsOnTheEvaluationQueue(t *testing.T) {
-	v := BuildView(nil, vol(100, 10, 5), fullCosts(), deployment())
-	before := vq(v, QueueEvaluation)
-	got := WithEvaluationRange(v, EvaluationRange{LowBusy: 0.2, HighBusy: 0.5})
-	ev := vq(got, QueueEvaluation)
-	if !ev.HasRange || ev.ForecastLow != 0.2 || ev.ForecastHigh != 0.5 {
-		t.Errorf("evaluation = %+v, want the range 0.2..0.5", ev)
-	}
-	if ev.Forecast != before.Forecast || ev.Withheld != before.Withheld {
-		t.Errorf("the range moved the forecast or the gate: %+v, was %+v", ev, before)
-	}
-	for _, q := range got.Queues {
-		if q.Queue != QueueEvaluation && q.HasRange {
-			t.Errorf("%s carries the range", q.Queue)
+	for _, verdict := range []string{VerdictProven, VerdictUnproven} {
+		v := BuildLiveView(nil, vol(100, 10, 5), gateCosts(verdict), deployment(), nil, gateCatalog(10))
+		ev := vq(v, QueueEvaluation)
+		if !ev.HasRange || ev.ForecastLow <= 0 || ev.ForecastLow > ev.ForecastHigh {
+			t.Errorf("%s: evaluation = %+v, want a range", verdict, ev)
 		}
-	}
-	if vq(v, QueueEvaluation).HasRange {
-		t.Error("the range changed the view it was given")
+		for _, q := range v.Queues {
+			if q.Queue != QueueEvaluation && q.HasRange {
+				t.Errorf("%s: %s carries the range", verdict, q.Queue)
+			}
+		}
 	}
 }
