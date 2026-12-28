@@ -147,9 +147,13 @@ type BenchBuild struct {
 // PhaseModelPhase is one phase's cost: a pass with nothing to do, and each
 // term of its form with its fitted cost.
 type PhaseModelPhase struct {
-	Phase         string           `json:"phase"`
-	IdleMsPerPass float64          `json:"idle_ms_per_pass"`
-	Terms         []PhaseModelTerm `json:"terms"`
+	Phase         string  `json:"phase"`
+	IdleMsPerPass float64 `json:"idle_ms_per_pass"`
+	// PassesPerS is the fewest and most passes a second the phase ran on
+	// the steps fitted (PassBounds): a price reads the fewest at the low end
+	// of its range and the most at the high.
+	PassesPerS PhaseModelPasses `json:"passes_per_s"`
+	Terms      []PhaseModelTerm `json:"terms"`
 }
 
 // PhaseModelTerm is one term (named as Term.String names it) and its cost in
@@ -196,6 +200,11 @@ func (m PhaseModel) check() error {
 		}
 	default:
 		return fmt.Errorf("unknown verdict %q", m.HeldOut.Verdict)
+	}
+	for _, p := range m.Phases {
+		if p.PassesPerS.Low < 0 || p.PassesPerS.Low > p.PassesPerS.High {
+			return fmt.Errorf("phase %s: passes a second low %v above high %v", p.Phase, p.PassesPerS.Low, p.PassesPerS.High)
+		}
 	}
 	for _, b := range m.RateBounds {
 		lo, hi := b.Low, b.High

@@ -65,6 +65,7 @@ func phaseModel(src NamedBytes) (*capacity.PhaseModel, error) {
 		return nil, fmt.Errorf("%s: %w", src.Path, err)
 	}
 	idle := capacity.IdleMsPerPass(obs)
+	passes := capacity.PassBounds(obs)
 	steps := capacity.FittableSteps(obs)
 	var train []capacity.StepObservation
 	for _, o := range steps {
@@ -80,7 +81,7 @@ func phaseModel(src NamedBytes) (*capacity.PhaseModel, error) {
 	costs := capacity.FitCosts(train, form, idle)
 	pm := &capacity.PhaseModel{Source: source}
 	for _, ph := range capacity.CostPhases {
-		p := capacity.PhaseModelPhase{Phase: ph, IdleMsPerPass: idle[ph], Terms: []capacity.PhaseModelTerm{}}
+		p := capacity.PhaseModelPhase{Phase: ph, IdleMsPerPass: idle[ph], PassesPerS: passes[ph], Terms: []capacity.PhaseModelTerm{}}
 		for n, term := range form[ph] {
 			p.Terms = append(p.Terms, capacity.PhaseModelTerm{Term: term.String(), MsPerUnit: costs[ph][n]})
 		}

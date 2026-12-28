@@ -120,6 +120,9 @@ func TestTheStandardsWriteThePhaseCostModel(t *testing.T) {
 		if p.Phase != ph || math.Abs(p.IdleMsPerPass-fixtureIdle[ph]) > 1e-9 || len(p.Terms) != len(form[ph]) {
 			t.Fatalf("phase %d = %+v, want %s idle %v", i, p, ph, fixtureIdle[ph])
 		}
+		if p.PassesPerS.Low <= 0 || p.PassesPerS.Low > p.PassesPerS.High {
+			t.Errorf("%s passes a second %+v, want the fewest and most the steps ran", ph, p.PassesPerS)
+		}
 		for n, term := range p.Terms {
 			if term.Term != form[ph][n].String() || math.Abs(term.MsPerUnit-fixtureCosts[ph][n]) > 1e-6 {
 				t.Errorf("%s term %d = %+v, want %s at %v ms", ph, n, term, form[ph][n], fixtureCosts[ph][n])

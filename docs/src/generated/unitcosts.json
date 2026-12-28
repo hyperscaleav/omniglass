@@ -1335,6 +1335,10 @@
           {
             "phase": "event_pass",
             "idle_ms_per_pass": 2.2384695347879786,
+            "passes_per_s": {
+              "low": 1.1573096164535854,
+              "high": 2.1583133695368213
+            },
             "terms": [
               {
                 "term": "BF1",
@@ -1353,6 +1357,10 @@
           {
             "phase": "calc_drain",
             "idle_ms_per_pass": 2.0481452380952385,
+            "passes_per_s": {
+              "low": 0.586940572267058,
+              "high": 1.1578075582655676
+            },
             "terms": [
               {
                 "term": "BF1",
@@ -1371,6 +1379,10 @@
           {
             "phase": "system_pass",
             "idle_ms_per_pass": 0.689872619047619,
+            "passes_per_s": {
+              "low": 0.586940572267058,
+              "high": 1.1578075582655676
+            },
             "terms": [
               {
                 "term": "BM100",
