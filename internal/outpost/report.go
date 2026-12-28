@@ -26,6 +26,9 @@ type collectionReport struct {
 	mu        sync.Mutex
 	win       reportWindow
 	endpoints map[string]*endpointTally
+	// requests is the outpost's request tally, which also times each run for
+	// the lab (#4155); nil times nothing.
+	requests *collection.RequestTally
 }
 
 // endpointTally is one endpoint's window so far.
@@ -114,6 +117,16 @@ func (r *collectionReport) poll(endpoint string, cost runCost, failed bool) {
 	if failed {
 		e.failures++
 	}
+}
+
+// ran records one poll run of task: in its endpoint's report window, and in
+// the run times the lab reads.
+func (r *collectionReport) ran(task collection.TaskSpec, cost runCost, failed bool) {
+	if r == nil {
+		return
+	}
+	r.requests.PollRan(task.Transport, cost.took)
+	r.poll(task.EndpointID, cost, failed)
 }
 
 // refused records a due poll the endpoint's gate refused: nothing was sent,
