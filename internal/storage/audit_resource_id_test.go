@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
@@ -126,7 +127,7 @@ func TestAuditResourceIDOnANameAddressedCatalog(t *testing.T) {
 		t.Fatalf("delete property type: %v", err)
 	}
 
-	rows, err := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: "property_type", Limit: 50})
+	rows, err := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: "property_type", Limit: 50}, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("list audit: %v", err)
 	}
@@ -166,7 +167,7 @@ func TestAuditResourceIDOnAMembershipJoinRow(t *testing.T) {
 	if err := f.gw.RemoveMember(ctx, "", "room-a", "dsp", f.all, f.all, f.all, f.all); err != nil {
 		t.Fatalf("remove member: %v", err)
 	}
-	rows, err := f.gw.ListAuditLog(ctx, storage.AuditFilter{Resource: "relationship", Limit: 50})
+	rows, err := f.gw.ListAuditLog(ctx, storage.AuditFilter{Resource: "relationship", Limit: 50}, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("list audit: %v", err)
 	}
@@ -219,7 +220,7 @@ func TestAuditResourceIDIsAlwaysThePrimaryKey(t *testing.T) {
 				}
 			}
 
-			rows, err := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: c.resource, Limit: 50})
+			rows, err := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: c.resource, Limit: 50}, scope.Set{All: true})
 			if err != nil {
 				t.Fatalf("list audit: %v", err)
 			}

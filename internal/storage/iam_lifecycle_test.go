@@ -133,7 +133,7 @@ func TestUserLifecycle(t *testing.T) {
 
 	// Audit preserved: alice's create-carol action still names "alice" as the actor,
 	// even though her user row (and its id link) is gone.
-	entries, err := gw.ListAuditLog(ctx, storage.AuditFilter{Limit: 500})
+	entries, err := gw.ListAuditLog(ctx, storage.AuditFilter{Limit: 500}, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("list audit: %v", err)
 	}

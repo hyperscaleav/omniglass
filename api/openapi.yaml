@@ -22619,7 +22619,7 @@ paths:
       x-omniglass-permission: assistant:use
   /audit-log:
     get:
-      description: Recent audit-trail events, newest first, each with the actor and, for an impersonated action, the real actor behind it. Read-only; gated by audit:read:admin (admin/owner only, since the audit trail is admin-sensitive).
+      description: "Recent audit-trail events, newest first, each with the actor and, for an impersonated action, the real actor behind it. Read-only; gated by audit:read:admin (admin/owner only, since the audit trail is admin-sensitive), held over the whole fleet: the log is fleet-wide, so a grant at one location, system or component is a 403."
       operationId: list-audit-log
       parameters:
         - description: Max rows to return, newest first (default 100, capped at 500)
