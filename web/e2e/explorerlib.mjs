@@ -13,7 +13,7 @@
 // identity is the marker line its body ends with (`explorer-key: <key>`).
 
 /**
- * @typedef {{ id: string, persona: string, user: string, goal: string, scenario: string, systems?: number, lenses: string[], surfaces: string[], done: string }} Mission
+ * @typedef {{ id: string, persona: string, user: string, goal: string, scenario: string, systems?: number, from?: string, lenses: string[], surfaces: string[], done: string }} Mission
  * @typedef {{ date: string, mission: string, lenses: string[] }} Run
  * @typedef {{ lens: string, kind: 'bug'|'suggestion', severity: 'high'|'medium'|'low', key: string, area: string, surface: string, claim: string, evidence: string, failure_scenario: string, repro?: string }} Finding
  * @typedef {{ number: number, title: string, body: string, state?: string, createdAt?: string }} Issue
@@ -54,6 +54,7 @@ export function missionProblems(doc) {
     const at = `missions[${i}]${m?.id ? ` (${m.id})` : ''}`;
     for (const f of ['id', 'persona', 'user', 'goal', 'scenario', 'done']) if (typeof m?.[f] !== 'string' || m[f].trim() === '') out.push(`${at}: \`${f}\` is required`);
     if (m?.systems !== undefined && !(Number.isInteger(m.systems) && m.systems > 0)) out.push(`${at}: \`systems\` is a positive whole number of systems`);
+    if (m?.from !== undefined && !/^\d+\.\d+\.\d+$/.test(m.from)) out.push(`${at}: \`from\` is a released version to upgrade from, such as 0.2.0`);
     if (typeof m?.id === 'string' && !/^[a-z0-9][a-z0-9-]*$/.test(m.id)) out.push(`${at}: id must be lowercase letters, digits and dashes`);
     if (seen.has(m?.id)) out.push(`${at}: id is used twice`);
     seen.add(m?.id);
