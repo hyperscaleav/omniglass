@@ -7,6 +7,7 @@ import type { ComponentGroup, ComponentRow, Lights, LocationNode } from "../lib/
 import { isOpenable, NO_COMPONENTS, looseOf, wornSystem } from "../lib/outline";
 import { HEALTH_HUE, type HealthState } from "../lib/health";
 import OutlineName from "./OutlineName";
+import AlsoIn from "./AlsoIn";
 import Tooltip from "./ui/Tooltip";
 import { CHEV, INDENT_VARS, TREE_HEAD, TREE_ROW, TREE_SELECTED, TreeChevron, guides, indentOf } from "./TreeRow";
 import { createTreeKeys } from "../lib/tree_keys";
@@ -316,15 +317,7 @@ export default function Outline(props: {
                       <>
                         <span class="flex-none text-faint"><Dynamic component={resolveIcon(c().icon)} size={16} /></span>
                         <OutlineName kind="component" label={c().label} class="min-w-[4rem]" />
-                        {/* The chip gives way first, so the name stays readable beside it: it
-                            shrinks before the name does, and in a narrow outline it is a bare
-                            count whose title carries the systems. */}
-                        <Show when={c().also.length > 0}>
-                          <Tooltip as="span" class="shrink-[999] truncate rounded border border-base-content/15 px-1.5 text-[11px] leading-4 text-muted @max-[56rem]:px-1" data-also-in content={`Also in ${c().also.join(", ")}`}>
-                            <span class="@max-[56rem]:hidden">also in {c().also.join(", ")}</span>
-                            <span class="hidden @max-[56rem]:inline">+{c().also.length}</span>
-                          </Tooltip>
-                        </Show>
+                        <AlsoIn systems={c().also} />
                       </>
                     );
                   })()}

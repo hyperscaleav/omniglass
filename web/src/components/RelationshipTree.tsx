@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal, type Accessor } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
+import AlsoIn from "./AlsoIn";
 import FilterBar from "./FilterBar";
 import HealthBadge from "./HealthBadge";
 import InfoTip from "./InfoTip";
@@ -18,7 +19,7 @@ import { entityLabel } from "../lib/entities";
 import { fmtCount, rel } from "../lib/format";
 import { joinedWords } from "../lib/joined";
 import type { Chip } from "../lib/predicate";
-import { FILTER_KEYS, orderShown, relationshipTree, type ShownRow, type TreeNode, type TreeSystem } from "../lib/relationship_tree";
+import { FILTER_KEYS, childLineKey, orderShown, relationshipTree, type ShownRow, type TreeNode, type TreeSystem } from "../lib/relationship_tree";
 import { matchOutcome } from "../lib/service_records";
 import { createTreeKeys } from "../lib/tree_keys";
 
@@ -54,7 +55,7 @@ export type RelationshipTreeProps = {
   iconOf: (thing: { kind?: string; id?: string }) => JSX.Element;
   // What is wrong with a link, beside its name.
   marks: (r: ShownRow) => JSX.Element;
-  systemsOf: (r: ShownRow) => TreeSystem[];
+  systemsOf: (componentId: string) => TreeSystem[];
   wheres: ReadonlyMap<string, string>;
   hint: string;
   // The button that adds a relationship, for someone who may.
@@ -82,7 +83,9 @@ const NOT_PHONE = "@max-[40rem]:hidden";
 const CHIP = "flex-none rounded border border-warning/40 px-1.5 text-[11px] leading-4 text-warning";
 
 // A line of the tree: a row, or a system that is here for the components under it.
-type Line = { key: string; depth: number; node?: TreeNode; row?: ShownRow; parent?: string };
+// A component in two systems is two lines of one row: the line's key is its own, and
+// also names the other systems.
+type Line = { key: string; depth: number; node?: TreeNode; row?: ShownRow; parent?: string; also?: string[] };
 
 export default function RelationshipTree(props: RelationshipTreeProps): JSX.Element {
   const nodes = createMemo(() => relationshipTree(props.rows, props.systemsOf));
@@ -106,7 +109,7 @@ export default function RelationshipTree(props: RelationshipTreeProps): JSX.Elem
   const lines = createMemo((): Line[] =>
     top()
       .slice(0, limit())
-      .flatMap((l) => [l, ...(l.node && open().has(l.key) ? l.node.children.map((row): Line => ({ key: row.key, depth: 1, row, parent: l.key })) : [])]),
+      .flatMap((l) => [l, ...(l.node && open().has(l.key) ? l.node.children.map((row): Line => ({ key: childLineKey(l.key, row), depth: 1, row, parent: l.key, also: l.node!.also[row.key] })) : [])]),
   );
   // The lines are made again on every read, so <For> runs over their keys: a row, its
   // focus and its open menu all survive a poll.
@@ -218,7 +221,8 @@ export default function RelationshipTree(props: RelationshipTreeProps): JSX.Elem
 }
 
 // rowName is a row's stable handle for a test and a recording.
-const rowName = (l: Line): string => {
+const rowName = (l: Line): string => `${rowBase(l)}${l.also ? `@${l.parent}` : ""}`;
+const rowBase = (l: Line): string => {
   const r = l.row;
   if (!r) return l.key.replace(":", "-");
   if (r.end) return `relationship-${r.end.rows[0]!.rel.id}`;
@@ -295,6 +299,7 @@ function TreeLine(props: {
             <Show when={choosing(r())} fallback={<span class={["truncate text-sm", { "font-semibold": under().length > 0 && !!r(), "text-muted": !r() }]}>{label()}</span>}>
               <Choice tree={props.tree} row={r()!} />
             </Show>
+            <AlsoIn systems={l().also ?? []} />
             <Show when={r()}>{(row) => <>{props.tree.marks(row())}</>}</Show>
             <Show when={under().length > 0}><span class={`flex-none text-xs text-faint ${marked() ? ON_PAGE : NOT_PHONE}`}>{under().length} {under().length === 1 ? "component" : "components"}</span></Show>
             <Inside of={l().node?.pending} word="pending" />
