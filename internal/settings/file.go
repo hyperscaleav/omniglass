@@ -1,18 +1,16 @@
 package settings
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"maps"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
-
-	"gopkg.in/yaml.v3"
+	"time"
 )
 
 // LoadFile reads, parses and checks an operator settings file (JSON or YAML;
@@ -45,25 +43,9 @@ func LoadFile(path string) (Doc, error) {
 
 // parseFile is the pure half of LoadFile: the document, or what is wrong.
 func parseFile(b []byte) (Doc, []string) {
-	dec := yaml.NewDecoder(bytes.NewReader(b))
-	var top any
-	if err := dec.Decode(&top); err != nil && !errors.Is(err, io.EOF) {
-		return nil, []string{yamlProblem(err)}
-	}
-	// An empty document after a closing --- is nothing; anything in a later
-	// one would be silently left out.
-	for {
-		var more any
-		err := dec.Decode(&more)
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return nil, []string{yamlProblem(err)}
-		}
-		if more != nil {
-			return nil, []string{"the file holds more than one YAML document, and only the first would be read: remove the --- line"}
-		}
+	top, problem := readDocument(b)
+	if problem != "" {
+		return nil, []string{problem}
 	}
 	doc := Doc{}
 	if top == nil {
@@ -76,6 +58,10 @@ func parseFile(b []byte) (Doc, []string) {
 	var bad []string
 	for _, ns := range slices.Sorted(maps.Keys(sections)) {
 		if _, known := namespaceType[ns]; !known {
+			if sections[ns] == nil {
+				bad = append(bad, "a name with no value is not a settings section (name not shown)")
+				continue
+			}
 			bad = append(bad, printableName(ns)+": there is no settings section with this name")
 			continue
 		}
@@ -97,6 +83,10 @@ func parseFile(b []byte) (Doc, []string) {
 				continue
 			}
 			name := ns + "." + printableName(key)
+			if hasTime(keys[key]) {
+				bad = append(bad, name+": is read as a date: put it in quotes to keep it as text")
+				continue
+			}
 			v, err := jsonShape(keys[key])
 			if err != nil {
 				bad = append(bad, name+": "+err.Error())
@@ -104,9 +94,8 @@ func parseFile(b []byte) (Doc, []string) {
 			}
 			// A null is a delete to a console save; in a file it is a line
 			// left unfinished, and would shadow the default with nothing.
-			for _, at := range nulls(name, v) {
-				bad = append(bad, at+": has no value: give it one, or remove the line")
-			}
+			field := indexSettingFields()[ns][key]
+			bad = append(bad, nulls(name, v, field.Type)...)
 			patch[key] = v
 		}
 		for _, p := range problems(ns, patch) {
@@ -131,17 +120,56 @@ func asMap(v any) (map[string]any, bool) {
 	return nil, false
 }
 
-// nulls names every null at or under v.
-func nulls(name string, v any) []string {
+// nulls reports every null at or under v, a value of type t (nil when the
+// name is no setting's). A name with no value is never shown unless it is a
+// setting's or a field's own.
+func nulls(name string, v any, t reflect.Type) []string {
+	const noValue = ": has no value: give it one, or remove the line"
 	if v == nil {
-		return []string{name}
+		return []string{name + noValue}
 	}
 	m, _ := v.(map[string]any)
 	var out []string
 	for _, k := range slices.Sorted(maps.Keys(m)) {
-		out = append(out, nulls(name+"."+printableName(k), m[k])...)
+		child, known := childType(t, k)
+		if m[k] == nil && !known {
+			out = append(out, name+": a name under it has no value (name not shown)")
+			continue
+		}
+		out = append(out, nulls(name+"."+printableName(k), m[k], child)...)
 	}
 	return out
+}
+
+// childType is the type under key in a value of type t, and whether key is a
+// field's own name, matched in any capitals as the decoder matches it. A map's
+// keys are whatever the operator typed, so none is known.
+func childType(t reflect.Type, key string) (reflect.Type, bool) {
+	switch {
+	case t == nil:
+	case t.Kind() == reflect.Map:
+		return t.Elem(), false
+	case t.Kind() == reflect.Struct:
+		for i := range t.NumField() {
+			if f := t.Field(i); strings.EqualFold(jsonName(f), key) {
+				return f.Type, true
+			}
+		}
+	}
+	return nil, false
+}
+
+// hasTime reports whether YAML read anything at or under v as a date.
+func hasTime(v any) bool {
+	switch t := v.(type) {
+	case time.Time:
+		return true
+	case map[string]any:
+		return slices.ContainsFunc(slices.Collect(maps.Values(t)), hasTime)
+	case []any:
+		return slices.ContainsFunc(t, hasTime)
+	}
+	return false
 }
 
 var yamlLine = regexp.MustCompile(`line (\d+)`)

@@ -44,9 +44,9 @@ func TestLoadFileRefusesABadValue(t *testing.T) {
 		{"capitals in a nested key", "capacity: {plan_limit: {Max_Utilization: {outbox: 0.5}}}", "capacity.plan_limit: max_utilization cannot name outbox"},
 		{"document after a document end", "ui: {theme: omniglass-light}\n---\n---\nui: {theme: purple}", "holds more than one YAML document"},
 		{"unknown section", "retension: {metric_days: 5}", "retension: there is no settings section with this name"},
-		{"empty unknown section", "retension:", "retension: there is no settings section with this name"},
+		{"misspelled section with a value", "retension: 5", "retension: there is no settings section with this name"},
 		{"no value", "retention:\n  metric_days:", "retention.metric_days: has no value"},
-		{"no value inside a setting", "agent: {tools: {get-alarm: null}}", "agent.tools.get-alarm: has no value"},
+		{"no value inside a setting", "agent: {roles: {viewer: {read: null}}}", "agent.roles.viewer.read: has no value"},
 		{"section that is not a set", "retention: 5", "retention: must be a set of settings"},
 		{"file that is not a set", "- retention", "the file must be a set of sections"},
 		{"not finite", "database: {slow_query_ms: .nan}", "database.slow_query_ms: is not a value a setting can hold"},
@@ -173,5 +173,66 @@ func TestShippedEnvExamplePasses(t *testing.T) {
 	}
 	if _, err := LoadEnv(env); err != nil {
 		t.Errorf(".env.example: %v", err)
+	}
+}
+
+// A name with no value is never shown.
+func TestLoadFileNeverShowsANameWithNoValue(t *testing.T) {
+	const typed = "hunter2-my-key"
+	for name, tc := range map[string]struct{ body, want string }{
+		"under a setting":       {"sso: {client_secret: {" + typed + "}}", "sso.client_secret: a name under it has no value (name not shown)"},
+		"under a typed setting": {"capacity: {plan_limit: {" + typed + "}}", "capacity.plan_limit: a name under it has no value (name not shown)"},
+		"under a map":           {"agent: {tools: {" + typed + ": }}", "agent.tools: a name under it has no value (name not shown)"},
+		"at the top, braces":    {"{" + typed + "}", "a name with no value is not a settings section (name not shown)"},
+		"at the top, a colon":   {typed + ":", "a name with no value is not a settings section (name not shown)"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			msg, path := refusal(t, tc.body)
+			if strings.Contains(msg, typed) || !strings.Contains(msg, path+": "+tc.want) {
+				t.Errorf("message = %q, want %q and no typed name", msg, tc.want)
+			}
+		})
+	}
+}
+
+// A file that is valid JSON is read as JSON, which the YAML parser does not
+// fully cover, with the same number types as YAML gives.
+func TestLoadFileReadsJSON(t *testing.T) {
+	body := `{"notification": {"console_url": "https:\/\/x.example.com", "mail_from": "\ud83d\udd14 <a@example.com>"},
+	  "retention": {"metric_days": 30}, "capacity": {"plan_limit": {"max_utilization": {"ingest": 0.5}}}}`
+	for _, b := range []string{body, "\ufeff" + body} {
+		doc, err := LoadFile(writeSettings(t, b))
+		if err != nil {
+			t.Fatalf("valid JSON refused: %v", err)
+		}
+		if got := doc["notification"]["console_url"]; got != "https://x.example.com" {
+			t.Errorf("console_url = %q", got)
+		}
+		if got := doc["notification"]["mail_from"]; got != "\U0001F514 <a@example.com>" {
+			t.Errorf("mail_from = %q", got)
+		}
+		if got := doc["retention"]["metric_days"]; got != 30 {
+			t.Errorf("metric_days = %T(%v), want int(30)", got, got)
+		}
+	}
+}
+
+func TestLoadFileRefusesAJSONNameWrittenTwice(t *testing.T) {
+	msg, _ := refusal(t, "{\"ui\": {\"theme\": \"omniglass\\/x\",\n\"theme\": \"omniglass-dark\"}}")
+	if !strings.Contains(msg, "the same name is written twice (line 2)") {
+		t.Errorf("message = %q", msg)
+	}
+}
+
+// YAML reads an unquoted date as a time, which would be served as other text.
+func TestLoadFileRefusesAnUnquotedDate(t *testing.T) {
+	for _, body := range []string{"sso: {client_secret: 2026-12-28}", "label: {acronyms: [AV, 2026-12-28]}"} {
+		if msg, _ := refusal(t, body); !strings.Contains(msg, "is read as a date: put it in quotes") {
+			t.Errorf("%q: message = %q", body, msg)
+		}
+	}
+	doc, err := LoadFile(writeSettings(t, `sso: {client_secret: "2026-12-28"}`))
+	if err != nil || doc["sso"]["client_secret"] != "2026-12-28" {
+		t.Errorf("quoted date: %v, %v", doc, err)
 	}
 }
