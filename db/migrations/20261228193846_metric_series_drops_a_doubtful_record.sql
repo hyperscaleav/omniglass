@@ -67,13 +67,16 @@ ANALYZE ever_called;
 CREATE TEMPORARY TABLE in_doubt ON COMMIT DROP AS
 WITH pair AS (
   SELECT service_id, subject_id FROM was_binding GROUP BY service_id, subject_id HAVING count(DISTINCT (key_id, value)) > 1
+), bound AS (
+  -- Grouped first: many of one name are read once, not once for each other.
+  SELECT service, kind, subject, count(*) AS records, min(key) AS key, min(value) AS value FROM old_binding GROUP BY service, kind, subject
 ), before AS (
-  SELECT DISTINCT w.id FROM old_binding o
-  JOIN ever_called s ON s.kind = 'component' AND s.name = o.service
-  JOIN ever_called t ON t.kind = o.kind AND t.name = o.subject
-  JOIN was_binding w ON w.service_id = s.id AND w.subject_id = t.id
+  SELECT DISTINCT w.id FROM was_binding w
   JOIN public.property_type k ON k.id = w.key_id
-  WHERE (o.key, o.value) <> (k.name, w.value)
+  JOIN ever_called t ON t.id = w.subject_id
+  JOIN ever_called s ON s.kind = 'component' AND s.id = w.service_id
+  JOIN bound o ON o.service = s.name AND o.kind = t.kind AND o.subject = t.name
+  WHERE o.records > 1 OR (o.key, o.value) <> (k.name, w.value)
 )
 SELECT w.id, w.subject_id, r.id AS record_id, p.subject_id IS NOT NULL AS beside
 FROM was_binding w
