@@ -217,7 +217,8 @@ recompute.
   `scheduled_by` by how each relates to the alarm's owner
   ([relationships](/concepts/fleet/relationships/#which-services-reported-the-values-behind-an-alarm)).
 - **Turning a severity on or off** moves alarms, not firings, so it writes no event. An alarm
-  it opens names the event from when the rule fired
+  it opens names the event from when the rule fired. Only a firing from before an upgrade that never
+  had an event gets one then, dated when the rule fired
   ([rules](/admin-guide/automation/rules/#firing-and-what-a-rule-writes)).
 
 **A rule's alarm is identified by the rule's uuid and the sample's instance**: its dedup key is
@@ -1036,7 +1037,7 @@ sustain `system_event_rule_state` (with the time the sustain runs out), the firi
     identity: 'The fill it fired on: each read slot\'s member, by id',
     since: 'When the rule fired there',
     fire_event_id: 'The event it wrote then, which an alarm opened later on the same firing names; NULL on a firing from before #4196',
-    from_alarm: 'Recorded by the upgrade from an alarm open before system rules wrote events: it ends with no clear event',
+    from_alarm: 'Recorded by the upgrade from an alarm open before system rules wrote events: it ends with no clear event. False once the firing names a fire event',
   }}
 />
 

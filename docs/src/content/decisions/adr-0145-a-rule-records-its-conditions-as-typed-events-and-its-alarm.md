@@ -44,4 +44,4 @@ summary: "An event rule's alarm is optional (an informational rule raises none);
   whose condition had not moved. Hand-raised alarms write no events (audit rows only), a thin cut of the
   epic.
 - **Amended (#3357):** the audit rows of an alarm record people only. An open or clear the evaluator makes on its own writes none, since the alarm row and its events record it ([ADR-3357](/developer/architecture/decisions/adr-3357/)).
-- **Amended (#4196):** a hand-raised alarm writes events too, `alarm-raised` and `alarm-cleared`, beside its audit rows. An alarm opened by turning a severity on (point 5) still writes no event: it names the one from when its rule fired ([ADR-4196](/developer/architecture/decisions/adr-4196/)).
+- **Amended (#4196):** a hand-raised alarm writes events too, `alarm-raised` and `alarm-cleared`, beside its audit rows. An alarm opened by turning a severity on (point 5) still writes no event: it names the one from when its rule fired, and only a firing from before the upgrade that never had one gets it then ([ADR-4196](/developer/architecture/decisions/adr-4196/)).
