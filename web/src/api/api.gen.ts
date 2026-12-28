@@ -6768,7 +6768,7 @@ export type HealthSystemBody = {
   id: string;
   /** The system's display label */
   label: string;
-  /** The dotted path of the location the system is placed at; empty when unplaced */
+  /** The dotted path of the location the system is at: its own, or, when it has none, that of the nearest system it is inside of that has one */
   location: string;
   /** The system's short name; not unique across rooms, so address the system by path */
   name: string;
@@ -24501,7 +24501,7 @@ export const getGetLocationHealthUrl = (name: string,
 }
 
 /**
- * The location's current health, worst-wins over every system placed anywhere beneath it, with the systems beneath it the caller may read (system:read) and their health as the drill-down; a system the caller cannot open is never named, though its health still counts in the location's (the system health read names the slot, which occupant is down, and the alarm). Transitions are the recorded transitions inside since..until (default the last 30 days); since after until is a 400. Gated by location:read; an out-of-scope location is a non-disclosing 404.
+ * The location's current health, worst-wins over every system anywhere beneath it (one inside another, with no location of its own, is where the outer one is), with the systems beneath it the caller may read (system:read) and their health as the drill-down; a system the caller cannot open is never named, though its health still counts in the location's (the system health read names the slot, which occupant is down, and the alarm). Transitions are the recorded transitions inside since..until (default the last 30 days); since after until is a 400. Gated by location:read; an out-of-scope location is a non-disclosing 404.
  * @summary Read a location's health
  */
 export const getLocationHealth = async (name: string,

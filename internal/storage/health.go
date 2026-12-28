@@ -191,7 +191,8 @@ type HealthSystem struct {
 	Verdict string
 	// Path is the system's dotted address, the unique handle GET /systems/{name}
 	// resolves: Name alone repeats across rooms (#1775). Location is the dotted
-	// path of the location the system is placed at, empty for an unplaced one.
+	// path of the location the system is at: its own, or that of the nearest
+	// system above it with one (systemPlaceSQL). Empty for one placed nowhere.
 	Path     string
 	Location string
 }
@@ -696,19 +697,6 @@ func (p *PG) resolveSystemRefs(ctx context.Context, q txQuerier, refs []string) 
 	return out, nil
 }
 
-// resolveLocationRefs mirrors resolveSystemRefs for locations.
-func (p *PG) resolveLocationRefs(ctx context.Context, q txQuerier, refs []string) ([]ownerRef, error) {
-	out := make([]ownerRef, 0, len(refs))
-	for _, ref := range refs {
-		loc, err := scopedByName(ctx, q, locationConfig, ref)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, ownerRef{ID: loc.ID, Name: loc.Name})
-	}
-	return out, nil
-}
-
 // recomputeSystems is the trigger shape for a declaration change, which moves a
 // system's slots without touching any component.
 func (p *PG) recomputeSystems(ctx context.Context, q txQuerier, systems ...string) error {
@@ -719,20 +707,30 @@ func (p *PG) recomputeSystems(ctx context.Context, q txQuerier, systems ...strin
 	return p.recomputeChain(ctx, q, nil, refs, nil)
 }
 
-// recomputeMovedSystem is the trigger shape for a system that changed location:
-// the location it arrived at is reachable from its row, but the one it LEFT is
-// not, so that one is named. The old location may have improved (its worst system
-// just walked out), which is a transition as real as any failure.
-func (p *PG) recomputeMovedSystem(ctx context.Context, q txQuerier, system string, leftLocations ...string) error {
-	sys, err := scopedByName(ctx, q, systemConfig, system)
+// recomputeMovedSystem is the trigger shape for a system that is somewhere else
+// now, by a location or a parent of its own: the location it arrived at is
+// reachable from its row, but the one it LEFT (left, nil when it was placed
+// nowhere) is not, so that one is named. The old location may have improved (its
+// worst system just walked out), which is a transition as real as any failure.
+//
+// It names every system the moved one places (systemsPlacedBy), not the moved
+// one alone, for their health locks: a change of an inner system's health holds
+// that lock while it works out which location to recompute (locationsOver), so
+// it is either wholly before the move, and the move reads the health it
+// recorded, or wholly after, and it finds the new location. Without them it
+// could record the health at the location left, and the new one would miss it.
+// They are locked with the moved system's, in id order and before any
+// location's, as every recompute takes its locks.
+func (p *PG) recomputeMovedSystem(ctx context.Context, q txQuerier, systemID string, left *string) error {
+	moved, err := systemsPlacedBy(ctx, q, systemID)
 	if err != nil {
 		return err
 	}
-	left, err := p.resolveLocationRefs(ctx, q, leftLocations)
-	if err != nil {
-		return err
+	var named []ownerRef
+	if left != nil {
+		named = append(named, ownerRef{ID: *left})
 	}
-	return p.recomputeChain(ctx, q, nil, []ownerRef{{ID: sys.ID, Name: sys.Name}}, left)
+	return p.recomputeChain(ctx, q, nil, moved, named)
 }
 
 // recomputeMovedLocation is the trigger shape for a location that changed
@@ -1001,12 +999,16 @@ func (p *PG) systemsForSlotOwner(ctx context.Context, q txQuerier, ownerKind, ow
 	return []ownerRef{{ID: sys.ID, Name: sys.Name}}, nil
 }
 
-// locationsOver returns the locations holding these systems, the locations named
-// explicitly, and every ancestor above either: the full set whose rollup the
-// change can move. The explicit arm carries the location a system has just LEFT,
-// which its row no longer points at. Both inputs and the result are ownerRefs,
-// resolved by id (systems.location_id, location.parent_id are both ids
-// already), never by re-joining on a name. parents maps each returned
+// locationsOver returns the locations these systems are at (systemPlaceSQL: one
+// inside another with no location of its own is at the outer one's, #4061), the
+// locations named explicitly, and every ancestor above either: the full set
+// whose rollup the change can move. The explicit arm carries the location a
+// system has just LEFT, which its row no longer leads to. It runs with the
+// systems' health locks held, and a write that moves a system holds the lock of
+// each system it places too (recomputeMovedSystem), so where a system is cannot
+// change between this read and the caller's commit. Both inputs and the result
+// are ownerRefs, resolved by id (where a system is and location.parent_id are
+// both ids already), never by re-joining on a name. parents maps each returned
 // location's id to its parent's, for every location that has one: the set is
 // closed upward, so every parent is in it too, and bottomUp orders the rollup
 // from it.
@@ -1029,7 +1031,7 @@ func (p *PG) locationsOver(ctx context.Context, q txQuerier, systems, named []ow
 	rows, err := q.Query(ctx, `
 		with recursive placed as (
 			select l.id, l.name, l.parent_id
-			from system s join location l on l.id = s.location_id
+			from system s join location l on l.id = `+systemPlaceSQL("s")+`
 			where s.id = any($1::uuid[])
 			union
 			select l.id, l.name, l.parent_id
@@ -1774,55 +1776,56 @@ func (p *PG) explainSlot(ctx context.Context, q txQuerier, r resolvedSlot, activ
 	return row, nil
 }
 
-// subtreeSystemHealth reads, in one statement, the verdict of every system
-// placed anywhere under a location and the systems among them that read
+// subtreeSystemHealth reads the verdict of every system at a
+// location or anywhere under it (systemsAt) and the systems among them that read
 // admits, ordered by name, each with its recorded verdict. It returns the fold
 // of every verdict, worst wins (the location's own health, read live), and the
-// admitted systems (the drill-down). One statement, so the fold and the
-// drill-down are one snapshot: the location never reads better than a system
-// it lists.
+// admitted systems (the drill-down). One statement reads the verdicts, so the
+// fold and the drill-down are one snapshot: the location never reads better
+// than a system it lists.
 //
 // The fold is over every system on purpose (ADR-2487), and only the verdicts
-// leave the database for it. The system read scope is injected into the query
+// leave the database for it, each value once: it rides on every row, so a list
+// of them all would grow with the square of the systems. The system read scope is injected into the query
 // through the same read filter every derived system read uses, never filtered
 // in Go afterwards: a system the caller cannot read is never fetched (#2487, as
 // systemMembersOf holds for #458). Takes the location's id directly (see
 // activeAlarmSeverities).
 func (p *PG) subtreeSystemHealth(ctx context.Context, q txQuerier, locationID string, read scope.Set) (health.Value, []HealthSystem, error) {
-	with, shown, args := "", "true", []any{locationID, healthKey}
+	with, shown, args := "", "true", []any{nil, healthKey, nil}
 	switch {
 	case read.All:
 	case read.Empty():
 		shown = "false"
 	default:
-		f := newReadFilter(systemTable, read, 3)
+		f := newReadFilter(systemTable, read, 4)
 		if f.cte == "" {
 			shown = "false" // every scope root is malformed: nothing is in scope
 			break
 		}
-		with = `, ` + f.cte
+		with = f.cte + `, `
 		shown = f.Pred("s.id")
 		args = append(args, f.Args...)
 	}
+	places, systems, err := systemsAt(ctx, q, []string{locationID}, true)
+	if err != nil {
+		return health.Healthy, nil, err
+	}
+	args[0], args[2] = places, systems
 	rows, err := q.Query(ctx, `
-		with recursive subtree as (
-			select id from location where id = $1::uuid
-			union
-			select c.id from location c join subtree s on c.parent_id = s.id
-		)`+with+`,
+		with recursive `+with+`
 		subtree_system as (
-			select s.id, s.name, s.label, s.location_id, coalesce((
+			select s.id, s.name, s.label, a.place, coalesce((
 				select sd.value #>> '{}' from property sd
 				where sd.system_id = s.id and sd.property_type_id = (select id from property_type_in_effect() property_type where name = $2) and sd.instance = ''
 				  and sd.provenance = 'calculated'
 				order by sd.id desc
 				limit 1
 			), 'healthy') as verdict, `+shown+` as shown
-			from system s
-			where s.location_id in (select id from subtree)
+			from unnest($1::uuid[], $3::uuid[]) a(place, id) join system s on s.id = a.id
 		)
-		select f.verdicts, s.id, s.name, s.label, s.location_id, s.verdict
-		from (select coalesce(array_agg(verdict), '{}') as verdicts from subtree_system) f
+		select f.verdicts, s.id, s.name, s.label, s.place, s.verdict
+		from (select coalesce(array_agg(distinct verdict), '{}') as verdicts from subtree_system) f
 		left join subtree_system s on s.shown
 		order by s.name`, args...)
 	if err != nil {

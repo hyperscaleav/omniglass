@@ -107,6 +107,16 @@ import (
 //	standard taken          2, 7 key share, 13
 //	event evaluation        8 shared, 11, 12, 13
 //
+// # The health of a system inside another
+//
+// A system with no location of its own is where the outer one is (system_place),
+// so a change of its health recomputes that location, and a move of the outer
+// one moves it too (#4061). Both take step 13 in its one order: the components,
+// then the systems, then the locations, each by id. The change holds the inner
+// system's lock while it works out the location. The move takes the lock of
+// every system it carries along (recomputeMovedSystem), so one of the two is
+// wholly before the other and the health lands where the system is.
+//
 // # What still crosses
 //
 // These few cannot follow the order. Each is short and rare, and every write

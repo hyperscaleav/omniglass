@@ -35,3 +35,6 @@ summary: "`MoveLocation` recomputes health over both ancestor chains (joined and
   is. The reads never lied (both health reads compute the verdict they serve), so the cost was
   confined to the recorded history, which is exactly the "a missing trigger is a hole in the history"
   cost the health page enumerates its trigger list to avoid.
+- **Amended by [ADR-4061](/developer/architecture/decisions/adr-4061/):** a system's `parent` moves health too, when the
+  system has no location of its own: it is then where its outer system is, so a new parent can put it at
+  another location.
