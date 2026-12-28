@@ -1,0 +1,26 @@
+title: Changing the whole install
+description: It now takes a grant over the whole install.
+setup:
+  - post: /users
+    body: { username: kit, password: one-location-only, label: Kit }
+  - post: /users/kit/grants
+    body: { role: admin, scope_kind: location, scope_id: hq }
+steps:
+  - goto: /settings
+    caption: Dev holds a grant over everything.
+  - wait: { role: button, name: Restore all defaults }
+    caption: So the settings can be changed.
+  - click: { role: button, name: Sign out }
+    caption: Kit is an admin of one location.
+  - type: { target: '#login-username', text: kit }
+    caption: Sign in as Kit.
+  - type: { target: '#login-password', text: one-location-only }
+    caption: With Kit's own password.
+  - click: { role: button, name: Sign in, exact: true }
+    caption: Same page, smaller reach.
+  - goto: /settings
+    caption: Open Settings again.
+  - wait: { text: from a grant over the whole install }
+    caption: Read-only, and it says what is missing.
+    hold: 1500
+    poster: true
