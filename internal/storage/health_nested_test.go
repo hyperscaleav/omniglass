@@ -2,9 +2,12 @@ package storage_test
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/querycount"
 )
 
 // A system inside another, with no location of its own, reaches the outer one's
@@ -52,4 +55,79 @@ func TestANestedSystemReachesALocationOnlyThroughTheOuterOne(t *testing.T) {
 	reads("the inner system went down", "healthy")
 	down("auditorium")
 	reads("the outer system went down", "outage")
+}
+
+// A system moved to another location, and into a system there, can fire a rule
+// on a member of it, which now reads the new outer one's variable, and it
+// changes the health of both locations. It takes its health locks once, in the one order (components, then
+// systems, then locations, each by id). Two recomputes in the move would take
+// the new location's lock before the old one's, and a second server's raise can
+// take them the other way round.
+func TestAMoveToAnotherLocationTakesItsHealthLocksInOrder(t *testing.T) {
+	t.Parallel()
+	r := newVarRig(t)
+	all := r.f.all
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	// From the location that locks first to the one that locks second: a
+	// recompute of the new place before the old one is out of order.
+	var from, to, fromID, toID string
+	must(r.f.conn.QueryRow(r.ctx, `select a.name, b.name, a.id::text, b.id::text from location a, location b
+		where a.name in ('west', 'east') and b.name in ('west', 'east') and a.id::text < b.id::text`).Scan(&from, &to, &fromID, &toID))
+	outer, err := r.f.gw.CreateSystem(r.ctx, "", storage.SystemSpec{Name: "outer", LocationName: &from}, all, all, all)
+	must(err)
+	// The rule fires on the way: the new outer system sets a lower limit.
+	wing, err := r.f.gw.CreateSystem(r.ctx, "", storage.SystemSpec{Name: "wing", LocationName: &to}, all, all, all)
+	must(err)
+	_, err = r.variable("system", wing.Name, "max-rtt", "float", "50")
+	must(err)
+	_, err = r.f.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "m-1", ProductName: &r.p.Name}, all, all, all, all, all)
+	must(err)
+	mustExec(t, r.f.conn, `insert into endpoint (name, transport, component, params) select 'icmp', 'icmp', id, '{}'::jsonb from component where name = 'm-1'`)
+	_, err = r.f.gw.SetSystemSlot(r.ctx, "", "system", "outer", storage.SystemSlotSpec{Name: "screen", AcceptedTypes: []string{"display"}})
+	must(err)
+	must(r.f.gw.AssignSlot(r.ctx, "", "outer", "screen", "m-1", all, all, all, all))
+	r.rtt("m-1", 80)
+	r.expectOpen("m-1", 0)
+
+	counter := querycount.New()
+	gw, err := storage.NewPG(r.ctx, r.f.dsn, storage.WithQueryTracer(counter))
+	must(err)
+	t.Cleanup(gw.Close)
+	_, err = gw.MoveSystem(r.ctx, "", "outer", storage.SystemMove{ParentName: &wing.Name, LocationName: &to}, all, all, all)
+	must(err)
+	r.expectOpen("m-1", 1)
+
+	var locked []string
+	for _, c := range counter.Calls() {
+		if !strings.Contains(c.SQL, "pg_advisory_xact_lock") {
+			continue
+		}
+		for _, a := range c.Args {
+			keys, _ := a.([]string)
+			for _, k := range keys {
+				// Asking again for a lock it holds waits on nothing.
+				if strings.HasPrefix(k, "health/") && !slices.Contains(locked, k) {
+					locked = append(locked, k)
+				}
+			}
+		}
+	}
+	// By rank, then id: the text of the kinds happens to sort components,
+	// locations, systems, so each is given its place.
+	place := func(key string) string {
+		return strings.NewReplacer("health/component/", "1/", "health/system/", "2/", "health/location/", "3/").Replace(key)
+	}
+	if !slices.IsSortedFunc(locked, func(a, b string) int { return strings.Compare(place(a), place(b)) }) {
+		t.Errorf("the move took its health locks out of order: %v", locked)
+	}
+	for _, k := range []string{"health/system/" + outer.ID, "health/location/" + fromID, "health/location/" + toID} {
+		if !slices.Contains(locked, k) {
+			t.Errorf("the move did not take %s: %v", k, locked)
+		}
+	}
 }
