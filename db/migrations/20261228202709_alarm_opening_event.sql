@@ -5,16 +5,8 @@
 -- none, and every reader copes with that. The event is written after its alarm,
 -- which it names too, so the key is checked at the commit: an alarm that names an
 -- event nobody wrote does not commit. Deleting an event clears the name, and the
--- index is how that delete finds the alarm. The key is NOT VALID because the column is
--- new and holds nothing to check: every write from here on is held to it, and the
--- upgrade does not read every alarm while it holds up writes to the event table.
+-- index is how that delete finds the alarm.
 ALTER TABLE public.alarm ADD COLUMN IF NOT EXISTS opening_event_id bigint;
-DO $$
-BEGIN
-    ALTER TABLE public.alarm ADD CONSTRAINT alarm_opening_event_id_fkey
-        FOREIGN KEY (opening_event_id) REFERENCES public.event(id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED NOT VALID;
-EXCEPTION WHEN duplicate_object THEN NULL;
-END $$;
 CREATE INDEX IF NOT EXISTS alarm_opening_event_idx ON public.alarm USING btree (opening_event_id) WHERE opening_event_id IS NOT NULL;
 
 -- The event a rule wrote when it fired. An alarm opened later on the same firing
@@ -23,6 +15,16 @@ CREATE INDEX IF NOT EXISTS alarm_opening_event_idx ON public.alarm USING btree (
 -- up another way (firingEvent).
 ALTER TABLE public.component_event_rule_firing ADD COLUMN IF NOT EXISTS fire_event_id bigint;
 ALTER TABLE public.system_event_rule_firing ADD COLUMN IF NOT EXISTS fire_event_id bigint;
+
+-- The key comes last, because it holds up writes to the event table until the
+-- commit, and building the index above reads every alarm. It is NOT VALID because the
+-- column is new and holds nothing to check: every write from here on is held to it.
+DO $$
+BEGIN
+    ALTER TABLE public.alarm ADD CONSTRAINT alarm_opening_event_id_fkey
+        FOREIGN KEY (opening_event_id) REFERENCES public.event(id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED NOT VALID;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
 
 -- migrate:down
 
