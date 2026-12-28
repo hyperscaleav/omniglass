@@ -25,9 +25,10 @@ export type Me = {
   agent?: string;
 };
 
-// namesOne says whether this answer's user id names one human: not the guest,
+// namesOne says whether this answer's user id names one human: not a machine user,
+// whose token several people may hold, nor the guest,
 // who is every visitor at once, nor an agent, nor somebody being impersonated.
-const namesOne = (me: Me) => !me.read_only && !me.agent && !actingAs();
+const namesOne = (me: Me) => me.user.kind === "person" && !me.read_only && !me.agent && !actingAs();
 
 // ownToken says whether the stored token is the user's own. An impersonation
 // token answers /auth/me with the same id as its target's own token, but no list
@@ -40,7 +41,10 @@ function ownToken(ask: <T>(f: () => Promise<T>) => Promise<T> = (f) => f()): Pro
   if (asked?.token !== token) {
     const own = ask(() => api.GET("/auth/me/sessions")).then(
       ({ data }) => (data?.sessions ?? []).some((s) => s.current),
-      () => false,
+      () => {
+        asked = undefined;
+        return false;
+      },
     );
     asked = { token, own };
   }
@@ -69,8 +73,10 @@ async function readMe(): Promise<Me | null> {
   return settled(me);
 }
 
-// The impersonation ends with its token, which the refused request cleared.
+// The impersonation ends with its token, which the refused request cleared. A check
+// of a token that is waiting at the gate is asked again by whoever signs in.
 onHold((held) => {
+  if (held) asked = undefined;
   if (held && !getToken()) forgetImpersonation();
 });
 

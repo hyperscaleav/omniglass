@@ -1,6 +1,7 @@
 import { query } from "@solidjs/router";
-import { api } from "../api/client";
+import { api, throughGate } from "../api/client";
 import { leave } from "./auth";
+import { signOut } from "./session_gate";
 import { keyPrefix, revalidated, useRead } from "./read";
 
 // Self-service sessions for the SPA (issue #172). A session or token is a bearer
@@ -54,10 +55,12 @@ export function useSessions() {
 // the row was already gone (revoked elsewhere), which is not an error to the user.
 export function useRevokeSession() {
   return async (s: Pick<Session, "id" | "current">): Promise<{ ok: true } | { ok: false; message: string }> => {
-    const { error, response } = await api.POST("/auth/me/sessions/{id}:revoke", { params: { path: { id: s.id } } });
-    if (error && response.status !== 404) {
-      return { ok: false, message: "Could not revoke that session." };
-    }
+    const revoke = async () => {
+      const { error, response } = await api.POST("/auth/me/sessions/{id}:revoke", { params: { path: { id: s.id } } });
+      return !error || response.status === 404 || (s.current && response.status === 401);
+    };
+    const done = s.current ? await signOut(() => throughGate(revoke)) : await revoke();
+    if (!done) return { ok: false, message: "Could not revoke that session." };
     if (s.current) await leave();
     else await revalidated(sessionsQuery.key);
     return { ok: true };

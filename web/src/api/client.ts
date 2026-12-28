@@ -1,5 +1,5 @@
 import type { paths } from "./paths.gen";
-import { gateTurn, pageHeld, refused, signedInAgain, stillIn, unasked } from "../lib/session_gate";
+import { callStarted, gateTurn, pageHeld, refused, signedInAgain, stillIn, unasked } from "../lib/session_gate";
 
 // Typed client over the Huma API. Two auth paths, both accepted by the server: a
 // human signs in with a password and gets an httpOnly session cookie (sent
@@ -108,6 +108,20 @@ export function throughGate<T>(ask: () => Promise<T>): Promise<T> {
   }
 }
 
+// passesGate says whether the request being made goes out while the gate is shut:
+// one marked by throughGate, or the read of which ways to sign in there are.
+const passesGate = (url: string) => through || url === "/auth/status";
+
+// counted runs one call, from the request to its body, as one the gate counts.
+async function counted<T>(run: () => Promise<T>): Promise<T> {
+  const over = callStarted();
+  try {
+    return await run();
+  } finally {
+    over();
+  }
+}
+
 // notDone answers a write the ended session refused, or that was never sent, a
 // later step of a save under way included. It is not sent by itself: the person
 // presses Save again.
@@ -125,7 +139,7 @@ const notDone = () =>
 // comes back; once the same person is signed in, what saves nothing is sent
 // (again). It defers to the current global fetch on every call so tests can stub it.
 async function send(url: string, init: RequestInit): Promise<{ request: Request; response: Response }> {
-  const passes = through || url === "/auth/status";
+  const passes = passesGate(url);
   const again = !mayHaveSaved((init.method ?? "GET").toUpperCase(), url, init.body);
   for (;;) {
     const request = new Request(`${BASE_URL}${url}`, { redirect: "follow", ...init, credentials: "include" });
@@ -171,14 +185,17 @@ function textOf(response: Response, url: string, init: RequestInit, passes: bool
 
 // sendRaw is send for a caller that reads the response itself, a streamed one
 // included (omnibot's :run event stream).
-export async function sendRaw(url: string, init: RequestInit): Promise<Response> {
-  return (await send(url, init)).response;
+export function sendRaw(url: string, init: RequestInit): Promise<Response> {
+  return counted(async () => (await send(url, init)).response);
 }
 
 // ogFetch is the mutator orval's generated operations call (orval.config.mjs), so
 // each of them goes through send and returns orval's { data, status, headers }.
-export async function ogFetch<T>(url: string, init: RequestInit): Promise<T> {
-  const passes = through;
+export function ogFetch<T>(url: string, init: RequestInit): Promise<T> {
+  return counted(() => fetched<T>(url, init));
+}
+async function fetched<T>(url: string, init: RequestInit): Promise<T> {
+  const passes = passesGate(url);
   const { response } = await send(url, init);
   const text = [204, 205, 304].includes(response.status) ? "" : await textOf(response, url, init, passes);
   const data = text ? JSON.parse(text) : {};
@@ -233,7 +250,7 @@ async function call(method: string, route: string, init: { params?: Params; body
   if (body !== undefined && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   const url = routeUrl(route, params);
   const sent = { ...rest, method, headers, body: body === undefined ? undefined : JSON.stringify(body) };
-  const passes = through;
+  const passes = passesGate(url);
   const { request, response } = await send(url, sent);
   const length = response.headers.get("Content-Length");
   const chunked = response.headers.get("Transfer-Encoding")?.includes("chunked");
@@ -254,7 +271,7 @@ async function call(method: string, route: string, init: { params?: Params; body
 
 function verb<M extends Method>(method: M) {
   return <R extends Routes<M>>(route: R, ...init: InitArg<Op<R, M>>): Promise<ApiResult<Op<R, M>>> =>
-    call(method.toUpperCase(), route, init[0] as Parameters<typeof call>[2]) as Promise<ApiResult<Op<R, M>>>;
+    counted(() => call(method.toUpperCase(), route, init[0] as Parameters<typeof call>[2])) as Promise<ApiResult<Op<R, M>>>;
 }
 
 export const api = {

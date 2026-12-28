@@ -105,6 +105,12 @@ describe("the browser's other tabs", () => {
     stop();
   });
 
+  it("hear of somebody else as soon as they sign in, before this page has gone", () => {
+    meet("ann", true);
+    expect(welcome("bob", true)).toBe(false);
+    expect(localStorage.getItem("og-user")).toBe("bob");
+  });
+
   it("stay on the sign-in page after a sign-out", () => {
     const { fresh, stop } = watch();
     meet("ann", true);

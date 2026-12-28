@@ -9,8 +9,8 @@ refs: [4194]
 - **Date:** 2026-12-28 | **Status:** Accepted | **Pages:** [sign-in](/user-guide/basics/sign-in/), [UI](/developer/architecture/ui/)
 - **Decision:** a refused session shuts one gate that every request goes through. A sign-in box opens
   over the page, and the page behind it is inert, sends nothing and shows nothing new. It opens again only
-  for the same person: the same user id, and an id that names one human both before and after. A guest, an
-  agent, an impersonated user, and a token missing from the person's own list are not enough. Then the page
+  for the same person: the same user id, and an id that names one human both before and after. A guest, a
+  machine user, an agent, an impersonated user, and a token missing from the person's own list are not enough. Then the page
   loads fresh. A read is sent again. A write is not: the person presses Save again.
 - **Context:** the console went to the sign-in page as soon as a request was refused, and whatever was
   typed went with it. Three other ways were turned down. **Saving drafts in the browser** leaves one

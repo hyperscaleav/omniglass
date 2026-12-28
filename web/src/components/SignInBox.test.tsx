@@ -6,7 +6,8 @@ import { fireEvent, renderRoutes, screen, waitFor, within } from "../testing/ren
 import { reply, serve, type Server, type Table } from "../testing/server";
 import { api, setUnauthorizedHandler } from "../api/client";
 import { can, dropUser, meQuery, useMe, type Me } from "../lib/auth";
-import { actingAs, impersonate } from "../lib/impersonation";
+import { useRevokeSession } from "../lib/sessions";
+import { actingAs, impersonate, stopImpersonating } from "../lib/impersonation";
 import { describeError } from "../lib/format";
 import { revalidated, useRead } from "../lib/read";
 import { createClock } from "../lib/clock";
@@ -224,15 +225,44 @@ describe("a session that ends while somebody is working", () => {
       };
       return <main><button onClick={save}>Save</button><output data-testid="said">{said()}</output></main>;
     };
-    const server = open({ "/approvals": signedIn(() => ({ approvals: [] })) }, twoStep);
+    // The read takes a while once they are back, and they press something meanwhile.
+    let read!: () => void;
+    const slow = () => new Promise((r) => (read = () => r({ approvals: [] })));
+    const server = open({ "/approvals": signedIn(slow) }, twoStep);
     const save = await screen.findByText("Save");
     session = null;
     fireEvent.click(save);
     await signIn("ann");
+    await waitFor(() => expect(read).toBeDefined());
+    fireEvent.pointerDown(document.body);
+    read();
     await waitFor(() => expect(screen.getByTestId("said")).toHaveTextContent("this was not saved. Try again."));
     expect(server.callsTo("POST", "/vendors")).toHaveLength(0);
+    await pause(10);
+    const before = read;
     fireEvent.click(save);
+    await waitFor(() => expect(read).not.toBe(before));
+    read();
     await waitFor(() => expect(screen.getByTestId("said")).toHaveTextContent(/^saved$/));
+  });
+
+  it("goes to the sign-in page, with no box, when they end the session they are on", async () => {
+    // A read is refused before the answer to the revoke lands.
+    let answer!: () => void;
+    const Ending = () => {
+      const revoke = useRevokeSession();
+      return <><Work /><button onClick={() => void revoke({ id: "s-1", current: true })}>Revoke</button></>;
+    };
+    const server = open({
+      "POST /auth/me/sessions/s-1:revoke": () => ((session = null), new Promise((r) => (answer = () => r(reply(null, 204))))),
+    }, Ending);
+    fireEvent.click(await screen.findByText("Revoke"));
+    const reads = server.callsTo("GET", "/healthz").length;
+    await waitFor(() => expect(server.callsTo("GET", "/healthz").length).toBeGreaterThan(reads));
+    await pause(40);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    answer();
+    expect(await screen.findByText("Sign in to the operator console.")).toBeInTheDocument();
   });
 
   // A create drawer is a dialog of its own, drawn from what the person may do.
@@ -327,6 +357,20 @@ describe("who the page is given back to", () => {
     });
   });
 
+  it("loads it fresh for a machine user, whose token several people may hold", async () => {
+    const machine: Me = { ...ann, user: { id: "u-robot", kind: "machine" }, person: undefined, machine: { name: "robot" } };
+    session = machine;
+    const server = await work({
+      "/auth/me/sessions": () => ({ sessions: [{ id: "s", current: true }] }),
+      "POST /auth/login": () => {
+        session = machine;
+        return reply(null, 204);
+      },
+    });
+    session = null;
+    await expectFresh(server, () => signIn("robot"));
+  });
+
   it("loads it fresh when the page was somebody being impersonated", async () => {
     // Impersonating loads the page again as the target, whose id a real sign-in shares.
     serve({ "POST /users/{id}:impersonate": { token: "ogp_act", mode: "act_as" } });
@@ -349,6 +393,24 @@ describe("who the page is given back to", () => {
     fireEvent.click(b.getByRole("button", { name: "Sign in" }));
     return server;
   }
+
+  it("opens no box when an admin stops impersonating, and keeps the admin's own token", async () => {
+    localStorage.setItem("og-token", "imp-stop");
+    localStorage.setItem("og-token-real", "admin-own");
+    localStorage.setItem("og-user-real", "u-admin");
+    localStorage.setItem("og-impersonating", JSON.stringify({ target: "ann", mode: "act_as" }));
+    let answer!: () => void;
+    const server = await work({ "/auth/me/sessions": { sessions: [] }, "POST /auth/me:stopImpersonation": () => ((session = null), new Promise((r) => (answer = () => r(reply(null, 204))))) });
+    const stopped = stopImpersonating();
+    const reads = server.callsTo("GET", "/healthz").length;
+    await waitFor(() => expect(server.callsTo("GET", "/healthz").length).toBeGreaterThan(reads));
+    await pause(40);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    answer();
+    await stopped;
+    expect(localStorage.getItem("og-token")).toBe("admin-own");
+    expect(localStorage.getItem("og-user")).toBe("u-admin");
+  });
 
   it("gives it back for the person's own token", async () => {
     await withToken("ogp_own", true);
@@ -400,6 +462,17 @@ describe("the sign-in page and the box", () => {
     expect(sso).toHaveAccessibleDescription(words);
     fireEvent.click(sso);
     expect(fresh).toHaveBeenCalledWith("/auth/oidc/start/default");
+  });
+
+  it("offers single sign-on in the box though the page could not read that it is there", async () => {
+    let up = false;
+    await work({ "/auth/status": () => (up ? { bootstrapped: true, sso_providers: ["corp"] } : reply({}, 500)) });
+    up = true;
+    session = null;
+    void get("/healthz");
+    const b = within(await box());
+    expect(await b.findByRole("button", { name: "Sign in with SSO" })).toBeInTheDocument();
+    await waitFor(() => expect(b.getByLabelText("Username")).toHaveFocus());
   });
 
   it("gives the sign-in page no such warning", async () => {

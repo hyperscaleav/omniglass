@@ -41,7 +41,8 @@ export default function SignInBox() {
         style={layerStyle("signIn")}
         frameClass="fixed inset-0 grid place-items-center overflow-y-auto p-4"
         class="w-full max-w-sm rounded-box border border-base-300 bg-base-200 p-6 shadow-xl outline-none"
-        initialFocus={(panel) => panel.querySelector<HTMLElement>("input, button")}
+        // Never a button that leaves the page: a stray Enter would lose the typing.
+        initialFocus={(panel) => panel.querySelector<HTMLElement>("input") ?? panel}
         data-testid="sign-in-box"
       >
         <div class="flex flex-col gap-4">

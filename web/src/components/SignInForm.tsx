@@ -105,7 +105,7 @@ export default function SignInForm(props: {
                 Sign in with SSO
               </Button>
               <Show when={props.over}>
-                <p id="sso-leaves" class="-mt-2 text-xs text-warning">SSO leaves this page. What you typed will be lost.</p>
+                <p id="sso-leaves" class="-mt-2 text-xs text-[var(--og-warning-ink,var(--color-warning))]">SSO leaves this page. What you typed will be lost.</p>
               </Show>
               <div class="divider my-0 text-xs text-faint">or with a password</div>
             </>

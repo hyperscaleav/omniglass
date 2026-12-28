@@ -55,9 +55,9 @@ typed stays ([ADR-4194](/developer/architecture/decisions/adr-4194/)). Every req
   the timers in `lib/read.ts` and `lib/clock.ts` stop. Everything in the body but the box is `inert`.
 - **A read is sent again** once the person is back, so a page never sees the refusal.
 - **A write is not.** It answers with an error that says to try again. That covers the later steps of a
-  save that was under way: no write goes out until the person presses something.
+  save that was under way, whatever the person presses meanwhile.
 - **The page opens again only for the same person**, by user id, and only when the id names one human
-  both before and after. A guest, an agent, an impersonated user, or a token that is not in the
+  both before and after. A guest, a machine user, an agent, an impersonated user, or a token that is not in the
   person's own list does not count. For anyone else the page loads fresh, without asking about unsaved
   typing. Other tabs in the same browser do the same.
 

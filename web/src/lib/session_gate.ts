@@ -33,10 +33,15 @@ let turn = 0;
 let back = Promise.resolve();
 let release = () => {};
 let signingOut: Promise<boolean> | undefined;
-// untouched: the gate has opened and nobody has pressed anything since. A save
-// that was under way when it shut would carry on by itself here, its first reads
-// answered at last. Nothing is saved until the person who signed in asks for it.
+// A save that was under way when the gate shut would carry on by itself once it
+// opens, its first reads answered at last. Nothing is saved until the person who
+// signed in asks for it, so two things hold a write back (unasked). untouched:
+// nobody has pressed anything since. stepping: a call left over from before has
+// just answered, and what is sent now is its next step, whatever was pressed.
 let untouched = false;
+let stepping: symbol | undefined;
+const calls = new Set<symbol>();
+const leftOver = new Set<symbol>();
 const holders = new Set<(held: boolean) => void>();
 const [signInNeeded, setSignInNeeded] = createSignal(false, { ownedWrite: true });
 
@@ -46,7 +51,7 @@ export { signInNeeded };
 export const pageHeld = () => phase === "asking";
 export const gateTurn = () => turn;
 export const pagePerson = () => person;
-export const unasked = () => untouched;
+export const unasked = () => untouched || stepping !== undefined;
 
 // signedInAgain resolves once the gate is open: at once when it is not shut.
 export const signedInAgain = (): Promise<void> => back;
@@ -81,10 +86,10 @@ export function meet(id: string, proven: boolean): boolean {
 // welcome settles a sign-in. False means this may not be the person the page
 // belongs to: the gate stays shut and the caller loads the page fresh.
 export function welcome(id: string, proven: boolean): boolean {
+  share(id);
   if (person && !(person.id === id && person.proven && proven)) return false;
   person = { id, proven };
   turn++;
-  share(id);
   return true;
 }
 
@@ -93,20 +98,35 @@ export function reopen(): void {
   const wasShut = phase === "asking";
   phase = "in";
   if (!wasShut) return;
-  waitForTouch();
+  untouched = true;
+  for (const c of calls) leftOver.add(c);
   hold(false);
   release();
 }
 
-const TOUCHES = ["pointerdown", "keydown", "click"] as const;
-function waitForTouch() {
-  untouched = true;
-  for (const t of TOUCHES) window.addEventListener(t, touch, true);
+// callStarted counts a call in, and returns what counts it out. The next step of a
+// left-over call is left over too. A step is taken as soon as the one before it
+// answers, so before any timer runs.
+export function callStarted(): () => void {
+  const call = Symbol();
+  calls.add(call);
+  if (stepping) leftOver.add(call);
+  return () => {
+    calls.delete(call);
+    if (!leftOver.delete(call)) return;
+    stepping = call;
+    setTimeout(() => {
+      if (stepping === call) stepping = undefined;
+    });
+  };
 }
-function touch() {
+
+// A press is a task of its own, so every step due before it has been taken.
+function pressed() {
   untouched = false;
-  for (const t of TOUCHES) window.removeEventListener(t, touch, true);
+  stepping = undefined;
 }
+for (const t of ["pointerdown", "keydown", "click"]) window.addEventListener(t, pressed, true);
 
 // refused says what a 401 means for a request sent on turn `at`: "again" once
 // the same person is back, or "over" when nobody is signed in here to ask for.
@@ -149,8 +169,9 @@ export async function signOut(ask: () => Promise<boolean>): Promise<boolean> {
 }
 
 // share tells this browser's other tabs who is signed in: they hold the same
-// cookie, so another person's page must not stay up in one of them.
-function share(id: string) {
+// cookie (and the same stored token), so another person's page must not stay up in
+// one of them.
+export function share(id: string) {
   if (localStorage.getItem(USER_KEY) !== id) localStorage.setItem(USER_KEY, id);
 }
 
@@ -200,6 +221,8 @@ export function resetGate(): void {
   phase = "in";
   signingOut = undefined;
   back = Promise.resolve();
-  touch();
+  calls.clear();
+  leftOver.clear();
+  pressed();
   goingFresh = false;
 }
