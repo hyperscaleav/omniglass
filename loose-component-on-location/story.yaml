@@ -1,0 +1,20 @@
+title: A location shows the components in no system
+description: A room holding only a spare display now lists it, and you can open it from the room.
+setup:
+  - post: /locations
+    body: { name: hq-store-room, label: Store Room, location_type: room, parent: hq-tower }
+  - post: /components
+    body: { name: hq-spare-display, label: Spare Display, location: hq-store-room, product: booking-service }
+steps:
+  - goto: /locations/hq-store-room
+    caption: The Store Room holds one spare display and no system.
+    hold: 1200
+  - wait: { selector: '[data-testid=beneath] [role=treeitem]:has-text("Spare Display")' }
+    caption: Its page lists the display. It used to say nothing was here.
+    poster: true
+    hold: 1800
+  - click: '[data-testid=beneath] [role=treeitem]:has-text("Spare Display")'
+    caption: Click it to open the display.
+  - wait: { selector: '[role=dialog]' }
+    caption: Its panel opens over the room.
+    hold: 1800
