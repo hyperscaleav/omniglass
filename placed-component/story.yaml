@@ -1,0 +1,16 @@
+title: A location lists a component whose system is somewhere else
+setup:
+  - post: /locations
+    body: { name: av-store, label: AV Store, location_type: room, parent: hq-tower-1 }
+  - post: /components
+    body: { name: spare-display, label: Spare Display, product: generic-device, location: av-store, system: regional-01-mr75-1 }
+steps:
+  - goto: /explore?node=spare-display
+    caption: A spare display sits in the AV Store. Its system is Lincoln, far away.
+  - wait: { selector: '[data-in-system]' }
+    caption: The AV Store lists it and names its system. It no longer reads Empty.
+  - click: '[role=treeitem]:has([data-label]:text-is("AV Store"))'
+    caption: Open the AV Store itself.
+  - wait: { selector: '[role=dialog] [data-in-system]' }
+    caption: Its page lists the display too, in system Lincoln.
+    poster: true
