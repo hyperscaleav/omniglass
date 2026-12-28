@@ -38,3 +38,8 @@ refs: [3613, 3612, 3281]
 - **Rejected:**
   - Showing the forecast with a warning beside it: the figure still gets read, and copied into a plan.
   - Scaling the forecast by a guessed correction: it would be a second unproven number.
+- **Amended (#3621):** the evaluation queue's forecast comes back as a range priced from the install's
+  catalog ([ADR-3619](/developer/architecture/decisions/adr-3619/)) once its cost model passes the
+  held-out check and was measured on the evaluation code in the build
+  ([ADR-3620](/developer/architecture/decisions/adr-3620/)). The database pool and the server CPU stay
+  hidden as described here.
