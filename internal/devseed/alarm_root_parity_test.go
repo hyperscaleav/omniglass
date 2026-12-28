@@ -198,7 +198,130 @@ func TestTheLabFleetsAlarmsKeepTheirRoots(t *testing.T) {
 		t.Errorf("held while the switch is out: %v, want %v", gated, want)
 	}
 
+	// Links that end or move while the alarm they explain is open. Each alarm is
+	// read once with its link in place and once after (#3752). First a host
+	// link: the touch panel runs the people counter.
+	r.depend(t, c("people-counter"), storage.ComponentDependencySpec{Upstream: c("touch-control"), Kind: "host"})
+	for _, l := range []struct{ kind, up, down string }{
+		{"host", c("touch-control"), c("people-counter")},
+		{"power", pdu, c("main-display")},
+		{"path", sw, c("scheduling-panel")},
+		{"signal", c("dsp"), second},
+	} {
+		from = r.now(t)
+		if l.kind == "signal" {
+			r.reach(t, "down", l.up)
+			r.signal(t, "absent", l.down)
+		} else {
+			r.reach(t, "down", l.up, l.down)
+		}
+		r.sweep(t)
+		got["a "+l.kind+" link"] = r.roots(t, from)
+		put := r.remove(t, l.down, l.kind, l.up)
+		r.sweep(t)
+		r.sweep(t)
+		got["a "+l.kind+" link removed while its alarm is open"] = r.roots(t, from)
+		if l.kind == "signal" {
+			r.signal(t, "present", l.down)
+			r.reach(t, "up", l.up)
+		} else {
+			r.reach(t, "up", l.up, l.down)
+		}
+		r.depend(t, l.down, put)
+	}
+
+	// The camera moves off a dark port, and then back onto it: first as the only
+	// one plugged in there, so the port's own alarm ends with the move, and then
+	// with another camera left on the port, so it stays open.
+	for _, alone := range []bool{true, false} {
+		with := ""
+		if !alone {
+			with = ", another left on it"
+			r.depend(t, train+"-camera-1", storage.ComponentDependencySpec{Upstream: sw, Kind: "path", Port: "ge2"})
+		}
+		from = r.now(t)
+		r.link(t, sw, "ge2", "down")
+		r.reach(t, "down", c("camera"))
+		r.sweep(t)
+		r.move(t, c("camera"), sw, "ge9")
+		r.sweep(t)
+		r.sweep(t)
+		got["moved off a dark port"+with] = r.roots(t, from)
+		r.move(t, c("camera"), sw, "ge2")
+		r.sweep(t)
+		r.sweep(t)
+		got["moved back onto a dark port"+with] = r.roots(t, from)
+		r.link(t, sw, "ge2", "up")
+		r.reach(t, "up", c("camera"))
+	}
+
+	// It moves to another port of a switch that is out: the switch still
+	// explains it.
+	from = r.now(t)
+	r.reach(t, "down", sw, c("camera"))
+	r.sweep(t)
+	r.move(t, c("camera"), sw, "ge9")
+	r.sweep(t)
+	r.sweep(t)
+	got["moved to another port of a dark switch"] = r.roots(t, from)
+	r.reach(t, "up", sw, c("camera"))
+
 	want := map[string]map[string]string{
+		"a host link": {
+			c("people-counter") + " reachability-lost": c("touch-control") + " reachability-lost",
+			c("touch-control") + " reachability-lost":  "",
+		},
+		"a host link removed while its alarm is open": {
+			c("people-counter") + " reachability-lost": "",
+			c("touch-control") + " reachability-lost":  "",
+		},
+		"a power link": {
+			c("main-display") + " reachability-lost": pdu + " reachability-lost",
+			pdu + " reachability-lost":               "",
+		},
+		"a power link removed while its alarm is open": {
+			c("main-display") + " reachability-lost": "",
+			pdu + " reachability-lost":               "",
+		},
+		"a path link": {
+			c("scheduling-panel") + " reachability-lost": sw + " reachability-lost",
+			sw + " reachability-lost":                    "",
+		},
+		"a path link removed while its alarm is open": {
+			c("scheduling-panel") + " reachability-lost": "",
+			sw + " reachability-lost":                    "",
+		},
+		"a signal link": {
+			second + " no-signal":           c("dsp") + " reachability-lost",
+			c("dsp") + " reachability-lost": "",
+		},
+		"a signal link removed while its alarm is open": {
+			second + " no-signal":           "",
+			c("dsp") + " reachability-lost": "",
+		},
+		// The port's alarm closed as the camera left, and a closed alarm keeps
+		// its place as the cause.
+		"moved off a dark port": {
+			c("camera") + " reachability-lost": sw + " port-link-down",
+			sw + " port-link-down":             "",
+		},
+		"moved back onto a dark port": {
+			c("camera") + " reachability-lost": sw + " port-link-down",
+			sw + " port-link-down":             "",
+		},
+		"moved off a dark port, another left on it": {
+			c("camera") + " reachability-lost": "",
+			sw + " port-link-down":             "",
+		},
+		// People were told about it while it stood alone, so it stays so.
+		"moved back onto a dark port, another left on it": {
+			c("camera") + " reachability-lost": "",
+			sw + " port-link-down":             "",
+		},
+		"moved to another port of a dark switch": {
+			c("camera") + " reachability-lost": sw + " reachability-lost",
+			sw + " reachability-lost":          "",
+		},
 		"no signal from a source that is out": {
 			c("codec") + " reachability-lost":          "",
 			c("dsp") + " reachability-lost":            "",
@@ -271,7 +394,10 @@ func TestTheLabFleetsAlarmsKeepTheirRoots(t *testing.T) {
 		"a held outlet": {},
 	}
 	t.Logf("%d alarms raised across the phases", r.raised(t))
-	for _, phase := range slices.Sorted(maps.Keys(want)) {
+	if ran, recorded := slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(want)); !slices.Equal(ran, recorded) {
+		t.Errorf("phases run %q, want those recorded %q", ran, recorded)
+	}
+	for phase := range got {
 		if !maps.Equal(got[phase], want[phase]) {
 			t.Errorf("%s: roots\n%s\nwant\n%s", phase, show(got[phase]), show(want[phase]))
 		}
@@ -361,6 +487,41 @@ func (r *rootRig) depend(t *testing.T, comp string, spec storage.ComponentDepend
 	t.Helper()
 	if _, err := r.gw.CreateComponentDependency(r.ctx, "", comp, spec, r.all, r.all); err != nil {
 		t.Fatalf("%s depends on %s: %v", comp, spec.Upstream, err)
+	}
+}
+
+// remove deletes a link through the dependency routes' storage, and returns
+// what would put it back.
+func (r *rootRig) remove(t *testing.T, comp, kind, upstream string) storage.ComponentDependencySpec {
+	t.Helper()
+	l, err := r.gw.ListComponentDependencies(r.ctx, r.ids[comp], r.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range l.Upstreams {
+		if d.UpstreamName == upstream && d.Kind == kind {
+			if err := r.gw.DeleteComponentDependency(r.ctx, "", comp, kind, upstream, r.all, r.all); err != nil {
+				t.Fatalf("remove the %s link of %s to %s: %v", kind, comp, upstream, err)
+			}
+			return storage.ComponentDependencySpec{Upstream: upstream, Kind: kind, Outlet: d.Outlet, Port: d.Port, Role: d.Role}
+		}
+	}
+	t.Fatalf("%s has no %s link to %s: %+v", comp, kind, upstream, l.Upstreams)
+	return storage.ComponentDependencySpec{}
+}
+
+// move accepts a proposal that puts comp on another port of its switch.
+func (r *rootRig) move(t *testing.T, comp, sw, port string) {
+	t.Helper()
+	var id string
+	if err := r.conn.QueryRow(r.ctx, `insert into dependency_proposal (component_id, upstream_id, kind, outlet, port, source, evidence, proposed_at, observed_at)
+		values ($1, $2, 'path', '', $3, 'switch-tables', '[]', now(), now())
+		on conflict on constraint dependency_proposal_edge_key do update set state = 'open', decided_at = null, decided_by = null
+		returning id::text`, r.ids[comp], r.ids[sw], port).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := r.gw.AcceptDependencyProposal(r.ctx, "", id, r.all, r.all); err != nil {
+		t.Fatalf("move %s to %s: %v", comp, port, err)
 	}
 }
 
