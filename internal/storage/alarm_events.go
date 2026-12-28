@@ -103,7 +103,7 @@ func firingEvent(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, i
 		r.ID, comp.ID, instance).Scan(&kept, &since, &found); errors.Is(err, pgx.ErrNoRows) {
 		return 0, nil
 	} else if err != nil {
-		return 0, fmt.Errorf("storage: the event rule %s fired with on %s: %w", r.Name, comp.Name, err)
+		return 0, fmt.Errorf("storage: read the event rule %s wrote when it fired on %s: %w", r.Name, comp.Name, err)
 	}
 	if found != nil && kept != nil && *found == *kept {
 		return *found, nil
@@ -124,7 +124,7 @@ func firingEvent(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, i
 	}
 	if _, err := tx.Exec(ctx, `update component_event_rule_firing set fire_event_id = $4
 		where rule_id = $1::uuid and component_id = $2::uuid and instance = $3`, r.ID, comp.ID, instance, id); err != nil {
-		return 0, fmt.Errorf("storage: keep the event rule %s fired with on %s: %w", r.Name, comp.Name, err)
+		return 0, fmt.Errorf("storage: record the event rule %s wrote when it fired on %s: %w", r.Name, comp.Name, err)
 	}
 	return id, nil
 }
@@ -152,7 +152,7 @@ func systemFiringEvent(ctx context.Context, tx pgx.Tx, r *SystemEventRule, syste
 		r.ID, systemID, identity, textArray(slots), textArray(members)).Scan(&kept, &since, &found); errors.Is(err, pgx.ErrNoRows) {
 		return 0, nil
 	} else if err != nil {
-		return 0, fmt.Errorf("storage: the event rule %s fired with on system %s: %w", r.Name, systemID, err)
+		return 0, fmt.Errorf("storage: read the event rule %s wrote when it fired on system %s: %w", r.Name, systemID, err)
 	}
 	if found != nil && kept != nil && *found == *kept {
 		return *found, nil
@@ -173,7 +173,7 @@ func systemFiringEvent(ctx context.Context, tx pgx.Tx, r *SystemEventRule, syste
 	}
 	if _, err := tx.Exec(ctx, `update system_event_rule_firing set fire_event_id = $4, from_alarm = false
 		where rule_id = $1::uuid and system_id = $2::uuid and identity = $3`, r.ID, systemID, identity, id); err != nil {
-		return 0, fmt.Errorf("storage: keep the event rule %s fired with on system %s: %w", r.Name, systemID, err)
+		return 0, fmt.Errorf("storage: record the event rule %s wrote when it fired on system %s: %w", r.Name, systemID, err)
 	}
 	return id, nil
 }
