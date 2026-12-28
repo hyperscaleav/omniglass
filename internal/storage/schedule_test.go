@@ -367,7 +367,7 @@ func TestScheduleFollowsAMovedSystemAndAPlatformChange(t *testing.T) {
 	}
 }
 
-func TestServiceHourssDieWithTheirOwner(t *testing.T) {
+func TestServiceHoursDieWithTheirOwner(t *testing.T) {
 	t.Parallel()
 	r := newScheduleRig(t)
 	r.schedule(t, "room-hours", "America/Denver")
