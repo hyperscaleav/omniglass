@@ -40,7 +40,8 @@ worst-wins light would be red everywhere and say nothing.
 **A number is only given when it is whole.** Unless you may read everything a number counts, you do
 not get it, since something could be left out. The **Detail** column leaves its counts out, the
 **Health** column shows each health's mark with no number, the line above the outline has no system
-count, and the need-attention button reads **Needs attention**. Home's **Need attention** card shows
+count, and the need-attention button reads **Needs attention**. A location's page leaves out **Holds**
+if you may not read every location. Home's **Need attention** card shows
 **-** and **Something needs attention in your scope**. A system's card and header leave out how many
 components and systems it holds, its **Alarms** heading has no number, and the line naming components
 that are not in a slot does not say how many there are. You can still open every row you may see.

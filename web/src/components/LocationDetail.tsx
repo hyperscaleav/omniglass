@@ -25,7 +25,7 @@ import { contentsOf, systemsAtLocation } from "../lib/detail";
 import { pathOf } from "../lib/location_path";
 import LocationPath from "./LocationPath";
 import { entityLabel } from "../lib/entities";
-import { useMe } from "../lib/auth";
+import { useMe, canFleet } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
 
@@ -118,8 +118,9 @@ export default function LocationDetail(props: { id: string; host: DetailHost }) 
               {/* Which outpost collects what is under it (#3514). */}
               <PlacementLine kind="location" id={id()} heading />
               {/* The locations beneath it; a room holding systems and no
-                  locations says nothing about locations (its systems follow). */}
-              <Show when={hasBeneath()}>
+                  locations says nothing about locations (its systems follow). A count
+                  is given only to one who may read every location (#4100). */}
+              <Show when={hasBeneath() && canFleet(me.data, "location", "read")}>
                 <section data-testid="location-holds" class="flex flex-col gap-1">
                   <Eyebrow label="Holds" hint="The locations directly beneath this one, counted by type." />
                   <span class="text-sm text-base-content/70">{contents()}</span>
