@@ -24,7 +24,7 @@ async function mount(read: SettingsRead, user: Me = me) {
     "/auth/me": user,
     "/settings": read,
     "PATCH /settings/{namespace}": read,
-    "/platform/service-schedule": { id: "a1", owner_kind: "platform", service_schedule: { id: uuidFor("st-always"), name: "always", label: "Always" } },
+    "/platform/service-schedule": { id: uuidFor("a-platform"), owner_kind: "platform", service_schedule: { id: uuidFor("st-always"), name: "always", label: "Always" } },
     "/service-schedules": SERVICE_SCHEDULE_ROUTES["/service-schedules"],
   });
   render(() => <SignedIn><Settings /></SignedIn>);
