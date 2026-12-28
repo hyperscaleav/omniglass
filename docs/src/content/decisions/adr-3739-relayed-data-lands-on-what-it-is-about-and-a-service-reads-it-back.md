@@ -12,5 +12,5 @@ refs: [3739, 3624]
 - **Amended (#3820):** what a managing component reports about a record nothing is linked to is kept under the
   record, events and log lines too, and goes to the component or system once a link says which. Its own Logs page
   still shows the lines of a record linked to nothing, to anyone who may update that component. `event_upstream_ts_idx` and
-  `log_line_upstream_arrival_idx` now tell a row that is about something from one that is not, so each page
+  `log_line_upstream_arrival_idx` (since #3772, `log_line_upstream_subject_arrival_idx`) now tell a row that is about something from one that is not, so each page
   reads its own rows alone ([ADR-3820](/developer/architecture/decisions/adr-3820/)).

@@ -314,7 +314,7 @@ func ownerArc(alias string, args []any, comps, syss []string) (string, []any) {
 
 // aboutSomethingSQL keeps a service's rows (alias, its subject columns) to those
 // about a component or system: one range, newest first, of the table's upstream
-// index (event_upstream_ts_idx, log_line_upstream_arrival_idx), so a page stops
+// index (event_upstream_ts_idx, log_line_upstream_subject_arrival_idx), so a page stops
 // at its limit however many records the service reports.
 func aboutSomethingSQL(alias, subject string) string {
 	return alias + ".upstream_component_id is not null and num_nonnulls(" + subject + ") = 1"
