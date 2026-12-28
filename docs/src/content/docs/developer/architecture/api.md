@@ -255,8 +255,8 @@ and `GET /views:watch` for the live tail, the scoped reads of the sample store, 
 `GET /views/windowed-value`, one key on one owner this period against the last
 ([a value, period over period](/developer/architecture/views/#a-value-period-over-period)).
 
-A request body is JSON. The writes of a [dashboard](/developer/architecture/dashboards/), a document
-people also keep in files, take YAML as well (`Content-Type: application/yaml`): it is turned into JSON
+The writes of a [dashboard](/developer/architecture/dashboards/), a document people also keep in
+files, take YAML as well as JSON (`Content-Type: application/yaml`): it is turned into JSON
 before it is checked, so a refusal names the same field either way, and the answer is JSON.
 
 The same stream is how the console stays current without polling
