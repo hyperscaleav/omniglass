@@ -68,3 +68,6 @@ export function fmtDay(iso: string, opts?: { year?: boolean; local?: boolean }):
 export function fmtCount(n: number): string {
   return n.toLocaleString("en-US");
 }
+
+// listOf joins words as a sentence does: "a", "a and b", "a, b and c".
+export const listOf = (words: string[]) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`);

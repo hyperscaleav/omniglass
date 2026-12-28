@@ -298,6 +298,9 @@ func registerSecretRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 			OwnerRead:      a.ownerReadFor(ctx, in.Body.OwnerKind),
 		}, a.scopeFor(ctx, "secret", "create"), a.canSecretAdmin(ctx, "create"))
 		if err != nil {
+			if e := platformRowForbidden(err, "secret", "create"); e != nil {
+				return nil, e
+			}
 			return nil, mapSecretErr(err)
 		}
 		return &secretOutput{Body: toSecretBody(s)}, nil
@@ -317,6 +320,9 @@ func registerSecretRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 			a.scopeFor(ctx, "secret", "read"), a.scopeFor(ctx, "secret", "update"),
 			a.canSecretAdmin(ctx, "update"), a.canPlatform(ctx, "update"))
 		if err != nil {
+			if e := platformRowForbidden(err, "secret", "update"); e != nil {
+				return nil, e
+			}
 			return nil, mapSecretErr(err)
 		}
 		return &secretOutput{Body: toSecretBody(s)}, nil
@@ -333,6 +339,9 @@ func registerSecretRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err := gw.DeleteSecret(ctx, actorID(ctx), in.Secret,
 			a.scopeFor(ctx, "secret", "read"), a.scopeFor(ctx, "secret", "delete"),
 			a.canSecretAdmin(ctx, "delete"), a.canPlatform(ctx, "delete")); err != nil {
+			if e := platformRowForbidden(err, "secret", "delete"); e != nil {
+				return nil, e
+			}
 			return nil, mapSecretErr(err)
 		}
 		return nil, nil

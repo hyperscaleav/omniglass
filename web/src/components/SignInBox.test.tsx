@@ -105,6 +105,13 @@ async function work(table?: Table) {
   return server;
 }
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// polled waits until a timer as fast as the page's polls, set by now, has run a few
+// times. However slow the machine, a poll that still ran would have sent by then.
+const polled = () =>
+  new Promise<void>((done) => {
+    let left = 4;
+    const t = setInterval(() => --left || (clearInterval(t), done()), 20);
+  });
 
 beforeEach(() => {
   session = ann;
@@ -190,7 +197,7 @@ describe("a session that ends while somebody is working", () => {
     // An answer from before the session ended waits too.
     answer(Response.json({ approvals: [] }));
     document.dispatchEvent(new Event("visibilitychange"));
-    await pause(120);
+    await polled();
     expect(server.calls.length).toBe(sent);
     expect([screen.getByTestId("count").textContent, screen.getByTestId("now").textContent]).toEqual(shown);
     expect(landed).not.toHaveBeenCalled();
@@ -260,7 +267,7 @@ describe("a session that ends while somebody is working", () => {
     fireEvent.click(await screen.findByText("Revoke"));
     const reads = server.callsTo("GET", "/healthz").length;
     await waitFor(() => expect(server.callsTo("GET", "/healthz").length).toBeGreaterThan(reads));
-    await pause(40);
+    await polled();
     expect(screen.queryByRole("dialog")).toBeNull();
     answer();
     expect(await screen.findByText("Sign in to the operator console.")).toBeInTheDocument();
@@ -329,7 +336,7 @@ describe("who the page is given back to", () => {
     await act();
     await waitFor(() => expect(fresh).toHaveBeenCalledWith(undefined));
     const sent = server.calls.filter((c) => !c.path.startsWith("/auth/")).length;
-    await pause(80);
+    await polled();
     expect(server.calls.filter((c) => !c.path.startsWith("/auth/")).length).toBe(sent);
     expect(screen.getByLabelText("Name").closest("[inert]")).not.toBeNull();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
@@ -405,7 +412,7 @@ describe("who the page is given back to", () => {
     const stopped = stopImpersonating();
     const reads = server.callsTo("GET", "/healthz").length;
     await waitFor(() => expect(server.callsTo("GET", "/healthz").length).toBeGreaterThan(reads));
-    await pause(40);
+    await polled();
     expect(screen.queryByRole("dialog")).toBeNull();
     answer();
     await stopped;
@@ -502,7 +509,7 @@ describe("signing out", () => {
     await railed();
     signOut();
     expect(await screen.findByText("Sign in to the operator console.")).toBeInTheDocument();
-    await pause(60);
+    await polled();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(window.location.pathname).toBe("/login");
   });
@@ -546,8 +553,8 @@ describe("signing out", () => {
     const server = await railed({ "POST /auth/logout": () => Promise.reject(new TypeError("Failed to fetch")) });
     signOut();
     await screen.findByTestId("toast");
-    const polled = server.callsTo("GET", "/healthz").length;
-    await waitFor(() => expect(server.callsTo("GET", "/healthz").length).toBeGreaterThan(polled + 1));
+    const before = server.callsTo("GET", "/healthz").length;
+    await waitFor(() => expect(server.callsTo("GET", "/healthz").length).toBeGreaterThan(before + 1));
     session = null;
     expect(await box()).toBeInTheDocument();
   });

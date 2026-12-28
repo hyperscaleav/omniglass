@@ -2,6 +2,7 @@ import { query } from "@solidjs/router";
 import { api, getToken, setToken, clearToken, throughGate } from "../api/client";
 import { actingAs, forgetImpersonation } from "./impersonation";
 import { gateTurn, loadFresh, meet, onHold, reopen, signOut, signedOut, welcome } from "./session_gate";
+import { listOf } from "./format";
 import { revalidated, setRead, useRead } from "./read";
 
 // Auth for the SPA. Authentication is an httpOnly session cookie set by
@@ -26,8 +27,8 @@ export type Me = {
 };
 
 // namesOne says whether this answer's user id names one human: not a machine user,
-// whose token several people may hold, nor the guest,
-// who is every visitor at once, nor an agent, nor somebody being impersonated.
+// whose token several people may hold, nor the guest, who is every visitor at once,
+// nor an agent, nor somebody being impersonated.
 const namesOne = (me: Me) => me.user.kind === "person" && !me.read_only && !me.agent && !actingAs();
 
 // ownToken says whether the stored token is the user's own. An impersonation
@@ -372,24 +373,36 @@ export function canFleet(me: Me | null | undefined, ...tokens: string[]): boolea
 // A write at the `platform` tier, the cascade's least-specific rung, applies to the
 // whole install, so the server gates it on `platform:<action>` on top of the
 // resource permission: full-fleet SCOPE is reach, not install-wide authority.
-// canAtPlatform is that pair, the check a console control writing at the tier gates
-// on, so the console never offers a control the server refuses.
-export function canAtPlatform(me: Me | null | undefined, resource: string, action: string): boolean {
-  return can(me, resource, action) && can(me, "platform", action);
+// That right counts only from a grant over the whole install (ADR-4209), which is
+// what canChangePlatform asks. It is the one check for it in the console.
+export function canChangePlatform(me: Me | null | undefined, action: string): boolean {
+  return canFleet(me, "platform", action);
 }
 
-// platformTierGap lists the install-wide capabilities a user would need for
-// the given actions but does not hold, counting only the actions it holds the
-// resource half of. Empty means nothing to explain: either it holds both halves, or
-// it holds neither and the control is absent for the ordinary reason.
+// canAtPlatform is the pair for a platform variable or secret, whose resource
+// permission must reach the whole install too: the check a console control writing
+// at the tier gates on, so the console never offers a control the server refuses.
+export function canAtPlatform(me: Me | null | undefined, resource: string, action: string): boolean {
+  return canFleet(me, resource, action) && canChangePlatform(me, action);
+}
+
+// platformTierGap lists the permissions a user would need over the whole install
+// for the given actions but does not hold there, counting only the actions it holds
+// the resource permission for somewhere. Empty means nothing to explain: either it
+// may do them all, or it holds no such permission and the control is absent for the
+// ordinary reason.
 export function platformTierGap(me: Me | null | undefined, resource: string, actions: string[]): string[] {
-  return actions.filter((a) => can(me, resource, a) && !can(me, "platform", a)).map((a) => `platform:${a}`);
+  const held = actions.filter((a) => can(me, resource, a));
+  return [
+    ...held.filter((a) => !canFleet(me, resource, a)).map((a) => `${resource}:${a}`),
+    ...held.filter((a) => !canChangePlatform(me, a)).map((a) => `platform:${a}`),
+  ];
 }
 
 // platformAuthorityHint is what a half-held user reads instead of meeting a
-// 403: the tier's blast radius, then the capabilities it is missing by name. `what`
+// 403: the tier's blast radius, then the permissions it is missing by name. `what`
 // names the thing being written ("A variable"), `missing` comes from
 // platformTierGap.
 export function platformAuthorityHint(what: string, missing: string[]): string {
-  return `${what} at the platform tier applies to the whole install, so writing one needs ${missing.join(" and ")} on top of the resource permission.`;
+  return `${what} at the platform tier applies to the whole install, so writing one needs ${listOf(missing)} from a grant over the whole install.`;
 }

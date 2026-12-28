@@ -164,13 +164,14 @@ type NotificationSettings struct {
 // returns outpost_log to the shared window. A set value is held to the same range
 // as every other window.
 type RetentionSettings struct {
-	MetricDays     int `json:"metric_days" minimum:"1" maximum:"36500" default:"14" doc:"Days a metric sample is kept, unless its type keeps its own (a metric type's retention_days); a sample on the lane's window leaves with its UTC day, up to a day later; at least 3, the shortest window that folds into blocks"`
-	PropertyDays   int `json:"property_days" minimum:"1" maximum:"36500" default:"90" doc:"Days a property transition is kept, unless its type keeps its own (a property type's retention_days)"`
-	TrendDays      int `json:"trend_days" minimum:"1" maximum:"36500" default:"730" doc:"Days an hourly metric trend (#1276) and an hour of the property time-in-state rollup (#3169) are kept"`
-	DebugLogDays   int `json:"log_debug_days" minimum:"1" maximum:"36500" default:"3" doc:"Days a debug log line is kept"`
-	InfoLogDays    int `json:"log_info_days" minimum:"1" maximum:"36500" default:"14" doc:"Days an info or notice log line, or one with no severity, is kept"`
-	WarningLogDays int `json:"log_warning_days" minimum:"1" maximum:"36500" default:"30" doc:"Days a warning log line is kept"`
-	ErrorLogDays   int `json:"log_error_days" minimum:"1" maximum:"36500" default:"90" doc:"Days an error, critical, alert or emergency log line is kept"`
+	MetricDays          int `json:"metric_days" minimum:"1" maximum:"36500" default:"14" doc:"Days a metric sample is kept, unless its type keeps its own (a metric type's retention_days); a sample on the lane's window leaves with its UTC day, up to a day later; at least 3, the shortest window that folds into blocks"`
+	PropertyDays        int `json:"property_days" minimum:"1" maximum:"36500" default:"90" doc:"Days a property transition is kept, unless its type keeps its own (a property type's retention_days)"`
+	TrendDays           int `json:"trend_days" minimum:"1" maximum:"36500" default:"730" doc:"Days an hourly metric trend (#1276) and an hour of the property time-in-state rollup (#3169) are kept"`
+	UnmatchedRecordDays int `json:"unmatched_record_days" minimum:"2" maximum:"36500" default:"7" doc:"Days a record that no live link names stays on its service's unmatched list after it was last heard, then goes, entirely when nothing it sent is stored; what it did send is kept as metrics, properties and logs are; at least 2, since when a record was last heard is kept to within a day"`
+	DebugLogDays        int `json:"log_debug_days" minimum:"1" maximum:"36500" default:"3" doc:"Days a debug log line is kept"`
+	InfoLogDays         int `json:"log_info_days" minimum:"1" maximum:"36500" default:"14" doc:"Days an info or notice log line, or one with no severity, is kept"`
+	WarningLogDays      int `json:"log_warning_days" minimum:"1" maximum:"36500" default:"30" doc:"Days a warning log line is kept"`
+	ErrorLogDays        int `json:"log_error_days" minimum:"1" maximum:"36500" default:"90" doc:"Days an error, critical, alert or emergency log line is kept"`
 
 	OutpostDebugLogDays   int `json:"outpost_log_debug_days,omitempty" minimum:"1" maximum:"36500" doc:"Days an outpost's own debug log line is kept; unset follows log_debug_days"`
 	OutpostInfoLogDays    int `json:"outpost_log_info_days,omitempty" minimum:"1" maximum:"36500" doc:"Days an outpost's own info or notice log line, or one with no severity, is kept; unset follows log_info_days"`

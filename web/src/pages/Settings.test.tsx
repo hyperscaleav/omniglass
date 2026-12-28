@@ -15,7 +15,7 @@ import { SignedIn } from "../testing/signed_in";
 // stack; an Edit toggle swaps in the controls with inline save and restore. The
 // fake server answers the read and each patch; `>` grants settings:update
 // so every write affordance is present.
-const me: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
+const me: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 
 async function mount(read: SettingsRead, user: Me = me) {
   const server = serve({
@@ -204,8 +204,17 @@ describe("Settings page", () => {
     expect(screen.getByText(/platform:update/)).toBeTruthy();
   });
 
+  it("hides the write affordances from an admin of one location and says why", async () => {
+    const siteAdmin: Me = { user: { id: "u-k", kind: "person" }, person: { username: "kit" }, permissions: ["settings:read,update", "platform:*"], fleet_permissions: [], grants: [] };
+    await mount({ values: { ui: { theme: "omniglass-light" } }, sources: { "ui.theme": "platform" }, locks: {} }, siteAdmin);
+    expect(await screen.findByText("theme")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /edit/i })).toBeNull();
+    expect(screen.queryByText("Restore all defaults")).toBeNull();
+    expect(screen.getByText(/from a grant over the whole install/)).toBeTruthy();
+  });
+
   it("keeps the write affordances when settings:update is paired with platform:update", async () => {
-    const both: Me = { user: { id: "u-a", kind: "person" }, person: { username: "ada" }, permissions: ["settings:read,update", "platform:update"], grants: [] };
+    const both: Me = { user: { id: "u-a", kind: "person" }, person: { username: "ada" }, permissions: ["settings:read,update", "platform:update"], fleet_permissions: ["platform:update"], grants: [] };
     await mount(defaultRead, both);
     expect(await screen.findByRole("button", { name: /edit/i })).toBeTruthy();
     expect(screen.getByText("Restore all defaults")).toBeTruthy();
