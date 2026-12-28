@@ -559,9 +559,9 @@ scope by:
   own resource with its own verbs (`property_type:create`, `standard:update`), so a curator role mints
   entries without IAM. A shipped row is forked, never written
   ([storage](/developer/architecture/storage/#conventions)).
-- **Settings**: the permission alone gates them, a recorded carve-out
-  ([ADR-0034](/developer/architecture/decisions/adr-0034/),
-  [settings](/concepts/values/settings/)).
+- **Settings**: a read takes the permission alone. A write also needs `platform:update` from a grant over
+  the whole install. The settings queries filter no rows by scope, a recorded carve-out
+  ([ADR-0034](/developer/architecture/decisions/adr-0034/), [settings](/concepts/values/settings/)).
 
 ### Who may break a simulation
 

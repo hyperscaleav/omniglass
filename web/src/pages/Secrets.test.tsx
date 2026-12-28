@@ -147,7 +147,8 @@ describe("Secrets page platform-tier authority", () => {
     const blade = await openBlade("poll_community");
     await server.settle();
     expect(within(blade).queryByLabelText("Edit")).not.toBeInTheDocument();
-    expect(within(blade).getByText(/from a grant over the whole install/)).toBeInTheDocument();
+    expect(within(blade).queryByRole("button", { name: /delete/i })).not.toBeInTheDocument();
+    expect(within(blade).getByText(/platform:delete.* from a grant over the whole install/)).toBeInTheDocument();
   });
 
   it("keeps Edit and Delete on a platform-tier row for an owner", async () => {
