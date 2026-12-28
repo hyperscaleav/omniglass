@@ -69,14 +69,19 @@ export async function stopImpersonating(): Promise<void> {
   const real = localStorage.getItem(REAL_TOKEN_KEY);
   if (real) setToken(real);
   else clearToken();
-  localStorage.removeItem(REAL_TOKEN_KEY);
-  localStorage.removeItem(META_KEY);
-  setActingAs(null);
+  forgetImpersonation();
   // Same as impersonate(): the user changed back, so drop every cached query
   // rather than show the impersonated user's rows during the re-read.
   query.clear();
   // Reboot to Home so the admin's own sidebar and access rebuild from scratch.
   reboot();
+}
+
+// forgetImpersonation drops the acting-as state, with the token it stood on gone.
+export function forgetImpersonation(): void {
+  localStorage.removeItem(REAL_TOKEN_KEY);
+  localStorage.removeItem(META_KEY);
+  setActingAs(null);
 }
 
 // reboot does a full page reload to Home, so the whole app re-initializes with the

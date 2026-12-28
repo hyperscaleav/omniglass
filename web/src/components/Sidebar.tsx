@@ -3,7 +3,8 @@ import { useLinkState, useLocation } from "@solidjs/router";
 import { useRead } from "../lib/read";
 import { navItems, filterNav, filterWhen, navAllow, type NavItem } from "../lib/nav";
 import { simulationQuery, sidebarPollMs, simulatorConnected } from "../lib/simulation";
-import { useMe, useLogout, can, myAvatarQuery } from "../lib/auth";
+import { useMe, useLogout, can, myAvatarQuery, SIGN_OUT_UNFINISHED } from "../lib/auth";
+import { toast } from "../lib/toast";
 import { useShowcase } from "../lib/authStatus";
 import { userName } from "../lib/users";
 import { PanelLeft, LogOut } from "./icons";
@@ -138,8 +139,8 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
               label="Sign out"
               class="flex-none text-faint"
               onClick={async () => {
-                await logout();
-                navigate("/login");
+                if (await logout()) navigate("/login");
+                else toast.error(SIGN_OUT_UNFINISHED.title, { body: () => SIGN_OUT_UNFINISHED.body });
               }}
             />
           </Show>

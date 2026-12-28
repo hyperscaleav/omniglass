@@ -151,7 +151,8 @@ describe("Tags page create button follows the session", () => {
   it("appears when the session gains tag:create, and goes when it is lost", async () => {
     const server = (await mount(viewer, seed)).server;
     expect(screen.queryByText("New tag")).toBeNull();
-    server.set("/auth/me", admin);
+    // The same person's access changes; another person would load the page fresh.
+    server.set("/auth/me", { ...admin, user: viewer.user });
     await revalidated();
     expect(await screen.findByText("New tag")).toBeTruthy();
     server.set("/auth/me", viewer);

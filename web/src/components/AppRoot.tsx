@@ -3,6 +3,7 @@ import { useNavigate } from "../lib/base";
 import LabBanner from "./LabBanner";
 import ImpersonationBanner from "./ImpersonationBanner";
 import ConfirmHost from "./ConfirmHost";
+import SignInBox from "./SignInBox";
 import { isShowcase, useAuthStatus } from "../lib/authStatus";
 import { useMe } from "../lib/auth";
 
@@ -13,7 +14,8 @@ import { useMe } from "../lib/auth";
 // own thin height and the routed screen takes the rest (`min-h-0`), scrolling
 // in its own regions, so the document itself never scrolls and a strip never
 // leaves the screen (#2433). It also hosts the one destructive confirm
-// (#2463), under the router so a blocker's link navigates.
+// (#2463), under the router so a blocker's link navigates, and the sign-in box a
+// session that ended opens over the page (#4194).
 //
 // The rule for overlays (drawers, the palette, omnibot): they are `fixed`
 // against the viewport and cover the whole window, the strips included, dimmed
@@ -39,6 +41,7 @@ const AppRoot: ParentComponent = (props) => {
         <Show when={!authStatus.isPending}>{props.children}</Show>
       </div>
       <ConfirmHost navigate={(href) => navigate(href)} />
+      <SignInBox />
     </div>
   );
 };
