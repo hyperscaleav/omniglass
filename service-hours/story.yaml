@@ -1,31 +1,29 @@
-title: Set the hours a location is in service
-description: Make a service schedule, give it to a branch, and see a room inside it follow.
+title: Pick the hours a location is in service
+description: Make one schedule, use it for a branch's service hours, and see a room inside it follow.
 setup:
-  - post: /service-schedules
+  - post: /schedules
     body:
-      name: branch-hours
-      label: Branch hours
+      name: office-hours
+      label: Office hours
       time_zone: America/Denver
       weekly:
-        monday: [{ from: '07:00', to: '18:00' }]
-        tuesday: [{ from: '07:00', to: '18:00' }]
-        wednesday: [{ from: '07:00', to: '18:00' }]
-        thursday: [{ from: '07:00', to: '18:00' }]
-        friday: [{ from: '07:00', to: '18:00' }]
+        monday: [{ from: '08:00', to: '17:00' }]
+        tuesday: [{ from: '08:00', to: '17:00' }]
+        wednesday: [{ from: '08:00', to: '17:00' }]
 steps:
-  - goto: /service-schedules
-    caption: Service schedules hold the hours.
-  - wait: { text: Branch hours }
-    caption: Always is built in. Branch hours is ours.
+  - goto: /schedules
+    caption: A schedule is a time zone and hours.
+  - wait: { text: Office hours }
+    caption: Always is built in. Office hours is ours.
   - goto: /locations/branch-01?tab=configure&edit=1
     caption: Open a branch location.
-  - wait: { selector: '[data-testid=service-schedule-panel]' }
-    caption: Its schedule is Always until we choose one.
-  - select: { target: 'select[aria-label="Service schedule"]', value: Branch hours }
-    caption: Choose Branch hours.
+  - wait: { selector: '[data-testid=service-hours-panel]' }
+    caption: Its service hours use Always until we choose.
+  - select: { target: 'select[aria-label="Service hours"]', value: Office hours }
+    caption: Choose Office hours.
   - click: { role: button, name: Set schedule }
     caption: Set it.
   - goto: /locations/branch-01-main-1-01?tab=configure&edit=1
     caption: Open a room inside the branch.
-  - wait: { selector: '[data-testid=service-schedule-name]' }
+  - wait: { selector: '[data-testid=service-hours-name]' }
     caption: The room follows the branch.
