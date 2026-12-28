@@ -2,6 +2,7 @@ import { For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
+import { canFleet, useMe } from "../lib/auth";
 import { RefreshCw } from "./icons";
 import { countText } from "../lib/approvals";
 import { describeError } from "../lib/format";
@@ -16,8 +17,12 @@ import { COUNTS, type countRows } from "../lib/relationship_tree";
 const HINT = "How many systems and components it is linked to, how many links are pending approval, and how many of its records are linked to nothing. A number opens them.";
 
 export default function RelationshipCounts(props: { counts: ReturnType<typeof countRows>; error?: unknown; onRetry: () => void; onOpen: (chips: Chip[]) => void }): JSX.Element {
+  const me = useMe();
+  // The rows counted are only those the reader may read, so for one who may not
+  // read them all each is named with no number (#4100).
+  const counted = () => canFleet(me.data, "component", "read") && canFleet(me.data, "system", "read");
   const counts = () =>
-    COUNTS.map((c) => ({ ...c, n: props.counts[c.place], label: props.counts[c.place] === 1 ? c.one : c.many, todo: c.place === "pending" || c.place === "unmatched" })).filter((c) => c.n > 0);
+    COUNTS.map((c) => ({ ...c, n: props.counts[c.place], label: counted() && props.counts[c.place] === 1 ? c.one : c.many, todo: c.place === "pending" || c.place === "unmatched" })).filter((c) => c.n > 0);
   return (
     <Show when={counts().length > 0 || props.error}>
       <section data-testid="relationship-counts" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
@@ -36,12 +41,14 @@ export default function RelationshipCounts(props: { counts: ReturnType<typeof co
               <button
                 type="button"
                 data-testid={`count-${c().place}`}
-                aria-label={`${countText(c().n)} ${c().label.toLowerCase()}`}
+                aria-label={counted() ? `${countText(c().n)} ${c().label.toLowerCase()}` : c().label.toLowerCase()}
                 class="group flex cursor-pointer flex-col items-start rounded-field text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/60"
                 onClick={() => props.onOpen([...c().chips])}
               >
-                <span class={["font-data text-xl tabular-nums", { "text-warning": c().todo }]}>{countText(c().n)}</span>
-                <span class="text-xs text-muted group-hover:underline">{c().label}</span>
+                <Show when={counted()}>
+                  <span class={["font-data text-xl tabular-nums", { "text-warning": c().todo }]}>{countText(c().n)}</span>
+                </Show>
+                <span class={["text-xs group-hover:underline", !counted() && c().todo ? "text-warning" : "text-muted"]}>{c().label}</span>
               </button>
             )}
           </For>

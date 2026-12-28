@@ -139,6 +139,9 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
   const state = useRead(systemRuleStateQuery, () => !!row() && ([stateRef().namespace, stateRef().name, ...counts()] as const), { keepPrevious: true });
   const canUpdate = () => canFleet(me.data, "rule", "update");
   const canDelete = () => canFleet(me.data, "rule", "delete");
+  // The lists hold only what the reader may read, so a number heads one only
+  // for who may read it all (#4100).
+  const counted = () => canFleet(me.data, "component", "read") && canFleet(me.data, "system", "read");
 
   async function toggleEnabled(r: SystemEventRule) {
     setErr(null);
@@ -265,7 +268,7 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
           <RuleBindings kind="system-event" rule={{ namespace: r().namespace, name: r().name }} label={entityLabel(r())} />
 
           <section class="flex flex-col gap-2" aria-label="Firing">
-            <Eyebrow label={`Firing${state.data ? ` (${state.data.firings.length})` : ""}`} hint={SYSTEM_RULE_HINTS.firings} />
+            <Eyebrow label={`Firing${state.data && counted() ? ` (${state.data.firings.length})` : ""}`} hint={SYSTEM_RULE_HINTS.firings} />
             <Show when={state.data} fallback={<span class="text-[12px] text-faint">Loading…</span>}>
               <SystemStateList
                 items={state.data!.firings}
@@ -277,7 +280,7 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
 
           <section class="flex flex-col gap-2" aria-label="Open alarms">
             <Eyebrow
-              label={`Open alarms${state.data ? ` (${state.data.open.length})` : ""}`}
+              label={`Open alarms${state.data && counted() ? ` (${state.data.open.length})` : ""}`}
               hint={SYSTEM_RULE_HINTS.open}
               right={<a href={withBase(alarmsForRuleHref(r().name))} class="link text-[11px] text-muted hover:text-base-content">See them on the alarms page</a>}
             />
@@ -296,7 +299,7 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
           </section>
 
           <section class="flex flex-col gap-2" aria-label="Pending streaks">
-            <Eyebrow label={`Waiting out a sustain${state.data ? ` (${state.data.pending.length})` : ""}`} hint={SYSTEM_RULE_HINTS.pending} />
+            <Eyebrow label={`Waiting out a sustain${state.data && counted() ? ` (${state.data.pending.length})` : ""}`} hint={SYSTEM_RULE_HINTS.pending} />
             <Show when={state.data}>
               <SystemStateList
                 items={state.data!.pending}

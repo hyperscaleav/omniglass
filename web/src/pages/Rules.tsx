@@ -217,6 +217,11 @@ function severityCell(severity: string | undefined): JSX.Element {
 // so an old time is not proof the key stopped arriving;
 // the (i) stops its click so opening the hint does not open the row.
 function RuleLive(p: { rule: Row }): JSX.Element {
+  const me = useMe();
+  // The counts hold only what the reader may read, so a number is given only to
+  // one who may read it all (#4100).
+  const counted = () => canFleet(me.data, "component", "read") && canFleet(me.data, "system", "read");
+  const say = (n: number, word: string) => (counted() ? `${n} ${word}` : word);
   const open = () => p.rule.open_alarms ?? 0;
   const pending = () => p.rule.pending_streaks ?? 0;
   const firing = () => p.rule.firing ?? 0;
@@ -226,13 +231,13 @@ function RuleLive(p: { rule: Row }): JSX.Element {
         <span class="badge badge-ghost badge-sm">disabled</span>
       </Show>
       <Show when={firing() > 0}>
-        <Tooltip as="span" tabIndex={0} class="badge badge-soft badge-info badge-sm whitespace-nowrap tabular-nums" content={`${firing()} firings`}>{firing()} firing</Tooltip>
+        <Tooltip as="span" tabIndex={0} class="badge badge-soft badge-info badge-sm whitespace-nowrap tabular-nums" content={say(firing(), counted() ? "firings" : "firing")}>{say(firing(), "firing")}</Tooltip>
       </Show>
       <Show when={open() > 0}>
-        <span class="badge badge-soft badge-error badge-sm whitespace-nowrap tabular-nums">{open()} open</span>
+        <span class="badge badge-soft badge-error badge-sm whitespace-nowrap tabular-nums">{say(open(), "open")}</span>
       </Show>
       <Show when={pending() > 0}>
-        <Tooltip as="span" tabIndex={0} class="badge badge-soft badge-warning badge-sm whitespace-nowrap tabular-nums" content={`${pending()} waiting out a sustain`}>{pending()} pending</Tooltip>
+        <Tooltip as="span" tabIndex={0} class="badge badge-soft badge-warning badge-sm whitespace-nowrap tabular-nums" content={say(pending(), "waiting out a sustain")}>{say(pending(), "pending")}</Tooltip>
       </Show>
       <Show when={p.rule.enabled && firing() === 0 && open() === 0 && pending() === 0}>
         <span class="text-[12px] text-faint">clear</span>
@@ -583,6 +588,9 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
   const state = useRead(ruleStateQuery, () => row() && ([stateRef().namespace, stateRef().name] as const), { refetchInterval: DETAIL_POLL_MS });
   const canUpdate = () => canFleet(me.data, "rule", "update");
   const canDelete = () => canFleet(me.data, "rule", "delete");
+  // The lists hold only what the reader may read, so a number heads one only
+  // for who may read it all (#4100).
+  const counted = () => canFleet(me.data, "component", "read") && canFleet(me.data, "system", "read");
 
   async function toggleEnabled(r: EventRule) {
     setErr(null);
@@ -769,7 +777,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
 
           <section class="flex flex-col gap-2" aria-label="Firing">
             <Eyebrow
-              label={`Firing${state.data ? ` (${state.data.firings.length})` : ""}`}
+              label={`Firing${state.data && counted() ? ` (${state.data.firings.length})` : ""}`}
               hint={RULE_HINTS.firings}
             />
             <Show when={state.data} fallback={<span class="text-[12px] text-faint">Loading…</span>}>
@@ -785,7 +793,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
 
           <section class="flex flex-col gap-2" aria-label="Open alarms">
             <Eyebrow
-              label={`Open alarms${state.data ? ` (${state.data.open.length})` : ""}`}
+              label={`Open alarms${state.data && counted() ? ` (${state.data.open.length})` : ""}`}
               hint={RULE_HINTS.open}
               right={<a href={withBase(alarmsForRuleHref(r().name))} class="link text-[11px] text-muted hover:text-base-content">See them on the alarms page</a>}
             />
@@ -811,7 +819,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
 
           <section class="flex flex-col gap-2" aria-label="Pending streaks">
             <Eyebrow
-              label={`Waiting out a sustain${state.data ? ` (${state.data.pending.length})` : ""}`}
+              label={`Waiting out a sustain${state.data && counted() ? ` (${state.data.pending.length})` : ""}`}
               hint={RULE_HINTS.pending}
             />
             <Show when={state.data}>

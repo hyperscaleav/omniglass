@@ -36,9 +36,10 @@ row is not found.
 
 The **Used by** section lists, for each kind of user, a count and the first few rows as links. A longer
 list folds behind **Show all**, and a fleet list (components, systems) shows the first few with **See all**,
-which opens Explore filtered to the same set. A count covers only what you may read, so when it is
-zero and you may not read every one of them, the drawer leaves components or systems out. A count that
-could not be read shows **Could not be read.** instead of a number.
+which opens Explore filtered to the same set. A count of components or systems is shown only when you
+may read every one of them, since otherwise it could be too low: you still get the rows you may read
+and **See all**, with no number, and when there are none to list the drawer leaves that group out. A
+count that could not be read shows **Could not be read.** instead of a number.
 
 | Drawer | Used by |
 |---|---|
@@ -68,7 +69,8 @@ So a product's drawer carries a second section, **Collected by its driver**: the
 driver's polls and listeners emit, and the command types it binds, each a link. A key the driver emits that
 neither catalog names (a spec that has run ahead of the catalog) is listed under **Not in the catalogs**,
 as text, because a link to nothing would be wrong. The driver's own drawer shows the same section as
-**Collects and offers**.
+**Collects and offers**. If the drivers, metrics, properties or event types cannot be read, the section
+says **Could not be read.** and calls nothing missing.
 
 ## Written by
 

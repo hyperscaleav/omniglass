@@ -37,6 +37,14 @@ collapsed branch cannot hide an outage. They are counts rather than one worst-ca
 because at any real failure rate almost every large location holds one fault somewhere, and a
 worst-wins light would be red everywhere and say nothing.
 
+**A number is only given when it is whole.** Unless you may read everything a number counts, you do
+not get it, since something could be left out. The **Detail** column leaves its counts out, the
+**Health** column shows each health's mark with no number, the line above the outline has no system
+count, and the need-attention button reads **Needs attention**. Home's **Need attention** card shows
+**-** and **Something needs attention in your scope**. A system's card and header leave out how many
+components and systems it holds, its **Alarms** heading has no number, and the line naming components
+that are not in a slot does not say how many there are. You can still open every row you may see.
+
 **A chain of one folds.** A location whose only content is one child location folds into it:
 **Floor 1 / Huddle** (a floor and its one room) is one row rather than two levels to click through. The row's
 **+** offers each location it joins, so adding a sibling under the outer one is the same click
@@ -113,7 +121,7 @@ cleared; **Space** or a click opens its side panel. The counts line's **need att
 itself the filter: it keeps what is in outage or degraded, and it is the same
 health chip the bar shows. Its words are what it counts (**2 systems, 3 components need
 attention**) and its number is the number of rows pressing it leaves, from one count that
-Home's **Need attention** card reads too, so the two cannot disagree. The chip keeps its amber
+Home's **Need attention** card reads too, so the two cannot disagree (someone who may not read every system and component gets [no number](#explore)). The chip keeps its amber
 dot while pressed. When nothing does, both say **Nothing needs attention**, and add **in your
 scope** for someone who may not read every system and component.
 
@@ -152,7 +160,7 @@ The view reads top-down:
   once. The breadcrumb's **Explore** goes back up to where you were: the outline, opened down
   to this row and selected. A location you may not open is named here as plain text, with no link.
 - **The system card**: the health, the standard it is built to, and how many components and
-  systems it holds. The header states facts and never grows: what is wrong, on which slot and what
+  systems it holds (only for someone who may read them all). The header states facts and never grows: what is wrong, on which slot and what
   caused it are rows in **Alarms**, and how long it has lasted is each alarm's age and the History
   strip. A seat nobody has filled shows in the Components list, and so does a component you may not
   open, counted as **not visible to you**.
@@ -208,7 +216,7 @@ together with the location's components in no system.
 Cause before arithmetic:
 
 - The top of the page gives the health and the facts: the standard and how many components and
-  systems it holds. It reads the same whatever the health is. What is wrong is in **Alarms**.
+  systems it holds, for someone who may read them all. It reads the same whatever the health is. What is wrong is in **Alarms**.
 - **[Uptime](#uptime)** comes first: whether the system has been up over the last 30 days, before anything else.
 - **Alarms** comes next, worst first, one line each: severity, message, the component it is on and the slot's label (click the component to open
   its panel), and how long ago it was raised. What an alarm caused is folded under it. An alarm
@@ -400,7 +408,7 @@ It opens with **Alarms** when the component has any open (severity, message, age
 anyone has acknowledged it; a cleared alarm is history, not a state). With none open the box is not
 there. A component that manages or schedules other things then says how many, under **Relationships**: its
 systems, its components, the links that are pending and the records that are unmatched. Click a number to open the
-Relationships tab on just those rows. The number is how many you see there. Then **at a glance** (below), its **Lifecycle** dates when it has any, and how it
+Relationships tab on just those rows. The number is how many you see there. Unless you may read every component and system, each name is shown with no number. Then **at a glance** (below), its **Lifecycle** dates when it has any, and how it
 is collected: each endpoint with its address and the driver that reads it. A component with nothing to show
 says so in one line, with **Add endpoint** when you may add one. The systems it is in sit in the System card above the component card. Each section's explainer is on its label's
 tooltip. Every value the component holds is on Telemetry, and its charts are metric lines on the

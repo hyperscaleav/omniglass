@@ -1191,6 +1191,14 @@ describe("the Relationships tab (#4036)", () => {
   describe("the counts on the Overview", () => {
     const counts = async () => within(await screen.findByTestId("relationship-counts")).getAllByTestId(/^count-/).map((b) => b.getAttribute("aria-label"));
 
+    // The tab's rows are only what the reader may read (#4100).
+    it("give a reader of one location the names with no numbers", async () => {
+      await mountPage(undefined, { ...platform, me: { ...me, fleet_permissions: [] } });
+      const card = await screen.findByTestId("relationship-counts");
+      await waitFor(() => expect(within(card).getAllByTestId(/^count-/).map((b) => b.getAttribute("aria-label"))).toEqual(["systems", "components", "pending", "unmatched"]));
+      expect(card.textContent).not.toMatch(/\d/);
+    });
+
     it("say how many it is linked to, and what is pending or unmatched", async () => {
       await mountPage(undefined, platform);
       expect(await counts()).toEqual(["1 system", "3 components", "1 pending", "1 unmatched"]);

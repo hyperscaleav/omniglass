@@ -27,6 +27,15 @@ describe("OutsideSlotNotice", () => {
     expect(screen.getByTestId("place-in-slot").getAttribute("href")).toBe("/systems/s1?tab=configure");
   });
 
+  it("names what a reader of one location may see, with no number (#4100)", () => {
+    window.history.pushState({}, "", "/systems/s1");
+    render(() => <OutsideSlotNotice members={[m("amp-1", true, 1), m("rack-1", true)]} counted={false} />);
+    const n = screen.getByTestId("outside-slot-notice");
+    expect(n.textContent).toContain("Components not in a slot: amp-1, rack-1.");
+    expect(n.textContent).toContain("Some have an open alarm now.");
+    expect(n.textContent).not.toMatch(/\d+ (of them|components?)/);
+  });
+
   it("offers no placement to a caller who may not configure the system", () => {
     mount([m("amp-1", true)]);
     expect(screen.queryByTestId("place-in-slot")).toBeNull();

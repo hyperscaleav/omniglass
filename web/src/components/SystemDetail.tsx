@@ -315,6 +315,9 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
   const componentCount = () => (system()?.dots ?? []).length;
   const someHidden = () => !health.data || hiddenCount(health.data) > 0;
   const childCount = () => (health.data?.members ?? []).filter((m) => m.kind === "system").length;
+  // A count is given only to one who may see all it counts (#4100).
+  const seesComponents = () => canFleet(me.data, "component", "read");
+  const seesSystems = () => canFleet(me.data, "system", "read");
 
   // The ambient stack (the page's own, or the stack this blade sits on):
   // every member, alarm and map marker opens the component's blade on it
@@ -376,11 +379,11 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                 <span data-testid="standard" class="text-base-content/70">{standardRow() ? entityLabel(standardRow()!) : standard()}</span>
               </Show>
               {/* A count the reader may only see part of would be wrong, so it is left out. */}
-              <Show when={!someHidden() && (componentCount() > 0 || (childCount() === 0 && canFleet(me.data, "component", "read")))}>
+              <Show when={!someHidden() && seesComponents() && (componentCount() > 0 || childCount() === 0)}>
                 <span class="text-faint">·</span>
                 <span data-testid="component-count" class="tabular-nums text-base-content/70">{componentCount()} {componentCount() === 1 ? "component" : "components"}</span>
               </Show>
-              <Show when={!someHidden() && childCount() > 0}>
+              <Show when={!someHidden() && seesSystems() && childCount() > 0}>
                 <span class="text-faint">·</span>
                 <span data-testid="child-system-count" class="tabular-nums text-base-content/70">{childCount()} {childCount() === 1 ? "system" : "systems"}</span>
               </Show>
@@ -503,7 +506,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                   </section>
                   {/* Cause before arithmetic (#785): what is wrong, on which
                       component, in which slot, since when. */}
-                  <AlarmsBox alarms={alarms()} health={recorded()} now={now()} on={alarmOn} where={(a) => (a.owner === "system" ? undefined : a.where.replace(/^in /, ""))} />
+                  <AlarmsBox alarms={alarms()} counted={seesComponents() && seesSystems()} health={recorded()} now={now()} on={alarmOn} where={(a) => (a.owner === "system" ? undefined : a.where.replace(/^in /, ""))} />
                   {/* At a glance (#3163, #3069): the system's own starred
                       values (a platform's fanned out to the system), then each
                       member's, in the Components section's order. The heading
@@ -566,7 +569,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                         <AddComponentLink system={id()} size="xs" intent="quiet" />
                       </Show>
                     </div>
-                    <OutsideSlotNotice members={health.data?.members ?? undefined} placeHref={can(me.data, "system", "update") ? `/systems/${id()}?tab=configure` : undefined} />
+                    <OutsideSlotNotice counted={seesComponents()} members={health.data?.members ?? undefined} placeHref={can(me.data, "system", "update") ? `/systems/${id()}?tab=configure` : undefined} />
                     <Show when={!membersQ.isPending && noMembers()}>
                       <SystemEmpty systemId={id()} hasStandard={!!standard()} onStandard={() => tabState.select("configure")} />
                     </Show>

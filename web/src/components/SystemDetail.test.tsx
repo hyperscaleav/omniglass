@@ -478,6 +478,22 @@ describe("a system with no components (#2464)", () => {
     expect(await screen.findByTestId("system-empty")).toHaveTextContent("No components yet");
     expect(within(screen.getByTestId("system-header")).getByTestId("component-count")).toHaveTextContent("0 components");
   });
+  // A hidden component in no slot is counted nowhere, so a reader of one
+  // location is shown no number the page could have left something out of (#4100).
+  it.each([
+    ["a reader of everything", true],
+    ["a reader of one location", false],
+  ])("counts its components, its loose ones and its alarms only for who sees them all: %s", async (_who, counted) => {
+    const loose = { kind: "component", id: MIC, name: "mic-1", health: "healthy", slot: "", outside_slot: true, alarms: [] };
+    const who = counted ? me : { ...me, fleet_permissions: [] };
+    await mountPage(undefined, world({ me: who, health: { ...health, members: [loose] } }));
+    const header = await screen.findByTestId("system-header");
+    expect(!!within(header).queryByTestId("component-count")).toBe(counted);
+    const notice = await screen.findByTestId("outside-slot-notice");
+    expect(/1 component is not in a slot/.test(notice.textContent!)).toBe(counted);
+    expect(/Alarms \(\d+\)/.test(screen.getByTestId("alarms-box").textContent!)).toBe(counted);
+  });
+
   it("a system with members shows no empty state", async () => {
     await mountPage(undefined, world());
     await screen.findByTestId("system-detail");

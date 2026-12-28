@@ -47,6 +47,9 @@ export default function SystemSummary(props: { systemId: string; onOpen?: (id: s
   const components = () => (system()?.dots ?? []).length;
   const allVisible = () => !!health.data && hiddenCount(health.data) === 0;
   const children = () => (health.data?.members ?? []).filter((m) => m.kind === "system").length;
+  // A count is given only to one who may see all it counts (#4100).
+  const showsComponents = () => allVisible() && canFleet(me.data, "component", "read") && (components() > 0 || children() === 0);
+  const showsSystems = () => allVisible() && canFleet(me.data, "system", "read") && children() > 0;
   return (
     <button
       type="button"
@@ -64,11 +67,11 @@ export default function SystemSummary(props: { systemId: string; onOpen?: (id: s
       <span class="flex flex-wrap items-center gap-x-2 text-muted">
         <Show when={standard()}><span>{standard()}</span><span class="text-faint">·</span></Show>
         {/* A count the reader may only see part of would be wrong, so it is left out. */}
-        <Show when={allVisible() && (components() > 0 || (children() === 0 && canFleet(me.data, "component", "read")))}>
+        <Show when={showsComponents()}>
           <span class="tabular-nums">{components()} {components() === 1 ? "component" : "components"}</span>
         </Show>
-        <Show when={allVisible() && components() > 0 && children() > 0}><span class="text-faint">·</span></Show>
-        <Show when={allVisible() && children() > 0}>
+        <Show when={showsComponents() && showsSystems()}><span class="text-faint">·</span></Show>
+        <Show when={showsSystems()}>
           <span class="tabular-nums">{children()} {children() === 1 ? "system" : "systems"}</span>
         </Show>
         <Show when={hiddenNote(health.data)}>

@@ -74,8 +74,10 @@ export function HealthGlyph(props: { health: HealthState | null }) {
 // Health counts pack left in severity order, each with its count: a row shows
 // only the healths it has, so a lone warning sits first rather than in a third
 // slot after a blank. `single` is one thing's own verdict (a component), which
-// is a glyph and no count; `lights` is a place's systems by health.
-export function HealthSlots(props: { lights?: Lights; single?: HealthState | null }) {
+// is a glyph and no count; `lights` is a place's systems by health. For a
+// reader who may not see every system (`uncounted`) each health it holds is a
+// glyph alone, since its number could be too low (#4100).
+export function HealthSlots(props: { lights?: Lights; single?: HealthState | null; uncounted?: boolean }) {
   const counts = (): Partial<Record<HealthState, number>> => {
     if (props.single) return { [props.single]: 0 };
     const l = props.lights;
@@ -84,7 +86,7 @@ export function HealthSlots(props: { lights?: Lights; single?: HealthState | nul
   const shown = () => HEALTHS.filter((v) => (props.single ? props.single === v : (counts()[v] ?? 0) > 0));
   const words = () => {
     if (props.single) return WORDS[props.single];
-    return shown().map((v) => `${counts()[v]} ${WORDS[v]}`).join(", ");
+    return shown().map((v) => (props.uncounted ? WORDS[v] : `${counts()[v]} ${WORDS[v]}`)).join(", ");
   };
   return (
     <Tooltip as="span" data-testid="health" class="flex items-center gap-2.5 font-data text-[12.5px] font-medium" role={words() ? "img" : undefined} aria-label={words() || undefined} content={words() || undefined}>
@@ -94,7 +96,7 @@ export function HealthSlots(props: { lights?: Lights; single?: HealthState | nul
           return (
             <span data-slot={v} class={`inline-flex items-center gap-1 ${HUE[v]}`} aria-hidden="true">
               <Glyph size={14} />
-              <Show when={!props.single}>{counts()[v]}</Show>
+              <Show when={!props.single && !props.uncounted}>{counts()[v]}</Show>
             </span>
           );
         }}
@@ -132,6 +134,8 @@ export default function Outline(props: {
   // The location the roots sit under, on its own page: its components in no
   // system are rows too (#4099).
   own?: LocationNode | null;
+  // The reader may not see every system, so the health lights carry no number.
+  uncounted?: boolean;
 }) {
   // What the row's + offers: a section per location the row stands for. A folded
   // row is several locations, and the outer ones must stay reachable, or a campus
@@ -344,7 +348,7 @@ export default function Outline(props: {
                 </Tooltip>
                 <span>
                   {r().kind === "location"
-                    ? <HealthSlots lights={node()!.lights} />
+                    ? <HealthSlots lights={node()!.lights} uncounted={props.uncounted} />
                     : r().kind === "component" ? <HealthSlots single={comp()!.health} /> : <HealthSlots single={grp()!.system!.health} />}
                 </span>
                 <span class="grid place-items-center" onClick={(e) => e.stopPropagation()}>

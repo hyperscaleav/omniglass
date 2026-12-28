@@ -783,6 +783,28 @@ describe("Rules page", () => {
     expect(within(conds).getByText("tcp")).toBeTruthy();
   });
 
+  // A rule's live numbers count only the components the reader may read (#4100).
+  it.each([
+    ["a reader of everything", viewer, true],
+    ["a reader of one location", scoped, false],
+  ])("numbers a rule's live state only for who sees it all: %s", async (_who, who, counted) => {
+    window.history.pushState({}, "", "/event-rules?open=reachability-lost");
+    try {
+      await mount(who);
+      const b = await blade();
+      const conds = within(b).getByRole("region", { name: "Firing" });
+      expect(await within(conds).findByText("display-1")).toBeTruthy();
+      expect(/Firing \(\d+\)/.test(conds.textContent!)).toBe(counted);
+      expect(/Open alarms \(\d+\)/.test(b.textContent!)).toBe(counted);
+      expect(/Waiting out a sustain \(\d+\)/.test(b.textContent!)).toBe(counted);
+      const live = document.querySelector("[data-live=reachability-lost]")!;
+      expect(/\d (firing|open|pending)/.test(live.textContent!)).toBe(counted);
+      expect(live.textContent).toContain("firing");
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
+  });
+
   it("opens the rule a link names, so an event row can point at the rule that wrote it", async () => {
     window.history.pushState({}, "", "/event-rules?open=reachability-lost");
     try {
