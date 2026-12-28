@@ -1,0 +1,33 @@
+title: Taking access away stays taken
+description: A change to someone's access is kept until Save, even when the page reads again.
+setup:
+  - post: /users
+    body: { username: sam, label: Sam, password: correct-horse-9-battery }
+  - post: /users/sam/grants
+    body: { role: operator, scope_kind: all }
+steps:
+  - goto: /users
+    caption: Sam is leaving the team, and can still operate everything.
+  - click: 'text="Sam"'
+    caption: Open Sam.
+  - click: { role: button, name: Edit }
+    caption: Edit.
+  - click: 'role=button[name="Remove operator @ all"]'
+    caption: Mark the operator role for removal. Nothing is sent yet.
+  - cli: { run: omniglass user grant create sam --role viewer --scope-kind all, shows: viewer }
+    caption: Meanwhile, another admin gives Sam a role.
+  - click: { role: button, name: Disable }
+    caption: Disable the account. The page reads Sam again, as it does after a browser tab switch.
+  - wait: { selector: 'role=button[name="Remove viewer @ all"]' }
+    caption: The other admin's role shows up.
+  - wait: { selector: 'role=button[name="Restore operator @ all"]' }
+    caption: The removal is still there. Before, a re-read dropped it.
+    poster: true
+    hold: 1500
+  - click: { role: button, name: Save }
+    caption: Save.
+  - wait: { role: button, name: Edit }
+    caption: Saved.
+  - cli: { run: 'omniglass user get sam | grep ''"role"''', shows: viewer }
+    caption: Sam holds viewer only. The operator role is really gone.
+    hold: 1500
