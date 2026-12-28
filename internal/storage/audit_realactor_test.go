@@ -113,7 +113,7 @@ func TestAuditListOrdersByWriteSequenceNotTS(t *testing.T) {
 		t.Fatalf("insert probes: %v", err)
 	}
 
-	rows, err := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: "flap-probe", Limit: 10})
+	rows, err := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: "flap-probe", Limit: 10}, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
