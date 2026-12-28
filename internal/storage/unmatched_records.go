@@ -16,17 +16,11 @@ import (
 // component: the ingest counts what it heard per service, key and value, and
 // the batch adds it here in its own transaction, under its receipt, so a
 // redelivery counts nothing twice. The list is bounded per service (the least
-// recently heard go first) and aged out, as the unclaimed sources are
-// (ADR-1024 decision 10).
+// recently heard go first), and a timed pass takes off those not heard for
+// their time to live (#3773).
 
-// UnmatchedBound and UnmatchedMaxAge bound the unmatched records per service.
-// ServiceRecordAgeBatch is the most aged records one landing lets go of, so
-// it never holds a long lock; the next landing takes the rest.
-const (
-	UnmatchedBound        = 1024
-	UnmatchedMaxAge       = 7 * 24 * time.Hour
-	ServiceRecordAgeBatch = 1000
-)
+// UnmatchedBound is the most unmatched records a service keeps.
+const UnmatchedBound = 1024
 
 // UnmatchedRecordWrite is what one batch heard of one record no relationship
 // names: how many samples named it, first and last, and the keys they
@@ -129,54 +123,26 @@ func writeUnmatchedRecords(ctx context.Context, tx pgx.Tx, us []UnmatchedRecordW
 	}
 	// A record let go of for the bound keeps what the match compares, so it is
 	// still matched, and lets go of the values kept for a person to read. One
-	// not heard for the whole age goes, unless it is linked (#3760).
+	// not heard for its time to live goes on the timed pass
+	// (PruneUnmatchedRecords), never here (#3773).
 	if _, err := tx.Exec(ctx, `
 		with doomed as (
-			select u.upstream_component_id, u.key_id, u.value, u.last_heard_at < now() - $3::interval as aged from unmatched_record u join (
+			select u.upstream_component_id, u.key_id, u.value from unmatched_record u join (
 				select upstream_component_id, key_id, value, row_number() over (partition by upstream_component_id order by last_heard_at desc, value) as n
 				from unmatched_record where upstream_component_id = any($1::uuid[])) r
 			on u.upstream_component_id = r.upstream_component_id and u.key_id = r.key_id and u.value = r.value
-			where r.n > $2 or u.last_heard_at < now() - $3::interval
+			where r.n > $2
 			order by u.upstream_component_id, u.key_id, u.value
 			for update of u
 		), gone as (
 			delete from unmatched_record u using doomed d
 			where u.upstream_component_id = d.upstream_component_id and u.key_id = d.key_id and u.value = d.value
-			returning u.upstream_component_id, u.key_id, u.value, d.aged
-		), unread as (
-			delete from service_record_field f using gone g
-			where f.service_id = g.upstream_component_id and f.key_id = g.key_id and f.value = g.value and not f.compared and not g.aged
+			returning u.upstream_component_id, u.key_id, u.value
 		)
-		delete from service_record s using gone g
-		where g.aged and s.service_id = g.upstream_component_id and s.key_id = g.key_id and s.value = g.value and not s.has_values
-			and not exists (select 1 from manages_relationship r where r.upstream_component_id = s.service_id
-				and r.key_id = s.key_id and r.value = s.value and r.ended_at is null)`,
-		managers, UnmatchedBound, UnmatchedMaxAge.String()); err != nil {
+		delete from service_record_field f using gone g
+		where f.service_id = g.upstream_component_id and f.key_id = g.key_id and f.value = g.value and not f.compared`,
+		managers, UnmatchedBound); err != nil {
 		return fmt.Errorf("storage: hold the unmatched records to their bound: %w", err)
-	}
-	// A record past the list is still kept for the match, so it ages out on
-	// its own: one not heard for the list's age goes, with its fields, unless
-	// it keeps values or a link ever named it (PruneRecords has those), or the
-	// list says it was heard. At most ServiceRecordAgeBatch go at once, locked in
-	// the order the pass locks them, passing over any the pass holds.
-	if _, err := tx.Exec(ctx, `
-		with aged as (
-			select s.service_id, s.key_id, s.value from service_record s
-			where s.service_id = any($1::uuid[]) and s.heard_at < now() - $2::interval and not s.was_linked and not s.has_values
-				and not exists (select 1 from manages_relationship r where r.upstream_component_id = s.service_id
-					and r.key_id = s.key_id and r.value = s.value and r.ended_at is null)
-				-- One this batch or a recent one heard is on the list, and not
-				-- yet marked heard: it stays.
-				and not exists (select 1 from unmatched_record m where m.upstream_component_id = s.service_id
-					and m.key_id = s.key_id and m.value = s.value and m.last_heard_at >= now() - $2::interval)
-			order by s.service_id, s.key_id, s.value
-			limit $3
-			for update of s skip locked
-		)
-		delete from service_record s using aged a
-		where s.service_id = a.service_id and s.key_id = a.key_id and s.value = a.value`,
-		managers, UnmatchedMaxAge.String(), ServiceRecordAgeBatch); err != nil {
-		return fmt.Errorf("storage: let go of records not heard for a while: %w", err)
 	}
 	return nil
 }
@@ -202,7 +168,7 @@ func pgTextArray(xs []string) string {
 }
 
 // ListUnmatchedRecords reads a service's unmatched records, most recently
-// heard first, within their age. The service resolves inside read
+// heard first, within their time to live (retention.unmatched_record_days). The service resolves inside read
 // (component:read), so one outside it is the non-disclosing
 // ErrComponentNotFound: the list discloses only what that service heard, and
 // of what its records matched only the components in read and the systems in
@@ -211,6 +177,10 @@ func pgTextArray(xs []string) string {
 // when the relationship was made can still have left one.
 func (p *PG) ListUnmatchedRecords(ctx context.Context, serviceRef string, read, systemRead scope.Set) ([]UnmatchedRecord, error) {
 	c, err := scopedByNameInScope(ctx, p.pool, componentConfig, serviceRef, "component", read)
+	if err != nil {
+		return nil, err
+	}
+	w, err := p.RetentionWindows(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -231,10 +201,10 @@ func (p *PG) ListUnmatchedRecords(ctx context.Context, serviceRef string, read, 
 				where f.service_id = u.upstream_component_id and f.key_id = u.key_id and f.value = u.value
 				order by coalesce(mt.name, pt.name), mt.id is null)
 		from unmatched_record u join record_key t on t.id = u.key_id
-		where u.upstream_component_id = $1 and u.last_heard_at >= now() - $2::interval
+		where u.upstream_component_id = $1 and u.last_heard_at >= now() - make_interval(days => $2)
 			and not exists (select 1 from `+recordRows+` r
 				where r.upstream_component_id = u.upstream_component_id and r.key_id = u.key_id and r.value = u.value and r.ended_at is null)
-		order by u.last_heard_at desc, t.name, u.value`, c.ID, UnmatchedMaxAge.String())
+		order by u.last_heard_at desc, t.name, u.value`, c.ID, w.UnmatchedRecordDays)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list unmatched records: %w", err)
 	}

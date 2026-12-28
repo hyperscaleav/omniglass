@@ -658,3 +658,34 @@ func TestResolveSimulationTakesActionAndReachFromOneGrant(t *testing.T) {
 		}
 	}
 }
+
+// A deeper permission counts only the grants that carry it: a fleet-wide read of
+// the plain tier does not lend its reach to an admin-tier read held at one
+// location.
+func TestResolveCountsOnlyGrantsOfTheTierAsked(t *testing.T) {
+	idx := rbac.NewRoleIndex([]rbac.Role{
+		{ID: "viewer", Permissions: []string{"*:read"}},
+		{ID: "admin", Inherits: []string{"viewer"}, Permissions: []string{"audit:read:admin"}},
+	})
+	atOne := scope.Grant{Role: "admin", ScopeKind: "location", ScopeID: "L"}
+	for name, c := range map[string]struct {
+		grants []scope.Grant
+		want   bool
+	}{
+		"admin everywhere":                       {[]scope.Grant{{Role: "admin", ScopeKind: "all"}}, true},
+		"admin at one location":                  {[]scope.Grant{atOne}, false},
+		"viewer everywhere, admin at a location": {[]scope.Grant{{Role: "viewer", ScopeKind: "all"}, atOne}, false},
+	} {
+		if got := scope.Resolve(c.grants, idx, "audit", "read", "admin").All; got != c.want {
+			t.Errorf("%s: reads the audit log fleet-wide = %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+func TestFleetWideIsWhatNoTierContains(t *testing.T) {
+	for resource, want := range map[string]bool{"audit": true, "user": true, "role": true, "component": false, "location": false, "nothing-registered": false} {
+		if got := scope.FleetWide(resource); got != want {
+			t.Errorf("FleetWide(%q) = %v, want %v", resource, got, want)
+		}
+	}
+}

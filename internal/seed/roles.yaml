@@ -172,7 +172,8 @@ roles:
       # settings overrides), separate from how much of the fleet a grant's scope
       # covers. Admin and owner (via >) hold it; operator and deploy deliberately do
       # not, so an all-scoped operator runs every site without being able to move
-      # the install-wide floor under them.
+      # the install-wide floor under them. A change counts only from a grant over
+      # everything (ADR-4209): an admin of one location holds no install-wide write.
       - "platform:*"
       - "settings:read,update"
       - "user_grant:*"

@@ -53,7 +53,7 @@ func TestAuditRowCarriesItsChannelAndClient(t *testing.T) {
 		t.Fatalf("auth event: %v", err)
 	}
 
-	rows, err := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: "user", Verb: "update", Limit: 10})
+	rows, err := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: "user", Verb: "update", Limit: 10}, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
@@ -78,7 +78,7 @@ func TestAuditRowCarriesItsChannelAndClient(t *testing.T) {
 		t.Errorf("mcp row channel=%q client=%q, want mcp and claude-code/2.1.0", viaMCP.Channel, viaMCP.Client)
 	}
 
-	auth, err := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: "auth", Verb: "login", Limit: 1})
+	auth, err := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: "auth", Verb: "login", Limit: 1}, scope.Set{All: true})
 	if err != nil || len(auth) != 1 {
 		t.Fatalf("auth rows = %+v, %v", auth, err)
 	}
@@ -161,7 +161,7 @@ func TestWriteAuthEventForRoundsTripsResourceAttribution(t *testing.T) {
 		t.Fatalf("write revoke_session: %v", err)
 	}
 
-	logEvents, err := gw.ListAuditLog(ctx, storage.AuditFilter{Limit: 10})
+	logEvents, err := gw.ListAuditLog(ctx, storage.AuditFilter{Limit: 10}, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}

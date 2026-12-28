@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/auth"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
@@ -84,7 +85,7 @@ func TestAgentTokenRoundTripAndAudit(t *testing.T) {
 	}
 
 	// The mint row carries the agent and its bounds.
-	created, err := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: "credential", Verb: "create", Limit: 10})
+	created, err := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: "credential", Verb: "create", Limit: 10}, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("list audit: %v", err)
 	}
@@ -109,7 +110,7 @@ func TestAgentTokenRoundTripAndAudit(t *testing.T) {
 	if err := gw.WriteAuthEventFor(ctx, root.ID, "login", "", ""); err != nil {
 		t.Fatalf("write person row: %v", err)
 	}
-	byAgent, err := gw.ListAuditLog(ctx, storage.AuditFilter{Agent: "claude-desktop", Limit: 10})
+	byAgent, err := gw.ListAuditLog(ctx, storage.AuditFilter{Agent: "claude-desktop", Limit: 10}, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("list by agent: %v", err)
 	}
@@ -121,7 +122,7 @@ func TestAgentTokenRoundTripAndAudit(t *testing.T) {
 	if ok, err := gw.RevokeBearerByID(ctx, root.ID, root.ID, listed.ID); err != nil || !ok {
 		t.Fatalf("revoke = (%v, %v)", ok, err)
 	}
-	revoked, err := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: "credential", Verb: "revoke", Limit: 10})
+	revoked, err := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: "credential", Verb: "revoke", Limit: 10}, scope.Set{All: true})
 	if err != nil || len(revoked) != 1 {
 		t.Fatalf("revoke rows = %v, %v", revoked, err)
 	}
