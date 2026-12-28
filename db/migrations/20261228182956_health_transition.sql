@@ -16,7 +16,9 @@
 -- An owner is a component, a system, a location, or the fleet, which is one owner
 -- and so has no id. Nothing writes a location's or the fleet's rows yet: a
 -- location has only the rows the next migration copies. Another kind of owner is
--- one more column and one more line of the check.
+-- one more column and one more line of the check. The next migration also adds the
+-- foreign keys, by which a deleted owner's rows go with it, and the indexes: both
+-- are much cheaper to add to rows already copied.
 --
 -- value has no check, as property.value has none: old history holds values this
 -- version no longer writes (incomplete), and an upgrade must carry them.
@@ -27,9 +29,9 @@ CREATE TABLE IF NOT EXISTS public.health_transition (
     id bigint GENERATED ALWAYS AS IDENTITY,
     ts timestamp with time zone NOT NULL,
     owner_kind text NOT NULL,
-    component_id uuid REFERENCES public.component(id) ON DELETE CASCADE,
-    system_id uuid REFERENCES public.system(id) ON DELETE CASCADE,
-    location_id uuid REFERENCES public.location(id) ON DELETE CASCADE,
+    component_id uuid,
+    system_id uuid,
+    location_id uuid,
     value text NOT NULL,
     cause text,
     root_alarm_id uuid,
@@ -46,13 +48,6 @@ CREATE TABLE IF NOT EXISTS public.health_transition (
         (cause IS NULL OR cause = ANY (ARRAY['own'::text, 'impacted'::text]))
         AND (root_alarm_id IS NULL OR cause IS NOT NULL))
 );
-
--- One index an owner kind, in the order the rows were written: an owner's newest
--- row, the rows that go when it is deleted, and a stretch of time, which is found by
--- walking back from the newest row, so ts is in the index too.
-CREATE INDEX IF NOT EXISTS health_transition_component_idx ON public.health_transition (component_id, id) INCLUDE (ts) WHERE component_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS health_transition_system_idx ON public.health_transition (system_id, id) INCLUDE (ts) WHERE system_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS health_transition_location_idx ON public.health_transition (location_id, id) INCLUDE (ts) WHERE location_id IS NOT NULL;
 
 -- migrate:down
 

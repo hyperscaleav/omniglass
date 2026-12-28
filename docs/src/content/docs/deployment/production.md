@@ -109,6 +109,12 @@ test machine it took 13 seconds in all, and at most 4 for one table, with 5 mill
 and 10 million log lines. Time grows with the size of the tables. The server is stopped while it migrates, and
 your outposts keep what they collect until it is back.
 
+**This upgrade copies your health history.** Health changes now have a table of their own, where they are
+[kept for good](/concepts/health-and-alarms/health/#health-is-recorded-as-a-transition), and the upgrade copies the
+ones you have into it. On a small test machine, copying 2 million changes from a table of 5.4 million properties
+took 9 seconds. The server is stopped meanwhile. The new table took 316 MB of disk, and the copy wrote 450 MB of
+write-ahead log.
+
 **Deleting a platform takes more rights than it did.** It now takes history from the components and systems the
 platform reported on, so it needs the right to edit each of them. Someone who holds less is refused, and told how
 many are outside their access

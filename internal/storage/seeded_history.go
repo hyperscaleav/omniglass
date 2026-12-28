@@ -18,10 +18,12 @@ import (
 // alarms that explained them, at past times. The platform derives both itself
 // (recordHealth on every change, raiseAlarmTx and the clears), stamping now;
 // these writes stamp the past instead, write no audit row, recompute nothing
-// and notify no one, and label every row with the seed's source so it stays
-// apart from what the platform recorded. They are a lab's, refused outside a
-// throwaway lab by the lab plan (lab --health-history needs --ephemeral), as
-// --platform-history is (#1790); epic #1796 is to replace them with history the
+// and notify no one. Every alarm and every health row on the property lane is
+// labelled with the seed's source, so it stays apart from what the platform
+// recorded; the same health rows in health_transition (#4170) carry no label, and
+// the check that a seed ran already reads property's. They are a lab's, refused
+// outside a throwaway lab by the lab plan (lab --health-history needs --ephemeral),
+// as --platform-history is (#1790); epic #1796 is to replace them with history the
 // real rules derive on a virtual clock.
 
 // SeededHealthTransition is one past health transition for an owner (a component, system or
