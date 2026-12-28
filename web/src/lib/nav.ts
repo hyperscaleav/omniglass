@@ -214,6 +214,7 @@ export const OFF_RAIL: { path: string; label: string; hint: string; resource?: s
   { path: "/tags", label: "Tags", resource: "tag", hint: "The governed tag key vocabulary applied across the fleet." },
   { path: "/event-rules", label: "Event rules", resource: "rule", hint: "The event rules, on components and on systems: what each one reads (a key, or a standard's slots together), when it opens and clears an alarm, and what it holds open right now." },
   { path: "/calc-rules", label: "Calc rules", resource: "rule", hint: "The calc rules: what each derives a value from, how it folds its inputs, and what it last computed on each owner." },
+  { path: "/service-schedules", label: "Service schedules", resource: "service_schedule", hint: "The service schedules: the hours a location or a system is in service, with the dates that differ." },
   { path: "/severity-levels", label: "Severity levels", resource: "severity_level", hint: "The severity levels: how bad an alarm is, ranked, each with its color and whether it takes its component out." },
   { path: "/notifications", label: "Notifications", resource: "notification_type", hint: "The notification types: what a message about an alarm says, as a subject and a text, previewed against a real alarm." },
   { path: "/action-rules", label: "Action rules", resource: "rule", hint: "The action rules: when a message about an alarm is sent, on which transitions, under which predicate, and to which targets." },

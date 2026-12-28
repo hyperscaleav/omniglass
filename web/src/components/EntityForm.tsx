@@ -11,6 +11,7 @@ import PropertiesPanel, { ownerPropertyBladeId, propertyBladeId } from "./Proper
 import ReconciliationPanel from "./ReconciliationPanel";
 import ResolutionPanel from "./ResolutionPanel";
 import PlacementPanel from "./PlacementPanel";
+import ServiceSchedulePanel from "./ServiceSchedulePanel";
 import ReachabilityPanel from "./ReachabilityPanel";
 import AlarmsPanel from "./AlarmsPanel";
 import FormActionBar from "./FormActionBar";
@@ -556,6 +557,10 @@ export default function EntityForm(props: {
           {/* Who collects what is placed here, set once for it (#3514): after where it sits. */}
           <Show when={props.kind === "location" || props.kind === "component"}>
             <PlacementPanel kind={props.kind as "location" | "component"} id={props.id} canEdit={slot.editing() && canUpdate()} />
+          </Show>
+          {/* The hours it is in service, assigned once for it (#4172). */}
+          <Show when={props.kind === "location" || props.kind === "system"}>
+            <ServiceSchedulePanel kind={props.kind as "location" | "system"} id={props.id} canEdit={slot.editing() && canUpdate()} />
           </Show>
         </div>
 

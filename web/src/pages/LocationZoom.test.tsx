@@ -12,6 +12,7 @@ import { pageHeader } from "../lib/handover";
 import { serve, reply, type Table, type Req } from "../testing/server";
 import { withBase } from "../lib/base";
 import { revalidated } from "../lib/read";
+import { SERVICE_SCHEDULE_ROUTES } from "../testing/service_schedule";
 
 // The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
 vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
@@ -143,6 +144,7 @@ function api(over: Table = {}, fleet: unknown = view, lateTypes = false) {
     "/auth/me": me,
     // The top bar's bell and the severity colours it and the cards read.
     "/auth/me/notifications": { notifications: [], unread: 0 },
+    ...SERVICE_SCHEDULE_ROUTES,
     "/severity-levels": { severity_levels: [] },
     "/views/fleet": fleet,
     "/locations/{name}/properties": { properties: [] },

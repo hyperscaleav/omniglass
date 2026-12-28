@@ -16,6 +16,7 @@ import { calcRulesQuery } from "./calc_rules";
 import { listEventRules } from "./event_rules";
 import { listSystemEventRules } from "./system_event_rules";
 import { severityLevelsQuery } from "./severity";
+import { serviceSchedulesQuery } from "./service_schedule";
 import { tagsQuery } from "./tags";
 import { templatesQuery } from "./templates";
 import { query } from "@solidjs/router";
@@ -163,10 +164,12 @@ export const CATALOG_GROUPS: CatalogGroup[] = [
   },
   {
     header: "Locations",
-    copy: "A location type classifies a location, says where it may sit, and carries its contract. Several common types ship; any hierarchy of your own works the same way.",
+    copy: "A location type classifies a location, says where it may sit, and carries its contract. Several common types ship; any hierarchy of your own works the same way. A service schedule sets the hours a location or a system is in service.",
     entries: [
       // "Types": the Locations header already says where it lives.
       { label: "Types", path: "/location-types", gate: ["location_type", "read"], read: locationTypesQuery },
+      // The hours a location or a system is in service (#4172).
+      { label: "Service schedules", path: "/service-schedules", gate: ["service_schedule", "read"], read: serviceSchedulesQuery },
     ],
   },
   {

@@ -8,6 +8,7 @@ import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
 import { serve, reply, type Table, type Req } from "../testing/server";
 import { pickTree } from "../components/TreeSelect.testkit";
+import { SERVICE_SCHEDULE_ROUTES } from "../testing/service_schedule";
 
 // The Locations route in the create-as-route model (the list is Explore's outline, #861): New routes
 // to /locations/create (a draft accordion), Save hands off to /locations/<name> in
@@ -61,6 +62,7 @@ async function mount(path: string, extraLocations: Location[] = [], meOverride: 
     "/components": { components: [] },
     "/outposts": { outposts: [] },
     "/locations/{name}/effective-placement": { placement: { source: "default" }, candidates: [] },
+    ...SERVICE_SCHEDULE_ROUTES,
     "/standards": { standards: [] },
     "/products": { products: [] },
     "/component-types": { component_types: [] },

@@ -11,6 +11,7 @@ import { pickTree, treeValue } from "./TreeSelect.testkit";
 import { pickInPicker, typeInPicker } from "./ui/Picker.testkit";
 import { reply, serve, type Table, type Req } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
+import { SERVICE_SCHEDULE_ROUTES } from "../testing/service_schedule";
 
 // EntityForm (#826 slice 1): the ONE form per fleet kind. It renders read or
 // edit against a slot its host owns (the workspace's Configure tab, the
@@ -66,6 +67,7 @@ const panels: Table = {
   "/components": { components: [] },
   "/endpoints": { endpoints: [] },
   "/outposts": { outposts: [] },
+  ...SERVICE_SCHEDULE_ROUTES,
   "/severity-levels": { severity_levels: [] },
   "/components/{name}:listTags": { tags: [] },
   "/systems/{name}:listTags": { tags: [] },

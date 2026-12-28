@@ -12,6 +12,7 @@ import OutlineWorkspace from "./OutlineWorkspace";
 import SystemSummary from "./SystemSummary";
 import HealthBadge from "./HealthBadge";
 import PlacementLine from "./PlacementLine";
+import ServiceScheduleLine from "./ServiceScheduleLine";
 import { resolveIcon } from "./icons";
 import { useBlades } from "../lib/blades";
 import { createLeaveGuard } from "../lib/leave_guard";
@@ -117,6 +118,8 @@ export default function LocationDetail(props: { id: string; host: DetailHost }) 
             <div data-testid="location-overview" class="flex flex-col gap-4 p-4">
               {/* Which outpost collects what is under it (#3514). */}
               <PlacementLine kind="location" id={id()} heading />
+              {/* The hours it is in service (#4172). */}
+              <ServiceScheduleLine kind="location" id={id()} heading />
               {/* The locations beneath it; a room holding systems and no
                   locations says nothing about locations (its systems follow). A count
                   is given only to one who may read every location (#4100). */}

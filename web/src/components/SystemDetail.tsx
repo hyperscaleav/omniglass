@@ -21,6 +21,7 @@ import { slotWorth } from "../lib/alarm_on";
 import AtAGlance from "./AtAGlance";
 import { orderMembers, starredOf, systemGlanceLive } from "../lib/glance";
 import SystemEmpty from "./SystemEmpty";
+import ServiceScheduleLine from "./ServiceScheduleLine";
 import RelationshipsPanel from "./RelationshipsPanel";
 import { fleetViewQuery } from "../lib/fleet";
 import { systemHealthLive, healthOf, hiddenCount } from "../lib/health";
@@ -464,6 +465,8 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                   {/* Cause before arithmetic (#785): what is wrong, on which
                       component, in which slot, since when. */}
                   <AlarmsBox alarms={alarms()} counted={seesComponents() && seesSystems()} health={recorded()} now={now()} on={alarmOn} where={(a) => (a.owner === "system" ? undefined : a.where.replace(/^in /, ""))} />
+                  {/* The hours it is in service (#4172). */}
+                  <ServiceScheduleLine kind="system" id={id()} heading />
                   {/* At a glance (#3163, #3069): the system's own starred
                       values (a platform's fanned out to the system), then each
                       member's, in the Components section's order. The heading
