@@ -166,7 +166,7 @@ type healthSystemBody struct {
 	Name     string `json:"name" doc:"The system's short name; not unique across rooms, so address the system by path"`
 	Path     string `json:"path" doc:"The system's dotted address, unique: the handle GET /systems/{name} resolves"`
 	Label    string `json:"label" doc:"The system's display label"`
-	Location string `json:"location" doc:"The dotted path of the location the system is at: its own, or, when it has none, that of the nearest system it is inside of that has one"`
+	Location string `json:"location" doc:"The dotted path of the location the system is placed at; empty when unplaced"`
 	Health   string `json:"health"`
 }
 
@@ -446,7 +446,7 @@ func registerHealthRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/locations/{name}/health",
 		Summary:     "Read a location's health",
-		Description: "The location's current health, worst-wins over every system anywhere beneath it (one inside another, with no location of its own, is where the outer one is), with the systems beneath it the caller may read (system:read) and their health as the drill-down; a system the caller cannot open is never named, though its health still counts in the location's (the system health read names the slot, which occupant is down, and the alarm). Transitions are the recorded transitions inside since..until (default the last 30 days); since after until is a 400. Gated by location:read; an out-of-scope location is a non-disclosing 404.",
+		Description: "The location's current health, worst-wins over every system placed anywhere beneath it, with the systems beneath it the caller may read (system:read) and their health as the drill-down; a system the caller cannot open is never named, though its health still counts in the location's (the system health read names the slot, which occupant is down, and the alarm). Transitions are the recorded transitions inside since..until (default the last 30 days); since after until is a 400. Gated by location:read; an out-of-scope location is a non-disclosing 404.",
 	}, "location", "read"), func(ctx context.Context, in *locationHealthInput) (*fleetHealthOutput, error) {
 		rng, err := healthRange(in.Since, in.Until)
 		if err != nil {

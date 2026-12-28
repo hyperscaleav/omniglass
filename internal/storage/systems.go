@@ -222,9 +222,6 @@ type System struct {
 	Renders      Renders
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
-	// leaves is where a system being deleted is, read under the delete's locks
-	// (systemConfig.beforeDelete) for afterDelete to recompute. Nil otherwise.
-	leaves *string
 }
 
 // SystemSpec is the create input. ParentName nil makes a root system (which only
@@ -609,8 +606,8 @@ func attachSystemPaths(ctx context.Context, q querier, ss []*System, full bool) 
 // the same act RemoveMember performs and subject to the same rules.
 //
 // afterDelete records the room's recovery. A location's verdict is the rollup of
-// the systems at it, one inside another too (#4061), so deleting the system that
-// was dragging it down improves it, and that improvement is a transition an operator has to be able to read back. The
+// the systems in it, so deleting the system that was dragging it down improves it,
+// and that improvement is a transition an operator has to be able to read back. The
 // system's own rows go with it (cascade), but the location's history is the
 // location's, and it has to say when it got better.
 var systemConfig = scopedConfig[System]{
@@ -634,12 +631,6 @@ var systemConfig = scopedConfig[System]{
 		if err := lockLabelRecompute(ctx, tx); err != nil {
 			return err
 		}
-		// Where it is, for afterDelete. A move holds the label lock too, so
-		// neither it nor a system above it moves from here to the commit.
-		var err error
-		if before.leaves, err = systemPlace(ctx, tx, before.ID); err != nil {
-			return err
-		}
 		// A system filling a slot on another leaves it with the delete
 		// (#3755): its admin may not be able to update the system that holds
 		// the slot. Its row first, so an assignment racing the delete waits
@@ -653,21 +644,23 @@ var systemConfig = scopedConfig[System]{
 		return p.releaseSystemMembers(ctx, tx, before.ID)
 	},
 	afterDelete: func(ctx context.Context, p *PG, q txQuerier, before *System) error {
-		// The place it left recounts: a system left alone there reads as the
-		// place again (#872). Only a system with the location as its own counts.
-		if before.LocationID != nil {
-			tx, ok := q.(pgx.Tx)
-			if !ok {
-				return fmt.Errorf("storage: system delete cascade needs a transaction")
-			}
-			if err := p.cascadeSiblingSystemLabels(ctx, tx, *before.LocationID); err != nil {
-				return err
-			}
-		}
-		if before.leaves == nil {
+		if before.LocationID == nil {
 			return nil // placed nowhere: its removal rolls up to nothing
 		}
-		return p.recomputeChain(ctx, q, nil, nil, []ownerRef{{ID: *before.leaves}})
+		// The place it left recounts: a system left alone there reads as the
+		// place again (#872).
+		tx, ok := q.(pgx.Tx)
+		if !ok {
+			return fmt.Errorf("storage: system delete cascade needs a transaction")
+		}
+		if err := p.cascadeSiblingSystemLabels(ctx, tx, *before.LocationID); err != nil {
+			return err
+		}
+		// The id is already in hand (before.LocationID); recordHealth binds
+		// it directly (see ownerRef), so no lookup is needed at all, not even
+		// for the name: this used to fetch one solely to populate a field
+		// nothing downstream reads.
+		return p.recomputeChain(ctx, q, nil, nil, []ownerRef{{ID: *before.LocationID}})
 	},
 }
 
@@ -789,17 +782,6 @@ func (p *PG) createSystemTx(ctx context.Context, tx pgx.Tx, actorID string, spec
 	// review the first time.
 	if spec.Name != "" {
 		if err := ValidateName("system", spec.Name); err != nil {
-			return nil, err
-		}
-	}
-
-	// A system inside another with no location of its own is where the outer one
-	// is, so it waits for a move of any system above it, which holds this lock to
-	// its commit: the move carries every system already there, and this one is
-	// either among them or made at the new place (#4061, recomputeMovedSystem).
-	// Before any row of its own, as a move takes it.
-	if spec.ParentName != nil && spec.LocationName == nil {
-		if err := lockLabelRecompute(ctx, tx); err != nil {
 			return nil, err
 		}
 	}
@@ -1187,7 +1169,7 @@ func (p *PG) UpdateSystem(ctx context.Context, actorID, name string, patch Syste
 		// after.ID, not after.Name: see CreateSystem's comment on the same
 		// shape. A rename in the same patch (not possible today, but the
 		// principle holds) would make this doubly wrong if it read the name.
-		if err := p.recomputeSystems(ctx, tx, after.ID); err != nil {
+		if err := p.recomputeMovedSystem(ctx, tx, after.ID); err != nil {
 			return nil, err
 		}
 	}
@@ -1351,13 +1333,14 @@ func (p *PG) ResetSystemName(ctx context.Context, actorID, name string, read, ac
 // reparent branch: dropping them here, rather than moving them, would delete
 // the only entry point for a system reparent and make the guard unreachable.
 //
-// Health: a move that changes where the system is (systemPlaceSQL) recomputes
-// both ends, the location left and the one joined. A new location does, and so
-// does a new parent for a system with no location of its own, and either way
-// every system it places moves with it (recomputeMovedSystem, #4061). A move
-// that leaves the system where it was recomputes nothing. The verdict of the
-// outer system never moves: the rollup runs system -> location, not through the
-// system tree.
+// Health: a reparent (moving within the system tree) does not move health, as
+// before (the rollup runs system -> location, not through the system tree). A
+// relocate (a location change) DOES still recompute, both ends, exactly as
+// UpdateSystem's old combined patch did: TestHealthMovesOnRelocation is the
+// proof this is load-bearing, not incidental, so "a placement move never
+// recomputes health" (true for every component move, and for a system
+// reparent) does NOT generalize to a system's own location field, which the
+// health rollup depends on directly.
 //
 // A move changes what the system, its subtree and their primary members
 // resolve their variables to, so it evaluates them again as a variable write
@@ -1392,10 +1375,6 @@ func (p *PG) moveSystemOnce(ctx context.Context, actorID, name string, move Syst
 	}
 	// The platform system keeps its reserved name and stays unplaced (#1625).
 	if err := refusePlatformSystem(ctx, tx, before.ID); err != nil {
-		return nil, err
-	}
-	left, err := systemPlace(ctx, tx, before.ID)
-	if err != nil {
 		return nil, err
 	}
 	// The location arrives as a name and the column holds an id, so the three-state
@@ -1574,31 +1553,28 @@ func (p *PG) moveSystemOnce(ctx context.Context, actorID, name string, move Syst
 			return nil, err
 		}
 	}
-	// The rules read again below can move health, and so does the move itself:
-	// one recompute at the end, over both, so the health locks are taken once
-	// in their order (#3489).
-	hctx, deferred := deferHealth(ctx)
 	if !sameOptional(before.ParentID, after.ParentID) || !sameOptional(before.LocationID, after.LocationID) {
-		if err := p.ownersMoved(hctx, tx, nil, []string{after.ID}); err != nil {
+		if err := p.ownersMoved(ctx, tx, nil, []string{after.ID}); err != nil {
 			return nil, err
 		}
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "move", "system", after.ID, before, after); err != nil {
 		return nil, err
 	}
-	// Being somewhere else moves the system's contribution from one rollup to
-	// another, so BOTH are recomputed: the one it left may have just improved.
-	joined, err := systemPlace(ctx, tx, after.ID)
-	if err != nil {
-		return nil, err
-	}
-	if !sameOptional(left, joined) {
-		if err := p.recomputeMovedSystem(hctx, tx, after.ID, left); err != nil {
+	// The location moves the system's contribution from one rollup to another,
+	// so BOTH are recomputed: the one it left may have just improved. See the
+	// doc comment above for why this survives the "a move never recomputes
+	// health" invariant that holds everywhere else.
+	if movedLocation := !sameOptional(before.LocationID, after.LocationID); movedLocation {
+		var left []string
+		if before.LocationID != nil {
+			// The id is already in hand; no lookup needed at all (see
+			// systemConfig.afterDelete for the same shape).
+			left = append(left, *before.LocationID)
+		}
+		if err := p.recomputeMovedSystem(ctx, tx, after.ID, left...); err != nil {
 			return nil, err
 		}
-	}
-	if err := deferred.flush(ctx, p, tx); err != nil {
-		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit move system: %w", err)
