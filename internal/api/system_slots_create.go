@@ -27,31 +27,24 @@ type createSystemOutput struct {
 	Body systemBody
 }
 
-// slotsNeeds is what a create given slots asks beyond system:create, which
-// the route's gate already holds: the system read and update a slot
-// assignment needs, the component create and update each piece needs, and
-// endpoint:create when anything attaches. A create without slots asks nothing
-// more.
-func slotsNeeds(reqs ...createSystemInputBody) [][2]string {
-	var needs [][2]string
+// slotsNeeds are the permissions a create given slots must hold
+// (storage.PlanNeeds, the list its write runs under): those over the system
+// and its components, and endpoint:create when anything attaches. A create
+// without slots asks nothing more than its route's gate.
+func slotsNeeds(reqs ...createSystemInputBody) []storage.PlanRight {
+	given, attaches := false, false
 	for _, r := range reqs {
-		if len(r.Slots) == 0 {
-			continue
-		}
-		for _, n := range [][2]string{{"system", "read"}, {"system", "update"}, {"component", "create"}, {"component", "update"}} {
-			if !containsNeed(needs, n[0], n[1]) {
-				needs = append(needs, n)
-			}
-		}
+		given = given || len(r.Slots) > 0
 		for _, ch := range r.Slots {
 			for _, in := range ch.Attach {
-				if in[template.AddressInput] != "" && !containsNeed(needs, "endpoint", "create") {
-					needs = append(needs, [2]string{"endpoint", "create"})
-				}
+				attaches = attaches || in[template.AddressInput] != ""
 			}
 		}
 	}
-	return needs
+	if !given {
+		return nil
+	}
+	return storage.PlanNeeds(attaches)
 }
 
 // systemSpecOf is the system a create body names.
@@ -102,18 +95,23 @@ func createdComponents(made []*storage.Component, pieces []template.PlannedPiece
 }
 
 // createSystemWithSlots is POST /systems given slots: the extra permissions,
-// the plan, and the one-system planned create, admitted (after a dry run of
-// that create, so its scope answers first).
+// the plan, whether each permission reaches what the plan makes, and the
+// one-system planned create, admitted (after a dry run of that create, so its
+// scope answers first). The check and the write run under the same scopes.
 func createSystemWithSlots(ctx context.Context, a *authenticator, gw storage.Gateway, adm *admission, r createSystemInputBody) (*createSystemOutput, error) {
-	if err := requireAlso(ctx, a, "creating a system with components for its slots", slotsNeeds(r)); err != nil {
+	if err := requireAlso(ctx, a, slotsCreateIs, slotsNeeds(r)); err != nil {
 		return nil, err
 	}
 	ps, sp, err := plannedSystemOf(ctx, gw, r)
 	if err != nil {
 		return nil, mapSlotsCreateErr(err)
 	}
+	systems, scopes := []storage.PlannedSystem{ps}, planScopes(ctx, a)
+	if err := gw.CheckPlanReach(ctx, systems, scopes); err != nil {
+		return nil, mapSlotsCreateErr(err)
+	}
 	made, warnings, err := admittedSystems(ctx, adm, func(ctx context.Context) (*storage.Planned, error) {
-		made, err := gw.CreatePlan(ctx, actorID(ctx), storage.Plan{Systems: []storage.PlannedSystem{ps}}, planScopes(ctx, a))
+		made, err := gw.CreatePlan(ctx, actorID(ctx), storage.Plan{Systems: systems}, scopes)
 		if err != nil {
 			return nil, mapSlotsCreateErr(err)
 		}
@@ -134,16 +132,37 @@ func createSystemWithSlots(ctx context.Context, a *authenticator, gw storage.Gat
 }
 
 // batchCreateSystemsWithSlots is POST /systems:batchCreate when any request
-// carries slots: every request planned (a refusal named by its position), then
-// all of them landed in one transaction by the planned batch create, a request
+// carries slots: every request planned and checked for whether each permission
+// reaches what it makes (a refusal named by its position), then all of them
+// landed in one transaction by the planned batch create, a request
 // without slots landing as its plain create does, admitted by check (after a
 // dry run of that create, so its scope answers first).
 func batchCreateSystemsWithSlots(ctx context.Context, a *authenticator, gw storage.Gateway, adm *admission, check func(context.Context) ([]capacityWarningBody, error),
-	reqs []createSystemInputBody, validateOnly bool, id string, status int, needs [][2]string) (*batchCreateSystemsOutput, error) {
-	if err := requireAlso(ctx, a, "creating systems with components for their slots", needs); err != nil {
+	reqs []createSystemInputBody, validateOnly bool, id string, status int, needs []storage.PlanRight) (*batchCreateSystemsOutput, error) {
+	if err := requireAlso(ctx, a, slotsCreateIs, needs); err != nil {
 		return nil, err
 	}
+	scopes := planScopes(ctx, a)
 	planned := make([]storage.PlannedSystem, len(reqs))
+	// firstRefusal is what refuses the first n requests, planned already: the
+	// first one a permission does not reach, unless one before it is refused
+	// for something else, which a dry run of those finds. With every request
+	// planned and reached it is nil and runs nothing: the write is next.
+	firstRefusal := func(n int) error {
+		reach := gw.CheckPlanReach(ctx, planned[:n], scopes)
+		var at *storage.BatchError
+		if errors.As(reach, &at) {
+			n = at.Index
+		} else if reach != nil || n == len(reqs) {
+			return reach
+		}
+		if n > 0 {
+			if _, earlier := gw.BatchCreatePlannedSystems(ctx, actorID(ctx), planned[:n], scopes, true); earlier != nil {
+				return earlier
+			}
+		}
+		return reach
+	}
 	plans := make([]template.SystemPlan, len(reqs))
 	for i, r := range reqs {
 		if len(r.Slots) == 0 {
@@ -152,20 +171,20 @@ func batchCreateSystemsWithSlots(ctx context.Context, a *authenticator, gw stora
 		}
 		ps, sp, err := plannedSystemOf(ctx, gw, r)
 		if err != nil {
-			// The batch refuses at its first refusing row: an earlier row the
-			// transaction would refuse is named before this planning refusal,
-			// found by a dry run of the rows before it.
-			if i > 0 {
-				if _, earlier := gw.BatchCreatePlannedSystems(ctx, actorID(ctx), planned[:i], planScopes(ctx, a), true); earlier != nil {
-					return nil, batchErr(earlier, mapSlotsCreateErr)
-				}
+			// The batch refuses at its first refusing row: one before this
+			// planning refusal is named instead.
+			if earlier := firstRefusal(i); earlier != nil {
+				return nil, batchErr(earlier, mapSlotsCreateErr)
 			}
 			return nil, atRow(i, mapSlotsCreateErr(err))
 		}
 		planned[i], plans[i] = ps, sp
 	}
+	if err := firstRefusal(len(reqs)); err != nil {
+		return nil, batchErr(err, mapSlotsCreateErr)
+	}
 	made, warnings, err := admittedSystems(ctx, adm, func(ctx context.Context) ([]storage.PlannedSystemResult, error) {
-		made, err := gw.BatchCreatePlannedSystems(ctx, actorID(ctx), planned, planScopes(ctx, a), validateOnly)
+		made, err := gw.BatchCreatePlannedSystems(ctx, actorID(ctx), planned, scopes, validateOnly)
 		if err != nil {
 			return nil, batchErr(err, mapSlotsCreateErr)
 		}

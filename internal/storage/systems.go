@@ -720,6 +720,53 @@ func resolveSystemParent(ctx context.Context, q querier, ref string, read, write
 	return parent, err
 }
 
+// resolveSystemPlace resolves where a system create lands, its parent and its
+// location (each nil when not named), refusing a place the create scope does
+// not admit. The create and the check a create given slots makes before it
+// (CheckPlanReach) share it.
+func resolveSystemPlace(ctx context.Context, q querier, spec SystemSpec, read, create, locationRead scope.Set) (*System, *Location, error) {
+	var parent *System
+	if spec.ParentName == nil {
+		// A root is placed by its location alone (see createComponentTx).
+		if !rootPlaceable(create, spec.LocationName != nil) {
+			return nil, nil, ErrSystemRootForbidden
+		}
+	} else {
+		// The three-way split on the parent (#1964), as createComponentTx.
+		var err error
+		if parent, err = resolveSystemParent(ctx, q, *spec.ParentName, read, create); err != nil {
+			return nil, nil, err
+		}
+		// The platform system takes no child system (#1625).
+		if err := refusePlatformSystem(ctx, q, parent.ID); err != nil {
+			return nil, nil, err
+		}
+	}
+
+	// Resolve the optional located-at location by name to its id, within the
+	// caller's location:read scope (#700). The bind is CROSS-tier, so create
+	// (resolved for "system") could never match a location's own ancestor chain,
+	// but the label the create stamps reads that location's LABEL, so the set that
+	// decides is the caller's read scope on the location tier. Out of scope is
+	// the same non-disclosing ErrLocationNotFound an absent one gives, which is
+	// what :renderLabel already answers for the identical reference.
+	if spec.LocationName == nil {
+		return parent, nil, nil
+	}
+	loc, err := resolvePlacementRef(ctx, q, locationConfig, *spec.LocationName, locationRead)
+	if err != nil {
+		return nil, nil, err // ErrLocationNotFound -> mapped to 422 by the API
+	}
+	if spec.ParentName == nil {
+		if ok, err := placeAdmits(ctx, q, loc.ID, create); err != nil {
+			return nil, nil, err
+		} else if !ok {
+			return nil, nil, ErrSystemRootForbidden
+		}
+	}
+	return parent, loc, nil
+}
+
 // createSystemTx is CreateSystem inside a transaction the caller owns, so a composite write (adding
 // a simulated system) can create it alongside the rest and commit once. A composite passes a
 // non-nil deferred to record the opening verdict once, at its own end (#915); nil recomputes here.
@@ -738,45 +785,15 @@ func (p *PG) createSystemTx(ctx context.Context, tx pgx.Tx, actorID string, spec
 		}
 	}
 
-	var parentID *string
-	if spec.ParentName == nil {
-		// A root is placed by its location alone (see createComponentTx).
-		if !rootPlaceable(create, spec.LocationName != nil) {
-			return nil, ErrSystemRootForbidden
-		}
-	} else {
-		// The three-way split on the parent (#1964), as createComponentTx.
-		parent, err := resolveSystemParent(ctx, tx, *spec.ParentName, read, create)
-		if err != nil {
-			return nil, err
-		}
-		// The platform system takes no child system (#1625).
-		if err := refusePlatformSystem(ctx, tx, parent.ID); err != nil {
-			return nil, err
-		}
+	parent, loc, err := resolveSystemPlace(ctx, tx, spec, read, create, locationRead)
+	if err != nil {
+		return nil, err
+	}
+	var parentID, locationID *string
+	if parent != nil {
 		parentID = &parent.ID
 	}
-
-	// Resolve the optional located-at location by name to its id, within the
-	// caller's location:read scope (#700). The bind is CROSS-tier, so create
-	// (resolved for "system") could never match a location's own ancestor chain,
-	// but the label stamped below reads that location's LABEL, so the set that
-	// decides is the caller's read scope on the location tier. Out of scope is
-	// the same non-disclosing ErrLocationNotFound an absent one gives, which is
-	// what :renderLabel already answers for the identical reference.
-	var locationID *string
-	if spec.LocationName != nil {
-		loc, err := resolvePlacementRef(ctx, tx, locationConfig, *spec.LocationName, locationRead)
-		if err != nil {
-			return nil, err // ErrLocationNotFound -> mapped to 422 by the API
-		}
-		if spec.ParentName == nil {
-			if ok, err := placeAdmits(ctx, tx, loc.ID, create); err != nil {
-				return nil, err
-			} else if !ok {
-				return nil, ErrSystemRootForbidden
-			}
-		}
+	if loc != nil {
 		locationID = &loc.ID
 	}
 

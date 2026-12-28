@@ -111,9 +111,12 @@ several), else a product of a type it accepts; anything else is a 422 naming the
 chosen in two alternates of one choice. Any slot may be left out: it lands empty,
 listed in `empty_slots`, and the system's `system-incomplete` rule opens a Warning until it is filled, as
 for any system with a slot short of its quorum. Nothing is chosen for the caller. The standard must already be held; one the fleet lacks is
-the create's own 422. Given slots, the create also needs `component:create`, `component:update`,
-`system:read` and `system:update`, and `endpoint:create` when a slot attaches (an `outpost` and an
-address per component); without slots it is the plain create, gated by `system:create` alone. It is the
+the create's own 422. Given slots, the create also needs `system:read`, `system:update`,
+`component:create`, `component:read` and `component:update`, and `endpoint:create` when a slot attaches
+(an `outpost` and an address per component); without slots it is the plain create, gated by
+`system:create` alone. Each of those must also
+[reach the system and its components](/concepts/access/identity-access/#what-a-create-needs-to-reach);
+one that is missing or does not reach is a 403 that names it, before anything is written. It is the
 same planned create the simulator uses, its candidates the products chosen
 ([ADR-3287](/developer/architecture/decisions/adr-3287/)). The CLI is `omniglass system create --slots`.
 System, component and location templates retired with a hard cut: no collection but the standards has

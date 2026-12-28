@@ -633,7 +633,9 @@ func (UnimplementedGateway) CreateSimSystem(context.Context, string, SimSystemSp
 func (UnimplementedGateway) CreatePlan(context.Context, string, Plan, PlanScopes) (*Planned, error) {
 	return nil, nil
 }
-
+func (UnimplementedGateway) CheckPlanReach(context.Context, []PlannedSystem, PlanScopes) error {
+	return nil
+}
 func (UnimplementedGateway) BatchCreatePlannedSystems(context.Context, string, []PlannedSystem, PlanScopes, bool) ([]PlannedSystemResult, error) {
 	return nil, nil
 }

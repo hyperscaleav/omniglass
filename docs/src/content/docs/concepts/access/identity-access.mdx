@@ -475,6 +475,25 @@ named, the 403 says what is wrong and what to do next rather than a bare `forbid
   Its `:renderLabel` draft admits exactly the same roots, and refuses one no grant admits with the
   same 403.
 
+#### What a create needs to reach
+
+A system created with components for its slots is many writes in one, so each permission it needs must
+reach what it makes, and the server checks that before it writes anything. The write runs under the
+same list of permissions the check reads. A permission you hold that does not reach is a 403 that names
+it and says what to ask for.
+
+| permission | must reach | a grant at the system's location |
+| --- | --- | --- |
+| `system:create`, `system:read` | the new system | reaches |
+| `system:update` | the new system | does not; a system grant on its parent does |
+| `component:create`, `component:read` | each new component | reaches |
+| `component:update` | each new component | does not; only an all-scoped grant does |
+| `endpoint:create` | each new component that attaches | reaches |
+
+You never need to be given the two reads on their own: a role that may create or update a resource may
+read it too. A parent or a location you cannot see still answers as one that does not exist. A secret an
+attach names is checked for `secret:bind` at the same time.
+
 The `:checkName` advisories beside the creates hold the same line on the reference that picks their
 bucket: the parent, and a component's or system's location, resolve within the caller's read scope on
 that tier, so one the caller cannot read answers exactly what one that does not exist answers. They

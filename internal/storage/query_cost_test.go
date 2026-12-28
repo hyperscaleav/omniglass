@@ -2508,3 +2508,38 @@ func TestQueryCostOfReadingWhatIsBrokenOnPushingServices(t *testing.T) {
 		},
 	})
 }
+
+// A batch of systems with components, all in one location, is checked before
+// it is written for whether the caller's rights reach what it makes (#3306).
+// The answer is the location's, so it is read once however many rows there are.
+func TestQueryCostOfCheckingWhatABatchCreateReaches(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "check a batch create of systems with components, for a caller whose rights are at one location",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			hq, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq", LocationType: "building"}, all, all)
+			if err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into system (name, location_id) select 'cost-' || n, (select id from location where name = 'hq') from generate_series(1, $1::int) n`, items)
+			db.Exec(t, `analyze`)
+			systems := make([]storage.PlannedSystem, items)
+			for i := range systems {
+				systems[i] = storage.PlannedSystem{System: storage.SystemSpec{Name: fmt.Sprintf("new-%d", i), LocationName: &hq.Name},
+					Components: []storage.PlannedComponent{{Slot: "screen"}}}
+			}
+			sc := storage.NewPlanScopes(func(resource, action string) scope.Set {
+				if action == "update" {
+					return all
+				}
+				return scope.Set{LocationIDs: []string{hq.ID}, IDs: []string{hq.ID}}
+			}, false)
+			return func() error { return gw.CheckPlanReach(ctx, systems, sc) }
+		},
+	})
+}
