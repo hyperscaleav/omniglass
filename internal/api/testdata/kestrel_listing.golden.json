@@ -389,7 +389,7 @@
     "interval": "30s",
     "writes": [
      "status.media.packet_loss",
-     "status.sim.net_event",
+     "status.sim.uplink_event",
      "status.sim.uplink_degraded",
      "status.media.jitter_ms",
      "status.media.bitrate_kbps",

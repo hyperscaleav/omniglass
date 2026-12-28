@@ -41,13 +41,13 @@ func (b *builder) events(in []event, n names, happens []string) messages {
 		for _, name := range slices.Sorted(maps.Keys(e.Let)) {
 			v := e.Let[name]
 			want := expression.String
-			if v.Places != nil {
+			if v.Decimals != nil {
 				want = expression.Float
-				if *v.Places < 0 || *v.Places > 9 {
-					b.r.say(v.At.on("places"), "places should be from 0 to 9")
+				if *v.Decimals < 0 || *v.Decimals > 9 {
+					b.r.say(v.At.on("decimals"), "decimals should be from 0 to 9")
 				}
 			}
-			m.let[name] = said{b.state.formula(b.r, v.Value, want), v.Places}
+			m.let[name] = said{b.state.formula(b.r, v.Value, want), v.Decimals}
 		}
 		with := n
 		with.let = slices.Sorted(maps.Keys(e.Let))

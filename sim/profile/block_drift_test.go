@@ -10,7 +10,7 @@ import (
 
 func TestADriftMovesByAStepAtMostInsideItsBand(t *testing.T) {
 	b := benchOf(t, `      steps:
-        - { use: drift, with: { path: status.n, low: 10, high: 20, step: 1.5, places: 1 } }
+        - { use: drift, with: { path: status.n, low: 10, high: 20, step: 1.5, decimals: 1 } }
 `)
 	_ = b.Write("status.n", 15.0)
 	seen := map[float64]bool{}
@@ -28,9 +28,9 @@ func TestADriftMovesByAStepAtMostInsideItsBand(t *testing.T) {
 	}
 }
 
-func TestADriftKeepsToTensWithPlacesOfMinusOne(t *testing.T) {
+func TestADriftKeepsToTensWithDecimalsOfMinusOne(t *testing.T) {
 	b := benchOf(t, `      steps:
-        - { use: drift, with: { path: status.n, low: 1000, high: 2000, step: 150, places: -1 } }
+        - { use: drift, with: { path: status.n, low: 1000, high: 2000, step: 150, decimals: -1 } }
 `)
 	_ = b.Write("status.n", 1500)
 	for range 50 {
@@ -43,7 +43,7 @@ func TestADriftKeepsToTensWithPlacesOfMinusOne(t *testing.T) {
 
 func TestADriftRefusesABandThatCannotWork(t *testing.T) {
 	const with = "      steps:\n        - { use: drift, with: { path: status.n, low: 0, "
-	refusedBlock(t, with+"high: 0, step: 1, places: 0 } }\n", "low should be under high")
-	refusedBlock(t, with+"high: 9, step: 0, places: 0 } }\n", "step should be more than 0")
-	refusedBlock(t, with+"high: 9, step: 1, places: 0.5 } }\n", "places should be a whole number")
+	refusedBlock(t, with+"high: 0, step: 1, decimals: 0 } }\n", "low should be under high")
+	refusedBlock(t, with+"high: 9, step: 0, decimals: 0 } }\n", "step should be more than 0")
+	refusedBlock(t, with+"high: 9, step: 1, decimals: 0.5 } }\n", "decimals should be a whole number")
 }

@@ -134,28 +134,33 @@ spec:
             power: { from: status.device.power }
         - match: POST /api/audio/volume
           summary: Set speaker volume
-          example: '{"volume": 50}'
+          example: |
+            {"volume": 50}
           set: [{ field: volume, kind: number, paths: [status.audio.volume, status.audio.speaker_level] }]
           answer: { ok: true }
         - match: POST /api/audio/mute
           summary: Set microphone mute
-          example: '{"mute": true}'
+          example: |
+            {"mute": true}
           set: [{ field: mute, kind: flag, paths: [status.audio.mic_mute] }]
           answer: { ok: true }
         - match: POST /api/video/camera
           summary: Toggle camera privacy shutter
-          example: '{"camera_on": true}'
+          example: |
+            {"camera_on": true}
           set: [{ field: camera_on, kind: flag, paths: [status.video.camera_on] }]
           answer: { ok: true }
         - match: POST /api/system/standby
           summary: Set codec standby state
-          example: '{"power": "standby"}'
+          example: |
+            {"power": "standby"}
           set: [{ field: power, kind: choice, paths: [status.device.power], values: ["on", "off", standby] }]
           answer: { ok: true, power: { from: status.device.power } }
         # The caller picks the call's id, so a test or a demo can name its call.
         - match: POST /api/call/dial
           summary: Place a call (the room joins a meeting)
-          example: '{"id": "c9001", "participants": 3}'
+          example: |
+            {"id": "c9001", "participants": 3}
           set:
             - { field: id, kind: pattern, paths: [status.call.id], pattern: "^[A-Za-z0-9-]{1,32}$" }
             - { field: participants, kind: pattern, paths: [status.call.participants], pattern: "^([1-9]|[1-5][0-9]|6[0-4])$", default: 2 }
@@ -270,26 +275,26 @@ spec:
     - name: media_stats
       every: 30s
       steps:
-        - { use: drift, when: status.call.active, otherwise: 0, with: { path: status.media.packet_loss, low: 0, high: 0.06, step: 0.012, places: 4 } }
+        - { use: drift, when: status.call.active, otherwise: 0, with: { path: status.media.packet_loss, low: 0, high: 0.06, step: 0.012, decimals: 4 } }
         - { use: trip, with: { name: uplink, of: status.media.packet_loss, above: 0.03, below: 0.02, starts: degraded, ends: recovered } }
-        - { use: drift, when: status.call.active, otherwise: 0, with: { path: status.media.jitter_ms, low: 2, high: 45, step: 6, places: 1 } }
-        - { use: drift, when: status.call.active, otherwise: 0, with: { path: status.media.bitrate_kbps, low: 1200, high: 4000, step: 400, places: 0 } }
-        - { use: drift, when: status.call.active, otherwise: 0, with: { path: status.media.frame_rate, low: 24, high: 30, step: 3, places: 0 } }
-        - { use: drift, when: status.call.active, otherwise: 0, with: { path: status.audio.speaker_level, low: 10, high: 85, step: 15, places: 0 } }
-        - { use: drift, when: status.call.active, otherwise: -60, with: { path: status.audio.mic_level_db, low: -50, high: -6, step: 6, places: 1 } }
-        - { use: drift, when: status.call.active, with: { path: status.device.cpu_load, low: 35, high: 80, step: 8, places: 0 } }
-        - { use: drift, when: not status.call.active, with: { path: status.device.cpu_load, low: 8, high: 25, step: 4, places: 0 } }
-        - { use: drift, with: { path: status.device.temperature, low: 38, high: 62, step: 1.5, places: 1 } }
-        - { use: drift, with: { path: status.device.fan_rpm, low: 1800, high: 3600, step: 150, places: -1 } }
-        - { use: drift, with: { path: status.device.memory_used, low: 0.35, high: 0.7, step: 0.03, places: 3 } }
+        - { use: drift, when: status.call.active, otherwise: 0, with: { path: status.media.jitter_ms, low: 2, high: 45, step: 6, decimals: 1 } }
+        - { use: drift, when: status.call.active, otherwise: 0, with: { path: status.media.bitrate_kbps, low: 1200, high: 4000, step: 400, decimals: 0 } }
+        - { use: drift, when: status.call.active, otherwise: 0, with: { path: status.media.frame_rate, low: 24, high: 30, step: 3, decimals: 0 } }
+        - { use: drift, when: status.call.active, otherwise: 0, with: { path: status.audio.speaker_level, low: 10, high: 85, step: 15, decimals: 0 } }
+        - { use: drift, when: status.call.active, otherwise: -60, with: { path: status.audio.mic_level_db, low: -50, high: -6, step: 6, decimals: 1 } }
+        - { use: drift, when: status.call.active, with: { path: status.device.cpu_load, low: 35, high: 80, step: 8, decimals: 0 } }
+        - { use: drift, when: not status.call.active, with: { path: status.device.cpu_load, low: 8, high: 25, step: 4, decimals: 0 } }
+        - { use: drift, with: { path: status.device.temperature, low: 38, high: 62, step: 1.5, decimals: 1 } }
+        - { use: drift, with: { path: status.device.fan_rpm, low: 1800, high: 3600, step: 150, decimals: -1 } }
+        - { use: drift, with: { path: status.device.memory_used, low: 0.35, high: 0.7, step: 0.03, decimals: 3 } }
       events:
         - on: [degraded]
           name: log
-          let: { loss: { value: "100 * max(0, min(1, status.media.packet_loss))", places: 1 } }
+          let: { loss: { value: "100 * max(0, min(1, status.media.packet_loss))", decimals: 1 } }
           data: { severity: WARN, facility: kvroom.net, text: { text: "Uplink degraded: packet loss ${let.loss}%, jitter ${status.media.jitter_ms}ms, enabling rate adaptation" } }
         - on: [recovered]
           name: log
-          let: { loss: { value: "100 * max(0, min(1, status.media.packet_loss))", places: 1 } }
+          let: { loss: { value: "100 * max(0, min(1, status.media.packet_loss))", decimals: 1 } }
           data: { severity: INFO, facility: kvroom.net, text: { text: "Uplink recovered: loss ${let.loss}%, jitter ${status.media.jitter_ms}ms, resumed full-rate send" } }
 
   managed:

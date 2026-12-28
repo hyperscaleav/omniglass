@@ -160,14 +160,14 @@ func (f *formula) holds(d spec.Component) bool { return f == nil || f.run(d) == 
 // said is a value worked out as text: a number written to a fixed count of
 // decimals, or text as it is.
 type said struct {
-	f      *formula
-	places *int
+	f        *formula
+	decimals *int
 }
 
 func (s said) text(d spec.Component) string {
 	switch v := s.f.run(d).(type) {
 	case float64:
-		return strconv.FormatFloat(v, 'f', *s.places, 64)
+		return strconv.FormatFloat(v, 'f', *s.decimals, 64)
 	case string:
 		return v
 	}

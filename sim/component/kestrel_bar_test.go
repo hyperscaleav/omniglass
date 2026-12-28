@@ -1,7 +1,9 @@
-package kestrelvroom
+package component
 
 import (
 	"encoding/json"
+	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -11,13 +13,37 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
-func TestFamilyConforms(t *testing.T) { spectest.Conform(t, Spec()) }
+// bar is the Kestrel VRoom as its profile gives it (kestrel-bar.yaml).
+func bar(t *testing.T) spec.Spec { return profileOf(t, "kestrel-bar") }
+
+// The state paths these tests read and write. The ones under status.sim are the
+// call block's own notes.
+const (
+	pathActive       = "status.call.active"
+	pathCallID       = "status.call.id"
+	pathParticipants = "status.call.participants"
+	pathVolume       = "status.audio.volume"
+	pathSpeaker      = "status.audio.speaker_level"
+	pathMute         = "status.audio.mic_mute"
+	pathMic          = "status.audio.mic_level_db"
+	pathCamera       = "status.video.camera_on"
+	pathLoss         = "status.media.packet_loss"
+	pathJitter       = "status.media.jitter_ms"
+	pathPower        = "status.device.power"
+	pathDialed       = "status.sim.dialed"
+	pathDialLength   = "status.sim.dial_length"
+	pathDialTicks    = "status.sim.dial_ticks"
+	pathHungup       = "status.sim.hungup"
+	pathStartAt      = "status.sim.start_at"
+	pathEndAt        = "status.sim.end_at"
+	pathPlanAt       = "status.sim.plan_at"
+)
 
 // A corporate place's building and room names already carry their parents
 // (hq, hq-tower, hq-tower-4-01), so the video bar's sign-in must name each
 // place once, not "room-hq-hq-tower-hq-tower-4-01" (#2843).
-func TestSigninNamesEachPlaceOnce(t *testing.T) {
-	state := wire.ExpandIdentityTokens(stateFor(Row{}), "hq", "hq-tower", "hq-tower-4-01", nil)
+func TestTheBarsSigninNamesEachPlaceOnce(t *testing.T) {
+	state := wire.ExpandIdentityTokens(bar(t).State, "hq", "hq-tower", "hq-tower-4-01", nil)
 	app := state["status"].(map[string]any)["app"].(map[string]any)
 	got, _ := app["ucc_signin"].(string)
 	if want := "room-hq-tower-4-01@shinra.lan"; got != want {
@@ -30,11 +56,11 @@ func TestSigninNamesEachPlaceOnce(t *testing.T) {
 	}
 }
 
-func fake() *spectest.Fake { return spectest.NewFake(Spec(), "kestrel-vroom") }
+func barOf(t *testing.T) *spectest.Fake { return spectest.NewFake(bar(t), "kestrel-vroom") }
 
-func call(t *testing.T, f *spectest.Fake, match string, body map[string]any) spec.HTTPResponse {
+func ask(t *testing.T, f *spectest.Fake, match string, body map[string]any) spec.HTTPResponse {
 	t.Helper()
-	for _, r := range Spec().HTTP {
+	for _, r := range f.Spec.HTTP {
 		if r.Match == match {
 			return r.Handle(f, spec.HTTPRequest{Body: body})
 		}
@@ -45,7 +71,7 @@ func call(t *testing.T, f *spectest.Fake, match string, body map[string]any) spe
 
 func tick(t *testing.T, name string) spec.Tick {
 	t.Helper()
-	for _, tk := range Spec().Ticks {
+	for _, tk := range bar(t).Ticks {
 		if tk.Name == name {
 			return tk
 		}
@@ -67,6 +93,17 @@ func run(f *spectest.Fake, tk spec.Tick, c spec.TickContext) {
 	}
 }
 
+// barPage is the bar's web page.
+func barPage(t *testing.T, f *spectest.Fake) string {
+	t.Helper()
+	res := ask(t, f, "GET /", nil)
+	page, _ := res.Body.([]byte)
+	if res.Status > 200 || len(page) == 0 {
+		t.Fatalf("GET / answered %d with %T", res.Status, res.Body)
+	}
+	return string(page)
+}
+
 func events(f *spectest.Fake) []string {
 	var out []string
 	for _, e := range f.Events {
@@ -75,67 +112,82 @@ func events(f *spectest.Fake) []string {
 	return out
 }
 
-func TestEveryRowIsAProductThatReportsItself(t *testing.T) {
-	cat, err := spec.NewCatalog(Spec())
+func TestTheBarIsAProductThatReportsItself(t *testing.T) {
+	cat, err := spec.NewCatalog(bar(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, r := range Rows {
-		res, ok := cat.ForProduct(r.Product)
-		if !ok || res.Definition.ID() != Name || res.Identity.Model != r.Model || res.Identity.ComponentType != "video-codec" {
-			t.Fatalf("%s resolves to %+v %+v", r.Product, res.Definition, res.Identity)
-		}
-		var doc systemDoc
-		if err := json.Unmarshal(call(t, spectest.NewFake(Spec(), r.Product), "GET /api/system", nil).Body.([]byte), &doc); err != nil || doc.Model != r.Model || doc.Firmware != r.Firmware || doc.Revision != r.Revision {
-			t.Errorf("%s: system = %+v (%v)", r.Product, doc, err)
-		}
+	res, ok := cat.ForProduct("kestrel-vroom")
+	if !ok || res.Definition.ID() != "kestrel-bar" || res.Identity.Model != "VRoom" || res.Identity.ComponentType != "video-codec" {
+		t.Fatalf("it resolves to %+v %+v", res.Definition, res.Identity)
+	}
+	var doc struct {
+		Model, Firmware string
+		Revision        string `json:"hardware_revision"`
+	}
+	if err := json.Unmarshal(ask(t, barOf(t), "GET /api/system", nil).Body.([]byte), &doc); err != nil || doc.Model != "VRoom" || doc.Firmware != "2.7.3" || doc.Revision != "B2" {
+		t.Errorf("system = %+v (%v)", doc, err)
 	}
 }
 
 // The log route is the private-API teaching point: listed as private, and what
 // the page's script fetches.
-func TestTheLogRouteIsPrivateAndTheDashboardFetchesIt(t *testing.T) {
-	for _, r := range Spec().HTTP {
+func TestTheBarsLogRouteIsPrivateAndItsPageFetchesIt(t *testing.T) {
+	for _, r := range bar(t).HTTP {
 		if got, want := r.Private, r.Match == "GET /api/logs"; got != want {
 			t.Errorf("%s: private %v, want %v", r.Match, got, want)
 		}
 	}
-	if !strings.Contains(dashboardScript, "fetch(apiURL('/api/logs'))") {
+	if !strings.Contains(barPage(t, barOf(t)), "fetch(apiURL('/api/logs'))") {
 		t.Error("the dashboard's script no longer fetches the private log route")
 	}
 }
 
-// A document keeps the comment lines the template left in it, and the logs
-// document is the lines the state holds.
-func TestDocumentsKeepTheirCommentLines(t *testing.T) {
-	f := fake()
-	app := string(call(t, f, "GET /api/app", nil).Body.([]byte))
-	if want := "{\n  \n  \"mode\": \"ucc\",\n  \n  \"ucc_signin\": "; !strings.HasPrefix(app, want) {
-		t.Errorf("app band = %q", app)
+// The app, status and log documents hold what the state holds, each value under
+// its own name and of its own kind.
+func TestTheBarsDocumentsHoldItsState(t *testing.T) {
+	f := barOf(t)
+	doc := func(match string) map[string]any {
+		var out map[string]any
+		if err := json.Unmarshal(ask(t, f, match, nil).Body.([]byte), &out); err != nil {
+			t.Fatalf("%s: %v", match, err)
+		}
+		return out
 	}
-	status := string(call(t, f, "GET /api/status", nil).Body.([]byte))
-	if !strings.Contains(status, "\"firmware\": \"2.7.3\",\n    \n    \"cpu_load\": 14,\n") || !strings.Contains(status, "\"media\": {\n    \n    \"packet_loss\": 0,") {
-		t.Errorf("status = %q", status)
+	app := map[string]any{"mode": "ucc", "ucc_signin": "room-{room}@shinra.lan", "touch_pair": "{room-component:newtron-panel-7}", "local_presentation": false}
+	if got := doc("GET /api/app"); !reflect.DeepEqual(got, app) {
+		t.Errorf("app band = %v", got)
 	}
-	var logs struct{ Recent []string }
-	if err := json.Unmarshal(call(t, f, "GET /api/logs", nil).Body.([]byte), &logs); err != nil || len(logs.Recent) != len(vroomLogs) {
-		t.Errorf("logs = %+v (%v)", logs, err)
+	want := map[string]any{
+		"device": map[string]any{"power": "on", "uptime": 0.0, "model": "VRoom", "serial": "", "firmware": "2.7.3", "cpu_load": 14.0, "temperature": 44.0, "fan_rpm": 2400.0, "memory_used": 0.42},
+		"app":    app,
+		"call":   map[string]any{"active": false, "participants": 0.0},
+		"audio":  map[string]any{"volume": 50.0, "mic_mute": false, "speaker_level": 50.0, "mic_level_db": -60.0},
+		"video":  map[string]any{"camera_on": true, "resolution": "3840x2160", "people_count": 0.0},
+		"media":  map[string]any{"packet_loss": 0.0, "jitter_ms": 0.0, "bitrate_kbps": 0.0, "frame_rate": 0.0},
+	}
+	if got := doc("GET /api/status"); !reflect.DeepEqual(got, want) {
+		t.Errorf("status = %v", got)
+	}
+	recent, _ := doc("GET /api/logs")["recent"].([]any)
+	if len(recent) != 8 || !reflect.DeepEqual(recent, f.Read("status.logs.recent")) || !strings.Contains(fmt.Sprint(recent[0]), "UCC client signed in") {
+		t.Errorf("logs = %v", recent)
 	}
 }
 
 // A dial is checked against the patterns the profile held it to before anything
 // is written, names every field it refuses, and reports the call it placed.
-func TestDialIsCheckedThenPlacedAndReported(t *testing.T) {
-	f := fake()
-	res := call(t, f, "POST /api/call/dial", map[string]any{"id": "bad id", "participants": "x"})
+func TestABarsDialIsCheckedThenPlacedAndReported(t *testing.T) {
+	f := barOf(t)
+	res := ask(t, f, "POST /api/call/dial", map[string]any{"id": "bad id", "participants": "x"})
 	want := `{"error":"validation failed","fields":[{"path":"status.call.id","value":"bad id","pattern":"^[A-Za-z0-9-]{1,32}$"},{"path":"status.call.participants","value":"x","pattern":"^([1-9]|[1-5][0-9]|6[0-4])$"}]}`
 	if res.Status != 400 || string(res.Body.([]byte)) != want || len(f.Writes) != 0 || len(f.Events) != 0 {
 		t.Fatalf("a bad dial: %d %s, %d writes, %d events", res.Status, res.Body, len(f.Writes), len(f.Events))
 	}
-	if res := call(t, f, "POST /api/call/dial", map[string]any{"id": "c9001", "participants": float64(65)}); res.Status != 400 {
+	if res := ask(t, f, "POST /api/call/dial", map[string]any{"id": "c9001", "participants": float64(65)}); res.Status != 400 {
 		t.Errorf("65 peers: %d", res.Status)
 	}
-	res = call(t, f, "POST /api/call/dial", map[string]any{"id": "c9001", "participants": "3"})
+	res = ask(t, f, "POST /api/call/dial", map[string]any{"id": "c9001", "participants": "3"})
 	if res.Status != 0 || f.Read(pathCallID) != "c9001" || f.Read(pathParticipants) != int64(3) || f.Read(pathActive) != true || f.Read(pathDialed) != true {
 		t.Fatalf("a dial: %d, id %v peers %v active %v dialed %v", res.Status, f.Read(pathCallID), f.Read(pathParticipants), f.Read(pathActive), f.Read(pathDialed))
 	}
@@ -145,18 +197,18 @@ func TestDialIsCheckedThenPlacedAndReported(t *testing.T) {
 		t.Errorf("events = %q", got)
 	}
 	// With no count the call is two.
-	g := fake()
-	call(t, g, "POST /api/call/dial", map[string]any{"id": "c9002"})
+	g := barOf(t)
+	ask(t, g, "POST /api/call/dial", map[string]any{"id": "c9002"})
 	if g.Read(pathParticipants) != int64(2) {
 		t.Errorf("a dial with no count holds %v", g.Read(pathParticipants))
 	}
 }
 
-func TestHangUpEndsTheCallNowAndMarksIt(t *testing.T) {
-	f := fake()
-	call(t, f, "POST /api/call/dial", map[string]any{"id": "c9001"})
+func TestABarsHangUpEndsTheCallNowAndMarksIt(t *testing.T) {
+	f := barOf(t)
+	ask(t, f, "POST /api/call/dial", map[string]any{"id": "c9001"})
 	f.Events = nil
-	call(t, f, "POST /api/call/disconnect", nil)
+	ask(t, f, "POST /api/call/disconnect", nil)
 	for path, want := range map[string]any{pathActive: false, pathParticipants: 0, pathDialed: false, pathHungup: true, pathStartAt: 0, pathEndAt: 0, pathPlanAt: 0, pathDialTicks: 0} {
 		if got := f.Read(path); got != want {
 			t.Errorf("%s = %v, want %v", path, got, want)
@@ -169,19 +221,19 @@ func TestHangUpEndsTheCallNowAndMarksIt(t *testing.T) {
 
 // The volume sets both the volume and the speaker level; a reboot restores both
 // and the mute, and a factory reset the app too.
-func TestVolumeMovesTheSpeakerAndResetsRestoreTheDefaults(t *testing.T) {
-	f := fake()
-	call(t, f, "POST /api/audio/volume", map[string]any{"volume": float64(77)})
-	call(t, f, "POST /api/audio/mute", map[string]any{"mute": true})
-	call(t, f, "POST /api/video/camera", map[string]any{"camera_on": false})
+func TestTheBarsVolumeMovesTheSpeakerAndResetsRestoreTheDefaults(t *testing.T) {
+	f := barOf(t)
+	ask(t, f, "POST /api/audio/volume", map[string]any{"volume": float64(77)})
+	ask(t, f, "POST /api/audio/mute", map[string]any{"mute": true})
+	ask(t, f, "POST /api/video/camera", map[string]any{"camera_on": false})
 	if f.Read(pathVolume) != int64(77) || f.Read(pathSpeaker) != int64(77) || f.Read(pathMute) != true || f.Read(pathCamera) != false {
 		t.Fatalf("volume %v speaker %v mute %v camera %v", f.Read(pathVolume), f.Read(pathSpeaker), f.Read(pathMute), f.Read(pathCamera))
 	}
-	call(t, f, "POST /api/admin/reboot", nil)
+	ask(t, f, "POST /api/admin/reboot", nil)
 	if spec.Int(f, pathVolume) != 50 || f.Read(pathMute) != false || f.Read(pathCamera) != false {
 		t.Errorf("after a reboot: volume %v mute %v camera %v", f.Read(pathVolume), f.Read(pathMute), f.Read(pathCamera))
 	}
-	call(t, f, "POST /api/admin/factory-reset", nil)
+	ask(t, f, "POST /api/admin/factory-reset", nil)
 	if f.Read(pathCamera) != true {
 		t.Errorf("after a factory reset the camera is %v", f.Read(pathCamera))
 	}
@@ -190,12 +242,12 @@ func TestVolumeMovesTheSpeakerAndResetsRestoreTheDefaults(t *testing.T) {
 // With no calendar the bar keeps its own schedule: it plans a slot, and when a
 // dialed call has run its length the call ends, reported as the profile's feed
 // did.
-func TestADialedCallEndsAfterItsLengthAndSaysSo(t *testing.T) {
-	f := fake()
+func TestABarsDialedCallEndsAfterItsLengthAndSaysSo(t *testing.T) {
+	f := barOf(t)
 	cycle, rng := tick(t, "call_cycle"), behave.NewSource("bar")
 	ctx := spec.TickContext{Room: spectest.IdleRoom(), Now: f.Clock, Rand: rng}
 	_ = f.Write(pathDialLength, 3)
-	call(t, f, "POST /api/call/dial", map[string]any{"id": "c9001", "participants": float64(2)})
+	ask(t, f, "POST /api/call/dial", map[string]any{"id": "c9001", "participants": float64(2)})
 	f.Events = nil
 	for i := 0; i < 10 && f.Read(pathActive) == true; i++ {
 		run(f, cycle, ctx)
@@ -216,8 +268,8 @@ func TestADialedCallEndsAfterItsLengthAndSaysSo(t *testing.T) {
 
 // The uplink's lines are its transitions, written from the loss the tick left:
 // degraded once as loss crosses 3%, recovered once it is back under 2%.
-func TestTheUplinkReportsItsTransitionsOnce(t *testing.T) {
-	f := fake()
+func TestTheBarsUplinkReportsItsTransitionsOnce(t *testing.T) {
+	f := barOf(t)
 	stats := tick(t, "media_stats")
 	ctx := spec.TickContext{Room: spectest.IdleRoom(), Now: f.Clock, Rand: behave.NewSource("net")}
 	_ = f.Write(pathActive, true)
@@ -255,7 +307,7 @@ func TestTheUplinkReportsItsTransitionsOnce(t *testing.T) {
 }
 
 func TestTheStatusLineNamesTheBarsPowerCallAndLoad(t *testing.T) {
-	f := fake()
+	f := barOf(t)
 	run(f, tick(t, "status_log"), spec.TickContext{})
 	want := `log {"severity":"INFO","facility":"kvroom.system","text":"Status: power=on, call=idle, cpu=14%, temp=44C, fan=2400rpm"}`
 	if got := events(f); len(got) != 1 || got[0] != want {
@@ -265,41 +317,33 @@ func TestTheStatusLineNamesTheBarsPowerCallAndLoad(t *testing.T) {
 
 // The page is the typed view: a bar in a call shows its hang-up and who is on,
 // an idle one only that it is idle, and a stale text never reaches it.
-func TestTheDashboardShowsTheCallItIsIn(t *testing.T) {
-	f := fake()
-	idle, err := renderDashboard(viewOf(f))
-	if err != nil || strings.Contains(string(idle), "End call") || !strings.Contains(string(idle), `<span class="pill idle">idle</span>`) {
-		t.Fatalf("idle page: %v", err)
+func TestTheBarsPageShowsTheCallItIsIn(t *testing.T) {
+	f := barOf(t)
+	idle := barPage(t, f)
+	if strings.Contains(idle, "End call") || !strings.Contains(idle, `<span class="pill idle">idle</span>`) {
+		t.Fatalf("idle page: %s", idle)
 	}
-	call(t, f, "POST /api/call/dial", map[string]any{"id": "c9001", "participants": float64(4)})
-	page, err := renderDashboard(viewOf(f))
-	if err != nil || !strings.Contains(string(page), `id="hangup"`) || !strings.Contains(string(page), `<span class="k">participants</span><span class="v">4</span>`) {
-		t.Fatalf("in-call page: %v", err)
+	ask(t, f, "POST /api/call/dial", map[string]any{"id": "c9001", "participants": float64(4)})
+	page := barPage(t, f)
+	if !strings.Contains(page, `id="hangup"`) || !strings.Contains(page, `<span class="k">participants</span><span class="v">4</span>`) {
+		t.Fatalf("in-call page: %s", page)
 	}
-	if !strings.Contains(string(page), "<title>fake-kestrel-vroom, Kestrel VRoom</title>") || !strings.Contains(string(page), "// Browser carries the Basic auth credentials") {
+	if !strings.Contains(page, "<title>fake-kestrel-vroom, Kestrel VRoom</title>") || !strings.Contains(page, "// Browser carries the Basic auth credentials") {
 		t.Error("the page lost its title or its script's comments")
-	}
-}
-
-func TestLookedReadsTextAsTheTemplateEngineDid(t *testing.T) {
-	for in, want := range map[string]any{"c9001": "c9001", "9001": int64(9001), "-5": int64(-5), "3.5": 3.5, "true": true, "": "", " 12 ": int64(12)} {
-		if got := looked(in); got != want {
-			t.Errorf("looked(%q) = %v (%T), want %v (%T)", in, got, got, want, want)
-		}
 	}
 }
 
 // The standby route lists the three power states as the quick set the console
 // offers and refuses any other (the profile's enum-validated power route).
-func TestTheStandbyRouteOffersOnOffAndStandbyAndRefusesTheRest(t *testing.T) {
-	for _, r := range Spec().HTTP {
+func TestTheBarsStandbyRouteOffersOnOffAndStandbyAndRefusesTheRest(t *testing.T) {
+	for _, r := range bar(t).HTTP {
 		if r.Match != "POST /api/system/standby" {
 			continue
 		}
 		if len(r.Sets) != 1 || r.Sets[0].Path != pathPower || strings.Join(r.Sets[0].Values, ",") != "on,off,standby" {
 			t.Fatalf("sets = %+v", r.Sets)
 		}
-		f := fake()
+		f := barOf(t)
 		if res := r.Handle(f, spec.HTTPRequest{Body: map[string]any{"power": "asleep"}}); res.Status != 400 || len(f.Writes) != 0 {
 			t.Fatalf("a power state it lacks: %d, %d writes", res.Status, len(f.Writes))
 		}

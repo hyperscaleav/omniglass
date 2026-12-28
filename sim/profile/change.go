@@ -31,7 +31,7 @@ func (b *builder) change(c change, root map[string]any) spec.Tick {
 		}
 		b.parts[c.Name.s] = append(b.parts[c.Name.s], p)
 		turns = append(turns, b.turn(s, p))
-		for _, path := range append(slices.Clone(p.writes), notes(p)...) {
+		for _, path := range p.writes {
 			if !slices.Contains(t.Writes, path) {
 				t.Writes = append(t.Writes, path)
 			}
@@ -79,15 +79,6 @@ func (b *builder) keep(s step, p part, root map[string]any) bool {
 	return true
 }
 
-// notes are the paths of the notes a block writes, in the order it lists them.
-func notes(p part) []string {
-	out := make([]string, len(p.keepsOrder))
-	for i, name := range p.keepsOrder {
-		out[i] = note(name)
-	}
-	return out
-}
-
 // turn is one step as it runs: whether it applies, the block, and what is
 // written instead when it does not apply.
 type turn struct {
@@ -106,15 +97,16 @@ func (b *builder) turn(s step, p part) turn {
 		}
 	}
 	if s.Otherwise != nil {
-		if s.When.s == "" || len(p.writes) != 1 {
+		sets := p.sets()
+		if s.When.s == "" || len(sets) != 1 {
 			b.r.say(s.At.on("otherwise"), "otherwise is for a step with a when, whose block writes one value")
 			return t
 		}
 		v := scalar(b.r, s.Otherwise)
-		if want := b.state.kinds[p.writes[0]]; v != nil && kindOf(v) != want {
-			b.r.say(s.At.on("otherwise"), "%s holds %s, and otherwise gives %s", p.writes[0], want, kindOf(v))
+		if want := b.state.kinds[sets[0]]; v != nil && kindOf(v) != want {
+			b.r.say(s.At.on("otherwise"), "%s holds %s, and otherwise gives %s", sets[0], want, kindOf(v))
 		}
-		t.otherwise = changes(p.writes[0], v)
+		t.otherwise = changes(sets[0], v)
 	}
 	return t
 }

@@ -1,6 +1,8 @@
 package profile
 
 import (
+	"slices"
+
 	"github.com/hyperscaleav/omniglass/sim/behave"
 	"github.com/hyperscaleav/omniglass/sim/spec"
 	"github.com/hyperscaleav/omniglass/sim/surface"
@@ -25,15 +27,15 @@ var callBlock = block{
 			c.rules.Standalone = &behave.DefaultStandalone
 		}
 		return part{
-			writes: []string{c.active, c.id, c.peers, c.sharing},
+			// dial_length is read and never written.
+			writes: slices.Concat(notes("participants_prev", "id_prev", "cal", "skip", "hungup", "want", "want_n", "event", "dial_ticks", "dialed"),
+				[]string{c.active, note("call_seq"), c.id, c.peers, c.sharing},
+				notes("share_prev", "start_at", "plan", "slot", "boundary", "booked", "end_at", "plan_at")),
 			keeps: map[string]any{
 				"event": "", "cal": false, "share_prev": false, "want": "", "want_n": 0, "skip": 0, "hungup": false,
 				"plan": false, "slot": 30, "boundary": 0, "booked": false, "start_at": 0, "end_at": 0, "plan_at": 0,
 				"call_seq": 0, "dialed": false, "dial_ticks": 0, "dial_length": 30, "id_prev": "", "participants_prev": 0,
 			},
-			// dial_length is read and never written.
-			keepsOrder: []string{"participants_prev", "id_prev", "cal", "skip", "hungup", "want", "want_n", "event", "dial_ticks", "dialed", "call_seq",
-				"share_prev", "start_at", "plan", "slot", "boundary", "booked", "end_at", "plan_at"},
 			run: c.run,
 			happens: []string{string(behave.EventStart), string(behave.EventEnd), string(behave.EventTurn), string(behave.EventJoin),
 				string(behave.EventLeave)},

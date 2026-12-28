@@ -128,8 +128,8 @@ func TestAPlatformReadsAndSetsTheVolume(t *testing.T) {
 func TestAStepSeesTheOnesBeforeItAndWritesItsOtherwise(t *testing.T) {
 	b := benchOf(t, `      steps:
         - { use: meeting-signal, with: { path: status.word, present: busy, absent: free } }
-        - { use: drift, when: 'status.word == "busy"', otherwise: -1, with: { path: status.n, low: 10, high: 20, step: 100, places: 0 } }
-        - { use: drift, when: status.n < 0, with: { path: status.m, low: 5, high: 6, step: 100, places: 0 } }
+        - { use: drift, when: 'status.word == "busy"', otherwise: -1, with: { path: status.n, low: 10, high: 20, step: 100, decimals: 0 } }
+        - { use: drift, when: status.n < 0, with: { path: status.m, low: 5, high: 6, step: 100, decimals: 0 } }
 `)
 	b.turn(calendar.RoomState{HasCalendar: true})
 	b.want("status.n", -1)
@@ -153,7 +153,7 @@ func TestAnEventIsSentWhenItsConditionHolds(t *testing.T) {
         - name: log
           when: status.n >= 2
           let:
-            part: { value: 100 * status.n / 3, places: 1 }
+            part: { value: 100 * status.n / 3, decimals: 1 }
             word: { value: 'status.on ? "yes" : "no"' }
           data: { text: { text: "${let.part}% ${let.word}" }, n: { from: status.n } }
 `)

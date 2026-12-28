@@ -289,8 +289,8 @@ type item struct {
 }
 
 // listed is what the console lists of a spec: its interfaces, their routes, its
-// products and each thing it does by itself. A component's own notes and the
-// line end after an example request are left out.
+// products and each thing it does by itself. A component's own notes are left
+// out.
 func listed(s spec.Spec) []item {
 	f, err := spec.NewFamily(s)
 	if err != nil {
@@ -299,7 +299,6 @@ func listed(s spec.Spec) []item {
 	var out []item
 	for _, i := range f.Surfaces() {
 		for _, route := range i.Routes {
-			route.Example = strings.TrimSpace(route.Example)
 			out = append(out, item{"route " + route.Match, valuesOf(route)})
 		}
 		i.Routes, i.Subjects = nil, nil
@@ -309,12 +308,7 @@ func listed(s spec.Spec) []item {
 		out = append(out, item{"product " + m.Product, valuesOf([]any{m.Product, m.Manufacturer, m.Model, m.ComponentType, m.Summary, m.BootDelay, m.State})})
 	}
 	for _, t := range s.Ticks {
-		writes := map[string]bool{}
-		for _, w := range t.Writes {
-			if !strings.HasPrefix(w, "status.sim.") {
-				writes[w] = true
-			}
-		}
+		writes := slices.DeleteFunc(slices.Clone(t.Writes), func(w string) bool { return strings.HasPrefix(w, "status.sim.") })
 		out = append(out, item{"tick " + t.Name, valuesOf([]any{t.Name, t.Interval, t.OnStart, writes})})
 	}
 	return append(out, item{"uptime", valuesOf(s.Elapsed)})

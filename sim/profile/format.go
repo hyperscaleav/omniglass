@@ -161,12 +161,12 @@ type event struct {
 	Data *yaml.Node       `key:"data,need"`
 }
 
-// named is a value worked out for an event's text. With places it is a number
+// named is a value worked out for an event's text. With decimals it is a number
 // written with that many decimals, without it is text.
 type named struct {
-	At     place
-	Value  word `key:"value,need"`
-	Places *int `key:"places"`
+	At       place
+	Value    word `key:"value,need"`
+	Decimals *int `key:"decimals"`
 }
 
 // managed is what a platform that manages the component can do to it.

@@ -1814,6 +1814,103 @@
       ]
     },
     {
+      "package": "kestrel-bar.yaml",
+      "name": "kestrel-bar",
+      "manufacturer": "Kestrel",
+      "deviceType": "video-codec",
+      "summary": "Kestrel VRoom video conferencing bar",
+      "interfaces": [
+        {
+          "name": "http-api",
+          "protocol": "http",
+          "port": 443,
+          "tls": true,
+          "auth": "basic"
+        },
+        {
+          "name": "ws-api",
+          "protocol": "websocket",
+          "port": 9443,
+          "tls": true,
+          "auth": "basic"
+        },
+        {
+          "name": "icmp",
+          "protocol": "icmp"
+        }
+      ],
+      "models": [
+        {
+          "product": "kestrel-vroom",
+          "model": "VRoom",
+          "summary": "Kestrel VRoom video conferencing bar",
+          "driver": "kestrel-api",
+          "componentType": "video-bar"
+        }
+      ],
+      "behaviors": [
+        {
+          "name": "call_cycle",
+          "interval": "60s",
+          "writes": [
+            "status.sim.participants_prev",
+            "status.sim.id_prev",
+            "status.sim.cal",
+            "status.sim.skip",
+            "status.sim.hungup",
+            "status.sim.want",
+            "status.sim.want_n",
+            "status.sim.event",
+            "status.sim.dial_ticks",
+            "status.sim.dialed",
+            "status.call.active",
+            "status.sim.call_seq",
+            "status.call.id",
+            "status.call.participants",
+            "status.presentation.local_active",
+            "status.sim.share_prev",
+            "status.sim.start_at",
+            "status.sim.plan",
+            "status.sim.slot",
+            "status.sim.boundary",
+            "status.sim.booked",
+            "status.sim.end_at",
+            "status.sim.plan_at"
+          ]
+        },
+        {
+          "name": "people_count",
+          "interval": "30s",
+          "writes": [
+            "status.video.people_count"
+          ]
+        },
+        {
+          "name": "status_log",
+          "interval": "900s"
+        },
+        {
+          "name": "media_stats",
+          "interval": "30s",
+          "writes": [
+            "status.media.packet_loss",
+            "status.sim.uplink_event",
+            "status.sim.uplink_degraded",
+            "status.media.jitter_ms",
+            "status.media.bitrate_kbps",
+            "status.media.frame_rate",
+            "status.audio.speaker_level",
+            "status.audio.mic_level_db",
+            "status.device.cpu_load",
+            "status.device.temperature",
+            "status.device.fan_rpm",
+            "status.device.memory_used"
+          ]
+        }
+      ],
+      "bootDelay": "30s"
+    },
+    {
       "package": "kestrelfolio",
       "name": "kestrel-folio",
       "manufacturer": "Kestrel",
@@ -1985,103 +2082,6 @@
       ]
     },
     {
-      "package": "kestrelvroom",
-      "name": "kestrel-bar",
-      "manufacturer": "Kestrel",
-      "deviceType": "video-codec",
-      "summary": "Kestrel VRoom video conferencing bar",
-      "interfaces": [
-        {
-          "name": "http-api",
-          "protocol": "http",
-          "port": 443,
-          "tls": true,
-          "auth": "basic"
-        },
-        {
-          "name": "ws-api",
-          "protocol": "websocket",
-          "port": 9443,
-          "tls": true,
-          "auth": "basic"
-        },
-        {
-          "name": "icmp",
-          "protocol": "icmp"
-        }
-      ],
-      "models": [
-        {
-          "product": "kestrel-vroom",
-          "model": "VRoom",
-          "summary": "Kestrel VRoom video conferencing bar",
-          "driver": "kestrel-api",
-          "componentType": "video-bar"
-        }
-      ],
-      "behaviors": [
-        {
-          "name": "call_cycle",
-          "interval": "60s",
-          "writes": [
-            "status.sim.participants_prev",
-            "status.sim.id_prev",
-            "status.sim.cal",
-            "status.sim.skip",
-            "status.sim.hungup",
-            "status.sim.want",
-            "status.sim.want_n",
-            "status.sim.event",
-            "status.sim.dial_ticks",
-            "status.sim.dialed",
-            "status.call.active",
-            "status.sim.call_seq",
-            "status.call.id",
-            "status.call.participants",
-            "status.presentation.local_active",
-            "status.sim.share_prev",
-            "status.sim.start_at",
-            "status.sim.plan",
-            "status.sim.slot",
-            "status.sim.boundary",
-            "status.sim.booked",
-            "status.sim.end_at",
-            "status.sim.plan_at"
-          ]
-        },
-        {
-          "name": "people_count",
-          "interval": "30s",
-          "writes": [
-            "status.video.people_count"
-          ]
-        },
-        {
-          "name": "status_log",
-          "interval": "900s"
-        },
-        {
-          "name": "media_stats",
-          "interval": "30s",
-          "writes": [
-            "status.media.packet_loss",
-            "status.sim.net_event",
-            "status.sim.uplink_degraded",
-            "status.media.jitter_ms",
-            "status.media.bitrate_kbps",
-            "status.media.frame_rate",
-            "status.audio.speaker_level",
-            "status.audio.mic_level_db",
-            "status.device.cpu_load",
-            "status.device.temperature",
-            "status.device.fan_rpm",
-            "status.device.memory_used"
-          ]
-        }
-      ],
-      "bootDelay": "30s"
-    },
-    {
       "package": "lyraarc",
       "name": "lyra-arc",
       "manufacturer": "Lyra",
@@ -2251,7 +2251,7 @@
       ]
     },
     {
-      "package": "meridianextender",
+      "package": "meridian-extender.yaml",
       "name": "meridian-extender",
       "manufacturer": "Meridian",
       "deviceType": "av-extender",

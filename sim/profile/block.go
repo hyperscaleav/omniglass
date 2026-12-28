@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -60,14 +61,13 @@ func (s settings) number(name string) float64 {
 
 // part is a block as one profile uses it.
 type part struct {
-	// writes are the profile's own paths the block changes.
+	// writes are the paths the block changes, its own notes among them, in the
+	// order the console lists them.
 	writes []string
-	// keeps are the block's own notes, each with what it starts at. A profile
-	// neither lists nor reads them.
+	// keeps are the block's own notes by name, each with what it starts at. A
+	// profile neither lists nor reads them.
 	keeps map[string]any
-	// keepsOrder lists the notes' names in the order the console shows them.
-	keepsOrder []string
-	run        func(spec.Component, spec.TickContext) []surface.Change
+	run   func(spec.Component, spec.TickContext) []surface.Change
 	// happens are the names of what one turn may do, and happened is the one it
 	// did, "" for nothing: what a change's events are sent on.
 	happens  []string
@@ -80,6 +80,20 @@ type part struct {
 
 // note is where a block keeps one of its own notes.
 func note(name string) string { return blockRoot + "." + name }
+
+// notes are where a block keeps several.
+func notes(names ...string) []string {
+	out := make([]string, len(names))
+	for i, name := range names {
+		out[i] = note(name)
+	}
+	return out
+}
+
+// sets are the profile's own paths the block changes.
+func (p part) sets() []string {
+	return slices.DeleteFunc(slices.Clone(p.writes), func(path string) bool { return strings.HasPrefix(path, blockRoot+".") })
+}
 
 // blocks is every block a profile may use.
 var blocks = map[string]block{

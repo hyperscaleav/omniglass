@@ -3,6 +3,7 @@ package profile
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -52,13 +53,13 @@ spec:
       every: 30s
       steps:
         - use: drift
-          with: { path: status.device.level, low: 0, high: 100, step: 5, places: 0 }
+          with: { path: status.device.level, low: 0, high: 100, step: 5, decimals: 0 }
           when: status.device.power == "on"
           otherwise: 0
       events:
         - name: log
           when: status.device.level > 90
-          let: { pct: { value: status.device.level / 100, places: 2 } }
+          let: { pct: { value: status.device.level / 100, decimals: 2 } }
           data: { text: { text: "Bright: ${let.pct}" } }
   managed: { reboot: POST /api/reboot }
 `
@@ -141,7 +142,7 @@ func TestABrokenProfileIsRefusedNamingTheLine(t *testing.T) {
 		{"a reboot that is no route", "reboot: POST /api/reboot }", "reboot: POST /api/level }", []string{"lamp.yaml:52: reboot should name a route that sets no field: POST /api/reboot"}},
 		// Changes, blocks and expressions.
 		{"a block it lacks", "use: drift", "use: wobble", []string{`lamp.yaml:43: there is no block named "wobble": the blocks are call, drift, meeting-signal, people-count, trip`}},
-		{"a block's setting it lacks", "step: 5", "stride: 5", []string{`lamp.yaml:44: the drift block has no setting "stride": it takes path, low, high, step, places`, `lamp.yaml:44: the drift block needs "step"`}},
+		{"a block's setting it lacks", "step: 5", "stride: 5", []string{`lamp.yaml:44: the drift block has no setting "stride": it takes path, low, high, step, decimals`, `lamp.yaml:44: the drift block needs "step"`}},
 		{"a block's settings that disagree", "low: 0", "low: 200", []string{"lamp.yaml:44: low should be under high"}},
 		{"a block's path of the wrong kind", "with: { path: status.device.level", "with: { path: status.device.power", []string{"lamp.yaml:44: status.device.power holds text, and this needs a number"}},
 		{"another kind for otherwise", "otherwise: 0", `otherwise: "off"`, []string{"lamp.yaml:46: status.device.level holds a number, and otherwise gives text"}},
@@ -218,5 +219,28 @@ func TestADirectoryHoldsOneProfileToAFileNamedForIt(t *testing.T) {
 		if _, err := LoadDir(c.files); err == nil || err.Error() != c.want {
 			t.Errorf("%s: %v, want %s", name, err, c.want)
 		}
+	}
+}
+
+// The simulation page teaches the format with a profile and a mistake in it.
+// Both are held to the loader here, so the page cannot go stale.
+func TestThePagesExampleLoadsAndItsMistakeReadsAsShown(t *testing.T) {
+	page, err := os.ReadFile("../../docs/src/content/docs/concepts/collection/simulation.mdx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, ok := strings.Cut(string(page), "### Writing a component as a profile\n")
+	_, rest, okYAML := strings.Cut(section, "```yaml\n")
+	example, rest, okEnd := strings.Cut(rest, "```\n")
+	_, rest, okText := strings.Cut(rest, "```text\n")
+	mistake, _, okShown := strings.Cut(rest, "\n```")
+	if !ok || !okYAML || !okEnd || !okText || !okShown {
+		t.Fatal("the page has no profile and no mistake to show")
+	}
+	if _, err := Load("acme-lamp.yaml", []byte(example)); err != nil {
+		t.Errorf("the page's profile: %v", err)
+	}
+	if _, err := Load("acme-lamp.yaml", []byte(strings.Replace(example, "from: status.lamp.warmth", "from: status.lamp.warmht", 1))); err == nil || err.Error() != mistake {
+		t.Errorf("the page's mistake reads %v, and the page shows %s", err, mistake)
 	}
 }

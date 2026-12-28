@@ -46,7 +46,7 @@ func WithSimHub(h SimHub) Option {
 }
 
 // simCatalog is the simulator's catalog, the same one the simulator embeds:
-// its YAML profiles and its Go families, loaded once.
+// its Go families and its profiles, loaded once.
 var simCatalog = sync.OnceValues(component.Catalog)
 
 type simOutpostBody struct {
@@ -71,7 +71,7 @@ type simProfileBody struct {
 	Model        string   `json:"model"`
 	DeviceType   string   `json:"device_type"`
 	Summary      string   `json:"summary"`
-	Products     []string `json:"products" doc:"The products this profile simulates. A YAML profile leads with the product it is named for; a Go family, named for its wire API, lists its model products only."`
+	Products     []string `json:"products" doc:"The products this profile simulates."`
 	Protocols    []string `json:"protocols" doc:"The protocols its surfaces speak."`
 }
 
@@ -371,8 +371,7 @@ func simProfileBodies(cat *spec.Catalog) []simProfileBody {
 	return out
 }
 
-// variantsOf is the products a definition simulates: a YAML profile's own
-// first, a Go family's model products only (never its wire-API name).
+// variantsOf is the products a definition simulates, never its own name.
 func variantsOf(p spec.Definition) []string { return p.Products() }
 
 func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, hub SimHub, fires *waitLimiter) {
