@@ -148,10 +148,7 @@ func TestSlotsCreateRefusesOutOfReachBeforeTheWrite(t *testing.T) {
 		names string
 	}{
 		{"component rights at another location", []grant{everywhere("sr-sys"), f.at("sr-comp", "annex")}, nil, "component:create"},
-		{"component rights at the location itself", []grant{everywhere("sr-sys"), f.at("sr-comp", "hq")}, nil, "component:update"},
-		{"component:update at the location", []grant{everywhere("sr-sys"), everywhere("sr-compcr"), f.at("sr-compup", "hq")}, nil, "component:update"},
-		{"system:update at another location", []grant{everywhere("sr-syscr"), f.at("sr-sysup", "annex"), everywhere("sr-comp")}, nil, "system:update"},
-		{"deploy at the location", []grant{f.at("deploy", "hq")}, nil, "system:update"},
+		{"component create at another location, update everywhere", []grant{everywhere("sr-sys"), f.at("sr-compcr", "annex"), everywhere("sr-compup")}, nil, "component:create"},
 		{"endpoint:create at another location", []grant{everywhere("sr-sys"), everywhere("sr-comp"), f.at("sr-endpoint", "annex")}, attach, "endpoint:create"},
 	} {
 		tok := f.who(tc.as...)
@@ -206,6 +203,12 @@ func TestSlotsCreateStillLandsWhereEveryRightReaches(t *testing.T) {
 		// read floor), so a role that never spells it out still holds it.
 		{"no component:read written in the role", []grant{everywhere("sr-noread")}, nil},
 		{"component:create at the location, component:update everywhere", []grant{everywhere("sr-sys"), f.at("sr-compcr", "hq"), everywhere("sr-compup")}, nil},
+		// Refused before #4147, for want of an update right over what the
+		// create itself makes.
+		{"component rights at the location itself", []grant{everywhere("sr-sys"), f.at("sr-comp", "hq")}, nil},
+		{"component:update at the location", []grant{everywhere("sr-sys"), everywhere("sr-compcr"), f.at("sr-compup", "hq")}, nil},
+		{"system:update at another location", []grant{everywhere("sr-syscr"), f.at("sr-sysup", "annex"), everywhere("sr-comp")}, nil},
+		{"deploy at the location", []grant{f.at("deploy", "hq")}, nil},
 		{"system rights over the parent", under("subtree"), child},
 		{"system rights under the parent only", under("subtree_excl_root"), child},
 	} {
@@ -219,11 +222,10 @@ func TestSlotsCreateStillLandsWhereEveryRightReaches(t *testing.T) {
 	c.do(tok, http.MethodPost, "/systems:batchCreate", batchOf(
 		map[string]any{"name": "floor", "standard_id": "rights-room", "parent": "wing"},
 		roomWithDisplay(map[string]any{"parent": "floor"})), http.StatusCreated)
-	// A system grant that names only the parent row reaches nothing under it.
+	// Where a system:update grant reaches no longer matters (#4147), one that
+	// names only the parent row included.
 	self := f.who(grant{role: "sr-sysup", scopeKind: "system", scopeID: wing, scopeOp: "self"}, everywhere("sr-syscr"), everywhere("sr-comp"))
-	if got := f.refused(self, "/systems", roomWithDisplay(child), http.StatusForbidden, 0); !strings.Contains(got, "also needs system:update") {
-		t.Errorf("a self grant on the parent refused with %q, want system:update named", got)
-	}
+	c.do(self, http.MethodPost, "/systems", roomWithDisplay(child), http.StatusCreated)
 }
 
 // TestSlotsCreateRefusalTellsNothingHidden (#3306): a parent or a location the
@@ -233,7 +235,7 @@ func TestSlotsCreateRefusalTellsNothingHidden(t *testing.T) {
 	t.Parallel()
 	f := newSlotRights(t)
 	f.c.do(f.owner, http.MethodPost, "/systems", map[string]any{"name": "hidden", "standard_id": "rights-room", "location": "hq"}, http.StatusCreated)
-	// Sees annex alone; its component:update reaches nothing it creates.
+	// Sees annex alone.
 	tok := f.who(f.at("deploy", "annex"))
 	for _, path := range []string{"/systems", "/systems:batchCreate"} {
 		ask := func(status int, extra map[string]any) string {
@@ -258,14 +260,14 @@ func TestSlotsCreateRefusalTellsNothingHidden(t *testing.T) {
 func TestSlotsBatchRefusesAtItsFirstRow(t *testing.T) {
 	t.Parallel()
 	f := newSlotRights(t)
-	tok := f.who(everywhere("sr-syscr"), f.at("sr-sysup", "annex"), everywhere("sr-comp"))
+	tok := f.who(everywhere("sr-sys"), f.at("sr-comp", "annex"))
 	plain := map[string]any{"name": "plain", "standard_id": "rights-room", "location": "hq"}
 	noType := map[string]any{"name": "plain", "standard_id": "rights-room", "location": "hq", "system_type_id": "no-such-type"}
-	if got := f.refused(tok, "/systems:batchCreate", batchOf(plain, roomWithDisplay(nil)), http.StatusForbidden, 1); !strings.HasPrefix(got, "requests[1]: ") || !strings.Contains(got, "system:update") {
-		t.Errorf("a row out of reach answers %q, want requests[1] and system:update", got)
+	if got := f.refused(tok, "/systems:batchCreate", batchOf(plain, roomWithDisplay(nil)), http.StatusForbidden, 1); !strings.HasPrefix(got, "requests[1]: ") || !strings.Contains(got, "component:create") {
+		t.Errorf("a row out of reach answers %q, want requests[1] and component:create", got)
 	}
-	if got := f.refused(tok, "/systems:batchCreate", batchOf(plain, roomWithDisplay(map[string]any{"parent": "plain"})), http.StatusForbidden, 1); !strings.HasPrefix(got, "requests[1]: ") || !strings.Contains(got, "system:update") {
-		t.Errorf("a child of an earlier row out of reach answers %q, want requests[1] and system:update", got)
+	if got := f.refused(tok, "/systems:batchCreate", batchOf(plain, roomWithDisplay(map[string]any{"parent": "plain"})), http.StatusForbidden, 1); !strings.HasPrefix(got, "requests[1]: ") || !strings.Contains(got, "component:create") {
+		t.Errorf("a child of an earlier row out of reach answers %q, want requests[1] and component:create", got)
 	}
 	if got := f.refused(tok, "/systems:batchCreate", batchOf(noType, roomWithDisplay(nil)), http.StatusUnprocessableEntity, 1); !strings.HasPrefix(got, "requests[0]: ") {
 		t.Errorf("an earlier refused row answers %q, want requests[0]", got)

@@ -1,9 +1,9 @@
 ---
 title: "The standard template is the one kind: a system is created with its components, a component from its product"
 date: 2026-12-05
-status: "Accepted, amended (#3306)"
+status: "Accepted, amended (#3306, #4147)"
 summary: "The catalog keeps one template kind, the **standard template**: an example standard to create your own from. The **system template** retires into the standard: `POST /systems` (and `:batchCreate`) take an optional `slots`, a product per slot chosen by the caller (nothing is inferred), and land the system and its components in one transaction; the standard must already be held. The **component template** retires into the product, and the **location template** retires outright (location types are customer data, so a shipped subtree assumes a layout; copying a subtree is #1330's). All three retire with a hard cut: `POST /systems:createFromTemplate`, `POST /components:createFromTemplate` and `POST /locations:createFromTemplate` are removed. Amends ADR-0071 and ADR-2033"
-refs: [3287, 3288, 3289, 3290, 3291, 3295, 3307, 3284, 3306]
+refs: [3287, 3288, 3289, 3290, 3291, 3295, 3307, 3284, 3306, 4147]
 ---
 
 - **Date:** 2026-12-05 | **Status:** Accepted | **Pages:** [templates](/concepts/fleet/templates/), [start from a template](/user-guide/fleet-setup/templates/), [standards](/admin-guide/catalog/standards/), [glossary](/reference/glossary/)
@@ -74,3 +74,4 @@ refs: [3287, 3288, 3289, 3290, 3291, 3295, 3307, 3284, 3306]
   standards and products per slot (#3290, built and then withdrawn: a shipped layout is the wrong
   thing to ship); and deprecation aliases (ruled a hard cut).
 - **Amended (#3306):** a create given slots also needs `component:read`, and each permission must reach the system and the components it makes. That is checked before the write, and the refusal names the one that falls short ([identity and access](/concepts/access/identity-access/#what-a-create-needs-to-reach)).
+- **Amended (#4147):** a create given slots no longer needs `system:update` or `component:update` over what it makes. Create and read on both are enough ([ADR-4147](/developer/architecture/decisions/adr-4147/)).

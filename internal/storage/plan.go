@@ -74,6 +74,9 @@ type PlannedValue struct {
 // ComponentRead and ComponentUpdate are the component end of a slot
 // assignment (#510) and the scope a declared component value is written
 // under; SystemUpdate is the scope a declared system value is written under.
+// With CoversOwnRows the plan writes those over the rows it made itself, and
+// the two update scopes hold only for what was there before it: a system a
+// component joins, and what a matching component can link (#4147).
 // A route fills it with NewPlanScopes, from the list of rights its own check
 // reads, so a new scope here needs its entry in planRights.
 type PlanScopes struct {
@@ -83,6 +86,9 @@ type PlanScopes struct {
 	EndpointCreate, SecretRead, SecretBind          scope.Set
 	SimulationUpdate                                scope.Set
 	CanAdmin                                        bool
+	// CoversOwnRows is set by NewPlanScopes alone. Left false, the plan needs
+	// both updates over the rows it makes too.
+	CoversOwnRows bool
 }
 
 // PlanError says which piece of a plan failed, so a caller maps the cause
@@ -241,14 +247,14 @@ func (p *PG) createPlannedSystemTx(ctx context.Context, tx pgx.Tx, actorID strin
 			if pc.RouteInstance != "" {
 				route = &pc.RouteInstance
 			}
-			if err := p.assignSlotTx(ctx, tx, actorID, sys.ID, pc.Slot, c.ID, route, sc.SystemRead, sc.SystemUpdate, sc.ComponentRead, sc.ComponentUpdate, deferred); err != nil {
+			if err := p.assignSlotTx(ctx, tx, actorID, sys.ID, pc.Slot, c.ID, route, sc.SystemRead, sc.ownRow(sys.ID, sc.SystemUpdate), sc.ComponentRead, sc.ownRow(c.ID, sc.ComponentUpdate), deferred); err != nil {
 				return PlannedSystemResult{}, &PlanError{Stage: "slot", Slot: pc.Slot, Err: err}
 			}
 		}
 		res.Components = append(res.Components, c)
 	}
 	for _, v := range ps.Properties {
-		if _, err := p.setPropertyTx(ctx, tx, actorID, "system", sys.ID, v.Name, "", v.Value, sc.SystemRead, sc.SystemUpdate); err != nil {
+		if _, err := p.setPropertyTx(ctx, tx, actorID, "system", sys.ID, v.Name, "", v.Value, sc.SystemRead, sc.ownRow(sys.ID, sc.SystemUpdate)); err != nil {
 			return PlannedSystemResult{}, &PlanError{Stage: "system-property", Ref: v.Name, Err: err}
 		}
 	}
@@ -279,6 +285,8 @@ func (p *PG) BatchCreatePlannedSystems(ctx context.Context, actorID string, syst
 // createPlannedComponentTx creates one planned component, its endpoints and
 // its declared values.
 func (p *PG) createPlannedComponentTx(ctx context.Context, tx pgx.Tx, actorID string, pc PlannedComponent, sc PlanScopes) (*Component, error) {
+	// The match and the system it joins reach rows the plan did not make, so
+	// both keep the caller's own update scopes.
 	pc.Component.Match = MatchUse{ComponentUpdate: sc.ComponentUpdate, SystemUpdate: sc.SystemUpdate}
 	c, err := p.createComponentTx(ctx, tx, actorID, pc.Component, sc.ComponentRead, sc.ComponentCreate, sc.LocationRead, sc.SystemRead, sc.SystemUpdate)
 	if err != nil {
@@ -293,7 +301,7 @@ func (p *PG) createPlannedComponentTx(ctx context.Context, tx pgx.Tx, actorID st
 		}
 	}
 	for _, v := range pc.Properties {
-		if _, err := p.setPropertyTx(ctx, tx, actorID, "component", c.ID, v.Name, "", v.Value, sc.ComponentRead, sc.ComponentUpdate); err != nil {
+		if _, err := p.setPropertyTx(ctx, tx, actorID, "component", c.ID, v.Name, "", v.Value, sc.ComponentRead, sc.ownRow(c.ID, sc.ComponentUpdate)); err != nil {
 			return nil, &PlanError{Stage: "property", Slot: pc.Slot, Ref: v.Name, Err: err}
 		}
 	}

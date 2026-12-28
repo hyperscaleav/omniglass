@@ -136,10 +136,11 @@ func (f *instFixture) standardsHeld() {
 }
 
 type slotsCreatedComponent struct {
-	Component string `json:"component"`
-	Slot      string `json:"slot"`
-	Product   string `json:"product"`
-	Attached  bool   `json:"attached"`
+	Component   string `json:"component"`
+	ComponentID string `json:"component_id"`
+	Slot        string `json:"slot"`
+	Product     string `json:"product"`
+	Attached    bool   `json:"attached"`
 }
 
 type slotsCreatedSystem struct {
