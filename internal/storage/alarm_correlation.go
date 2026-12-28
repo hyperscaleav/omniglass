@@ -187,7 +187,7 @@ func rootRoundTx(ctx context.Context, tx pgx.Tx, raised []string, adopt bool) (m
 	}
 	d := correlate.Decide(round)
 	rooted := map[string]string{}
-	var changed []string
+	var changed, wereRoots []string
 	if len(d.Raised) > 0 {
 		ids, roots := splitRoots(d.Raised)
 		rows, err := tx.Query(ctx, `update alarm a set root_alarm_id = t.root, root_gone = false, updated_at = now()
@@ -213,6 +213,7 @@ func rootRoundTx(ctx context.Context, tx pgx.Tx, raised []string, adopt bool) (m
 		// delivery tick asks without it, for an alarm that has been open.
 		if !adopt {
 			changed, _ = splitRoots(rooted)
+			wereRoots = append(wereRoots, changed...)
 		}
 	}
 	if len(d.Adopted) > 0 {
@@ -224,6 +225,11 @@ func rootRoundTx(ctx context.Context, tx pgx.Tx, raised []string, adopt bool) (m
 			return nil, fmt.Errorf("storage: adopt %d alarms: %w", len(ids), err)
 		}
 		changed = append(changed, ids...)
+		for _, a := range round.Alarms {
+			if _, ok := d.Adopted[a.ID]; ok && a.Named == "" {
+				wereRoots = append(wereRoots, a.ID)
+			}
+		}
 		moved := map[string]bool{}
 		for _, id := range ids {
 			moved[comps[id]] = true
@@ -235,7 +241,33 @@ func rootRoundTx(ctx context.Context, tx pgx.Tx, raised []string, adopt bool) (m
 	if err := markBelowMoved(ctx, tx, changed); err != nil {
 		return nil, err
 	}
+	if err := markMovedRoots(ctx, tx, wereRoots); err != nil {
+		return nil, err
+	}
 	return rooted, nil
+}
+
+// markMovedRoots marks, for the sweep's root check, the components of moved,
+// alarms that were roots until this transaction put them under another
+// (#4132). An alarm opening below one at that moment may name it and not have
+// committed, so markBelowMoved cannot see it. The sweep checks a mark a second
+// time once every older transaction has ended, and finds it then. Only a
+// component something can sit behind is marked: one that a relationship leads
+// down from, of a kind that a defined cause travels along from the value the
+// alarm's rule reads. It reads, and inserts marks, and waits on no one.
+func markMovedRoots(ctx context.Context, tx pgx.Tx, moved []string) error {
+	if len(moved) == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `with cause(key, along, on_port, causes) as (values `+causeRowsSQL()+`)
+		insert into alarm_root_recheck_due (component_id)
+		select distinct a.component_id from unnest($1::uuid[]) as m(id) join alarm a on a.id = m.id
+		join component_event_rule r on r.id = a.raised_by_rule_id
+		where a.component_id is not null and exists (select 1 from component_dependency d join cause c on d.kind = any(c.along)
+			where d.upstream_id = a.component_id and c.key = r.sample_key and r.sample_lane = 'property')`, moved); err != nil {
+		return fmt.Errorf("storage: mark %d alarms that were roots: %w", len(moved), err)
+	}
+	return nil
 }
 
 // markBelowMoved marks, for the sweep's root check (recheckRoots), the
@@ -410,6 +442,11 @@ func (p *PG) promoteOne(ctx context.Context, alarmID string, now time.Time) erro
 		// One below it, asked before it in this sweep, may name it by now.
 		if err := markBelowMoved(ctx, tx, []string{alarmID}); err != nil {
 			return err
+		}
+		if root == "" {
+			if err := markMovedRoots(ctx, tx, []string{alarmID}); err != nil {
+				return err
+			}
 		}
 		if err := p.RecomputeHealth(ctx, tx, compID); err != nil {
 			return err
