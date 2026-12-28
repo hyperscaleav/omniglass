@@ -149,7 +149,7 @@ func (g IngestGroup) ownerRefs() [][2]string {
 		add(r.OwnerKind, r.OwnerID)
 	}
 	for _, l := range g.LogLines {
-		add("component", l.OwnerID)
+		add(l.OwnerKind, l.OwnerID)
 	}
 	if f := g.Fanned; f != nil {
 		for _, r := range f.keyed() {
@@ -432,8 +432,8 @@ func (p *PG) admitGroup(ctx context.Context, tx pgx.Tx, g landGroup) error {
 		fannedLines = g.Fanned.LogLines
 	}
 	for _, ln := range slices.Concat(g.LogLines, fannedLines) {
-		if ln.OwnerKind != "component" && ln.OwnerKind != ownerRecord {
-			return fmt.Errorf("storage: log line %s: log_line is component-owned (#589), refusing owner_kind %q (an outpost's self-logs land in outpost_log)", ln.OwnerID, ln.OwnerKind)
+		if err := logLineOwner(ln); err != nil {
+			return err
 		}
 		if _, err := p.ownerArcValue(ctx, tx, ln.OwnerKind, ln.OwnerID); err != nil {
 			return fmt.Errorf("storage: log line %s: %w", ln.OwnerID, err)

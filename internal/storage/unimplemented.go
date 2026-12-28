@@ -563,7 +563,7 @@ func (UnimplementedGateway) ReportedValues(context.Context, string, int, scope.S
 func (UnimplementedGateway) ReportedEvents(context.Context, string, HistoryRange, int, scope.Set, scope.Set, ...ReportedOwner) (ReportedEvents, error) {
 	return ReportedEvents{}, nil
 }
-func (UnimplementedGateway) ReportedLogs(context.Context, string, HistoryRange, int, LogFilter, scope.Set, ...ReportedOwner) (ReportedLogs, error) {
+func (UnimplementedGateway) ReportedLogs(context.Context, string, HistoryRange, int, LogFilter, scope.Set, scope.Set, ...ReportedOwner) (ReportedLogs, error) {
 	return ReportedLogs{}, nil
 }
 func (UnimplementedGateway) ListOutpostLogs(context.Context, string, HistoryRange, int) ([]LogLine, error) {

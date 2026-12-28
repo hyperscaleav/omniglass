@@ -77,32 +77,27 @@ async function pagedRows<T>(b: ViewBinding, pick: (r: Awaited<ReturnType<typeof 
   return { rows, more: true };
 }
 
-// A system's own events and its members' (the selector names members by the
+// A system's own rows and its members' (the selector names members by the
 // system filter); a component's own.
-function ownerBindings(kind: TimelineKind, id: string, from: number, to: number): ViewBinding[] {
+function ownerBindings(primitive: "event" | "log", kind: TimelineKind, id: string, from: number, to: number): ViewBinding[] {
   const range = { from: iso(from), to: iso(to) };
-  if (kind === "components") return [{ primitive: "event", kind: "component", refs: [id], ...range }];
+  if (kind === "components") return [{ primitive, kind: "component", refs: [id], ...range }];
   return [
-    { primitive: "event", kind: "system", refs: [id], ...range },
-    { primitive: "event", kind: "component", filter: { system: id }, ...range },
+    { primitive, kind: "system", refs: [id], ...range },
+    { primitive, kind: "component", filter: { system: id }, ...range },
   ];
 }
 
 export type TimelineEvent = ViewEventBody & { owner?: string };
 export async function eventsOver(kind: TimelineKind, id: string, from: number, to: number): Promise<{ events: TimelineEvent[]; more: boolean }> {
-  const parts = await Promise.all(ownerBindings(kind, id, from, to).map((b) => pagedRows(b, (r) => r.events)));
+  const parts = await Promise.all(ownerBindings("event", kind, id, from, to).map((b) => pagedRows(b, (r) => r.events)));
   return { events: parts.flatMap((p) => p.rows), more: parts.some((p) => p.more) };
 }
 
 export type TimelineLog = ViewLogBody;
-// Log lines belong to components: a system's are its members'.
 export async function logsOver(kind: TimelineKind, id: string, from: number, to: number, severity: LogSeverity): Promise<{ logs: TimelineLog[]; more: boolean }> {
-  const b: ViewBinding =
-    kind === "components"
-      ? { primitive: "log", kind: "component", refs: [id], from: iso(from), to: iso(to), severity }
-      : { primitive: "log", kind: "component", filter: { system: id }, from: iso(from), to: iso(to), severity };
-  const { rows, more } = await pagedRows(b, (r) => r.logs);
-  return { logs: rows, more };
+  const parts = await Promise.all(ownerBindings("log", kind, id, from, to).map((b) => pagedRows({ ...b, severity }, (r) => r.logs)));
+  return { logs: parts.flatMap((p) => p.rows), more: parts.some((p) => p.more) };
 }
 
 // The views binding reads at most 50 keys a binding.

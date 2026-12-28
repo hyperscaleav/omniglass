@@ -117,7 +117,7 @@ func TestQueryCostOfAServicesPagesBesideItsRecords(t *testing.T) {
 					if err != nil {
 						return err
 					}
-					l, err := gw.ReportedLogs(ctx, id, storage.Trailing(24*time.Hour), page, storage.LogFilter{}, all)
+					l, err := gw.ReportedLogs(ctx, id, storage.Trailing(24*time.Hour), page, storage.LogFilter{}, all, all)
 					if err != nil {
 						return err
 					}

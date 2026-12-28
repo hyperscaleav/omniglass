@@ -11414,13 +11414,14 @@ export type ReportedEventsOutputBody = {
 };
 
 /**
- * What the line landed on: always a component, since a system keeps no log of its own
+ * What the line landed on
  */
 export type ReportedLogBodyOwnerKind = typeof ReportedLogBodyOwnerKind[keyof typeof ReportedLogBodyOwnerKind];
 
 
 export const ReportedLogBodyOwnerKind = {
   component: 'component',
+  system: 'system',
 } as const;
 
 export type ReportedLogBody = {
@@ -11434,11 +11435,11 @@ export type ReportedLogBody = {
   labels?: unknown;
   /** The raw log text */
   message: string;
-  /** The component it landed on, by its current name */
+  /** The component or system it landed on, by its current name */
   owner: string;
   /** Its uuid, the stable form of owner */
   owner_id: string;
-  /** What the line landed on: always a component, since a system keeps no log of its own */
+  /** What the line landed on */
   owner_kind: ReportedLogBodyOwnerKind;
   /** What an operator reads for it; absent when it has no label, and owner stands in */
   owner_label?: string;
@@ -11458,7 +11459,7 @@ export type ReportedLogsOutputBody = {
   /** The managing component */
   component: string;
   /**
-     * The lines the managing component reported on components the caller may view, newest first, the newest 200
+     * The lines the managing component reported on components and systems the caller may view, newest first, the newest 200
      * @nullable
      */
   logs: ReportedLogBody[] | null;
@@ -11824,7 +11825,7 @@ export type ViewFilterBody = {
 };
 
 /**
- * The entity kind the selector names. The binding needs <kind>:read on top of view:read, and resolves only inside that read's scope. Log lines belong to components
+ * The entity kind the selector names. The binding needs <kind>:read on top of view:read, and resolves only inside that read's scope.
  */
 export type ViewBindingBodyKind = typeof ViewBindingBodyKind[keyof typeof ViewBindingBodyKind];
 
@@ -11875,7 +11876,7 @@ export type ViewBindingBody = {
      * @nullable
      */
   keys?: string[] | null;
-  /** The entity kind the selector names. The binding needs <kind>:read on top of view:read, and resolves only inside that read's scope. Log lines belong to components */
+  /** The entity kind the selector names. The binding needs <kind>:read on top of view:read, and resolves only inside that read's scope. */
   kind: ViewBindingBodyKind;
   /**
      * An event or log page's size; 100 when unset
@@ -12838,7 +12839,7 @@ export type SystemHealthListOutputBody = {
 export type SystemLogBody = {
   /** Structured fields parsed from the line, when present */
   attributes?: unknown;
-  /** The member component the line is about */
+  /** The member component the line is about; empty for a line about the system itself */
   component: string;
   /** Threads related lines and their derived events */
   correlation_id?: string;
@@ -12848,13 +12849,13 @@ export type SystemLogBody = {
   instance?: string;
   /** Freeform classification labels, when present */
   labels?: unknown;
-  /** The component that manages the member and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line the member reported itself, and when scheduled_by is set */
+  /** The component that manages what the line is about and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line the member reported itself, and when scheduled_by is set */
   managed_by?: UpstreamComponentBody;
   /** The raw log text */
   message: string;
   /** When the server received the line, beside the time it claims; absent for a line stored before it was recorded */
   received_at?: string;
-  /** The component that schedules the member and the line came through (#3739), named as managed_by names its component. Absent otherwise */
+  /** The component that schedules what the line is about and the line came through (#3739), named as managed_by names its component. Absent otherwise */
   scheduled_by?: UpstreamComponentBody;
   /** The line's severity, when classified */
   severity?: string;
@@ -20855,7 +20856,7 @@ export const getListComponentReportedLogsUrl = (name: string,
 }
 
 /**
- * Returns the log lines the component reported on the components it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the managing component and is not here. Gated by component:read on the managing component; each component is held to component:read, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.
+ * Returns the log lines the component reported on the components and systems it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. Gated by component:read on the managing component; each owner is held to its own tier's view, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.
  * @summary List the log lines a component reported on others
  */
 export const listComponentReportedLogs = async (name: string,
@@ -32125,8 +32126,8 @@ export const getListSystemLogsUrl = (name: string,
 }
 
 /**
- * Returns the raw log lines of the members the caller's component:read admits, merged newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400) and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources those members' lines carry in the window. Gated by system:read; an out-of-scope system is a non-disclosing 404.
- * @summary List a system's members' recent log lines
+ * Returns the system's own log lines, those a service reported about it, and the raw log lines of the members the caller's component:read admits, merged newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400) and capped, each member's line naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources those lines carry in the window. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * @summary List a system's recent log lines, members included
  */
 export const listSystemLogs = async (name: string,
     params?: ListSystemLogsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listSystemLogsResponse> => {

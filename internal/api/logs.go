@@ -207,8 +207,8 @@ func registerLogRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 	})
 }
 
-// The system-scoped read (#793): the members' raw lines merged, each naming
-// its writer. The workspace's Logs tab.
+// The system-scoped read (#793): the system's own lines and its members' raw
+// lines merged, a member's naming its writer. The workspace's Logs tab.
 // Spelled out for the same reason systemEventBody is: Huma does not flatten
 // an embedded struct into the schema.
 type systemLogBody struct {
@@ -222,9 +222,9 @@ type systemLogBody struct {
 	Attributes    json.RawMessage        `json:"attributes,omitempty" doc:"Structured fields parsed from the line, when present"`
 	Labels        json.RawMessage        `json:"labels,omitempty" doc:"Freeform classification labels, when present"`
 	CorrelationID string                 `json:"correlation_id,omitempty" doc:"Threads related lines and their derived events"`
-	Component     string                 `json:"component" doc:"The member component the line is about"`
-	ManagedBy     *upstreamComponentBody `json:"managed_by,omitempty" doc:"The component that manages the member and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line the member reported itself, and when scheduled_by is set"`
-	ScheduledBy   *upstreamComponentBody `json:"scheduled_by,omitempty" doc:"The component that schedules the member and the line came through (#3739), named as managed_by names its component. Absent otherwise"`
+	Component     string                 `json:"component" doc:"The member component the line is about; empty for a line about the system itself"`
+	ManagedBy     *upstreamComponentBody `json:"managed_by,omitempty" doc:"The component that manages what the line is about and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line the member reported itself, and when scheduled_by is set"`
+	ScheduledBy   *upstreamComponentBody `json:"scheduled_by,omitempty" doc:"The component that schedules what the line is about and the line came through (#3739), named as managed_by names its component. Absent otherwise"`
 }
 
 type systemLogsOutput struct {
@@ -241,8 +241,8 @@ func registerSystemLogRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Extensions:  mcpExposed(),
 		Method:      http.MethodGet,
 		Path:        "/systems/{name}/logs",
-		Summary:     "List a system's members' recent log lines",
-		Description: "Returns the raw log lines of the members the caller's component:read admits, merged newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400) and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources those members' lines carry in the window. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+		Summary:     "List a system's recent log lines, members included",
+		Description: "Returns the system's own log lines, those a service reported about it, and the raw log lines of the members the caller's component:read admits, merged newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400) and capped, each member's line naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources those lines carry in the window. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
 	}, "system", "read"), func(ctx context.Context, in *systemLogsInput) (*systemLogsOutput, error) {
 		rng, err := historyRange(in.Since, in.Until, logHistoryWindow)
 		if err != nil {

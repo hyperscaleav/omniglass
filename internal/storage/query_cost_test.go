@@ -1025,7 +1025,7 @@ func TestQueryCostOfReadingWhatAManagerReported(t *testing.T) {
 				if len(e.Rows) != min(200, (items+1)/2) {
 					return fmt.Errorf("%d events read, want %d", len(e.Rows), min(200, (items+1)/2))
 				}
-				l, err := gw.ReportedLogs(ctx, id, storage.Trailing(24*time.Hour), 200, storage.LogFilter{}, all)
+				l, err := gw.ReportedLogs(ctx, id, storage.Trailing(24*time.Hour), 200, storage.LogFilter{}, all, all)
 				if err != nil {
 					return err
 				}
@@ -1083,7 +1083,7 @@ func TestQueryCostOfReadingWhatAManagerReportedOnOneThing(t *testing.T) {
 					if len(e.Rows) != 1 {
 						return fmt.Errorf("%s: %d events, want 1", one.Kind, len(e.Rows))
 					}
-					l, err := gw.ReportedLogs(ctx, id, storage.Trailing(24*time.Hour), 200, storage.LogFilter{}, all, one)
+					l, err := gw.ReportedLogs(ctx, id, storage.Trailing(24*time.Hour), 200, storage.LogFilter{}, all, all, one)
 					if err != nil {
 						return err
 					}

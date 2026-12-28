@@ -79,7 +79,7 @@ type viewFilterBody struct {
 
 type viewBindingBody struct {
 	Primitive     string          `json:"primitive" enum:"metric,property,event,log" doc:"The primitive read: metric and property answer one series per entity, key and instance; event and log answer rows, newest first, a page at a time"`
-	Kind          string          `json:"kind" enum:"component,system" doc:"The entity kind the selector names. The binding needs <kind>:read on top of view:read, and resolves only inside that read's scope. Log lines belong to components"`
+	Kind          string          `json:"kind" enum:"component,system" doc:"The entity kind the selector names. The binding needs <kind>:read on top of view:read, and resolves only inside that read's scope."`
 	Refs          []string        `json:"refs,omitempty" maxItems:"200" doc:"Literal entities, by name, uuid or dotted address. One outside the caller's scope is the same 404 as one that does not exist. Unset, the binding selects every visible entity of the kind that filter keeps"`
 	Filter        *viewFilterBody `json:"filter,omitempty" doc:"Narrows a kind selector; refused beside refs"`
 	Keys          []string        `json:"keys,omitempty" maxItems:"50" doc:"The metric, property or event type names read. Required for metric and property; unset on an event binding reads every type; refused on a log binding"`
@@ -155,9 +155,6 @@ func toViewBinding(in viewBindingBody) (storage.ViewBinding, error) {
 		}
 	}
 	if b.Primitive == tail.LaneLog {
-		if b.Kind != "component" {
-			return b, bindingErr("log lines belong to components")
-		}
 		if len(in.Keys) > 0 {
 			return b, bindingErr("a log binding has no keys; narrow it with severity and source")
 		}
