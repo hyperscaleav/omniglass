@@ -89,6 +89,27 @@ upgraded member once as a single member, with no cluster port, and wait for the 
 stream is drained and deleted; then start it clustered. A fresh install, or one whose store holds nothing,
 has no step to take.
 
+**After upgrading from 0.2.0, a page for your own system rule can stop.** A system's alarm now counts as
+[caused](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms) by the alarm
+of a component it is about. That takes a High or Disaster alarm on the component, or an Average one too where the
+rule reads the whole system. A caused alarm's notification is written and held back. So if an action rule sends you
+only the system's alarm, for example with a `when` that tests `system`, and no rule sends the component's, nobody is
+told. Make an action rule send the component's alarm to the same people. That alarm's `system` is empty, so match it
+another way, such as by `component`. If the component recovers and the system's rule still fires, the system's alarm
+is sent then.
+
+**A Warning no longer changes health.** In 0.2.0 an open Warning made its component read **degraded**. It now reads
+**healthy**, unless a worse alarm is open, and its systems and locations follow. The alarm still opens, shows and
+notifies. Where a condition should still count against health, raise its severity to Average: edit your own rule, or
+override a shipped one on a [binding](/admin-guide/automation/rules/#bind-a-rule). The Warning level itself ships
+with the product and cannot be edited.
+
+**A system with an empty slot no longer reads incomplete.** `incomplete` is gone as a health value. Such a system
+reads **healthy**, or what its alarms say, and the `system-incomplete` rule opens a Warning on it. An action rule
+that covers Warnings, one with an empty `when` included, sends a message for every half-built system you have.
+Before you upgrade, narrow those rules, for example with `rule != "system-incomplete"`, or with
+`severity_rank >= 30` to leave out every Warning. A script that looks for the `incomplete` health finds none.
+
 **After upgrading from 0.2.0, look over what each platform is linked to.** In 0.2.0 a person could tie a service's
 record to the component or system it was about, with edit rights on both. The upgrade turns
 each of those into a [link](/concepts/fleet/relationships/#manages-a-component-manages-a-system-or-another-component).

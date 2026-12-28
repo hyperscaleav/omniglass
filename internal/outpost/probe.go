@@ -131,7 +131,7 @@ func (c *collector) runPoll(ctx context.Context, task collection.TaskSpec) error
 		// the CPU the kernel charged it (#1870), answered or failed, and
 		// whether it failed as bookPollRun reads a failure, faulted and
 		// landed nothing.
-		c.report.poll(task.EndpointID, cost, !landedData(dps) && len(faults) > 0)
+		c.report.ran(task, cost, !landedData(dps) && len(faults) > 0)
 		if ownRequest {
 			for _, f := range faults {
 				if terr, ok := collection.AsTerminal(f); ok {

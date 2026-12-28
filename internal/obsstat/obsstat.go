@@ -107,7 +107,10 @@ func SubtractLatency(end, start []uint64) []uint64 {
 }
 
 // LatencyQuantile reads quantile q (0 to 1) from bucket counts, in
-// microseconds: the midpoint of the bucket the q-th observation falls in.
+// microseconds: the place in its bucket the q-th observation would hold if the
+// bucket's were spread evenly. A lone observation reads the bucket's midpoint.
+// Reading every observation as the midpoint would move a quantile a whole
+// bucket, about 10%, when a few samples cross an edge (#4155).
 func LatencyQuantile(counts []uint64, q float64) float64 {
 	var total uint64
 	for _, n := range counts {
@@ -122,14 +125,14 @@ func LatencyQuantile(counts []uint64, q float64) float64 {
 	}
 	var seen uint64
 	for i, n := range counts {
-		seen += n
-		if seen >= rank {
+		if seen+n >= rank {
 			lo, hi := LatencyBucketBounds(i)
 			if i == 0 {
 				lo = 0
 			}
-			return (lo + hi) / 2
+			return lo + (hi-lo)*(float64(rank-seen)-0.5)/float64(n)
 		}
+		seen += n
 	}
 	lo, hi := LatencyBucketBounds(len(counts) - 1)
 	return (lo + hi) / 2

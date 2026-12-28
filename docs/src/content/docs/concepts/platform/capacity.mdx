@@ -281,7 +281,7 @@ written. Writes that add systems take turns at the check, so two creates sent at
 are hidden until they are proven (see [Limits today](#limits-today)), so a `max_utilization` set for them
 refuses nothing. The calc tick and the sweep keep their forecasts on the page, but a write is checked
 against the evaluation queue they are part of, not against them one by one, so they neither warn nor
-refuse either. The outbox has no forecast yet, so the setting refuses a `max_utilization` for it. So today the ingest queue is the only one a write is
+refuse either. The outbox has no forecast yet, so a save that names a `max_utilization` for it is refused. So today the ingest queue is the only one a write is
 checked against. `max_systems` is not affected. See
 [the plan limit](/admin-guide/values/settings/#the-plan-limit).
 

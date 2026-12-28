@@ -233,6 +233,8 @@ Procedural workflows live under [.claude/skills/](.claude/skills/). Invoke with
 - **`/sweep-bugs`** - working through the open bugs in a batch: triage every one against `main` and the open
   PRs first, close or bucket each with approval, put the blocked ones' decisions on one page, then fix the
   buildable ones in parallel cloud sessions, one verified PR each.
+- **`/hunt-bugs`** - breaking the app on purpose, in waves: finders attack a fresh lab and prove each bug with a
+  script, builders fix it through `/sweep-bugs`, and the finder then attacks the fix (#4163).
 - **`/add-sim-component`** - simulating a product, test-first: place it (one package per wire API), seed its
   product and driver, write the Go family under `sim/component` (`spectest.Conform`, its own tests, the
   driver contract test), then `make gen`, a lab room and a live pass.
