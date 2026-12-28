@@ -95,12 +95,28 @@ func atOnce(fs ...func() error) []error {
 }
 
 // deadlocksOf counts the deadlocks Postgres has ended in this database. A
-// backend reports what it saw as it ends or goes idle, so the caller closes its
-// gateways first to read a whole count.
-func deadlocksOf(t *testing.T, conn *pgx.Conn) int64 {
+// backend is sure to have reported what it saw only once it has ended, and
+// closing a gateway does not wait for that. So the caller closes its gateways,
+// and this waits until no session is left but conn's and the others the test
+// still holds.
+func deadlocksOf(t *testing.T, conn *pgx.Conn, others int) int64 {
 	t.Helper()
+	ctx := context.Background()
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		var left int
+		if err := conn.QueryRow(ctx, `select count(*) from pg_stat_activity
+			where datname = current_database() and backend_type = 'client backend' and pid <> pg_backend_pid()`).Scan(&left); err != nil {
+			t.Fatal(err)
+		}
+		if left <= others {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d sessions still open, want %d: a deadlock one of them saw may not be counted yet", left, others)
+		}
+	}
 	var n int64
-	if err := conn.QueryRow(context.Background(), `select deadlocks from pg_stat_database where datname = current_database()`).Scan(&n); err != nil {
+	if err := conn.QueryRow(ctx, `select deadlocks from pg_stat_database where datname = current_database()`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n
@@ -201,7 +217,7 @@ func TestTwoServersStoreEachChangeOnceAndNeverDeadlock(t *testing.T) {
 	}
 	gw.Close()
 	other.Close()
-	n := deadlocksOf(t, conn)
+	n := deadlocksOf(t, conn, 0)
 	if n != 0 {
 		t.Errorf("%d deadlocks in %d rounds, want 0", n, rounds)
 	}
@@ -257,7 +273,7 @@ func TestAPresenceWriteAndALandingOnASharedLockNeverDeadlock(t *testing.T) {
 	}
 	other.Close()
 	r.gw.Close()
-	n := deadlocksOf(t, r.conn)
+	n := deadlocksOf(t, r.conn, 2) // waitFor's, and that of the gateway that made the database
 	if n != 0 {
 		t.Errorf("%d deadlocks in %d rounds, want 0", n, rounds)
 	}
