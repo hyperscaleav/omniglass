@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"encoding/json"
+	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/egress"
@@ -1228,6 +1229,10 @@ func (UnimplementedGateway) SearchFleet(context.Context, string, int, scope.Set,
 
 func (UnimplementedGateway) CountProductComponents(context.Context, string) (int, error) {
 	return 0, nil
+}
+
+func (UnimplementedGateway) CatalogStructure(context.Context) (capacity.CatalogSnapshot, error) {
+	return capacity.CatalogSnapshot{}, nil
 }
 
 func (UnimplementedGateway) CapacityInputs(context.Context) (*CapacityInputs, error) {

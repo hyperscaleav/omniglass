@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/egress"
@@ -1515,6 +1516,12 @@ type Gateway interface {
 	// queue and driver-task figures for the capacity view (#3281). The caller
 	// gates it on a fleet-wide read.
 	CapacityInputs(ctx context.Context) (*CapacityInputs, error)
+	// CatalogStructure reads the catalog as the capacity estimator reads it
+	// (#3619): the standards in use and their slots and rules, the component,
+	// calc and platform rules, the endpoints, the products' keys and the
+	// platform's servers and outposts, every rate zero. The caller gates it on
+	// a fleet-wide read.
+	CatalogStructure(ctx context.Context) (capacity.CatalogSnapshot, error)
 	// CountProductComponents is how many components are of a product, by name
 	// or uuid (#3281, the admission of a driver set on a product).
 	CountProductComponents(ctx context.Context, product string) (int, error)
