@@ -149,10 +149,10 @@ A write over the limit is a `409` problem of type `plan-limit-exceeded` that nam
 and what the write would have brought it to, and nothing is written. A write that does not raise a queue
 is never held against it, however loaded it already is. Why the other queues refuse nothing: the calc tick keeps
 its forecast on the capacity page, but a write is checked against the rule evaluation pipeline it is part
-of, not against the calc tick alone; and the evaluation and database pool forecasts are
-hidden until they are proven ([#3612](https://github.com/hyperscaleav/omniglass/issues/3612)), so a
-`max_utilization` set for `calc_tick`, `evaluation` or `database_pool` refuses
-nothing for now.
+of, not against the calc tick alone; a write is not checked against the evaluation forecast, even when
+its range is shown; and the database pool forecast is hidden until it is proven
+([#3612](https://github.com/hyperscaleav/omniglass/issues/3612)). So a `max_utilization` set for
+`calc_tick`, `evaluation` or `database_pool` refuses nothing for now.
 
 Every write that adds load is checked the same way: creating a system (one, a batch, or a simulated
 one), binding a standard to a system, attaching a driver to a component, and setting a driver on a

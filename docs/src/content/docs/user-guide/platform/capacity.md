@@ -53,8 +53,16 @@ model behind it is in [Capacity](/concepts/platform/capacity/).
   An empty list takes no space. **Not yet calibrated** groups the missing figures in words (queue
   costs, server memory, database disk, idle footprint); **Exact keys** opens the names the API uses.
 
-The evaluation queue shows its actual bar and a reason in place of the forecast bar, its headroom and
-its limit line, and the sizing table reads *Not proven* for the server's and the database's cores. See [Limits
+The rule evaluation queue's forecast is a range. How hard a rule works depends on how often your
+devices' values change and fault, and the install has not measured that yet. So Omniglass prices your
+own standards, rules and products twice: at the quietest rates the bench saw, and at the busiest. The
+bar, the headroom and where the queue fills read the busy end, so the page never promises more room
+than the bench showed. The range shows only when its costs passed their check on standards they were
+not fitted on, and were measured on this version's evaluation code. Otherwise the row gives the reason
+instead of the forecast: *not current*, *not proven* or *not priced*.
+
+The database pool and the server CPU show their actual bar and *not proven* instead of the forecast,
+and the sizing table reads *Not proven* for the server's and the database's cores. See [Limits
 today](#limits-today).
 
 A forecast well above its actual means the configured volumes have grown past what has landed yet. An
@@ -113,12 +121,25 @@ saturating** (7 by default).
 
 ## Limits today
 
-- **Three forecasts are hidden until they are proven.** A forecast of the rule evaluation worker
-  can be several times wrong on a small fleet, and none has passed its accuracy check yet. The
-  database pool and the server CPU lean on the same costs, so they are hidden too. Those queues show
-  their measured load and backlog, and *not proven: the forecast has not passed its accuracy check*
-  where the forecast would be. The systems one server holds, the server's and the database's cores,
-  and the calibrated reference under the ceiling are left out. No **Queue forecast high** alarm opens
-  for them, one already open is closed, and a write is not warned or refused on them. The ingest queue,
+- **The rule evaluation forecast is not current.** The costs in this release were measured on older
+  evaluation code, so the evaluation queue reads *not current: measured on older evaluation code* instead
+  of its range until the bench is run again. Its actual bar and backlog still show. Tracked in
+  [#3618](https://github.com/hyperscaleav/omniglass/issues/3618).
+- **The range is broad.** It is priced at the bench's quietest and busiest rates, because the install
+  does not yet measure its own rates for each standard. Tracked in
+  [#3954](https://github.com/hyperscaleav/omniglass/issues/3954).
+- **A rule switched for one component is priced as its product's.** The forecast prices rules by
+  product and transport, so a rule turned on or off for a single component counts as its product's
+  binding says. Tracked in [#3619](https://github.com/hyperscaleav/omniglass/issues/3619).
+- **Sizing shows no evaluation range.** A sizing has no catalog of yours to price, so its evaluation
+  row gives a reason instead of the range, and reads *not priced* once the costs are current. Tracked in [#4217](https://github.com/hyperscaleav/omniglass/issues/4217).
+- **Two forecasts are hidden until they are proven.** The database pool and the server CPU lean on
+  older costs that have not passed an accuracy check. Their rows show their measured load and backlog,
+  and *not proven: the forecast has not passed its accuracy check* where the forecast would be. The
+  systems one server holds, the server's and the database's cores, and the calibrated reference under
+  the ceiling are left out. Tracked in [#3612](https://github.com/hyperscaleav/omniglass/issues/3612).
+- **No forecast alarm or write check on rule evaluation.** No **Queue forecast high** alarm opens for
+  the evaluation queue, the database pool or the server CPU, one already open is closed with the reason,
+  and a write is not warned or refused on them, even when the evaluation range shows. The ingest queue,
   the calc tick and the sweep keep their forecasts. Tracked in
   [#3612](https://github.com/hyperscaleav/omniglass/issues/3612).
