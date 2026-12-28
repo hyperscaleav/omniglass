@@ -42,7 +42,7 @@ export default function ServiceSchedulePanel(props: { kind: OwnerKind; id: strin
 
   return (
     <section data-testid="service-schedule-panel" class="flex flex-col gap-2 pb-3">
-      <Eyebrow label="Service schedule" hint={`The hours ${noun()} is in service. A schedule on a system beats one on its location, and a nearer location beats a farther one. Nothing assigned means Always.`} />
+      <Eyebrow label="Service schedule" hint={`The hours ${noun()} is in service. A schedule on a system beats one on its location, and a nearer location beats a farther one. Nothing assigned means the platform's schedule.`} />
       <ServiceScheduleLine kind={props.kind} id={props.id} />
       <Show when={err()}>
         <div role="alert" data-testid="service-schedule-error" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>

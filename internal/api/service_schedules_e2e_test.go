@@ -226,7 +226,9 @@ func TestServiceScheduleAPI(t *testing.T) {
 	}
 	c.do(inBldg, http.MethodDelete, "/locations/bldg/service-schedule", nil, http.StatusNoContent)
 	// The platform's is install-wide authority, not a place's.
-	c.do(inBldg, http.MethodPut, "/platform/service-schedule", map[string]any{"service_schedule": "always"}, http.StatusForbidden)
+	if body := c.do(inBldg, http.MethodPut, "/platform/service-schedule", map[string]any{"service_schedule": "always"}, http.StatusForbidden); !strings.Contains(string(body), "all-scope") {
+		t.Errorf("the platform refusal should say what is needed: %s", body)
+	}
 
 	// The platform is replaced, never removed, and a place with nothing nearer follows.
 	if err := json.Unmarshal(c.do(ownerTok, http.MethodPut, "/platform/service-schedule", map[string]any{"service_schedule": "campus-hours"}, http.StatusOK), &asg); err != nil || asg.ServiceSchedule.Name != "campus-hours" {

@@ -133,10 +133,19 @@ describe("ServiceSchedulePanel", () => {
 });
 
 describe("ServiceScheduleLine", () => {
-  it("carries a heading on an Overview", async () => {
-    const server = serve({ "/locations/{name}/effective-service-schedule": fromPlatform });
-    render(() => <ServiceScheduleLine kind="location" id={ROOM} heading />);
+  it("says it could not be read when the read fails, and does not keep saying Reading", async () => {
+    const server = serve({ "/locations/{name}/effective-service-schedule": () => reply({ status: 500, title: "Internal Server Error" }, 500) });
+    render(() => <ServiceScheduleLine kind="location" id={ROOM} />);
     await server.settle();
-    expect(screen.getByTestId("service-schedule-line").textContent).toContain("Service schedule");
+    await waitFor(() => expect(screen.getByTestId("service-schedule-unread").textContent).toBe("Could not be read"));
+    expect(screen.queryByText("Reading…")).toBeNull();
+  });
+
+  it("does not say Always for a platform with another schedule, in its hint", async () => {
+    const { server } = mount();
+    await server.settle();
+    const hint = document.body.innerHTML;
+    expect(hint).not.toContain("Nothing assigned means Always");
+    expect(hint).not.toMatch(/stretch/i);
   });
 });

@@ -1,6 +1,6 @@
 -- migrate:up
 -- A service schedule (#4172, slice 5 of #3331) is a named entry in a catalog:
--- the hours a place is in service. It has a time zone, the open hours for each
+-- the hours a location or a system is in service. It has a time zone, the open hours for each
 -- weekday, and dates that differ from the week. Nothing reads the hours yet;
 -- KPIs are a later slice. The word is "service schedule" because a booking is
 -- also a kind of schedule.
@@ -49,8 +49,8 @@ create table if not exists service_schedule_assignment (
 );
 
 create unique index if not exists service_schedule_assignment_platform_key on service_schedule_assignment (owner_kind) where owner_kind = 'platform';
-create unique index if not exists service_schedule_assignment_location_key on service_schedule_assignment (location_id) where owner_kind = 'location';
-create unique index if not exists service_schedule_assignment_system_key on service_schedule_assignment (system_id) where owner_kind = 'system';
+create unique index if not exists service_schedule_assignment_location_key on service_schedule_assignment (location_id) where location_id is not null;
+create unique index if not exists service_schedule_assignment_system_key on service_schedule_assignment (system_id) where system_id is not null;
 create index if not exists service_schedule_assignment_schedule_idx on service_schedule_assignment (service_schedule_id);
 
 -- migrate:down

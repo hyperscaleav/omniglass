@@ -4934,7 +4934,7 @@
     "uniques": [
      {
       "name": "service_schedule_assignment_location_key",
-      "definition": "CREATE UNIQUE INDEX service_schedule_assignment_location_key ON public.service_schedule_assignment USING btree (location_id) WHERE (owner_kind = 'location'::text)"
+      "definition": "CREATE UNIQUE INDEX service_schedule_assignment_location_key ON public.service_schedule_assignment USING btree (location_id) WHERE (location_id IS NOT NULL)"
      },
      {
       "name": "service_schedule_assignment_platform_key",
@@ -4942,7 +4942,7 @@
      },
      {
       "name": "service_schedule_assignment_system_key",
-      "definition": "CREATE UNIQUE INDEX service_schedule_assignment_system_key ON public.service_schedule_assignment USING btree (system_id) WHERE (owner_kind = 'system'::text)"
+      "definition": "CREATE UNIQUE INDEX service_schedule_assignment_system_key ON public.service_schedule_assignment USING btree (system_id) WHERE (system_id IS NOT NULL)"
      }
     ]
    },

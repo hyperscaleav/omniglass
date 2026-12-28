@@ -7,7 +7,6 @@ import Drawer from "../components/Drawer";
 import BladeTitle from "../components/BladeTitle";
 import FieldRow from "../components/FieldRow";
 import KVStacked from "../components/KVStacked";
-import InfoTip from "../components/InfoTip";
 import { identityColumn } from "../components/IdentityCell";
 import { Pencil, Plus, Save, Trash, X } from "../components/icons";
 import { entityLabel } from "../lib/entities";
@@ -45,11 +44,10 @@ import Button from "../components/Button";
 // other fleet catalogs. Where a schedule applies is set on the location or system.
 
 export const SERVICE_SCHEDULE_HINTS = {
-  schedules: "The hours a location or a system is in service, in one time zone, with the dates that differ. Assign one to the platform, a location or a system; the closest assignment wins.",
   name: "A lowercase kebab name, e.g. campus-hours. Renaming it carries every place assigned it.",
   zone: "The time zone the hours are read in, such as America/Denver. Daylight saving follows the zone.",
-  week: "The open stretches for each weekday, as 24-hour times, such as 07:00 to 18:00. A day with none is closed. End a stretch at 24:00 for the end of the day.",
-  dates: "A date that differs from the week: leave it without hours to close that day, or give it its own hours to open late or on a day that is usually closed.",
+  week: "The open hours for each weekday, as 24-hour times, such as 07:00 to 18:00. A day with none is closed. End the hours at 24:00 for the end of the day.",
+  dates: "A date that is not like its weekday: leave it without hours to close that day, or give it its own hours to open late or on a day that is usually closed.",
 } as const;
 
 function originBadge(official: boolean): JSX.Element {
@@ -98,12 +96,6 @@ export default function ServiceSchedules(): JSX.Element {
           rowId: (s) => catalogAddress(s),
           rowFind: findCatalogRow,
           blades: { registry: { service_schedule: serviceScheduleBlade }, rootKind: "service_schedule", controller: blades },
-          railExtra: () => (
-            <span class="mr-1 inline-flex items-center gap-1.5 text-[12px] text-faint">
-              What a schedule does
-              <InfoTip label="service schedules" text={SERVICE_SCHEDULE_HINTS.schedules} />
-            </span>
-          ),
           create: canCreate()
             ? { label: "New service schedule", can: canCreate, body: (ctx) => <ScheduleForm mode="create" onSaved={ctx.select} /> }
             : undefined,
@@ -203,7 +195,7 @@ function ServiceScheduleBladeBody(p: { name: string }): JSX.Element {
           </div>
           <Show when={(s().dates ?? []).length > 0}>
             <div class="flex flex-col gap-1" data-testid="schedule-dates">
-              <span class="text-[12px] font-medium uppercase tracking-wide text-faint">Dates that differ</span>
+              <span class="text-[12px] font-medium uppercase tracking-wide text-faint">Exceptions</span>
               <table class="table table-sm w-fit">
                 <tbody>
                   <For each={s().dates ?? []}>
@@ -228,8 +220,8 @@ function ServiceScheduleBladeBody(p: { name: string }): JSX.Element {
 
 const SCHEDULE_DEPENDENTS: string[] = [serviceSchedulesQuery.key];
 
-// One day's (or one date's) stretches: a from and a to each, a way to add a stretch
-// and a way to remove one. No stretch reads as closed.
+// One day's (or one date's) hours: an opening and a closing time each, a way to add
+// hours and a way to remove them. No hours reads as closed.
 function SpanRows(p: { spans: { from: string; to: string }[]; label: string; onChange: (fn: (spans: { from: string; to: string }[]) => void) => void; error?: string }): JSX.Element {
   return (
     <div class="flex flex-col gap-1">
@@ -253,7 +245,7 @@ function SpanRows(p: { spans: { from: string; to: string }[]; label: string; onC
                 value={sp.to}
                 onInput={(e) => { const v = e.currentTarget.value; p.onChange((a) => { a[i()].to = v; }); }}
               />
-              <Button intent="quiet" size="xs" square icon={X} label={`Remove ${p.label} stretch`} onClick={() => p.onChange((a) => { a.splice(i(), 1); })} />
+              <Button intent="quiet" size="xs" square icon={X} label={`Remove ${p.label} hours`} onClick={() => p.onChange((a) => { a.splice(i(), 1); })} />
             </span>
           )}
         </For>
@@ -362,7 +354,7 @@ function ScheduleForm(p: { mode: "create" | "edit"; schedule?: ServiceSchedule; 
           </For>
         </div>
       </FieldRow>
-      <FieldRow label="Dates that differ" info={SERVICE_SCHEDULE_HINTS.dates}>
+      <FieldRow label="Exceptions" info={SERVICE_SCHEDULE_HINTS.dates}>
         <div class="flex flex-col gap-2" data-testid="schedule-dates-form">
           <For each={d.dates}>
             {(x, i) => (

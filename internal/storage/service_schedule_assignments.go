@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
 )
@@ -181,7 +182,7 @@ func (p *PG) SetServiceScheduleAssignment(ctx context.Context, actorID, kind, ow
 		return nil, err
 	}
 	var scheduleID string
-	if err := tx.QueryRow(ctx, `select id::text from service_schedule where `+catalogRefCol(schedule)+` = $1`, schedule).Scan(&scheduleID); errors.Is(err, pgx.ErrNoRows) {
+	if err := tx.QueryRow(ctx, `select id::text from service_schedule where `+catalogRefCol(schedule)+` = $1 for share`, schedule).Scan(&scheduleID); errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrServiceScheduleNotFound
 	} else if err != nil {
 		return nil, fmt.Errorf("storage: read service schedule %q: %w", schedule, err)
@@ -202,15 +203,18 @@ func (p *PG) SetServiceScheduleAssignment(ctx context.Context, actorID, kind, ow
 	case "location":
 		err = tx.QueryRow(ctx, `
 			insert into service_schedule_assignment (owner_kind, location_id, service_schedule_id) values ('location', $1, $2)
-			on conflict (location_id) where owner_kind = 'location' do update set service_schedule_id = excluded.service_schedule_id, updated_at = now()
+			on conflict (location_id) where location_id is not null do update set service_schedule_id = excluded.service_schedule_id, updated_at = now()
 			returning id::text, xmax = 0`, loc, scheduleID).Scan(&id, &inserted)
 	default:
 		err = tx.QueryRow(ctx, `
 			insert into service_schedule_assignment (owner_kind, system_id, service_schedule_id) values ('system', $1, $2)
-			on conflict (system_id) where owner_kind = 'system' do update set service_schedule_id = excluded.service_schedule_id, updated_at = now()
+			on conflict (system_id) where system_id is not null do update set service_schedule_id = excluded.service_schedule_id, updated_at = now()
 			returning id::text, xmax = 0`, sys, scheduleID).Scan(&id, &inserted)
 	}
 	if err != nil {
+		if pgErr := (*pgconn.PgError)(nil); errors.As(err, &pgErr) && pgErr.Code == "23503" && pgErr.ConstraintName == "service_schedule_assignment_service_schedule_id_fkey" {
+			return nil, ErrServiceScheduleNotFound
+		}
 		return nil, fmt.Errorf("storage: set service schedule assignment: %w", err)
 	}
 	after, err := scanServiceScheduleAssignment(tx.QueryRow(ctx, `select `+serviceScheduleAssignmentCols+` `+serviceScheduleAssignmentFrom+` where a.id = $1`, id))
@@ -284,8 +288,9 @@ func (p *PG) GetPlatformServiceSchedule(ctx context.Context) (*ServiceScheduleAs
 // assignment that reaches it, highest band then nearest first, so the first row
 // is the winner. $1 is a location, $2 a system, $3 a component; one is set.
 // A component follows its PRIMARY membership (the rule the variable cascade
-// uses, single-valued so the ordering needs no tiebreak) and, for its location, its
-// own location, else the location or system of its primary system. A system with no location
+// uses, single-valued so the ordering needs no tiebreak) and takes its location
+// from that system. Its own location counts only when it has no primary system.
+// A system with no location
 // of its own is placed where the nearest system around it is. variableCascadeCTE
 // is not reused: it cannot start from a location and gives a system inside
 // another no location at all, and a service schedule must reach it.
@@ -311,7 +316,9 @@ sys_chain(id, depth) as (
 placed(id, nearness) as (
     select id, 0 from location where id = $1::uuid
     union all
-    select location_id, 0 from target where location_id is not null
+    select location_id, 0 from target
+    where location_id is not null
+      and not exists (select 1 from membership_relationship m where m.upstream_component_id = target.id and m.is_primary)
     union all
     select s.location_id, 1 + sc.depth from sys_chain sc join system s on s.id = sc.id where s.location_id is not null
 ),

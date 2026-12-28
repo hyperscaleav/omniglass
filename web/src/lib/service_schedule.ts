@@ -4,6 +4,7 @@ import type {
   CreateServiceScheduleInputBody,
   DateHours,
   EffectiveServiceScheduleOutputBody,
+  ServiceScheduleAssignmentBody,
   ServiceScheduleBody,
   ServiceScheduleCandidateBody,
   ServiceScheduleSourceBody,
@@ -38,14 +39,14 @@ export type WeekdayKey = (typeof WEEKDAYS)[number]["key"];
 
 const spanText = (s: Span) => `${s.from} to ${s.to}`;
 const isAllDay = (spans: Span[]) => spans.length === 1 && spans[0].from === "00:00" && spans[0].to === "24:00";
-const stretches = (spans: Span[]) => (isAllDay(spans) ? "all day" : spans.map(spanText).join(" and "));
+const hoursText = (spans: Span[]) => (isAllDay(spans) ? "all day" : spans.map(spanText).join(" and "));
 
 // hoursSummary is the week in one line: days that share their hours and sit side by side are joined.
 export function hoursSummary(week: Week | undefined | null): string {
   const days = WEEKDAYS.map((d) => ({ short: d.short, spans: week?.[d.key] ?? [] }));
   const open = days.filter((d) => d.spans.length > 0);
   if (open.length === 0) return "Closed";
-  const text = (d: { spans: Span[] }) => stretches(d.spans);
+  const text = (d: { spans: Span[] }) => hoursText(d.spans);
   if (open.length === 7 && open.every((d) => text(d) === text(open[0]))) return `Every day${isAllDay(open[0].spans) ? ", " : " "}${text(open[0])}`;
   const parts: string[] = [];
   let i = 0;
@@ -137,15 +138,15 @@ export function validDate(date: string): boolean {
   return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === date;
 }
 
-// spansError says what is wrong with one day's stretches, or null.
+// spansError says what is wrong with one day's hours, or null.
 export function spansError(spans: Span[]): string | null {
   for (const s of spans) {
     if (!TIME_RE.test(s.from)) return "Use a 24-hour time such as 09:00.";
     if (!TIME_RE.test(s.to) && s.to !== "24:00") return "Use a 24-hour time such as 17:00, or 24:00 for the end of the day.";
-    if (s.from >= s.to) return "A stretch must close after it opens.";
+    if (s.from >= s.to) return "Closing time must be after opening time.";
   }
   const sorted = [...spans].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
-  for (let i = 1; i < sorted.length; i++) if (sorted[i].from < sorted[i - 1].to) return "Stretches overlap.";
+  for (let i = 1; i < sorted.length; i++) if (sorted[i].from < sorted[i - 1].to) return "Hours overlap.";
   return null;
 }
 
@@ -243,5 +244,19 @@ export async function removeServiceSchedule(kind: OwnerKind, name: string): Prom
     kind === "location"
       ? await api.DELETE("/locations/{name}/service-schedule", { params: { path: { name } } })
       : await api.DELETE("/systems/{name}/service-schedule", { params: { path: { name } } });
+  if (error) throw error;
+}
+
+// The platform's own assignment: the schedule every location and system uses
+// when nothing nearer names one.
+export async function getPlatformServiceSchedule(): Promise<ServiceScheduleAssignmentBody> {
+  const { data, error } = await api.GET("/platform/service-schedule");
+  if (error) throw error;
+  return data as ServiceScheduleAssignmentBody;
+}
+export const platformServiceScheduleQuery = query(getPlatformServiceSchedule, "platform-service-schedule");
+
+export async function setPlatformServiceSchedule(serviceSchedule: string): Promise<void> {
+  const { error } = await api.PUT("/platform/service-schedule", { body: { service_schedule: serviceSchedule } });
   if (error) throw error;
 }

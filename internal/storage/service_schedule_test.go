@@ -99,6 +99,7 @@ func newScheduleRig(t *testing.T) *scheduleRig {
 	}
 	for _, c := range []struct{ name, sys, loc string }{
 		{"comp-primary", "sys-own", "bldg"}, {"comp-place", "", "bldg"}, {"comp-none", "", ""}, {"comp-nested", "sys-nested", ""},
+		{"comp-away", "sys-other", "room-b"}, {"comp-in-unplaced", "sys-unplaced", "bldg"},
 	} {
 		spec := storage.ComponentSpec{Name: c.name}
 		if c.sys != "" {
@@ -281,6 +282,9 @@ func TestServiceScheduleClosestAssignmentWins(t *testing.T) {
 		{"a component follows its place without one", "component", "comp-place", "campus-hours", "location campus"},
 		{"a component with neither is on the platform", "component", "comp-none", "always", "platform"},
 		{"a component follows its primary system's outer place", "component", "comp-nested", "campus-hours", "location campus"},
+		// Its own location counts only when it has no primary system.
+		{"a component placed away from its system follows the system", "component", "comp-away", "always", "platform"},
+		{"a component in a system with no location follows the system, not its own location", "component", "comp-in-unplaced", "always", "platform"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -439,5 +443,32 @@ func TestServiceScheduleAssignmentScope(t *testing.T) {
 	var n int
 	if err := r.conn.QueryRow(r.ctx, `select count(*) from audit_log where resource = 'service_schedule_assignment' and verb in ('create', 'update')`).Scan(&n); err != nil || n == 0 {
 		t.Errorf("no audit row for the assignments (%d, %v)", n, err)
+	}
+}
+
+// An assignment that resolves a schedule while someone deletes it must end as
+// "no such schedule" (the 422 an unknown name already gets), never a raw
+// foreign-key error that reads as a server fault.
+func TestServiceScheduleAssignedWhileDeleted(t *testing.T) {
+	r := newScheduleRig(t)
+	r.schedule(t, "gone", "UTC")
+	tx, err := r.conn.Begin(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(r.ctx, `delete from service_schedule where name = 'gone'`); err != nil {
+		t.Fatal(err)
+	}
+	res := make(chan error, 1)
+	go func() {
+		_, err := r.gw.SetServiceScheduleAssignment(r.ctx, "", "location", "other", "gone", all, all, true)
+		res <- err
+	}()
+	time.Sleep(500 * time.Millisecond)
+	if err := tx.Commit(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-res; !errors.Is(err, storage.ErrServiceScheduleNotFound) {
+		t.Fatalf("assigning a schedule deleted at the same moment = %v, want ErrServiceScheduleNotFound", err)
 	}
 }

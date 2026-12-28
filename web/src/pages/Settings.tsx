@@ -1,6 +1,7 @@
 import { Show, For, createSignal, createEffect } from "solid-js";
 import Button from "../components/Button";
 import PageGate from "../components/PageGate";
+import PlatformServiceSchedule from "../components/PlatformServiceSchedule";
 import KVRow from "../components/KVRow";
 import { toast } from "../components/ui/Toast";
 import { RotateCcw, Save, Pencil, Check } from "../components/icons";
@@ -140,6 +141,9 @@ export default function Settings() {
       <Show when={pageErr()}>
         <div class="alert alert-error text-sm" role="alert">{pageErr()}</div>
       </Show>
+
+      {/* The service schedule the install is on (#4172): an install-wide choice, read with platform:read. */}
+      <PlatformServiceSchedule />
 
       <PageGate query={settings} section="Settings" needs={["settings:read"]} loading="Loading settings.">
       <Show when={settings.data}>

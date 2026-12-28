@@ -4894,7 +4894,7 @@ export type CreateSecretInputBody = {
 };
 
 export type Span = {
-  /** The time the stretch opens, 24-hour HH:MM */
+  /** The opening time, 24-hour HH:MM */
   from: string;
   /** The time it closes, 24-hour HH:MM; 24:00 is the end of the day */
   to: string;
@@ -4904,7 +4904,7 @@ export type DateHours = {
   /** The local date, YYYY-MM-DD, in the schedule's time zone */
   date: string;
   /**
-     * Open stretches that date, replacing the weekday's; none means closed all day
+     * Open hours that date, replacing the weekday's; none means closed all day
      * @nullable
      */
   hours?: Span[] | null;
@@ -4912,37 +4912,37 @@ export type DateHours = {
 
 export type Week = {
   /**
-     * Open stretches on Fridays; none means closed
+     * Open hours on Fridays; none means closed
      * @nullable
      */
   friday?: Span[] | null;
   /**
-     * Open stretches on Mondays; none means closed
+     * Open hours on Mondays; none means closed
      * @nullable
      */
   monday?: Span[] | null;
   /**
-     * Open stretches on Saturdays; none means closed
+     * Open hours on Saturdays; none means closed
      * @nullable
      */
   saturday?: Span[] | null;
   /**
-     * Open stretches on Sundays; none means closed
+     * Open hours on Sundays; none means closed
      * @nullable
      */
   sunday?: Span[] | null;
   /**
-     * Open stretches on Thursdays; none means closed
+     * Open hours on Thursdays; none means closed
      * @nullable
      */
   thursday?: Span[] | null;
   /**
-     * Open stretches on Tuesdays; none means closed
+     * Open hours on Tuesdays; none means closed
      * @nullable
      */
   tuesday?: Span[] | null;
   /**
-     * Open stretches on Wednesdays; none means closed
+     * Open hours on Wednesdays; none means closed
      * @nullable
      */
   wednesday?: Span[] | null;
@@ -4952,7 +4952,7 @@ export type CreateServiceScheduleInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * Dates that differ from the week: closed on a holiday (no hours), or open late for an event
+     * Exceptions to the week, by date: closed on a holiday (no hours), or open late for an event
      * @nullable
      */
   dates?: DateHours[] | null;
@@ -5775,7 +5775,7 @@ export type ServiceScheduleBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * Dates that differ from the week
+     * Exceptions to the week, by date
      * @nullable
      */
   dates: DateHours[] | null;
@@ -13736,7 +13736,7 @@ export type UpdateSecretInputBody = {
 export type UpdateServiceScheduleInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** Dates that differ from the week, replacing the whole list */
+  /** Exceptions to the week, by date, replacing the whole list */
   dates?: DateHours[];
   /** A human label */
   label?: string;
@@ -19971,7 +19971,7 @@ export const getEffectiveComponentServiceScheduleUrl = (name: string,) => {
 }
 
 /**
- * Resolves the service schedule that applies to a component. A component has none of its own: it follows its primary system (that system's own, else the systems around it, else the location it is at and the locations above), else the location it is placed at, else the platform's. The one that applies, where it was assigned, and every assignment it shadows. A location the caller may not read is left unnamed; its schedule still applies. Gated by component:read; the component must be in the caller's component read scope.
+ * Resolves the service schedule that applies to a component. A component has none of its own: it follows its primary system (that system's own, else the systems around it, else the location the system is at and the locations above), and only a component with no primary system uses the location it is placed at. Last comes the platform's. The one that applies, where it was assigned, and every assignment it shadows. A location the caller may not read is left unnamed; its schedule still applies. Gated by component:read; the component must be in the caller's component read scope.
  * @summary Effective service schedule for a component
  */
 export const effectiveComponentServiceSchedule = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<effectiveComponentServiceScheduleResponse> => {
@@ -27802,7 +27802,7 @@ export const getSetPlatformServiceScheduleUrl = () => {
 }
 
 /**
- * Sets the schedule every location inherits when no location or system above it names one. The platform always has one, so it is replaced and never removed. Audited. Gated by platform:update, the install-wide authority, held over the whole install: a grant at one location does not reach it, and a fleet-wide scope does not stand in for the permission.
+ * Sets the schedule every location inherits when no location or system above it names one. The platform always has one, so it is replaced and never removed. Audited. Gated by platform:update held with an all-scope grant: a grant at one location does not reach it.
  * @summary Set the platform's service schedule
  */
 export const setPlatformServiceSchedule = async (setServiceScheduleBody: NonReadonly<SetServiceScheduleBody>, options?: Parameters<typeof ogFetch>[1]): Promise<setPlatformServiceScheduleResponse> => {
@@ -29399,7 +29399,7 @@ export const getListServiceScheduleUrl = () => {
 }
 
 /**
- * Lists the service schedules: named hours a location or a system is in service, each with its time zone, weekly hours and the dates that differ. The built-in always is open around the clock in UTC. Gated by service_schedule:read.
+ * Lists the service schedules: named hours a location or a system is in service, each with its time zone, weekly hours and its exceptions. The built-in always is open around the clock in UTC. Gated by service_schedule:read.
  * @summary List service schedules
  */
 export const listServiceSchedule = async ( options?: Parameters<typeof ogFetch>[1]): Promise<listServiceScheduleResponse> => {
@@ -29443,7 +29443,7 @@ export const getCreateServiceScheduleUrl = () => {
 }
 
 /**
- * Adds an operator service schedule: a time zone, the open hours for each weekday (a stretch is a from and a to, 24-hour HH:MM, with 24:00 the end of the day, and none on a day means closed), and dates that differ from the week (a date with no hours is closed). A name already taken is a 409; an unknown time zone or a stretch that does not make sense is a 422. Audited. Gated by service_schedule:create, with an all-scope grant: one entry reaches many locations.
+ * Adds an operator service schedule: a time zone, the open hours for each weekday (a set of hours is a from and a to, 24-hour HH:MM, with 24:00 the end of the day, and none on a day means closed), and exceptions by date (a date with no hours is closed). A name already taken is a 409; an unknown time zone or hours that do not make sense is a 422. Audited. Gated by service_schedule:create, with an all-scope grant: one entry reaches many locations.
  * @summary Create a service schedule
  */
 export const createServiceSchedule = async (createServiceScheduleInputBody: NonReadonly<CreateServiceScheduleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createServiceScheduleResponse> => {

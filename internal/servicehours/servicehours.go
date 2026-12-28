@@ -5,15 +5,17 @@
 // open, and the intervals behind the answer. It is the one primitive bookings
 // and maintenance windows can use later.
 //
-// It is pure: no I/O and no clock, and zones come from the embedded tzdata, so
-// the host's zone database never changes a result.
+// It is pure: no clock and no I/O of its own. Zone rules come from Go's
+// zone loader, which reads the host's zone database when it has one and falls
+// back to the copy embedded in the binary. A host with newer zone data can
+// therefore change a result for a date in the future.
 //
 // Hours are wall-clock hours in the schedule's zone. A span of 00:00 to 05:00
 // is five hours on an ordinary day, four on the day clocks jump forward (the
 // missing hour was never open) and six on the day they fall back (the repeated
-// hour was open twice). A span ends at 24:00 at the latest, so a stretch past
+// hour was open twice). A span ends at 24:00 at the latest, so hours past
 // midnight is written as two days' spans, and two spans that meet at midnight
-// read as one stretch. Every interval is half-open, [start, end).
+// read as one interval. Every interval is half-open, [start, end).
 package servicehours
 
 import (
@@ -23,7 +25,7 @@ import (
 	"strings"
 	"time"
 
-	_ "time/tzdata" // zones from the binary, never the host
+	_ "time/tzdata" // the fallback when the host has no zone database
 )
 
 // MaxRange is the longest range a call will walk, ten years of days. A caller
@@ -33,22 +35,22 @@ const MaxRange = 3660 * 24 * time.Hour
 // MaxDates is the most dates one schedule may list.
 const MaxDates = 2000
 
-// Span is one open stretch inside a local day: From and To are 24-hour clock
+// Span is one set of open hours inside a local day: From and To are 24-hour clock
 // times, "07:00" and "18:00". To may be "24:00", the end of the day.
 type Span struct {
-	From string `json:"from" doc:"The time the stretch opens, 24-hour HH:MM"`
+	From string `json:"from" doc:"The opening time, 24-hour HH:MM"`
 	To   string `json:"to" doc:"The time it closes, 24-hour HH:MM; 24:00 is the end of the day"`
 }
 
 // Week is the open hours for each weekday. A day with no spans is closed.
 type Week struct {
-	Monday    []Span `json:"monday,omitempty" doc:"Open stretches on Mondays; none means closed"`
-	Tuesday   []Span `json:"tuesday,omitempty" doc:"Open stretches on Tuesdays; none means closed"`
-	Wednesday []Span `json:"wednesday,omitempty" doc:"Open stretches on Wednesdays; none means closed"`
-	Thursday  []Span `json:"thursday,omitempty" doc:"Open stretches on Thursdays; none means closed"`
-	Friday    []Span `json:"friday,omitempty" doc:"Open stretches on Fridays; none means closed"`
-	Saturday  []Span `json:"saturday,omitempty" doc:"Open stretches on Saturdays; none means closed"`
-	Sunday    []Span `json:"sunday,omitempty" doc:"Open stretches on Sundays; none means closed"`
+	Monday    []Span `json:"monday,omitempty" doc:"Open hours on Mondays; none means closed"`
+	Tuesday   []Span `json:"tuesday,omitempty" doc:"Open hours on Tuesdays; none means closed"`
+	Wednesday []Span `json:"wednesday,omitempty" doc:"Open hours on Wednesdays; none means closed"`
+	Thursday  []Span `json:"thursday,omitempty" doc:"Open hours on Thursdays; none means closed"`
+	Friday    []Span `json:"friday,omitempty" doc:"Open hours on Fridays; none means closed"`
+	Saturday  []Span `json:"saturday,omitempty" doc:"Open hours on Saturdays; none means closed"`
+	Sunday    []Span `json:"sunday,omitempty" doc:"Open hours on Sundays; none means closed"`
 }
 
 // Day returns the spans for a weekday.
@@ -75,14 +77,14 @@ func (w Week) Day(d time.Weekday) []Span {
 // weekday's, and none means closed that day.
 type DateHours struct {
 	Date  string `json:"date" doc:"The local date, YYYY-MM-DD, in the schedule's time zone"`
-	Hours []Span `json:"hours,omitempty" doc:"Open stretches that date, replacing the weekday's; none means closed all day"`
+	Hours []Span `json:"hours,omitempty" doc:"Open hours that date, replacing the weekday's; none means closed all day"`
 }
 
 // Definition is a schedule as stored and sent: the declared form Compile checks.
 type Definition struct {
 	TimeZone string      `json:"time_zone" doc:"An IANA time zone name, such as America/Denver, that the hours are read in"`
 	Weekly   Week        `json:"weekly" doc:"The open hours for each weekday"`
-	Dates    []DateHours `json:"dates,omitempty" doc:"Dates that differ from the week: closed on a holiday, or open late for an event"`
+	Dates    []DateHours `json:"dates,omitempty" doc:"Exceptions to the week, by date: closed on a holiday, or open late for an event"`
 }
 
 // Always is the built-in schedule: open around the clock, in UTC.
@@ -93,7 +95,7 @@ func Always() Definition {
 	}}
 }
 
-// Interval is one open stretch of real time, [Start, End).
+// Interval is one open interval of real time, [Start, End).
 type Interval struct {
 	Start, End time.Time
 }
@@ -122,7 +124,10 @@ var weekdayNames = [7]string{"sunday", "monday", "tuesday", "wednesday", "thursd
 // Compile checks a definition and returns the schedule it describes. The error
 // names the weekday, date or field at fault.
 func Compile(d Definition) (*Schedule, error) {
-	if d.TimeZone == "" || strings.EqualFold(d.TimeZone, "local") {
+	// "localtime" and "posixrules" are files in the host's zone directory, not
+	// zones: the first is whatever this machine is set to.
+	switch strings.ToLower(d.TimeZone) {
+	case "", "local", "localtime", "posixrules":
 		return nil, errors.New("servicehours: time zone must be an IANA name such as America/Denver")
 	}
 	loc, err := time.LoadLocation(d.TimeZone)
@@ -172,14 +177,14 @@ func compileSpans(in []Span) ([]minuteSpan, error) {
 			return nil, err
 		}
 		if from >= to {
-			return nil, fmt.Errorf("a stretch must open before it closes (%s to %s)", sp.From, sp.To)
+			return nil, fmt.Errorf("closing time must be after opening time (%s to %s)", sp.From, sp.To)
 		}
 		out = append(out, minuteSpan{from, to})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].from < out[j].from })
 	for i := 1; i < len(out); i++ {
 		if out[i].from < out[i-1].to {
-			return nil, errors.New("stretches may not overlap")
+			return nil, errors.New("hours may not overlap")
 		}
 	}
 	return out, nil
@@ -271,8 +276,8 @@ func (s *Schedule) skipped(wall time.Time) time.Time {
 	return time.Unix(lo, 0)
 }
 
-// Intervals returns the open stretches inside [from, to), in order, each
-// clipped to the range, with stretches that touch joined into one.
+// Intervals returns the open intervals inside [from, to), in order, each
+// clipped to the range, with intervals that touch joined into one.
 func (s *Schedule) Intervals(from, to time.Time) ([]Interval, error) {
 	if to.Before(from) {
 		return nil, errors.New("servicehours: the range ends before it starts")
@@ -288,6 +293,11 @@ func (s *Schedule) Intervals(from, to time.Time) ([]Interval, error) {
 	// The local date of the final instant is included: its spans may start
 	// before the range ends. Stepping through noon of each date keeps the
 	// walk exact across days of 23 and 25 hours.
+	// A fall-back that crosses midnight puts the end's local date before the
+	// start's; the walk then covers the start's date only.
+	if last.before(first) {
+		last = first
+	}
 	for d := first; ; d = nextDate(d) {
 		for _, sp := range s.spansOn(d) {
 			start, end := s.at(d, sp.from), s.at(d, sp.to)
@@ -313,6 +323,16 @@ func (s *Schedule) Intervals(from, to time.Time) ([]Interval, error) {
 		}
 	}
 	return out, nil
+}
+
+func (d civilDate) before(o civilDate) bool {
+	if d.year != o.year {
+		return d.year < o.year
+	}
+	if d.month != o.month {
+		return d.month < o.month
+	}
+	return d.day < o.day
 }
 
 func nextDate(d civilDate) civilDate {

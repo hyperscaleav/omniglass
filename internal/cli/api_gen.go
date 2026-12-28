@@ -2766,7 +2766,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "list <name>",
 						Short:   "Effective service schedule for a component",
-						Long:    "Resolves the service schedule that applies to a component. A component has none of its own: it follows its primary system (that system's own, else the systems around it, else the location it is at and the locations above), else the location it is placed at, else the platform's. The one that applies, where it was assigned, and every assignment it shadows. A location the caller may not read is left unnamed; its schedule still applies. Gated by component:read; the component must be in the caller's component read scope.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Long:    "Resolves the service schedule that applies to a component. A component has none of its own: it follows its primary system (that system's own, else the systems around it, else the location the system is at and the locations above), and only a component with no primary system uses the location it is placed at. Last comes the platform's. The one that applies, where it was assigned, and every assignment it shadows. A location the caller may not read is left unnamed; its schedule still applies. Gated by component:read; the component must be in the caller's component read scope.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass component effective-service-schedule list <name>",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -8207,7 +8207,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "set",
 						Short:   "Set the platform's service schedule",
-						Long:    "Sets the schedule every location inherits when no location or system above it names one. The platform always has one, so it is replaced and never removed. Audited. Gated by platform:update, the install-wide authority, held over the whole install: a grant at one location does not reach it, and a fleet-wide scope does not stand in for the permission.",
+						Long:    "Sets the schedule every location inherits when no location or system above it names one. The platform always has one, so it is replaced and never removed. Audited. Gated by platform:update held with an all-scope grant: a grant at one location does not reach it.",
 						Example: "  omniglass platform service-schedule set --service-schedule service_schedule",
 						Args:    pathArgs(0),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -9328,7 +9328,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create a service schedule",
-					Long:    "Adds an operator service schedule: a time zone, the open hours for each weekday (a stretch is a from and a to, 24-hour HH:MM, with 24:00 the end of the day, and none on a day means closed), and dates that differ from the week (a date with no hours is closed). A name already taken is a 409; an unknown time zone or a stretch that does not make sense is a 422. Audited. Gated by service_schedule:create, with an all-scope grant: one entry reaches many locations.",
+					Long:    "Adds an operator service schedule: a time zone, the open hours for each weekday (a set of hours is a from and a to, 24-hour HH:MM, with 24:00 the end of the day, and none on a day means closed), and exceptions by date (a date with no hours is closed). A name already taken is a 409; an unknown time zone or hours that do not make sense is a 422. Audited. Gated by service_schedule:create, with an all-scope grant: one entry reaches many locations.",
 					Example: "  omniglass service-schedule create --name name --time-zone time_zone --weekly <json>",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -9355,7 +9355,7 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fDates, "dates", "", "Dates that differ from the week: closed on a holiday (no hours), or open late for an event (a JSON array)")
+				cmd.Flags().StringVar(&fDates, "dates", "", "Exceptions to the week, by date: closed on a holiday (no hours), or open late for an event (a JSON array)")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A human label")
 				cmd.Flags().StringVar(&fName, "name", "", "The schedule's name (lowercase kebab)")
 				_ = cmd.MarkFlagRequired("name")
@@ -9415,7 +9415,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "list",
 					Short:   "List service schedules",
-					Long:    "Lists the service schedules: named hours a location or a system is in service, each with its time zone, weekly hours and the dates that differ. The built-in always is open around the clock in UTC. Gated by service_schedule:read.",
+					Long:    "Lists the service schedules: named hours a location or a system is in service, each with its time zone, weekly hours and its exceptions. The built-in always is open around the clock in UTC. Gated by service_schedule:read.",
 					Example: "  omniglass service-schedule list",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -9465,7 +9465,7 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "PATCH", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fDates, "dates", "", "Dates that differ from the week, replacing the whole list (a JSON array)")
+				cmd.Flags().StringVar(&fDates, "dates", "", "Exceptions to the week, by date, replacing the whole list (a JSON array)")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A human label")
 				cmd.Flags().StringVar(&fName, "name", "", "A new name; every location assigned it follows")
 				cmd.Flags().StringVar(&fTimeZone, "time-zone", "", "A new IANA time zone name")

@@ -37,7 +37,7 @@ describe("hoursSummary", () => {
   it("names a week with nothing open", () => {
     expect(hoursSummary({})).toBe("Closed");
   });
-  it("keeps a day with two stretches on one line", () => {
+  it("keeps a day with two sets of hours on one line", () => {
     expect(hoursSummary({ monday: [{ from: "08:00", to: "12:00" }, { from: "13:00", to: "17:00" }] })).toBe("Mon 08:00 to 12:00 and 13:00 to 17:00");
   });
   it("does not join days that are not neighbors", () => {
@@ -110,10 +110,10 @@ describe("validateScheduleDraft", () => {
     d.time_zone = "";
     expect(validateScheduleDraft(d, taken).time_zone).toBeTruthy();
   });
-  it("refuses a stretch that closes before it opens, or one that is not a time", () => {
+  it("refuses hours that close before it opens, or one that is not a time", () => {
     const d = ok();
     d.weekly.monday = [{ from: "18:00", to: "07:00" }];
-    expect(validateScheduleDraft(d, taken).monday).toBeTruthy();
+    expect(validateScheduleDraft(d, taken).monday).toBe("Closing time must be after opening time.");
     d.weekly.monday = [{ from: "9am", to: "17:00" }];
     expect(validateScheduleDraft(d, taken).monday).toBeTruthy();
     d.weekly.monday = [{ from: "09:00", to: "24:00" }];
@@ -121,14 +121,14 @@ describe("validateScheduleDraft", () => {
     d.weekly.monday = [{ from: "09:00", to: "24:30" }];
     expect(validateScheduleDraft(d, taken).monday).toBeTruthy();
   });
-  it("refuses stretches that overlap", () => {
+  it("refuses hours that overlap", () => {
     const d = ok();
     d.weekly.tuesday = [{ from: "09:00", to: "12:00" }, { from: "11:00", to: "13:00" }];
-    expect(validateScheduleDraft(d, taken).tuesday).toMatch(/overlap/);
+    expect(validateScheduleDraft(d, taken).tuesday).toBe("Hours overlap.");
     d.weekly.tuesday = [{ from: "13:00", to: "15:00" }, { from: "09:00", to: "12:00" }];
     expect(validateScheduleDraft(d, taken).tuesday).toBeUndefined();
   });
-  it("judges each date: a real date, listed once, with good stretches", () => {
+  it("judges each date: a real date, listed once, with good hours", () => {
     const d = ok();
     d.dates = [{ date: "2026-02-30", hours: [] }];
     expect(validateScheduleDraft(d, taken)["date:0"]).toBeTruthy();

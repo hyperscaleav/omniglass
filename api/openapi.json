@@ -7032,7 +7032,7 @@
             "type": "string"
           },
           "dates": {
-            "description": "Dates that differ from the week: closed on a holiday (no hours), or open late for an event",
+            "description": "Exceptions to the week, by date: closed on a holiday (no hours), or open late for an event",
             "items": {
               "$ref": "#/components/schemas/DateHours"
             },
@@ -7893,7 +7893,7 @@
             "type": "string"
           },
           "hours": {
-            "description": "Open stretches that date, replacing the weekday's; none means closed all day",
+            "description": "Open hours that date, replacing the weekday's; none means closed all day",
             "items": {
               "$ref": "#/components/schemas/Span"
             },
@@ -22533,7 +22533,7 @@
             "type": "string"
           },
           "dates": {
-            "description": "Dates that differ from the week",
+            "description": "Exceptions to the week, by date",
             "items": {
               "$ref": "#/components/schemas/DateHours"
             },
@@ -24495,7 +24495,7 @@
         "additionalProperties": false,
         "properties": {
           "from": {
-            "description": "The time the stretch opens, 24-hour HH:MM",
+            "description": "The opening time, 24-hour HH:MM",
             "type": "string"
           },
           "to": {
@@ -28191,7 +28191,7 @@
             "type": "string"
           },
           "dates": {
-            "description": "Dates that differ from the week, replacing the whole list",
+            "description": "Exceptions to the week, by date, replacing the whole list",
             "items": {
               "$ref": "#/components/schemas/DateHours"
             },
@@ -29886,7 +29886,7 @@
         "additionalProperties": false,
         "properties": {
           "friday": {
-            "description": "Open stretches on Fridays; none means closed",
+            "description": "Open hours on Fridays; none means closed",
             "items": {
               "$ref": "#/components/schemas/Span"
             },
@@ -29896,7 +29896,7 @@
             ]
           },
           "monday": {
-            "description": "Open stretches on Mondays; none means closed",
+            "description": "Open hours on Mondays; none means closed",
             "items": {
               "$ref": "#/components/schemas/Span"
             },
@@ -29906,7 +29906,7 @@
             ]
           },
           "saturday": {
-            "description": "Open stretches on Saturdays; none means closed",
+            "description": "Open hours on Saturdays; none means closed",
             "items": {
               "$ref": "#/components/schemas/Span"
             },
@@ -29916,7 +29916,7 @@
             ]
           },
           "sunday": {
-            "description": "Open stretches on Sundays; none means closed",
+            "description": "Open hours on Sundays; none means closed",
             "items": {
               "$ref": "#/components/schemas/Span"
             },
@@ -29926,7 +29926,7 @@
             ]
           },
           "thursday": {
-            "description": "Open stretches on Thursdays; none means closed",
+            "description": "Open hours on Thursdays; none means closed",
             "items": {
               "$ref": "#/components/schemas/Span"
             },
@@ -29936,7 +29936,7 @@
             ]
           },
           "tuesday": {
-            "description": "Open stretches on Tuesdays; none means closed",
+            "description": "Open hours on Tuesdays; none means closed",
             "items": {
               "$ref": "#/components/schemas/Span"
             },
@@ -29946,7 +29946,7 @@
             ]
           },
           "wednesday": {
-            "description": "Open stretches on Wednesdays; none means closed",
+            "description": "Open hours on Wednesdays; none means closed",
             "items": {
               "$ref": "#/components/schemas/Span"
             },
@@ -34838,7 +34838,7 @@
     },
     "/components/{name}/effective-service-schedule": {
       "get": {
-        "description": "Resolves the service schedule that applies to a component. A component has none of its own: it follows its primary system (that system's own, else the systems around it, else the location it is at and the locations above), else the location it is placed at, else the platform's. The one that applies, where it was assigned, and every assignment it shadows. A location the caller may not read is left unnamed; its schedule still applies. Gated by component:read; the component must be in the caller's component read scope.",
+        "description": "Resolves the service schedule that applies to a component. A component has none of its own: it follows its primary system (that system's own, else the systems around it, else the location the system is at and the locations above), and only a component with no primary system uses the location it is placed at. Last comes the platform's. The one that applies, where it was assigned, and every assignment it shadows. A location the caller may not read is left unnamed; its schedule still applies. Gated by component:read; the component must be in the caller's component read scope.",
         "operationId": "effective-component-service-schedule",
         "parameters": [
           {
@@ -43486,7 +43486,7 @@
         "x-omniglass-permission": "platform:read"
       },
       "put": {
-        "description": "Sets the schedule every location inherits when no location or system above it names one. The platform always has one, so it is replaced and never removed. Audited. Gated by platform:update, the install-wide authority, held over the whole install: a grant at one location does not reach it, and a fleet-wide scope does not stand in for the permission.",
+        "description": "Sets the schedule every location inherits when no location or system above it names one. The platform always has one, so it is replaced and never removed. Audited. Gated by platform:update held with an all-scope grant: a grant at one location does not reach it.",
         "operationId": "set-platform-service-schedule",
         "requestBody": {
           "content": {
@@ -45287,7 +45287,7 @@
     },
     "/service-schedules": {
       "get": {
-        "description": "Lists the service schedules: named hours a location or a system is in service, each with its time zone, weekly hours and the dates that differ. The built-in always is open around the clock in UTC. Gated by service_schedule:read.",
+        "description": "Lists the service schedules: named hours a location or a system is in service, each with its time zone, weekly hours and its exceptions. The built-in always is open around the clock in UTC. Gated by service_schedule:read.",
         "operationId": "list-service-schedule",
         "responses": {
           "200": {
@@ -45315,7 +45315,7 @@
         "x-omniglass-permission": "service_schedule:read"
       },
       "post": {
-        "description": "Adds an operator service schedule: a time zone, the open hours for each weekday (a stretch is a from and a to, 24-hour HH:MM, with 24:00 the end of the day, and none on a day means closed), and dates that differ from the week (a date with no hours is closed). A name already taken is a 409; an unknown time zone or a stretch that does not make sense is a 422. Audited. Gated by service_schedule:create, with an all-scope grant: one entry reaches many locations.",
+        "description": "Adds an operator service schedule: a time zone, the open hours for each weekday (a set of hours is a from and a to, 24-hour HH:MM, with 24:00 the end of the day, and none on a day means closed), and exceptions by date (a date with no hours is closed). A name already taken is a 409; an unknown time zone or hours that do not make sense is a 422. Audited. Gated by service_schedule:create, with an all-scope grant: one entry reaches many locations.",
         "operationId": "create-service-schedule",
         "requestBody": {
           "content": {

@@ -19,11 +19,11 @@ Create a service schedule
 omniglass service-schedule create [flags]
 ```
 
-Adds an operator service schedule: a time zone, the open hours for each weekday (a stretch is a from and a to, 24-hour HH:MM, with 24:00 the end of the day, and none on a day means closed), and dates that differ from the week (a date with no hours is closed). A name already taken is a 409; an unknown time zone or a stretch that does not make sense is a 422. Audited. Gated by service_schedule:create, with an all-scope grant: one entry reaches many locations.
+Adds an operator service schedule: a time zone, the open hours for each weekday (a set of hours is a from and a to, 24-hour HH:MM, with 24:00 the end of the day, and none on a day means closed), and exceptions by date (a date with no hours is closed). A name already taken is a 409; an unknown time zone or hours that do not make sense is a 422. Audited. Gated by service_schedule:create, with an all-scope grant: one entry reaches many locations.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--dates` | string | (none) | Dates that differ from the week: closed on a holiday (no hours), or open late for an event (a JSON array) |
+| `--dates` | string | (none) | Exceptions to the week, by date: closed on a holiday (no hours), or open late for an event (a JSON array) |
 | `--label` | string | (none) | A human label |
 | `--name` | string | (none) | The schedule's name (lowercase kebab) |
 | `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows |
@@ -76,7 +76,7 @@ List service schedules
 omniglass service-schedule list
 ```
 
-Lists the service schedules: named hours a location or a system is in service, each with its time zone, weekly hours and the dates that differ. The built-in always is open around the clock in UTC. Gated by service_schedule:read.
+Lists the service schedules: named hours a location or a system is in service, each with its time zone, weekly hours and its exceptions. The built-in always is open around the clock in UTC. Gated by service_schedule:read.
 
 Example:
 
@@ -96,7 +96,7 @@ Patches an operator schedule's name, label, time zone, weekly hours or dates (an
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--dates` | string | (none) | Dates that differ from the week, replacing the whole list (a JSON array) |
+| `--dates` | string | (none) | Exceptions to the week, by date, replacing the whole list (a JSON array) |
 | `--label` | string | (none) | A human label |
 | `--name` | string | (none) | A new name; every location assigned it follows |
 | `--time-zone` | string | (none) | A new IANA time zone name |

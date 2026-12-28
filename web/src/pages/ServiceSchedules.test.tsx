@@ -80,6 +80,16 @@ describe("Service schedules page", () => {
     expect(screen.getByText("New service schedule")).toBeTruthy();
   });
 
+  it("calls the dates that differ Exceptions, and keeps the rail free of a hint beside New", async () => {
+    const { server } = await mount();
+    expect(screen.queryByText("What a schedule does")).toBeNull();
+    fireEvent.click(screen.getByText("New service schedule"));
+    await server.settle();
+    expect(screen.getByText("Exceptions")).toBeTruthy();
+    expect(screen.queryByText(/stretch/i)).toBeNull();
+    expect(screen.queryByText("Dates that differ")).toBeNull();
+  });
+
   it("offers no create to a reader", async () => {
     await mount(viewer);
     expect(screen.queryByText("New service schedule")).toBeNull();
@@ -118,7 +128,7 @@ describe("Service schedules page", () => {
     await server.settle();
     fireEvent.input(screen.getByLabelText("Monday closes"), { target: { value: "08:00" } });
     await waitFor(() => expect((screen.getByText("Create schedule").closest("button") as HTMLButtonElement).disabled).toBe(true));
-    expect(screen.getByText("A stretch must close after it opens.")).toBeTruthy();
+    expect(screen.getByText("Closing time must be after opening time.")).toBeTruthy();
   });
 
   it("sends only what changed when it saves an edit", async () => {

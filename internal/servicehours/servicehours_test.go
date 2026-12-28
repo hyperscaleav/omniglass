@@ -109,7 +109,7 @@ func TestOpenTime(t *testing.T) {
 			utc(t, "2026-12-15 00:00"), utc(t, "2026-12-15 12:00"), 4 * time.Hour},
 		{"a date closed in its own zone", Definition{TimeZone: "Pacific/Auckland", Weekly: Week{Thursday: hours("08:00", "12:00")}, Dates: []DateHours{{Date: "2026-12-24"}}},
 			utc(t, "2026-12-23 00:00"), utc(t, "2026-12-25 00:00"), 0},
-		{"a span that meets the next day's span is one stretch", Definition{TimeZone: "UTC", Weekly: Week{Monday: hours("22:00", "24:00"), Tuesday: hours("00:00", "06:00")}},
+		{"a span that meets the next day's span is one set of hours", Definition{TimeZone: "UTC", Weekly: Week{Monday: hours("22:00", "24:00"), Tuesday: hours("00:00", "06:00")}},
 			utc(t, "2026-12-14 00:00"), utc(t, "2026-12-16 00:00"), 8 * time.Hour},
 		{"always is every hour", always, utc(t, "2026-12-14 00:00"), utc(t, "2026-12-21 00:00"), 7 * 24 * time.Hour},
 		{"always across daylight saving in UTC", always, utc(t, "2027-03-13 00:00"), utc(t, "2027-03-16 00:00"), 3 * 24 * time.Hour},
@@ -260,5 +260,36 @@ func TestAlwaysIsOpenAroundTheClockInUTC(t *testing.T) {
 	}
 	if !s.IsOpen(utc(t, "2026-12-25 03:33")) {
 		t.Error("Always must be open at any instant")
+	}
+}
+
+// A fall-back that crosses midnight puts the local date of the range's end
+// before the date of its start. The walk must stop, not run for ever.
+func TestIntervalsStopWhenFallBackCrossesMidnight(t *testing.T) {
+	s, err := Compile(Definition{TimeZone: "America/St_Johns", Weekly: Week{Monday: hours("09:00", "17:00")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	from := time.Date(2010, 11, 7, 2, 30, 30, 0, time.UTC)
+	done := make(chan []Interval, 1)
+	go func() {
+		iv, _ := s.Intervals(from, from.Add(10*time.Minute))
+		done <- iv
+	}()
+	select {
+	case iv := <-done:
+		if len(iv) != 0 {
+			t.Fatalf("a Sunday night with only Monday hours gave %v, want none", iv)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Intervals did not return")
+	}
+}
+
+func TestCompileRefusesTheHostsOwnZones(t *testing.T) {
+	for _, z := range []string{"localtime", "posixrules", "Local"} {
+		if _, err := Compile(Definition{TimeZone: z}); err == nil {
+			t.Errorf("zone %q was accepted", z)
+		}
 	}
 }

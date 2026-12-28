@@ -29,7 +29,7 @@ type serviceScheduleBody struct {
 	Official  bool                     `json:"official" doc:"Shipped with the platform and read-only"`
 	TimeZone  string                   `json:"time_zone" doc:"The IANA time zone the hours are read in"`
 	Weekly    servicehours.Week        `json:"weekly" doc:"The open hours for each weekday"`
-	Dates     []servicehours.DateHours `json:"dates" doc:"Dates that differ from the week"`
+	Dates     []servicehours.DateHours `json:"dates" doc:"Exceptions to the week, by date"`
 }
 
 func toServiceScheduleBody(s *storage.ServiceSchedule) serviceScheduleBody {
@@ -60,7 +60,7 @@ type createServiceScheduleInput struct {
 		Label    string                   `json:"label,omitempty" required:"false" doc:"A human label" example:"Campus hours"`
 		TimeZone string                   `json:"time_zone" minLength:"1" doc:"An IANA time zone name the hours are read in" example:"America/Denver"`
 		Weekly   servicehours.Week        `json:"weekly" doc:"The open hours for each weekday; a weekday with none is closed"`
-		Dates    []servicehours.DateHours `json:"dates,omitempty" required:"false" doc:"Dates that differ from the week: closed on a holiday (no hours), or open late for an event"`
+		Dates    []servicehours.DateHours `json:"dates,omitempty" required:"false" doc:"Exceptions to the week, by date: closed on a holiday (no hours), or open late for an event"`
 	}
 }
 
@@ -71,7 +71,7 @@ type updateServiceScheduleInput struct {
 		Label    *string                   `json:"label,omitempty" required:"false" doc:"A human label"`
 		TimeZone *string                   `json:"time_zone,omitempty" required:"false" doc:"A new IANA time zone name"`
 		Weekly   *servicehours.Week        `json:"weekly,omitempty" required:"false" doc:"The open hours for each weekday, replacing the whole week"`
-		Dates    *[]servicehours.DateHours `json:"dates,omitempty" required:"false" doc:"Dates that differ from the week, replacing the whole list"`
+		Dates    *[]servicehours.DateHours `json:"dates,omitempty" required:"false" doc:"Exceptions to the week, by date, replacing the whole list"`
 	}
 }
 
@@ -180,7 +180,7 @@ func registerServiceScheduleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		Method:      http.MethodGet,
 		Path:        "/service-schedules",
 		Summary:     "List service schedules",
-		Description: "Lists the service schedules: named hours a location or a system is in service, each with its time zone, weekly hours and the dates that differ. The built-in always is open around the clock in UTC. Gated by service_schedule:read.",
+		Description: "Lists the service schedules: named hours a location or a system is in service, each with its time zone, weekly hours and its exceptions. The built-in always is open around the clock in UTC. Gated by service_schedule:read.",
 	}, "service_schedule", "read"), func(ctx context.Context, _ *struct{}) (*listServiceSchedulesOutput, error) {
 		list, err := gw.ListServiceSchedules(ctx)
 		if err != nil {
@@ -214,7 +214,7 @@ func registerServiceScheduleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		Path:          "/service-schedules",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create a service schedule",
-		Description:   "Adds an operator service schedule: a time zone, the open hours for each weekday (a stretch is a from and a to, 24-hour HH:MM, with 24:00 the end of the day, and none on a day means closed), and dates that differ from the week (a date with no hours is closed). A name already taken is a 409; an unknown time zone or a stretch that does not make sense is a 422. Audited. Gated by service_schedule:create, with an all-scope grant: one entry reaches many locations.",
+		Description:   "Adds an operator service schedule: a time zone, the open hours for each weekday (a set of hours is a from and a to, 24-hour HH:MM, with 24:00 the end of the day, and none on a day means closed), and exceptions by date (a date with no hours is closed). A name already taken is a 409; an unknown time zone or hours that do not make sense is a 422. Audited. Gated by service_schedule:create, with an all-scope grant: one entry reaches many locations.",
 	}, "service_schedule", "create"), func(ctx context.Context, in *createServiceScheduleInput) (*serviceScheduleOutput, error) {
 		s, err := gw.CreateServiceSchedule(ctx, actorID(ctx), storage.ServiceSchedule{
 			Name: in.Body.Name, Label: in.Body.Label,
@@ -264,7 +264,7 @@ func registerServiceScheduleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/effective-service-schedule",
 		Summary:     "Effective service schedule for a component",
-		Description: "Resolves the service schedule that applies to a component. A component has none of its own: it follows its primary system (that system's own, else the systems around it, else the location it is at and the locations above), else the location it is placed at, else the platform's. The one that applies, where it was assigned, and every assignment it shadows. A location the caller may not read is left unnamed; its schedule still applies. Gated by component:read; the component must be in the caller's component read scope.",
+		Description: "Resolves the service schedule that applies to a component. A component has none of its own: it follows its primary system (that system's own, else the systems around it, else the location the system is at and the locations above), and only a component with no primary system uses the location it is placed at. Last comes the platform's. The one that applies, where it was assigned, and every assignment it shadows. A location the caller may not read is left unnamed; its schedule still applies. Gated by component:read; the component must be in the caller's component read scope.",
 	}, "component", "read"), func(ctx context.Context, in *componentPathInput) (*effectiveServiceScheduleOutput, error) {
 		comp, err := gw.GetComponent(ctx, in.Name, a.scopeFor(ctx, "component", "read"))
 		if err != nil {
@@ -296,7 +296,7 @@ func registerServiceScheduleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		Method:      http.MethodPut,
 		Path:        "/platform/service-schedule",
 		Summary:     "Set the platform's service schedule",
-		Description: "Sets the schedule every location inherits when no location or system above it names one. The platform always has one, so it is replaced and never removed. Audited. Gated by platform:update, the install-wide authority, held over the whole install: a grant at one location does not reach it, and a fleet-wide scope does not stand in for the permission.",
+		Description: "Sets the schedule every location inherits when no location or system above it names one. The platform always has one, so it is replaced and never removed. Audited. Gated by platform:update held with an all-scope grant: a grant at one location does not reach it.",
 	}, "platform", "update"), func(ctx context.Context, in *setPlatformServiceScheduleInput) (*serviceScheduleAssignmentOutput, error) {
 		as, err := gw.SetServiceScheduleAssignment(ctx, actorID(ctx), "platform", "", in.Body.ServiceSchedule, scope.Set{}, scope.Set{}, a.canPlatform(ctx, "update") && a.scopeFor(ctx, "platform", "update").All)
 		if err != nil {
@@ -409,7 +409,7 @@ func mapServiceScheduleAssignmentErr(err error) error {
 	case errors.Is(err, storage.ErrServiceScheduleAssignmentNotFound):
 		return huma.Error404NotFound("no service schedule assigned here")
 	case errors.Is(err, storage.ErrServiceScheduleAssignmentForbidden):
-		return huma.Error403Forbidden("writing at the platform tier requires platform:update")
+		return huma.Error403Forbidden("setting the platform's service schedule needs platform:update with an all-scope grant")
 	case errors.Is(err, storage.ErrLocationNotFound), errors.Is(err, storage.ErrLocationForbidden):
 		return mapLocationErr(err)
 	case errors.Is(err, storage.ErrSystemNotFound), errors.Is(err, storage.ErrSystemForbidden):

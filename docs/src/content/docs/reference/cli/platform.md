@@ -165,7 +165,7 @@ Set the platform's service schedule
 omniglass platform service-schedule set [flags]
 ```
 
-Sets the schedule every location inherits when no location or system above it names one. The platform always has one, so it is replaced and never removed. Audited. Gated by platform:update, the install-wide authority, held over the whole install: a grant at one location does not reach it, and a fleet-wide scope does not stand in for the permission.
+Sets the schedule every location inherits when no location or system above it names one. The platform always has one, so it is replaced and never removed. Audited. Gated by platform:update held with an all-scope grant: a grant at one location does not reach it.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|

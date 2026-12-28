@@ -14,7 +14,8 @@ refs: [4172, 3331]
   2. **A catalog row, assigned to an owner.** A service schedule is a catalog row like a severity level:
      a name unique install-wide, a label, an official flag for the built-in **Always** (open every hour,
      UTC). It is assigned to the platform, a location or a system by one row per owner. A component has
-     no assignment: it follows its primary system, else its own location.
+     no assignment: it follows its primary system, and uses its own location only when it has no primary
+     system.
   3. **The closest assignment wins.** The order is the system, the systems around it (nearest first), the
      location chain of the system's location (its own, else the nearest outer system's), then the
      platform. A system with no location and no outer system with an assignment follows the platform. A
