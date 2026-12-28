@@ -1061,6 +1061,17 @@ describe("the Relationships tab (#4036)", () => {
   const lines = () => [...screen.getByTestId("relationships-tab").querySelectorAll("[role=row][data-key]")];
   const states = () => lines().map((r) => r.getAttribute("data-state"));
 
+  // What is pending is read in the reader's scope, so its number is not whole (#4100).
+  it.each([
+    ["a reader of everything", ["*:read"], true],
+    ["a reader of one location", [], false],
+  ])("numbers the tab only for who sees it all: %s", async (_who, fleet, counted) => {
+    await mountPage(TAB, { ...platform, me: { ...me, fleet_permissions: fleet } });
+    await waitFor(() => expect(states()).toContain("pending"));
+    expect(await waitFor(() => railTab(/^Relationships \(/))).toBeTruthy();
+    expect(railTab(/^Relationships \(/).textContent).toBe(counted ? "Relationships (1)" : "Relationships (pending)");
+  });
+
   it("holds what is pending, what is unmatched and the links in one list, and the Overview none of them", async () => {
     await mountPage(undefined, platform);
     for (const id of ["relationship-tree", "relationships", "leaf-rules"]) expect(screen.queryByTestId(id)).toBeNull();

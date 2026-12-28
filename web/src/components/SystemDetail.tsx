@@ -219,7 +219,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     { key: "overview", label: "Overview" },
     { key: "telemetry", label: "Telemetry" },
     { key: "timeline", label: "Timeline" },
-    ...(can(me.data, "system", "read") ? [{ key: RELATIONSHIPS_TAB, label: pendingLinks() > 0 ? `Relationships (${countText(pendingLinks())})` : "Relationships" }] : []),
+    ...(can(me.data, "system", "read") ? [{ key: RELATIONSHIPS_TAB, label: pendingLinks() > 0 ? `Relationships (${canFleet(me.data, "component", "read") && canFleet(me.data, "system", "read") ? countText(pendingLinks()) : "pending"})` : "Relationships" }] : []),
     configureTab(me.data, "system"),
   ]);
   const tabState = createTabState(props.host, tabs, {

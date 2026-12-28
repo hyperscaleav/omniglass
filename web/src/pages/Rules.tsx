@@ -537,6 +537,10 @@ function StateList<T extends { component: string; component_id: string; instance
     const c = byId().get(id);
     return c?.system ?? c?.location ?? "";
   };
+  const me = useMe();
+  // The rows the reader may read, so the rest is numbered only for one who
+  // may read them all (#4100).
+  const counted = () => canFleet(me.data, "component", "read") && canFleet(me.data, "system", "read");
   const shown = () => p.items.slice(0, STATE_ROWS);
   // An alarm row is its alarm; a streak row is its component and instance.
   const rowKey = (it: T) => `${"alarm_id" in it ? String(it.alarm_id) : ""}|${it.component_id}|${it.instance ?? ""}`;
@@ -564,7 +568,7 @@ function StateList<T extends { component: string; component_id: string; instance
         </For>
       </ul>
       <Show when={p.items.length > STATE_ROWS}>
-        <span class="text-[12px] text-faint">and {p.items.length - STATE_ROWS} more</span>
+        <span class="text-[12px] text-faint">and {counted() ? `${p.items.length - STATE_ROWS} ` : ""}more</span>
       </Show>
     </Show>
   );

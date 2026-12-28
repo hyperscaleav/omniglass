@@ -1059,6 +1059,14 @@ describe("a system's Relationships panel (#3632)", () => {
     expect(screen.queryByRole("button", { name: "Add relationship" })).toBeNull();
   });
 
+  it("leaves the number off the tab for a reader who may not see it all (#4100)", async () => {
+    const item = { id: "first_match~1", // an item's address, not a uuid
+      kind: "first_match", subject: { kind: "record", name: "R-9", key: "ucc-room-id" }, upstream: { kind: "component", id: uuidFor("sd-ucc"), name: "ucc", label: "UCC Platform" },
+      matched_on: { field: "UCC room id", value: "R-9", components: [] }, choices: [{ kind: "system", id: SID, name: "sys" }], found: 1, can_approve: true, permissions: [], missing: [], proposed_at: ago(60_000) };
+    await mountPage(`/web/systems/${SID}`, world({ approvals: [item], me: { user: { id: "u-v", kind: "person" }, person: { username: "v" }, permissions: ["*:read", "component:update"], fleet_permissions: [], grants: [] } }));
+    expect(await screen.findByRole("tab", { name: "Relationships (pending)" })).toBeTruthy();
+  });
+
   it("wears the count of what is pending on its tab, and lists it there", async () => {
     const item = { id: "first_match~1", // an item's address, not a uuid
       kind: "first_match", subject: { kind: "record", name: "R-9", key: "ucc-room-id" }, upstream: { kind: "component", id: uuidFor("sd-ucc"), name: "ucc", label: "UCC Platform" },

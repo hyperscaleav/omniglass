@@ -328,15 +328,18 @@ describe("Rules page", () => {
     expect(within(b).getByTestId("rule-judged").textContent).toBe("never");
   });
 
-  it("caps a long live list at eight rows and counts the rest", async () => {
-    const { server } = await mount();
+  it.each([
+    ["a reader of everything", viewer, "and 3 more"],
+    ["a reader of one location", scoped, "and more"],
+  ])("caps a long live list at eight rows, and counts the rest only for who sees them all: %s", async (_who, who, rest) => {
+    const { server } = await mount(who);
     const open = Array.from({ length: 11 }, (_, i) => ({ ...reachState.open[0], alarm_id: uuidFor(`alarm-cap-${i}`) }));
     server.set("/event-rules/{namespace}/{name}/state", { firings: [], open, pending: [] });
     fireEvent.click(screen.getByText("Reachability lost"));
     const b = await blade();
     const region = within(b).getByRole("region", { name: "Open alarms" });
     expect(within(region).getAllByRole("listitem")).toHaveLength(8);
-    expect(within(region).getByText("and 3 more")).toBeTruthy();
+    expect(within(region).getByText(rest)).toBeTruthy();
   });
 
   it("keeps an official rule read-only: the pair greys with the official reason, no toggle", async () => {

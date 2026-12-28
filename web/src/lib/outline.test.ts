@@ -32,6 +32,8 @@ function input(view: Partial<FleetView>, over: Partial<OutlineInput> = {}): Outl
     productLabel: (h) => h,
     seesEveryComponent: true,
     seesWholeFleet: true,
+    seesEveryLocation: true,
+    seesEverySystem: true,
     ...over,
   };
 }
@@ -176,7 +178,7 @@ describe("a system with no components (#2464)", () => {
       expect(seen.groups.map((g) => !!g.knownEmpty)).toEqual([true, false]);
     });
     it("calls systems placed nowhere neither empty nor, without the whole fleet, a number (#4100)", () => {
-      const o = buildOutline(input({ locations: [], systems: [sys("s-lost", "Lost", "", "healthy")] }, { ...scoped, seesWholeFleet: false }));
+      const o = buildOutline(input({ locations: [], systems: [sys("s-lost", "Lost", "", "healthy")] }, { ...scoped, seesEverySystem: false, seesWholeFleet: false }));
       expect(o.unplaced?.contents).toBe("");
     });
   });
@@ -210,7 +212,11 @@ describe("the Detail column's counts", () => {
     expect(of({})).toEqual(["2 buildings", "2 systems, 1 component", "1 system, 1 component"]);
   });
   it("leaves every count off for a reader of one location", () => {
-    expect(of({ seesEveryComponent: false, seesWholeFleet: false })).toEqual(["", "", ""]);
+    expect(of({ seesEveryComponent: false, seesEverySystem: false, seesEveryLocation: false, seesWholeFleet: false })).toEqual(["", "", ""]);
+  });
+  // Each count waits only on what it counts.
+  it("still counts locations and systems for a reader of every one of them", () => {
+    expect(of({ seesEveryComponent: false, seesWholeFleet: false })).toEqual(["2 buildings", "2 systems", "1 system"]);
   });
 });
 

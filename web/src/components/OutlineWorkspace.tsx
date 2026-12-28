@@ -130,6 +130,8 @@ export default function OutlineWorkspace(props: { rootId?: string; cards?: boole
       types: types.data ?? [],
       seesEveryComponent: seesEvery("component"),
       seesWholeFleet: seesWholeFleet(),
+      seesEveryLocation: seesEvery("location"),
+      seesEverySystem: seesEvery("system"),
       standardLabel: (h) => standardLabel.get(h) ?? h,
       productLabel: (h) => entityLabel(product.get(h) ?? { name: h }),
       componentIcon: (h) => resolveComponentTypeIcon(product.get(h)?.component_type, ctypes),

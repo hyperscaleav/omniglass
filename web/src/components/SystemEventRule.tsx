@@ -347,6 +347,10 @@ function SystemStateList<T extends Pick<SystemRuleFiring, "system" | "system_id"
   empty: string;
   trailing: (item: T) => JSX.Element;
 }): JSX.Element {
+  const me = useMe();
+  // The rows the reader may read, so the rest is numbered only for one who
+  // may read them all (#4100).
+  const counted = () => canFleet(me.data, "component", "read") && canFleet(me.data, "system", "read");
   const shown = () => p.items.slice(0, STATE_ROWS);
   return (
     <Show when={p.items.length > 0} fallback={<span class="text-[12px] text-faint">{p.empty}</span>}>
@@ -383,7 +387,7 @@ function SystemStateList<T extends Pick<SystemRuleFiring, "system" | "system_id"
         </For>
       </ul>
       <Show when={p.items.length > STATE_ROWS}>
-        <span class="text-[12px] text-faint">and {p.items.length - STATE_ROWS} more</span>
+        <span class="text-[12px] text-faint">and {counted() ? `${p.items.length - STATE_ROWS} ` : ""}more</span>
       </Show>
     </Show>
   );

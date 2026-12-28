@@ -1,4 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, type Accessor } from "solid-js";
+import { canFleet, useMe } from "../lib/auth";
 import type { JSX } from "@solidjs/web";
 
 import AlsoIn from "./AlsoIn";
@@ -329,15 +330,20 @@ function TreeLine(props: {
 
 // A few words on a system for what in it needs a look, with the names on the tip.
 const NAMED = 8;
-const Inside = (p: { of: string[] | undefined; word: string }): JSX.Element => (
+// Without a number for a reader who may not read every end of a link (#4100).
+function Inside(p: { of: string[] | undefined; word: string }): JSX.Element {
+  const me = useMe();
+  const counted = () => canFleet(me.data, "component", "read") && canFleet(me.data, "system", "read");
+  return (
   <Show when={(p.of?.length ?? 0) > 0 && p.of}>
     {(names) => (
       <Tooltip through as="span" class={CHIP} content={`${names().slice(0, NAMED).join(", ")}${names().length > NAMED ? ` and ${names().length - NAMED} more` : ""}`}>
-        {names().length} {p.word}
+        {counted() ? `${names().length} ` : ""}{p.word}
       </Tooltip>
     )}
   </Show>
-);
+  );
+}
 
 // An ambiguous match on its service's page: what it links to is still a choice.
 const choosing = (r: ShownRow | undefined): boolean => !!r?.approval && !r.other && r.approval.kind === "ambiguous_match";

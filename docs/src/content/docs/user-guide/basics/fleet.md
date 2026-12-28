@@ -44,7 +44,10 @@ count, and the need-attention button reads **Needs attention**. A location's pag
 if you may not read every location. Home's **Need attention** card shows
 **-** and **Something needs attention in your scope**. A system's card and header leave out how many
 components and systems it holds, its **Alarms** heading has no number, and the line naming components
-that are not in a slot does not say how many there are. You can still open every row you may see.
+that are not in a slot does not say how many there are. The same holds for a rule's **Bound to** list, the
+**Members** and **Alarms** rows of a system's timeline, the **pending** and **not healthy** marks on a
+system under **Relationships**, the **Relationships** tab (which reads **(pending)**), and the **+** that
+stands for **also in** on a narrow screen. You can still open every row you may see.
 
 **A chain of one folds.** A location whose only content is one child location folds into it:
 **Floor 1 / Huddle** (a floor and its one room) is one row rather than two levels to click through. The row's

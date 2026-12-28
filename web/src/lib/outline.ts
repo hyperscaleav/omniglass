@@ -96,6 +96,9 @@ export type OutlineInput = {
   // Whether the reader may read every location, system and component. Without
   // that, a location with nothing listed is not known to be Empty (#4087).
   seesWholeFleet: boolean;
+  // The same for locations and systems, so each count waits only on what it counts.
+  seesEveryLocation: boolean;
+  seesEverySystem: boolean;
   standardLabel: (handle: string) => string;
   productLabel: (handle: string) => string;
   // Effective tags by location, system or component id, for the tag filter.
@@ -305,10 +308,10 @@ export function buildOutline(input: OutlineInput): Outline {
     // Counted by the place each child row starts at: a folded row is a chain,
     // and its parent holds the first place in it.
     for (const c of children) if (!c.plain) counts.set(c.chain[0].typeName, (counts.get(c.chain[0].typeName) ?? 0) + 1);
-    const parts = input.seesWholeFleet ? [...counts.entries()].map(([t, n]) => countWord(entityLabel(typeOf.get(t) ?? { name: t }), n)) : [];
+    const parts = input.seesEveryLocation ? [...counts.entries()].map(([t, n]) => countWord(entityLabel(typeOf.get(t) ?? { name: t }), n)) : [];
     // Several systems here is what a place holds, so Detail says so; one is
     // worn by the row (its standard and health) and needs no count.
-    if (systems.length > 1 && input.seesWholeFleet) parts.push(countWord("system", systems.length));
+    if (systems.length > 1 && input.seesEverySystem) parts.push(countWord("system", systems.length));
     if (input.seesEveryComponent && componentCount > 0) parts.push(countWord("component", componentCount));
     else if (input.seesEveryComponent && systems.length > 0) parts.push(NO_COMPONENTS);
 
@@ -343,7 +346,7 @@ export function buildOutline(input: OutlineInput): Outline {
     const systems = unplacedSystems.map(systemRef).sort(byLabel);
     const groups = groupsFor(unplacedSystems, looseNowhere);
     const parts = [
-      ...(systems.length > 0 && input.seesWholeFleet ? [countWord("system", systems.length)] : []),
+      ...(systems.length > 0 && input.seesEverySystem ? [countWord("system", systems.length)] : []),
       ...(!input.seesEveryComponent ? [] : looseNowhere.length > 0 ? [countWord("component", looseNowhere.length)] : systems.length > 0 ? [NO_COMPONENTS] : []),
     ];
     unplaced = {
