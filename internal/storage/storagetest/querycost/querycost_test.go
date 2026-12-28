@@ -133,6 +133,14 @@ func TestALockPerItemIsReported(t *testing.T) {
 	if g := r.Growing(); len(g) != 0 {
 		t.Errorf("growing = %q with a reason given, want none", g)
 	}
+	r.Path.LocksPerItem, r.Path.LocksUpTo = "", r.Large.MaxLocks
+	if g := r.Growing(); len(g) != 0 {
+		t.Errorf("growing = %q at the most it may hold, want none", g)
+	}
+	r.Path.LocksUpTo--
+	if g := r.Growing(); len(g) != 1 || !strings.Contains(g[0], "it may ever hold") {
+		t.Errorf("growing = %q over the most it may hold, want the locks alone", g)
+	}
 }
 
 // The plan kept for a statement is its slowest run's, without the statement's

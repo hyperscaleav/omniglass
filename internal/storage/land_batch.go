@@ -652,9 +652,9 @@ func (p *PG) landGroups(ctx context.Context, tx pgx.Tx, groups []landGroup) (coa
 // (newRuleEvaluator's lock; a landing that leaves its rules to the pipeline
 // takes none, #3309), then every sample
 // lane's marks (markCalcPending), the order rule_eval.go and calc_eval.go
-// state for a sample write, then every property series' transition lock in
+// state for a sample write, then the property series' shared transition locks in
 // one sorted order, own rows and fanned ones together, so two batches whose
-// series cross never take them in opposite orders. The batch records what it
+// locks cross never take them in opposite orders. The batch records what it
 // took, and each lane, finding them held, skips its own take of them
 // (newRuleEvaluator, markCalcPending, lockPropertySeries) and judges by the
 // rule rows read here, taking only its series and health locks after them
@@ -748,7 +748,7 @@ func (p *PG) lockGroups(ctx context.Context, tx *batchTx, live []landGroup) erro
 	if err := lockPropertySeries(ctx, tx, props, propArcs); err != nil {
 		return err
 	}
-	for _, k := range propertySeriesLockKeys(props, propArcs) {
+	for _, k := range propertyLockNames(props, propArcs) {
 		tx.series[k] = true
 	}
 	return nil

@@ -65,6 +65,13 @@ type Path struct {
 	// LocksPerItem is the reason the locks held may grow with the items, ""
 	// when they may not.
 	LocksPerItem string
+	// LocksUpTo is the most locks the path may ever hold, for one whose locks
+	// grow with the items only up to a fixed number; 0 when it has none. A path
+	// that holds more fails, whatever its size.
+	LocksUpTo int
+	// Items is the larger size for a path that has to be measured at one of its
+	// own, 0 for the size every path is measured at.
+	Items int
 }
 
 // DB is the measured database a Path's Setup fills.
@@ -148,6 +155,9 @@ func Check(t *testing.T, p Path) Report {
 			t.Fatalf("%s = %q: want a number, %d or more", ItemsEnv, v, step)
 		}
 		items = n
+	}
+	if p.Items > 0 {
+		items = p.Items
 	}
 	r := Report{Path: p, Small: measure(t, p, items/step), Large: measure(t, p, items)}
 	t.Logf("\n%s", r.Markdown())
@@ -266,7 +276,12 @@ func (r Report) Growing() []string {
 				r.Path.Name, small.perCall(), r.Small.Items, c.perCall(), r.Large.Items, oneLine(c.SQL, 300)))
 		}
 	}
-	if r.Path.LocksPerItem == "" && grows(int64(r.Small.MaxLocks), int64(r.Large.MaxLocks)) {
+	if most := r.Path.LocksUpTo; most > 0 {
+		if r.Large.MaxLocks > most {
+			out = append(out, fmt.Sprintf("%s: %d locks held for %d items, more than the %d it may ever hold",
+				r.Path.Name, r.Large.MaxLocks, r.Large.Items, most))
+		}
+	} else if r.Path.LocksPerItem == "" && grows(int64(r.Small.MaxLocks), int64(r.Large.MaxLocks)) {
 		out = append(out, fmt.Sprintf("%s: the locks held grow with the items: %d for %d items, %d for %d",
 			r.Path.Name, r.Small.MaxLocks, r.Small.Items, r.Large.MaxLocks, r.Large.Items))
 	}

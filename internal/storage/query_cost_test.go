@@ -119,8 +119,8 @@ func TestQueryCostOfAnOutageMovingTheAlarmsBelowIt(t *testing.T) {
 func landRecordsPath(name string, matched, compared bool) querycost.Path {
 	const service, key = "ucc", "ucc-room-id"
 	return querycost.Path{
-		Name:         name,
-		LocksPerItem: "a property value is written under its owner's own lock (ADR-1747), and each record here has an owner of its own",
+		Name:      name,
+		LocksUpTo: landingLocks,
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw := db.Gateway(t)
@@ -508,8 +508,8 @@ func TestQueryCostOfEndingExpiredSnoozes(t *testing.T) {
 func TestQueryCostOfLandingAServicesRecords(t *testing.T) {
 	t.Parallel()
 	querycost.Check(t, querycost.Path{
-		Name:         "land a push of one record per system",
-		LocksPerItem: "the first report of a record writes its presence (live) as a property value under its owner's own lock (ADR-1747), and each record here has an owner of its own",
+		Name:      "land a push of one record per system",
+		LocksUpTo: landingLocks,
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw := db.Gateway(t)
@@ -564,14 +564,63 @@ func TestQueryCostOfLandingAServicesRecords(t *testing.T) {
 	})
 }
 
+// landingLocks is the most locks a landing may hold, however many owners it
+// writes: the locks every property series shares (ADR-3765), and room for those
+// on the tables, their days and their indexes, which do not grow with the batch.
+const landingLocks = storage.PropertyLocks + 400
+
+// A batch that reports one property on each of thousands of components holds
+// the same fixed number of locks as one ten times smaller (#3765). With a lock
+// for each series, a few such batches at once filled the table of locks that
+// all of Postgres shares.
+func TestQueryCostOfLandingAPropertyOnEachOfManyComponents(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name:      "land a property on each of many components",
+		Items:     5000,
+		LocksUpTo: landingLocks,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'codec-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+			rows, err := db.Conn.Query(ctx, `select id::text from component where name like 'codec-%'`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+			if err != nil {
+				t.Fatal(err)
+			}
+			b := storage.IngestBatch{BatchID: "wide", Writer: storage.PushWriter()}
+			for _, id := range ids {
+				b.Properties = append(b.Properties, storage.PropertySampleWrite{OwnerKind: "component", OwnerID: id,
+					Key: "power-state", Value: "on", Source: "push", TS: time.Now().UTC()})
+			}
+			return func() error { _, err := gw.LandBatch(ctx, b); return err }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var n int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from property where provenance = 'observed'`).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n != items {
+				t.Errorf("%d properties landed, want %d", n, items)
+			}
+		},
+	})
+}
+
 // A service lists its records of a large fleet, and half of them are gone from
 // the list (#3633). One complete read marks every record it left out, and
 // writes the presence of each, in sets and not one record at a time.
 func TestQueryCostOfACompleteReadOfAServicesList(t *testing.T) {
 	t.Parallel()
 	querycost.Check(t, querycost.Path{
-		Name:         "land a complete read that leaves half the records out",
-		LocksPerItem: "the presence of a record is written as a property value under its owner's own lock (ADR-1747), and each record here has an owner of its own",
+		Name:      "land a complete read that leaves half the records out",
+		LocksUpTo: landingLocks,
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw := db.Gateway(t)
@@ -619,8 +668,8 @@ func TestQueryCostOfACompleteReadOfAServicesList(t *testing.T) {
 func TestQueryCostOfThePassOverRecordsNotReportedInTime(t *testing.T) {
 	t.Parallel()
 	querycost.Check(t, querycost.Path{
-		Name:         "mark the records not reported in time",
-		LocksPerItem: "the presence of a record is written as a property value under its owner's own lock (ADR-1747), and each record here has an owner of its own",
+		Name:      "mark the records not reported in time",
+		LocksUpTo: landingLocks,
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw := db.Gateway(t)
@@ -910,8 +959,8 @@ func TestQueryCostOfReadingWhatAManagerReportedDoesNotReadHistory(t *testing.T) 
 func TestQueryCostOfLandingLogLinesOnTheirRecords(t *testing.T) {
 	t.Parallel()
 	querycost.Check(t, querycost.Path{
-		Name:         "land a managing component's batch with a log line on each component",
-		LocksPerItem: "a property value is written under its owner's own lock (ADR-1747), and each record here has an owner of its own",
+		Name:      "land a managing component's batch with a log line on each component",
+		LocksUpTo: landingLocks,
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw, id := reportedFixture(t, db, items)
@@ -961,7 +1010,7 @@ func TestQueryCostOfLandingASystemPropertyReadsOneRowOfItsSeries(t *testing.T) {
 	r := querycost.Check(t, querycost.Path{
 		Name:         "land a managing component's value on a system whose series keeps a long history",
 		LogEveryPlan: true,
-		LocksPerItem: "a property value is written under its owner's own lock (ADR-1747)",
+		LocksUpTo:    landingLocks,
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw, id := reportedFixture(t, db, items)

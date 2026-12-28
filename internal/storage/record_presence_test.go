@@ -769,10 +769,9 @@ func TestARelationshipEndedWhileAPassWritesStillEndsItsPresence(t *testing.T) {
 	}
 }
 
-// A large service that goes quiet is written in several transactions. Each
-// owner written takes a lock to the end of its transaction, and every
-// transaction on the server shares one lock table, so one that took them all
-// could leave no room for a landing.
+// A large service that goes quiet is written in several transactions. One of
+// many owners holds most of the locks that property series share to its end, and
+// every landing waits for it, so it must be short.
 func TestALargeServicesPresenceIsWrittenInSeveralTransactions(t *testing.T) {
 	t.Parallel()
 	r := newPresenceRig(t)

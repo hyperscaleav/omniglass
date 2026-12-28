@@ -37,7 +37,8 @@ type batchTx struct {
 	// so a lane writer's own take of one is skipped rather than repeated:
 	// ruleKeys is every sample key whose enabled event rules it read FOR
 	// SHARE, rules those rules by key, marked each writer rule's calc marks
-	// (by the rule a write excepts), and series each property series lock.
+	// (by the rule a write excepts), and series the name of each property
+	// series lock.
 	// Only the batch's own transaction records them, never a savepoint, so a
 	// rolled-back savepoint never leaves a lock recorded that it released:
 	// lockGroups refuses a batchTx whose sp is set.
@@ -105,9 +106,9 @@ func (b *batchTx) heldMarks(marks *calcMarks, exceptRule string) bool {
 }
 
 // heldSeries reports whether the batch already holds every property series
-// lock in keys.
-func (b *batchTx) heldSeries(keys []string) bool {
-	for _, k := range keys {
+// lock in names (propertyLockName).
+func (b *batchTx) heldSeries(names []string) bool {
+	for _, k := range names {
 		if !b.series[k] {
 			return false
 		}

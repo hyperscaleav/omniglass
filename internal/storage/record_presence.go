@@ -123,10 +123,10 @@ var recordPresenceBeforeWrite sync.Map
 // recordPresenceBatch bounds the pairs one read of changed presence finds.
 const recordPresenceBatch = 5000
 
-// recordPresenceWrite bounds the pairs one transaction writes. Each pair's
-// owner takes a lock of its own, held to the end of the transaction, and all
-// the server's transactions share one lock table. So a large service that goes
-// quiet is written in several short transactions, not in one that fills it.
+// recordPresenceWrite bounds the pairs one transaction writes. A transaction of
+// many owners holds most of the locks that all property series share
+// (propertyLocks), and every landing waits for it. So a large service that goes
+// quiet is written in several short transactions, not in one long one.
 const recordPresenceWrite = 1000
 
 // relationshipPresenceSQL is the presence of one relationship r with its live
@@ -236,9 +236,24 @@ func (p *PG) syncRecordPresence(ctx context.Context, services, ids []string) err
 }
 
 // writeRecordPresence writes the presence of these (service, owner) pairs in
-// one transaction: at most recordPresenceWrite of them, as each takes a lock.
+// one transaction: at most recordPresenceWrite of them.
 func (p *PG) writeRecordPresence(ctx context.Context, pairService, pairOwner, pairKind []string) error {
 	return p.sampleWrite(ctx, "record presence", func(ctx context.Context, tx pgx.Tx) error {
+		// The marks and the property locks of the pairs' owners before their live
+		// rows, the order a landing takes them in (Locking): it holds the locks
+		// when it notes what a service's list named, and an owner it reports on can
+		// share a lock with an owner here (#3765).
+		// Each owner is named by its id, which is its primary key, so the
+		// batch is told so and does not look each one up again.
+		bt := newBatchTx(tx)
+		about := IngestGroup{Writer: gatewayWriter(writerclass.Process)}
+		for i, id := range pairOwner {
+			bt.arcs[pairKind[i]+"\x00"+id] = id
+			about.Properties = append(about.Properties, PropertySampleWrite{OwnerKind: pairKind[i], OwnerID: id, Key: writerclass.ListedByService})
+		}
+		if err := p.lockGroups(ctx, bt, []landGroup{{IngestGroup: about}}); err != nil {
+			return err
+		}
 		// The pairs above are only a hint. Lock the live rows of the pairs
 		// in a fixed order, then work out each presence, so that no
 		// landing changes a row between the read and the write. A pass
@@ -297,12 +312,6 @@ func (p *PG) writeRecordPresence(ctx context.Context, pairService, pairOwner, pa
 			}
 			stService, stOwner, stKind = append(stService, rowService[i]), append(stOwner, owner[i]), append(stKind, kind[i])
 			stInstance, stPresence = append(stInstance, svcName[i]), append(stPresence, want)
-		}
-		// Each owner is named by its id, which is its primary key, so the
-		// batch is told so and does not look each one up again.
-		bt := newBatchTx(tx)
-		for i := range writes {
-			bt.arcs[writes[i].OwnerKind+"\x00"+writes[i].OwnerID] = writes[i].OwnerID
 		}
 		if len(writes) > 0 {
 			if err := p.writePropertySamples(ctx, bt, gatewayWriter(writerclass.Process), writes, true); err != nil {
