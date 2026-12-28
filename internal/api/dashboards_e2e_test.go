@@ -206,6 +206,22 @@ func TestDashboardYAMLAndJSONAreTheSameDocument(t *testing.T) {
 	}
 }
 
+// Text with a zero byte is refused by field, whichever way it was written, as
+// on every other route.
+func TestDashboardZeroByte(t *testing.T) {
+	t.Parallel()
+	f := newDashboardFixture(t)
+	for ct, body := range map[string]string{
+		"application/json": `{"schema_version":1,"name":"lobby","label":"a\u0000b"}`,
+		"application/yaml": "schema_version: 1\nname: lobby\nlabel: \"a\\0b\"\n",
+	} {
+		status, _, out := f.raw(http.MethodPost, "/dashboards", ct, body)
+		if status != http.StatusUnprocessableEntity || !strings.Contains(string(out), "body.label") {
+			t.Errorf("%s: got %d %s, want 422 at body.label", ct, status, out)
+		}
+	}
+}
+
 // The five routes, and that a list names dashboards without their documents.
 func TestDashboardCRUD(t *testing.T) {
 	t.Parallel()

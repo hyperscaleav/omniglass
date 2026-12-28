@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"gopkg.in/yaml.v3"
 )
 
@@ -212,16 +213,13 @@ func jsonNumber(s string) string {
 	return out + p[4]
 }
 
-// bodyContext is a request whose body was read, and maybe rewritten as JSON,
-// before the handler reads it.
-type bodyContext struct {
-	humaContext
-	body []byte
-}
+// jsonContext is a request whose body is JSON by now, whatever it was sent as.
+type jsonContext struct{ humaContext }
 
-func (c bodyContext) BodyReader() io.Reader { return bytes.NewReader(c.body) }
+// Unwrap lets humachi.Unwrap reach the request behind it (refuseZeroBytes).
+func (c jsonContext) Unwrap() huma.Context { return c.humaContext }
 
-func (c bodyContext) Header(name string) string {
+func (c jsonContext) Header(name string) string {
 	if strings.EqualFold(name, "Content-Type") {
 		return "application/json"
 	}
@@ -271,7 +269,11 @@ func registerYAML[I, O any](api huma.API, op huma.Operation, check func([]byte) 
 				return
 			}
 		}
-		next(bodyContext{humaContext: ctx, body: body})
+		// The JSON goes back on the request itself, because refuseZeroBytes
+		// reads it there.
+		r, _ := humachi.Unwrap(ctx)
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		next(jsonContext{ctx})
 	})
 	huma.Register(api, op, handler)
 	op.RequestBody.Content[yamlContentType] = &huma.MediaType{Schema: op.RequestBody.Content["application/json"].Schema}
