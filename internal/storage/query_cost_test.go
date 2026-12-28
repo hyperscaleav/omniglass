@@ -110,6 +110,71 @@ func TestQueryCostOfAnOutageMovingTheAlarmsBelowIt(t *testing.T) {
 	})
 }
 
+// The sweep after that outage checks what it marked: the smaller switch alone,
+// not the alarms behind it (#4132).
+func TestQueryCostOfTheSweepAfterAnOutageMovesAlarms(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "check what an outage marked",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := queuedAboveFleet(t, db, items)
+			var core string
+			if err := db.Conn.QueryRow(ctx, `select a.id::text from alarm a join component c on c.id = a.component_id where c.name = 'core'`).Scan(&core); err != nil {
+				t.Fatal(err)
+			}
+			if err := gw.ExportRootRound(ctx, core); err != nil {
+				t.Fatal(err)
+			}
+			var marks int
+			if err := db.Conn.QueryRow(ctx, `select count(*) from alarm_root_recheck_due`).Scan(&marks); err != nil {
+				t.Fatal(err)
+			}
+			if marks != 1 {
+				t.Errorf("an outage that moved %d alarms wrote %d marks, want one", items+1, marks)
+			}
+			return func() error { return gw.ExportRecheckRoots(ctx) }
+		},
+	})
+}
+
+// A core switch goes down after everything it serves, each alarm a root of its
+// own with nothing behind it (#4132): the outage takes them all in, and marks
+// none of them for the sweep.
+func TestQueryCostOfAnOutageTakingInAlarmsThatWereRoots(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "an outage takes in alarms that were roots",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'core', (select id from product limit 1)`)
+			db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+			db.Exec(t, `insert into component_dependency (component_id, upstream_id, kind)
+				select c.id, u.id, 'path' from component c join component u on u.name = 'core' where c.name like 'leaf-%'`)
+			db.Exec(t, unreachableSQL, `leaf-%`)
+			db.Exec(t, unreachableSQL, `core`)
+			var core string
+			if err := db.Conn.QueryRow(ctx, `select a.id::text from alarm a join component c on c.id = a.component_id where c.name = 'core'`).Scan(&core); err != nil {
+				t.Fatal(err)
+			}
+			return func() error { return gw.ExportRootRound(ctx, core) }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var moved, marks int
+			if err := db.Conn.QueryRow(context.Background(), `select (select count(*) from alarm where root_alarm_id is not null), (select count(*) from alarm_root_recheck_due)`).Scan(&moved, &marks); err != nil {
+				t.Fatal(err)
+			}
+			if moved != items || marks != 0 {
+				t.Errorf("the outage took in %d alarms and wrote %d marks, want %d and none", moved, marks, items)
+			}
+		},
+	})
+}
+
 // An access switch's alarm waits to be sent, with a fleet of quiet alarms under
 // it, while the core switch above it is out (#3741): its delivery puts it under
 // the core's, and marks the ones under it for the sweep. They are not locked.
@@ -127,8 +192,9 @@ func TestQueryCostOfDeliveringAnAlarmWithAlarmsUnderIt(t *testing.T) {
 				join component c on c.id = r.component_id where c.name = 'access')`).Scan(&marks, &under); err != nil {
 				t.Fatal(err)
 			}
-			if marks != items || under != items {
-				t.Errorf("delivery marked %d components and left %d alarms where they were, want %d of each", marks, under, items)
+			// One for each alarm under it, and its own, which was a root (#4132).
+			if marks != items+1 || under != items {
+				t.Errorf("delivery marked %d components and left %d alarms where they were, want %d and %d", marks, under, items+1, items)
 			}
 		},
 	})

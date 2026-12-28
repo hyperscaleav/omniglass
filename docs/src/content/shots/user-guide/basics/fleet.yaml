@@ -41,10 +41,10 @@ screenshots:
     # and nothing on the page moves with the clock.
   - id: fleet-configure
     path: /web/systems/hq-huddle-room-1?tab=configure
-    alt: "A sole system's Configure tab: the room's own form first (identity, type, parent, properties, tags, its own Edit), then the system's (identity with the label pen and the name precheck, classification, slots, properties, tags)."
+    alt: "A system's Configure tab: identity with the label pen and the name precheck, classification, slots, properties and tags, with the Location card above."
   - id: fleet-system
     path: /web/systems/hq-huddle-room-1
-    alt: "A system's view: the location as a card of context, the system's header (health, standard, size), then Overview: its components as rows naming each one's slot, slots grouped only where they say something."
+    alt: "A system's view: the location as a card of context that links to it, the system's header (health, standard, size), then Overview: its components as rows naming each one's slot, slots grouped only where they say something."
     # Overview ends with the Uptime card and its 30-day strip (#3097), which
     # count from the lab's own clock.
     mask:
@@ -62,10 +62,9 @@ screenshots:
     mask:
       - "[data-testid=uptime-section]"
   # The Hall (the headquarters' auditorium) carries the fleet's live
-  # high-severity alarm, so the Timeline has something real to say. Its
-  # room holds that one system, so the room's address lands on it.
+  # high-severity alarm, so the Timeline has something real to say.
   - id: fleet-history
-    path: /web/locations/hq-tower-1-01
+    path: /web/systems/hq-auditorium-1
     steps:
       - action: click
         selector: "role=tab[name='Timeline']"

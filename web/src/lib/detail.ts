@@ -7,27 +7,17 @@ import type { SystemBody, ComponentCard } from "./system_zoom";
 
 // The detail view's model (#872). Systems are the unit Omniglass monitors;
 // locations are folders and metadata about where; components are the pieces of
-// systems. So there is one detail view per system, its location shown as a card
-// of context, and a location holding exactly one system lands on that system
-// rather than showing a second, thinner view of the same room.
+// systems. A system's page says how that system is doing, and a location's page
+// says what is in that place: each address opens its own (ADR-4129).
 //
-// Pure: where an address lands is a fact an operator would dispute, so it is
-// tested here without a DOM. What the path says is lib/location_path.
-
-export type Landing = { kind: "system"; id: string } | { kind: "location" };
+// Pure, so it is tested here without a DOM. What the path says is
+// lib/location_path.
 
 // The systems bound at a location, by label.
 export function systemsAtLocation(view: FleetView, locationId: string): FleetSystem[] {
   return (view.systems ?? [])
     .filter((s) => s.location === locationId)
     .sort((a, b) => entityLabel(a).localeCompare(entityLabel(b)) || a.id.localeCompare(b.id));
-}
-
-// Where a location's address lands: on its system when it holds exactly one,
-// since that system is what the operator came to see; otherwise on the location.
-export function landingFor(view: FleetView, locationId: string): Landing {
-  const here = systemsAtLocation(view, locationId);
-  return here.length === 1 ? { kind: "system", id: here[0].id } : { kind: "location" };
 }
 
 // The slots a component staffs in one system, by label: read from the

@@ -449,8 +449,8 @@ export default function OutlineWorkspace(props: { rootId?: string; cards?: boole
   );
 
   // On a location's page this is a section of its own, and under the system
-  // cards it is drawn only when it has a row to show. A system's page draws its
-  // own section around it, and passes no cards.
+  // cards it is drawn only when it has a row to show. Explore passes no cards
+  // and draws the outline bare.
   return (
     <Show when={props.cards !== undefined} fallback={content()}>
       <Show when={!props.cards || !empty()}>

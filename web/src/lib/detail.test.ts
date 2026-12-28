@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { contentsOf, glanceMembers, landingFor, memberModel, slotsOf, systemsAtLocation } from "./detail";
+import { contentsOf, glanceMembers, memberModel, slotsOf, systemsAtLocation } from "./detail";
 import { type FleetView } from "./fleet";
 import { uuidFor } from "./testids";
 
 // The detail view's model (#872): systems are the unit Omniglass monitors,
 // locations are folders and metadata, components are the pieces of systems. One
-// view per system, its location as context; a location holding one system lands on
-// it.
+// view per system, its location as context; a location always has its own page
+// (ADR-4129).
 
 const loc = (h: string, label: string, parent = "") => ({
   id: uuidFor(h), name: h, label, location_type: "room", location_type_id: uuidFor("t-room"), parent: parent ? uuidFor(parent) : undefined, health: "healthy",
@@ -25,16 +25,7 @@ const view = {
   ],
 } as unknown as FleetView;
 
-describe("where a location lands", () => {
-  it("lands a location holding exactly one system on that system", () => {
-    expect(landingFor(view, uuidFor("aud"))).toEqual({ kind: "system", id: uuidFor("s-aud") });
-  });
-
-  it("keeps a place holding two systems, or none, as a location", () => {
-    expect(landingFor(view, uuidFor("lab"))).toEqual({ kind: "location" });
-    expect(landingFor(view, uuidFor("hall"))).toEqual({ kind: "location" });
-  });
-
+describe("the systems at a location", () => {
   it("lists the systems at a location by label", () => {
     expect(systemsAtLocation(view, uuidFor("lab")).map((s) => s.label)).toEqual(["Media Lab", "Media Lab Teaching 2"]);
   });

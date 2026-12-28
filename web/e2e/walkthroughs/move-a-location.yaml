@@ -11,23 +11,23 @@ steps:
   - click: { role: button, name: Expand Main in Branch Office 01, exact: true }
     caption: Open the building. Mille Lacs is a room on its second floor.
   - click: { role: treeitem, name: Mille Lacs }
-    caption: The room holds one system, so opening the location opens that system.
+    caption: It holds one system, so its row opens that system.
   - wait: { role: dialog, name: Mille Lacs }
-    caption: The system's panel names the place it sits in.
-  - click: { role: button, name: Expand, exact: true }
-    caption: Expand the panel to the system's full view.
+    caption: The system's panel names the location it sits in.
+  - click: 'aside[data-blade] [data-testid=location-card] >> role=link[name="Mille Lacs"]'
+    caption: Open the location. It has a view of its own.
   - click: { role: tab, name: Configure }
-    caption: Configure holds the location's form first.
-  - click: '[data-testid="configure-face-location"] >> role=button[name="Edit"]'
+    caption: Configure holds the location's form.
+  - click: '[data-testid="tab-rail"] >> role=button[name="Edit"]'
     caption: Edit the location. Moving it is its own permission, location:move.
-  - click: '[data-testid="configure-face-location"] >> role=button[name=/^Parent/]'
+  - click: '[data-testid="configure-face"] >> role=button[name=/^Parent/]'
     caption: The parent is picked from the location tree, the same picker every location field uses.
   - wait: { selector: "xpath=//*[@role='option'][normalize-space()='Annex']/following-sibling::*[@role='option'][normalize-space()='Floor 9'][1]" }
     caption: Each place sits under its parent. Rooms are muted, since a room cannot hold a room, but they keep the tree readable.
     hold: 1500
   - click: "xpath=//*[@role='option'][normalize-space()='Annex']/following-sibling::*[@role='option'][normalize-space()='Floor 9'][1]"
     caption: Choose a floor of the headquarters annex.
-  - click: '[data-testid="configure-face-location"] >> role=button[name="Save"s]'
+  - click: '[data-testid="tab-rail"] >> role=button[name="Save"s]'
     caption: Save. The move re-scopes who can see the room and what it holds.
   - wait: { selector: '[data-testid="breadcrumb"]:has-text("Annex")' }
     caption: Saved. The room's parent now reads Floor 9 of the annex, and its breadcrumb moved with it.

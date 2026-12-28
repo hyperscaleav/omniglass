@@ -1,5 +1,5 @@
-# Find a location and fix it (#927): drill Explore to a location, open the system it
-# holds, give the place the label the site uses, and see the label follow.
+# Find a location and fix it (#927): drill Explore to a location, open the location
+# from its system's panel, give the place the label the site uses, and see the label follow.
 title: Find a location and fix its label
 description: Drill Explore down to a location and rename it from Configure.
 steps:
@@ -10,22 +10,22 @@ steps:
   - click: { role: button, name: Expand Main in Branch Office 01, exact: true }
     caption: Open its building.
   - click: { role: treeitem, name: Mille Lacs }
-    caption: Open the room. It holds one system.
+    caption: Open Mille Lacs. It holds one system.
   - wait: { role: dialog, name: Mille Lacs }
-    caption: The panel is named by the room.
-  - click: { role: button, name: Expand, exact: true }
-    caption: Expand it to the full view.
-  - wait: { selector: '[data-testid="page-header"] h1:has-text("Mille Lacs")' }
-    caption: Titled by the room and its system.
+    caption: The panel is the system, named for its location.
+  - click: 'aside[data-blade] [data-testid=location-card] >> role=link[name="Mille Lacs"]'
+    caption: Open the location. It has a view of its own.
+  - wait: { selector: '[data-testid="location-detail"]' }
+    caption: The location lists what is in it, and is where it is configured.
   - click: { role: tab, name: Configure }
     caption: Configure has the location's form.
-  - click: '[data-testid="configure-face-location"] >> role=button[name="Edit"]'
-    caption: Edit the location by itself.
-  - wait: { selector: '[data-testid="configure-face-location"] >> text=Labelled by you.' }
+  - click: '[data-testid="tab-rail"] >> role=button[name="Edit"]'
+    caption: Edit the location.
+  - wait: { selector: '[data-testid="configure-face"] >> text=Labelled by you.' }
     caption: The field says Labelled by you.
-  - type: { target: '[data-testid="configure-face-location"] >> role=textbox[name="Label"]', text: ' East Wing' }
+  - type: { target: '[data-testid="configure-face"] >> role=textbox[name="Label"]', text: ' East Wing' }
     caption: Use the word the site uses.
-  - click: '[data-testid="configure-face-location"] >> role=button[name="Save"s]'
+  - click: '[data-testid="tab-rail"] >> role=button[name="Save"s]'
     caption: Save the location.
   - click: { role: tab, name: Overview }
     caption: The overview shows the new label.

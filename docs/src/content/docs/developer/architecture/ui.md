@@ -76,12 +76,13 @@ chains, and counts systems by health; what may sit under a location is read from
 ([ADR-3888](/developer/architecture/decisions/adr-3888/)), so the outline knows it by its path of names.
 That key is never written to the browser or the address, and the row starts open on every visit.
 
-A **detail view** is one per system, with its location as context
-([ADR-0139](/developer/architecture/decisions/adr-0139/)): a location card above the system card, then tabs that are URL
+A system and a location each have a **detail view** of their own
+([ADR-4129](/developer/architecture/decisions/adr-4129/)). A system's is a location card above the system card, then tabs that are URL
 facts (`?tab=`), Overview, Telemetry, Timeline, Relationships, and Configure for a caller who may change it. A component's Overview only sums up:
 a list to filter or change is on another tab. A
-location holding exactly one system lands on that system; a component's view carries its location
-card. Where a view lands is pure (`web/src/lib/detail.ts`).
+location's view lists the systems there and what else is physically there, and is where the location is
+configured. A component's view carries its location card. Explore still puts a location and its only
+system on one row, and that row opens the system.
 
 Where a thing is has one model and one drawing. `web/src/lib/location_path.ts` turns what the reads say into one
 run of locations, outermost first, with an id only on the ones the reader may open. The top bar draws it as

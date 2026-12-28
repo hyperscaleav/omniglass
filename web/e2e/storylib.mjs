@@ -107,6 +107,26 @@ export function wordCount(text) {
   return String(text).split(/\s+/).filter(Boolean).length;
 }
 
+const BREAKING_LINE = /^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?BREAKING[ -]CHANGE:/;
+const TITLE_TYPE = /^([a-z]+(?:\([^)]*\))?)(!?):/;
+
+// What is wrong when a PR's text tells a breaking change and its title does not
+// (#4146), or null. The release notes are built from the title alone: a squash
+// merge keeps the title and drops the text. A line in a code block is only shown.
+/** @param {string} title @param {string} body @returns {string | null} */
+export function breakingProblem(title, body) {
+  const m = TITLE_TYPE.exec(String(title ?? ''));
+  if (!m || m[2]) return null;
+  let fenced = false;
+  for (const line of String(body ?? '').split(/\r?\n/)) {
+    if (FENCE.test(line)) fenced = !fenced;
+    else if (!fenced && BREAKING_LINE.test(line)) {
+      return `the text tells a breaking change and the title does not, so the release notes would leave it out; make the title "${m[1]}!${title.slice(m[1].length)}"`;
+    }
+  }
+  return null;
+}
+
 // Every problem with a PR body, each naming its fix; empty when it passes.
 /** @param {string} body @returns {string[]} */
 export function checkBody(body) {

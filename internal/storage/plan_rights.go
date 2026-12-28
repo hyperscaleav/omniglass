@@ -31,10 +31,15 @@ func (r PlanRight) String() string { return r.Resource + ":" + r.Action }
 type planRightOver int
 
 const (
-	// overNamed is a right over something the request names (a location, a
-	// secret, a simulated address): asked only of a request that names one,
-	// and never refused for being absent, since the answer is about the thing
-	// named.
+	// overNamed is a right over something outside the create that it names or
+	// reaches (a location, a secret, a simulated address, the components and
+	// systems a service's matching lines can link): asked only of a request
+	// that reaches one, by the piece of the write that does, and never refused
+	// for being absent, since the answer is about the thing itself.
+	//
+	// The two update rights are here (#4147). The rows a create makes are its
+	// own, so filling their slots and setting the values they start with asks
+	// no update (PlanScopes.ownRow). A row that was there already does.
 	overNamed planRightOver = iota
 	// overSystem is a right over the system being created.
 	overSystem
@@ -47,10 +52,10 @@ const (
 var planRights = []PlanRight{
 	{"system", "create", overSystem, func(s *PlanScopes) *scope.Set { return &s.SystemCreate }},
 	{"system", "read", overSystem, func(s *PlanScopes) *scope.Set { return &s.SystemRead }},
-	{"system", "update", overSystem, func(s *PlanScopes) *scope.Set { return &s.SystemUpdate }},
+	{"system", "update", overNamed, func(s *PlanScopes) *scope.Set { return &s.SystemUpdate }},
 	{"component", "create", overComponent, func(s *PlanScopes) *scope.Set { return &s.ComponentCreate }},
 	{"component", "read", overComponent, func(s *PlanScopes) *scope.Set { return &s.ComponentRead }},
-	{"component", "update", overComponent, func(s *PlanScopes) *scope.Set { return &s.ComponentUpdate }},
+	{"component", "update", overNamed, func(s *PlanScopes) *scope.Set { return &s.ComponentUpdate }},
 	{"endpoint", "create", overAttached, func(s *PlanScopes) *scope.Set { return &s.EndpointCreate }},
 	{"location", "create", overNamed, func(s *PlanScopes) *scope.Set { return &s.LocationCreate }},
 	{"location", "read", overNamed, func(s *PlanScopes) *scope.Set { return &s.LocationRead }},
@@ -74,12 +79,24 @@ func PlanNeeds(attaches bool) []PlanRight {
 
 // NewPlanScopes is a caller's scopes for every write a plan can make, each
 // right of the list resolved by scopeFor. secretAdmin is the bind admin tier.
+// The plan covers its own rows (#4147): PlanNeeds asks no update over them.
 func NewPlanScopes(scopeFor func(resource, action string) scope.Set, secretAdmin bool) PlanScopes {
-	sc := PlanScopes{CanAdmin: secretAdmin}
+	sc := PlanScopes{CanAdmin: secretAdmin, CoversOwnRows: true}
 	for _, r := range planRights {
 		*r.set(&sc) = scopeFor(r.Resource, r.Action)
 	}
 	return sc
+}
+
+// ownRow is the update scope the write uses over a row this same plan made: that
+// one row, and nothing under it or beside it (#4147). It is held itself when the
+// scopes do not cover the plan's own rows. Never pass it the id of a row that
+// was there before the plan.
+func (sc PlanScopes) ownRow(id string, held scope.Set) scope.Set {
+	if !sc.CoversOwnRows || held.All {
+		return held
+	}
+	return scope.Set{SelfIDs: []string{id}}
 }
 
 // PlanReachError refuses a planned create because a right the caller holds

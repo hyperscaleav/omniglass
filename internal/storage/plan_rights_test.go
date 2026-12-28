@@ -110,8 +110,8 @@ func TestPlanReachAgreesWithTheWrite(t *testing.T) {
 		return "left to the write: " + err.Error()
 	}
 	rights := storage.PlanNeeds(true)
-	if len(rights) != 7 {
-		t.Fatalf("a create given slots needs %v, want the seven it always has", rights)
+	if len(rights) != 5 {
+		t.Fatalf("a create given slots needs %v, want create and read on both kinds and endpoint:create", rights)
 	}
 	// location:read decides what a row may name: the check must leave a place
 	// the caller cannot see to the write, never answer for it.
@@ -198,5 +198,86 @@ func TestPlanReachLeavesARepeatedNameToTheWrite(t *testing.T) {
 	}
 	if err := gw.CheckPlanReach(ctx, batch[1:], sc); !errors.Is(err, storage.ErrParentSystemForbidden) {
 		t.Errorf("with no earlier row of that name the check answers %v, want the parent refused", err)
+	}
+}
+
+// TestAPlanCoversItsOwnRowsAlone (#4147): with create and read and no update,
+// a plan fills the slots of the system it makes and sets the values it starts
+// with, each with its audit row. The same scopes change no row that was there
+// before the plan: not a system a planned component joins, and not by the
+// ordinary writes.
+func TestAPlanCoversItsOwnRowsAlone(t *testing.T) {
+	t.Parallel()
+	gw, count := planFixture(t)
+	ctx, all := context.Background(), scope.Set{All: true}
+	disp := storagetest.MintProduct(t, ctx, gw, "display")
+	std, sysType := "own-room", "meeting"
+	holdStandard(t, gw, storage.StandardFromTemplate{Name: std, Slots: []storage.TemplateSlot{
+		{SystemSlotSpec: storage.SystemSlotSpec{Name: "screen", AcceptedTypes: []string{"display"}}}}})
+	hq, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq", LocationType: "building"}, all, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "old", LocationName: ptr("hq")}, all, all, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	here := scope.Set{LocationIDs: []string{hq.ID}}
+	noUpdate := storage.NewPlanScopes(func(resource, action string) scope.Set {
+		switch {
+		case action == "update":
+			return scope.Set{}
+		case resource == "system" || resource == "component":
+			return here
+		}
+		return all
+	}, true)
+	values := []storage.PlannedValue{{Name: "serial-number", Value: []byte(`"SN-1"`)}}
+	plan := func(join *string) storage.Plan {
+		return storage.Plan{Systems: []storage.PlannedSystem{{
+			System:     storage.SystemSpec{SystemTypeID: &sysType, StandardID: &std, LocationName: ptr("hq")},
+			Properties: values,
+			Components: []storage.PlannedComponent{{Slot: "screen", Properties: values,
+				Component: storage.ComponentSpec{ProductName: &disp.Name, SystemName: join}}},
+		}}}
+	}
+	audits := `select count(*) from audit_log`
+	before := count(audits)
+	made, err := gw.CreatePlan(ctx, "", plan(nil), noUpdate)
+	if err != nil {
+		t.Fatalf("a plan under create and read alone: %v", err)
+	}
+	if len(made.Systems) != 1 || len(made.Systems[0].Components) != 1 {
+		t.Fatalf("made %+v, want one system with one component", made)
+	}
+	if n := count(`select count(*) from slot_fill`); n != 1 {
+		t.Errorf("%d slots filled, want 1", n)
+	}
+	if n := count(`select count(*) from property where provenance = 'declared'`); n != 2 {
+		t.Errorf("%d starting values, want 2", n)
+	}
+	// The system, the component, the filled slot and the two values.
+	if n := count(audits) - before; n != 5 {
+		t.Errorf("the plan wrote %d audit rows, want 5", n)
+	}
+
+	rows := count(audits)
+	if _, err := gw.CreatePlan(ctx, "", plan(&old.ID), noUpdate); !errors.Is(err, storage.ErrSystemBindForbidden) {
+		t.Errorf("a planned component that joins a system already there answers %v, want ErrSystemBindForbidden", err)
+	}
+	// Scopes a caller fills by hand say nothing about the plan's own rows, so
+	// they stay as strict as they were.
+	byHand := allScopes()
+	byHand.SystemUpdate = scope.Set{}
+	if _, err := gw.CreatePlan(ctx, "", plan(nil), byHand); !errors.Is(err, storage.ErrSystemForbidden) {
+		t.Errorf("scopes filled by hand without system:update answer %v, want ErrSystemForbidden", err)
+	}
+	byHand = allScopes()
+	byHand.ComponentUpdate = scope.Set{}
+	if _, err := gw.CreatePlan(ctx, "", plan(nil), byHand); !errors.Is(err, storage.ErrComponentForbidden) {
+		t.Errorf("scopes filled by hand without component:update answer %v, want ErrComponentForbidden", err)
+	}
+	if n := count(audits); n != rows {
+		t.Errorf("refused plans left %d audit rows", n-rows)
 	}
 }

@@ -50,11 +50,12 @@ export default function SystemZoom() {
 
   const locationId = () => system()?.location ?? null;
   const location = createMemo(() => (locationId() ? (view.data?.locations ?? []).find((l) => l.id === locationId()) : undefined));
-  // A sole system is the room: its page is titled by the system's name (what a
-  // company calls the room) with the location's label beside it as the address
-  // (#2757), and the path ends at the location's parent so the room is named
-  // once. A shared location keeps its own view and names it in the path, so a
-  // system there wears its name alone.
+  // The only system at a location is titled by its name (what a company calls
+  // the room) with the location's label beside it as the address (#2757), and
+  // the path ends at the location's parent so the location is named once there.
+  // The Location card below links to the location's own page (ADR-4129). Where
+  // several systems share the location, each is titled by its name alone and
+  // the path keeps the location.
   const sole = createMemo(() => (view.data && locationId() ? systemsAtLocation(view.data, locationId()!).length === 1 : false));
   const address = () => (sole() && system() ? (systemAddress(system()!, location()) ?? systemOwnName(system()!, location())) : undefined);
   const title = () => (system() ? (address() ? <SystemName label={entityLabel(system()!)} address={address()} /> : entityLabel(system()!)) : "System");
