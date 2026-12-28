@@ -328,10 +328,7 @@ func switchRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	// changes the outlet stamps when (on_at, off_at), which the power face
 	// reads; asking for the state it already holds stamps nothing.
 	now := d.Now()
-	until, next := int64(0), state
-	if state == "reboot" {
-		until, next = now.Add(time.Duration(spec.Int64(d, pathRebootDelay))*time.Second).Unix(), "off"
-	}
+	next, until := bind.CycleNext(state, "reboot", now, time.Duration(spec.Int64(d, pathRebootDelay))*time.Second)
 	field := func(f string) string { return fmt.Sprintf("%s.%s.%s", pathOutlets, index, f) }
 	changes := []surface.Change{{Path: path, Value: next}, {Path: field("reboot_until"), Value: until}}
 	if fmt.Sprint(d.Read(path)) != next {
@@ -406,30 +403,23 @@ func loadTick() spec.Tick {
 }
 
 // rebootTick brings an outlet a reboot cut back on once its reboot delay has
-// passed, each second, so the walk sees it off for about the delay and then on.
+// passed, each second, so the walk sees it off for about the delay and then
+// on (bind.CycleBack). It stamps the return and reads the gear's draw again.
 func rebootTick() spec.Tick {
-	var writes []string
+	extraWrites := []string{pathTotal}
 	for i := range outletParams {
-		writes = append(writes, outletPath(i, "state"), outletPath(i, "reboot_until"), outletPath(i, "on_at"), outletPath(i, "current_ma"))
+		extraWrites = append(extraWrites, outletPath(i, "on_at"), outletPath(i, "current_ma"))
 	}
-	writes = append(writes, pathTotal)
-	return spec.Tick{
-		Name: "outlet_reboot", Interval: bind.Seconds(1), Writes: writes,
-		Run: func(d spec.Component, c spec.TickContext) []surface.Change {
-			var out []surface.Change
-			for i := range outletsOf(d) {
-				until := spec.Int64(d, outletPath(i, "reboot_until"))
-				if until > 0 && c.Now.Unix() >= until {
-					out = append(out, surface.Change{Path: outletPath(i, "state"), Value: "on"},
-						surface.Change{Path: outletPath(i, "reboot_until"), Value: int64(0)},
-						surface.Change{Path: outletPath(i, "on_at"), Value: c.Now.Unix()},
-						surface.Change{Path: outletPath(i, "current_ma"), Value: spec.Int64(d, outletPath(i, "draw_ma"))},
-						surface.Change{Path: pathTotal, Value: totalWith(d, fmt.Sprint(i), spec.Int64(d, outletPath(i, "draw_ma")))})
-				}
-			}
-			return out
-		},
-	}
+	return bind.CycleBack("outlet_reboot", len(outletParams),
+		func(d spec.Component) int { return len(outletsOf(d)) },
+		func(i int) string { return outletPath(i, "state") }, func(i int) string { return outletPath(i, "reboot_until") },
+		extraWrites,
+		func(d spec.Component, c spec.TickContext, i int) []surface.Change {
+			draw := spec.Int64(d, outletPath(i, "draw_ma"))
+			return []surface.Change{{Path: outletPath(i, "on_at"), Value: c.Now.Unix()},
+				{Path: outletPath(i, "current_ma"), Value: draw},
+				{Path: pathTotal, Value: totalWith(d, fmt.Sprint(i), draw)}}
+		})
 }
 
 // surfaceOf is the SNMP agent: the MIB-II system group, then the Ferrite arc.
