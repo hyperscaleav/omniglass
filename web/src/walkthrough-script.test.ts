@@ -317,7 +317,7 @@ describe("walkthrough lab", () => {
 // shapes traffic says so and stops before recording.
 describe("walkthrough shaping", () => {
   // The simulation read each call answers, in turn; the last one repeats.
-  const reads = (...impairments: object[]) => {
+  const reads = (...impairments: Record<string, unknown>[]) => {
     const urls: string[] = [];
     let t = 0;
     return {
@@ -327,7 +327,8 @@ describe("walkthrough shaping", () => {
         token: "tk",
         fetch: async (url: string) => {
           urls.push(url);
-          return new Response(JSON.stringify({ impairments: impairments[Math.min(urls.length, impairments.length) - 1] }));
+          const { devices = [], ...state }: Record<string, unknown> = impairments[Math.min(urls.length, impairments.length) - 1];
+          return new Response(JSON.stringify({ impairments: state, devices }));
         },
         sleep: async (ms: number) => void (t += ms),
         now: () => t,
@@ -341,8 +342,16 @@ describe("walkthrough shaping", () => {
     await expect(awaitShaping(at)).rejects.toThrow("this machine's kernel cannot shape network traffic (netem)");
     expect(urls[0]).toBe("http://lab/api/v1/outposts/edge-hq/simulation");
   });
-  it("goes on once the simulator reports a component impaired", async () => {
-    const { at, urls } = reads({ available: true, impaired: ["c-1"] });
+  const unplugged = { impaired: true, impairment: { unplugged: true, latency_ms: 0, jitter_ms: 0, loss_pct: 0, rate_kbit: 0 } };
+  const slow = { impaired: true, impairment: { unplugged: false, latency_ms: 400, jitter_ms: 0, loss_pct: 0, rate_kbit: 0 } };
+
+  // An unplug is a firewall rule, which works without netem.
+  it("does not take an unplugged component as proof of shaping", async () => {
+    const { at } = reads({ available: true, impaired: ["c-dsp"], devices: [unplugged] }, cannot);
+    await expect(awaitShaping(at)).rejects.toThrow("cannot shape network traffic");
+  });
+  it("goes on once the simulator reports a slowed component applied", async () => {
+    const { at, urls } = reads({ available: true, impaired: ["c-dsp", "c-amp"], devices: [unplugged, slow] });
     await awaitShaping(at);
     expect(urls).toHaveLength(1);
   });

@@ -603,13 +603,18 @@ const SHAPING_WAIT_MS = 30_000;
  */
 export async function awaitShaping({ base, token, fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now }) {
   const until = now() + SHAPING_WAIT_MS;
+  /** @param {{ impaired?: boolean, impairment?: Record<string, number> }} d */
+  const shaped = (d) => d.impaired && ['latency_ms', 'jitter_ms', 'loss_pct', 'rate_kbit'].some((k) => (d.impairment?.[k] ?? 0) > 0);
   do {
     const res = await fetch(`${base}/api/v1/outposts/edge-hq/simulation`, { method: 'GET', headers: { Authorization: `Bearer ${token}` } });
-    const state = res.ok ? (await res.json()).impairments : undefined;
+    const body = res.ok ? await res.json() : undefined;
+    const state = body?.impairments;
     if (state?.error?.includes('impair: shaping:')) {
       throw new Error(`this machine's kernel cannot shape network traffic (netem), which this walkthrough needs; record it on one that can. The simulator said: ${state.error}`);
     }
-    if (state?.impaired?.length) return;
+    // An unplug is a firewall rule and works without netem, so only a slowed or
+    // lossy component reported applied shows that this machine can shape.
+    if (body?.devices?.some(shaped)) return;
     await sleep(2000);
   } while (now() < until);
 }
