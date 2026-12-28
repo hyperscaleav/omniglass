@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { can, canFleet, type Me } from "./auth";
+import { can, canAtPlatform, canChangePlatform, canFleet, platformAuthorityHint, platformTierGap, type Me } from "./auth";
 
 const me = (permissions: string[], fleet_permissions: string[]): Me => ({
   user: { id: "p", kind: "person" },
@@ -29,5 +29,31 @@ describe("canFleet", () => {
   it("grants nothing without the field or a user", () => {
     expect(canFleet({ ...me([">"], []), fleet_permissions: undefined }, "rule", "read")).toBe(false);
     expect(canFleet(null, "rule", "read")).toBe(false);
+  });
+});
+
+// A platform right counts only from a grant over the whole install (#4209), as the
+// server's canPlatform decides it.
+describe("the platform tier", () => {
+  const siteAdmin = me(["variable:*", "platform:*"], []);
+  const fleetWriter = me(["variable:*"], ["variable:*"]);
+  const split = me(["variable:*", "platform:*"], ["variable:*"]);
+  const admin = me(["variable:*", "platform:*"], ["variable:*", "platform:*"]);
+
+  it("is open only to a right held over the whole install", () => {
+    expect([siteAdmin, fleetWriter, split, admin].map((m) => canChangePlatform(m, "update"))).toEqual([false, false, false, true]);
+    expect([siteAdmin, fleetWriter, split, admin].map((m) => canAtPlatform(m, "variable", "update"))).toEqual([false, false, false, true]);
+    // The resource permission must reach the whole install as well.
+    expect(canAtPlatform(me(["variable:*", "platform:*"], ["platform:*"]), "variable", "update")).toBe(false);
+  });
+
+  it("names what is missing over the whole install", () => {
+    expect(platformTierGap(siteAdmin, "variable", ["create"])).toEqual(["variable:create", "platform:create"]);
+    expect(platformTierGap(split, "variable", ["update", "delete"])).toEqual(["platform:update", "platform:delete"]);
+    expect(platformTierGap(admin, "variable", ["create"])).toEqual([]);
+    expect(platformTierGap(me(["variable:read"], []), "variable", ["create"])).toEqual([]);
+    expect(platformAuthorityHint("A variable", ["variable:create", "platform:create"])).toBe(
+      "A variable at the platform tier applies to the whole install, so writing one needs variable:create and platform:create from a grant over the whole install.",
+    );
   });
 });

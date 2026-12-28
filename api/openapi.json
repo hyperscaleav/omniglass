@@ -40961,7 +40961,7 @@
     },
     "/metric-types/{namespace}/{name}:setRetention": {
       "post": {
-        "description": "Sets how many days this type's samples are kept, overriding the metric lane's window (retention.metric_days), or with null returns it to the lane's. Works on an official type: a shipped type's definition is read-only, but how long an install keeps its samples is the install's, and the boot seed never resets it. A command's intended values are never removed; a series with no sample inside the window reads as no reading within retention (ADR-1275). 3 to 36,500 days (a metric day folds into blocks 48 hours after it starts, so a shorter window folds nothing). Audited as set_retention. Gated by metric_type:update and platform:update.",
+        "description": "Sets how many days this type's samples are kept, overriding the metric lane's window (retention.metric_days), or with null returns it to the lane's. Works on an official type: a shipped type's definition is read-only, but how long an install keeps its samples is the install's, and the boot seed never resets it. A command's intended values are never removed; a series with no sample inside the window reads as no reading within retention (ADR-1275). 3 to 36,500 days (a metric day folds into blocks 48 hours after it starts, so a shorter window folds nothing). Audited as set_retention. Gated by metric_type:update and platform:update. platform:update counts only from a grant over the whole install.",
         "operationId": "set-metric-type-retention",
         "parameters": [
           {
@@ -42742,7 +42742,7 @@
     },
     "/platform/outpost-binding": {
       "delete": {
-        "description": "Removes the platform's placement binding, so endpoints no location or component binds go back to the server. An install with no platform binding is a 404. Gated by platform:update. Hard delete: the row is removed.",
+        "description": "Removes the platform's placement binding, so endpoints no location or component binds go back to the server. An install with no platform binding is a 404. Gated by platform:update. platform:update counts only from a grant over the whole install. Hard delete: the row is removed.",
         "operationId": "delete-platform-outpost-binding",
         "responses": {
           "204": {
@@ -42764,7 +42764,7 @@
         "x-removal": "hard"
       },
       "put": {
-        "description": "Sets the outpost that collects every unpinned endpoint no location or component binds: the floor of placement. One binding for the platform: this creates it or changes it. server_collects true makes the server collect, which is also what an install with no binding does. Gated by platform:update, the install-wide authority; a fleet-wide scope does not stand in for it.",
+        "description": "Sets the outpost that collects every unpinned endpoint no location or component binds: the floor of placement. One binding for the platform: this creates it or changes it. server_collects true makes the server collect, which is also what an install with no binding does. Gated by platform:update, the install-wide authority; a fleet-wide scope does not stand in for it. platform:update counts only from a grant over the whole install.",
         "operationId": "set-platform-outpost-binding",
         "requestBody": {
           "content": {
@@ -43883,7 +43883,7 @@
     },
     "/property-types/{namespace}/{name}:setRetention": {
       "post": {
-        "description": "Sets how many days this type's transitions are kept, overriding the property lane's window (retention.property_days), or with null returns it to the lane's. Works on an official type: a shipped type's definition is read-only, but how long an install keeps its samples is the install's, and the boot seed never resets it. The retention floor still holds: a declared value and a series' latest value are never removed. 1 to 36,500 days. Audited as set_retention. Gated by property_type:update and platform:update.",
+        "description": "Sets how many days this type's transitions are kept, overriding the property lane's window (retention.property_days), or with null returns it to the lane's. Works on an official type: a shipped type's definition is read-only, but how long an install keeps its samples is the install's, and the boot seed never resets it. The retention floor still holds: a declared value and a series' latest value are never removed. 1 to 36,500 days. Audited as set_retention. Gated by property_type:update and platform:update. platform:update counts only from a grant over the whole install.",
         "operationId": "set-property-type-retention",
         "parameters": [
           {
@@ -44336,7 +44336,7 @@
         "x-omniglass-permission": "secret:read"
       },
       "post": {
-        "description": "Seals a secret at an owner scope. Fields are validated and encrypted against the type shape. An owner the caller cannot read (its read on the owner's tier) answers the 422 an owner that does not exist gets, and one it can read but may not create a secret on is a 403. Gated by secret:create, plus platform:create when owner_kind is platform (the install-wide tier).",
+        "description": "Seals a secret at an owner scope. Fields are validated and encrypted against the type shape. An owner the caller cannot read (its read on the owner's tier) answers the 422 an owner that does not exist gets, and one it can read but may not create a secret on is a 403. Gated by secret:create, plus platform:create when owner_kind is platform (the install-wide tier). platform:create counts only from a grant over the whole install.",
         "operationId": "create-secret",
         "requestBody": {
           "content": {
@@ -44378,7 +44378,7 @@
     },
     "/secrets/{secret}": {
       "delete": {
-        "description": "Removes a secret, by name or uuid. Gated by secret:delete, plus platform:delete when the secret sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. Hard delete: the row is removed.",
+        "description": "Removes a secret, by name or uuid. Gated by secret:delete, plus platform:delete when the secret sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. platform:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
         "operationId": "delete-secret",
         "parameters": [
           {
@@ -44416,7 +44416,7 @@
         "x-removal": "hard"
       },
       "patch": {
-        "description": "Replaces the given field values on a secret, re-sealing secret fields, and patches its label. Only those change; name, type, and owner are fixed at creation. An omitted field keeps its value, an omitted label leaves it alone, and an empty label clears it. Gated by secret:update, plus platform:update when the secret sits at the platform tier.",
+        "description": "Replaces the given field values on a secret, re-sealing secret fields, and patches its label. Only those change; name, type, and owner are fixed at creation. An omitted field keeps its value, an omitted label leaves it alone, and an empty label clears it. Gated by secret:update, plus platform:update when the secret sits at the platform tier. platform:update counts only from a grant over the whole install.",
         "operationId": "update-secret",
         "parameters": [
           {
@@ -44624,7 +44624,7 @@
     },
     "/settings/{namespace}": {
       "delete": {
-        "description": "Drops the namespace's platform binding, restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update. Hard delete: the row is removed.",
+        "description": "Drops the namespace's platform binding, restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update. platform:update counts only from a grant over the whole install. Hard delete: the row is removed.",
         "operationId": "delete-settings-namespace",
         "parameters": [
           {
@@ -44659,7 +44659,7 @@
         "x-removal": "hard"
       },
       "patch": {
-        "description": "Applies an RFC 7386 JSON Merge Patch to the namespace's platform binding; null on a key restores it (for example {\"egress_allow\":null}). Gated by settings:update and platform:update.",
+        "description": "Applies an RFC 7386 JSON Merge Patch to the namespace's platform binding; null on a key restores it (for example {\"egress_allow\":null}). Gated by settings:update and platform:update. platform:update counts only from a grant over the whole install.",
         "operationId": "patch-settings-namespace",
         "parameters": [
           {
@@ -44725,7 +44725,7 @@
     },
     "/settings:restoreDefaults": {
       "post": {
-        "description": "Removes every platform binding (a factory reset), restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update.",
+        "description": "Removes every platform binding (a factory reset), restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update. platform:update counts only from a grant over the whole install.",
         "operationId": "restore-settings-defaults",
         "responses": {
           "204": {
@@ -50345,7 +50345,7 @@
     },
     "/tags/{name}:clearPlatform": {
       "post": {
-        "description": "Removes the platform-tier binding for a key. Gated by tag:update (all-scope) and platform:update.",
+        "description": "Removes the platform-tier binding for a key. Gated by tag:update (all-scope) and platform:update. platform:update counts only from a grant over the whole install.",
         "operationId": "clear-platform-tag",
         "parameters": [
           {
@@ -50381,7 +50381,7 @@
     },
     "/tags/{name}:setPlatform": {
       "post": {
-        "description": "Binds an install-wide default value for a key at the platform tier. Gated by tag:update (all-scope) and platform:update.",
+        "description": "Binds an install-wide default value for a key at the platform tier. Gated by tag:update (all-scope) and platform:update. platform:update counts only from a grant over the whole install.",
         "operationId": "set-platform-tag",
         "parameters": [
           {
@@ -52678,7 +52678,7 @@
         "x-omniglass-permission": "variable:read"
       },
       "post": {
-        "description": "Sets a variable at an owner scope. The value is validated against value_type; the optional label is what an operator reads instead of the name. An owner the caller cannot read (its read on the owner's tier) answers the 422 an owner that does not exist gets, and one it can read but may not create a variable on is a 403. Gated by variable:create, plus platform:create when owner_kind is platform (the install-wide tier).",
+        "description": "Sets a variable at an owner scope. The value is validated against value_type; the optional label is what an operator reads instead of the name. An owner the caller cannot read (its read on the owner's tier) answers the 422 an owner that does not exist gets, and one it can read but may not create a variable on is a 403. Gated by variable:create, plus platform:create when owner_kind is platform (the install-wide tier). platform:create counts only from a grant over the whole install.",
         "operationId": "create-variable",
         "requestBody": {
           "content": {
@@ -52719,7 +52719,7 @@
     },
     "/variables/{variable}": {
       "delete": {
-        "description": "Removes a variable, by name or uuid. Gated by variable:delete, plus platform:delete when the variable sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. Hard delete: the row is removed.",
+        "description": "Removes a variable, by name or uuid. Gated by variable:delete, plus platform:delete when the variable sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. platform:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
         "operationId": "delete-variable",
         "parameters": [
           {
@@ -52757,7 +52757,7 @@
         "x-removal": "hard"
       },
       "patch": {
-        "description": "Replaces a variable's value (validated against its fixed value_type) and patches its label; either may be omitted, and an empty label clears it. Name, type, and owner are fixed at creation. Gated by variable:update, plus platform:update when the variable sits at the platform tier.",
+        "description": "Replaces a variable's value (validated against its fixed value_type) and patches its label; either may be omitted, and an empty label clears it. Name, type, and owner are fixed at creation. Gated by variable:update, plus platform:update when the variable sits at the platform tier. platform:update counts only from a grant over the whole install.",
         "operationId": "update-variable",
         "parameters": [
           {
