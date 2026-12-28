@@ -24,6 +24,8 @@ type outpostChoice struct {
 	tok        map[string]string
 	outpostIDs map[string]string
 	endpoint   string
+	// product is one whose driver attaches, for the systems made with components.
+	product    string
 	components map[string]string
 }
 
@@ -60,9 +62,10 @@ func newOutpostChoice(t *testing.T) *outpostChoice {
 		}
 		f.outpostIDs[name] = id
 	}
+	f.product, _ = lineProtocolProduct(t, f.ctx, f.gw.(*storage.PG))
 	f.c.do(f.owner, http.MethodPost, "/standards", map[string]any{"name": "huddle", "label": "Huddle"}, http.StatusCreated)
 	f.c.do(f.owner, http.MethodPatch, "/standards/local/huddle/slots/touch", map[string]any{
-		"label": "Touch", "quorum": 1, "accepted_types": []string{"touch-panel"}, "pinned_products": []string{"newtron-panel-7"},
+		"label": "Touch", "quorum": 1, "accepted_types": []string{"touch-panel"}, "pinned_products": []string{f.product},
 	}, http.StatusOK)
 
 	hq := f.locationID("hq")
@@ -89,7 +92,7 @@ type outpostRoute struct {
 func (f *outpostChoice) routes() []outpostRoute {
 	system := func(ref string) map[string]any {
 		return map[string]any{"standard_id": "huddle", "location": "hq", "system_type_id": "meeting", "outpost": ref,
-			"slots": map[string]any{"touch": map[string]any{"product": "newtron-panel-7", "attach": []map[string]string{{"host": "10.30.0.9"}}}}}
+			"slots": map[string]any{"touch": map[string]any{"product": f.product, "attach": []map[string]string{{"host": "10.30.0.9"}}}}}
 	}
 	binding := func(ref string) map[string]any { return map[string]any{"outpost": ref} }
 	return []outpostRoute{
