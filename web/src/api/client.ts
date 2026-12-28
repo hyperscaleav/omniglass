@@ -98,12 +98,16 @@ function isAuthEndpoint(url: string): boolean {
 // The writes out and not yet answered, so a panel closed on one that is slow can
 // still say how it ended (#4180, lib/leave_guard). done answers null, or the
 // refusal's body, and rejects with a NoAnswerError.
-export type Write = { done: Promise<unknown>; told?: boolean };
+export type Write = { seq: number; done: Promise<unknown>; told?: boolean };
+let sent = 0;
+// The number of the latest write, so a panel can tell its own from earlier ones.
+export const lastWrite = () => sent;
 const writing = new Set<Write>();
 export const writesOut = (): Write[] => [...writing];
 // Chained onto the reply before its caller, so the refusal is copied unread.
 function track(reply: Promise<Response>) {
   const write: Write = {
+    seq: ++sent,
     done: reply.then(
       (r) => (r.ok ? null : r.clone().json().catch(() => ({ status: r.status }))),
       (e) => Promise.reject(new NoAnswerError(true, e)),

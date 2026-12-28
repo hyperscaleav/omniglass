@@ -1,6 +1,6 @@
 import { createEffect, createSignal, flush, getOwner, onCleanup, onSettled } from "solid-js";
 import { useBeforeLeave, type BeforeLeaveEventArgs } from "@solidjs/router";
-import { NoAnswerError, writesOut } from "../api/client";
+import { lastWrite, NoAnswerError, writesOut } from "../api/client";
 import type { BladeEdit } from "./blades";
 import { confirmAction } from "./confirm";
 import { pendingConfirm } from "./confirm_store";
@@ -68,8 +68,28 @@ export function notSaved(title: string, e: unknown) {
 }
 
 // For a form that cannot report its own answer: watch the writes it has out.
-export function tellWhenAnswered() {
-  const writes = writesOut().filter((w) => !w.told);
+// Give watch the panel's element and whether its save is out. A write is the
+// panel's when it was sent after the person last pressed something in it, so a
+// save someone else has out is left to its owner.
+export function watchWrites(saving: () => boolean): { watch: (el: HTMLElement) => void; reset: () => void; tell: () => void } {
+  let since = lastWrite();
+  const reset = () => void (since = lastWrite());
+  return {
+    reset,
+    watch: (el) => {
+      // Before the handler that sends, and not once it is out.
+      const mark = () => {
+        if (!saving()) reset();
+      };
+      el.addEventListener("click", mark, true);
+      el.addEventListener("keydown", mark, true);
+    },
+    tell: () => tellWhenAnswered(since),
+  };
+}
+
+function tellWhenAnswered(since: number) {
+  const writes = writesOut().filter((w) => !w.told && w.seq > since);
   if (!writes.length) return;
   writes.forEach((w) => (w.told = true));
   const refused = (e: unknown) => notSaved("Your change was not saved.", e);

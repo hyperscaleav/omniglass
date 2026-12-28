@@ -6,7 +6,7 @@ import Button from "./Button";
 import PanelFooter from "./PanelFooter";
 import { OFFICIAL_NOTES } from "../lib/catalog";
 import SaveError from "./SaveError";
-import { createSlow, tellWhenAnswered, holdUnsaved } from "../lib/leave_guard";
+import { createSlow, watchWrites, holdUnsaved } from "../lib/leave_guard";
 import StillSaving from "./StillSaving";
 import { type BladeController, type BladeDef, BladeEditContext, createEditSlot } from "../lib/blades";
 
@@ -108,13 +108,14 @@ export default function BladeStack(props: {
           const edit = createEditSlot();
           const busy = () => !!edit.primary()?.busy?.();
           const busySlow = createSlow(busy);
+          const writes = watchWrites(busy);
           const waiting = () => edit.slow() || busySlow();
           // The edit slot reports its own late answer; a create form cannot.
           const unsaved = {
             dirty: edit.dirty,
             saving: () => edit.saving() || busy(),
             slow: waiting,
-            left: () => busySlow() && tellWhenAnswered(),
+            left: () => busySlow() && writes.tell(),
           };
           onCleanup(props.controller.hold(ref, unsaved));
           onCleanup(holdUnsaved({ ...unsaved, modal: true }));
@@ -156,6 +157,7 @@ export default function BladeStack(props: {
               {(d) => (
                 <BladeEditContext value={edit}>
                   <aside
+                    ref={writes.watch}
                     data-blade
                     tabindex={-1}
                     role="dialog"

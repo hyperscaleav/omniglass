@@ -7,7 +7,7 @@ import FormActionBar from "./FormActionBar";
 import { FormActionsContext, createFormActions } from "../lib/formactions";
 import { BladeEditContext } from "../lib/blades";
 import { layerStyle } from "../lib/layers";
-import { createSlow, holdUnsaved, tellWhenAnswered } from "../lib/leave_guard";
+import { createSlow, holdUnsaved, watchWrites } from "../lib/leave_guard";
 import StillSaving from "./StillSaving";
 import { DrawerDraftContext, createDrawerDraft } from "../lib/drawerdraft";
 
@@ -47,15 +47,17 @@ export default function Drawer(props: {
   const actions = createFormActions();
   const draft = createDrawerDraft();
   const [asking, setAsking] = createSignal(false);
+  const saving = () => props.open && !!actions.binding()?.busy?.();
+  const writes = watchWrites(saving);
   createEffect(() => props.open, (open) => {
-    if (!open) {
+    if (open) writes.reset();
+    else {
       draft.clear();
       setAsking(false);
     }
   });
-  const saving = () => props.open && !!actions.binding()?.busy?.();
   const slow = createSlow(saving);
-  const left = () => slow() && tellWhenAnswered();
+  const left = () => slow() && writes.tell();
   onCleanup(holdUnsaved({ dirty: () => props.open && draft.dirty(), saving, slow, left, modal: true }));
   const close = () => {
     // A save is out: Escape, the X and a click outside do nothing (#4180),
@@ -78,7 +80,7 @@ export default function Drawer(props: {
       class={["fixed inset-y-0 right-0 z-60 flex w-full flex-col border-l border-base-300 bg-base-100 shadow-2xl", { "max-w-md": !props.wide, "max-w-2xl": !!props.wide }]}
       style={layer()}
     >
-      <div ref={draft.watch} class="contents">
+      <div ref={(el) => { draft.watch(el); writes.watch(el); }} class="contents">
       <header class="flex items-center justify-between gap-3 border-b border-base-300 px-4 py-3">
         <DialogHeading class="min-w-0 flex-1 truncate text-sm font-semibold">{props.title}</DialogHeading>
         <div class="flex flex-none items-center gap-1">

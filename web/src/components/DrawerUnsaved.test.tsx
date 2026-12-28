@@ -223,7 +223,11 @@ describe("a drawer whose save is not answered", () => {
   async function sent() {
     let answer!: (r: Response) => void;
     const wait = new Promise<Response>((r) => (answer = r));
-    serve({ "POST /vendors": () => wait });
+    let other!: (r: Response) => void;
+    const elsewhere = new Promise<Response>((r) => (other = r));
+    serve({ "POST /vendors": () => wait, "POST /products": () => elsewhere });
+    // A save someone else has out, sent before this drawer's.
+    void api.POST("/products", { body: { name: "p" } as never });
     const onCancel = vi.fn();
     const Body = () => {
       const [busy, setBusy] = createSignal(false);
@@ -242,7 +246,7 @@ describe("a drawer whose save is not answered", () => {
     flush();
     expect(screen.queryByText(WAITING)).toBeNull();
     await screen.findByText(WAITING);
-    return { ...m, answer, onCancel };
+    return { ...m, answer, onCancel, other };
   }
 
   for (const [how, close] of [...ways, ["Cancel", () => fireEvent.click(screen.getByRole("button", { name: "Cancel" }))] as const]) {
@@ -262,6 +266,17 @@ describe("a drawer whose save is not answered", () => {
     flush();
     answer(reply({ status: 409, detail: "name taken" }, 409));
     await waitFor(() => expect(titles()).toContain("Your change was not saved."));
+  });
+
+  it("says nothing about a save it did not send", async () => {
+    const { answer, other } = await sent();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    flush();
+    other(reply({ status: 409, detail: "not this drawer's" }, 409));
+    await settle();
+    expect(titles()).toEqual([]);
+    answer(reply({ id: "1" }, 200));
+    await waitFor(() => expect(titles()).toEqual(["Your save went through."]));
   });
 
   it("says nothing more when they stayed for the answer", async () => {
