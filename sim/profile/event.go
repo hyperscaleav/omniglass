@@ -25,6 +25,9 @@ func (b *builder) events(in []event, n names, happens []string) messages {
 	var out messages
 	for _, e := range in {
 		m := message{name: e.Name.s, let: map[string]said{}}
+		if _, given := e.At.keys["on"]; given && len(e.On) == 0 {
+			b.r.say(e.At.on("on"), "on names what the event is sent for: list one, or leave it out")
+		}
 		for _, w := range e.On {
 			if !slices.Contains(happens, w.s) {
 				if len(happens) == 0 {

@@ -27,6 +27,20 @@ func TestAProfileHasAtMost450Lines(t *testing.T) {
 	}
 }
 
+// yaml.v3 ends a line at more than a line feed, so a file could hide lines from
+// the count. A line may end the way Windows ends it.
+func TestALineEndsOnlyOneWay(t *testing.T) {
+	for name, end := range map[string]string{"a lone carriage return": "\r", "U+0085": "\u0085", "U+2028": "\u2028", "U+2029": "\u2029"} {
+		_, err := Load("lamp.yaml", []byte("name: lamp\n# pad"+end+"# pad"+lamp[len("name: lamp"):]))
+		if want := "lamp.yaml:2: a line ends in a line feed here, and this one ends another way"; err == nil || err.Error() != want {
+			t.Errorf("%s: %v, want %s", name, err, want)
+		}
+	}
+	if _, err := Load("lamp.yaml", []byte(strings.ReplaceAll(lamp, "\n", "\r\n"))); err != nil {
+		t.Errorf("a file saved on Windows: %v", err)
+	}
+}
+
 func TestAnExpressionHasAtMost200Characters(t *testing.T) {
 	const from = "status.device.level > 90"
 	long := func(n int) string {

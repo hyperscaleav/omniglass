@@ -11,14 +11,14 @@ import (
 var driftBlock = block{
 	takes: []setting{{name: "path", is: pathOfNumber}, {name: "low", is: aNumber}, {name: "high", is: aNumber}, {name: "step", is: aNumber}, {name: "decimals", is: aNumber}},
 	check: func(s settings) string {
-		_, whole := s["decimals"].(int)
+		decimals, whole := s["decimals"].(int)
 		switch {
 		case s.number("low") >= s.number("high"):
 			return "low should be under high"
 		case s.number("step") <= 0:
 			return "step should be more than 0"
-		case !whole:
-			return "decimals should be a whole number"
+		case !whole || decimals < -1 || decimals > 9:
+			return "decimals should be a whole number from -1 to 9"
 		}
 		return ""
 	},

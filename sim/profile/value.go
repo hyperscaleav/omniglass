@@ -54,6 +54,10 @@ func (n names) ref(r *report, w word, asText bool) value {
 	}
 	switch source {
 	case "request":
+		if len(n.request) == 0 {
+			r.say(w.line, "%s cannot be read here: only the events of a route that sets a field read the request", w.s)
+			return nil
+		}
 		return from(n.request, "field this route sets", func(s scope) any {
 			if asText {
 				return s.request[name].Text

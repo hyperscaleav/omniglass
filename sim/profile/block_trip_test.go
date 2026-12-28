@@ -30,6 +30,7 @@ func TestATripRefusesLinesAndNamesThatCannotWork(t *testing.T) {
 	const with = "      steps:\n        - { use: trip, with: { name: heat, of: status.n, "
 	refusedBlock(t, with+"above: 1, below: 2, starts: hot, ends: cool } }\n", "below should not be over above")
 	refusedBlock(t, with+"above: 2, below: 1, starts: hot, ends: hot } }\n", "starts and ends should be two different names")
+	refusedBlock(t, with+"above: 2, below: 1, starts: event, ends: cool } }\n", "starts cannot be event: the block keeps a note of that name")
 	refusedBlock(t, "      steps:\n        - { use: trip, with: { name: too hot, of: status.n, above: 2, below: 1, starts: hot, ends: cool } }\n",
 		`"name" should be one word of letters, digits and _, not "too hot"`)
 }

@@ -93,12 +93,27 @@ func lineOf(n *yaml.Node, path string) int {
 	return line
 }
 
+// stateNames checks the name of each part of a state path. A path is split at
+// its dots, so a value under any other name could not be read.
+func stateNames(r *report, n *yaml.Node) {
+	if n.Kind != yaml.MappingNode {
+		return
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if k := n.Content[i]; !identifier.MatchString(k.Value) {
+			r.say(k.Line, "a name in state is letters, digits and _, and starts with no digit, not %q", k.Value)
+		}
+		stateNames(r, n.Content[i+1])
+	}
+}
+
 // group is a node that must be a tree of settings, empty when it is not.
 func group(r *report, n *yaml.Node, what string) map[string]any {
 	if n == nil {
 		return map[string]any{}
 	}
 	if m, ok := tree(r, n).(map[string]any); ok {
+		stateNames(r, n)
 		return m
 	}
 	r.say(n.Line, "%q should be a group of names and values", what)
@@ -133,12 +148,18 @@ var protocols = []string{"http", "snmp", "websocket", "icmp"}
 
 func (b *builder) faces(in []face, s *spec.Spec) {
 	var oids []func(spec.Component) []surface.OID
-	names, routes := map[string]bool{}, map[string]bool{}
+	names, routes, served := map[string]bool{}, map[string]bool{}, false
 	for _, f := range in {
 		if names[f.Name.s] {
 			b.r.say(f.Name.line, "two faces are named %s", f.Name.s)
 		}
 		names[f.Name.s] = true
+		if f.Protocol.s == "http" {
+			if served {
+				b.r.say(f.At.line, "a profile has one http face: its routes would be served on every one")
+			}
+			served = true
+		}
 		i := b.face(f)
 		s.Interfaces = append(s.Interfaces, i)
 		if err := wire.ValidateInterfaces(s.Interfaces); err != nil {

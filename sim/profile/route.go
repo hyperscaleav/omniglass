@@ -83,7 +83,7 @@ func (b *builder) action(rt route, out *spec.HTTPRoute) {
 		fields = append(fields, b.field(f)...)
 	}
 	events := b.events(rt.Events, n, nil)
-	answer := n.value(b.r, rt.Answer)
+	answer := names{state: b.state}.value(b.r, rt.Answer)
 	if len(rt.Set) == 0 {
 		b.fixed[rt.Match.s] = writes
 		out.Handle = func(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {

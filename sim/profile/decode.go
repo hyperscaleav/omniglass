@@ -55,11 +55,19 @@ var (
 // yamlLine is the line yaml.v3 names in an error of its own.
 var yamlLine = regexp.MustCompile(`^yaml: line (\d+): (.*)$`)
 
+// oddLineEnd is what YAML also ends a line at, which would hide lines from the
+// count.
+var oddLineEnd = regexp.MustCompile(`[\r\x{85}\x{2028}\x{2029}]`)
+
 // parse reads the file as one YAML document and refuses the parts of YAML a
 // profile does not use. It returns nil when there is nothing to read further.
 func parse(r *report, data []byte) *yaml.Node {
 	if n := lineCount(data); n > MaxLines {
 		r.say(MaxLines+1, "a profile has at most %d lines, and this one has %d: move behavior into a Go block", MaxLines, n)
+		return nil
+	}
+	if at := oddLineEnd.FindIndex(bytes.ReplaceAll(data, []byte("\r\n"), []byte(" \n"))); at != nil {
+		r.say(1+bytes.Count(data[:at[0]], []byte("\n")), "a line ends in a line feed here, and this one ends another way")
 		return nil
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(data))

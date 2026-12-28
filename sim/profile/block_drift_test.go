@@ -45,5 +45,7 @@ func TestADriftRefusesABandThatCannotWork(t *testing.T) {
 	const with = "      steps:\n        - { use: drift, with: { path: status.n, low: 0, "
 	refusedBlock(t, with+"high: 0, step: 1, decimals: 0 } }\n", "low should be under high")
 	refusedBlock(t, with+"high: 9, step: 0, decimals: 0 } }\n", "step should be more than 0")
-	refusedBlock(t, with+"high: 9, step: 1, decimals: 0.5 } }\n", "decimals should be a whole number")
+	refusedBlock(t, with+"high: 9, step: 1, decimals: 0.5 } }\n", "decimals should be a whole number from -1 to 9")
+	refusedBlock(t, with+"high: 9, step: 1, decimals: 400 } }\n", "decimals should be a whole number from -1 to 9")
+	refusedBlock(t, with+"high: 9, step: 1, decimals: -400 } }\n", "decimals should be a whole number from -1 to 9")
 }

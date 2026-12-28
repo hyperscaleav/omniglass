@@ -18,6 +18,8 @@ var tripBlock = block{
 			return "below should not be over above"
 		case s.text("starts") == s.text("ends"):
 			return "starts and ends should be two different names"
+		case s.text("starts") == "event":
+			return "starts cannot be event: the block keeps a note of that name"
 		}
 		return ""
 	},
