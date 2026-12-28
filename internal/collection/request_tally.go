@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -13,9 +14,9 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/obsstat"
 )
 
-// The outpost's request tally (#1639): the outpost half of the closed loop a scale
-// lab reconciles against what each simulated endpoint observed. A transport
-// counts a connection when the connect (and any TLS handshake) succeeds and a
+// The outpost's request tally (#1639, poll run times #4155): the outpost half
+// of the closed loop a scale lab reconciles against what each simulated
+// endpoint observed. A transport counts a connection when the connect (and any TLS handshake) succeeds and a
 // request where its bytes leave the outpost: an http request once its connection
 // is up, an snmp datagram once the socket took it. A tally is plain counters,
 // injected through the outpost's config, never a package global, and never
@@ -111,6 +112,8 @@ type RequestTally struct {
 	batchesDropped      atomic.Int64
 	queueDepth          gaugeTally
 	busyWorkers         gaugeTally
+	// pollRuns times each poll run whole, by protocol (#4155).
+	pollRuns [tallyTransportCount]obsstat.LatencyHistogram
 }
 
 // NewRequestTally returns an empty tally started now.
@@ -162,6 +165,29 @@ func (t *RequestTally) BatchDropped() {
 	if t != nil {
 		t.batchesDropped.Add(1)
 	}
+}
+
+// PollRan times one poll run under the protocol its endpoint's transport
+// speaks, once however many requests the run made. A transport with no
+// protocol in the lab (icmp, serial) is not counted.
+func (t *RequestTally) PollRan(transport string, took time.Duration) {
+	if t == nil {
+		return
+	}
+	protocol, ok := SimProtocolOf(transport)
+	if !ok {
+		return
+	}
+	if tr := slices.Index(tallyTransportNames[:], protocol); tr >= 0 {
+		t.pollRuns[tr].Record(took)
+	}
+}
+
+// PollRunTimes is one protocol's poll run times, as histogram bucket counts
+// (see obsstat.LatencyHistogram).
+type PollRunTimes struct {
+	Transport string   `json:"transport"`
+	Latency   []uint64 `json:"latency"`
 }
 
 // SetQueueDepth reports the depth of the queue of work due and not started.
@@ -251,6 +277,8 @@ type RequestTallySnapshot struct {
 	BatchesDropped      int64           `json:"batches_dropped"`
 	QueueDepth          *GaugeReading   `json:"queue_depth,omitempty"`
 	BusyWorkers         *GaugeReading   `json:"busy_workers,omitempty"`
+	// PollRuns carries the protocols that had a poll run.
+	PollRuns []PollRunTimes `json:"poll_runs,omitempty"`
 }
 
 // Snapshot reads the whole tally.
@@ -270,6 +298,11 @@ func (t *RequestTally) Snapshot(at time.Time) RequestTallySnapshot {
 	s.BatchesDropped = t.batchesDropped.Load()
 	s.QueueDepth = t.queueDepth.read()
 	s.BusyWorkers = t.busyWorkers.read()
+	for tr := range tallyTransportCount {
+		if h := t.pollRuns[tr].Counts(); len(h) > 0 {
+			s.PollRuns = append(s.PollRuns, PollRunTimes{Transport: tr.String(), Latency: h})
+		}
+	}
 	return s
 }
 

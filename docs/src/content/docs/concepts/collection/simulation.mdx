@@ -462,6 +462,9 @@ loss.
 The outpost tallies http, snmp and tcp reachability requests. Its held sessions and streams are
 not tallied, so their side of the bracket is the simulator's alone.
 
+The same tally carries how long the outpost's poll runs took, per protocol, which the scale lab's
+[speed check](/developer/contributing/lab/measuring/#checking-against-the-baseline) reads.
+
 ### In the outpost's own process
 
 `omniglass outpost run --simulate` runs the same simulator inside the outpost's process, the two side

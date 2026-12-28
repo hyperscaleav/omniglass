@@ -28,3 +28,8 @@
   outpost-lane sample named with a NUL failed the unmatched record upsert and, with it, the batch's one
   transaction. Fix: only a name the lane's catalog holds is remembered (bounded at 32 per row), and
   a received identity is held to `driver.ValidIdentity` before it reaches a read or the unmatched records.
+- **Fifth instance (#4188):** an operator's write (a vendor's or a notification type's label) with a
+  NUL answered 500. Fix: one check on every operation with a JSON body refuses it with a 422 naming
+  the field (`refuseZeroBytes`, internal/api/zero_byte.go). A route that takes device readings is
+  marked `keepZeroBytes`, so storage still replaces rather than refuses. A write path that is not a
+  Huma JSON body is not covered by it.

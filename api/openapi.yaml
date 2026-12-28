@@ -13193,6 +13193,23 @@ components:
         - samples
         - took_ms
       type: object
+    PollRunTimes:
+      additionalProperties: false
+      properties:
+        latency:
+          items:
+            format: int64
+            minimum: 0
+            type: integer
+          type:
+            - array
+            - "null"
+        transport:
+          type: string
+      required:
+        - transport
+        - latency
+      type: object
     PortBody:
       additionalProperties: false
       description: What a cable plugs into on a component, such as port ge2 of a switch or outlet 3 of a power unit, found by its driver in what the device reports and holding every value reported under its name.
@@ -15606,6 +15623,12 @@ components:
           $ref: "#/components/schemas/GaugeReading"
         outpost:
           type: string
+        poll_runs:
+          items:
+            $ref: "#/components/schemas/PollRunTimes"
+          type:
+            - array
+            - "null"
         queue_depth:
           $ref: "#/components/schemas/GaugeReading"
         started:

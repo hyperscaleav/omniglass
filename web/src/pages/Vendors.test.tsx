@@ -5,7 +5,7 @@ import Vendors from "./Vendors";
 import { type Vendor } from "../lib/vendors";
 import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
-import { serve, type Table } from "../testing/server";
+import { reply, serve, type Table } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
 
 // Vendors is the manufacturer catalog on the flat FlatList surface (the
@@ -193,6 +193,20 @@ describe("Vendors identity column", () => {
 // leads, the handle follows it, and a hand-edited handle is the operator's from
 // then on. Vendors used to make the operator type the kebab first, unaided.
 describe("Vendors create form identity", () => {
+  // #4185: with no answer, the form says so and that the save may have landed.
+  it("says a create with no answer may have been saved, and a refusal in the server's words", async () => {
+    const { server } = await mount(admin, { "POST /vendors": () => Promise.reject(new TypeError("Failed to fetch")) });
+    fireEvent.click(screen.getByRole("button", { name: /new vendor/i }));
+    fireEvent.input(screen.getByLabelText(/^Label/), { target: { value: "Offline" } });
+    fireEvent.click(screen.getByRole("button", { name: /^create/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The server could not be reached. This may or may not have been saved. Check before you try again.",
+    );
+    server.set("POST /vendors", () => reply({ title: "Conflict", status: 409, detail: "vendor name already exists" }, 409));
+    fireEvent.click(screen.getByRole("button", { name: /^create/i }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("vendor name already exists"));
+  });
+
   it("derives the handle from the label until the operator edits the handle", async () => {
     await mount();
     fireEvent.click(screen.getByRole("button", { name: /new vendor/i }));
