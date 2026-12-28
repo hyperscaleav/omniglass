@@ -187,8 +187,11 @@ retention window applies. The rows live in a table of their own, `health_transit
 
 - **Who has rows.** Components and systems. A location has only the changes from before that table
   existed: nothing new is written for it.
-- **The order never depends on a clock.** The database numbers the rows. When a server's clock steps back, the
-  next row takes the time of the one before it, so no stretch of time comes out negative.
+- **The order never depends on a clock.** The database numbers the rows as they happen.
+- **A stored time is never changed.** It is what the server's clock said, even if the clock was wrong. When the history
+  is read, a row's time is the earliest one stored on it or on any later row of the same owner, so no stretch of time
+  comes out negative. A change stored with a time in the future reads as happening when the next change did. A
+  change stored too early pulls the ones before it back to its own time, until its time is corrected.
 - **Deleting an owner deletes its history.**
 
 The same write puts the same row on the [property lane](/concepts/telemetry/properties/), as a `health` series with

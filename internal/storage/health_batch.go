@@ -118,8 +118,9 @@ type healthRecord struct {
 // again, as recordHealth does, which costs nothing when the caller holds them.
 //
 // The same statement writes a component's or a system's row to health_transition
-// too (#4170), the record that is kept for good, so the two never part. Every
-// reader still reads property. A location's goes to property alone: it is to
+// too (#4170), the record that is kept for good, at the same time, so the two
+// never part. The time is the clock's, right or wrong: healthHistory makes sense
+// of it, and nothing changes it. Every reader still reads property. A location's goes to property alone: it is to
 // have no health of its own (#4173).
 func recordHealthMany(ctx context.Context, q txQuerier, ownerKind string, recs []healthRecord) error {
 	if len(recs) == 0 {
@@ -152,13 +153,8 @@ func recordHealthMany(ctx context.Context, q txQuerier, ownerKind string, recs [
 		return err
 	}
 	owner := ownerArcColumn(ownerKind, "x.o")
-	// A row in the kept record is never earlier than its owner's last one there,
-	// so a server clock that steps back leaves no stretch of negative length. The
-	// row in property takes the same time. It is looked up for a changed owner
-	// alone, one index probe.
-	ts, keep := "clock_timestamp()", ""
+	keep := ""
 	if healthKept(ownerKind) {
-		ts = fmt.Sprintf(`greatest(clock_timestamp(), (select max(h.ts) from health_transition h where h.%s = %s))`, col, owner)
 		keep = fmt.Sprintf(`, kept as (
 			insert into health_transition (ts, owner_kind, %s, value, cause, root_alarm_id)
 			select ts, $1::text, owner, v, c, r from moved order by n)`, col)
@@ -166,7 +162,7 @@ func recordHealthMany(ctx context.Context, q txQuerier, ownerKind string, recs [
 	// The same transition rule recordHealth states, per row: no previous row
 	// or a different one writes; the same value, cause and root write nothing.
 	sql := fmt.Sprintf(`with moved as materialized (
-			select x.n, %[2]s as owner, x.v, x.c, x.r::uuid as r, %[3]s as ts
+			select x.n, %[2]s as owner, x.v, x.c, x.r::uuid as r, clock_timestamp() as ts
 			from unnest($4::text[], $5::text[], $6::text[], $7::text[]) with ordinality as x(o, v, c, r, n)
 			where not exists (select 1 from (
 				select value #>> '{}' as v, cause as c, root_alarm_id as r from property
@@ -174,10 +170,10 @@ func recordHealthMany(ctx context.Context, q txQuerier, ownerKind string, recs [
 				  and provenance = 'calculated'
 				order by id desc
 				limit 1) last
-				where (last.v, last.c, last.r) is not distinct from (x.v, x.c, x.r::uuid)))%[4]s
+				where (last.v, last.c, last.r) is not distinct from (x.v, x.c, x.r::uuid)))%[3]s
 		insert into property (ts, owner_kind, %[1]s, property_type_id, instance, value, provenance, source_rule, cause, root_alarm_id)
 		select ts, $1::text, owner, (select id from property_type_in_effect() property_type where name = $2::text), '', to_jsonb(v), 'calculated', $3::text, c, r
-		from moved order by n`, col, owner, ts, keep)
+		from moved order by n`, col, owner, keep)
 	if _, err := q.Exec(ctx, sql, ownerKind, healthKey, healthRule, ids, values, words, roots); err != nil {
 		return fmt.Errorf("storage: record health of %d %ss: %w", len(recs), ownerKind, err)
 	}

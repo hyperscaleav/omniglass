@@ -8,8 +8,10 @@
 -- read.
 --
 -- id orders the rows of one owner: the health write holds that owner's lock from
--- before the id is taken until it commits. ts never goes back from one row to the
--- next, whatever the server's clock does, so (ts, id) is the same order.
+-- before the id is taken until it commits. ts is what the server's clock said and
+-- is never changed, so after a clock step it can disagree with that order. A
+-- reader takes the earliest ts among a row and its owner's later rows
+-- (healthHistory in internal/storage).
 --
 -- An owner is a component, a system, a location, or the fleet, which is one owner
 -- and so has no id. Nothing writes a location's or the fleet's rows yet: a
@@ -45,11 +47,12 @@ CREATE TABLE IF NOT EXISTS public.health_transition (
         AND (root_alarm_id IS NULL OR cause IS NOT NULL))
 );
 
--- One index an owner kind: an owner's newest row, its rows in a stretch of time,
--- and the rows that go when it is deleted.
-CREATE INDEX IF NOT EXISTS health_transition_component_idx ON public.health_transition (component_id, ts, id) WHERE component_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS health_transition_system_idx ON public.health_transition (system_id, ts, id) WHERE system_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS health_transition_location_idx ON public.health_transition (location_id, ts, id) WHERE location_id IS NOT NULL;
+-- One index an owner kind, in the order the rows were written: an owner's newest
+-- row, the rows that go when it is deleted, and a stretch of time, which is found by
+-- walking back from the newest row, so ts is in the index too.
+CREATE INDEX IF NOT EXISTS health_transition_component_idx ON public.health_transition (component_id, id) INCLUDE (ts) WHERE component_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS health_transition_system_idx ON public.health_transition (system_id, id) INCLUDE (ts) WHERE system_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS health_transition_location_idx ON public.health_transition (location_id, id) INCLUDE (ts) WHERE location_id IS NOT NULL;
 
 -- migrate:down
 

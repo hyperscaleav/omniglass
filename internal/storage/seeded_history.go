@@ -261,12 +261,11 @@ func keepSeededHealth(ctx context.Context, tx pgx.Tx, source, col string, o seed
 			union all
 			select true, id, ts, value, cause, root_alarm_id from own
 		), ordered as (
-			select *, (value, cause, root_alarm_id) is not distinct from (lag(value) over w, lag(cause) over w, lag(root_alarm_id) over w) as same,
-				max(ts) over w as reached
+			select *, (value, cause, root_alarm_id) is not distinct from (lag(value) over w, lag(cause) over w, lag(root_alarm_id) over w) as same
 			from series window w as (order by is_own, id)
 		)
 		insert into health_transition (ts, owner_kind, %[1]s, value, cause, root_alarm_id)
-		select reached, $4::text, $1::uuid, value, cause, root_alarm_id from ordered where not same order by is_own, id`, col),
+		select ts, $4::text, $1::uuid, value, cause, root_alarm_id from ordered where not same order by is_own, id`, col),
 		o.id, healthKey, source, o.kind); err != nil {
 		return fmt.Errorf("storage: land seeded health %s/%s in the kept record: %w", o.kind, o.id, err)
 	}

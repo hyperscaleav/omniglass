@@ -783,9 +783,10 @@ func (p *PG) recomputeMovedLocation(ctx context.Context, q txQuerier, moved owne
 // (now()). Two rows written in one transaction would otherwise share a timestamp,
 // and a slow transaction would stamp its transition before transitions that were recorded
 // while it ran, which is exactly backwards for a record whose whole job is saying
-// WHEN something changed. For a component or a system it is never earlier than the
-// owner's last row (recordHealthMany), so ts and the identity id agree on the
-// order even when the server's clock steps back, and the reads below take the id.
+// WHEN something changed. The clock can still step, so the order is the id's,
+// which the database gives out under the owner's lock (closing #801 for health),
+// and the reads below take it. health_transition's times are read back through
+// healthHistory, which keeps them in that order.
 //
 // The first value for an owner is always recorded, even Healthy. An owner whose
 // history starts at its first health-relevant write has a defined beginning; the
