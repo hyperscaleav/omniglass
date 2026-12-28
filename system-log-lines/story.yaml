@@ -1,0 +1,26 @@
+title: A service's log line lands on the system
+description: A service posts a log line about a room, and the line lands on that room's system, naming the service.
+steps:
+  - goto: /systems/hq-huddle-room-1?tab=timeline
+    caption: Huddle 1 is a system. A service can report on it without being part of it.
+  - cli: { run: node e2e/stories/room-notices.mjs, shows: '202' }
+    caption: A service that manages the room posts a log line about it, by the room's id.
+  - reload: true
+    caption: The line is about the room, so it lands on the room's system.
+  - click: '[data-testid="timeline-lane-properties"]'
+    caption: Fold the Properties lane to make room.
+  - click: '[data-testid="timeline-lane-metrics"]'
+    caption: And the Metrics lane.
+  - click: '[data-testid="timeline-logs-row"] [role="button"] >> nth=-1'
+    caption: Open the mark on the Logs lane.
+  - wait: { text: Meeting ended early }
+    caption: The system's Timeline holds the line and names the service it came through.
+    poster: true
+    hold: 2500
+  - goto: /components/hq-room-notices?tab=timeline
+    caption: The service's own page
+  - click: '[data-testid="timeline-lane-commands"]'
+    caption: Fold the Commands lane.
+  - wait: { selector: 'text=Meeting ended early' }
+    caption: still lists the line, under what it reported on others, with the system it is about.
+    hold: 2000
