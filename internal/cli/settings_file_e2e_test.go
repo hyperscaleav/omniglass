@@ -3,7 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"context"
-	"net"
+	"encoding/json"
 	"net/http"
 	"os"
 	"os/exec"
@@ -73,15 +73,10 @@ func TestServerBinaryStartsWithAGoodSettingsFile(t *testing.T) {
 	if out, err := migrate.CombinedOutput(); err != nil {
 		t.Fatalf("migrate: %v\n%s", err, out)
 	}
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := l.Addr().String()
-	_ = l.Close()
-
+	ready := filepath.Join(t.TempDir(), "ready.json")
 	ctx, cancel := context.WithCancel(t.Context())
-	cmd, _ := serverCmd(ctx, t, bin, dsn, addr, "retention: {metric_days: 30}\nui: {theme: omniglass-light}\n")
+	cmd, _ := serverCmd(ctx, t, bin, dsn, "127.0.0.1:0", "retention: {metric_days: 30}\nui: {theme: omniglass-light}\n")
+	cmd.Env = append(cmd.Env, "OMNIGLASS_READY_FILE="+ready)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := cmd.Start(); err != nil {
@@ -99,12 +94,21 @@ func TestServerBinaryStartsWithAGoodSettingsFile(t *testing.T) {
 
 	deadline := time.After(90 * time.Second)
 	for {
-		resp, err := http.Get("http://" + addr + "/api/v1/auth/status")
-		if err == nil {
-			_ = resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				return
+		// The server writes the ready file, with the port it bound, once it
+		// is listening.
+		var report struct {
+			Addr string `json:"addr"`
+		}
+		if b, err := os.ReadFile(ready); err == nil && json.Unmarshal(b, &report) == nil {
+			resp, err := http.Get("http://" + report.Addr + "/api/v1/auth/status")
+			if err != nil {
+				t.Fatalf("the server said it was ready and did not answer: %v", err)
 			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("auth status = %d", resp.StatusCode)
+			}
+			return
 		}
 		select {
 		case err := <-exited:

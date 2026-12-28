@@ -41,6 +41,8 @@ func TestLoadFileRefusesABadValue(t *testing.T) {
 		{"unknown queue", "capacity: {plan_limit: {max_utilization: {nope: 0.5}}}", `capacity.plan_limit: max_utilization names "nope", which is not a measured queue`},
 		{"wrong type inside a setting", "capacity: {plan_limit: {max_systems: many}}", "capacity.plan_limit: max_systems: expected integer"},
 		{"unknown key", "ui: {thme: omniglass-light}", "ui.thme: there is no setting with this name"},
+		{"capitals in a nested key", "capacity: {plan_limit: {Max_Utilization: {outbox: 0.5}}}", "capacity.plan_limit: max_utilization cannot name outbox"},
+		{"document after a document end", "ui: {theme: omniglass-light}\n---\n---\nui: {theme: purple}", "holds more than one YAML document"},
 		{"unknown section", "retension: {metric_days: 5}", "retension: there is no settings section with this name"},
 		{"empty unknown section", "retension:", "retension: there is no settings section with this name"},
 		{"no value", "retention:\n  metric_days:", "retention.metric_days: has no value"},
@@ -98,6 +100,7 @@ nosuch: {a: 1}
 func TestLoadFileNeverPrintsAValue(t *testing.T) {
 	const secret = "hunter2sekrit"
 	for name, body := range map[string]string{
+		"comma for colon":  "assistant: {key_secret, " + secret + "}",
 		"wrong type":       "sso: {client_secret: [" + secret + "]}",
 		"not in the list":  "assistant: {provider: " + secret + "}",
 		"address list":     `notification: {egress_allow: ["https://u:` + secret + `@host"]}`,
@@ -120,7 +123,7 @@ func TestLoadFileNeverPrintsAValue(t *testing.T) {
 
 func TestLoadFileAcceptsAGoodFile(t *testing.T) {
 	for _, body := range []string{
-		"", "# nothing set\n", "retention:\n", "---\nui: {theme: omniglass-light}\n",
+		"", "# nothing set\n", "retention:\n", "---\nui: {theme: omniglass-light}\n", "ui: {theme: omniglass-light}\n---\n", "ui: {}\n---\n# the end\n",
 		`{"retention": {"metric_days": 30}, "label": {"acronyms": ["AV"]}}`,
 		"capacity: {plan_limit: {max_utilization: {ingest: 0.9}, max_systems: 500}}\nagent: {tools: {get-alarm: never}, roles: {viewer: {read: ask}}}\nnotification: {egress_allow: [10.0.0.0/8, chat.corp.example]}\n",
 	} {

@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -173,8 +174,15 @@ var valueChecks = map[string]func(any) []problem{
 	// A plan limit's utilization ceilings (#3281) name measured queues and are
 	// above zero: a ceiling of 0 would refuse every write that loads the queue.
 	"capacity.plan_limit": func(v any) []problem {
-		pl, _ := v.(map[string]any)
-		ceilings, _ := pl["max_utilization"].(map[string]any)
+		// Decoded as the server will read it, which takes a field's name in
+		// any capitals.
+		var pl struct {
+			MaxUtilization map[string]any `json:"max_utilization"`
+		}
+		if b, err := json.Marshal(v); err == nil {
+			_ = json.Unmarshal(b, &pl) // the schema reports a wrong type
+		}
+		ceilings := pl.MaxUtilization
 		var out []problem
 		for _, name := range slices.Sorted(maps.Keys(ceilings)) {
 			known := false

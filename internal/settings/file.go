@@ -46,16 +46,24 @@ func LoadFile(path string) (Doc, error) {
 // parseFile is the pure half of LoadFile: the document, or what is wrong.
 func parseFile(b []byte) (Doc, []string) {
 	dec := yaml.NewDecoder(bytes.NewReader(b))
-	var top, more any
+	var top any
 	if err := dec.Decode(&top); err != nil && !errors.Is(err, io.EOF) {
 		return nil, []string{yamlProblem(err)}
 	}
-	switch err := dec.Decode(&more); {
-	case errors.Is(err, io.EOF):
-	case err != nil:
-		return nil, []string{yamlProblem(err)}
-	default:
-		return nil, []string{"the file holds more than one YAML document, and only the first would be read: remove the --- line"}
+	// An empty document after a closing --- is nothing; anything in a later
+	// one would be silently left out.
+	for {
+		var more any
+		err := dec.Decode(&more)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, []string{yamlProblem(err)}
+		}
+		if more != nil {
+			return nil, []string{"the file holds more than one YAML document, and only the first would be read: remove the --- line"}
+		}
 	}
 	doc := Doc{}
 	if top == nil {
@@ -82,6 +90,12 @@ func parseFile(b []byte) (Doc, []string) {
 		doc[ns] = keys
 		patch := map[string]any{}
 		for _, key := range slices.Sorted(maps.Keys(keys)) {
+			// A name with no value that is no setting's may be the value
+			// itself, typed after a comma where the colon goes.
+			if _, known := indexSettingFields()[ns][key]; !known && keys[key] == nil {
+				bad = append(bad, ns+": a name with no value is not a setting here (name not shown)")
+				continue
+			}
 			name := ns + "." + printableName(key)
 			v, err := jsonShape(keys[key])
 			if err != nil {
