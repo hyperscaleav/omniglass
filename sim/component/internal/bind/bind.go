@@ -105,6 +105,49 @@ func DriftWhole(name string, every time.Duration, path string, band behave.Band)
 	}
 }
 
+// CycleNext is what a request to switch something on, off or cycle writes
+// now: the state to hold at once and the unix second the cycle ends at (zero
+// for none). A request for on or off holds that state and ends any cycle
+// under way. The cycle word (a PDU's "reboot", a switch's "cycle") cuts the
+// thing now and marks when it comes back, delay ahead.
+func CycleNext(state, cycleWord string, now time.Time, delay time.Duration) (next string, until int64) {
+	if state == cycleWord {
+		return "off", now.Add(delay).Unix()
+	}
+	return state, 0
+}
+
+// CycleBack is the tick that brings back what a cycle cut once its mark has
+// passed (CycleNext), each second, so a poll sees the thing off for about the
+// delay and then on. count says how many things the component holds now and
+// most how many its largest model holds (the paths the tick may write); state
+// and until are the paths of thing i. extra says what else changes when thing
+// i comes back, and extraWrites the paths it writes. A mark that has ended
+// (0) is never acted on, so a thing switched off by hand after a cycle stays
+// off.
+func CycleBack(name string, most int, count func(spec.Component) int, state, until func(i int) string,
+	extraWrites []string, extra func(d spec.Component, c spec.TickContext, i int) []surface.Change) spec.Tick {
+	writes := append([]string(nil), extraWrites...)
+	for i := range most {
+		writes = append(writes, state(i), until(i))
+	}
+	return spec.Tick{
+		Name: name, Interval: Seconds(1), Writes: writes,
+		Run: func(d spec.Component, c spec.TickContext) []surface.Change {
+			var out []surface.Change
+			for i := range count(d) {
+				if mark := spec.Int64(d, until(i)); mark > 0 && c.Now.Unix() >= mark {
+					out = append(out, surface.Change{Path: state(i), Value: "on"}, surface.Change{Path: until(i), Value: int64(0)})
+					if extra != nil {
+						out = append(out, extra(d, c, i)...)
+					}
+				}
+			}
+			return out
+		},
+	}
+}
+
 // NVPRoom is the NVP room surface (sim/surface/nvp) over the component's own state:
 // the input and the scene it reads are the paths the surface names, and the
 // changes a command reports are applied by the engine, so the surface's own Set

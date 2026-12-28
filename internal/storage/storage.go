@@ -249,8 +249,9 @@ type Gateway interface {
 	// ListRoles returns every role, for building the in-process role index.
 	ListRoles(ctx context.Context) ([]Role, error)
 	// ListAuditLog returns recent audit rows (newest first) for the audit read
-	// surface, resolving actor and real-actor usernames.
-	ListAuditLog(ctx context.Context, f AuditFilter) ([]AuditEntry, error)
+	// surface, resolving actor and real-actor usernames. The log is fleet-wide, so
+	// read must be an all-scope set (ErrAuditForbidden otherwise).
+	ListAuditLog(ctx context.Context, f AuditFilter, read scope.Set) ([]AuditEntry, error)
 	// WriteAuthEventFor records an auth event (login, logout, revoke) in the audit
 	// trail with optional target attribution, off the read/no-tx auth paths.
 	WriteAuthEventFor(ctx context.Context, actorID, verb, resource, resourceID string) error
@@ -847,6 +848,10 @@ type Gateway interface {
 	// PruneRecords is retention for the records a service reported that were
 	// never linked to anything: with all they sent, once silent since before.
 	PruneRecords(ctx context.Context, before time.Time, limit int) (int64, error)
+	// PruneUnmatchedRecords takes the records not heard since before off their
+	// services' unmatched lists, and lets go of those no link ever named that
+	// keep nothing, up to limit rows at once.
+	PruneUnmatchedRecords(ctx context.Context, before time.Time, limit int) (int64, error)
 	// ComparedRecordFields is the fields kept with each record a service
 	// reports, for the ingest to keep beside its catalog.
 	ComparedRecordFields(ctx context.Context) (map[string]bool, error)

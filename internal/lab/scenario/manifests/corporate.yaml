@@ -88,8 +88,10 @@ standards:
     # each its own endpoint on the bar. The people counter's raw-TCP control
     # band is the one that answers the head-count (#2757), beside its http API.
     # The PDU's switching API joins its SNMP agent (#2915), so a console can
-    # reboot an outlet and watch what it feeds go dark and come back.
-    control: [video-bar, people-counter, power]
+    # reboot an outlet and watch what it feeds go dark and come back. The
+    # switch's web API joins its SNMP agent too (#4168), so a console can turn
+    # a port's power off and on and watch the camera on it go dark.
+    control: [video-bar, people-counter, power, network-switch]
     # The rack's PDU powers the rack (#2915), outlet by outlet as its load
     # already reads it: the video chain, the processors, the amplifier. Each
     # line is a power dependency the seed records on the fed components, and

@@ -46,7 +46,7 @@ beforeEach(() => {
       return json({ id: uuidFor("conv-1"), name: "conv-1", message_count: 0, created_at: "", updated_at: "" }, 201);
     }
     if (req.url.includes(":run")) return runReply(body);
-    if (req.url.endsWith("/auth/me")) return json({ principal: { id: "p", kind: "human" }, permissions: [">"], grants: [] });
+    if (req.url.endsWith("/auth/me")) return json({ principal: { id: "p", kind: "human" }, permissions: [">"], fleet_permissions: [">"], grants: [] });
     if (req.url.endsWith("/secret-types")) {
       return json({ secret_types: [{ id: uuidFor("snmp-community"), name: "snmp-community", label: "SNMP community", fields: [{ name: "community", secret: true }] }] });
     }

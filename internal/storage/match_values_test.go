@@ -129,8 +129,7 @@ func TestAnAgedRecordLetsGoOfItsValues(t *testing.T) {
 	r.landValues("12.5", "1.0")
 	_, err := r.conn.Exec(r.ctx, `update unmatched_record set last_heard_at = now() - interval '8 days'`)
 	r.must(err)
-	// Another record's batch holds the service to its bound and age.
-	r.hears("cloud", "ucc-device-id", "d2", "serial-number=SN2")
+	r.expire(100)
 	if n := r.keptValues(); n != 0 {
 		t.Errorf("%d values kept after the record aged out, want 0", n)
 	}
@@ -145,10 +144,11 @@ func readingLabel(got []storage.RecordReading, key string) string {
 	return ""
 }
 
-// A record past the unmatched list that is not heard for the list's age goes,
+// A record past the unmatched list that is not heard for its time to live goes,
 // with its fields, so a big service's records do not grow forever. One heard
-// again stays, and so does a linked one however long it is quiet.
-func TestARecordNotHeardForTheAgeGoes(t *testing.T) {
+// again stays, and so does a linked one however long it is quiet. A landing
+// lets none go: the timed pass does (#3773).
+func TestARecordNotHeardForItsTimeToLiveGoes(t *testing.T) {
 	t.Parallel()
 	r := &matchRig{heardRig: newHeardRig(t)}
 	r.product("platform", managingSpec)
@@ -164,50 +164,23 @@ func TestARecordNotHeardForTheAgeGoes(t *testing.T) {
 	// any of the three for longer than the list keeps a record.
 	_, err := r.conn.Exec(r.ctx, `delete from unmatched_record where value in ('d1', 'd4')`)
 	r.must(err)
-	_, err = r.conn.Exec(r.ctx, `update service_record set heard_at = now() - $1::interval - interval '1 hour'`, storage.UnmatchedMaxAge.String())
-	r.must(err)
-	// d4 is heard again, and another record's batch runs the age pass.
+	r.quiet()
+	// d4 is heard again, and another record's batch lands.
 	r.hears("cloud", "ucc-device-id", "d4", "serial-number=SN4")
 	r.hears("cloud", "ucc-device-id", "d3", "serial-number=SN3")
-	kept := map[string]bool{}
-	rows, err := r.conn.Query(r.ctx, `select value from service_record`)
-	r.must(err)
-	for rows.Next() {
-		var v string
-		r.must(rows.Scan(&v))
-		kept[v] = true
+	if !r.has("d1") {
+		t.Fatal("a landing let d1 go, which the timed pass does")
 	}
-	r.must(rows.Err())
-	if kept["d1"] || !kept["d2"] || !kept["d3"] || !kept["d4"] {
-		t.Errorf("kept %v, want d2 (linked), d3 and d4 (heard), and not d1", kept)
+	r.expire(100)
+	if r.has("d1") || !r.has("d2") || !r.has("d3") || !r.has("d4") {
+		t.Errorf("kept d1 %v, d2 %v, d3 %v, d4 %v, want d2 (linked), d3 and d4 (heard), and not d1",
+			r.has("d1"), r.has("d2"), r.has("d3"), r.has("d4"))
 	}
 	if n := r.count(`select count(*) from service_record_field where value = 'd1'`); n != 0 {
 		t.Errorf("d1 kept %d fields, want none", n)
 	}
 	// d4 was kept, not let go and made again: what the match found stays.
 	r.wantFound("heard again", "cloud", "d4", storage.MatchNone, 0)
-}
-
-// One pass lets go of a bounded number of aged records, so it never holds a
-// long lock; the next pass takes the rest.
-func TestAgedRecordsGoInBatches(t *testing.T) {
-	t.Parallel()
-	r := &matchRig{heardRig: newHeardRig(t)}
-	r.product("platform", managingSpec)
-	r.at("cloud", "platform", "")
-	aged := storage.ServiceRecordAgeBatch + 200
-	_, err := r.conn.Exec(r.ctx, `insert into service_record (service_id, key_id, value, heard_at)
-		select $1, (select id from property_type where name = 'ucc-device-id'), 'old-' || n, now() - $3::interval - interval '1 hour'
-		from generate_series(1, $2::int) n`, r.ids["cloud"], aged, storage.UnmatchedMaxAge.String())
-	r.must(err)
-	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	if n := r.count(`select count(*) from service_record where value like 'old-%'`); n != 200 {
-		t.Errorf("after one pass %d aged records are left, want 200", n)
-	}
-	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	if n := r.count(`select count(*) from service_record where value like 'old-%'`); n != 0 {
-		t.Errorf("after two passes %d aged records are left, want none", n)
-	}
 }
 
 // Two records that match one component are shared, and neither links. When
@@ -226,17 +199,13 @@ func TestARecordLeftSharedLinksOnceTheOtherAgesOut(t *testing.T) {
 		r.matchAndApprove()
 		r.wantFound("both on one component", "cloud", "d1", storage.MatchShared, 1)
 		// d2 is not heard again for longer than the list keeps a record.
-		_, err := r.conn.Exec(r.ctx, `update service_record set heard_at = now() - $1::interval - interval '1 hour' where value = 'd2'`, storage.UnmatchedMaxAge.String())
-		r.must(err)
-		if onList {
-			_, err = r.conn.Exec(r.ctx, `update unmatched_record set last_heard_at = now() - $1::interval - interval '1 hour' where value = 'd2'`, storage.UnmatchedMaxAge.String())
-		} else {
-			_, err = r.conn.Exec(r.ctx, `delete from unmatched_record where value = 'd2'`)
+		r.quiet("d2")
+		if !onList {
+			_, err := r.conn.Exec(r.ctx, `delete from unmatched_record where value = 'd2'`)
+			r.must(err)
 		}
-		r.must(err)
-		// d1 is heard again, saying what it said, and its batch lets d2 go.
-		r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-		if n := r.count(`select count(*) from service_record where value = 'd2'`); n != 0 {
+		r.expire(100)
+		if r.has("d2") {
 			t.Fatalf("on the list %v: d2 was kept", onList)
 		}
 		r.matchAndApprove()

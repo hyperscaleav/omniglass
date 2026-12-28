@@ -65,7 +65,7 @@ func TestAuditOrderSurvivesClockStep(t *testing.T) {
 		t.Fatalf("simulate step: %v", err)
 	}
 
-	entries, err := gw.ListAuditLog(ctx, storage.AuditFilter{Limit: 10})
+	entries, err := gw.ListAuditLog(ctx, storage.AuditFilter{Limit: 10}, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("list audit: %v", err)
 	}

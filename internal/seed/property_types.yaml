@@ -233,6 +233,18 @@ property_types:
       Whether one outlet of a power conditioner is switched on or off, as the
       component reports it. One instance per outlet, named by its number as the
       component numbers it (outlet 3 is instance 3).
+  # Whether a switch port is set to give power over its cable (#4168), one
+  # instance per port named by its ifName: port ge3 is poe-state[ge3].
+  - name: poe-state
+    data_type: string
+    validation: { enum: ["on", "off"] }
+    label: PoE State
+    description: >-
+      Whether a network switch port is set to give power to what is plugged
+      into it over the network cable (Power over Ethernet), as the switch
+      reports it. One instance per port, named by its interface name (port
+      ge3 is instance ge3). A port set on that has nothing plugged in still
+      reads on.
   - name: mute
     data_type: string
     validation: { enum: ["true", "false"] }
