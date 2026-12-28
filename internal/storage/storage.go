@@ -249,8 +249,9 @@ type Gateway interface {
 	// ListRoles returns every role, for building the in-process role index.
 	ListRoles(ctx context.Context) ([]Role, error)
 	// ListAuditLog returns recent audit rows (newest first) for the audit read
-	// surface, resolving actor and real-actor usernames.
-	ListAuditLog(ctx context.Context, f AuditFilter) ([]AuditEntry, error)
+	// surface, resolving actor and real-actor usernames. The log is fleet-wide, so
+	// read must be an all-scope set (ErrAuditForbidden otherwise).
+	ListAuditLog(ctx context.Context, f AuditFilter, read scope.Set) ([]AuditEntry, error)
 	// WriteAuthEventFor records an auth event (login, logout, revoke) in the audit
 	// trail with optional target attribution, off the read/no-tx auth paths.
 	WriteAuthEventFor(ctx context.Context, actorID, verb, resource, resourceID string) error

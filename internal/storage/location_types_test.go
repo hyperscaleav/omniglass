@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
@@ -136,7 +137,7 @@ func TestCreateLocationTypeReturnsAndAuditsItsID(t *testing.T) {
 		t.Fatalf("create returned id %q, the catalog holds %q", lt.ID, stored)
 	}
 
-	entries, err := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: "location_type"})
+	entries, err := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: "location_type"}, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("audit: %v", err)
 	}

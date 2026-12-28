@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -82,9 +83,12 @@ func registerAuditRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/audit-log",
 		Summary:     "List audit-trail events",
-		Description: "Recent audit-trail events, newest first, each with the actor and, for an impersonated action, the real actor behind it. Read-only; gated by audit:read:admin (admin/owner only, since the audit trail is admin-sensitive).",
+		Description: "Recent audit-trail events, newest first, each with the actor and, for an impersonated action, the real actor behind it. Read-only; gated by audit:read:admin (admin/owner only, since the audit trail is admin-sensitive), held over the whole fleet: the log is fleet-wide, so a grant at one location, system or component is a 403.",
 	}, "audit", "read", "admin"), func(ctx context.Context, in *auditListInput) (*auditListOutput, error) {
-		entries, err := gw.ListAuditLog(ctx, storage.AuditFilter{Limit: in.Limit, Resource: in.Resource, Verb: in.Verb, Before: in.Before, Agent: in.Agent, Channel: in.Channel, Client: in.Client})
+		entries, err := gw.ListAuditLog(ctx, storage.AuditFilter{Limit: in.Limit, Resource: in.Resource, Verb: in.Verb, Before: in.Before, Agent: in.Agent, Channel: in.Channel, Client: in.Client}, a.scopeFor(ctx, "audit", "read", "admin"))
+		if errors.Is(err, storage.ErrAuditForbidden) {
+			return nil, huma.Error403Forbidden("reading the audit log requires an all-scope grant")
+		}
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list audit log")
 		}
