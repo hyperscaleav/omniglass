@@ -279,7 +279,10 @@ still queued when its window closes is a timeout that says where it stopped, nev
 
 **The PDU's outlet settles on its walk** (#2891): `set-outlet {"outlet": 3, "state": "off"}` intends
 `off` at `outlet-state[3]` and is switched over the PDU's http API, and it settles when the PDU's snmp
-walk next reads outlet 3 off; on an outlet the walk no longer finds it times out naming it.
+walk next reads outlet 3 off; on an outlet the walk no longer finds it times out naming it. A plain
+`on` or `off` settles only on a complete read of the outlet table after it was sent (#4176), so an
+`on` sent to an outlet already on never settles on the reading from before, and with no read since it
+times out.
 
 **A settle delay and a through value** (#2891, the architect's rulings of 2026-11-29). A type's
 `settle_after_seconds` (below its window) counts an observation only once a **complete table read
