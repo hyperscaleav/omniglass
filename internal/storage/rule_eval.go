@@ -1725,7 +1725,8 @@ func ruleFirings(ctx context.Context, tx pgx.Tx, r EventRule, on string) ([]rule
 // firing stays. Neither writes a fire or clear event: the firing
 // did not move, so an episode keeps exactly one fire and one clear event. The
 // alarm opened late names the event from when the rule fired (firingEvent), and
-// its open or resolve is recorded in its audit row, naming the editor. A change from one level to another leaves open alarms at the level
+// its open or resolve is recorded in its audit row, naming the editor. A change
+// from one level to another leaves open alarms at the level
 // they were raised at.
 func (p *PG) settleSeverity(ctx context.Context, tx pgx.Tx, actorID string, old, r EventRule) error {
 	if (old.Severity == "") == (r.Severity == "") {
@@ -1770,7 +1771,7 @@ func (p *PG) settleFiringSeverity(ctx context.Context, tx pgx.Tx, actorID string
 	}
 	if is.Severity != "" {
 		id, err := firingEvent(ctx, tx, is, &o.comp, instance)
-		if err != nil {
+		if err != nil || id == 0 {
 			return err
 		}
 		_, _, err = p.raiseRuleAlarm(ctx, tx, actorID, is, &o.comp, instance, alarmOpening{eventID: id})

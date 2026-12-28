@@ -17,6 +17,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
@@ -170,6 +171,30 @@ func TestAnAlarmOpenedLateNamesTheEventFromWhenItsRuleFired(t *testing.T) {
 				t.Fatalf("the severity wrote events: %d, want the fire alone", n)
 			}
 		})
+	}
+}
+
+// One binding edit can turn a severity on and change the criteria so the firing
+// ends. The firing is over, so no alarm opens, and the edit goes through.
+func TestASeverityTurnedOnAsItsFiringEndsOpensNoAlarm(t *testing.T) {
+	t.Parallel()
+	r := newTransitionRig(t)
+	r.rule(storage.EventRuleSpec{Name: "toggle", ClearEventType: "rule-cleared"})
+	r.observe("tcp", "down")
+	ref := scalar(t, r.f.conn, `select b.id::text from component_event_rule_binding b join component_event_rule e on e.id = b.rule_id where e.name = 'toggle'`)
+	severity, fire, clear := "high", criteria("eq", "up"), criteria("eq", "down")
+	if _, err := r.f.gw.UpdateEventRuleBinding(r.ctx, "", "toggle", ref, storage.EventRuleBindingPatch{
+		Severity: storage.PatchField[string]{Set: true, Value: &severity},
+		Fire:     storage.PatchField[rules.Criteria]{Set: true, Value: &fire},
+		Clear:    storage.PatchField[rules.Criteria]{Set: true, Value: &clear},
+	}, r.f.all, r.f.all); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, r.f.conn, `select count(*) from component_event_rule_firing`); n != 0 {
+		t.Fatalf("%d firings held, want none: the edit ended it", n)
+	}
+	if n := count(t, r.f.conn, `select count(*) from alarm where cleared_at is null`); n != 0 {
+		t.Fatalf("%d alarms open with no firing behind them", n)
 	}
 }
 

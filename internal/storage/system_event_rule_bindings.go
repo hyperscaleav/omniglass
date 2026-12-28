@@ -809,6 +809,9 @@ func (p *PG) settleSystemSeverity(ctx context.Context, tx pgx.Tx, actorID string
 			if err != nil {
 				return err
 			}
+			if fired == 0 {
+				continue
+			}
 			id := r.ID
 			if _, _, err := p.raiseSystemAlarmTx(ctx, tx, actorID, sys, SystemAlarmSpec{Severity: r.Severity, Message: standardRuleMessage(r),
 				DedupKey: standardRuleDedup(r.ID, h.identity), Slots: slots, StandardRuleID: &id,

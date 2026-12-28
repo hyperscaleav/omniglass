@@ -90,7 +90,8 @@ func writeHandAlarmEvent(ctx context.Context, tx pgx.Tx, key, actorID, component
 // replica, the rule's newest event there at the time it fired. A firing that never had one (the
 // upgrade that began recording firings made some from open alarms) is given its
 // fire event now, at the time it fired, so nothing is written twice and no alarm
-// goes without.
+// goes without. It is 0 when the rule holds no firing there: the edit that turned
+// the severity on may have ended it.
 func firingEvent(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, instance string) (int64, error) {
 	var kept, found *int64
 	var since time.Time
@@ -99,7 +100,9 @@ func firingEvent(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, i
 			(select e.id from event e where e.component_id = f.component_id and e.ts = f.since and e.derived_by_rule_id = f.rule_id and e.instance = f.instance
 				order by e.id desc limit 1))
 		from component_event_rule_firing f where f.rule_id = $1::uuid and f.component_id = $2::uuid and f.instance = $3`,
-		r.ID, comp.ID, instance).Scan(&kept, &since, &found); err != nil {
+		r.ID, comp.ID, instance).Scan(&kept, &since, &found); errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	} else if err != nil {
 		return 0, fmt.Errorf("storage: the event rule %s fired with on %s: %w", r.Name, comp.Name, err)
 	}
 	if found != nil && kept != nil && *found == *kept {
@@ -146,7 +149,9 @@ func systemFiringEvent(ctx context.Context, tx pgx.Tx, r *SystemEventRule, syste
 						left join component c on c.id = m.id::uuid left join system s on s.id = m.id::uuid) desc,
 					t.name = $6 desc, e.id desc limit 1))
 		from system_event_rule_firing f where f.rule_id = $1::uuid and f.system_id = $2::uuid and f.identity = $3`,
-		r.ID, systemID, identity, textArray(slots), textArray(members), r.FireEventType).Scan(&kept, &since, &found); err != nil {
+		r.ID, systemID, identity, textArray(slots), textArray(members), r.FireEventType).Scan(&kept, &since, &found); errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	} else if err != nil {
 		return 0, fmt.Errorf("storage: the event rule %s fired with on system %s: %w", r.Name, systemID, err)
 	}
 	if found != nil && kept != nil && *found == *kept {
