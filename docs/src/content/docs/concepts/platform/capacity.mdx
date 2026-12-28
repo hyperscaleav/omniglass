@@ -424,9 +424,10 @@ listed under [Limits today](/developer/architecture/scaling/#limits-today) in sc
   when the live ceiling is withheld are left out the same way. Their actual utilization, backlog,
   target, saturation alarm, the live ceiling and the plan's system count limit stand. Tracked in
   [#3612](https://github.com/hyperscaleav/omniglass/issues/3612).
-- **No forecast alarm or write check on rule evaluation.** The forecast job prices no catalog, so it
+- **No forecast alarm or write check on rule evaluation.** The forecast job prices no catalog yet, so it
   writes no forecast for the evaluation queue: no forecast alarm opens for it, the database pool or the
-  server CPU, and one already open is closed with the reason the page shows. A write is not warned or
+  server CPU. It closes an open evaluation forecast alarm with the page's reason while the forecast is
+  hidden, and as *not priced* once the page shows the range. A write is not warned or
   refused on any of the three. The ingest queue, the calc tick and the sweep keep their forecasts; a
   write is checked only against ingest (see [Admission and the plan limit](#admission-and-the-plan-limit)).
   Tracked in [#4222](https://github.com/hyperscaleav/omniglass/issues/4222).

@@ -144,7 +144,8 @@ saturating** (7 by default).
   systems one server holds, the server's and the database's cores, and the calibrated reference under
   the ceiling are left out. Tracked in [#3612](https://github.com/hyperscaleav/omniglass/issues/3612).
 - **No forecast alarm or write check on rule evaluation.** No **Queue forecast high** alarm opens for
-  the evaluation queue, the database pool or the server CPU, one already open is closed with the reason,
-  and a write is not warned or refused on them, even when the evaluation range shows. The ingest queue,
-  the calc tick and the sweep keep their forecasts. Tracked in
+  the evaluation queue, the database pool or the server CPU, and a write is not warned or refused on them, even when the evaluation range shows. The ingest queue,
+  the calc tick and the sweep keep their forecasts. The alarm job prices no catalog yet, so it closes an
+  open evaluation forecast alarm with the page's reason while the forecast is hidden, and as *not
+  priced* once the page shows the range. Tracked in
   [#4222](https://github.com/hyperscaleav/omniglass/issues/4222).

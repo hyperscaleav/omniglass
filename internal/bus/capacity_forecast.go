@@ -106,9 +106,11 @@ var shippedPhaseModel = sync.OnceValue(func() *capacity.PhaseModel {
 })
 
 // evaluationAlarmReason is why the evaluation queue's forecast alarm is
-// closed: the capacity view's gate on the phase model (#3620, #3621), so the
-// alarm says what the page says. This job prices no install's catalog, so a
-// model the gate would pass still reads "not priced" here. Pure.
+// closed: the capacity view's gate on the phase model (#3620, #3621). This
+// job prices no catalog yet, so while the page hides the forecast the alarm
+// closes with the page's reason, but once the page shows the range (a
+// current, proven model) the alarm still closes as "not priced", until
+// #4222. Pure.
 func evaluationAlarmReason(m *capacity.PhaseModel) string {
 	return capacity.EvaluationGate(m, false)
 }
