@@ -1,0 +1,25 @@
+title: No number where some of the fleet is hidden
+description: Signed in with one location, the console gives no count it cannot complete.
+steps:
+  - goto: /
+    caption: Start as the owner, who sees every component
+  - click: { role: button, name: Sign out }
+    caption: Sign out
+  - type: { target: '#login-username', text: viewer-hq }
+    caption: Sign in as a person who sees one location
+  - type: { target: '#login-password', text: dev }
+    caption: Enter the password
+  - press: Enter
+    caption: Sign in
+  - wait: { selector: '[data-testid=home-attention]', timeout: 20000 }
+    caption: Home says something needs attention, with no total
+  - goto: /explore
+    caption: Open Explore
+  - wait: { selector: '[data-testid=attention-dot]', timeout: 20000 }
+    caption: No system count, and no numbers beside health
+  - goto: /products?open=boreal-edge-55
+    caption: Open a product in the catalog
+  - hover: { role: link, name: Panel }
+    caption: Used by lists what you may see, with no total
+  - wait: { role: link, name: Panel, timeout: 10000 }
+    caption: You can still open every component you may see
