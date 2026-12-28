@@ -6,6 +6,9 @@
 -- table. Running this again changes nothing: a row it moved is gone from the
 -- old table.
 --
+-- Nothing may write a link between the copy and the delete, or it would be lost.
+LOCK TABLE public.component_dependency IN SHARE ROW EXCLUSIVE MODE;
+
 -- The connections need the catalog rows they name, and the boot seed has not
 -- run yet, so the rows are written here with their names as of this release.
 -- The boot seed owns them from its next run on.

@@ -61,6 +61,59 @@ func textRows(t *testing.T, conn *pgx.Conn, sql string) []string {
 	return out
 }
 
+// connectionMoveUp is what the move runs on its way up.
+func connectionMoveUp(t *testing.T) string {
+	t.Helper()
+	raw, err := db.FS.ReadFile(connectionMoveFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, _, _ := strings.Cut(strings.TrimPrefix(string(raw), "-- migrate:up"), "-- migrate:down")
+	return up
+}
+
+// A link an old server is still writing when the move starts is moved too: the
+// move waits for it.
+func TestTheMoveWaitsForALinkBeingWritten(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	ctx := context.Background()
+	dsn := storagetest.NewDSN(t)
+	if err := migrate.RollbackBelow(dsn, connectionMoveVersion); err != nil {
+		t.Fatalf("roll back below the move: %v", err)
+	}
+	conn, mover := connectDSN(t, dsn), connectDSN(t, dsn)
+	oldLinks(t, conn)
+	writer, err := connectDSN(t, dsn).Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.Exec(ctx, `insert into component_dependency (component_id, upstream_id, kind)
+		select c.id, u.id, 'path' from component c, component u where c.name = 'pdu' and u.name = 'sw'`); err != nil {
+		t.Fatal(err)
+	}
+	moved := make(chan error, 1)
+	up := connectionMoveUp(t)
+	go func() {
+		_, err := mover.Exec(ctx, up)
+		moved <- err
+	}()
+	waitForLock(t, conn, 1, moved)
+	if err := writer.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if t.Failed() {
+		return
+	}
+	if err := <-moved; err != nil {
+		t.Fatal(err)
+	}
+	same(t, "links left behind", textRows(t, conn, `select kind from component_dependency where kind <> 'host'`))
+	same(t, "connections", textRows(t, conn, `select count(*)::text from connection_relationship`), "23")
+}
+
 // Every link that is not a host link becomes one connection with its id, ends,
 // port and creation time, and the derived table holds it and the host links.
 // Running the move again changes nothing.
@@ -83,11 +136,7 @@ func TestEveryLinkMovesToOneConnection(t *testing.T) {
 		t.Fatalf("planted %d links and %d host links, want 22 and 2", len(links), len(hosts))
 	}
 
-	raw, err := db.FS.ReadFile(connectionMoveFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	up, _, _ := strings.Cut(strings.TrimPrefix(string(raw), "-- migrate:up"), "-- migrate:down")
+	up := connectionMoveUp(t)
 	// Every table the move writes, whole. A mark to check an alarm again is
 	// taken by the sweep, and one more does no harm.
 	image := func() []string {

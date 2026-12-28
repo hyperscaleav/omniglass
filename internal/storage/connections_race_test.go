@@ -1,6 +1,7 @@
 package storage_test
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -12,12 +13,12 @@ import (
 
 // waitForLock returns once n sessions wait for a lock, and fails the test if
 // done answers first: what it runs did not wait.
-func (r *connRig) waitForLock(t *testing.T, probe *pgx.Conn, n int, done <-chan error) {
+func waitForLock(t *testing.T, probe *pgx.Conn, n int, done <-chan error) {
 	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
 	for {
 		var waiting int
-		if err := probe.QueryRow(r.ctx, `select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`).Scan(&waiting); err != nil {
+		if err := probe.QueryRow(context.Background(), `select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`).Scan(&waiting); err != nil {
 			t.Error(err)
 			return
 		}
@@ -53,7 +54,7 @@ func TestTwoWritersCannotCloseALoopBetweenThem(t *testing.T) {
 			_, _, err := r.gw.ExportWriteConnection(r.ctx, r.actor, link("b", "a"))
 			second <- err
 		}()
-		r.waitForLock(t, r.conn, 1, second)
+		waitForLock(t, r.conn, 1, second)
 	}
 	if _, _, err := r.gw.ExportWriteConnection(r.ctx, r.actor, first); err != nil {
 		t.Fatal(err)
@@ -92,11 +93,11 @@ func TestAcceptingAMoveWhileItsComponentIsDeletedRunsAgain(t *testing.T) {
 		_, _, err := r.gw.AcceptDependencyProposal(r.ctx, r.actor, proposal, r.all, r.all)
 		accepted <- err
 	}()
-	r.waitForLock(t, r.conn, 1, accepted)
+	waitForLock(t, r.conn, 1, accepted)
 	go func() {
 		deleted <- r.gw.DeleteComponent(r.ctx, r.actor, "cam", r.all, r.all, storage.Edits{Components: r.all, Systems: r.all})
 	}()
-	r.waitForLock(t, r.conn, 2, deleted)
+	waitForLock(t, r.conn, 2, deleted)
 	// Postgres looks for a deadlock once, a second after a wait starts. Past
 	// that, the accept is the one that finds it.
 	time.Sleep(1200 * time.Millisecond)
