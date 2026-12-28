@@ -21,6 +21,8 @@ export type UsedByGroup = {
   seeAll?: { href: string; text?: string };
   // The group's read has not answered yet.
   loading?: boolean;
+  // The group's read failed with nothing to show: no count, and not "None".
+  failed?: boolean;
   // What an empty group says; defaults to "None".
   empty?: string;
 };
@@ -48,15 +50,17 @@ function Group(props: { group: UsedByGroup; limit: number }): JSX.Element {
     <div data-testid={`used-by-${slug(props.group.label)}`} class="flex flex-col gap-1">
       <div class="flex items-baseline gap-2 text-sm">
         <span class="font-medium">{props.group.label}</span>
-        <span class="badge badge-ghost badge-sm tabular-nums" data-testid="used-by-count">
-          {props.group.loading ? "…" : props.group.count}
-        </span>
+        <Show when={!props.group.failed}>
+          <span class="badge badge-ghost badge-sm tabular-nums" data-testid="used-by-count">
+            {props.group.loading ? "…" : props.group.count}
+          </span>
+        </Show>
       </div>
       <Show
-        when={!props.group.loading && props.group.rows.length > 0}
+        when={!props.group.loading && !props.group.failed && props.group.rows.length > 0}
         fallback={
           <Show when={!props.group.loading}>
-            <p class="text-xs text-faint">{props.group.empty ?? "None"}</p>
+            <p class="text-xs text-faint">{props.group.failed ? "Could not be read." : (props.group.empty ?? "None")}</p>
           </Show>
         }
       >
