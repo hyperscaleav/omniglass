@@ -11,7 +11,7 @@ refs: [3534, 3356, 3454]
   and its due check both use the time the tick was due to start. A tick that starts after later ticks were
   due uses the newest of them. The time is the database's: a server measures only how late it is on its own
   clock. The due times one server uses are whole ticks apart, set again only when the clocks drift by about
-  20 ms or one is set. A sustain never restarts at an earlier time when another server's ticks fall at
+  20 ms or the database's clock is set. A sustain never restarts at an earlier time when another server's ticks fall at
   another moment.
 - **Context:** the tick reaches the system rules after its other work, and read the clock then. The tick that
   sees a change does more work than the one a sustain later, so the later one usually read a time a few

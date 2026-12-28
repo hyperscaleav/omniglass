@@ -86,7 +86,8 @@ sustain use the time the tick **was due to start**
   seconds, the next one counts from the second it starts in, not from the ones it missed.
 - **Whose clock.** The database's. A server uses its own clock only to measure how long ago its tick was
   due, and takes that from the database's time, so a server with a wrong clock still times a sustain
-  right. The due times stay whole seconds apart until the two clocks drift by about 20 ms, or one is set.
+  right. The due times stay whole seconds apart until the two clocks drift by about 20 ms, or the
+  database's clock is set. Setting the server's own clock does not move them.
 - **Another server takes over.** The sustain keeps its start, and ends on the new server's first tick due
   at or after its end.
 - **What it costs.** Between ticks the sustain is never short. Counted from the moment the first tick
