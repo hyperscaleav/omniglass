@@ -3256,7 +3256,7 @@
             ]
           },
           "systems_per_server": {
-            "description": "How many systems one server holds before one of its queues reaches its target (each queue's target field) or its estimated CPU reaches 70 percent; absent when it cannot be said (no systems, no evaluation cost, or no measured evaluation rate) and while the evaluation forecast is not proven (forecast_withheld on the evaluation queue)",
+            "description": "How many systems one server holds before one of its queues reaches its target (each queue's target field) or its estimated CPU reaches 70 percent; absent when it cannot be said (no systems, no evaluation cost, or no measured evaluation rate), and left out while the evaluation unit costs it reads have not passed an accuracy check (#3612)",
             "format": "int64",
             "type": "integer"
           },
@@ -3683,7 +3683,7 @@
             "type": "number"
           },
           "forecast_withheld": {
-            "description": "Why this queue's forecast is left out: the forecast, headroom, full_at_systems and late_at_systems are absent and its scale action is none. Today the evaluation queue's, the database pool's and the server CPU's, until its forecast passes its accuracy check (#3612); its actual utilization, backlog and target still stand. Absent when the forecast is shown",
+            "description": "Why this queue's forecast is left out: the forecast, headroom, full_at_systems and late_at_systems are absent and its scale action is none. On the evaluation row, not proven while the cost model has not passed its check on kinds of systems it was not fitted on, and not priced when there is no cost model or this install's rules could not be priced with it. The database pool's and the server CPU's are left out as not proven until their own forecasts pass a check (#3612). Its actual utilization, backlog and target still stand. Absent when the forecast is shown",
             "type": "string"
           },
           "full_at_least": {
@@ -3691,7 +3691,7 @@
             "type": "boolean"
           },
           "full_at_systems": {
-            "description": "The systems at which the queue reaches 100 percent and cannot keep up; absent when it cannot be said, and -1 when the queue never gets there",
+            "description": "The systems at which the queue reaches 100 percent and cannot keep up; absent when it cannot be said, and -1 when the queue never gets there. On the evaluation row, the systems at which the high end of its range gets there, grown at this install's mix of standards: the earliest it may fill",
             "format": "int64",
             "type": "integer"
           },
@@ -3705,7 +3705,7 @@
             "type": "boolean"
           },
           "late_at_systems": {
-            "description": "The systems at which the queue reaches its target and its work starts to land late; absent when it cannot be said, and -1 when the queue never gets there",
+            "description": "The systems at which the queue reaches its target and its work starts to land late; absent when it cannot be said, and -1 when the queue never gets there. On the evaluation row, read from the high end of its range, as full_at_systems is",
             "format": "int64",
             "type": "integer"
           },
@@ -42640,7 +42640,7 @@
     },
     "/platform/capacity": {
       "get": {
-        "description": "Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool, and the sweep, which is forecast only), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The forecasts of the evaluation queue, the database pool and the server CPU have not passed their accuracy check (#3612), so their rows carry forecast_withheld in place of the forecast, its headroom, where it fills and where it falls late, the systems one server holds and the server cores that lean on it are left out, and it is never the bottleneck by that forecast; its actual utilization and backlog stand. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs (measured on this install, else the bench's rate per system), and the systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.",
+        "description": "Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool, and the sweep, which is forecast only), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The evaluation queue's forecast is a range, this install's rules priced at the lowest and highest rates the evaluation bench saw, shown only when the cost model has passed its check on kinds of systems it was not fitted on; its single figure, headroom, scale action, where it fills, where it falls late and whether it is the bottleneck are read from the high end. Otherwise, and always for the database pool and the server CPU (#3612), the row carries forecast_withheld in place of the forecast, its headroom, where it fills and where it falls late, it is never the bottleneck by that forecast, and the systems one server holds and the server cores that lean on it are left out; its actual utilization and backlog stand. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs (measured on this install, else the bench's rate per system), and the systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.",
         "operationId": "get-platform-capacity",
         "responses": {
           "200": {
