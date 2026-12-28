@@ -485,7 +485,7 @@ func (p *PG) SweepStandardRules(ctx context.Context, now time.Time) error {
 // sweepStandardRulesWith is SweepStandardRules with the evaluation of the
 // due systems this process holds given (sweepEventRulesWith).
 func (p *PG) sweepStandardRulesWith(ctx context.Context, now time.Time, evaluate func(context.Context, []string, time.Time)) error {
-	owned, err := p.dueStandardSystems(ctx, now, true)
+	owned, err := p.dueStandardSystems(ctx, tickTimes{planned: now, now: now}, true)
 	if err != nil {
 		return err
 	}
@@ -494,12 +494,13 @@ func (p *PG) sweepStandardRulesWith(ctx context.Context, now time.Time, evaluate
 }
 
 // dueStandardSystems is the systems this process holds whose rules are to be
-// evaluated at now: the durable marks, the streaks whose sustain has run, the
-// alarms due to stand on their own now their root has cleared
-// (dueSystemCausedSQL), and the marks held in memory (drained here). housekeeping also reloads the keys
+// evaluated by a pass at at: the durable marks, the streaks whose sustain has
+// run by its tick's planned start, the alarms due by now to stand on their own
+// since their root cleared (dueSystemCausedSQL: that wait starts at the
+// clear's own time, not at a tick), and the marks held in memory (drained here). housekeeping also reloads the keys
 // the rules read and reconciles the marks a lost write left (the pipeline's
 // tick does it every standardHousekeepingEvery, not every second).
-func (p *PG) dueStandardSystems(ctx context.Context, now time.Time, housekeeping bool) ([]string, error) {
+func (p *PG) dueStandardSystems(ctx context.Context, at tickTimes, housekeeping bool) ([]string, error) {
 	if housekeeping {
 		// The key set first: a key a rule gained elsewhere marks the systems
 		// whose rules read it.
@@ -531,7 +532,7 @@ func (p *PG) dueStandardSystems(ctx context.Context, now time.Time, housekeeping
 		union
 		select system_id::text from system_event_rule_state where due_at is null or due_at <= $1
 		union
-		`+dueSystemCausedSQL, now)
+		`+dueSystemCausedSQL, at.planned, at.now)
 	if err != nil {
 		return nil, fmt.Errorf("storage: standard rule sweep: %w", err)
 	}
@@ -1135,6 +1136,13 @@ func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r ev
 	if (action == rules.Fire && inForce) || (action == rules.Clear && !inForce) {
 		action = rules.Hold
 	}
+	// A planned start can be a little before a streak another writer began (a
+	// server whose ticks fall at another moment, a binding write, a server from
+	// before #3534): it goes on from its own start, never an earlier one, which
+	// would end its wait early. A start further ahead is a clock that was set.
+	if d := prev.Since.Sub(now); prev.Pending == action && d > 0 && d <= maxPlannedLag {
+		now = prev.Since
+	}
 	next, effect := rules.Step(prev, action, now, r.FireSustain, r.ClearSustain)
 	// The streak is written when it moved, or when the time it comes due moved
 	// (its sustain was edited): the tick reads that time.
@@ -1510,7 +1518,7 @@ const systemClearPendingSQL = `exists (select 1 from system_event_rule_state st 
 const systemRootLostSQL = `(a.root_alarm_id is null and a.root_gone)`
 
 // dueSystemCausedSQL is the systems with an alarm due for promotion at
-// $1, the test dueCausedSQL makes for a component's: its root cleared,
+// $2, the test dueCausedSQL makes for a component's: its root cleared,
 // its rule's fire sustain run since, no clear pending; or its root deleted.
 // (A root still open that stops explaining an alarm does so by a write that
 // marks the system due: a slot, a member's health, a rule.) One with a failing
@@ -1522,7 +1530,7 @@ var dueSystemCausedSQL = `select a.system_id::text from alarm a
 		left join alarm r on r.id = a.root_alarm_id
 		join system_event_rule sr on sr.id = a.system_event_rule_id
 		where a.system_id is not null and a.cleared_at is null and a.promoted_at is null
-		  and (` + systemRootLostSQL + ` or (` + systemSustainRunSQL("$1") + `)) and not ` + systemClearPendingSQL + `
+		  and (` + systemRootLostSQL + ` or (` + systemSustainRunSQL("$2") + `)) and not ` + systemClearPendingSQL + `
 		  and not exists (select 1 from alarm m join severity_level l on l.name = m.severity and l.health_effect <> 'none'
 			join alarm_slot x on x.alarm_id = a.id and (x.component_id = m.component_id or x.child_system_id = m.system_id)
 			where m.root_alarm_id = a.root_alarm_id and m.cleared_at is null and m.promoted_at is null)`

@@ -332,6 +332,8 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 			kicks = l.reps[r].gw.EventKicks()
 		}
 		go ticker(PhaseCalc, l.cfg.CalcEvery, func(ctx context.Context, _ time.Time) error {
+			// The ticks are due as the ticker's are, as the server says of its own.
+			ctx = storage.WithTickSchedule(ctx, start, time.Duration(l.cfg.CalcEvery)*time.Second)
 			return l.calcPass(ctx, r, conns[r][PhaseCalc])
 		}, kicks, func(ctx context.Context) error { return l.kickedEventPass(ctx, r, conns[r][PhaseCalc]) })
 		go ticker(PhaseSweep, l.cfg.SweepEvery, func(ctx context.Context, _ time.Time) error {
