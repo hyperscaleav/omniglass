@@ -1,0 +1,60 @@
+# Deploy at one location creates a whole system there (#4147). Off camera it
+# makes two campuses and a person, Riley, with Deploy at the north one and
+# Viewer at the south one.
+title: Deploy at one location creates a whole system
+description: Someone with Deploy at one location creates a system there with its components, and is refused at another location.
+setup:
+  - post: /locations
+    body: { name: north-campus, label: North Campus, location_type: campus }
+  - post: /locations
+    body: { name: south-campus, label: South Campus, location_type: campus }
+  - post: /users
+    body: { username: riley, label: Riley }
+  - post: /users/riley/grants
+    body: { role: deploy, scope_kind: location, scope_id: north-campus }
+  - post: /users/riley/grants
+    body: { role: viewer, scope_kind: location, scope_id: south-campus }
+steps:
+  - goto: /users
+    caption: Riley is a field tech.
+  - click: { role: row, name: Riley }
+    caption: Riley has Deploy at North Campus, and Viewer at South Campus.
+  - click: { role: button, name: More actions }
+    caption: Let's act as Riley.
+  - click: '[data-blade] button:has-text("Act as")'
+    caption: The server now checks Riley's roles.
+  - goto: /systems/create?under=north-campus
+    caption: Create a system at North Campus.
+  - click: { role: radio, name: From a standard }
+    caption: Build it from a standard.
+  - select: { target: 'role=combobox[name="Standard"]', value: huddle-room }
+    caption: It has a slot for each component.
+  - select: { target: 'select[aria-label="Product for Main Display"]', value: boreal-edge-55 }
+    caption: Choose a display.
+  - select: { target: 'select[aria-label="Product for Conferencing Bar"]', value: kestrel-vroom }
+    caption: Choose a video bar.
+  - type: { target: '[data-testid="create-from-standard"] >> role=textbox[name="Name"]', text: north-huddle }
+    caption: Name the system.
+  - click: { role: button, name: Create system }
+    caption: This create used to be refused.
+  - wait: { text: Boreal Edge 55, timeout: 20000 }
+    caption: Now it lands, each component in its slot.
+    hold: 1500
+    poster: true
+  - goto: /systems/create?under=south-campus
+    caption: Try the same at South Campus.
+  - click: { role: radio, name: From a standard }
+    caption: The same standard.
+  - select: { target: 'role=combobox[name="Standard"]', value: huddle-room }
+    caption: The same slots.
+  - select: { target: 'select[aria-label="Product for Main Display"]', value: boreal-edge-55 }
+    caption: The same display.
+  - type: { target: '[data-testid="create-from-standard"] >> role=textbox[name="Name"]', text: south-huddle }
+    caption: Name it.
+  - click: { role: button, name: Create system }
+    caption: Create it.
+  - hover: '[data-testid="create-from-standard"] [role=alert]'
+    caption: Refused.
+  - wait: { selector: '[data-testid="create-from-standard"] [role=alert]' }
+    caption: Riley's Deploy reaches North Campus alone.
+    hold: 1500
