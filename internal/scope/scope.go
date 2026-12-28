@@ -384,7 +384,7 @@ func applicableKinds(resource string) map[string]bool {
 		// fleet-wide records that decision. Any grant carrying it opens the
 		// door; what lies behind is the kind's scope.
 		return map[string]bool{"all": true}
-	case "audit", "command_type", "component_type", "driver", "event_type", "file",
+	case "audit", "command_type", "component_type", "dashboard", "driver", "event_type", "file",
 		"location_type", "metric_type", "outpost", "notification_target",
 		"notification_type", "platform", "relationship_type", "user", "user_grant",
 		"user_group", "product", "property_type", "role", "rule", "settings",

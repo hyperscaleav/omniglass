@@ -1,0 +1,376 @@
+{
+  "$defs": {
+    "DashboardGrid": {
+      "additionalProperties": false,
+      "properties": {
+        "h": {
+          "description": "Its height in rows",
+          "format": "int64",
+          "maximum": 1000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "w": {
+          "description": "Its width in columns; x plus w is at most 24",
+          "format": "int64",
+          "maximum": 24,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "x": {
+          "description": "The column its left edge is in, from 0. The grid has 24",
+          "format": "int64",
+          "maximum": 23,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "y": {
+          "description": "The row its top edge is in, from 0",
+          "format": "int64",
+          "maximum": 10000,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ],
+      "type": "object"
+    },
+    "DashboardTemplateRef": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "The template's name",
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        },
+        "version": {
+          "description": "The template's version when it was copied",
+          "maxLength": 64,
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "DashboardVariable": {
+      "additionalProperties": false,
+      "properties": {
+        "default": {
+          "description": "What it starts on: a list of names, uuids or dotted addresses, at most one unless multi is true",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 200,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "filter": {
+          "$ref": "#/$defs/ViewFilterBody",
+          "description": "Narrows what may be picked, as a binding's filter does. A person is only ever offered what they can see"
+        },
+        "kind": {
+          "description": "The kind of thing it picks, one a view binding can read",
+          "enum": [
+            "component",
+            "system"
+          ],
+          "type": "string"
+        },
+        "label": {
+          "description": "What people see in place of the name",
+          "maxLength": 200,
+          "type": "string"
+        },
+        "multi": {
+          "description": "Whether more than one may be picked at once. Its value is a list either way",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "The name a widget uses it by, unique in the dashboard",
+          "examples": [
+            "system"
+          ],
+          "maxLength": 100,
+          "minLength": 1,
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "DashboardWidget": {
+      "additionalProperties": false,
+      "properties": {
+        "binding": {
+          "$ref": "#/$defs/ViewBindingBody",
+          "description": "The query the widget reads by, exactly what POST /views:run takes. It is stored as written and run as whoever opens the dashboard, so they see only what their own scope reaches. Its range may be left out, for whoever runs it to fill in"
+        },
+        "grid": {
+          "$ref": "#/$defs/DashboardGrid",
+          "description": "Where it sits"
+        },
+        "id": {
+          "description": "The widget's own id, unique in the dashboard. You choose it, and it stays the same however the widget is moved or changed",
+          "examples": [
+            "temperature"
+          ],
+          "maxLength": 100,
+          "minLength": 1,
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "type": "string"
+        },
+        "label": {
+          "description": "The heading over the widget",
+          "maxLength": 200,
+          "type": "string"
+        },
+        "options": {
+          "additionalProperties": {},
+          "description": "Settings for this type of widget. Stored as written and not checked",
+          "type": "object"
+        },
+        "stack_order": {
+          "description": "Where it comes when the widgets stack in one column on a narrow screen, lowest first. Unset, widgets stack in reading order: top to bottom, then left to right",
+          "format": "int64",
+          "maximum": 10000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "type": {
+          "description": "The kind of widget that draws it. Any name is accepted",
+          "examples": [
+            "metric-chart"
+          ],
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "type": "string"
+        },
+        "variable": {
+          "description": "The dashboard variable whose picks the binding reads. The binding names the same kind and gives no refs or filter of its own",
+          "maxLength": 100,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "grid"
+      ],
+      "type": "object"
+    },
+    "ViewBindingBody": {
+      "additionalProperties": false,
+      "properties": {
+        "filter": {
+          "$ref": "#/$defs/ViewFilterBody",
+          "description": "Narrows a kind selector; refused beside refs"
+        },
+        "from": {
+          "description": "An absolute range's start. Give from (and optionally to), or window_seconds",
+          "format": "date-time",
+          "type": "string"
+        },
+        "keys": {
+          "description": "The metric, property or event type names read. Required for metric and property; unset on an event binding reads every type; refused on a log binding",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 50,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "kind": {
+          "description": "The entity kind the selector names. The binding needs \u003ckind\u003e:read on top of view:read, and resolves only inside that read's scope. Log lines belong to components",
+          "enum": [
+            "component",
+            "system"
+          ],
+          "type": "string"
+        },
+        "limit": {
+          "description": "An event or log page's size; 100 when unset",
+          "format": "int64",
+          "maximum": 1000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "page": {
+          "description": "An event or log read's next_page, to read further back",
+          "maxLength": 64,
+          "type": "string"
+        },
+        "primitive": {
+          "description": "The primitive read: metric and property answer one series per entity, key and instance; event and log answer rows, newest first, a page at a time",
+          "enum": [
+            "metric",
+            "property",
+            "event",
+            "log"
+          ],
+          "type": "string"
+        },
+        "refs": {
+          "description": "Literal entities, by name, uuid or dotted address. One outside the caller's scope is the same 404 as one that does not exist. Unset, the binding selects every visible entity of the kind that filter keeps",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 200,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "severity": {
+          "description": "Log bindings: only lines at this severity or more severe",
+          "enum": [
+            "emergency",
+            "alert",
+            "critical",
+            "error",
+            "warning",
+            "notice",
+            "info",
+            "debug"
+          ],
+          "type": "string"
+        },
+        "source": {
+          "description": "Log bindings: only lines that arrived on this channel",
+          "maxLength": 100,
+          "type": "string"
+        },
+        "step_seconds": {
+          "description": "Buckets a metric or property read on an epoch-aligned grid of this width (at most 5000 buckets). An hour-multiple step reaching past the raw retention answers the older hours from the hourly trends. Unset, the raw points",
+          "format": "int64",
+          "maximum": 2592000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "to": {
+          "description": "An absolute range's end, exclusive; unset is now. Needs from",
+          "format": "date-time",
+          "type": "string"
+        },
+        "window_seconds": {
+          "description": "A relative range: this many seconds back from now",
+          "format": "int64",
+          "maximum": 63072000,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "primitive",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "ViewFilterBody": {
+      "additionalProperties": false,
+      "properties": {
+        "product": {
+          "description": "Components of this product (name or uuid). Component bindings only",
+          "maxLength": 200,
+          "type": "string"
+        },
+        "system": {
+          "description": "Components that are members of this system (name or uuid). Component bindings only",
+          "maxLength": 200,
+          "type": "string"
+        },
+        "system_type": {
+          "description": "Systems of this system type (name or uuid). System bindings only",
+          "maxLength": 200,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "description": {
+      "description": "What the dashboard is for",
+      "maxLength": 2000,
+      "type": "string"
+    },
+    "label": {
+      "description": "What people see in place of the name",
+      "maxLength": 200,
+      "type": "string"
+    },
+    "name": {
+      "description": "The dashboard's name, unique among yours (lowercase letters, digits and hyphens). Fixed once created",
+      "examples": [
+        "system-health"
+      ],
+      "maxLength": 100,
+      "minLength": 1,
+      "pattern": "^[a-z0-9][a-z0-9-]*$",
+      "type": "string"
+    },
+    "namespace": {
+      "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows",
+      "pattern": "^[a-z0-9][a-z0-9-]*$",
+      "type": "string"
+    },
+    "schema_version": {
+      "description": "The version of the document format. This server reads version 1 and refuses any other",
+      "enum": [
+        1
+      ],
+      "format": "int64",
+      "type": "integer"
+    },
+    "template_ref": {
+      "$ref": "#/$defs/DashboardTemplateRef",
+      "description": "The template this dashboard was copied from, for the record. Nothing is read from it again: the copy is its own dashboard"
+    },
+    "variables": {
+      "description": "What a person picks to point the dashboard at something",
+      "items": {
+        "$ref": "#/$defs/DashboardVariable"
+      },
+      "maxItems": 20,
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "widgets": {
+      "description": "What the dashboard shows",
+      "items": {
+        "$ref": "#/$defs/DashboardWidget"
+      },
+      "maxItems": 100,
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "schema_version",
+    "name"
+  ],
+  "title": "Omniglass dashboard",
+  "type": "object"
+}

@@ -18,6 +18,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **caused alarm** | An alarm that a root alarm caused, by one of the defined causes. It is kept as its own alarm, grouped under the root, and its notifications are held back while it is one. |  |  | consequential |
 | **command** | One instruction sent to a component, typed by a command type, and its outcome. |  | `command` |  |
 | **component** | One managed piece of equipment or service, an instance of a product, placed at a location and usually a member of a system. | `/components` | `component` | device as a component |
+| **dashboard** | A saved set of widgets on a grid, each with the query it reads by, that everybody opens and each person reads in their own scope. | `/dashboards` | `dashboard` |  |
 | **declared value** | The state an operator declares a component or system should hold, which reconcile compares with what the device reports. |  |  | declared config, desired state, desired value, set the config, config drift, override on value |
 | **degraded** | The health of a system that still works but has lost something it should have. |  |  |  |
 | **dependency proposal** | A dependency between two components that discovery found evidence for, such as a component plugged into a switch port, waiting for an operator to accept or dismiss it. | `/dependency-proposals` |  |  |
@@ -48,6 +49,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **transition** | One moment an alarm, a rule or a health state turned, such as a system going from healthy to degraded, recorded on the timeline. |  |  | recorded edge |
 | **upstream** | The thing a relationship starts from, such as the UCC platform that manages a system. |  |  |  |
 | **variable** | A named value set at one level of the fleet and inherited below it, written into text as $var. | `/variables` | `variable` |  |
+| **widget** | One part of a dashboard, such as a chart or a list of events, with its position on the grid and the query it reads by. |  |  |  |
 
 ## Admin terms
 
