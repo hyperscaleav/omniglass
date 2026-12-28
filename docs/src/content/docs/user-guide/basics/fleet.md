@@ -188,12 +188,19 @@ contents lines, health counts, chip filter, **need attention** and **+** as Expl
 over this subtree. A location holding two or more systems shows a brief card per system first
 (health, since when, standard, size, why), each opening that system's view.
 
+A component in the location that is in no system is listed too, below the smaller locations.
+Click it to open it. Where the location has systems and no smaller location, the list sits under
+the system cards, headed **Beneath**.
+
 ::screenshot{#fleet-location-systems}
 
 A location holding one system has no view of its own even to be configured: its location is
 configured on the system's **Configure** tab, in a **Location** section with its own Edit, so the
 location and its system are one page. An address asking to configure such a location lands there (`?edit=1` on the
 location becomes `?tab=configure&edit=location` on its system).
+
+When such a location also holds smaller locations, the system's page lists them under **Beneath**,
+together with the location's components in no system.
 
 ## Overview: why, then the components
 
@@ -768,6 +775,7 @@ A location with nothing of yours beneath it does not show at all.
 ## Limits today
 
 - **Only the Timeline marks where history begins.** The Telemetry trend cells and the value drawer's plot do not draw the stripes yet, and the range picker gives no hint. Tracked in [#3596](https://github.com/hyperscaleav/omniglass/issues/3596).
+- **A location with one system and no smaller location does not show its other components.** The location opens that system's page, and a component in no system is not listed there. Explore lists it under the location. Tracked in [#4114](https://github.com/hyperscaleav/omniglass/issues/4114).
 - **A half-built system reads healthy.** A system with empty slots reads healthy while its Warning is open, and the Warning can notify anyone who asked to hear about Warnings. A "not in service" state will stop that. Tracked in [#3648](https://github.com/hyperscaleav/omniglass/issues/3648).
 - **No dashboards.** The fleet page is the one view of your scope; there is no grid of draggable widgets you choose a part of the fleet for. Tracked in [#1833](https://github.com/hyperscaleav/omniglass/issues/1833).
 - **A system's At a glance can trail its values.** The system's cards re-read when the system's health is recomputed (as a member's health is), not when a value changes, so on a system page left open a value can lag its owner's own page and come to read as stale. Open the member for its current values. Tracked in [#2781](https://github.com/hyperscaleav/omniglass/issues/2781).

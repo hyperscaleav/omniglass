@@ -134,14 +134,7 @@ export default function LocationDetail(props: { id: string; host: DetailHost }) 
                   </div>
                 </section>
               </Show>
-              <Show when={hasBeneath() || systemsHere().length === 0}>
-                <section data-testid="beneath" class="flex flex-col gap-2">
-                  <Show when={systemsHere().length > 0}>
-                    <Eyebrow label="Beneath" hint="The locations inside this one, as Explore draws them, counted by the systems they hold." />
-                  </Show>
-                  <OutlineWorkspace rootId={id()} host={props.host} />
-                </section>
-              </Show>
+              <OutlineWorkspace rootId={id()} host={props.host} cards={systemsHere().length > 0} />
             </div>
           </Show>
         </section>
