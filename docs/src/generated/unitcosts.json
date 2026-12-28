@@ -1481,7 +1481,9 @@
               "fault_s": 600
             }
           }
-        ]
+        ],
+        "current_evaluator_hash": "bd0b6c5069ecb5ae493289ba5c00eaf4e96762d5d21a46a982982b5922990b77",
+        "measured_on_current_evaluator": false
       }
     },
     {

@@ -4,8 +4,9 @@ import "math"
 
 // The gate (#3621): the evaluation queue's forecast is the install's catalog
 // priced as a range by the phase model (#3619), and a reader sees it only
-// when that model passed its held-out check (the verdict capacitygen writes)
-// and the range could be priced. The old single figure, the bench's
+// when that model was measured on the evaluation code in the build (#3620),
+// passed its held-out check (the verdict capacitygen writes) and the range
+// could be priced. The old single figure, the bench's
 // evaluations per system times a unit cost, no longer drives the evaluation
 // row: not its forecast, not where it fills, not the bottleneck.
 //
@@ -18,6 +19,12 @@ import "math"
 // place, as ForecastNotProven is for a model that failed its check.
 const ForecastNotPriced = "not priced: the cost model could not price this install's rules"
 
+// ForecastStale is why the evaluation queue's forecast is left out when the
+// phase model was measured on evaluation code that has changed since
+// (#3620): a speedup or a slowdown since would price the forecast wrong, so
+// it is hidden until the bench measures the code again.
+const ForecastStale = "not current: measured on older evaluation code"
+
 // EvaluationCatalog is what the range prices: the install's catalog as the
 // capacity read sees it, and how many systems are built to each standard.
 type EvaluationCatalog struct {
@@ -26,13 +33,17 @@ type EvaluationCatalog struct {
 }
 
 // EvaluationGate is why the evaluation forecast is left out, empty when it is
-// shown. No phase model is "not priced"; a model whose verdict is not proven
-// (failed, or never written) is "not proven"; a proven model whose range
-// could not be priced is "not priced".
+// shown. In order: no phase model, or one with no rate bounds to price at, is
+// "not priced"; a model measured on older evaluation code is "not current",
+// whatever its verdict; a model whose verdict is not proven (failed, or never
+// written) is "not proven"; a proven model whose range could not be priced is
+// "not priced".
 func EvaluationGate(m *PhaseModel, priced bool) string {
 	switch {
-	case m == nil:
+	case m == nil || len(m.RateBounds) == 0:
 		return ForecastNotPriced
+	case !m.MeasuredOnCurrentEvaluator:
+		return ForecastStale
 	case m.HeldOut.Verdict != VerdictProven:
 		return ForecastNotProven
 	case !priced:

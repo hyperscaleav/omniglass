@@ -3,8 +3,10 @@ package bus
 import (
 	"context"
 	"log/slog"
+	"sync"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/docs/src/generated"
 	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/clock"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -92,6 +94,33 @@ const queueSaturatingRule = "queue-saturating"
 // forecast job now runs on this one (#3435).
 const forecastMovedReason = "the forecast job moved to another server"
 
+// shippedPhaseModel is the phase model of the cost table embedded in the
+// binary, the one the capacity view reads; nil when it has none or does not
+// parse, which the gate reads as "not priced".
+var shippedPhaseModel = sync.OnceValue(func() *capacity.PhaseModel {
+	f, err := capacity.ParseUnitCosts(generated.UnitCostsJSON)
+	if err != nil {
+		return nil
+	}
+	return capacity.SizingFromFile(f).PhaseModel
+})
+
+// evaluationAlarmReason is why the evaluation queue's forecast alarm is
+// closed: the capacity view's gate on the phase model (#3620, #3621), so the
+// alarm says what the page says. This job prices no install's catalog, so a
+// model the gate would pass still reads "not priced" here. Pure.
+func evaluationAlarmReason(m *capacity.PhaseModel) string {
+	return capacity.EvaluationGate(m, false)
+}
+
+// evaluationAlarmMessages is the message an evaluation forecast alarm is
+// closed with, by reason.
+var evaluationAlarmMessages = map[string]string{
+	capacity.ForecastNotPriced: "the queue's forecast is hidden until the cost model can price it",
+	capacity.ForecastStale:     "the queue's forecast is hidden until it is measured on the current evaluation code",
+	capacity.ForecastNotProven: "the queue's forecast is hidden until it is proven",
+}
+
 // recordQueueForecast computes the forecast from the platform metric history
 // and writes it on the server's platform component.
 func (s *Server) recordQueueForecast(ctx context.Context, now time.Time) error {
@@ -100,10 +129,22 @@ func (s *Server) recordQueueForecast(ctx context.Context, now time.Time) error {
 	}
 	// An evaluation forecast alarm opened before the forecast was hidden
 	// would never clear, since its figure is no longer written: close it,
-	// saying why. The alarm stays as history.
+	// saying why. The alarm stays as history. The evaluation queue's reason
+	// is the view's gate; its per-kind rows, the database pool and the server
+	// CPU lean on the old unit costs and stay "not proven", as on the page.
 	if e, ok := s.store.(forecastAlarmEnder); ok {
-		if err := e.EndQueueForecastAlarms(ctx, queueForecastRule, func(_, i string) bool { return capacity.ForecastWithheld(capacity.Queue(i)) },
-			capacity.ForecastNotProven, "the queue's forecast is hidden until it is proven"); err != nil {
+		pm := shippedPhaseModel
+		if s.phaseModel != nil {
+			pm = s.phaseModel
+		}
+		why := evaluationAlarmReason(pm())
+		if err := e.EndQueueForecastAlarms(ctx, queueForecastRule, func(_, i string) bool { return capacity.Queue(i) == capacity.QueueEvaluation },
+			why, evaluationAlarmMessages[why]); err != nil {
+			return err
+		}
+		if err := e.EndQueueForecastAlarms(ctx, queueForecastRule, func(_, i string) bool {
+			return capacity.ForecastWithheld(capacity.Queue(i)) && capacity.Queue(i) != capacity.QueueEvaluation
+		}, capacity.ForecastNotProven, "the queue's forecast is hidden until it is proven"); err != nil {
 			return err
 		}
 	}

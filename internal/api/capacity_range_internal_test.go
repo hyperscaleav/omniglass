@@ -50,8 +50,10 @@ func TestTheEvaluationRangeIsShownOnlyWithTheForecast(t *testing.T) {
 // The live view prices the lab's catalog as a range on a database the lab
 // seeded with a fleet of every benched standard: low above zero and never
 // above high, phase by phase and in all. The shipped cost table's phase
-// model is proven, so the gate shows the range (#3621): the answer carries
-// both ends, and its one figure is the high end, not the old figure.
+// model is proven but was measured on older evaluation code, so the view
+// withholds the range as not current (#3620). A copy marked current shows
+// it (#3621): the answer carries both ends, and its one figure is the high
+// end, not the old figure.
 func TestTheLiveViewPricesTheLabCatalogAsARange(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -120,11 +122,28 @@ func TestTheLiveViewPricesTheLabCatalogAsARange(t *testing.T) {
 	if costs.PhaseModel == nil || costs.PhaseModel.HeldOut.Verdict != capacity.VerdictProven {
 		t.Fatalf("the shipped cost table's phase model is not proven: %+v", costs.PhaseModel)
 	}
+	if costs.PhaseModel.MeasuredOnCurrentEvaluator {
+		t.Fatalf("the shipped cost table's phase model is marked current (evaluator %s); this test expects the campaign's older evaluator", costs.PhaseModel.CurrentEvaluatorHash)
+	}
+	dep := capacity.DefaultDeployment()
+	view, err := liveView(ctx, gw, costs, dep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range toCapacityBody(view, nil, capacity.BasisInstall, time.Now()).Queues {
+		if q.Queue == string(capacity.QueueEvaluation) && (q.ForecastWithheld != capacity.ForecastStale || q.ForecastUtilization != nil) {
+			t.Errorf("the shipped table did not withhold the evaluation forecast as stale: %+v", q)
+		}
+	}
+
+	// The same table marked as measured on the current evaluator shows it.
+	pmCurrent := *costs.PhaseModel
+	pmCurrent.MeasuredOnCurrentEvaluator = true
+	costs.PhaseModel = &pmCurrent
 	snap, err := gw.CatalogStructure(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep := capacity.DefaultDeployment()
 	r, err := capacity.PriceEvaluationRange(snap, costs.PhaseModel.RateBounds, *costs.PhaseModel, in.SystemsByStandard, dep.Speed.Ratio)
 	if err != nil {
 		t.Fatalf("range %+v, err %v", r, err)
@@ -139,7 +158,7 @@ func TestTheLiveViewPricesTheLabCatalogAsARange(t *testing.T) {
 	}
 	t.Logf("%d systems of %d standards: %.2f..%.2f ms a second, busy %.4f..%.4f", systems, len(in.SystemsByStandard), r.LowMs, r.HighMs, r.LowBusy, r.HighBusy)
 
-	view, err := liveView(ctx, gw, costs, dep)
+	view, err = liveView(ctx, gw, costs, dep)
 	if err != nil {
 		t.Fatal(err)
 	}

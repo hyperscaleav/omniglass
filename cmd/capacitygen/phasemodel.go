@@ -30,10 +30,11 @@ type benchRunsSection struct {
 // phaseModel fits the fixed cost form on the bench's standards section and
 // records the costs, their source and the held-out verdict. It is nil when
 // the bench has no standards section. Runs of more than one evaluator are
-// refused: their costs are of different code. So are runs of an evaluator
-// that is not current, the hash of the evaluator's source in this tree
-// (#3620): a speedup or a slowdown since would ship as stale costs, so the
-// campaign is run again on this build instead.
+// refused: their costs are of different code. Runs of an evaluator that is
+// not current, the hash of the evaluator's code in this tree, are written
+// and marked so (#3620): the forecast they price is hidden as stale, and make
+// gen and CI keep running. An empty current hash, one that could not be
+// read, is never current.
 func phaseModel(src NamedBytes, current string) (*capacity.PhaseModel, error) {
 	var sr standardsRuns
 	if err := json.Unmarshal(src.Data, &sr); err != nil {
@@ -60,20 +61,6 @@ func phaseModel(src NamedBytes, current string) (*capacity.PhaseModel, error) {
 	if len(hashes) > 1 {
 		return nil, fmt.Errorf("%s: the %s runs measured %d evaluators (%s); fit one at a time", src.Path, standardsSection, len(hashes), strings.Join(hashes, ", "))
 	}
-	if current == "" {
-		return nil, fmt.Errorf("%s: could not read the evaluator's code in this tree, so the %s runs cannot be checked against it", src.Path, standardsSection)
-	}
-	if hashes[0] != current {
-		var commits []string
-		for _, b := range source.Builds {
-			if !slices.Contains(commits, b.Commit) {
-				commits = append(commits, b.Commit)
-			}
-		}
-		return nil, fmt.Errorf("%s: the %s runs were measured on evaluator %s (build %s), but the evaluator's code has changed since (it is now %s), so their costs are stale. "+
-			"Run the standards campaign again on this build (make eval-bench, then make eval-bench-merge) and run make gen again",
-			src.Path, standardsSection, hashes[0], strings.Join(commits, ", "), current)
-	}
 	slices.Sort(source.Dates)
 	slices.SortFunc(source.Builds, func(a, b capacity.BenchBuild) int { return strings.Compare(a.Commit, b.Commit) })
 
@@ -96,7 +83,7 @@ func phaseModel(src NamedBytes, current string) (*capacity.PhaseModel, error) {
 	slices.Sort(source.Standards)
 	form := capacity.FixedCostForm()
 	costs := capacity.FitCosts(train, form, idle)
-	pm := &capacity.PhaseModel{Source: source}
+	pm := &capacity.PhaseModel{Source: source, CurrentEvaluatorHash: current, MeasuredOnCurrentEvaluator: current != "" && hashes[0] == current}
 	for _, ph := range capacity.CostPhases {
 		p := capacity.PhaseModelPhase{Phase: ph, IdleMsPerPass: idle[ph], PassesPerS: passes[ph], Terms: []capacity.PhaseModelTerm{}}
 		for n, term := range form[ph] {
@@ -115,4 +102,25 @@ func phaseModel(src NamedBytes, current string) (*capacity.PhaseModel, error) {
 			MinBandStepsPerStandard: capacity.MinBandStepsPerStandard},
 	}
 	return pm, nil
+}
+
+// staleWarning is the one line capacitygen prints when the phase model was
+// measured on an evaluator that is not current (#3620), naming both and how
+// to measure again; empty when it is current or there is no model.
+func staleWarning(pm *capacity.PhaseModel) string {
+	if pm == nil || pm.MeasuredOnCurrentEvaluator {
+		return ""
+	}
+	var measured []string
+	for _, b := range pm.Source.Builds {
+		if !slices.Contains(measured, b.EvaluatorHash) {
+			measured = append(measured, b.EvaluatorHash)
+		}
+	}
+	now := pm.CurrentEvaluatorHash
+	if now == "" {
+		now = "unknown (it could not be read)"
+	}
+	return fmt.Sprintf("warning: the phase model was measured on evaluator %s, but the evaluator in this tree is %s, so the evaluation forecast is hidden as stale; "+
+		"to measure it again, run make eval-bench, then make eval-bench-merge, then make gen", strings.Join(measured, ", "), now)
 }

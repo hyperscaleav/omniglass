@@ -146,12 +146,48 @@ func TestCapacityForecastWritesFromTheHistory(t *testing.T) {
 	}
 }
 
+// The reason an evaluation forecast alarm is closed with is the capacity
+// view's gate (#3620, #3621), so the alarm and the page say the same thing.
+// This job prices no install's catalog, so a model that would pass the gate
+// still reads "not priced" here.
+func TestEvaluationAlarmReasonFollowsTheGate(t *testing.T) {
+	t.Parallel()
+	bounds := []capacity.RateBound{{Lane: "component"}}
+	model := func(current bool, verdict string) *capacity.PhaseModel {
+		return &capacity.PhaseModel{MeasuredOnCurrentEvaluator: current, HeldOut: capacity.PhaseModelHeldOut{Verdict: verdict}, RateBounds: bounds}
+	}
+	for _, c := range []struct {
+		name string
+		m    *capacity.PhaseModel
+		want string
+	}{
+		{"no model", nil, capacity.ForecastNotPriced},
+		{"stale", model(false, capacity.VerdictProven), capacity.ForecastStale},
+		{"stale and unproven", model(false, capacity.VerdictUnproven), capacity.ForecastStale},
+		{"unproven", model(true, capacity.VerdictUnproven), capacity.ForecastNotProven},
+		{"proven and current", model(true, capacity.VerdictProven), capacity.ForecastNotPriced},
+	} {
+		if got := evaluationAlarmReason(c.m); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+	// The shipped table's reason is the gate's on the shipped model.
+	if got, want := evaluationAlarmReason(shippedPhaseModel()), capacity.EvaluationGate(shippedPhaseModel(), false); got != want {
+		t.Errorf("shipped: %q, want %q", got, want)
+	}
+}
+
 // TestForecastPassClosesAnOpenEvaluationForecastAlarm (#3613): an evaluation
 // queue-forecast-high alarm that is open when the forecast is hidden would
 // stay open for good, since nothing writes that figure now. The forecast pass
-// closes it with a stated reason and leaves another queue's alarm open.
+// closes it with the gate's reason (here a model measured on older
+// evaluation code, #3620), closes the database pool's and the server CPU's
+// as not proven, and leaves another queue's alarm open.
 func TestForecastPassClosesAnOpenEvaluationForecastAlarm(t *testing.T) {
 	f := newTickFixture(t)
+	f.srv.phaseModel = func() *capacity.PhaseModel {
+		return &capacity.PhaseModel{HeldOut: capacity.PhaseModelHeldOut{Verdict: capacity.VerdictProven}, RateBounds: []capacity.RateBound{{Lane: "component"}}}
+	}
 	id, err := f.gw.EnsureServerComponent(f.ctx, "forecast-hidden")
 	if err != nil {
 		t.Fatal(err)
@@ -194,8 +230,8 @@ func TestForecastPassClosesAnOpenEvaluationForecastAlarm(t *testing.T) {
 	if err := f.srv.recordQueueForecast(f.ctx, now); err != nil {
 		t.Fatal(err)
 	}
-	if open, reason := state("evaluation"); open || reason != capacity.ForecastNotProven {
-		t.Errorf("evaluation alarm open=%v reason=%q, want it closed with %q", open, reason, capacity.ForecastNotProven)
+	if open, reason := state("evaluation"); open || reason != capacity.ForecastStale {
+		t.Errorf("evaluation alarm open=%v reason=%q, want it closed with %q", open, reason, capacity.ForecastStale)
 	}
 	for _, inst := range []string{"database_pool", "server_cpu"} {
 		if open, reason := state(inst); open || reason != capacity.ForecastNotProven {

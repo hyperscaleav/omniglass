@@ -6,8 +6,9 @@
 // catalog as the bench drove it (internal/labload). Nothing in the table is
 // hand-written, and any figure the sources lack is written as missing with
 // the reason, never as a guess or a zero, so the docs read "not yet
-// calibrated" for it (#3281). It refuses a phase model fitted on runs of an
-// evaluator whose code has changed since (#3620).
+// calibrated" for it (#3281). A phase model fitted on runs of an evaluator
+// whose code has changed since is written and marked as not current, with a
+// warning, so the forecast it prices is hidden (#3620).
 package main
 
 import (
@@ -54,9 +55,11 @@ func main() {
 		log.Fatalf("capacitygen: the benched catalog: %v", err)
 	}
 	in.Catalog = &snap
-	// make gen runs at the repository root, as the paths above assume.
+	// make gen runs at the repository root, as the paths above assume. An
+	// evaluator that cannot be read is recorded as not current, not refused.
 	if in.EvaluatorHash, _, err = evalbench.EvaluatorHash("."); err != nil {
-		log.Fatalf("capacitygen: read the evaluator's code: %v", err)
+		log.Printf("capacitygen: could not read the evaluator's code: %v", err)
+		in.EvaluatorHash = ""
 	}
 	out, err := Generate(in)
 	if err != nil {
@@ -67,6 +70,12 @@ func main() {
 	}
 	f, _ := capacity.ParseUnitCosts(out)
 	log.Printf("wrote the unit-cost table (%d host classes) to %s", len(f.Classes), dst)
+	for _, c := range f.Classes {
+		if w := staleWarning(c.PhaseModel); w != "" {
+			log.Print("capacitygen: " + w)
+			break
+		}
+	}
 }
 
 func readNamed(path string) (NamedBytes, error) {

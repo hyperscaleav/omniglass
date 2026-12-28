@@ -33,7 +33,8 @@ func TestPassBoundsAreTheFewestAndMostPassesAFitMayRead(t *testing.T) {
 // by hand.
 func priceModel() PhaseModel {
 	return PhaseModel{
-		HeldOut: PhaseModelHeldOut{Verdict: VerdictProven},
+		HeldOut:                    PhaseModelHeldOut{Verdict: VerdictProven},
+		MeasuredOnCurrentEvaluator: true,
 		Phases: []PhaseModelPhase{
 			{Phase: PhaseEventPass, IdleMsPerPass: 2, PassesPerS: PhaseModelPasses{Low: 1, High: 2},
 				Terms: []PhaseModelTerm{{Term: "BF1", MsPerUnit: 10}, {Term: "V", MsPerUnit: 0}, {Term: "Tr", MsPerUnit: 5}}},

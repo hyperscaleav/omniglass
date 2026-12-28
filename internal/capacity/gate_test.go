@@ -24,8 +24,15 @@ func gateCatalog(systems int) *EvaluationCatalog {
 
 func TestTheGateReadsTheVerdictAndThePrice(t *testing.T) {
 	t.Parallel()
-	proven, unproven, blank := priceModel(), priceModel(), priceModel()
+	proven, unproven, blank, stale, staleUnproven := priceModel(), priceModel(), priceModel(), priceModel(), priceModel()
 	unproven.HeldOut.Verdict, blank.HeldOut.Verdict = VerdictUnproven, ""
+	stale.MeasuredOnCurrentEvaluator = false
+	staleUnproven.MeasuredOnCurrentEvaluator, staleUnproven.HeldOut.Verdict = false, VerdictUnproven
+	for _, m := range []*PhaseModel{&proven, &unproven, &blank, &stale, &staleUnproven} {
+		m.RateBounds = rangeBounds()
+	}
+	unbounded := priceModel()
+	unbounded.MeasuredOnCurrentEvaluator = false
 	for _, c := range []struct {
 		name   string
 		m      *PhaseModel
@@ -37,6 +44,12 @@ func TestTheGateReadsTheVerdictAndThePrice(t *testing.T) {
 		{"no verdict", &blank, true, ForecastNotProven},
 		{"no phase model", nil, false, ForecastNotPriced},
 		{"proven but not priced", &proven, false, ForecastNotPriced},
+		// Measured on older evaluation code (#3620): stale, checked before
+		// the verdict, after a model with nothing to price at.
+		{"stale", &stale, true, ForecastStale},
+		{"stale and unproven", &staleUnproven, true, ForecastStale},
+		{"stale and not priced", &stale, false, ForecastStale},
+		{"stale with no rate bounds", &unbounded, false, ForecastNotPriced},
 	} {
 		if got := EvaluationGate(c.m, c.priced); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
@@ -161,6 +174,22 @@ func TestAnUnprovenModelWithholdsTheRange(t *testing.T) {
 		if g.Queue == QueueEvaluation {
 			t.Errorf("the plan names a gap from a withheld forecast: %+v", g)
 		}
+	}
+}
+
+// A model measured on older evaluation code withholds the range as stale,
+// whatever its verdict (#3620): its costs are of code that has changed.
+func TestAStaleModelWithholdsTheRange(t *testing.T) {
+	t.Parallel()
+	costs := gateCosts(VerdictProven)
+	costs.PhaseModel.MeasuredOnCurrentEvaluator = false
+	v := BuildLiveView(nil, benchVolume(100), costs, planDep(), nil, gateCatalog(100000))
+	e := vq(v, QueueEvaluation)
+	if e.Withheld != ForecastStale || e.FullAtSystems != 0 || e.LateAtSystems != 0 || e.Bottleneck || e.Action != ScaleNone {
+		t.Errorf("evaluation row = %+v, want withheld as stale", e)
+	}
+	if v.Bottleneck == QueueEvaluation {
+		t.Error("a withheld forecast is the bottleneck")
 	}
 }
 

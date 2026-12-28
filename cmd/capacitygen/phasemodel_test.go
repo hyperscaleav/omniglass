@@ -199,33 +199,50 @@ func TestNoStandardsNoPhaseModel(t *testing.T) {
 	}
 }
 
-// make gen refuses costs measured on an older evaluator (#3620): a phase
-// model fitted on runs of the evaluator in the tree is written, one fitted on
-// runs of another is refused with a plain message naming both and saying how
-// to refit, and with no evaluator read from the tree nothing is checked
-// against, so that is refused too.
-func TestAPhaseModelOfAnotherEvaluatorIsRefused(t *testing.T) {
-	in := withStandards(t, standardsFixture(t, nil))
-	if _, err := Generate(in); err != nil {
-		t.Fatalf("runs of the current evaluator: %v", err)
-	}
-	in.EvaluatorHash = "h9"
-	_, err := Generate(in)
-	if err == nil {
-		t.Fatal("a phase model of another evaluator was written")
-	}
-	for _, want := range []string{"h1", "h9", "c0ffee", "make eval-bench"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("refusal %q does not name %q", err, want)
+// A phase model measured on an older evaluator is written and marked, never
+// refused (#3620): make gen and CI keep running, and the forecast it prices
+// is hidden instead. Runs of the evaluator in the tree are marked current;
+// runs of another, or a tree whose evaluator could not be read, are not. The
+// table names the evaluator in the tree beside the runs' own.
+func TestAPhaseModelRecordsWhetherItsEvaluatorIsCurrent(t *testing.T) {
+	for _, c := range []struct {
+		name, current string
+		want          bool
+	}{
+		{"the same evaluator", "h1", true},
+		{"another evaluator", "h9", false},
+		{"no evaluator read", "", false},
+	} {
+		in := withStandards(t, standardsFixture(t, nil))
+		in.EvaluatorHash = c.current
+		pm := class(t, build(t, in), 8, 16).PhaseModel
+		if pm == nil {
+			t.Fatalf("%s: no phase model written", c.name)
+		}
+		if pm.MeasuredOnCurrentEvaluator != c.want || pm.CurrentEvaluatorHash != c.current {
+			t.Errorf("%s: measured on current %v, current hash %q; want %v, %q", c.name, pm.MeasuredOnCurrentEvaluator, pm.CurrentEvaluatorHash, c.want, c.current)
+		}
+		warn := staleWarning(pm)
+		if c.want {
+			if warn != "" {
+				t.Errorf("%s: warned %q", c.name, warn)
+			}
+			continue
+		}
+		for _, want := range []string{"h1", "make eval-bench", "make eval-bench-merge", "make gen"} {
+			if !strings.Contains(warn, want) {
+				t.Errorf("%s: warning %q does not name %q", c.name, warn, want)
+			}
+		}
+		if c.current != "" && !strings.Contains(warn, c.current) {
+			t.Errorf("%s: warning %q does not name the current evaluator %q", c.name, warn, c.current)
+		}
+		if strings.Contains(warn, "\n") {
+			t.Errorf("%s: warning %q is more than one line", c.name, warn)
 		}
 	}
-	in.EvaluatorHash = ""
-	if _, err := Generate(in); err == nil {
-		t.Fatal("a phase model was written with no evaluator to check it against")
-	}
-	// With no standards section there is no phase model to check.
-	plain := fixture(t)
-	if _, err := Generate(plain); err != nil {
-		t.Fatalf("no standards, no check: %v", err)
+	// With no standards section there is no phase model, and nothing to warn.
+	if staleWarning(nil) != "" {
+		t.Error("warned with no phase model")
 	}
 }

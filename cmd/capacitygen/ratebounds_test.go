@@ -29,8 +29,8 @@ func TestThePhaseModelCarriesTheRateBounds(t *testing.T) {
 		t.Fatal(err)
 	}
 	eb := read(evalBenchSrc)
-	// The rate bounds, not the build check (#3620), are under test: check
-	// the runs against the evaluator they measured.
+	// The rate bounds, not the evaluator mark (#3620), are under test: the
+	// runs measured the evaluator in the tree.
 	f := build(t, Inputs{EvalBench: eb, DriverCost: read(driverCostSrc), Catalog: &snap, EvaluatorHash: measuredEvaluator(t, eb)})
 	var pm *capacity.PhaseModel
 	for _, c := range f.Classes {
