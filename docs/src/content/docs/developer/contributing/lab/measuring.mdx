@@ -192,7 +192,11 @@ that clock bounds fall inside the reads. Per protocol it prints:
   gear does. `refused` is the other 401 or 403: the request carried the credential the face reads
   (an `Authorization` header, the named header or the query key) and the device turned it down, so
   a credential regression moves `refused` and leaves `challenged` alone.
-- **service time**: the simulators' own time to answer, p50, p95 and p99, merged over the outposts.
+- **poll run**: how long Omniglass's own poll runs took, p50, p95 and p99, merged over the outposts. A
+  poll run counts once, under the protocol of its endpoint (https counts as http, wss as websocket and
+  tls as tcp), and is timed from its start to its end, however many requests it makes.
+- **simulator answer**: how long the simulators took to answer each request, p50, p95 and p99. It is the
+  simulator's time, not Omniglass's.
 - **overlap-ratio**: the share of requests that found their face already serving one. An outpost sends a
   face one request at a time, so anything above zero is a finding; the five worst faces since each
   simulator started are named under the block.
@@ -504,7 +508,7 @@ almost none. A baseline records its pin in its inputs, and a check brings its la
 baseline's. `omniglass lab measure --systems` pins the same way (`--sim-clock`, empty for real time);
 a lab already running keeps the clock it started with.
 
-Each figure is in one of four classes. **Exact** figures must be 0 whatever the baseline holds: a lost
+Each figure is in one of five classes. **Exact** figures must be 0 whatever the baseline holds: a lost
 request, a redelivery, a dropped sample, a lost telemetry item or busy replies that grow across
 the window is a bug, not a cost. **Ceiling** figures must stay at or under a stated ceiling on every
 run, on any host and whatever the baseline holds: the busiest ingest lane (the landing pool, the one lane there is) may spend at most 70 % of
@@ -514,9 +518,30 @@ busy (#1896). The 1,000 rung's busiest lane reads about 0.41 on the gate's host 
 lab's 0.27 to 0.54 window to window, so the ceiling sits clear of that spread. A run whose lane was
 not measured fails it too. **Host-independent** figures are counts
 (rows, bytes, samples), which gate on any host. **Host-dependent** figures are times and container
-usage, which gate only on the host the baseline was generated on:
+usage, which gate only on the host the baseline was generated on. **Reported** figures are shown beside
+their baseline and never gate:
 
 <PerfGateFigures />
+
+The two times for a protocol tell a rise apart:
+
+- **`poll_run_p95_ms`** is Omniglass's polls. Each outpost times every scheduled poll and run now, whole.
+  A poll refused or held sent nothing, so it is not timed. A protocol with no simulator behind it (ping,
+  serial) has no figure.
+- **`simulator_answer_p95_ms`** is the simulator. It starts when a simulated component gets a request and
+  stops when it has answered.
+
+A poll waits for its answer, so a slower simulator raises both. A rise in the poll run alone is
+Omniglass's.
+
+The outpost keeps the poll run times in memory, on every site as in the lab. Only a read of the outpost's
+[observation](/concepts/collection/simulation/#what-an-endpoint-observed) sends them. They add no value to
+any endpoint and are never stored.
+
+The check used to gate a figure named `endpoint_latency_p95_ms`, which timed the simulator's answer, not
+the poll. It rose many times over ([#3140](https://github.com/hyperscaleav/omniglass/issues/3140)) with
+no sign that Omniglass got slower: the simulated meeting platform's lists grew to cover every location, and
+those large answers became the slowest of the HTTP answers, past the 95th percentile.
 
 A p95 latency figure also has a **floor**, shown in its rule. Its allowed move is the percent of the
 baseline or the floor, whichever is more. The floor is for tiny figures: 20 % of a 0.05 ms endpoint p95 is
@@ -536,7 +561,8 @@ How to read the verdict table it prints, one row a figure:
   quieter host.
 - **improved**: better than the baseline by more than its tolerance. It never fails; regenerate the
   baseline so the gain is held.
-- **reported**: a host-dependent figure measured on a host other than the baseline's (another CPU, core
+- **reported**: a figure that gates nothing. It is one in the reported class, one the baseline does not
+  hold yet, or a host-dependent figure measured on a host other than the baseline's (another CPU, core
   count or memory size). The figure is printed for the reader and gates nothing; the counted figures
   still gate in full. The table's host line names both hosts. Run on the baseline's host class (a test
   VM of 8 cores and 16 GiB, for every rung) to gate them.

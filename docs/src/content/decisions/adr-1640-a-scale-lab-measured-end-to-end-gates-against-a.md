@@ -6,7 +6,7 @@ summary: "Amends ADR-0094: `make perf-check SIZE=ci|laptop` (`omniglass lab perf
 refs: [1640, 1639, 1641, 1632, 1695, 1719, 1662, 1749, 1750, 1751]
 ---
 
-- **Date:** 2026-11-10 | **Status:** Accepted; a ceiling class and a growing backlog added by [ADR-1896.2](/developer/architecture/decisions/adr-1896-2/) | **Pages:** [test-driven](/contributing/test-driven/), [lab](/developer/contributing/lab/measuring/#checking-against-the-baseline), [labels](/contributing/labels/)
+- **Date:** 2026-11-10 | **Status:** Accepted; a ceiling class and a growing backlog added by [ADR-1896.2](/developer/architecture/decisions/adr-1896-2/); **Amended (#4155):** the endpoint latency figure now times Omniglass's polls, and a reported class holds the simulator's answer time ([ADR-4155](/developer/architecture/decisions/adr-4155/)) | **Pages:** [test-driven](/contributing/test-driven/), [lab](/developer/contributing/lab/measuring/#checking-against-the-baseline), [labels](/contributing/labels/)
 - **Decision:** (#1640; amends
   [ADR-0094](/developer/architecture/decisions/adr-0094/), and
   extends [ADR-1277](/developer/architecture/decisions/adr-1277/).)

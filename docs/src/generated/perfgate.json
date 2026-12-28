@@ -122,13 +122,21 @@
       "about": "database time one evaluation of a rule kind takes, claim overhead included"
     },
     {
-      "family": "endpoint_latency_p95_ms",
+      "family": "poll_run_p95_ms",
       "class": "host-dependent",
       "tolerance": 0.2,
       "floor": 0.02,
       "two_sided": false,
       "unit": "ms",
-      "about": "the simulated endpoints' p95 service time, per protocol"
+      "about": "p95 time of the outposts' poll runs, start to end, per protocol"
+    },
+    {
+      "family": "simulator_answer_p95_ms",
+      "class": "reported",
+      "tolerance": 0,
+      "two_sided": false,
+      "unit": "ms",
+      "about": "the simulator's own p95 time to answer a request, per protocol; not Omniglass's time"
     },
     {
       "family": "ingest_lag_p95_ms",

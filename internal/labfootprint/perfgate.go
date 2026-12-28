@@ -22,13 +22,14 @@ import (
 
 // The perf gate (#1640, amending ADR-0094): a whole scale lab measured end
 // to end and compared with a committed baseline generated on a known host.
-// Every figure falls in one of four classes. The exact class must read 0 on
+// Every figure falls in one of five classes. The exact class must read 0 on
 // every run, whatever the baseline holds. The ceiling class must stay at or
 // under a stated ceiling on every run, on any host: a headroom the platform
 // keeps, not a cost compared with a baseline (#1896). The host-independent class (counts
 // and bytes a system costs) gates on any host. The host-dependent class
 // (time and resources) gates only on the host the baseline was generated on,
-// and is reported everywhere else. A gated figure is the median of the runs,
+// and is reported everywhere else. The reported class is shown beside them and
+// never gates: it says where a rise came from (#4155). A gated figure is the median of the runs,
 // and fails only when it is past its tolerance and past the noise the runs
 // themselves show. The tables below are the gate: changing a tolerance is a
 // reviewed code change, never an edit to a baseline file.
@@ -45,12 +46,9 @@ const ConsumerLaneBusyCeiling = 0.7
 // LatencyFloorMS is the least a p95 latency figure may move, or spread across
 // runs, before the gate counts it (#3142). A tolerance that is only a share of
 // the median is too fine to measure on a tiny figure: 20 % of a 0.05 ms p95 is
-// 0.01 ms. The host records endpoint latency in buckets 0.004 ms wide there,
-// and runs of the same build were seen 0.012 ms (three buckets) apart, which
-// is timer and scheduler noise. 0.02 ms sits above that, and below the
-// smallest figure in a committed baseline (0.029 ms), so a tiny latency that
-// doubles still fails. Above a 0.1 ms median the 20 % share is the wider of
-// the two, so the floor changes nothing there.
+// 0.01 ms, and runs of the same build were seen 0.012 ms apart, which is timer
+// and scheduler noise. Above a 0.1 ms median the 20 % share is the wider of the
+// two, so the floor changes nothing there.
 const LatencyFloorMS = 0.02
 
 // PerfClass is how a figure gates.
@@ -65,6 +63,8 @@ const (
 	ClassHostDependent PerfClass = "host-dependent"
 	// ClassCeiling must stay at or under a stated ceiling on every run.
 	ClassCeiling PerfClass = "ceiling"
+	// ClassReported is shown beside its baseline and never gates.
+	ClassReported PerfClass = "reported"
 )
 
 // PerfStatus is how a figure, or a whole check, reads.
@@ -276,20 +276,12 @@ func gatedFamilies() []gatedFamily {
 			"WAL one evaluation of a rule kind writes, claim overhead included; moves with checkpoint timing, so its tolerance is wider than a count's"),
 		unitCostFamily("unit_cost_db_ms_per_evaluation", ClassHostDependent, 0.20, "ms",
 			"database time one evaluation of a rule kind takes, claim overhead included"),
-		{Family: "endpoint_latency_p95_ms", Class: ClassHostDependent, Tolerance: 0.20, Floor: LatencyFloorMS, Unit: "ms",
-			About: "the simulated endpoints' p95 service time, per protocol",
-			Read: func(r ScaleReport) map[string]float64 {
-				if r.Endpoints == nil {
-					return nil
-				}
-				out := map[string]float64{}
-				for _, p := range r.Endpoints.Protocols {
-					if p.Latency.N > 0 || p.Latency.P95 > 0 {
-						out["endpoint_latency_p95_ms/"+p.Protocol] = p.Latency.P95
-					}
-				}
-				return out
-			}},
+		endpointFamily("poll_run_p95_ms", ClassHostDependent, 0.20, LatencyFloorMS,
+			"p95 time of the outposts' poll runs, start to end, per protocol",
+			func(p closedloop.EndpointProtocol) closedloop.Quantiles { return p.PollRun }),
+		endpointFamily("simulator_answer_p95_ms", ClassReported, 0, 0,
+			"the simulator's own p95 time to answer a request, per protocol; not Omniglass's time",
+			func(p closedloop.EndpointProtocol) closedloop.Quantiles { return p.SimulatorAnswer }),
 		{Family: "ingest_lag_p95_ms", Class: ClassHostDependent, Tolerance: 0.20, Floor: LatencyFloorMS, Unit: "ms",
 			About: "p95 from a sample's probe to its commit",
 			Read: func(r ScaleReport) map[string]float64 {
@@ -323,6 +315,24 @@ func gatedFamilies() []gatedFamily {
 				return one("fleet_view_p95_ms", r.FleetView.P95)
 			}},
 	}
+}
+
+// endpointFamily is one of the closed loop's times, one figure per protocol.
+func endpointFamily(family string, class PerfClass, tol, floor float64, about string,
+	of func(closedloop.EndpointProtocol) closedloop.Quantiles) gatedFamily {
+	return gatedFamily{Family: family, Class: class, Tolerance: tol, Floor: floor, Unit: "ms", About: about,
+		Read: func(r ScaleReport) map[string]float64 {
+			if r.Endpoints == nil {
+				return nil
+			}
+			out := map[string]float64{}
+			for _, p := range r.Endpoints.Protocols {
+				if q := of(p); q.N > 0 || q.P95 > 0 {
+					out[family+"/"+p.Protocol] = q.P95
+				}
+			}
+			return out
+		}}
 }
 
 // unitCostFamily is a unit-cost figure family: the run's UnitCosts under the
@@ -833,6 +843,17 @@ func gatedVerdicts(base Baseline, runs []ScaleReport, tol Tolerances, hostMatch 
 				continue
 			}
 			fv.Baseline, fv.BaselineSpread = b.Median, b.Spread
+			if fam.Class == ClassReported {
+				if len(got) > 0 {
+					fv.Delta = fv.Observed - b.Median
+					if b.Median != 0 {
+						fv.DeltaRatio = fv.Delta / math.Abs(b.Median)
+					}
+				}
+				fv.Status, fv.Note = PerfReported, "never gates"
+				out = append(out, fv)
+				continue
+			}
 			if len(got) < len(runs) {
 				fv.Note = fmt.Sprintf("not measured in %d of %d runs", len(runs)-len(got), len(runs))
 				fv.Status = PerfReported
@@ -941,12 +962,13 @@ func GenerateBaseline(in PerfInputs, runs []ScaleReport, tol Tolerances) (Baseli
 		names, vals := gatedValues(fam, runs)
 		for _, n := range names {
 			got := vals[n]
-			if len(got) < len(runs) {
+			gated := fam.Class != ClassReported
+			if gated && len(got) < len(runs) {
 				bad = append(bad, fmt.Sprintf("%s was measured in %d of %d runs", n, len(got), len(runs)))
 				continue
 			}
 			med, spread := medianSpread(got)
-			if limit, name := allowance(t, fam.Floor, med); spread > limit {
+			if limit, name := allowance(t, fam.Floor, med); gated && spread > limit {
 				bad = append(bad, fmt.Sprintf("%s spread %s over a median of %s, past its %s", n, num(spread), num(med), name))
 				continue
 			}
