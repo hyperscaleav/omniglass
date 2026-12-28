@@ -400,13 +400,13 @@ listed under [Limits today](/developer/architecture/scaling/#limits-today) in sc
   evaluation code (see the table under [The evaluation forecast](#the-evaluation-forecast)), so the
   evaluation queue's row carries *not current: measured on older evaluation code* instead of its
   range until the bench is run again. Tracked in
-  [#3618](https://github.com/hyperscaleav/omniglass/issues/3618).
+  [#4220](https://github.com/hyperscaleav/omniglass/issues/4220).
 - **The range is broad.** Each key is priced at the bench's lowest and highest rates for its kind,
   because the install does not yet record each standard's evaluation work. Tracked in
   [#3954](https://github.com/hyperscaleav/omniglass/issues/3954).
 - **A rule switched for one component is priced as its product's.** The catalog read prices products,
   not components, so a binding on a single component is not read. Tracked in
-  [#3619](https://github.com/hyperscaleav/omniglass/issues/3619).
+  [#4221](https://github.com/hyperscaleav/omniglass/issues/4221).
 - **A sizing prices no catalog.** `POST /platform/capacity:size` has no catalog to price, so its
   evaluation row never carries the range: it reads *not priced* once the costs are current. Tracked in
   [#4217](https://github.com/hyperscaleav/omniglass/issues/4217).
@@ -423,4 +423,4 @@ listed under [Limits today](/developer/architecture/scaling/#limits-today) in sc
   server CPU, and one already open is closed with the reason the page shows. A write is not warned or
   refused on any of the three. The ingest queue, the calc tick and the sweep keep their forecasts; a
   write is checked only against ingest (see [Admission and the plan limit](#admission-and-the-plan-limit)).
-  Tracked in [#3612](https://github.com/hyperscaleav/omniglass/issues/3612).
+  Tracked in [#4222](https://github.com/hyperscaleav/omniglass/issues/4222).

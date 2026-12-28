@@ -3683,7 +3683,7 @@
             "type": "number"
           },
           "forecast_withheld": {
-            "description": "Why this queue's forecast is left out: the forecast, headroom, full_at_systems and late_at_systems are absent and its scale action is none. On the evaluation row, not proven while the cost model has not passed its check on kinds of systems it was not fitted on, and not priced when there is no cost model or this install's rules could not be priced with it. The database pool's and the server CPU's are left out as not proven until their own forecasts pass a check (#3612). Its actual utilization, backlog and target still stand. Absent when the forecast is shown",
+            "description": "Why this queue's forecast is left out: the forecast, headroom, full_at_systems and late_at_systems are absent and its scale action is none. On the evaluation row, not current when the cost model was measured on older evaluation code, not proven while the cost model has not passed its check on kinds of systems it was not fitted on, and not priced when there is no cost model or this install's rules could not be priced with it. The database pool's and the server CPU's are left out as not proven until their own forecasts pass a check (#3612). Its actual utilization, backlog and target still stand. Absent when the forecast is shown",
             "type": "string"
           },
           "full_at_least": {

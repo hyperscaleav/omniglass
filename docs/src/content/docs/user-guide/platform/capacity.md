@@ -124,13 +124,13 @@ saturating** (7 by default).
 - **The rule evaluation forecast is not current.** The costs in this release were measured on older
   evaluation code, so the evaluation queue reads *not current: measured on older evaluation code* instead
   of its range until the bench is run again. Its actual bar and backlog still show. Tracked in
-  [#3618](https://github.com/hyperscaleav/omniglass/issues/3618).
+  [#4220](https://github.com/hyperscaleav/omniglass/issues/4220).
 - **The range is broad.** It is priced at the bench's quietest and busiest rates, because the install
   does not yet measure its own rates for each standard. Tracked in
   [#3954](https://github.com/hyperscaleav/omniglass/issues/3954).
 - **A rule switched for one component is priced as its product's.** The forecast prices rules by
   product and transport, so a rule turned on or off for a single component counts as its product's
-  binding says. Tracked in [#3619](https://github.com/hyperscaleav/omniglass/issues/3619).
+  binding says. Tracked in [#4221](https://github.com/hyperscaleav/omniglass/issues/4221).
 - **Sizing shows no evaluation range.** A sizing has no catalog of yours to price, so its evaluation
   row gives a reason instead of the range, and reads *not priced* once the costs are current. Tracked in [#4217](https://github.com/hyperscaleav/omniglass/issues/4217).
 - **Two forecasts are hidden until they are proven.** The database pool and the server CPU lean on
@@ -142,4 +142,4 @@ saturating** (7 by default).
   the evaluation queue, the database pool or the server CPU, one already open is closed with the reason,
   and a write is not warned or refused on them, even when the evaluation range shows. The ingest queue,
   the calc tick and the sweep keep their forecasts. Tracked in
-  [#3612](https://github.com/hyperscaleav/omniglass/issues/3612).
+  [#4222](https://github.com/hyperscaleav/omniglass/issues/4222).
