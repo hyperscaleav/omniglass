@@ -34,10 +34,11 @@ describe("attentionCount", () => {
 
 describe("attentionPhrase", () => {
   it("names what it counts, in the plural and the singular", () => {
-    expect(attentionPhrase({ systems: 2, components: 3, total: 5 })).toBe("2 systems, 3 components need attention");
-    expect(attentionPhrase({ systems: 1, components: 0, total: 1 })).toBe("1 system needs attention");
-    expect(attentionPhrase({ systems: 0, components: 1, total: 1 })).toBe("1 component needs attention");
-    expect(attentionPhrase({ systems: 0, components: 0, total: 0 })).toBe("Nothing needs attention");
+    expect(attentionPhrase({ systems: 2, components: 3, total: 5 }, true)).toBe("2 systems, 3 components need attention");
+    expect(attentionPhrase({ systems: 1, components: 0, total: 1 }, true)).toBe("1 system needs attention");
+    expect(attentionPhrase({ systems: 0, components: 1, total: 1 }, true)).toBe("1 component needs attention");
+    expect(attentionPhrase({ systems: 0, components: 0, total: 0 }, true)).toBe("Nothing needs attention");
+    expect(attentionPhrase({ systems: 0, components: 0, total: 0 }, false)).toBe("Nothing needs attention in your scope");
   });
 
   it("splits into number and noun parts for a renderer that sets the numbers apart", () => {

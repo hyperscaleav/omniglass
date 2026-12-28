@@ -23,7 +23,7 @@ refs: [4036, 3624, 3097, 3889, 3752]
      own columns.
   5. **It filters by chips,** as Explore does: status, kind, relationship, location and record. It does not sort.
   6. **The Overview of a component that manages others has counts.** A count opens the tab with its chips set, and
-     it is always the number of rows that opens.
+     it is always the number of links that opens. A component in two systems is one link on two rows, and counts once.
   7. **The word is pending, everywhere:** the console, the API, the CLI and the docs. The old words are retired.
   8. **A dependency is a relationship,** so it is a row in the same list, on a component's page. A system has none. A row's
      side panel has what you can do to it: approve or reject, end, remove, or say what a record is. Storage and the API still have two reads

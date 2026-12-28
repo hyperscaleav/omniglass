@@ -34,6 +34,7 @@ import { componentsQuery } from "../lib/components";
 import { systemsQuery } from "../lib/systems";
 import { locationsQuery } from "../lib/locations";
 import { fleetViewQuery } from "../lib/fleet";
+import { withoutPlatform } from "../lib/outline";
 import { componentHealthsQuery } from "../lib/health";
 import { reachabilityQuery } from "../lib/reachability";
 import { wherePath } from "../lib/system_name";
@@ -196,16 +197,26 @@ export default function RelationshipsPanel(props: {
   const shownPending = createMemo(() => pending().map(asShown));
   const shownUnmatched = createMemo(() => unmatched().map(asShown));
   const rows = createMemo(() => [...shownPending(), ...shownUnmatched(), ...shownLinked()]);
-  // The systems a row's thing is in, or could be: more than one for an ambiguous match
-  // whose candidates are in different systems.
-  const systemsOf = (r: ShownRow): TreeSystem[] => {
-    const ids = r.other ? [r.other.id] : (r.approval?.choices ?? []).map((c) => c.id);
-    const found = new Map<string, TreeSystem>();
-    for (const id of ids) {
-      const x = systemById().get(componentById().get(id)?.system_id ?? "");
-      if (x) found.set(x.id, { id: x.id, label: entityLabel(x), where: wherePath(x, "system", systemById(), locationById()).join(" / ") });
+  // The systems each component is in, from the one read of the fleet: every membership
+  // of every system the reader may open, not only the primary one. Made once, so a row
+  // looks its component up. A platform is no system here, as it is not in Explore.
+  const systemsByComponent = createMemo(() => {
+    const found = new Map<string, TreeSystem[]>();
+    for (const x of withoutPlatform(fleet.data?.systems ?? [], systems.data ?? [])) {
+      const own = systemById().get(x.id);
+      const at: TreeSystem = { id: x.id, label: entityLabel(x), where: own ? wherePath(own, "system", systemById(), locationById()).join(" / ") : "" };
+      for (const d of x.dots ?? []) found.set(d.component, [...(found.get(d.component) ?? []), at]);
     }
-    return [...found.values()];
+    for (const list of found.values()) list.sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
+    return found;
+  });
+  // A component the fleet view does not draw, or before it has answered, is in the
+  // primary system the component list names.
+  const systemsOf = (id: string): TreeSystem[] => {
+    const drawnIn = systemsByComponent().get(id);
+    if (drawnIn) return drawnIn;
+    const x = systemById().get(componentById().get(id)?.system_id ?? "");
+    return x ? [{ id: x.id, label: entityLabel(x), where: wherePath(x, "system", systemById(), locationById()).join(" / ") }] : [];
   };
 
   // Whether the caller may end a row's relationships: it may update this page,

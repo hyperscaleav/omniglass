@@ -1,4 +1,5 @@
-import { test, expect, type Page } from "@playwright/test";
+import { type Page } from "@playwright/test";
+import { test, expect } from "./lib/test";
 import { signIn } from "./drive.mjs";
 
 // The lab strip is a thin line across the top and the console fits the

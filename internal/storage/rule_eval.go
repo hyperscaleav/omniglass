@@ -1295,7 +1295,8 @@ func (p *PG) sweepEventRulesWith(ctx context.Context, now time.Time, streaks fun
 	}
 	streaks(ctx, dues)
 	// The caused alarms whose root may no longer cause them (a relationship
-	// removed, #3663; an upgrade to the defined causes, #3737), before the
+	// removed, #3663; an upgrade to the defined causes, #3737; a root that
+	// got one of its own, #3741), before the
 	// promotions, which tell the ones nothing causes now. A
 	// failure keeps its marks for the next sweep and holds up nothing else.
 	if err := p.recheckRoots(ctx); err != nil {

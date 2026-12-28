@@ -26,11 +26,16 @@ component's active alarm reads in the **Detail** column. A location holding two 
 row per system, with its components under each, and counts them in its own **Detail** (**2 systems, 4 components**), never in the Standard column. A component two systems share appears under
 both, marked **also in** the other; a component in no system sits directly under its location.
 
+A component can be placed in one location while its system is somewhere else. It is listed under
+the location it is placed in, marked **in system** and the system's name, and under the system too.
+It is one component: the filter and **need attention** count it once, and each location counts it
+only for itself. If you may not open the system, you see its name and nothing more.
+
 **A collapsed row says what it holds.** The Detail column counts what is inside in your
 catalog's own words (**2 buildings, 1 floor**, **19 components**, **Empty**), and the Health
 column counts the systems beneath it by health, each with its count and packed to the left in
 that order (healthy, degraded, outage), so a lone fault is the first thing in the
-column, never a gap and then a glyph. A row whose system has nothing in its slots reads **no components yet**, never Empty: **Empty** means no system lives there, and a system whose last component was deleted stays on its row (a row holding several systems lists it under its own header with the same words). Both words are only for someone who could see what is there. Explore says **no components yet** only to someone who may read components everywhere, and **Empty** only to someone who may read every location, system and component. The **0 systems** count and a location's **Nothing here yet.** follow the same rule. A system's page and the card for it on a location's page leave out **0 components** and the **No components yet** heading the same way. Anyone else may have something hidden from them, so nothing is said, even when there is nothing there. Opening that system, in its page or its drawer, shows what a system and a slot are and offers **Add component** (the create form with this system filled in) and **Start from a standard** (the Configure tab, where the standard is chosen). A long Detail wraps to a second line and carries a
+column, never a gap and then a glyph. A row whose system has nothing in its slots reads **no components yet**, never Empty: **Empty** means no system lives there and no component is placed there, and a system whose last component was deleted stays on its row (a row holding several systems lists it under its own header with the same words). Both words are only for someone who could see what is there. Explore says **no components yet** only to someone who may read components everywhere, and **Empty** only to someone who may read every location, system and component. The **0 systems** count and a location's **Nothing here yet.** follow the same rule. A system's page and the card for it on a location's page leave out **0 components** and the **No components yet** heading the same way. Anyone else may have something hidden from them, so nothing is said, even when there is nothing there. Opening that system, in its page or its drawer, shows what a system and a slot are and offers **Add component** (the create form with this system filled in) and **Start from a standard** (the Configure tab, where the standard is chosen). A long Detail wraps to a second line and carries a
 tooltip with the whole of it. Healthy is a muted green and each kind of trouble wears its full colour, so a
 red count stands out down the page without being read. The counts include everything beneath the row, so a
 collapsed branch cannot hide an outage. They are counts rather than one worst-case colour
@@ -114,7 +119,8 @@ itself the filter: it keeps what is in outage or degraded, and it is the same
 health chip the bar shows. Its words are what it counts (**2 systems, 3 components need
 attention**) and its number is the number of rows pressing it leaves, from one count that
 Home's **Need attention** card reads too, so the two cannot disagree. The chip keeps its amber
-dot while pressed.
+dot while pressed. When nothing does, both say **Nothing needs attention**, and add **in your
+scope** for someone who may not read every system and component.
 
 What the filter bar does **not** offer is a location facet. Filtering on live state (a
 health, a standard, a type, a name) is exploring; naming the part of your fleet to include
@@ -189,6 +195,7 @@ over this subtree. A location holding two or more systems shows a brief card per
 (health, since when, standard, size, why), each opening that system's view.
 
 A component in the location that is in no system is listed too, below the smaller locations.
+So is one whose system is somewhere else, marked **in system** and the system's name.
 Click it to open it. Where the location has systems and no smaller location, the list sits under
 the system cards, headed **Beneath**.
 
@@ -200,7 +207,7 @@ location and its system are one page. An address asking to configure such a loca
 location becomes `?tab=configure&edit=location` on its system).
 
 When such a location also holds smaller locations, the system's page lists them under **Beneath**,
-together with the location's components in no system.
+together with the location's components in no system and those whose system is somewhere else.
 
 ## Overview: why, then the components
 
@@ -775,7 +782,7 @@ A location with nothing of yours beneath it does not show at all.
 ## Limits today
 
 - **Only the Timeline marks where history begins.** The Telemetry trend cells and the value drawer's plot do not draw the stripes yet, and the range picker gives no hint. Tracked in [#3596](https://github.com/hyperscaleav/omniglass/issues/3596).
-- **A location with one system and no smaller location does not show its other components.** The location opens that system's page, and a component in no system is not listed there. Explore lists it under the location. Tracked in [#4114](https://github.com/hyperscaleav/omniglass/issues/4114).
+- **A location with one system and no smaller location does not show its other components.** The location opens that system's page, and a component in no system, or in a system somewhere else, is not listed there. Explore lists it under the location. Tracked in [#4114](https://github.com/hyperscaleav/omniglass/issues/4114).
 - **A half-built system reads healthy.** A system with empty slots reads healthy while its Warning is open, and the Warning can notify anyone who asked to hear about Warnings. A "not in service" state will stop that. Tracked in [#3648](https://github.com/hyperscaleav/omniglass/issues/3648).
 - **No dashboards.** The fleet page is the one view of your scope; there is no grid of draggable widgets you choose a part of the fleet for. Tracked in [#1833](https://github.com/hyperscaleav/omniglass/issues/1833).
 - **A system's At a glance can trail its values.** The system's cards re-read when the system's health is recomputed (as a member's health is), not when a value changes, so on a system page left open a value can lag its owner's own page and come to read as stale. Open the member for its current values. Tracked in [#2781](https://github.com/hyperscaleav/omniglass/issues/2781).
