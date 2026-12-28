@@ -136,3 +136,10 @@ so the rule is inspectable.
 - **Rules do not cascade.** Event and calc rules are not bound on the cascade, so a rung cannot accumulate rules or suppress one by name. Tracked in [#10](https://github.com/hyperscaleav/omniglass/issues/10).
 - **No classifier bands.** A product's or a standard's binding does not apply to its components or conforming systems; the chain holds only the location, system, component and platform bands. Property values do not resolve across owners, and secrets and variables have no classifier bands. Tracked in [#1255](https://github.com/hyperscaleav/omniglass/issues/1255) and [#184](https://github.com/hyperscaleav/omniglass/issues/184).
 - **Groups do not overlay the cascade.** A group has no weight on the cascade, so a group cannot beat or lose to a deployment binding. Tracked in [#10](https://github.com/hyperscaleav/omniglass/issues/10).
+
+## A service schedule is a cascaded value
+
+The hours a location or a system is in service resolve the same way: the closest assignment wins, a
+system before the locations above it, and the platform last. It has its own walk, because a system
+inside another system with no location of its own follows the system around it. The
+[service schedules page](/admin-guide/catalog/service-schedules/#assign-one) has the order.
