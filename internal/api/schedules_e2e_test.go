@@ -30,7 +30,7 @@ type scheduleOut struct {
 
 type effectiveScheduleOut struct {
 	Schedule scheduleOut `json:"schedule"`
-	Source          struct {
+	Source   struct {
 		Kind  string  `json:"kind"`
 		ID    *string `json:"id"`
 		Name  string  `json:"name"`
@@ -38,11 +38,11 @@ type effectiveScheduleOut struct {
 	} `json:"source"`
 	AssignedHere bool `json:"assigned_here"`
 	Candidates   []struct {
-		OwnerKind       string  `json:"owner_kind"`
-		OwnerID         *string `json:"owner_id"`
-		OwnerName       string  `json:"owner_name"`
-		Winner          bool    `json:"winner"`
-		Schedule struct {
+		OwnerKind string  `json:"owner_kind"`
+		OwnerID   *string `json:"owner_id"`
+		OwnerName string  `json:"owner_name"`
+		Winner    bool    `json:"winner"`
+		Schedule  struct {
 			Name string `json:"name"`
 		} `json:"schedule"`
 	} `json:"candidates"`
@@ -87,8 +87,8 @@ func TestScheduleAPI(t *testing.T) {
 		t.Fatalf("catalog = %+v, want only the built-in always", list.Schedules)
 	}
 	var plat struct {
-		OwnerKind       string `json:"owner_kind"`
-		Schedule struct {
+		OwnerKind string `json:"owner_kind"`
+		Schedule  struct {
 			Name string `json:"name"`
 		} `json:"schedule"`
 	}
@@ -140,9 +140,9 @@ func TestScheduleAPI(t *testing.T) {
 	c.do(viewer, http.MethodPut, "/locations/campus/service-hours", map[string]any{"schedule": "campus-hours"}, http.StatusForbidden)
 	c.do(ownerTok, http.MethodPut, "/locations/campus/service-hours", map[string]any{"schedule": "no-such"}, http.StatusUnprocessableEntity)
 	var asg struct {
-		OwnerKind       string `json:"owner_kind"`
-		OwnerName       string `json:"owner_name"`
-		Schedule struct {
+		OwnerKind string `json:"owner_kind"`
+		OwnerName string `json:"owner_name"`
+		Schedule  struct {
 			Name string `json:"name"`
 		} `json:"schedule"`
 	}
