@@ -84,6 +84,10 @@ Once it has not reported one of them for the longer of the metric and property w
 that thing goes: values, events and log lines
 ([unmatched records](/concepts/fleet/relationships/#who-reported-a-value-and-what-it-is-about)).
 
+The service's list of those things has a shorter window of its own, `unmatched_record_days`, 7 by default and
+at least 2. A thing not heard for that long leaves the list. Its history stays for the windows above. A thing
+with nothing stored is removed entirely.
+
 A change to a window takes effect at the next pass.
 
 A metric or property type can keep its own window, overriding its lane's: keep a busy probe metric

@@ -83,3 +83,54 @@ func (p *PG) pruneUnkept(ctx context.Context, before time.Time, limit int64) (in
 	})
 	return n, err
 }
+
+// PruneUnmatchedRecords is the time to live of a record its service stopped
+// reporting (#3773), whatever the service still sends. A record not heard since
+// before leaves the unmatched list, with the latest values kept for a person to
+// read. One no link ever named that keeps nothing then goes entirely. What a
+// record sent stays for its own retention (PruneRecords, ADR-3820). Up to limit
+// rows go at once.
+//
+// Both statements pass over a row someone holds, and ask of the row again once
+// they hold it, so a record heard or linked as the pass runs stays.
+func (p *PG) PruneUnmatchedRecords(ctx context.Context, before time.Time, limit int) (int64, error) {
+	if limit <= 0 {
+		return 0, fmt.Errorf("storage: prune unmatched records: limit %d, want at least 1", limit)
+	}
+	var listed int64
+	if err := p.pool.QueryRow(ctx, `
+		with doomed as (
+			select upstream_component_id, key_id, value from unmatched_record where last_heard_at < $1
+			limit $2 for update skip locked
+		), gone as (
+			delete from unmatched_record u using doomed d
+			where u.upstream_component_id = d.upstream_component_id and u.key_id = d.key_id and u.value = d.value
+			returning u.upstream_component_id, u.key_id, u.value
+		), unread as (
+			delete from service_record_field f using gone g
+			where f.service_id = g.upstream_component_id and f.key_id = g.key_id and f.value = g.value and not f.compared
+		)
+		select count(*) from gone`, before, limit).Scan(&listed); err != nil {
+		return 0, fmt.Errorf("storage: take the records not heard off the unmatched lists: %w", err)
+	}
+	if listed >= int64(limit) {
+		return listed, nil
+	}
+	// A record heard lately is on the list, and may not be marked heard yet (a
+	// landing marks it at most once a day): it stays.
+	tag, err := p.pool.Exec(ctx, `
+		with doomed as (
+			select s.id from service_record s
+			where s.heard_at < $1 and not s.was_linked and not s.has_values
+				and not exists (select 1 from `+recordRows+` r where r.upstream_component_id = s.service_id
+					and r.key_id = s.key_id and r.value = s.value and r.ended_at is null)
+				and not exists (select 1 from unmatched_record m where m.upstream_component_id = s.service_id
+					and m.key_id = s.key_id and m.value = s.value and m.last_heard_at >= $1)
+			limit $2 for update of s skip locked
+		)
+		delete from service_record s using doomed d where s.id = d.id`, before, int64(limit)-listed)
+	if err != nil {
+		return listed, fmt.Errorf("storage: let go of records that keep nothing: %w", err)
+	}
+	return listed + tag.RowsAffected(), nil
+}

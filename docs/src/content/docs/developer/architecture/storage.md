@@ -397,6 +397,12 @@ months and a fold carries that value into its span. On the metric lane the floor
 window. A log line has no floor; an event that named one as its source keeps itself and drops the
 link.
 
+**A silent record leaves the unmatched list on a timer** (`PruneUnmatchedRecords`, the `unmatched_record`
+lane): once it has not been heard for `retention.unmatched_record_days`, its list row and the latest values
+kept for a person to read go. A record no relationship ever named that stores nothing goes entirely. Both
+statements pass over rows someone holds, so a record heard or linked as the pass runs stays. A landing only
+holds the list to its bound.
+
 **A record nobody linked goes whole** (`PruneRecords`, the `record` lane): once its service has not reported it for the
 longer of the metric and property windows, everything it sent goes, the last value and its events too. A record a
 relationship ever named (`service_record.was_linked`) is kept as any component's rows are.
