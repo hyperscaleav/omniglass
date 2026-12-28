@@ -16213,7 +16213,7 @@ export const getListAuditLogUrl = (params?: ListAuditLogParams,) => {
 }
 
 /**
- * Recent audit-trail events, newest first, each with the actor and, for an impersonated action, the real actor behind it. Read-only; gated by audit:read:admin (admin/owner only, since the audit trail is admin-sensitive).
+ * Recent audit-trail events, newest first, each with the actor and, for an impersonated action, the real actor behind it. Read-only; gated by audit:read:admin (admin/owner only, since the audit trail is admin-sensitive), held over the whole fleet: the log is fleet-wide, so a grant at one location, system or component is a 403.
  * @summary List audit-trail events
  */
 export const listAuditLog = async (params?: ListAuditLogParams, options?: Parameters<typeof ogFetch>[1]): Promise<listAuditLogResponse> => {

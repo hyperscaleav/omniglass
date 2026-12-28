@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
@@ -167,7 +168,7 @@ func TestConcurrentForkAndRestoreSeeEachOther(t *testing.T) {
 
 	restoreImage := func(round int) map[string]any {
 		t.Helper()
-		entries, err := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: "component_type", Verb: "restore"})
+		entries, err := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: "component_type", Verb: "restore"}, scope.Set{All: true})
 		if err != nil {
 			t.Fatalf("round %d: list audit: %v", round, err)
 		}
