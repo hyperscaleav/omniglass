@@ -1,0 +1,27 @@
+title: Nothing needs attention, said for what you can see
+description: A person who sees one system is no longer told that nothing in the fleet needs attention.
+setup:
+  - post: /users
+    body: { username: huddle-reader, label: Huddle reader, password: narrow-sight-4101 }
+  - post: /users/huddle-reader/grants
+    body: { role: viewer, scope_kind: system, scope_id: hq-huddle-room-1 }
+steps:
+  - goto: /
+    caption: The owner sees every system. Two things need attention.
+  - click: { role: button, name: Sign out }
+    caption: Now sign in as someone who sees one system.
+  - type: { target: '#login-username', text: huddle-reader }
+    caption: This reader may see one huddle system.
+  - type: { target: '#login-password', text: narrow-sight-4101 }
+    caption: Type the password.
+  - click: { role: button, name: Sign in, exact: true }
+    caption: Sign in.
+  - wait: { selector: '[data-testid=home-attention]:has-text("in your scope")' }
+    caption: Home now says nothing needs attention in your scope.
+    poster: true
+    hold: 1500
+  - click: '[data-testid=home-attention]'
+    caption: Open the card to filter Explore.
+  - wait: { selector: '[data-testid=explore-counts] button:has-text("in your scope")' }
+    caption: Explore uses the same words.
+    hold: 1500
