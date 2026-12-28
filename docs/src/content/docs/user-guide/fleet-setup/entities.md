@@ -96,7 +96,8 @@ A side panel (a new or edit form, say) that holds something you typed and have n
 and so does the form's own **Cancel**.
 
 A blade and the **Configure** tab ask too, with **Discard your unsaved changes?**: a blade before
-you close it, and Configure before you follow a link, go back, reload or switch tab. While a save
+you close it, and Configure before you follow a link, go back, reload or switch tab. A change you picked
+and did not type counts too: a role grant, a member, a tag value, a checkbox or a menu choice. While a save
 is still going, **Cancel**, Escape, close and a click outside do nothing. If you leave the page
 first, a message tells you when a create lands, or when a save was refused.
 

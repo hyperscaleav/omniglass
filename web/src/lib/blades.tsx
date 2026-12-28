@@ -284,7 +284,7 @@ export function createEditSlot(): BladeEdit {
     saving,
     valid: () => validPred(),
     saveError,
-    dirty: () => (editing() && dirtyPred()) || typed.dirty(),
+    dirty: () => (editing() && (dirtyPred() || typed.chosen())) || typed.dirty(),
     watch: typed.watch,
     // Seed BEFORE the edit controls render, so they mount holding the row's
     // values rather than being filled a tick later.

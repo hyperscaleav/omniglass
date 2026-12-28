@@ -117,6 +117,7 @@ export function UserDetail(props: { id: string }) {
   const [email, setEmail] = createSignal("");
   let grantCommit: () => Promise<void> = async () => {};
   let grantCancel: () => void = () => {};
+  let grantDirty: () => boolean = () => false;
 
   // Seed the profile inputs from the user when edit mode opens.
   createEffect(() => edit.editing(), (isEditing) => {
@@ -133,6 +134,8 @@ export function UserDetail(props: { id: string }) {
     // Gate the footer Save on the inline rules (the same handle/email rules the
     // server enforces), so an invalid username or email cannot be committed.
     valid: () => !handleError(username()) && !emailError(email()),
+    // Staged grants are picked, not typed, and still the person's (#4181).
+    dirty: () => grantDirty(),
     // The left slot is the reversible state toggle for the lifecycle ladder: an
     // archived account restores (Restore), a live one toggles Disable / Enable.
     destructive: () => {
@@ -440,7 +443,7 @@ export function UserDetail(props: { id: string }) {
             editing={editing()}
             canGrant={can(me.data, "user_grant", "create")}
             canRevoke={can(me.data, "user_grant", "delete")}
-            onBind={(h) => { grantCommit = h.commit; grantCancel = h.cancel; }}
+            onBind={(h) => { grantCommit = h.commit; grantCancel = h.cancel; grantDirty = h.dirty; }}
           />
 
           {/* Sessions: the target's active sign-ins and API tokens, each revocable.

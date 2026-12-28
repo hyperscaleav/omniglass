@@ -73,6 +73,7 @@ export function GroupDetail(props: { id: string }) {
   const [err, setErr] = createSignal<string | null>(null);
   let grantCommit: () => Promise<void> = async () => {};
   let grantCancel: () => void = () => {};
+  let grantDirty: () => boolean = () => false;
 
   // Seed the profile inputs from the group when edit mode opens (untracked on the
   // group data, so a background refetch does not clobber in-progress edits).
@@ -124,6 +125,11 @@ export function GroupDetail(props: { id: string }) {
 
   edit.bind({
     editable: canManage,
+    // Staged members and grants are picked, not typed, and still the person's (#4181).
+    dirty: () => {
+      const [people, maps] = [memberMerge(), mappingMerge()];
+      return [people.adds, people.removes, maps.adds, maps.removes].some((l) => l.length > 0) || grantDirty();
+    },
     destructive: () => (canDelete() ? { label: "Delete user group", tone: "danger", onClick: removeGroup } : undefined),
     save: async () => {
       setErr(null);
@@ -236,7 +242,7 @@ export function GroupDetail(props: { id: string }) {
           editing={editing()}
           canGrant={canGrant()}
           canRevoke={canRevoke()}
-          onBind={(h) => { grantCommit = h.commit; grantCancel = h.cancel; }}
+          onBind={(h) => { grantCommit = h.commit; grantCancel = h.cancel; grantDirty = h.dirty; }}
         />
       </div>
     </div>
