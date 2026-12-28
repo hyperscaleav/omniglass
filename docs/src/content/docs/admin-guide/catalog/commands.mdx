@@ -83,7 +83,7 @@ visible to every reader; the write gates decide who may change it.
   allows is accepted. The issue form offers the rows themselves, named by the table's row noun.
 - The shipped `set-port-poe` turns the power a switch port gives off or on, or cycles it
   (`{"port": "ge2", "state": "on" | "off" | "cycle"}`, #4168). It names `port` as its instance param
-  and `state` as its value param, settles on `poe-state[ge2]`, and maps `cycle` to `on` through `off`
+  and the param that holds on, off or cycle as its value param, settles on `poe-state[ge2]`, and maps `cycle` to `on` through `off`
   after 10 s, as `set-outlet` does for `reboot`. It is not disruptive: it holds nothing yet (#3753).
 - A settleable command type can say where its **intended value** comes from (#2891, through the
   API): a **value param** (`value_param`) names the param that carries it, one its params schema

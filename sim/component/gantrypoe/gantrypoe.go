@@ -27,7 +27,7 @@
 // does beside its SNMP agent: a JSON document of the switch and its ports, and a
 // call that turns one port's power on, off or on again after a delay (a cycle). The
 // port's PoE setting is the input its power declaration (portsOf) reads, so
-// turning it off darkens what the port powers, and a device with its own power
+// turning it off darkens what the port powers, and a component with its own power
 // keeps running.
 //
 // The ports are wired by a fixed rule, so a room's rack is the same every time: the

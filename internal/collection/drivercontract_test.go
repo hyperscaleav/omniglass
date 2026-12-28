@@ -530,7 +530,7 @@ func sortedKeys[V any](m map[string]V) []string {
 
 // TestThePoESwitchCollectsEveryPortOfEveryModelAsAnInstance holds the PoE
 // switch's port walk (#2892) to each model of its line: on the 8, the 24 and
-// the 48, the ports poll lands link state, speed, PoE draw and errors at every
+// the 48, the ports poll lands link state, speed, PoE draw, errors and PoE setting at every
 // port, each an instance named by its ifName (ge1 to geN), and its complete
 // read names the same ports. The models come from the family's own table, so
 // a model it gains is held here too.
@@ -553,7 +553,7 @@ func TestThePoESwitchCollectsEveryPortOfEveryModelAsAnInstance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantKeys := []string{"link-state", "link-speed", "port-poe-power", "port-error-count", "port-index"}
+	wantKeys := []string{"link-state", "link-speed", "port-poe-power", "port-error-count", "poe-state", "port-index"}
 	var gotKeys []string
 	for _, em := range fn.Emits {
 		gotKeys = append(gotKeys, em.Name)
