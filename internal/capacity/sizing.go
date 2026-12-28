@@ -26,7 +26,8 @@ const (
 // evaluation rows' (the same rows and mean the evaluation queue reads). A
 // role's base is its row in bases once both its figures are settled. The
 // rates are the bench's evaluations a second per system, all of them and the
-// calc rules' share, and the samples a second one system lands there.
+// calc rules' share, and the samples a second one system lands there. The
+// phase model is the first host class's that has one.
 func SizingFromFile(f UnitCostFile) SizingCosts {
 	if len(f.Classes) == 0 {
 		return SizingCosts{}
@@ -68,6 +69,9 @@ func SizingFromFile(f UnitCostFile) SizingCosts {
 			case RateSample:
 				samples = r.PerSystemPerSecond.Value
 			}
+		}
+		if c.PhaseModel != nil && out0.PhaseModel == nil {
+			out0.PhaseModel = c.PhaseModel
 		}
 		if c.Host.SpeedLoopNanos > 0 && out0.SpeedLoopNanos == 0 {
 			out0.SpeedLoopNanos = c.Host.SpeedLoopNanos
@@ -136,6 +140,7 @@ func SizingFromFile(f UnitCostFile) SizingCosts {
 	out.SamplesPerSystem = samples
 	out.SpeedLoopNanos = out0.SpeedLoopNanos
 	out.MeasuredUpTo = out0.MeasuredUpTo
+	out.PhaseModel = out0.PhaseModel
 	if len(queues) > 0 {
 		out.Queues = queues
 	}

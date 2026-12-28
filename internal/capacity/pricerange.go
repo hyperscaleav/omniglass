@@ -3,7 +3,9 @@ package capacity
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -174,9 +176,10 @@ func PriceEvaluationRange(snap CatalogSnapshot, bounds []RateBound, m PhaseModel
 		filled := FillRates(snap, bounds, e)
 		standards := BuildCatalogStandards(filled)
 		var f FleetWork
-		for name, n := range systems {
-			if st, ok := standards[name]; ok && n > 0 {
-				f.Add(EstimateCatalogWork(st, o), float64(n))
+		// In name order, so the same fleet sums to the same figure.
+		for _, name := range slices.Sorted(maps.Keys(systems)) {
+			if st, ok := standards[name]; ok && systems[name] > 0 {
+				f.Add(EstimateCatalogWork(st, o), float64(systems[name]))
 			}
 		}
 		f.Add(EstimateCatalogWork(BuildPlatformStandard(filled), o), 1)

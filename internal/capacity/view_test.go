@@ -178,3 +178,26 @@ func TestEveryForecastQueueNamesItsUnit(t *testing.T) {
 		}
 	}
 }
+
+// The priced range lands on the evaluation queue alone, and changes nothing
+// else: the gate (Proven) still decides whether a reader sees it.
+func TestTheRangeLandsOnTheEvaluationQueue(t *testing.T) {
+	v := BuildView(nil, vol(100, 10, 5), fullCosts(), deployment())
+	before := vq(v, QueueEvaluation)
+	got := WithEvaluationRange(v, EvaluationRange{LowBusy: 0.2, HighBusy: 0.5})
+	ev := vq(got, QueueEvaluation)
+	if !ev.HasRange || ev.ForecastLow != 0.2 || ev.ForecastHigh != 0.5 {
+		t.Errorf("evaluation = %+v, want the range 0.2..0.5", ev)
+	}
+	if ev.Forecast != before.Forecast || ev.Withheld != before.Withheld {
+		t.Errorf("the range moved the forecast or the gate: %+v, was %+v", ev, before)
+	}
+	for _, q := range got.Queues {
+		if q.Queue != QueueEvaluation && q.HasRange {
+			t.Errorf("%s carries the range", q.Queue)
+		}
+	}
+	if vq(v, QueueEvaluation).HasRange {
+		t.Error("the range changed the view it was given")
+	}
+}

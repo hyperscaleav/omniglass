@@ -52,6 +52,13 @@ type ViewQueue struct {
 	// Withheld is why the queue's forecast and the figures that come from it
 	// are left out (see QueueResult.Withheld); empty when they are shown.
 	Withheld string
+	// ForecastLow and ForecastHigh are the evaluation queue's forecast as a
+	// range (#3619), in Forecast's unit: the catalog priced with every rate
+	// at the bench's low bound and at its high bound (PriceEvaluationRange).
+	// HasRange is false on every other queue and when no range was priced.
+	// Whether a reader sees it is Withheld's to say, as for Forecast.
+	ForecastLow, ForecastHigh float64
+	HasRange                  bool
 }
 
 // View is what GET /platform/capacity serves.
@@ -309,6 +316,19 @@ func BuildViewWith(live []QueueReading, volumes Volume, costs SizingCosts, dep D
 		v.Ceiling.ReferenceUnit = f.ReferenceUnit
 	}
 	return v
+}
+
+// WithEvaluationRange is v with the priced range on its evaluation queue.
+// Nothing else moves, and v itself is left as it was.
+func WithEvaluationRange(v View, r EvaluationRange) View {
+	out := v
+	out.Queues = append([]ViewQueue(nil), v.Queues...)
+	for i := range out.Queues {
+		if q := &out.Queues[i]; q.Queue == QueueEvaluation {
+			q.ForecastLow, q.ForecastHigh, q.HasRange = r.LowBusy, r.HighBusy, true
+		}
+	}
+	return out
 }
 
 func finite(v float64) float64 {
