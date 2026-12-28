@@ -183,14 +183,11 @@ an operator page.
   container queries rather than the window's, since the sidebar and the blade take their share
   first. Health is three fixed slots (healthy, degraded, outage), glyph and count,
   where healthy wears a muted green beside the full trouble hues (ADR-0154).
-- **A detail view is one per system, its location as context.** Systems are the unit; locations are
+- **A system and a location each have their own detail view (ADR-4129), and a system's shows its location as context.** Systems are the unit; locations are
   folders and metadata; components are pieces of systems (#872). A system's view
-  (`components/SystemDetail.tsx`, mounted by `pages/SystemZoom.tsx` and by the system blade) is a `LocationCard` (the location's type, tags and its own panel, never its
-  name when the view is already titled by it) above the subject card (an eyebrow, the health, the
-  facts said once) with its `TabRail` inside. A location holding exactly one system lands on it
-  (`lib/detail.ts` `landingFor`), and its location configures in a second `ConfigureFace` on the
-system's Configure tab, answering its own edit intent (`useEditParam`'s `value`, `edit=location`);
-a location holding none or several renders its own subject card,
+  (`components/SystemDetail.tsx`, mounted by `pages/SystemZoom.tsx` and by the system blade) is a `LocationCard` (the location's linked name, type, tags and its own
+  panel) above the subject card (an eyebrow, the health, the
+  facts said once) with its `TabRail` inside. A location's address always opens its own subject card,
   with a `SystemSummary` per system and `OutlineWorkspace` rooted at it. A component's view wears
   the `LocationCard` too, with its provenance. `DetailGate` owns the miss, pending and error-with-Retry
   states for all three. A system's components render as `MemberRows`, the outline's row idiom on
@@ -282,8 +279,7 @@ a location holding none or several renders its own subject card,
   (the `ui/Popover` wrapper) holding `Delete` as a destructive item; while editing, `Cancel` and
   `Save` side by side in the same place, Save primary. Delete still asks through the confirmation
   dialog, and a tab switch still asks through the leave guard. The host hands the rail's end element to
-  `ConfigureFace` (`TabRail`'s `endRef`); a face with no rail to draw on (a sole system's location
-  section) keeps a short row of the same actions at its head.
+  `ConfigureFace` (`TabRail`'s `endRef`); a face with no rail to draw on keeps a short row of the same actions at its head.
 - **A list page reads the same across the catalog (#2431).** One header height: the filter bar
   holds a button's height itself, so a list with no New button (templates, secret types) sits level
   with its siblings. While chips filter, the bar says `n of m`. An empty list shows its empty state

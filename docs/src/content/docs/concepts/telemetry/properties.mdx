@@ -397,7 +397,7 @@ own `ts`
 
 The stamp is `property_observed`, one row per series, the transition guard's (owner, type, instance,
 provenance, observer). The ingest stamps every series a batch delivers in the batch's transaction, in
-one multi-row upsert under the series locks the guard already holds. It is coalesced like the
+one multi-row upsert under the locks the guard already holds. It is coalesced like the
 endpoint's `last_seen` (a series stamped within a few seconds is skipped), so a series costs at most
 one row write per window however often it is read, and `observed_at` is the later of the stamp and
 the row's own time. The table is filled to 70% with `observed_at` in no index, so each rewrite stays on its page, and

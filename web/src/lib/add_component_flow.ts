@@ -313,13 +313,13 @@ export async function commitFlow(d: FlowDraft, io: FlowIO): Promise<Created> {
   }
 }
 
-// isSimAddressTaken: the server's refusal of a driver attach aimed at a
-// simulated address another component already holds (#2557), a 409 naming the
-// address and the holder. The address was planned for this commit and taken by
-// another before it landed, so planning again fixes it.
+// isSimAddressTaken: the server's refusal of an endpoint's simulated address
+// (#2557): a 409 naming the address, and who holds it when the caller may know,
+// or a 403 saying it is not available to them. The address was planned for this
+// commit and was free then, so planning again fixes it.
 export function isSimAddressTaken(e: unknown): boolean {
   const o = e as { status?: number; detail?: string } | null | undefined;
-  return o?.status === 409 && /\bsimulated address \S+ is already taken\b/.test(o.detail ?? "");
+  return (o?.status === 409 || o?.status === 403) && /\bsimulated address \S+ is (already taken|not available)\b/.test(o.detail ?? "");
 }
 
 // How many times a commit plans again after losing the race for its address.

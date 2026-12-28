@@ -236,13 +236,20 @@ describe("CreatePage's From a standard (#3289, #3291)", () => {
   });
 
   it("refuses submit while the caller lacks what the create writes, naming it", async () => {
-    await mount("/systems/create", { ...admin, permissions: ["*:read", "system:create", "system:update"] }, [mr55]);
+    await mount("/systems/create", { ...admin, permissions: ["*:read", "system:create"] }, [mr55]);
     fireEvent.change(await fromStandard(), { target: { value: "mr55" } });
-    expect(await screen.findByTestId("start-missing")).toHaveTextContent("component:create, component:update");
+    expect(await screen.findByTestId("start-missing")).toHaveTextContent("Starting this as filled in needs component:create.");
     expect(screen.getByRole("button", { name: "Create system" })).toBeDisabled();
     // With every slot left empty it is the plain create, which system:create alone admits.
     fireEvent.change(within(screen.getByTestId("standard-create-slots")).getByLabelText("Product for Main Display"), { target: { value: "" } });
     await waitFor(() => expect(screen.queryByTestId("start-missing")).toBeNull());
+  });
+
+  it("names component:read too, for a caller who holds nothing on components", async () => {
+    await mount("/systems/create", { ...admin, permissions: ["standard:read", "product:read", "component_type:read", "location:read", "outpost:read", "system:create"] }, [mr55]);
+    fireEvent.change(await fromStandard(), { target: { value: "mr55" } });
+    expect(await screen.findByTestId("start-missing")).toHaveTextContent("component:create, component:read");
+    expect(screen.getByRole("button", { name: "Create system" })).toBeDisabled();
   });
 
   it("reads products and component types only when the caller may, and still creates the system with its slots empty without them", async () => {

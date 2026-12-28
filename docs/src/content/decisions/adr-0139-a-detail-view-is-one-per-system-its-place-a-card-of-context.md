@@ -39,3 +39,6 @@ summary: "Systems are the unit Omniglass monitors; places are folders and metada
   page's own body, every section, tab and action included
   ([ADR-2423](/developer/architecture/decisions/adr-2423/)); the rest of this decision
   stands.
+- **Amended (#4129):** a place holding exactly one system has a view of its own again: its address
+  opens the place, which is where it is configured, and the system's Configure has no Place section
+  ([ADR-4129](/developer/architecture/decisions/adr-4129/)). The rest of this decision stands.

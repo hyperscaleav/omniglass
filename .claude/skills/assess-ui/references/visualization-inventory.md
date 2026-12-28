@@ -185,7 +185,7 @@ what each page draws itself.
 | `Standards.tsx` | `/standards` | none checked: config chips only |
 | `Subscriptions.tsx` | `/profile/subscriptions` | none checked: `SeverityBadge` on the preview of what a draft subscription would match, and the active / paused flag, are config |
 | `SystemTypes.tsx` | `/system-types` | none checked: config chips only |
-| `SystemZoom.tsx` (the body is `components/SystemDetail.tsx`, also the system blade) | `/systems/<id>` (via `Systems.tsx`) | V03, V07, V10, V14, V19, V20, V29, V30, V31, V33, V34, V35, V39, V41, V49 |
+| `SystemZoom.tsx` (the body is `components/SystemDetail.tsx`, also the system blade) | `/systems/<id>` (via `Systems.tsx`) | V03, V07, V14, V20, V29, V30, V31, V33, V34, V35, V39, V41, V49 |
 | `Systems.tsx` | `/systems/<id>` | wrapper: mounts `SystemZoom` |
 | `Tags.tsx` | `/tags` | none checked: config chips only |
 | `Templates.tsx` | `/templates` | none checked: config chips only |

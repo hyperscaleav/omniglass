@@ -475,6 +475,37 @@ named, the 403 says what is wrong and what to do next rather than a bare `forbid
   Its `:renderLabel` draft admits exactly the same roots, and refuses one no grant admits with the
   same 403.
 
+#### What a create needs to reach
+
+A system created with components for its slots is many writes in one, so each permission it needs must
+reach what it makes, and the server checks that before it writes anything. The write runs under the
+same list of permissions the check reads. A permission you hold that does not reach is a 403 that names
+it and says what to ask for.
+
+| permission | must reach | a grant at the system's location |
+| --- | --- | --- |
+| `system:create`, `system:read` | the new system | reaches |
+| `component:create`, `component:read` | each new component | reaches |
+| `endpoint:create` | each new component that attaches | reaches |
+
+Every row of that table reaches at a location, so **Deploy** at one location is enough to create a
+whole system there. Filling the slots of the new system, and setting the values it starts with, needs
+no update permission: those rows belong to the create
+([ADR-4147](/developer/architecture/decisions/adr-4147/)). Once it is made, changing it is an ordinary
+edit, and takes `system:update` or `component:update` over it.
+
+What was there before the create keeps its own check:
+
+- **A parent system** needs `system:create` that reaches it.
+- **A secret** an attach names needs `secret:bind`, checked at the same time as the table.
+- **A component whose driver matches records to components and systems** needs `component:update` and
+  `system:update` over the location and everything below it, since it can propose links to what is there.
+- **A component that exists already** can't be named in a slot of a create. Assign it afterwards, with
+  `system:update` and `component:update`.
+
+You never need to be given the two reads on their own: a role that may create or update a resource may
+read it too. A parent or a location you cannot see still answers as one that does not exist.
+
 The `:checkName` advisories beside the creates hold the same line on the reference that picks their
 bucket: the parent, and a component's or system's location, resolve within the caller's read scope on
 that tier, so one the caller cannot read answers exactly what one that does not exist answers. They
@@ -543,12 +574,14 @@ is safe to hand to the person who runs one site, as long as it stops at that sit
   the name and label of the one that answers, and nothing else of one they cannot see
   ([ADR-3869](/developer/architecture/decisions/adr-3869/)). Someone whose grant covers the one that answers may break it, and every component given its
   address goes with it, as real gear would. A component on two outposts is checked on both.
-- **You may not aim an endpoint at a simulation outside your reach.** A new endpoint, or an edit that changes
+- **The server checks who may use a simulated address.** A new endpoint, or an edit that changes
   the address, is refused with a 403 when the simulated address belongs to another component that your
   `endpoint:create` (or `endpoint:update`) does not cover. When you may also change the simulation of the
   component you aim, your `simulation:update` must cover the other one too. A system built from a plan is held
-  to the same rule. The refusal names the address and no component. The rule is checked when the endpoint is
-  aimed, not when a component later moves.
+  to the same rule. The refusal says that the address is not available to you, and no more. When
+  you add a simulated component or system, the server picks the address, and answers with a 409 if that
+  address is no longer available. The rule is checked when the endpoint is aimed, not when a component
+  later moves.
 - **A list shows your part.** The simulated components of an outpost, and of the fleet, are those you may both
   open and read the simulation of. A total that spans every component takes both permissions over the whole
   fleet.

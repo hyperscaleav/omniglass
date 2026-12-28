@@ -227,16 +227,9 @@ func (p *PG) resolveAttach(ctx context.Context, q querier, es EndpointSpec) (*at
 	if err != nil {
 		return nil, err
 	}
-	if len(d.Spec) == 0 {
-		return nil, fmt.Errorf("%w: driver %q is a stub with no spec", ErrAttachInvalid, d.Name)
-	}
-	sp, err := driver.Parse(d.Spec)
+	sp, err := attachableSpec(d)
 	if err != nil {
-		// A stored spec is validated at write, so this is corruption, not input.
-		return nil, fmt.Errorf("storage: stored spec for driver %q does not parse: %w", d.Name, err)
-	}
-	if sp.PushedOnly() {
-		return nil, fmt.Errorf("%w: driver %q only receives what its service pushes, so it takes no endpoint; send the values to POST /telemetry:push", ErrAttachInvalid, d.Name)
+		return nil, err
 	}
 
 	effective, err := p.resolveInputs(ctx, q, d, sp, es.Inputs, SecretUse{Read: es.SecretRead, Bind: es.SecretBind, CanAdmin: es.CanAdmin})
@@ -267,6 +260,23 @@ func (p *PG) resolveAttach(ctx context.Context, q querier, es EndpointSpec) (*at
 	}, nil
 }
 
+// attachableSpec parses the driver's spec. It refuses a driver that cannot have
+// an endpoint: one with no spec, or one that only receives what is pushed to it.
+func attachableSpec(d *Driver) (*driver.Spec, error) {
+	if len(d.Spec) == 0 {
+		return nil, fmt.Errorf("%w: driver %q is a stub with no spec", ErrAttachInvalid, d.Name)
+	}
+	sp, err := driver.Parse(d.Spec)
+	if err != nil {
+		// A stored spec is validated at write, so this is corruption, not input.
+		return nil, fmt.Errorf("storage: stored spec for driver %q does not parse: %w", d.Name, err)
+	}
+	if sp.PushedOnly() {
+		return nil, fmt.Errorf("%w: driver %q only receives what its service pushes, so it takes no endpoint; send the values to POST /telemetry:push", ErrAttachInvalid, d.Name)
+	}
+	return sp, nil
+}
+
 // resolveInputs checks supplied inputs against a driver's declared ones and
 // returns the effective set (defaults baked): an undeclared input, a missing
 // required one, a number input that is not a number, or a secret reference
@@ -275,26 +285,30 @@ func (p *PG) resolveAttach(ctx context.Context, q querier, es EndpointSpec) (*at
 // but may not bind (#2047) with ErrSecretForbidden. The attach, the in-place
 // edit (#1061) and the preview share it.
 func (p *PG) resolveInputs(ctx context.Context, q querier, d *Driver, sp *driver.Spec, supplied map[string]string, use SecretUse) (map[string]string, error) {
-	es := struct {
-		Inputs map[string]string
-		SecretUse
-	}{supplied, use}
+	return checkedInputs(d, sp, supplied, func(in driver.Input, ref string) error {
+		return p.checkSecretReference(ctx, q, in, ref, use)
+	})
+}
+
+// checkedInputs does the work of resolveInputs, with the secret check passed in.
+// A caller with many endpoints can then remember each secret's answer.
+func checkedInputs(d *Driver, sp *driver.Spec, supplied map[string]string, checkSecret func(in driver.Input, ref string) error) (map[string]string, error) {
 	declared := map[string]driver.Input{}
 	for _, in := range sp.Inputs {
 		declared[in.Name] = in
 	}
-	for name := range es.Inputs {
+	for name := range supplied {
 		if _, ok := declared[name]; !ok {
 			return nil, fmt.Errorf("%w: input %q is not declared by driver %q", ErrAttachInvalid, name, d.Name)
 		}
 	}
 	effective := map[string]string{}
 	for _, in := range sp.Inputs {
-		v, supplied := es.Inputs[in.Name]
+		v, given := supplied[in.Name]
 		switch {
-		case supplied && strings.TrimSpace(v) == "" && in.Required:
+		case given && strings.TrimSpace(v) == "" && in.Required:
 			return nil, fmt.Errorf("%w: required input %q is empty", ErrAttachInvalid, in.Name)
-		case supplied && strings.TrimSpace(v) != "":
+		case given && strings.TrimSpace(v) != "":
 			effective[in.Name] = v
 		case in.Default != "":
 			effective[in.Name] = in.Default
@@ -322,7 +336,7 @@ func (p *PG) resolveInputs(ctx context.Context, q querier, d *Driver, sp *driver
 		if !ok {
 			continue
 		}
-		if err := p.checkSecretReference(ctx, q, in, ref, es.SecretUse); err != nil {
+		if err := checkSecret(in, ref); err != nil {
 			return nil, err
 		}
 	}

@@ -26,7 +26,7 @@ vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
 // build quiet, shared occupants chipped, and the no-slot strip a state rather
 // than an error. The identity route's default face (ADR-0129).
 
-const me: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
+const me: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 
 const view: FleetView = {
   locations: [
@@ -824,24 +824,22 @@ describe("the location is context, the system the subject (#872)", () => {
     await waitFor(() => expect(within(screen.getByTestId("header-line-1")).getByRole("heading", { level: 1 }).textContent).toBe("Boardroom A"));
   });
 
-  it("shows the location as a card naming its type, without repeating its name", async () => {
+  // The system page says how the system is doing; the location has a page of its
+  // own (#4154), which the card links for a reader who may open it.
+  it("shows the location as a card naming it and its type, linked to the location", async () => {
     await mount();
     const card = screen.getByTestId("location-card");
     expect(within(card).getByTestId("location-type").textContent).toBe("Room");
-    expect(within(card).queryByText("Boardroom A")).toBeNull();
+    fireEvent.click(within(card).getByRole("link", { name: "Boardroom A" }));
+    expect(await screen.findByTestId("location-page")).toBeTruthy();
+    expect(window.location.pathname).toBe(`/web/locations/${uuidFor("szp-room")}`);
   });
 
-  // A room holding one system IS the system: its own panel would only point
-  // back here, so the card offers none (#872 drawer audit); Configure location
-  // is where its form lives.
-  it("offers no second panel for a sole system's room", async () => {
+  it("offers the location's own panel from a one-system location's card", async () => {
     await mount();
-    expect(within(screen.getByTestId("location-card")).queryByRole("button", { name: "Location details" })).toBeNull();
+    expect(within(screen.getByTestId("location-card")).getByRole("button", { name: "Location details" })).toBeTruthy();
   });
 
-  // The location's own configuration (its properties and their cascade) lives on
-  // its Configure tab; a sole system's location lands on the system otherwise,
-  // so the card links straight to it (#872 review).
   it("links to the location's own Configure from its card", async () => {
     await mount();
     fireEvent.click(within(screen.getByTestId("location-card")).getByRole("link", { name: "Configure location" }));
@@ -941,31 +939,15 @@ describe("the configure tab (#800)", () => {
 
 // Slice 2 of #800: ?edit=1 means the one editor, wherever it is typed. The
 // bare param lands the workspace on Configure, already editing.
-// A sole system's location has no page of its own (#872): it configures on the
-// system's Configure tab, in its own section with its own Edit, so the room
-// is one page even when its location's properties need changing.
-describe("the location configures beside its system (#872)", () => {
-  it("carries a System section and a Location section, each its own form", async () => {
+// The location configures on its own page (#4154), so a system's Configure is
+// the system's alone, even when it is the only system there.
+describe("a system's Configure holds the system alone (#4154)", () => {
+  it("has no Location section and no Beneath list on a one-system location's system", async () => {
     await mount(`/web/systems/${uuidFor("szp-sys")}?tab=configure`);
     expect(await screen.findByTestId("configure-face")).toBeTruthy();
-    const location = await screen.findByTestId("configure-face-location");
-    expect(within(location).getByText("Parent")).toBeTruthy();
-    // Location first, as the page reads: its card sits above the system's.
-    const system = screen.getByTestId("configure-face");
-    expect(location.compareDocumentPosition(system) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it("?edit=location begins editing the location's form only", async () => {
-    await mount(`/web/systems/${uuidFor("szp-sys")}?tab=configure&edit=location`);
-    const location = await screen.findByTestId("configure-face-location");
-    expect(await within(location).findByRole("button", { name: /save/i })).toBeTruthy();
-    expect(within(screen.getByTestId("configure-face")).queryByRole("button", { name: /save/i })).toBeNull();
-  });
-
-  it("gives an unplaced system no Location section", async () => {
-    await mount(`/web/systems/${uuidFor("szp-other")}?tab=configure`);
-    expect(await screen.findByTestId("configure-face")).toBeTruthy();
     expect(screen.queryByTestId("configure-face-location")).toBeNull();
+    expect(screen.queryByTestId("beneath")).toBeNull();
+    expect(screen.getByTestId("location-card")).toBeTruthy();
   });
 });
 
@@ -1332,16 +1314,16 @@ describe("where a system is, for a reader who may not open its location (#4029)"
   });
 });
 
-// A location with one system opens that system's page, which lists what is
-// beneath the location when it has smaller locations (#4099).
-describe("beneath the location, on a one-system page", () => {
+// What is beneath a location is listed on the location's own page (#4154), so a
+// system's page carries no list of it, smaller locations or not.
+describe("a one-system location's smaller locations", () => {
   const nested = { ...view, locations: [...view.locations!, { id: uuidFor("szp-closet"), name: "closet", label: "Closet", location_type: "room", parent: uuidFor("szp-room"), health: "healthy" }] } as unknown as FleetView;
   const spare = { id: uuidFor("szp-c-spare"), name: "spare", label: "Spare Display", location_id: uuidFor("szp-room"), system_count: 0 };
 
-  it("is one section, listing the components in no system after the smaller locations", async () => {
+  it("are not listed on the system's page", async () => {
     await mount(undefined, undefined, undefined, undefined, undefined, undefined, { "/views/fleet": nested, "/components": { components: [spare] } });
-    const beneath = screen.getByTestId("beneath");
-    await waitFor(() => expect(within(beneath).getAllByRole("treeitem").map((r) => r.querySelector("[data-label]")?.textContent)).toEqual(["Closet", "Spare Display"]));
-    expect(screen.getAllByTestId("beneath")).toHaveLength(1);
+    expect(screen.getByTestId("system-card")).toBeTruthy();
+    expect(screen.queryByTestId("beneath")).toBeNull();
+    expect(screen.queryByText("Spare Display")).toBeNull();
   });
 });

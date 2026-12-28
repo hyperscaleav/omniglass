@@ -130,6 +130,8 @@ export default function OutlineWorkspace(props: { rootId?: string; cards?: boole
       types: types.data ?? [],
       seesEveryComponent: seesEvery("component"),
       seesWholeFleet: seesWholeFleet(),
+      seesEveryLocation: seesEvery("location"),
+      seesEverySystem: seesEvery("system"),
       standardLabel: (h) => standardLabel.get(h) ?? h,
       productLabel: (h) => entityLabel(product.get(h) ?? { name: h }),
       componentIcon: (h) => resolveComponentTypeIcon(product.get(h)?.component_type, ctypes),
@@ -349,8 +351,8 @@ export default function OutlineWorkspace(props: { rootId?: string; cards?: boole
           >
             <div class="flex flex-col gap-3">
               <div data-testid="explore-counts" class="flex flex-wrap items-center gap-4 text-sm">
-                {/* A 0 is left out for a reader who may not read every system. */}
-                <Show when={(systemCount() > 0 || seesEvery("system")) && !(props.cards && roots().length === 0)}>
+                {/* Left out for a reader who may not read every system: it could be too low (#4100). */}
+                <Show when={seesEvery("system") && !(props.cards && roots().length === 0)}>
                   <span class="text-base-content/75"><span class="mr-1.5 font-data font-medium text-base-content">{systemCount()}</span>{systemCount() === 1 ? "system" : "systems"}</span>
                 </Show>
                 <Show when={needing().total > 0 || attentionOn()}>
@@ -358,10 +360,12 @@ export default function OutlineWorkspace(props: { rootId?: string; cards?: boole
                     <span data-testid="attention-dot" class="h-[7px] w-[7px] rounded-full bg-warning" aria-hidden="true" />
                     <span>
                       <Show when={needing().total > 0} fallback={calmWords(seesEvery("system") && seesEvery("component"))}>
-                        <For each={attentionParts(needing())}>
-                          {(p, i) => <>{i() > 0 ? ", " : ""}<span class="font-data">{p.n}</span> {p.noun}</>}
-                        </For>
-                        {needing().total === 1 ? " needs attention" : " need attention"}
+                        <Show when={seesEvery("system") && seesEvery("component")} fallback="Needs attention">
+                          <For each={attentionParts(needing())}>
+                            {(p, i) => <>{i() > 0 ? ", " : ""}<span class="font-data">{p.n}</span> {p.noun}</>}
+                          </For>
+                          {needing().total === 1 ? " needs attention" : " need attention"}
+                        </Show>
                       </Show>
                     </span>
                   </Button>
@@ -414,6 +418,7 @@ export default function OutlineWorkspace(props: { rootId?: string; cards?: boole
                         <Outline
                           roots={roots()}
                           own={root()}
+                          uncounted={!seesEvery("system")}
                           expanded={expanded()}
                           selected={selected()}
                           onToggle={onToggle}
@@ -444,8 +449,8 @@ export default function OutlineWorkspace(props: { rootId?: string; cards?: boole
   );
 
   // On a location's page this is a section of its own, and under the system
-  // cards it is drawn only when it has a row to show. A system's page draws its
-  // own section around it, and passes no cards.
+  // cards it is drawn only when it has a row to show. Explore passes no cards
+  // and draws the outline bare.
   return (
     <Show when={props.cards !== undefined} fallback={content()}>
       <Show when={!props.cards || !empty()}>

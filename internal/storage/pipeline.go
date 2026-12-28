@@ -40,7 +40,8 @@ type PipelineOptions struct {
 	// CalcBudget is how long a tick's calc drain serves batches before it
 	// stops for the tick's system event pass (calcPassBudget unless set).
 	CalcBudget time.Duration
-	// Now is the clock fingerprints age by: time.Now unless a test sets it.
+	// Now is the host's clock, which fingerprints age by and a tick's lateness
+	// is measured on: time.Now unless a test sets it.
 	Now func() time.Time
 }
 
@@ -50,8 +51,11 @@ type Pipeline struct {
 	// evMu serializes event passes: a landing's inline settle, the server's
 	// kicked pass and its tick never evaluate one inbox at once.
 	evMu sync.Mutex
-	// sysMu serializes system event passes, and guards lastKeep.
+	// sysMu serializes system event passes, and guards lastKeep and lastPlanned.
 	sysMu sync.Mutex
+	// lastPlanned is the planned start of the last pass's tick, on the
+	// database's clock (plannedStart).
+	lastPlanned time.Time
 	// lastKeep is when the last pass reloaded the keys the system rules read
 	// and reconciled the marks a lost write left.
 	lastKeep time.Time
@@ -119,8 +123,10 @@ func (pl *Pipeline) EventTick(ctx context.Context) error {
 // are due, a mark a member's sample or a rule write left (held in memory by
 // the landing that wrote it, or durable) or a pending streak whose sustain has
 // run (read from its stored due time), are evaluated in set-based batches, one
-// transaction a batch. A streak whose hold runs out between samples fires on
-// the first tick after it, so an outcome lands within its hold plus one tick.
+// transaction a batch. A streak is started at, and checked against, the time
+// the pass's tick was due to start (plannedStart, #3534), not when the pass ran.
+// A streak whose hold runs out between samples fires on the first tick due at or
+// after it, so an outcome lands within its hold plus one tick.
 // A failed evaluation leaves its mark, which the next pass reads.
 func (pl *Pipeline) SystemTick(ctx context.Context) error {
 	pl.sysMu.Lock()
@@ -129,19 +135,19 @@ func (pl *Pipeline) SystemTick(ctx context.Context) error {
 		return err
 	}
 	p := pl.e.p
-	now, err := dbNow(ctx, p.pool)
+	at, err := pl.readTickTimes(ctx)
 	if err != nil {
 		return err
 	}
-	keep := pl.lastKeep.IsZero() || now.Sub(pl.lastKeep) >= pl.keepEvery
-	ids, err := p.dueStandardSystems(ctx, now, keep)
+	keep := pl.lastKeep.IsZero() || at.now.Sub(pl.lastKeep) >= pl.keepEvery
+	ids, err := p.dueStandardSystems(ctx, at, keep)
 	if err != nil {
 		return err
 	}
 	if keep {
-		pl.lastKeep = now
+		pl.lastKeep = at.now
 	}
-	pl.e.evaluateSystems(ctx, ids, now)
+	pl.e.evaluateSystems(ctx, ids, at.planned)
 	// An upgraded install flips to health from alarms once the marks its
 	// upgrade made have drained (#3656).
 	return p.SwitchHealthWhenDrained(ctx)

@@ -99,15 +99,16 @@ func simAttachable(ctx context.Context, a *authenticator, gw storage.Gateway) fu
 }
 
 // simEndpointSpecs turns planned endpoints into endpoint creates; the
-// component, outpost and secret reach are filled by the caller.
+// component, outpost and secret reach are filled by the caller. Their address was
+// planned as a free one.
 func simEndpointSpecs(eps []simfleet.Endpoint) []storage.EndpointSpec {
 	out := make([]storage.EndpointSpec, 0, len(eps))
 	for _, e := range eps {
 		if e.Driver != "" {
 			driver := e.Driver
-			out = append(out, storage.EndpointSpec{Driver: &driver, Inputs: e.Inputs})
+			out = append(out, storage.EndpointSpec{Driver: &driver, Inputs: e.Inputs, SimAddressPlanned: true})
 		} else {
-			out = append(out, storage.EndpointSpec{Transport: e.Transport, Params: []byte(fmt.Sprintf(`{"target":%q}`, e.Target))})
+			out = append(out, storage.EndpointSpec{Transport: e.Transport, Params: []byte(fmt.Sprintf(`{"target":%q}`, e.Target)), SimAddressPlanned: true})
 		}
 	}
 	return out
@@ -213,7 +214,7 @@ func registerSimSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway,
 		Path:          "/outposts/{outpost}/simulation/systems",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Add a simulated system",
-		Description:   "Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422. Admission, as POST /systems: capacity_warnings names the queues the new system and its components' driver attaches take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and a configured capacity.plan_limit it would exceed refuses it with a 409 (plan-limit-exceeded).",
+		Description:   "Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, as is an address that is no longer available when the system is written, and a standard nothing simulated can staff a 422. Admission, as POST /systems: capacity_warnings names the queues the new system and its components' driver attaches take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and a configured capacity.plan_limit it would exceed refuses it with a 409 (plan-limit-exceeded).",
 	}), "simulation", "update"), "secret", "bind"), func(ctx context.Context, in *addSimSystemInput) (*addSimSystemOutput, error) {
 		needs := [][2]string{{"system", "create"}, {"system", "update"}, {"system", "read"}, {"component", "create"}, {"component", "update"}, {"endpoint", "create"}, {"outpost", "read"}}
 		if in.Body.Location != nil && *in.Body.Location != "" {

@@ -72,7 +72,7 @@ import { systemSlotsQuery, SYSTEM_SLOTS_PREFIX } from "../lib/system_slots";
 import { SYSTEM_HEALTH_PREFIX, componentHealthsQuery, systemHealthsQuery } from "../lib/health";
 import { slotsOf } from "../lib/detail";
 import { componentPath } from "../lib/location_path";
-import { can, useMe } from "../lib/auth";
+import { can, useMe, canFleet } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { useNavigate } from "../lib/base";
 
@@ -135,7 +135,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
     { key: "overview", label: "Overview" },
     { key: "telemetry", label: "Telemetry" },
     { key: "timeline", label: "Timeline" },
-    { key: RELATIONSHIPS_TAB, label: pendingLinks() > 0 ? `Relationships (${countText(pendingLinks())})` : "Relationships" },
+    { key: RELATIONSHIPS_TAB, label: pendingLinks() > 0 ? `Relationships (${canFleet(me.data, "component", "read") && canFleet(me.data, "system", "read") ? countText(pendingLinks()) : "pending"})` : "Relationships" },
     configureTab(me.data, "component"),
   ]);
   const tabState = createTabState(props.host, leafTabs, { legacy: { activity: "timeline", events: "timeline", logs: "timeline" }, opens: { [RELATED_PARAM]: RELATIONSHIPS_TAB, [CHIPS_PARAM]: RELATIONSHIPS_TAB } });
@@ -367,7 +367,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
             strip says where the location sits. A plain click on a system
             opens it over this view. */}
         <SystemsStrip systems={stripSystems()} refused={stripRefused()} loading={view.isPending || memberships.isPending} onOpen={(id) => blades.push({ kind: "system", id })} />
-        <LocationCard steps={steps()} locationId={locationId() ?? undefined} showName provenance={provenance()} path={props.host === "blade"} />
+        <LocationCard steps={steps()} locationId={locationId() ?? undefined} provenance={provenance()} path={props.host === "blade"} />
           <section data-testid="component-card" class="card overflow-hidden border border-base-300 bg-base-200 p-0">
             {/* Health and facts, the header every detail view opens with. What
                 is wrong, since when and what caused it are the Alarms card's

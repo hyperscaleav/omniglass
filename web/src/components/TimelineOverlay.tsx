@@ -18,7 +18,7 @@ import { durationText } from "../lib/timeline";
 import { nearestByTime } from "../lib/chart";
 import { rangeStepSeconds, resolveRange, type TimeRange } from "../lib/time_range";
 import { useSeverity } from "../lib/severity";
-import { can, useMe } from "../lib/auth";
+import { can, useMe, canFleet } from "../lib/auth";
 import { eventRulesQuery } from "../lib/event_rules";
 import { effectiveMetricsQuery } from "../lib/component_metrics";
 import { systemMetricsQuery } from "../lib/system_metrics";
@@ -435,6 +435,10 @@ export default function TimelineOverlay(props: {
     </div>
   );
 
+  // A system's rows are the ones the reader may read, so they are numbered only
+  // for one who may read them all (#4100). A component's own are all there.
+  const counted = (resource: "component" | "system") => canFleet(me.data, resource, "read");
+  const alarmsCounted = () => isComponent() || (counted("component") && counted("system"));
   const Header = (p: { group: Group; label: string; count?: number; right?: JSX.Element; hint: string; lead?: JSX.Element }) => (
     <div class="mt-1 flex min-h-7 items-center gap-1.5 bg-base-200/50 px-1 py-0.5">
       {p.lead}
@@ -596,7 +600,7 @@ export default function TimelineOverlay(props: {
         </Show>
 
         <Show when={!isComponent()}>
-          <Header group="members" label="Members" count={memberRows().length} hint="Each member's health over the range, by the label its catalog gives it. Folded by default; open it to compare them." />
+          <Header group="members" label="Members" count={counted("component") ? memberRows().length : undefined} hint="Each member's health over the range, by the label its catalog gives it. Folded by default; open it to compare them." />
           <Show when={isOpen("members")}>
             <For each={memberRows()} keyed={(m) => m.id}>
               {(m) => (
@@ -611,12 +615,12 @@ export default function TimelineOverlay(props: {
         <Header
           group="alarms"
           label="Alarms"
-          count={alarms().length}
+          count={alarmsCounted() ? alarms().length : undefined}
           hint="Each alarm raised during the range, its own row, from raise to clear (or to now while still raised), in its severity's color."
           right={
             <Show when={alarms().length > ALARM_ROWS_SHOWN}>
               <Button size="xs" intent="quiet" onClick={() => setAllAlarms(!allAlarms())}>
-                {allAlarms() ? `Newest ${ALARM_ROWS_SHOWN}` : `All ${alarms().length}`}
+                {allAlarms() ? `Newest ${ALARM_ROWS_SHOWN}` : alarmsCounted() ? `All ${alarms().length}` : "All"}
               </Button>
             </Show>
           }

@@ -77,9 +77,12 @@ the system gets when you leave it empty.
 **Create system** writes the system, a component of each chosen product (as many as its slot needs) and
 their slot assignments together, or none of it, and lands on the new system with a note saying how many
 components it got and how many slots are still empty. Each such slot shows a Warning on the system until you assign a
-component. With a product in any slot it needs `system:create`, `system:read`, `system:update`,
-`component:create` and `component:update`, and names what you lack before you submit; with every slot
-empty it is the plain create, which `system:create` alone admits. Products chosen in two alternates of
+component. With a product in any slot it needs more than `system:create`: the
+[permissions it needs](/concepts/access/identity-access/#what-a-create-needs-to-reach) must each reach the
+system and its components. **Deploy** at one location is enough to create a system there. The page names
+what you lack before you submit. A permission that does not reach the location you pick is refused, and
+the refusal says which one and what to ask for.
+With every slot empty it is the plain create, which `system:create` alone admits. Products chosen in two alternates of
 one choice are refused, naming the choice. The same create is `POST /systems` given `slots`, or
 `omniglass system create --standard-id <standard> --slots <product per slot>` from the CLI.
 

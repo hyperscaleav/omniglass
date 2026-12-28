@@ -44,6 +44,9 @@ export default function AlarmsBox<T extends RowAlarm>(props: {
   where?: (alarm: T) => string | undefined;
   // What the page knows of an alarm beyond its row, for the side panel.
   record?: (alarm: T) => Alarm | undefined;
+  // False where the reader may not see every alarm the page's owner has, so the
+  // heading carries no number (#4100).
+  counted?: boolean;
 }): JSX.Element {
   const surface = createUniqueId();
   const folds = createFolds();
@@ -75,7 +78,7 @@ export default function AlarmsBox<T extends RowAlarm>(props: {
         <section data-testid="alarms-box" class={`@container flex flex-col rounded-box border pb-2 ${TONE[props.health ?? ""] ?? "border-base-300"}`}>
           {/* The count holds the folded alarms too, so none is hidden without a
               trace. */}
-          <h2 class="eyebrow px-3 pb-1.5 pt-3">Alarms ({shown().length})</h2>
+          <h2 class="eyebrow px-3 pb-1.5 pt-3">{(props.counted ?? true) ? `Alarms (${shown().length})` : "Alarms"}</h2>
           <div data-testid="alarms-box-list" class={capped() ? CAP : ""}>
             <AlarmRows groups={groups()} folds={folds} now={props.now} on={props.on} onOpen={(a) => setOpened(() => a)} surface={surface} causeName />
           </div>

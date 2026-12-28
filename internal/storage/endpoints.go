@@ -34,11 +34,11 @@ var (
 	// ErrSimAddressTaken refuses a driver attach aimed at a simulated address
 	// another component's endpoint on the same outpost already targets (#2557).
 	// A refusal is a *SimAddressTakenError wrapping it.
-	ErrSimAddressTaken = errors.New("storage: simulated address already taken")
+	ErrSimAddressTaken = errors.New("storage: simulated address not available")
 	// ErrSimAddressOutOfReach refuses an endpoint aimed at a simulated address a
 	// component outside the caller's reach already uses (ADR-4076). A refusal
 	// is a *SimAddressOutOfReachError wrapping it.
-	ErrSimAddressOutOfReach      = errors.New("storage: simulated address used by a component out of reach")
+	ErrSimAddressOutOfReach      = errors.New("storage: simulated address not available to the caller")
 	ErrEndpointComponentNotFound = errors.New("storage: endpoint component not found")
 	// ErrEndpointComponentOutOfScope refuses a create naming a component the
 	// caller may read but not attach an endpoint to (outside endpoint:create).
@@ -312,6 +312,9 @@ type EndpointSpec struct {
 	// SimulationUpdate is the caller's simulation:update, which decides with the
 	// create scope what simulated address the endpoint may be aimed at (simReach).
 	SimulationUpdate scope.Set
+	// SimAddressPlanned says the simulated address was picked as a free one, so
+	// the create is refused when another component uses it by the time it lands.
+	SimAddressPlanned bool
 }
 
 // EndpointPatch is the update input: nil fields unchanged. Type and component
@@ -663,6 +666,14 @@ func (p *PG) createEndpointTx(ctx context.Context, tx pgx.Tx, actorID string, sp
 			return nil, fmt.Errorf("%w: params: a %s endpoint dials nothing, so it takes no params", ErrEndpointParamsInvalid, spec.Transport)
 		}
 	}
+	// Reach is checked before the claim, so an address out of reach gets one
+	// answer.
+	if err := checkSimAddressSpelling(params); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrEndpointParamsInvalid, err)
+	}
+	if err := checkSimAddressReach(ctx, tx, componentID, params, simReach{endpoints: create, simulations: spec.SimulationUpdate, planned: spec.SimAddressPlanned}); err != nil {
+		return nil, err
+	}
 	if plan != nil {
 		// The claim is on the outpost the endpoint will land on: its own, or
 		// the one its bindings give it (#3514). The server makes no claim.
@@ -678,12 +689,6 @@ func (p *PG) createEndpointTx(ctx context.Context, tx pgx.Tx, actorID string, sp
 				return nil, err
 			}
 		}
-	}
-	if err := checkSimAddressSpelling(params); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrEndpointParamsInvalid, err)
-	}
-	if err := checkSimAddressReach(ctx, tx, componentID, params, simReach{endpoints: create, simulations: spec.SimulationUpdate}); err != nil {
-		return nil, err
 	}
 	it, err := scanEndpoint(tx.QueryRow(ctx, `
 		insert into endpoint (name, transport, component, outpost_id, params, label, driver_id, inputs, out_of_band, pinned_to_server)
@@ -846,6 +851,15 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 	case outpostID != nil || clearPin:
 		pinned = false
 	}
+	// An edit that leaves the address alone aims the endpoint at nothing new.
+	if err := checkSimAddressSpelling(params); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrEndpointPatchInvalid, err)
+	}
+	if params != nil && simulatedHost(params) != simulatedHost(before.Params) {
+		if err := checkSimAddressReach(ctx, tx, before.ComponentID, params, simReach{endpoints: action, simulations: patch.SimulationUpdate}); err != nil {
+			return nil, err
+		}
+	}
 	// An edit that moves a driver attach onto a simulated address another
 	// component's attach holds on the landing outpost is refused as a create
 	// would be (#2557): the address it lands on is the edited params' target,
@@ -863,15 +877,6 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 			if err := claimSimAddress(ctx, tx, *landing, before.ComponentID, claim); err != nil {
 				return nil, err
 			}
-		}
-	}
-	// An edit that leaves the address alone aims the endpoint at nothing new.
-	if err := checkSimAddressSpelling(params); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrEndpointPatchInvalid, err)
-	}
-	if params != nil && simulatedHost(params) != simulatedHost(before.Params) {
-		if err := checkSimAddressReach(ctx, tx, before.ComponentID, params, simReach{endpoints: action, simulations: patch.SimulationUpdate}); err != nil {
-			return nil, err
 		}
 	}
 	// Both collectors hear an edit that moves the endpoint: the one it leaves

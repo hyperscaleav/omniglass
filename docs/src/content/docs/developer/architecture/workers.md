@@ -28,7 +28,7 @@ and answers `busy` at once when every slot is taken, so a stall backs up into th
 and not into the server. An outpost keeps one batch in flight, which is what lands its batches in
 order across servers and retries.
 Order matters for the property lane, whose transition guard compares a value with the series' latest:
-a lock per series stops two batches writing one value twice, but cannot reorder them. A transient
+the series' lock stops two batches writing one value twice, but cannot reorder them. A transient
 failure is answered `retry` and the outpost sends the batch again after a growing delay, up to 100 failed
 landings; the server then gives the batch up and records why ([accounting](/developer/architecture/messaging/#accounting-every-item-the-loss-ratio)).
 

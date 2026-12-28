@@ -263,6 +263,23 @@ describe("RelationshipsPanel", () => {
       expect(all.server.callsTo("GET", HEALTHS)).toHaveLength(0);
     });
 
+    // The chips count only the links the reader may read (#4100).
+    it.each([
+      ["a reader of everything", ["*:read"], true],
+      ["a reader of one location", [], false],
+    ])("counts what inside a system needs a look only for who sees it all: %s", async (_who, fleet, counted) => {
+      const inRoom = (name: string): Comp => ({ id: uuidFor(name), name, label: name, system: "boardroom-a", system_id: uuidFor("boardroom-a"), system_count: 1, actions: [] });
+      const bar = rel("dev-1", { downstream: "bar", downstream_id: uuidFor("bar"), downstream_label: "bar" });
+      const q = await mount({
+        rels: { relationships: [boardroom, bar] },
+        components: [...components, inRoom("bar")],
+        health: { [uuidFor("bar")]: "outage" },
+        routes: { "/auth/me": { ...admin, fleet_permissions: fleet } },
+      });
+      await waitFor(() => expect(row(q, boardroom).textContent).toContain("not healthy"));
+      expect(row(q, boardroom).textContent!.includes("1 not healthy")).toBe(counted);
+    });
+
     it("folds a system's components under it, and says on it that something inside needs a look (#4036)", async () => {
       const inRoom = (name: string): Comp => ({ id: uuidFor(name), name, label: name, system: "boardroom-a", system_id: uuidFor("boardroom-a"), system_count: 1, actions: ["update", "link"] });
       const bar = rel("dev-1", { downstream: "bar", downstream_id: uuidFor("bar"), downstream_label: "bar" });

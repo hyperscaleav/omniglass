@@ -358,6 +358,18 @@ describe("the side panel", () => {
     expect(blade.getAttribute("aria-labelledby")).toBe(`blade-title-system-${uuidFor("s-huddle")}`);
   });
 
+  // The location has a page of its own (#4154), and its shared row still opens
+  // the system, a spare component beside it or not.
+  it("opens the shared row as the system when the location holds a component in no system too", async () => {
+    const spare = { id: uuidFor("spare"), name: "spare", label: "Spare Display", product: "boreal", system_count: 0, location_id: uuidFor("huddle"), actions: [] };
+    await mount("/web/explore", owner, view, false, [...components, spare]);
+    await screen.findByRole("tree");
+    expand("Headquarters");
+    expand("West Building");
+    fireEvent.click(row("Huddle Room"));
+    expect((await screen.findByRole("dialog")).getAttribute("aria-labelledby")).toBe(`blade-title-system-${uuidFor("s-huddle")}`);
+  });
+
   it("opens any other location as the location", async () => {
     await mount();
     await screen.findByRole("tree");
@@ -645,6 +657,33 @@ describe("a location's health light", () => {
   });
 });
 
+// A count over only what the reader may read could be too low (#4100).
+describe("counts for a reader of one location", () => {
+  const fleet = {
+    locations: [loc("annex", "Annex", "building"), loc("vault", "Vault", "room", "annex"), loc("vault2", "Vault 2", "room", "annex")],
+    systems: [sys("s-lobby", "Lobby AV", "annex", "healthy"), sys("s-vault", "Vault AV", "vault", "outage", [dot("v-1")])],
+  } as unknown as FleetView;
+  const light = () => within(row("Annex")).getByTestId("health");
+
+  it("gives a reader of everything every number", async () => {
+    await mount("/web/explore", { ...viewer, fleet_permissions: viewer.permissions }, fleet, false, []);
+    await screen.findByRole("tree");
+    expect(screen.getByTestId("explore-counts").textContent).toMatch(/2\s*systems/);
+    expect(row("Annex").textContent).toContain("2 rooms");
+    expect(light().getAttribute("aria-label")).toBe("1 healthy, 1 outage");
+    expect(light().textContent).toBe("11");
+  });
+
+  it("gives no number, and still says which health is in there", async () => {
+    await mount("/web/explore", { ...viewer, fleet_permissions: [] }, fleet, false, []);
+    await screen.findByRole("tree");
+    expect(screen.getByTestId("explore-counts").textContent).not.toMatch(/\d+\s*systems?/);
+    expect(row("Annex").textContent).not.toContain("2 rooms");
+    expect(light().getAttribute("aria-label")).toBe("healthy, outage");
+    expect(light().textContent).toBe("");
+  });
+});
+
 describe("keyboard", () => {
   it("keeps focus on the same row when it expands", async () => {
     await mount();
@@ -840,6 +879,12 @@ describe("the need-attention chip", () => {
     const chips = encodeURIComponent(JSON.stringify([{ key: "health", op: "eq", values: ["outage", "degraded"] }]));
     await mount(`/web/explore?chips=${chips}`, me, calm, false, []);
     await waitFor(() => expect(within(screen.getByTestId("explore-counts")).getByRole("button", { name: /attention/ }).textContent).toBe(words));
+  });
+
+  it("says something needs attention, with no number, to a reader of one location (#4100)", async () => {
+    await mount("/web/explore", { ...viewer, fleet_permissions: [] });
+    await screen.findByRole("tree");
+    expect(within(screen.getByTestId("explore-counts")).getByRole("button", { name: /attention/ }).textContent).toBe("Needs attention");
   });
 
   it("keeps its amber dot while pressed", async () => {

@@ -39,3 +39,6 @@ summary: "A system is the logical grouping the business cares about and support 
   the systems and components placed there) is the cross-tier expansion, decided separately (#10).
   The `core-entities` claim that system nesting feeds the health rollup is corrected with this entry;
   the parent-verdict rule is decided with the grouping slice.
+- **Amended (#4129):** point 5 no longer holds for addresses and configuration: a place holding one
+  system still shares its Explore row, but each has its own address and view
+  ([ADR-4129](/developer/architecture/decisions/adr-4129/)).

@@ -246,8 +246,10 @@ minor or a patch, is cut from `main` by [release-please](https://github.com/goog
 **The version is not a judgment call.** release-please reads the PR titles squash-merged on
 `main` since the last release (`release-please-config.json`):
 
-- **A breaking change** (a `!` after the type, or a `BREAKING CHANGE:` footer) bumps the
-  **minor** while the version is below `1.0.0` (`bump-minor-pre-major`).
+- **A breaking change** (a `!` after the type) bumps the
+  **minor** while the version is below `1.0.0` (`bump-minor-pre-major`). A `BREAKING CHANGE:` line in the
+  PR text never reaches the commit ([why](#why-the-pr-title-not-the-commits)), so `pr-body` fails a PR
+  that has the line and no `!` in its title (#4146).
 - **A `feat`** bumps the minor, and **a `fix` or `perf`** the patch.
 - **Anything else alone** (`docs`, `ci`, `chore`, `refactor`, `test`) releases nothing, and opens
   no release PR.
@@ -386,6 +388,25 @@ the PR title and its body to blank (Settings, General, Pull Requests: squash mer
 "Pull request title", #2792). So the PR title is the single conventional commit that lands on
 `main`, and it is the unit both the merge model and the release notes reason about. That is why
 `pr-title.yml` is a required check, not advisory.
+
+**To say more than the title in the notes,** put a block in the PR text. release-please reads it instead
+of the title, also after the merge, so this is how a published title is corrected before the release:
+
+```
+<details><summary>Release note</summary>
+
+BEGIN_COMMIT_OVERRIDE
+feat!: the PR title (#1234)
+
+BREAKING CHANGE: **What changed, in a few words.** What is different, and what to do. ([#1234](link))
+END_COMMIT_OVERRIDE
+
+</details>
+```
+
+The text after `BREAKING CHANGE:` is shown under Breaking changes, not the title. The first line is the
+entry under Features or Fixes. The notes are built again on the next push to `main`, or when the last
+`release-please` run is run again.
 
 The body is blank on purpose. release-please reads every conventional line in a commit message,
 and GitHub's default body lists each branch commit as `* <type>: <subject>`, so a `fix:` commit
