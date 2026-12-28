@@ -485,14 +485,26 @@ it and says what to ask for.
 | permission | must reach | a grant at the system's location |
 | --- | --- | --- |
 | `system:create`, `system:read` | the new system | reaches |
-| `system:update` | the new system | does not; a system grant on its parent does |
 | `component:create`, `component:read` | each new component | reaches |
-| `component:update` | each new component | does not; only an all-scoped grant does |
 | `endpoint:create` | each new component that attaches | reaches |
 
+Every row of that table reaches at a location, so **Deploy** at one location is enough to create a
+whole system there. Filling the slots of the new system, and setting the values it starts with, needs
+no update permission: those rows belong to the create
+([ADR-4147](/developer/architecture/decisions/adr-4147/)). Once it is made, changing it is an ordinary
+edit, and takes `system:update` or `component:update` over it.
+
+What was there before the create keeps its own check:
+
+- **A parent system** needs `system:create` that reaches it.
+- **A secret** an attach names needs `secret:bind`, checked at the same time as the table.
+- **A component whose driver matches records to components and systems** needs `component:update` and
+  `system:update` over the location and everything below it, since it can propose links to what is there.
+- **A component that exists already** can't be named in a slot of a create. Assign it afterwards, with
+  `system:update` and `component:update`.
+
 You never need to be given the two reads on their own: a role that may create or update a resource may
-read it too. A parent or a location you cannot see still answers as one that does not exist. A secret an
-attach names is checked for `secret:bind` at the same time.
+read it too. A parent or a location you cannot see still answers as one that does not exist.
 
 The `:checkName` advisories beside the creates hold the same line on the reference that picks their
 bucket: the parent, and a component's or system's location, resolve within the caller's read scope on

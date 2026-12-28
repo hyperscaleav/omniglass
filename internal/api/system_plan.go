@@ -36,14 +36,12 @@ const slotsCreateIs = "creating a system with components for its slots"
 // what the create makes (#3306): it names the right and what to do next. It
 // speaks of rows that do not exist yet, so it tells of none that do.
 func planReachRefusal(r storage.PlanRight) error {
-	what, next := "each component it creates", "Pick a location those grants cover, or ask for a wider one."
-	if r.Resource == "system" {
-		what, next = "the system it creates", "Pick a parent system those grants cover, or ask for one over every system."
-	} else if r.Action == "update" {
-		next = "Ask for one over every component: a grant at a location does not cover it."
-	}
-	return huma.Error403Forbidden(fmt.Sprintf("%s also needs %s over %s, and your %s grants do not reach that far. %s", slotsCreateIs, r, what, r, next))
+	return huma.Error403Forbidden(fmt.Sprintf("%s also needs %s over each component it creates, and your %s grants do not reach that far. Pick a location those grants cover, or ask for a wider one.", slotsCreateIs, r, r))
 }
+
+// planOwnRowsText is what a create given slots does not need, and when it does
+// (#4147), for a route's description.
+const planOwnRowsText = "Filling the slots of the system it makes needs no update permission. A product whose driver matches records to components and systems also needs component:update and system:update over the location and everything below it, or the whole fleet with no location (403)."
 
 // planNeedsText lists the permissions a create given slots needs beyond
 // system:create, for a route's description, so it cannot fall behind the list.
