@@ -1,0 +1,32 @@
+title: Which permission falls short?
+description: Riley may deploy at one office. Creating a system there with its components is refused, and the refusal now says which permission does not reach and what to ask for.
+setup:
+  - post: /users
+    body: { username: riley, password: correct-horse-staple-9 }
+  - post: /users/riley/grants
+    body: { role: deploy, scope_kind: location, scope_id: regional-01 }
+steps:
+  - goto: /systems
+    caption: Riley sets up systems at one office.
+  - cli:
+      run: omniglass user impersonate riley --mode act_as | grep -o '"token":\s*"[^"]*"' | cut -d'"' -f4 > /tmp/riley && test -s /tmp/riley && echo "Acting as Riley"
+      shows: Acting as Riley
+    caption: Work as Riley from here on.
+  - cli:
+      run: |-
+        omniglass --token "$(cat /tmp/riley)" system create --name huddle-new --location regional-01 --standard-id huddle-room --slots '{"conf-bar":{"product":"kestrel-vroom"}}'
+      shows: also needs system:update
+      exits: 1
+    caption: A system with its conference bar. The refusal names the permission that falls short, and what to ask for.
+    poster: true
+    hold: 2500
+  - cli:
+      run: omniglass user grant create riley --role deploy --scope-kind all | grep scope_kind
+      shows: all
+    caption: The owner widens Riley's role.
+  - cli:
+      run: |-
+        omniglass --token "$(cat /tmp/riley)" system create --name huddle-new --location regional-01 --standard-id huddle-room --slots '{"conf-bar":{"product":"kestrel-vroom"}}' | grep '"name"'
+      shows: huddle-new
+    caption: The same command now makes the system and its component.
+    hold: 1500
