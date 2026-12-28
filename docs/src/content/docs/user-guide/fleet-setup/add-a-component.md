@@ -97,10 +97,11 @@ server is chosen under **Collected by**). The same step lists the simulated comp
 component of its own, with its address.
 
 The plan reserves nothing: another add in between can take the same address. The server settles it
-when the endpoint is created: a driver attach aimed at a simulated address that another component's
-attach on the same outpost already holds is refused with a 409 naming the address and its holder when you can read that component,
-and the flow plans again and commits on the next free address without you retyping anything. Any other endpoint aimed at a
-simulated address that a component outside your reach already uses is refused with a 403 (see
-[who may break a simulation](/concepts/access/identity-access/#who-may-break-a-simulation)). From the CLI or the
+when the endpoint is created. It checks who may use a simulated address, and refuses one that is not
+available to you with a 403 that says so (see
+[who may break a simulation](/concepts/access/identity-access/#who-may-break-a-simulation)). A driver attach
+is also refused, with a 409, when another component's attach on the same outpost already holds the address; the
+refusal names that component when you can read it. Either way the flow plans again and commits on the next free
+address without you retyping anything. From the CLI or the
 API the plan is `omniglass simulation plan-component <outpost> --product <product>`
 (`GET /outposts/{name}/simulation/components:plan`); see [simulation](/user-guide/platform/simulation/).

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/db"
 	"github.com/hyperscaleav/omniglass/internal/scope"
@@ -440,6 +441,144 @@ func TestSimAddressReach(t *testing.T) {
 	// One who changes no simulation gains none by sharing an address in reach.
 	if _, err := probe("mine", "icmp", "127.60.0.1", both); err != nil {
 		t.Errorf("probe aimed at an address in reach: %v", err)
+	}
+}
+
+// TestSimAddressIsReadAsStored: the server checks the simulated address the
+// endpoint is stored with, whatever other keys its params carry.
+func TestSimAddressIsReadAsStored(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, storagetest.NewDSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	all := scope.Set{All: true}
+	ids := map[string]string{}
+	for _, n := range []string{"mine", "other"} {
+		c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: n}, all, all, all, all, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[n] = c.ID
+	}
+	create := func(comp, transport, params string, reach scope.Set) (*storage.Endpoint, error) {
+		id := ids[comp]
+		return gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: transport, Component: &id, Params: []byte(params)}, reach)
+	}
+	if _, err := create("other", "icmp", `{"target":"127.60.0.1"}`, all); err != nil {
+		t.Fatal(err)
+	}
+	own := scope.Set{IDs: []string{ids["mine"]}}
+	mine, err := create("mine", "ssh", `{"target":"10.0.0.5:22"}`, own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, more := range []string{`"Target":"10.0.0.5:22"`, `"TARGET":5`} {
+		params := `{"target":"127.60.0.1:22",` + more + `}`
+		if _, err := create("mine", "tcp", params, own); !errors.Is(err, storage.ErrSimAddressOutOfReach) {
+			t.Errorf("create with %s: err = %v, want ErrSimAddressOutOfReach", params, err)
+		}
+		if _, err := gw.UpdateEndpoint(ctx, "", mine.ID, storage.EndpointPatch{Params: []byte(params)}, own, own); !errors.Is(err, storage.ErrSimAddressOutOfReach) {
+			t.Errorf("edit to %s: err = %v, want ErrSimAddressOutOfReach", params, err)
+		}
+		if _, err := create("mine", "tcp", `{"target":"[127.60.0.9]:22",`+more+`}`, own); !errors.Is(err, storage.ErrEndpointParamsInvalid) {
+			t.Errorf("another spelling with %s: err = %v, want ErrEndpointParamsInvalid", more, err)
+		}
+	}
+}
+
+// TestSimAddressHoldsForTwoAtOnce: of two writes at the same moment that use one
+// simulated address, the second is checked against the first, whoever made it.
+func TestSimAddressHoldsForTwoAtOnce(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	ctx := context.Background()
+	dsn := storagetest.NewDSN(t)
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	all := scope.Set{All: true}
+	ids := map[string]string{}
+	for _, n := range []string{"mine", "other", "third"} {
+		c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: n}, all, all, all, all, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[n] = c.ID
+	}
+	create := func(comp, target string, reach scope.Set) (*storage.Endpoint, error) {
+		id := ids[comp]
+		return gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "icmp", Component: &id, Params: []byte(`{"target":"` + target + `"}`)}, reach)
+	}
+	other, err := create("other", "10.0.0.5", all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := scope.Set{IDs: []string{ids["mine"]}}
+	// waiting is how many of the gateway's writes wait for a lock.
+	waiting := func(want int) {
+		t.Helper()
+		for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			var n int
+			if err := conn.QueryRow(ctx, `select count(distinct pid) from pg_locks where not granted
+				and database = (select oid from pg_database where datname = current_database())`).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n == want {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%d writes wait, want %d", n, want)
+			}
+		}
+	}
+	for name, c := range map[string]struct {
+		address string
+		first   func(address string) error
+	}{
+		"a create": {"127.60.0.1", func(a string) error { _, err := create("third", a, all); return err }},
+		"an edit": {"127.60.0.2", func(a string) error {
+			_, err := gw.UpdateEndpoint(ctx, "", other.ID, storage.EndpointPatch{Params: []byte(`{"target":"` + a + `"}`)}, all, all)
+			return err
+		}},
+	} {
+		// Both writes audit last, so holding the audit trail keeps the first one
+		// written and not yet committed while the second is checked.
+		tx, err := conn.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, `lock table audit_log in share mode`); err != nil {
+			t.Fatal(err)
+		}
+		first, second := make(chan error, 1), make(chan error, 1)
+		go func() { first <- c.first(c.address) }()
+		waiting(1)
+		go func() { _, err := create("mine", c.address, own); second <- err }()
+		waiting(2)
+		if err := tx.Rollback(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-first; err != nil {
+			t.Fatalf("%s: the first write: %v", name, err)
+		}
+		if err := <-second; !errors.Is(err, storage.ErrSimAddressOutOfReach) {
+			t.Errorf("%s: the second write: err = %v, want ErrSimAddressOutOfReach", name, err)
+		}
 	}
 }
 

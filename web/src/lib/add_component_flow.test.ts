@@ -329,17 +329,20 @@ describe("commitFlow", () => {
 // Two operators adding a simulated device at once can be planned one address
 // (#2557): the server refuses the second attach with a 409 naming the address,
 // and the flow plans again and commits again without the operator retyping.
-const taken = (addr: string) => ({ status: 409, title: "Conflict", detail: `simulated address ${addr} is already taken by another component` });
+const taken = (addr: string) => ({ status: 409, title: "Conflict", detail: `simulated address ${addr} is not available; choose another` });
+const notYours = (addr: string) => ({ status: 403, title: "Forbidden", detail: `simulated address ${addr} is not available to you; choose another` });
 const takenNamed = (addr: string) => ({ status: 409, title: "Conflict", detail: `simulated address ${addr} is already taken by component display-1` });
 
 describe("isSimAddressTaken", () => {
-  it("reads the server's 409 naming a simulated address, with or without its holder", () => {
+  it("reads the server's refusal of a simulated address, with or without its holder", () => {
     expect(isSimAddressTaken(takenNamed("127.60.0.9"))).toBe(true);
     expect(isSimAddressTaken(taken("127.60.0.9"))).toBe(true);
+    expect(isSimAddressTaken(notYours("127.60.0.9"))).toBe(true);
   });
   it("is not any other refusal", () => {
     expect(isSimAddressTaken({ status: 409, detail: "an endpoint of that transport already exists on this component" })).toBe(false);
-    expect(isSimAddressTaken({ status: 422, detail: "simulated address 127.60.0.9 is already taken by another component" })).toBe(false);
+    expect(isSimAddressTaken({ status: 403, detail: "forbidden" })).toBe(false);
+    expect(isSimAddressTaken({ status: 422, detail: "simulated address 127.60.0.9 is not available; choose another" })).toBe(false);
     expect(isSimAddressTaken(new Error("boom"))).toBe(false);
     expect(isSimAddressTaken(null)).toBe(false);
   });

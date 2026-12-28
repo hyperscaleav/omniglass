@@ -99,15 +99,16 @@ func simAttachable(ctx context.Context, a *authenticator, gw storage.Gateway) fu
 }
 
 // simEndpointSpecs turns planned endpoints into endpoint creates; the
-// component, outpost and secret reach are filled by the caller.
+// component, outpost and secret reach are filled by the caller. Their address was
+// planned as a free one.
 func simEndpointSpecs(eps []simfleet.Endpoint) []storage.EndpointSpec {
 	out := make([]storage.EndpointSpec, 0, len(eps))
 	for _, e := range eps {
 		if e.Driver != "" {
 			driver := e.Driver
-			out = append(out, storage.EndpointSpec{Driver: &driver, Inputs: e.Inputs})
+			out = append(out, storage.EndpointSpec{Driver: &driver, Inputs: e.Inputs, SimAddressPlanned: true})
 		} else {
-			out = append(out, storage.EndpointSpec{Transport: e.Transport, Params: []byte(fmt.Sprintf(`{"target":%q}`, e.Target))})
+			out = append(out, storage.EndpointSpec{Transport: e.Transport, Params: []byte(fmt.Sprintf(`{"target":%q}`, e.Target)), SimAddressPlanned: true})
 		}
 	}
 	return out
