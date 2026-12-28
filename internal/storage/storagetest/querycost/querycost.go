@@ -59,6 +59,10 @@ type Path struct {
 	// millisecond, for a path whose test reads rows read from a plan and must
 	// not pass for want of one.
 	LogEveryPlan bool
+	// Each is how many items the path writes in one transaction, for one that
+	// writes a long list in many short ones; 0 for none. Its statements may then
+	// run up to twice in each transaction, and still may not read more on every run.
+	Each int
 	// Verify fails t when the path did not do its work, so that a path with
 	// nothing to do does not pass as a cheap one. It is not measured.
 	Verify func(t testing.TB, db *DB, items int)
@@ -267,7 +271,7 @@ func (r Report) Growing() []string {
 		if !grows(small.Calls, c.Calls) || transactionSQL.MatchString(c.SQL) {
 			continue
 		}
-		if r.reason(c.SQL) == "" {
+		if r.reason(c) == "" {
 			out = append(out, fmt.Sprintf("%s: a statement runs once per item: %d calls for %d items, %d for %d: %s",
 				r.Path.Name, small.Calls, r.Small.Items, c.Calls, r.Large.Items, oneLine(c.SQL, 300)))
 		}
@@ -288,12 +292,16 @@ func (r Report) Growing() []string {
 	return out
 }
 
-func (r Report) reason(sql string) string {
-	flat := oneLine(sql, 0)
+// reason is why a statement whose calls grow with the items may, "" for none.
+func (r Report) reason(c Cost) string {
+	flat := oneLine(c.SQL, 0)
 	for part, why := range r.Path.PerItem {
 		if strings.Contains(flat, oneLine(part, 0)) {
 			return why
 		}
+	}
+	if each := r.Path.Each; each > 0 && c.Calls <= int64(2*(r.Large.Items/each+1)) {
+		return fmt.Sprintf("the path writes %d items in each transaction", each)
 	}
 	return ""
 }
@@ -331,7 +339,7 @@ func (r Report) Markdown() string {
 		small := r.Small.Costs[c.SQL]
 		per := ""
 		if grows(small.Calls, c.Calls) {
-			if per = r.reason(c.SQL); per == "" {
+			if per = r.reason(c); per == "" {
 				per = "**yes**"
 			}
 			if readsMore(small, c) {

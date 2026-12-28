@@ -12,3 +12,6 @@ func OnRecordPresenceRead(service string, f func()) {
 func OnRecordPresenceWrite(service string, f func()) {
 	recordPresenceBeforeWrite.Store(service, f)
 }
+
+// RecordPresenceWrite is recordPresenceWrite.
+const RecordPresenceWrite = recordPresenceWrite

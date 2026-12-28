@@ -769,9 +769,9 @@ func TestARelationshipEndedWhileAPassWritesStillEndsItsPresence(t *testing.T) {
 	}
 }
 
-// A large service that goes quiet is written in several transactions. One of
-// many owners holds most of the locks that property series share to its end, and
-// every landing waits for it, so it must be short.
+// A large service that goes quiet is written in many short transactions. One of
+// many owners would hold most of the locks that property series share, and nearly
+// every landing would wait for it to end.
 func TestALargeServicesPresenceIsWrittenInSeveralTransactions(t *testing.T) {
 	t.Parallel()
 	r := newPresenceRig(t)
@@ -796,7 +796,7 @@ func TestALargeServicesPresenceIsWrittenInSeveralTransactions(t *testing.T) {
 		(select count(*) n from record_presence_state where presence = 'missing' group by xmin::text) t`).Scan(&written, &most); err != nil {
 		t.Fatal(err)
 	}
-	if written != systems || most > 1000 {
-		t.Fatalf("wrote %d of %d, %d in one transaction; want all, at most 1000 in each", written, systems, most)
+	if written != systems || most > 100 {
+		t.Fatalf("wrote %d of %d, %d in one transaction; want all, at most 100 in each", written, systems, most)
 	}
 }

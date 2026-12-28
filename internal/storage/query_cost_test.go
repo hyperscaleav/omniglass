@@ -509,7 +509,8 @@ func TestQueryCostOfLandingAServicesRecords(t *testing.T) {
 	t.Parallel()
 	querycost.Check(t, querycost.Path{
 		Name:      "land a push of one record per system",
-		LocksUpTo: landingLocks,
+		LocksUpTo: presenceLocks,
+		Each:      storage.RecordPresenceWrite,
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw := db.Gateway(t)
@@ -569,6 +570,12 @@ func TestQueryCostOfLandingAServicesRecords(t *testing.T) {
 // on the tables, their days and their indexes, which do not grow with the batch.
 const landingLocks = storage.PropertyLocks + 400
 
+// presenceLocks is the most locks a write of what a service lists may hold: 100
+// property locks, and room for those on the tables, their days and their indexes.
+// Landings wait for the property locks it holds, so it must hold few of them
+// (#3765). It is a number of its own: a larger recordPresenceWrite must fail it.
+const presenceLocks = 100 + 200
+
 // A batch that reports one property on each of thousands of components holds
 // the same fixed number of locks as one ten times smaller (#3765). With a lock
 // for each series, a few such batches at once filled the table of locks that
@@ -620,7 +627,8 @@ func TestQueryCostOfACompleteReadOfAServicesList(t *testing.T) {
 	t.Parallel()
 	querycost.Check(t, querycost.Path{
 		Name:      "land a complete read that leaves half the records out",
-		LocksUpTo: landingLocks,
+		LocksUpTo: presenceLocks,
+		Each:      storage.RecordPresenceWrite,
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw := db.Gateway(t)
@@ -669,7 +677,9 @@ func TestQueryCostOfThePassOverRecordsNotReportedInTime(t *testing.T) {
 	t.Parallel()
 	querycost.Check(t, querycost.Path{
 		Name:      "mark the records not reported in time",
-		LocksUpTo: landingLocks,
+		Items:     1000,
+		LocksUpTo: presenceLocks,
+		Each:      storage.RecordPresenceWrite,
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw := db.Gateway(t)

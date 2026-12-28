@@ -16,6 +16,20 @@ refs: [3765, 311, 1928, 3633]
   shared, so any other write then running could fail too. The cost taken on is waiting: two batches whose
   owners share a lock land one after the other, though they write different series. Two batches of a hundred owners
   each nearly always do.
+- **The write of what a service lists is short:** it writes 100 owners in a transaction, where it wrote 1,000.
+  At 1,000 it held about 640 of the 1,024 locks for a tenth of a second at a time, so landings that had nothing to
+  do with the service waited. Measured while a pass wrote 5,000 owners (one machine, 4 cores; the slowest one in 20
+  landings took at least this long):
+
+  | | Lock for each series | Shared locks, 1,000 at a time | Shared locks, 100 at a time |
+  |---|---|---|---|
+  | One transaction holds its locks (median) | 78 ms | 115 ms | 15 ms |
+  | A landing of 1 owner | 6 ms | 105 ms | 8 ms |
+  | A landing of 100 owners | 15 ms | 141 ms | 32 ms |
+  | The whole pass, no landings beside it (median) | 729 ms | 804 ms | 1,016 ms |
+
+  250 at a time kept the pass at 804 ms, but the two landings took 29 and 48 ms. 50 at a time brought them to 6 and
+  27 ms, and the pass to 1,417 ms.
 - **Side by side during an upgrade:** a server from before this change names its locks by series, so it and a newer
   one do not keep each other out. If both land the same new value of one series at the same instant, it can be stored
   twice, as two rows with one value. Nothing is lost, and it ends when the older server stops. The shipped

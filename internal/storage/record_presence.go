@@ -123,11 +123,15 @@ var recordPresenceBeforeWrite sync.Map
 // recordPresenceBatch bounds the pairs one read of changed presence finds.
 const recordPresenceBatch = 5000
 
-// recordPresenceWrite bounds the pairs one transaction writes. A transaction of
-// many owners holds most of the locks that all property series share
-// (propertyLocks), and every landing waits for it. So a large service that goes
-// quiet is written in several short transactions, not in one long one.
-const recordPresenceWrite = 1000
+// recordPresenceWrite bounds the pairs one transaction writes. It holds a lock
+// that all property series share (propertyLocks) for each owner, to its end, and
+// a landing about any owner of those locks waits. So a large service that goes
+// quiet is written in many short transactions, which hold few locks at a time.
+//
+// 100 is measured (ADR-3765). At 1,000, one held about 640 of the 1,024 locks for
+// a tenth of a second, and nearly every landing of many owners waited for it.
+// Below 100 the waits hardly shrink and the whole pass takes much longer.
+const recordPresenceWrite = 100
 
 // relationshipPresenceSQL is the presence of one relationship r with its live
 // row l: ended once it has ended, missing while missing_since is set, else
