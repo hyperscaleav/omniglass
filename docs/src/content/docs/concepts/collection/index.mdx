@@ -569,7 +569,7 @@ one credential. We call it a **service**. Its data lands on the systems and comp
   (`GET /components/{name}/unmatched`, shown to someone who may update the service, with `component:update`
   on it; making a link takes [more than that](/concepts/access/identity-access/#who-decides-a-link)): one row per key and value, with a count, when it was first and last
   heard, and the relationship type that would match it. A service lists at most 1024, and lets go of one it has not heard
-  for seven days. Make the relationship and the values the record sent since it starts show on what it names, with no restart.
+  for seven days (the `retention.unmatched_record_days` setting). Make the relationship and the values the record sent since it starts show on what it names, with no restart.
 
 Treat a vendor's own status as an input to a system's health, not the health: corroborate a reported
 "offline" before marking the system down ([health](/concepts/health-and-alarms/health/)). A
@@ -584,7 +584,7 @@ system as `system["<key>"]`.
     value: "The service's own id for the record",
     heard_count: 'How many samples named it while nothing placed it',
     first_heard_at: 'When the service first reported it',
-    last_heard_at: 'When the service last reported it. Past 1024 rows the least recently heard goes first, and a row not heard for seven days goes too',
+    last_heard_at: 'When the service last reported it. Past 1024 rows the least recently heard goes first, and a row not heard for retention.unmatched_record_days (7 by default) goes too',
     carried_type_ids: 'The metric, property and event types its samples carried, by id; the read names them',
   }}
 />

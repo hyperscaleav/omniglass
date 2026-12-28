@@ -19,7 +19,7 @@ Clear a platform tag value
 omniglass tag clearPlatform <name>
 ```
 
-Removes the platform-tier binding for a key. Gated by tag:update (all-scope) and platform:update.
+Removes the platform-tier binding for a key. Gated by tag:update (all-scope) and platform:update. platform:update counts only from a grant over the whole install.
 
 Example:
 
@@ -91,7 +91,7 @@ Set a platform tag value
 omniglass tag setPlatform <name> [flags]
 ```
 
-Binds an install-wide default value for a key at the platform tier. Gated by tag:update (all-scope) and platform:update.
+Binds an install-wide default value for a key at the platform tier. Gated by tag:update (all-scope) and platform:update. platform:update counts only from a grant over the whole install.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|

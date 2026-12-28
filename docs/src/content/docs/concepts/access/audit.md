@@ -53,7 +53,8 @@ Every read of secret material writes a row, with distinct `reveal` and `copy` ve
 cannot be filtered away. Other reads are not audited.
 
 `GET /audit-log` is gated by `audit:read:admin`, out of a wildcard's reach, so only admin and owner
-see it. Rows return newest first, filterable by `resource`, `verb`, `agent`, `channel` and `client`,
+see it. The log is one record for the whole fleet, so the grant that carries the permission must cover the whole
+fleet too: an admin of one location gets a 403. Rows return newest first, filterable by `resource`, `verb`, `agent`, `channel` and `client`,
 paged backward with `before` and `limit` (default 100, at most 500). Redaction is the write side's:
 the read passes images through verbatim.
 
