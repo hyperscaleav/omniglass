@@ -7,18 +7,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/capacity"
 )
 
-// benchDrive is how the standards campaign (#3618) drove the lab: its
-// reports' settings (cadence_s 30, change_every_s 600, fault_hold_s 330), the
-// bench's probed endpoint on one component in eight (evalbench probeEvery),
-// and what its fleet says it could not move (undriven_rules).
-var benchDrive = Drive{
-	CadenceS: 30, ChangeEveryS: 600, FaultHoldS: 330, FaultRate: 1,
-	EndpointTransport: "icmp", EndpointShare: 1.0 / 8,
-	Unchurned: []string{"filter-state", "link-state"},
-	Undriven:  []string{"port-link-down", "process-goroutines-growing", "process-heap-growing", "queue-forecast-high", "queue-saturating"},
-	Unlanded:  []string{"queue-forecast-utilization", "queue-saturation-days"},
-	Outposts:  1,
-}
+var benchDrive = BenchDrive
 
 func benchSnapshot(t *testing.T) capacity.CatalogSnapshot {
 	t.Helper()

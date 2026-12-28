@@ -2,9 +2,11 @@
 // (docs/src/generated/unitcosts.json) from the committed measurements: the
 // evaluation bench report (eval-bench.json), the driver cost table
 // (drivercost.json) and the lab footprint baselines
-// (internal/labfootprint/baseline). Nothing in the table is hand-written, and
-// any figure the sources lack is written as missing with the reason, never as
-// a guess or a zero, so the docs read "not yet calibrated" for it (#3281).
+// (internal/labfootprint/baseline), with the rate bounds read from the lab's
+// catalog as the bench drove it (internal/labload). Nothing in the table is
+// hand-written, and any figure the sources lack is written as missing with
+// the reason, never as a guess or a zero, so the docs read "not yet
+// calibrated" for it (#3281).
 package main
 
 import (
@@ -14,6 +16,7 @@ import (
 	"sort"
 
 	"github.com/hyperscaleav/omniglass/internal/capacity"
+	"github.com/hyperscaleav/omniglass/internal/labload"
 )
 
 const (
@@ -44,6 +47,11 @@ func main() {
 		}
 		in.Baselines = append(in.Baselines, n)
 	}
+	snap, err := labload.CatalogSnapshot(labload.Scenario, labload.BenchDrive)
+	if err != nil {
+		log.Fatalf("capacitygen: the benched catalog: %v", err)
+	}
+	in.Catalog = &snap
 	out, err := Generate(in)
 	if err != nil {
 		log.Fatalf("capacitygen: %v", err)

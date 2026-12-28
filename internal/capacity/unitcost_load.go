@@ -117,6 +117,10 @@ type PhaseModel struct {
 	Source  PhaseModelSource  `json:"source"`
 	Phases  []PhaseModelPhase `json:"phases"`
 	HeldOut PhaseModelHeldOut `json:"held_out"`
+	// RateBounds are the lowest and highest rates of each kind of key in the
+	// benched catalog (RateBoundsOf): the range an install's estimate reads
+	// until its own rates are measured. Absent when the catalog was not read.
+	RateBounds []RateBound `json:"rate_bounds,omitempty"`
 }
 
 // PhaseModelSource is what the model was fitted on: a bench file's section,
@@ -192,6 +196,12 @@ func (m PhaseModel) check() error {
 		}
 	default:
 		return fmt.Errorf("unknown verdict %q", m.HeldOut.Verdict)
+	}
+	for _, b := range m.RateBounds {
+		lo, hi := b.Low, b.High
+		if lo.SamplesPerS > hi.SamplesPerS || lo.ChangesPerS > hi.ChangesPerS || lo.FaultsPerS > hi.FaultsPerS || lo.FaultS > hi.FaultS {
+			return fmt.Errorf("rate bound %s (faulted %v): a low above its high", b.Lane, b.Faulted)
+		}
 	}
 	return nil
 }

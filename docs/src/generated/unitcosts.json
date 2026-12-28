@@ -1403,7 +1403,73 @@
             "below_points": 0.03,
             "min_band_steps_per_standard": 3
           }
-        }
+        },
+        "rate_bounds": [
+          {
+            "lane": "property",
+            "faulted": false,
+            "low": {
+              "samples_per_s": 0.0033333333333333335,
+              "changes_per_s": 0.0010101010101010103,
+              "faults_per_s": 0,
+              "fault_s": 0
+            },
+            "high": {
+              "samples_per_s": 0.13333333333333333,
+              "changes_per_s": 0.13333333333333333,
+              "faults_per_s": 0,
+              "fault_s": 0
+            }
+          },
+          {
+            "lane": "property",
+            "faulted": true,
+            "low": {
+              "samples_per_s": 0.03333333333333333,
+              "changes_per_s": 0,
+              "faults_per_s": 0.0008130081300813008,
+              "fault_s": 330
+            },
+            "high": {
+              "samples_per_s": 0.03333333333333333,
+              "changes_per_s": 0.015447154471544714,
+              "faults_per_s": 0.0008130081300813008,
+              "fault_s": 330
+            }
+          },
+          {
+            "lane": "metric",
+            "faulted": false,
+            "low": {
+              "samples_per_s": 0.0033333333333333335,
+              "changes_per_s": 0.0018390804597701153,
+              "faults_per_s": 0,
+              "fault_s": 0
+            },
+            "high": {
+              "samples_per_s": 0.03333333333333333,
+              "changes_per_s": 0.03333333333333333,
+              "faults_per_s": 0,
+              "fault_s": 0
+            }
+          },
+          {
+            "lane": "metric",
+            "faulted": true,
+            "low": {
+              "samples_per_s": 0.0033333333333333335,
+              "changes_per_s": 0.000666666666666667,
+              "faults_per_s": 0.0006666666666666666,
+              "fault_s": 330
+            },
+            "high": {
+              "samples_per_s": 0.03333333333333333,
+              "changes_per_s": 0.015447154471544714,
+              "faults_per_s": 0.0008130081300813008,
+              "fault_s": 600
+            }
+          }
+        ]
       }
     },
     {
