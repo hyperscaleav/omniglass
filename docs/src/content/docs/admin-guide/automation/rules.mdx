@@ -302,7 +302,7 @@ It opens **New rule** with **Reads** and **Preview at** already filled in, so on
 condition is left to write, and with **Applies to** set to **This component**: saving creates the rule
 and [binds](#bind-a-rule) it there in the same write. **Every** with the component's product binds it to
 the product instead, and **Bind later** saves it bound nowhere; each choice is offered only where the
-server says you may bind (a product binding takes `product:update` and an all-scope `component:update`). A
+server says you may bind (a product binding takes `product:update` and `component:update`, each all-scope). A
 bind the server refuses leaves no rule behind, and the drawer says why. The same form opens from any address of the shape
 `/event-rules?new=1&reads=<key>&component=<id>`; the intent is read once and then removed from the
 address, so a reload does not reopen it. A key with [instances](/user-guide/fleet-setup/entities/#a-keys-instances)

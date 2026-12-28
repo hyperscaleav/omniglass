@@ -39,11 +39,9 @@ that system is. So a change to a catalog list counts only from a grant over **ev
 **All**): the vendors, products, drivers, standards, types, tag keys, rules and severity levels, and what is
 kept under them, such as a product's properties or a standard's slots.
 
-| Role | Granted over everything | Granted at one location |
-|---|---|---|
-| Owner, Administrator | changes every list | reads the lists |
-| Operator | adds and edits property, metric, event, command and notification types | reads the lists |
-| Deploy, Viewer | reads the lists | reads the lists |
+Over everything, a person changes the lists their role names: each
+[role](/concepts/access/identity-access/#roles) says which. At one location, the same role reads the
+lists and changes none of them.
 
 Someone with a grant at one location still builds from the lists there: a system from a standard, a component
 from a product, an endpoint, and a tag's value. A rule bound to one component or one system is that row's own,

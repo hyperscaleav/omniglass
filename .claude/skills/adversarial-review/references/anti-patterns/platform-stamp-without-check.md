@@ -2,7 +2,8 @@
 
 - **Cue:** a route registered with `a.platformGated(...)` (or `conditionalGated`) whose handler
   calls neither `requirePlatform` nor `canPlatform`, the two that ask for `platform:<action>` from
-  a grant over the whole install (ADR-4209).
+  a grant over the whole install (ADR-4209). `allows(ctx, "platform", ...)` gives the same answer for
+  a change (ADR-4229), but the guard test below looks for those two names, so use them.
 - **Failure:** `platformGated` only stamps `x-omniglass-platform-permission` on the operation for
   the spec and the console; it enforces nothing. The spec, the CLI help and the docs all claim the
   second permission, while any caller holding the primary one passes. The first `setRetention`
