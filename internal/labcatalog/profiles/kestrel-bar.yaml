@@ -1,0 +1,297 @@
+# The Kestrel VRoom, an all-in-one video bar: codec, camera, microphones and
+# speakers under a display. In the course it is the HTTP JSON teaching
+# component: everything a trainee monitors comes from its JSON API and nowhere
+# else. It also serves a web admin page, a live feed that page follows, and the
+# control socket a room's touch panel drives it over.
+#
+# GET /api/logs is the private API lesson: nothing lists it, but the web page
+# fetches it, so it shows in a browser's network tab.
+name: kestrel-bar
+label: Kestrel VRoom video conferencing bar
+spec:
+  version: 1
+  manufacturer: Kestrel
+  model: VRoom
+  component_type: video-codec
+  boot_delay: 30s # a video bar boots its system before it answers
+  models:
+    - { product: kestrel-vroom, model: VRoom, summary: Kestrel VRoom video conferencing bar }
+
+  state:
+    status:
+      device: { power: "on", boot_epoch: 0, cpu_load: 14, temperature: 44.0, fan_rpm: 2400, memory_used: 0.42 }
+      # The sign-in and the touch panel are this room's own, so one profile does
+      # not give every bar the same account.
+      app: { mode: ucc, ucc_signin: "room-{room}@shinra.lan" }
+      peripherals: { touch_pair: "{room-component:newtron-panel-7}" }
+      presentation: { local_active: false }
+      logs:
+        recent:
+          - "2026-06-13T08:41:02Z INFO  kvroom.app      UCC client signed in (account=room-vc@example.lan, tenant=teams)"
+          - "2026-06-13T08:41:05Z INFO  kvroom.pairing  Touch controller paired (model=newtron-panel-7, link=usb-c)"
+          - "2026-06-13T09:02:17Z INFO  kvroom.call     Call started (id=c8821, protocol=sip, peers=3)"
+          - "2026-06-13T09:14:53Z WARN  kvroom.net      Uplink degraded: packet loss 4.1%, jitter 38ms, enabling rate adaptation"
+          - "2026-06-13T09:15:41Z INFO  kvroom.net      Uplink recovered: loss 0.0%, jitter 6ms, resumed 1080p send"
+          - "2026-06-13T09:31:08Z WARN  kvroom.audio    Microphone array muted by far-end host during active call"
+          - "2026-06-13T09:58:22Z INFO  kvroom.call     Call ended (id=c8821, duration=3365s, reason=local-hangup)"
+          - "2026-06-13T10:03:49Z INFO  kvroom.system   Returned to standby after idle timeout (600s)"
+      call: { active: false, participants: 0, id: "" }
+      audio: { volume: 50, mic_mute: false, speaker_level: 50, mic_level_db: -60 }
+      video: { camera_on: true, resolution: 3840x2160, people_count: 0 }
+      media: { packet_loss: 0, jitter_ms: 0, bitrate_kbps: 0, frame_rate: 0 } # packet loss is a ratio, 0 to 1
+      network: { ipv4: { address: "", mac: "" } }
+    configuration:
+      device: { serial: "", model: VRoom, manufacturer: Kestrel, hardware_revision: B2 }
+      firmware: { version: 2.7.3 }
+      network: { hostname: "" }
+  uptime: { path: status.device.uptime, since: status.device.boot_epoch }
+
+  faces:
+    - name: http-api
+      protocol: http
+      port: 443
+      tls: true
+      summary: Kestrel HTTP JSON API + web admin UI
+      auth: { type: basic, user: admin, password: kestrel, realm: Kestrel VRoom }
+      # The web page follows this feed: each change to these paths, and the
+      # events the routes and changes below send.
+      feed:
+        path: /api/events
+        retry_ms: 2000
+        paths: [status.audio.volume, status.audio.mic_mute, status.call.active, status.call.participants, status.device.power]
+        drop_path: /api/admin/streams/drop
+      routes:
+        - { match: GET /, summary: Codec dashboard, page: kestrel-vroom }
+        - match: GET /api/status
+          summary: Full status snapshot (app, call, audio, video)
+          document:
+            device:
+              power: { from: status.device.power }
+              uptime: { from: status.device.uptime }
+              model: { from: configuration.device.model }
+              serial: { from: configuration.device.serial }
+              firmware: { from: configuration.firmware.version }
+              cpu_load: { from: status.device.cpu_load }
+              temperature: { from: status.device.temperature }
+              fan_rpm: { from: status.device.fan_rpm }
+              memory_used: { from: status.device.memory_used }
+            app:
+              mode: { from: status.app.mode }
+              ucc_signin: { from: status.app.ucc_signin }
+              touch_pair: { from: status.peripherals.touch_pair }
+              local_presentation: { from: status.presentation.local_active }
+            call:
+              active: { from: status.call.active }
+              participants: { from: status.call.participants }
+            audio:
+              volume: { from: status.audio.volume }
+              mic_mute: { from: status.audio.mic_mute }
+              speaker_level: { from: status.audio.speaker_level }
+              mic_level_db: { from: status.audio.mic_level_db }
+            video:
+              camera_on: { from: status.video.camera_on }
+              resolution: { from: status.video.resolution }
+              people_count: { from: status.video.people_count }
+            media:
+              packet_loss: { from: status.media.packet_loss }
+              jitter_ms: { from: status.media.jitter_ms }
+              bitrate_kbps: { from: status.media.bitrate_kbps }
+              frame_rate: { from: status.media.frame_rate }
+        - match: GET /api/app
+          summary: App mode, UCC sign-in, touch pairing, local presentation
+          document:
+            mode: { from: status.app.mode }
+            ucc_signin: { from: status.app.ucc_signin }
+            touch_pair: { from: status.peripherals.touch_pair }
+            local_presentation: { from: status.presentation.local_active }
+        - match: GET /api/logs
+          summary: Recent component logs (private; undocumented direct-call route)
+          private: true
+          document: { recent: { from: status.logs.recent } }
+        - match: GET /api/call
+          summary: Current call state
+          document:
+            active: { from: status.call.active }
+            participants: { from: status.call.participants }
+        - match: GET /api/audio
+          summary: Audio state (volume, mute)
+          document:
+            volume: { from: status.audio.volume }
+            mic_mute: { from: status.audio.mic_mute }
+            speaker_level: { from: status.audio.speaker_level }
+        - match: GET /api/system
+          summary: System unit info (serial, firmware, uptime)
+          document:
+            model: { from: configuration.device.model }
+            manufacturer: { from: configuration.device.manufacturer }
+            serial: { from: configuration.device.serial }
+            firmware: { from: configuration.firmware.version }
+            hardware_revision: { from: configuration.device.hardware_revision }
+            hostname: { from: configuration.network.hostname }
+            ip_address: { from: status.network.ipv4.address }
+            mac_address: { from: status.network.ipv4.mac }
+            uptime: { from: status.device.uptime }
+            power: { from: status.device.power }
+        - match: POST /api/audio/volume
+          summary: Set speaker volume
+          example: '{"volume": 50}'
+          set: [{ field: volume, kind: number, paths: [status.audio.volume, status.audio.speaker_level] }]
+          answer: { ok: true }
+        - match: POST /api/audio/mute
+          summary: Set microphone mute
+          example: '{"mute": true}'
+          set: [{ field: mute, kind: flag, paths: [status.audio.mic_mute] }]
+          answer: { ok: true }
+        - match: POST /api/video/camera
+          summary: Toggle camera privacy shutter
+          example: '{"camera_on": true}'
+          set: [{ field: camera_on, kind: flag, paths: [status.video.camera_on] }]
+          answer: { ok: true }
+        - match: POST /api/system/standby
+          summary: Set codec standby state
+          example: '{"power": "standby"}'
+          set: [{ field: power, kind: choice, paths: [status.device.power], values: ["on", "off", standby] }]
+          answer: { ok: true, power: { from: status.device.power } }
+        # The caller picks the call's id, so a test or a demo can name its call.
+        - match: POST /api/call/dial
+          summary: Place a call (the room joins a meeting)
+          example: '{"id": "c9001", "participants": 3}'
+          set:
+            - { field: id, kind: pattern, paths: [status.call.id], pattern: "^[A-Za-z0-9-]{1,32}$" }
+            - { field: participants, kind: pattern, paths: [status.call.participants], pattern: "^([1-9]|[1-5][0-9]|6[0-4])$", default: 2 }
+          do: call_cycle.dial
+          events:
+            - name: call-started
+              data: { id: { text: "${request.id}" }, participants: { from: request.participants } }
+            - name: log
+              data: { severity: INFO, facility: kvroom.call, text: { text: "Call started (id=${request.id}, protocol=sip, peers=${request.participants}, dialed)" } }
+          answer: { ok: true, power: { from: status.device.power } }
+        - match: POST /api/call/disconnect
+          summary: Disconnect active call
+          example: "{}"
+          do: call_cycle.hang_up
+          events:
+            - { name: call-ended, data: { id: { text: "${status.call.id}" } } }
+            - name: log
+              data: { severity: INFO, facility: kvroom.call, text: { text: "Call ended (id=${status.call.id}, reason=local-hangup)" } }
+          answer: { ok: true, power: { from: status.device.power } }
+        - match: POST /api/admin/reboot
+          summary: Reboot codec (clears call + uptime)
+          example: "{}"
+          restart_uptime: true
+          do: call_cycle.drop
+          reset: [status.audio.mic_mute, status.audio.volume, status.presentation.local_active]
+          answer: { ok: true, action: reboot }
+        - match: POST /api/admin/factory-reset
+          summary: Factory reset (resets every status path to defaults)
+          example: "{}"
+          restart_uptime: true
+          do: call_cycle.drop
+          reset:
+            - status.device.power
+            - status.audio.volume
+            - status.audio.mic_mute
+            - status.audio.speaker_level
+            - status.video.camera_on
+            - status.video.resolution
+            - status.app.mode
+            - status.app.ucc_signin
+            - status.peripherals.touch_pair
+            - status.presentation.local_active
+          answer: { ok: true, action: factory-reset }
+
+    - name: ws-api
+      protocol: websocket
+      port: 9443
+      tls: true
+      summary: "Kestrel control socket (JSON over a websocket): subscribe, get, set"
+      auth: { type: basic, user: admin, password: kestrel, realm: Kestrel VRoom }
+      socket:
+        path: /api/ws
+        paths: [status.audio.volume, status.audio.mic_mute, status.call, status.device.power]
+        settable: [status.audio.volume, status.audio.mic_mute]
+        drop_path: /api/admin/sockets/drop
+    - { name: icmp, protocol: icmp, summary: ICMP ping reachability }
+
+  changes:
+    # The bar's calls are its room's meetings, so the panel, the booking service
+    # and the bar all say the same thing of one room.
+    - name: call_cycle
+      every: 60s
+      on_start: true
+      steps:
+        - use: call
+          with:
+            active: status.call.active
+            id: status.call.id
+            participants: status.call.participants
+            sharing: status.presentation.local_active
+            own_schedule: true
+            dial_ends: true
+      events:
+        - on: [end, turn]
+          name: call-ended
+          data: { id: { from: block.last_id }, participants: { from: block.last_participants } }
+        - on: [end, turn]
+          name: log
+          data: { severity: INFO, facility: kvroom.call, text: { text: "Call ended (id=${block.last_id}, peers=${block.last_participants}, reason=remote-hangup)" } }
+        - on: [start, turn]
+          name: call-started
+          data: { id: { text: "${status.call.id}" }, participants: { from: status.call.participants } }
+        - on: [start, turn]
+          name: log
+          data: { severity: INFO, facility: kvroom.call, text: { text: "Call started (id=${status.call.id}, protocol=sip, peers=${status.call.participants})" } }
+        - on: [join]
+          name: participant-joined
+          data: { call_id: { text: "${status.call.id}" }, participant: { text: "guest-${status.call.participants}" }, participants: { from: status.call.participants } }
+        - on: [join]
+          name: log
+          data: { severity: INFO, facility: kvroom.call, text: { text: "Participant joined (call=${status.call.id}, peers=${status.call.participants})" } }
+        - on: [leave]
+          name: participant-left
+          data: { call_id: { text: "${status.call.id}" }, participant: { text: "guest-${block.last_participants}" }, participants: { from: status.call.participants } }
+        - on: [leave]
+          name: log
+          data: { severity: INFO, facility: kvroom.call, text: { text: "Participant left (call=${status.call.id}, peers=${status.call.participants})" } }
+    - name: people_count
+      every: 30s
+      on_start: true
+      steps:
+        - { use: people-count, with: { count: status.video.people_count, active: status.call.active, participants: status.call.participants } }
+    # One line every 15 minutes, so the log is not only about calls.
+    - name: status_log
+      every: 15m
+      events:
+        - name: log
+          let: { call: { value: 'status.call.active ? "active" : "idle"' } }
+          data: { severity: INFO, facility: kvroom.system, text: { text: "Status: power=${status.device.power}, call=${let.call}, cpu=${status.device.cpu_load}%, temp=${status.device.temperature}C, fan=${status.device.fan_rpm}rpm" } }
+    # A call's media wanders while one is up and rests at zero between calls. The
+    # codec's own load, heat and memory move either way, busier in a call.
+    - name: media_stats
+      every: 30s
+      steps:
+        - { use: drift, when: status.call.active, otherwise: 0, with: { path: status.media.packet_loss, low: 0, high: 0.06, step: 0.012, places: 4 } }
+        - { use: trip, with: { name: uplink, of: status.media.packet_loss, above: 0.03, below: 0.02, starts: degraded, ends: recovered } }
+        - { use: drift, when: status.call.active, otherwise: 0, with: { path: status.media.jitter_ms, low: 2, high: 45, step: 6, places: 1 } }
+        - { use: drift, when: status.call.active, otherwise: 0, with: { path: status.media.bitrate_kbps, low: 1200, high: 4000, step: 400, places: 0 } }
+        - { use: drift, when: status.call.active, otherwise: 0, with: { path: status.media.frame_rate, low: 24, high: 30, step: 3, places: 0 } }
+        - { use: drift, when: status.call.active, otherwise: 0, with: { path: status.audio.speaker_level, low: 10, high: 85, step: 15, places: 0 } }
+        - { use: drift, when: status.call.active, otherwise: -60, with: { path: status.audio.mic_level_db, low: -50, high: -6, step: 6, places: 1 } }
+        - { use: drift, when: status.call.active, with: { path: status.device.cpu_load, low: 35, high: 80, step: 8, places: 0 } }
+        - { use: drift, when: not status.call.active, with: { path: status.device.cpu_load, low: 8, high: 25, step: 4, places: 0 } }
+        - { use: drift, with: { path: status.device.temperature, low: 38, high: 62, step: 1.5, places: 1 } }
+        - { use: drift, with: { path: status.device.fan_rpm, low: 1800, high: 3600, step: 150, places: -1 } }
+        - { use: drift, with: { path: status.device.memory_used, low: 0.35, high: 0.7, step: 0.03, places: 3 } }
+      events:
+        - on: [degraded]
+          name: log
+          let: { loss: { value: "100 * max(0, min(1, status.media.packet_loss))", places: 1 } }
+          data: { severity: WARN, facility: kvroom.net, text: { text: "Uplink degraded: packet loss ${let.loss}%, jitter ${status.media.jitter_ms}ms, enabling rate adaptation" } }
+        - on: [recovered]
+          name: log
+          let: { loss: { value: "100 * max(0, min(1, status.media.packet_loss))", places: 1 } }
+          data: { severity: INFO, facility: kvroom.net, text: { text: "Uplink recovered: loss ${let.loss}%, jitter ${status.media.jitter_ms}ms, resumed full-rate send" } }
+
+  managed:
+    volume: { paths: [status.audio.volume, status.audio.speaker_level], out_of: 100 }
+    reboot: POST /api/admin/reboot

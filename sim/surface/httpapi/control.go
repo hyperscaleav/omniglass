@@ -32,6 +32,9 @@ const (
 	// route's mutation that lists no values; a Pattern refuses what does not
 	// match. A body field that is not a string is refused.
 	Text
+	// Matched is any value whose text fits Pattern, kept as what that text
+	// reads as: "3" as the number 3.
+	Matched
 )
 
 // Field is one state path a control route sets from a field of its JSON body.
@@ -42,9 +45,12 @@ type Field struct {
 	// Values are the values a Choice accepts, in the order the console offers
 	// them.
 	Values []string
-	// Pattern is the expression a Text must match, as the engine's validation
-	// names it; empty accepts any string.
+	// Pattern is the expression a Text or a Matched must match, as the engine's
+	// validation names it; empty accepts any string.
 	Pattern string
+	// Default stands in for a field the request leaves out or sends empty; nil
+	// is a field with none.
+	Default any
 }
 
 // Control is a POST route that sets state from fields of its JSON body and
@@ -58,12 +64,16 @@ type Control struct {
 	// they are made in the same change, after the fields, and only once every
 	// field has been accepted.
 	Also func(d spec.Component, set map[string]any) []surface.Change
+	// Done runs once the writes are made and before the answer is built, with
+	// each field by name: where a route reports what it did.
+	Done func(d spec.Component, taken map[string]Taken)
 	// Ack is the document answered, read from the component after the writes.
 	Ack func(d spec.Component) any
 	// Indented answers Ack as an indented document, as a GET of the same
 	// thing does, instead of the one-line acknowledgment.
 	Indented bool
-	// patterns are the Text fields' compiled expressions, by field name.
+	// patterns are the Text and Matched fields' compiled expressions, by field
+	// name.
 	patterns map[string]*regexp.Regexp
 }
 
@@ -78,7 +88,7 @@ func (c Control) Route() spec.HTTPRoute {
 			sets = append(sets, wire.Set{Path: f.Path, Field: f.Name, Values: append([]string(nil), f.Values...)})
 		case Switch:
 			sets = append(sets, wire.Set{Path: f.Path, Field: f.Name, Values: append([]string(nil), switchValues...)})
-		case Text:
+		case Text, Matched:
 			if f.Pattern != "" {
 				c.patterns[f.Name] = regexp.MustCompile(f.Pattern)
 			}
@@ -96,8 +106,9 @@ func (c Control) handle(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse 
 	}
 	var changes []surface.Change
 	var refused []Invalid
+	taken := map[string]Taken{}
 	for _, f := range c.Fields {
-		raw := r.Body[f.Name]
+		raw := f.given(r.Body[f.Name])
 		switch f.Kind {
 		case Choice:
 			text := FieldText(raw)
@@ -135,7 +146,15 @@ func (c Control) handle(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse 
 				continue
 			}
 			changes = append(changes, surface.Change{Path: f.Path, Value: text})
+		case Matched:
+			text := FieldText(raw)
+			if re := c.patterns[f.Name]; re != nil && !re.MatchString(text) {
+				refused = append(refused, Invalid{Path: f.Path, Value: text, Pattern: f.Pattern})
+				continue
+			}
+			changes = append(changes, surface.Change{Path: f.Path, Value: looked(text)})
 		}
+		taken[f.Name] = Taken{Text: FieldText(raw), Value: changes[len(changes)-1].Value}
 	}
 	if len(refused) > 0 {
 		return refusal(refused)
@@ -149,6 +168,9 @@ func (c Control) handle(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse 
 	}
 	if err := d.WriteMany(changes...); err != nil {
 		return spec.Failure(500, err.Error())
+	}
+	if c.Done != nil {
+		c.Done(d, taken)
 	}
 	if c.Indented {
 		return jsonResponse(Document(c.Ack(d)))
