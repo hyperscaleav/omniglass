@@ -450,6 +450,7 @@ func TestServiceScheduleAssignmentScope(t *testing.T) {
 // "no such schedule" (the 422 an unknown name already gets), never a raw
 // foreign-key error that reads as a server fault.
 func TestServiceScheduleAssignedWhileDeleted(t *testing.T) {
+	t.Parallel()
 	r := newScheduleRig(t)
 	r.schedule(t, "gone", "UTC")
 	tx, err := r.conn.Begin(r.ctx)
