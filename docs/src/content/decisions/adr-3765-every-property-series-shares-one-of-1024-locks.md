@@ -29,12 +29,12 @@ refs: [3765, 311, 1928, 3633]
   | The whole pass, no landings beside it (median) | 729 ms | 804 ms | 1,016 ms |
 
   Each of these writes finds the relationships of its own 100 owners by index. Before, it read the service's whole
-  list each time, so a pass over ten times the records read a hundred times the rows. Rows of `manages_relationship`
+  list each time, so the rows a pass read grew much faster than the list. Rows of `manages_relationship`
   read in one pass, and the time of a pass (median of 5):
 
   | Records of one service | Rows, whole list each time | Rows, by index | Pass before | Pass after |
   |---|---|---|---|---|
-  | 1,000 | 25,050 | 7,036 | 176 ms | 167 ms |
+  | 1,000 | 25,050 | 7,036 | 203 ms | 174 ms |
   | 5,000 | 275,014 | 30,012 | 1,992 ms | 2,056 ms |
   | 20,000 | 5,064,034 | 283,232 | 3,828 ms | 3,341 ms |
 
