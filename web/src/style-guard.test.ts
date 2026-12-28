@@ -86,22 +86,25 @@ describe("button vocabulary", () => {
 });
 
 // Guard (#4056): a system is drawn with <SubjectIcon kind="system"> (three
-// boxes) everywhere, never with the old grid icon. The one use left is the
-// heading of a slot in a system's Components list, which is a slot, not a system.
+// boxes) everywhere. So each place that draws one uses it, only SubjectIcon draws
+// the boxes itself, and the old grid icon is left for one thing: the heading of a
+// slot in a system's Components list, which is a slot, not a system.
 describe("system icon", () => {
-  const SYSTEM_PLACES = ["OutlineWorkspace", "Outline", "MemberRows", "SystemMap"];
-  it("draws a system with SubjectIcon, not LayoutDashboard", () => {
-    const offenders: string[] = [];
-    for (const name of SYSTEM_PLACES) {
-      const src = files[`./components/${name}.tsx`];
-      expect(src, `${name}.tsx is missing`).toBeTruthy();
-      src.split("\n").forEach((line, i) => {
-        if (!line.includes("LayoutDashboard")) return;
-        if (name === "MemberRows" && line.startsWith("import ")) return; // the slot heading still needs the icon
-        if (name === "MemberRows" && /<LayoutDashboard size=\{16\} \/>/.test(line) && /g\.label|slotgroup/.test(src.split("\n").slice(i, i + 2).join(""))) return; // a slot heading
-        offenders.push(`${name}.tsx:${i + 1}: ${line.trim().slice(0, 80)}`);
-      });
-    }
-    expect(offenders, `\n${offenders.join("\n")}\n`).toEqual([]);
+  const usesOf = (icon: string) =>
+    Object.entries(files)
+      .filter(([path]) => !/\.test\.tsx?$/.test(path) && !path.endsWith("/icons.tsx"))
+      .flatMap(([path, src]) => src.split("\n").flatMap((line) => (new RegExp(`<${icon}\\b|\\{\\s*${icon}\\s*\\}|[?:=]\\s*${icon}\\b`).test(line) ? [path.replace("./", "")] : [])));
+
+  it.each(["OutlineWorkspace", "Outline", "MemberRows", "SystemMap"])("%s draws a system with SubjectIcon", (name) => {
+    expect(files[`./components/${name}.tsx`]?.includes('<SubjectIcon kind="system"'), `${name}.tsx draws no SubjectIcon for a system`).toBe(true);
+  });
+
+  it("draws the three boxes in SubjectIcon only", () => {
+    expect(usesOf("Boxes")).toEqual(["components/SubjectIcon.tsx"]);
+  });
+
+  it("keeps the old grid icon for a slot's heading only", () => {
+    expect(usesOf("LayoutDashboard")).toEqual(["components/MemberRows.tsx"]);
+    expect(files["./components/MemberRows.tsx"]).toMatch(/<LayoutDashboard size=\{16\} \/><\/span>\s*\n[^\n]*g\.label/);
   });
 });
