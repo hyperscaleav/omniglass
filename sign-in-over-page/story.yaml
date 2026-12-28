@@ -1,0 +1,31 @@
+title: Your session ends. Your typing does not.
+description: A session ends in the middle of a form. You sign in over the page and save.
+steps:
+  - goto: /vendors
+    caption: You are adding a vendor.
+  - click: { role: button, name: New vendor }
+    caption: Open the form.
+  - type: { target: '[role=dialog] input >> nth=0', text: Northwind Audio }
+    caption: Type its name.
+  - cli: { run: omniglass session revoke-all --purpose session, shows: revoked }
+    caption: Now your session ends.
+  - click: { role: button, name: Create }
+    caption: You press Create.
+  - wait: { selector: '[data-testid=sign-in-box]' }
+    caption: A sign-in box opens over the page.
+    hold: 1500
+    poster: true
+  - type: { target: '#login-username', text: dev }
+    caption: Sign in again, right here.
+  - type: { target: '#login-password', text: dev }
+    caption: Your password.
+  - press: Enter
+    caption: And carry on.
+  - wait: { selector: '[role=dialog] [role=alert]' }
+    caption: What you typed is still there. It was not saved yet.
+    hold: 1500
+  - click: { role: button, name: Create }
+    caption: Press Create once more.
+  - wait: { selector: 'main tr:has-text("Northwind Audio"), [role=dialog]:has-text("Northwind Audio") >> nth=0' }
+    caption: Saved.
+    hold: 1500
