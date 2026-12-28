@@ -5,8 +5,8 @@ import { uuidFor } from "./testids";
 
 // The detail view's model (#872): systems are the unit Omniglass monitors,
 // locations are folders and metadata, components are the pieces of systems. One
-// view per system, its location as context; a location holding one system lands on
-// it.
+// view per system, its location as context; a location always has its own page
+// (ADR-4129).
 
 const loc = (h: string, label: string, parent = "") => ({
   id: uuidFor(h), name: h, label, location_type: "room", location_type_id: uuidFor("t-room"), parent: parent ? uuidFor(parent) : undefined, health: "healthy",

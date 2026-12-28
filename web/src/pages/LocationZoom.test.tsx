@@ -16,10 +16,9 @@ import { revalidated } from "../lib/read";
 // The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
 vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
 
-// A location's detail view (#872): systems are the unit, locations are folders. A
-// location holding one system lands on that system; a folder (no system, or a
-// location shared by several) shows its own card with its tabs: a brief card per
-// system it holds, then what is beneath it as the outline rooted here.
+// A location's detail view (#872, #4154): a location always shows its own card
+// with its tabs: a brief card per system it holds, then what is beneath it as
+// the outline rooted here.
 
 const me: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 
