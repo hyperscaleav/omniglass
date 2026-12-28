@@ -2593,3 +2593,78 @@ func TestQueryCostOfReadingWhatIsBrokenOnPushingServices(t *testing.T) {
 		},
 	})
 }
+
+// A batch of systems with components, all in one location, is checked before
+// it is written for whether the caller's rights reach what it makes (#3306).
+// The answer is the location's, so it is read once however many rows there are.
+func TestQueryCostOfCheckingWhatABatchCreateReaches(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "check a batch create of systems with components, for a caller whose rights are at one location",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			hq, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq", LocationType: "building"}, all, all)
+			if err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into system (name, location_id) select 'cost-' || n, (select id from location where name = 'hq') from generate_series(1, $1::int) n`, items)
+			db.Exec(t, `analyze`)
+			systems := make([]storage.PlannedSystem, items)
+			for i := range systems {
+				systems[i] = storage.PlannedSystem{System: storage.SystemSpec{Name: fmt.Sprintf("new-%d", i), LocationName: &hq.Name},
+					Components: []storage.PlannedComponent{{Slot: "screen"}}}
+			}
+			sc := storage.NewPlanScopes(func(resource, action string) scope.Set {
+				if action == "update" {
+					return all
+				}
+				return scope.Set{LocationIDs: []string{hq.ID}, IDs: []string{hq.ID}}
+			}, false)
+			return func() error { return gw.CheckPlanReach(ctx, systems, sc) }
+		},
+	})
+}
+
+// The same check over a batch whose every row lands in a location of its own,
+// named by its address: the statements follow the rights, not the rows.
+func TestQueryCostOfCheckingWhatABatchCreateReachesInManyLocations(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "check a batch create of systems with components, each in a location of its own, for a caller whose rights are at the location above",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			hq, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq", LocationType: "building"}, all, all)
+			if err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into secret (name, secret_type, owner_kind, location_id, value)
+				select 'hq-comm', st.id, 'location', l.id, '{}'::jsonb from secret_type st, location l where st.name = 'snmp-community' and l.name = 'hq'`)
+			snmp := "snmp-generic"
+			db.Exec(t, `insert into location (name, location_type, parent_id)
+				select 'cost-' || n, l.location_type, l.id from location l, generate_series(1, $1::int) n where l.name = 'hq'`, items)
+			db.Exec(t, `analyze`)
+			systems := make([]storage.PlannedSystem, items)
+			for i := range systems {
+				at := fmt.Sprintf("hq.cost-%d", i+1)
+				systems[i] = storage.PlannedSystem{System: storage.SystemSpec{Name: fmt.Sprintf("new-%d", i), LocationName: &at},
+					Components: []storage.PlannedComponent{{Slot: "screen", Endpoints: []storage.EndpointSpec{{Driver: &snmp,
+						Inputs: map[string]string{"host": fmt.Sprintf("10.9.%d.%d", i/250, i%250+1), "community": "hq-comm"}}}}}}
+			}
+			sc := storage.NewPlanScopes(func(resource, action string) scope.Set {
+				if action == "update" {
+					return all
+				}
+				return scope.Set{LocationIDs: []string{hq.ID}, IDs: []string{hq.ID}}
+			}, false)
+			return func() error { return gw.CheckPlanReach(ctx, systems, sc) }
+		},
+	})
+}

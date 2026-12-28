@@ -245,6 +245,13 @@ describe("CreatePage's From a standard (#3289, #3291)", () => {
     await waitFor(() => expect(screen.queryByTestId("start-missing")).toBeNull());
   });
 
+  it("names component:read too, for a caller who holds nothing on components", async () => {
+    await mount("/systems/create", { ...admin, permissions: ["standard:read", "product:read", "component_type:read", "location:read", "outpost:read", "system:create", "system:update"] }, [mr55]);
+    fireEvent.change(await fromStandard(), { target: { value: "mr55" } });
+    expect(await screen.findByTestId("start-missing")).toHaveTextContent("component:create, component:read, component:update");
+    expect(screen.getByRole("button", { name: "Create system" })).toBeDisabled();
+  });
+
   it("reads products and component types only when the caller may, and still creates the system with its slots empty without them", async () => {
     const server = await mount("/systems/create", { ...admin, permissions: ["standard:read", "system:read", "location:read", "outpost:read", "system:create"] }, [mr55], false, { "/systems": { id: uuidFor("sys-d"), name: "room-d", standard: "mr55" } });
     fireEvent.change(await fromStandard(), { target: { value: "mr55" } });
