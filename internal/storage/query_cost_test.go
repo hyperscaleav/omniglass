@@ -2871,7 +2871,8 @@ func TestQueryCostOfCheckingWhatABatchCreateReachesInManyLocations(t *testing.T)
 func TestQueryCostOfOpeningAnAlarmOnEachOfManyComponents(t *testing.T) {
 	t.Parallel()
 	querycost.Check(t, querycost.Path{
-		Name: "open an alarm, with its event, on each of many components",
+		Name:  "open an alarm, with its event, on each of many components",
+		Items: 200, // one round: the evaluator writes more in rounds of this size
 		PerItem: map[string]string{
 			`select coalesce((select value #>>`: "the check for a planned reboot, read for each component that stops answering (#3462)",
 			`FROM ONLY "public"."event"`:        "the key that holds each alarm to its event, checked by id at the commit",
