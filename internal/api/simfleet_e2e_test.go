@@ -457,8 +457,8 @@ func TestSimulationFleetAPI(t *testing.T) {
 	}
 	// The holder is named only to a caller who can read it: ABAC scope is an
 	// invariant, and a name in a refusal would be an existence leak. A caller
-	// scoped to the claimant alone is told the address is taken by another
-	// component; one whose scope also holds panel-9 reads its name.
+	// scoped to the claimant alone is told the address is not available to them;
+	// one whose scope also holds panel-9 reads its name.
 	claimWriter := func(name string, components ...string) string {
 		t.Helper()
 		tok, hash, prefix, err := auth.NewBearerToken()
@@ -482,22 +482,22 @@ func TestSimulationFleetAPI(t *testing.T) {
 		}
 		return tok
 	}
-	refusedDetail := func(tok string) string {
+	refusedDetail := func(tok string, want int) string {
 		t.Helper()
 		var r struct {
 			Detail string `json:"detail"`
 		}
 		if err := json.Unmarshal(c.do(tok, http.MethodPost, "/endpoints",
-			map[string]any{"driver": driver, "component": "claimant", "outpost": "site-a", "inputs": planned.Endpoints[0].Inputs}, http.StatusConflict), &r); err != nil {
+			map[string]any{"driver": driver, "component": "claimant", "outpost": "site-a", "inputs": planned.Endpoints[0].Inputs}, want), &r); err != nil {
 			t.Fatal(err)
 		}
 		return r.Detail
 	}
-	blindDetail := refusedDetail(claimWriter("claim-blind", "claimant"))
-	if !strings.Contains(blindDetail, added.Address) || strings.Contains(blindDetail, "panel-9") {
-		t.Fatalf("409 detail %q to a caller who cannot read panel-9 must name the address %s and not the holder", blindDetail, added.Address)
+	blindDetail := refusedDetail(claimWriter("claim-blind", "claimant"), http.StatusForbidden)
+	if want := "simulated address " + added.Address + " is not available to you; choose another"; blindDetail != want {
+		t.Fatalf("403 detail %q to a caller who cannot read panel-9, want %q", blindDetail, want)
 	}
-	if sighted := refusedDetail(claimWriter("claim-sighted", "claimant", "panel-9")); !strings.Contains(sighted, added.Address) || !strings.Contains(sighted, "panel-9") {
+	if sighted := refusedDetail(claimWriter("claim-sighted", "claimant", "panel-9"), http.StatusConflict); !strings.Contains(sighted, added.Address) || !strings.Contains(sighted, "panel-9") {
 		t.Fatalf("409 detail %q to a caller who can read panel-9 must name the address %s and panel-9", sighted, added.Address)
 	}
 	var withNew simulationBody
