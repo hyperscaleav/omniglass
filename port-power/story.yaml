@@ -1,0 +1,37 @@
+# Turn a switch port's power off and on (#4168).
+title: Turn a switch port's power off and on
+description: From the conference switch, cut power to the camera's port, watch the camera go down with the switch named as the cause, then turn the port on again.
+steps:
+  - goto: /components/hq-divisible-conference-1-network-switch-1?tab=timeline
+    caption: The conference switch.
+  - click: { role: button, name: Issue a command }
+    caption: Issue a command.
+  - select: { target: 'form select >> nth=1', value: ge2 }
+    caption: The camera is on port ge2.
+  - select: { target: 'form select >> nth=2', value: 'off' }
+    caption: Power it off.
+  - click: { role: button, name: Issue, exact: true }
+    caption: Issue it.
+  - wait: { selector: '[data-testid=command-toast]:has-text("settled")', timeout: 40000 }
+    caption: The switch confirms the port is off.
+  - goto: /components/hq-divisible-conference-1-camera-1
+    caption: Now the camera.
+  - wait: { text: caused by Network Switch, timeout: 60000 }
+    caption: The camera is down. The alarm names the switch.
+    poster: true
+  - goto: /components/hq-divisible-conference-1-network-switch-1?tab=timeline
+    caption: Back to the switch.
+  - click: { role: button, name: Issue a command }
+    caption: Issue a command.
+  - select: { target: 'form select >> nth=1', value: ge2 }
+    caption: Same port.
+  - select: { target: 'form select >> nth=2', value: 'on' }
+    caption: Power it on.
+  - click: { role: button, name: Issue, exact: true }
+    caption: Issue it.
+  - wait: { selector: '[data-testid=command-toast]:has-text("settled")', timeout: 40000 }
+    caption: The port is on.
+  - goto: /components/hq-divisible-conference-1-camera-1
+    caption: The camera again.
+  - wait: { selector: 'text=healthy', timeout: 60000 }
+    caption: The camera is back.
