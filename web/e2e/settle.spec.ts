@@ -1,4 +1,5 @@
-import { test, expect } from "@playwright/test";
+import type { Route } from "@playwright/test";
+import { test, expect } from "./lib/test";
 import { isStreamRequest, settle, settleLayout, trackRequests } from "./settle.mjs";
 
 // A live page holds its views stream open (#1830): settle waits on every
@@ -20,8 +21,10 @@ test("settle waits out a read but not an open stream", async ({ page }) => {
     await new Promise((r) => setTimeout(r, 400));
     await route.fulfill({ body: "done" });
   });
-  await page.route("**/api/v1/views:watch*", () => {
-    // Never answered: the stream a live page holds open.
+  let held: Route | undefined;
+  await page.route("**/api/v1/views:watch*", (route) => {
+    // Not answered until the check is done: the stream a live page holds open.
+    held = route;
   });
   await page.route("http://settle.test/", (route) => route.fulfill({ contentType: "text/html", body: "<p>page</p>" }));
   trackRequests(page);
@@ -33,6 +36,7 @@ test("settle waits out a read but not an open stream", async ({ page }) => {
   });
   await settle(page, { quietMs: 200, timeout: 5_000 });
   expect(Date.now() - started).toBeGreaterThanOrEqual(400);
+  await held!.abort();
 });
 
 test("settleLayout waits for a scroll in flight and then returns", async ({ page }) => {

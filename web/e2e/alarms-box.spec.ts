@@ -1,4 +1,5 @@
-import { test, expect, type Page, type Request } from "@playwright/test";
+import { type Page, type Request } from "@playwright/test";
+import { test, expect } from "./lib/test";
 
 // The system page's Alarms box fits what it holds (ADR-3203, reversing #2568):
 // nothing while nothing is alarming, every alarm in full up to four, a scroll

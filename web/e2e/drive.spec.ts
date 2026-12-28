@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./lib/test";
 import { captureErrors, chooseSegment, clickChecked, gotoSettled, shortTimeouts, signIn, watchPage } from "./drive.mjs";
 
 // The shared driver (drive.mjs, #3948): sign in, go and settle, record what the

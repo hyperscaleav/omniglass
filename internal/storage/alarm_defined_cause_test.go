@@ -259,6 +259,182 @@ func TestAChainNamesOneRootWhateverOrderItIsNoticedIn(t *testing.T) {
 	}
 }
 
+// throughCore puts switch-1 behind a core switch.
+func (r *causeRig) throughCore(t *testing.T) {
+	t.Helper()
+	if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "core-1"}, r.all, r.all, r.all, r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "switch-1", storage.ComponentDependencySpec{Upstream: "core-1", Kind: "path"}, r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// whileHeld runs do while another transaction holds the alarms' rows.
+func (r *causeRig) whileHeld(t *testing.T, do func(), held ...*storage.Alarm) {
+	t.Helper()
+	tx, err := r.conn.Begin(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(r.ctx) }()
+	for _, a := range held {
+		if _, err := tx.Exec(r.ctx, `select 1 from alarm where id = $1::uuid for update`, a.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	do()
+}
+
+// A display behind an edge switch behind a core switch. The core goes down
+// while other work holds alarm rows below it, so its round skips them (#3741).
+// The edge switch's alarm is put under the core's by the round, or by the
+// delivery of its queued raise. Either way the display's alarm names the core
+// after the next sweep: a chain names one root. Only the core's alarm is told.
+func TestAnAlarmFollowsTheOneAboveItToItsRoot(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name          string
+		edge, display bool
+	}{
+		{"only the edge switch's alarm is held", true, false},
+		{"both alarms are held", true, true},
+		{"only the display's alarm is held", false, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := newCauseRig(t)
+			r.throughCore(t)
+			edge, display := r.down(t, "switch-1"), r.down(t, "display-1")
+			if got := r.root(t, display); got != "switch-1" {
+				t.Fatalf("the display starts under %q, want switch-1", got)
+			}
+			var held []*storage.Alarm
+			if c.edge {
+				held = append(held, edge)
+			}
+			if c.display {
+				held = append(held, display)
+			}
+			var core *storage.Alarm
+			r.whileHeld(t, func() { core = r.down(t, "core-1") }, held...)
+			sent := r.sent(t)
+			r.sweep(t)
+			for _, a := range []*storage.Alarm{edge, display} {
+				if got := r.root(t, a); got != "core-1" {
+					t.Errorf("%s's alarm is under %q, want core-1", a.ComponentName, got)
+				}
+			}
+			r.sweep(t)
+			for id, n := range r.sent(t) {
+				sent[id] += n
+			}
+			if sent[core.ID] == 0 || sent[edge.ID] != 0 || sent[display.ID] != 0 {
+				t.Errorf("sent %v, want the core switch's alarm %s alone", sent, core.ID)
+			}
+		})
+	}
+}
+
+// The core switch comes back, and what is behind it stays down because the PDU
+// that powers the edge switch failed too. The sweep asks each alarm for its new
+// cause, one at a time. When it asks the display's first, that one names the
+// edge switch's, which only then moves under the PDU's. The display's follows
+// at the next sweep, and nobody is told about either.
+func TestAnAlarmFollowsOneThatMovesWhenItsRootClears(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	r.throughCore(t)
+	if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "pdu-1"}, r.all, r.all, r.all, r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "switch-1", storage.ComponentDependencySpec{Upstream: "pdu-1", Kind: storage.DependencyPower, Outlet: "1"}, r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	core := r.down(t, "core-1")
+	below := []*storage.Alarm{r.down(t, "display-1"), r.down(t, "display-2"), r.down(t, "decoder-1")}
+	edge := r.down(t, "switch-1")
+	// Alarms are asked in the order of their ids, which are random: the edge
+	// switch's gets the last one, with what points at it.
+	const last = "ffffffff-ffff-ffff-ffff-ffffffffffff"
+	for _, sql := range []string{
+		`set session_replication_role = replica`,
+		`update event set alarm_id = '` + last + `' where alarm_id = '` + edge.ID + `'`,
+		`update notification set alarm_id = '` + last + `' where alarm_id = '` + edge.ID + `'`,
+		`update alarm set id = '` + last + `' where id = '` + edge.ID + `'`,
+		`set session_replication_role = origin`,
+	} {
+		if _, err := r.conn.Exec(r.ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	edge.ID = last
+	pdu := r.down(t, "pdu-1")
+	sent := r.sent(t)
+	readsReachable(t, r.ctx, r.gw, "core-1", "up")
+	if _, err := r.conn.Exec(r.ctx, `update alarm set cleared_at = cleared_at - interval '1 minute' where id = $1::uuid`, core.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.sweep(t)
+	if got := r.root(t, edge); got != "pdu-1" {
+		t.Fatalf("the edge switch's alarm is under %q, want pdu-1", got)
+	}
+	r.sweep(t)
+	for _, a := range below {
+		if got := r.root(t, a); got != "pdu-1" {
+			t.Errorf("%s's alarm is under %q, want pdu-1", a.ComponentName, got)
+		}
+	}
+	r.sweep(t)
+	for id, n := range r.sent(t) {
+		sent[id] += n
+	}
+	for _, a := range append(below, edge) {
+		if sent[a.ID] != 0 {
+			t.Errorf("%s's alarm was sent %d times, want it quiet", a.ComponentName, sent[a.ID])
+		}
+	}
+	if sent[pdu.ID] == 0 {
+		t.Errorf("sent %v, want the PDU's alarm told", sent)
+	}
+}
+
+// The sweep's own check moves an alarm and the ones under it together, so it
+// needs no mark for them: the edge switch loses its path through the core and
+// is still powered by the PDU. An alarm held at that moment is asked again.
+func TestTheSweepsCheckMovesAChainTogether(t *testing.T) {
+	t.Parallel()
+	for _, held := range []bool{false, true} {
+		r := newCauseRig(t)
+		r.throughCore(t)
+		if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "pdu-1"}, r.all, r.all, r.all, r.all, r.all); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.gw.CreateComponentDependency(r.ctx, "", "switch-1", storage.ComponentDependencySpec{Upstream: "pdu-1", Kind: storage.DependencyPower, Outlet: "1"}, r.all, r.all); err != nil {
+			t.Fatal(err)
+		}
+		r.down(t, "core-1")
+		edge, display := r.down(t, "switch-1"), r.down(t, "display-1")
+		r.down(t, "pdu-1")
+		r.sent(t)
+		if err := r.gw.DeleteComponentDependency(r.ctx, "", "switch-1", "path", "core-1", r.all, r.all); err != nil {
+			t.Fatal(err)
+		}
+		if held {
+			r.whileHeld(t, func() { r.sweep(t) }, display)
+		}
+		r.sweep(t)
+		for _, a := range []*storage.Alarm{edge, display} {
+			if got := r.root(t, a); got != "pdu-1" {
+				t.Errorf("held %v: %s's alarm is under %q, want pdu-1", held, a.ComponentName, got)
+			}
+		}
+		if sent := r.sent(t); len(sent) != 0 {
+			t.Errorf("held %v: sent %v, want nobody told", held, sent)
+		}
+	}
+}
+
 // The root of a grouped alarm moves under one that opened too long after the
 // alarm: the display may name neither, so it stands alone and is told.
 func TestAnAlarmWhoseRootMovesUnderALaterOneStandsAlone(t *testing.T) {

@@ -1036,6 +1036,10 @@ type Gateway interface {
 	// in one transaction, each piece the ordinary create in the caller's
 	// scope with its own audit row (#827). It honors WithDryRun.
 	CreatePlan(ctx context.Context, actorID string, plan Plan, sc PlanScopes) (*Planned, error)
+	// CheckPlanReach refuses, before CreatePlan or BatchCreatePlannedSystems
+	// writes, planned systems the caller's scopes do not reach: a BatchError
+	// at the refused one. It writes nothing (#3306).
+	CheckPlanReach(ctx context.Context, systems []PlannedSystem, sc PlanScopes) error
 	// BatchCreatePlannedSystems lands planned systems (each with the
 	// components of its slots) in order, in one transaction (#3289).
 	BatchCreatePlannedSystems(ctx context.Context, actorID string, systems []PlannedSystem, sc PlanScopes, validateOnly bool) ([]PlannedSystemResult, error)

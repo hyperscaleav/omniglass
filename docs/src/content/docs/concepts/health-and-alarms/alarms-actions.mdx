@@ -474,8 +474,11 @@ the model: a namespaced catalog entry, bound where it applies, overridden per bi
   evaluated on the next tick. The evaluation tick
   (every second) evaluates the marked systems in batches, each once however many samples marked it. A
   streak waiting out its sustain carries the time it runs out, so a hold that ends with no further
-  sample fires on the first tick after it: the outcome lands within the hold plus one tick, and a system
-  whose members read as they did while its streak waits is passed over until then.
+  sample fires on the first tick due at or after it: the outcome lands within the hold plus one tick, and
+  a system whose members read as they did while its streak waits is passed over until then. A sustain here
+  runs from tick to tick: it starts when the tick that saw the change was due to start, and is checked
+  against when a later tick was due to start, however late in its second either one did the work
+  ([time](/developer/architecture/time/#a-system-rules-sustain-runs-from-tick-to-tick)).
 
 - **When its alarm opens.** A system rule's alarm opens at the newest input change its rule read (a
   member's alarm opening, say), never before its root opened and never before the system's last alarm
@@ -807,6 +810,10 @@ rule says what it is about.
   others opens, every open alarm below it that it could have caused is checked again. A root already
   named is kept, except that a chain flattens to its new root. The graph is read as
   declared and accepted; two alarms being open at once is never enough.
+- **An alarm follows the one above it to a new root.** An outage skips an alarm that other work is busy
+  with, and that alarm can get its root a moment later, as its message comes up to be sent. The open
+  alarms still under it are then checked on the next rule sweep, a few seconds later, and name the same
+  root. Nobody is told again because an alarm moved from one root to another.
 - **An alarm that opened long before the outage is not caused by it.** A display can be noticed a minute
   before the switch that took it down, so an alarm may open up to five minutes before its root. One
   that opened earlier had already failed for another reason, and stands alone. The time is compared

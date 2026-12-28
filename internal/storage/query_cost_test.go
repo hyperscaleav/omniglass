@@ -111,6 +111,91 @@ func TestQueryCostOfAnOutageMovingTheAlarmsBelowIt(t *testing.T) {
 	})
 }
 
+// An access switch's alarm waits to be sent, with a fleet of quiet alarms under
+// it, while the core switch above it is out (#3741): its delivery puts it under
+// the core's, and marks the ones under it for the sweep. They are not locked.
+func TestQueryCostOfDeliveringAnAlarmWithAlarmsUnderIt(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "deliver an alarm that gets a new root, with alarms under it",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw := queuedAboveFleet(t, db, items)
+			return func() error { return deliverUnsent(gw) }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var marks, under int
+			if err := db.Conn.QueryRow(context.Background(), `select (select count(*) from alarm_root_recheck_due), (select count(*) from alarm a join alarm r on r.id = a.root_alarm_id
+				join component c on c.id = r.component_id where c.name = 'access')`).Scan(&marks, &under); err != nil {
+				t.Fatal(err)
+			}
+			if marks != items || under != items {
+				t.Errorf("delivery marked %d components and left %d alarms where they were, want %d of each", marks, under, items)
+			}
+		},
+	})
+}
+
+// The sweep after that delivery moves the alarms it marked.
+func TestQueryCostOfMovingTheAlarmsADeliveryMarked(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "check the alarms a delivery marked",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw := queuedAboveFleet(t, db, items)
+			if err := deliverUnsent(gw); err != nil {
+				t.Fatal(err)
+			}
+			return func() error { return gw.ExportRecheckRoots(context.Background()) }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var under int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from alarm a join alarm r on r.id = a.root_alarm_id
+				join component c on c.id = r.component_id where c.name = 'core'`).Scan(&under); err != nil {
+				t.Fatal(err)
+			}
+			if under != items+1 {
+				t.Errorf("%d alarms are under the core switch's, want %d", under, items+1)
+			}
+		},
+	})
+}
+
+// queuedAboveFleet is a core switch and an access switch below it, both out,
+// and items components behind the access switch, their alarms quiet under its
+// alarm. That one names no root yet and its raise is queued.
+func queuedAboveFleet(t testing.TB, db *querycost.DB, items int) *storage.PG {
+	t.Helper()
+	gw := db.Gateway(t)
+	if err := seed.Run(context.Background(), gw); err != nil {
+		t.Fatal(err)
+	}
+	db.Exec(t, `insert into component (name, product_id) select n, (select id from product limit 1) from unnest(array['core', 'access']) n`)
+	db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+	db.Exec(t, `insert into component_dependency (component_id, upstream_id, kind)
+		select c.id, u.id, 'path' from component c join component u on u.name = case when c.name = 'access' then 'core' else 'access' end
+		where c.name = 'access' or c.name like 'leaf-%'`)
+	for _, name := range []string{"core", "access", "leaf-%"} {
+		db.Exec(t, unreachableSQL, name)
+	}
+	db.Exec(t, `update alarm set root_alarm_id = (select a.id from alarm a join component c on c.id = a.component_id where c.name = 'access')
+		where component_id in (select id from component where name like 'leaf-%')`)
+	db.Exec(t, `insert into notification (alarm_id, component_id, rule_name, type_name, transition, subject, text, target_name, channel, status)
+		select a.id, a.component_id, 'r', 'alarm-raised', 'raised', 'down', 'down', 'ops-chat', 'webhook', 'queued'
+		from alarm a join component c on c.id = a.component_id where c.name = 'access'`)
+	return gw
+}
+
+// deliverUnsent takes the one queued notification, which must not be sent.
+func deliverUnsent(gw *storage.PG) error {
+	took, err := gw.DeliverNext(context.Background(), func(context.Context, storage.NotificationSend) storage.SendResult {
+		return storage.SendResult{Reason: "a caused alarm's raise was sent"}
+	})
+	if err == nil && !took {
+		err = fmt.Errorf("nothing was queued")
+	}
+	return err
+}
+
 // landRecordsPath lands one batch of a service's records, one value of each
 // lane per record: the ingest path every UCC platform poll and webhook takes
 // (#3633). Half the records are about components and half about systems. With
@@ -2627,6 +2712,81 @@ func TestQueryCostOfReadingWhatIsBrokenOnPushingServices(t *testing.T) {
 				}
 				return nil
 			}
+		},
+	})
+}
+
+// A batch of systems with components, all in one location, is checked before
+// it is written for whether the caller's rights reach what it makes (#3306).
+// The answer is the location's, so it is read once however many rows there are.
+func TestQueryCostOfCheckingWhatABatchCreateReaches(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "check a batch create of systems with components, for a caller whose rights are at one location",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			hq, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq", LocationType: "building"}, all, all)
+			if err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into system (name, location_id) select 'cost-' || n, (select id from location where name = 'hq') from generate_series(1, $1::int) n`, items)
+			db.Exec(t, `analyze`)
+			systems := make([]storage.PlannedSystem, items)
+			for i := range systems {
+				systems[i] = storage.PlannedSystem{System: storage.SystemSpec{Name: fmt.Sprintf("new-%d", i), LocationName: &hq.Name},
+					Components: []storage.PlannedComponent{{Slot: "screen"}}}
+			}
+			sc := storage.NewPlanScopes(func(resource, action string) scope.Set {
+				if action == "update" {
+					return all
+				}
+				return scope.Set{LocationIDs: []string{hq.ID}, IDs: []string{hq.ID}}
+			}, false)
+			return func() error { return gw.CheckPlanReach(ctx, systems, sc) }
+		},
+	})
+}
+
+// The same check over a batch whose every row lands in a location of its own,
+// named by its address: the statements follow the rights, not the rows.
+func TestQueryCostOfCheckingWhatABatchCreateReachesInManyLocations(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "check a batch create of systems with components, each in a location of its own, for a caller whose rights are at the location above",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			hq, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq", LocationType: "building"}, all, all)
+			if err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into secret (name, secret_type, owner_kind, location_id, value)
+				select 'hq-comm', st.id, 'location', l.id, '{}'::jsonb from secret_type st, location l where st.name = 'snmp-community' and l.name = 'hq'`)
+			snmp := "snmp-generic"
+			db.Exec(t, `insert into location (name, location_type, parent_id)
+				select 'cost-' || n, l.location_type, l.id from location l, generate_series(1, $1::int) n where l.name = 'hq'`, items)
+			db.Exec(t, `analyze`)
+			systems := make([]storage.PlannedSystem, items)
+			for i := range systems {
+				at := fmt.Sprintf("hq.cost-%d", i+1)
+				systems[i] = storage.PlannedSystem{System: storage.SystemSpec{Name: fmt.Sprintf("new-%d", i), LocationName: &at},
+					Components: []storage.PlannedComponent{{Slot: "screen", Endpoints: []storage.EndpointSpec{{Driver: &snmp,
+						Inputs: map[string]string{"host": fmt.Sprintf("10.9.%d.%d", i/250, i%250+1), "community": "hq-comm"}}}}}}
+			}
+			sc := storage.NewPlanScopes(func(resource, action string) scope.Set {
+				if action == "update" {
+					return all
+				}
+				return scope.Set{LocationIDs: []string{hq.ID}, IDs: []string{hq.ID}}
+			}, false)
+			return func() error { return gw.CheckPlanReach(ctx, systems, sc) }
 		},
 	})
 }
