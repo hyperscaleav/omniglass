@@ -10,7 +10,7 @@ import (
 // to the meeting, less the one it misses now and then, and nobody outside one.
 // In a room with no calendar it counts the call the component is in.
 var peopleCountBlock = block{
-	takes: []setting{{name: "count", is: pathOfNumber}, {name: "active", is: pathOfFlag}, {name: "participants", is: pathOfNumber}},
+	takes: []setting{{name: "count", is: pathOfCount}, {name: "active", is: pathOfFlag}, {name: "participants", is: pathOfCount}},
 	make: func(s settings) part {
 		count, active, participants := s.text("count"), s.text("active"), s.text("participants")
 		return part{writes: []string{count}, run: func(d spec.Component, c spec.TickContext) []surface.Change {

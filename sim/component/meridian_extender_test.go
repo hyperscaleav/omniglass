@@ -39,6 +39,16 @@ func TestTheExtenderIsAProductThatReportsItself(t *testing.T) {
 	}
 }
 
+func TestTheExtendersUptimeIsWholeWhateverIsHeld(t *testing.T) {
+	f := spectest.NewFake(extender(t), "meridian-xl-1")
+	_ = f.Write("status.device.uptime", 61.5)
+	var status map[string]map[string]any
+	body := ask(t, f, "GET /api/status", nil).Body.([]byte)
+	if err := json.Unmarshal(body, &status); err != nil || status["device"]["uptime"] != 61.0 {
+		t.Errorf("status = %s (%v)", body, err)
+	}
+}
+
 // An extender has no route: its API is a status and a reboot, and the
 // reboot retrains a link a scenario pulled.
 func TestAnExtenderTakesNoRouteAndARebootRetrainsTheLink(t *testing.T) {

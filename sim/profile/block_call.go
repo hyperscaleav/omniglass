@@ -16,7 +16,7 @@ import (
 // a hang-up leaves the meeting it ended.
 var callBlock = block{
 	takes: []setting{
-		{name: "active", is: pathOfFlag}, {name: "id", is: pathOfText}, {name: "participants", is: pathOfNumber}, {name: "sharing", is: pathOfFlag},
+		{name: "active", is: pathOfFlag}, {name: "id", is: pathOfText}, {name: "participants", is: pathOfCount}, {name: "sharing", is: pathOfFlag},
 		{name: "own_schedule", is: aFlag, optional: true}, {name: "dial_ends", is: aFlag, optional: true},
 	},
 	make: func(s settings) part {

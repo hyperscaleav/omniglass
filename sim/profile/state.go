@@ -50,6 +50,9 @@ func kindOf(v any) kind {
 // paths as the environment its expressions read.
 type state struct {
 	kinds map[string]kind
+	// whole are the numbers that count something: the uptime, and the paths a
+	// block keeps a head count in. One held at a fraction reads as whole.
+	whole map[string]bool
 	env   reflect.Type
 	index map[string][]int // where each path's field is in env
 }
@@ -57,7 +60,7 @@ type state struct {
 // shapeOf is the shape of a state tree, with the uptime the component works out
 // beside it.
 func shapeOf(root map[string]any, uptimePath string) state {
-	s := state{kinds: map[string]kind{}, index: map[string][]int{}}
+	s := state{kinds: map[string]kind{}, whole: map[string]bool{uptimePath: true}, index: map[string][]int{}}
 	full := clone(root)
 	if uptimePath != "" {
 		put(full, uptimePath, 0)
@@ -123,6 +126,9 @@ func (s state) read(d spec.Component, path string) any {
 	case kindFlag:
 		return spec.Bool(d, path)
 	case kindNumber:
+		if s.whole[path] {
+			return spec.Int64(d, path)
+		}
 		switch v := d.Read(path).(type) {
 		case int, int64, float64:
 			return v

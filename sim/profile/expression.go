@@ -142,6 +142,9 @@ func (f *formula) run(d spec.Component) any {
 			at.SetString(spec.String(d, path))
 		case reflect.Float64:
 			at.SetFloat(spec.Float(d, path))
+			if f.state.whole[path] {
+				at.SetFloat(float64(spec.Int64(d, path)))
+			}
 		case reflect.Bool:
 			at.SetBool(spec.Bool(d, path))
 		}

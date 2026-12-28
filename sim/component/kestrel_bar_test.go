@@ -175,6 +175,28 @@ func TestTheBarsDocumentsHoldItsState(t *testing.T) {
 	}
 }
 
+// Someone may hold a value from the simulation page, and a head count held at
+// 2.6 is still a whole number of people.
+func TestTheBarsCountsAreWholeWhateverIsHeld(t *testing.T) {
+	f := barOf(t)
+	_ = f.Write(pathParticipants, 2.6)
+	_ = f.Write("status.video.people_count", 3.9)
+	_ = f.Write("status.device.uptime", 61.5)
+	_ = f.Write(pathVolume, 40.5)
+	for match, want := range map[string][]string{
+		"GET /api/status": {`"participants": 2`, `"people_count": 3`, `"uptime": 61`, `"volume": 40.5`},
+		"GET /api/call":   {`"participants": 2`},
+		"GET /api/system": {`"uptime": 61`},
+	} {
+		body := string(ask(t, f, match, nil).Body.([]byte))
+		for _, w := range want {
+			if !strings.Contains(body, w+",") && !strings.Contains(body, w+"\n") {
+				t.Errorf("%s has no %s: %s", match, w, body)
+			}
+		}
+	}
+}
+
 // A dial is checked against the patterns the profile held it to before anything
 // is written, names every field it refuses, and reports the call it placed.
 func TestABarsDialIsCheckedThenPlacedAndReported(t *testing.T) {

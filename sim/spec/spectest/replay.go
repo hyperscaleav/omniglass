@@ -204,7 +204,7 @@ func (r *replay) request(when string, i int, body string) {
 }
 
 // moved asks everything again of a component whose every value is off its start
-// and unlike the next one. In a normal run many values sit where they began, or
+// and unlike the next one, each number with a fraction. In a normal run many values sit where they began, or
 // match another, so a reset that misses one or a reply that reads the wrong one
 // would not show.
 func (r *replay) moved(bodies []string) {
@@ -236,7 +236,7 @@ func (r *replay) move() {
 			case string:
 				v = fmt.Sprintf("moved %d", n)
 			case int, int64, float64:
-				v = 1000 + n
+				v = 1000.5 + float64(n)
 			default:
 				continue
 			}

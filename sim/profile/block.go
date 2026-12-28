@@ -42,6 +42,7 @@ const (
 	aName
 	// The rest are state paths, by what the path holds.
 	pathOfNumber
+	pathOfCount // a number that is always whole
 	pathOfFlag
 	pathOfText
 )
@@ -183,9 +184,12 @@ func (t setting) read(r *report, st state, n *yaml.Node, out settings) {
 		}
 		out[t.name] = s
 	default:
-		want := map[settingKind]kind{pathOfNumber: kindNumber, pathOfFlag: kindFlag, pathOfText: kindText}[t.is]
+		want := map[settingKind]kind{pathOfNumber: kindNumber, pathOfCount: kindNumber, pathOfFlag: kindFlag, pathOfText: kindText}[t.is]
 		if s, ok := textOf(r, n, t.name); ok && st.has(r, word{s, n.Line}, want) {
 			out[t.name] = s
+			if t.is == pathOfCount {
+				st.whole[s] = true
+			}
 		}
 	}
 }

@@ -89,7 +89,15 @@ func TestReplayFindsEachKindOfMistake(t *testing.T) {
 			}
 		}, "status"},
 		"a route's summary": {func(s *spec.Spec) { s.HTTP[0].Summary = "The level" }, "route GET /level"},
-		"a port":            {func(s *spec.Spec) { s.Interfaces[0].Port = 81 }, "interface api"},
+		"a fraction cut to a whole number": {func(s *spec.Spec) {
+			s.HTTP[0].Handle = func(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
+				if v := spec.Float(d, "status.lamp.level"); v < 1000 {
+					return spec.JSON(map[string]any{"level": d.Read("status.lamp.level")})
+				}
+				return spec.JSON(map[string]any{"level": spec.Int(d, "status.lamp.level")})
+			}
+		}, "with every value moved GET /level"},
+		"a port": {func(s *spec.Spec) { s.Interfaces[0].Port = 81 }, "interface api"},
 		"a starting value": {func(s *spec.Spec) {
 			put := s.State["status"].(map[string]any)
 			put["lamp"] = map[string]any{"level": 50, "busy": true}
