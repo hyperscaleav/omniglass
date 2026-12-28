@@ -1,0 +1,121 @@
+package cli_test
+
+import (
+	"bytes"
+	"context"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
+)
+
+// buildBinary builds the real omniglass binary.
+func buildBinary(t *testing.T) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "omniglass")
+	if out, err := exec.Command("go", "build", "-o", bin, "../../cmd/omniglass").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	return bin
+}
+
+// serverCmd is `omniglass server` with a settings file holding body.
+func serverCmd(ctx context.Context, t *testing.T, bin, dsn, addr, body string) (*exec.Cmd, string) {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.yaml")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(ctx, bin, "server")
+	cmd.Dir = dir // no .env of the repo's
+	cmd.Env = []string{
+		"PATH=" + os.Getenv("PATH"), "HOME=" + dir,
+		"OMNIGLASS_DSN=" + dsn, "OMNIGLASS_ADDR=" + addr,
+		"OMNIGLASS_NATS_ADDR=127.0.0.1:0", "OMNIGLASS_NATS_STORE_DIR=" + filepath.Join(dir, "nats"),
+		"OMNIGLASS_DATA_DIR=" + filepath.Join(dir, "data"), "OMNIGLASS_SETTINGS_FILE=" + path,
+	}
+	return cmd, path
+}
+
+// A server with a bad settings file stops before it touches the database (the
+// DSN here answers nothing) and names every bad value (#4193).
+func TestServerBinaryRefusesABadSettingsFile(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	cmd, path := serverCmd(ctx, t, buildBinary(t), "postgres://nobody@127.0.0.1:1/none", "127.0.0.1:0",
+		"retention: {metric_days: -5}\ncollection: {report_seconds: banana}\nui: {theme: purple}\n")
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("the server exited 0:\n%s", out)
+	}
+	for _, want := range []string{
+		path + ": retention.metric_days: ", path + ": collection.report_seconds: ", path + ": ui.theme: ",
+	} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestServerBinaryStartsWithAGoodSettingsFile(t *testing.T) {
+	bin := buildBinary(t)
+	dsn := storagetest.NewDSN(t)
+	migrate := exec.Command(bin, "migrate")
+	migrate.Env = []string{"OMNIGLASS_DSN=" + dsn}
+	migrate.Dir = t.TempDir()
+	if out, err := migrate.CombinedOutput(); err != nil {
+		t.Fatalf("migrate: %v\n%s", err, out)
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	_ = l.Close()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cmd, _ := serverCmd(ctx, t, bin, dsn, addr, "retention: {metric_days: 30}\nui: {theme: omniglass-light}\n")
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	stopped := false
+	defer func() {
+		cancel()
+		if !stopped {
+			<-exited
+		}
+	}()
+
+	deadline := time.After(90 * time.Second)
+	for {
+		resp, err := http.Get("http://" + addr + "/api/v1/auth/status")
+		if err == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				return
+			}
+		}
+		select {
+		case err := <-exited:
+			stopped = true
+			t.Fatalf("the server exited: %v\n%s", err, out.String())
+		case <-deadline:
+			cancel()
+			<-exited
+			stopped = true
+			t.Fatalf("the server did not answer:\n%s", out.String())
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}

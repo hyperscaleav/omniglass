@@ -23,6 +23,27 @@ key a variable can set, one `OMNIGLASS_SETTING__*` row per key. A scalar or a co
 can come from a variable; a keyed map (`agent.roles`, `agent.tools`) cannot, and is set in the
 settings file or the console.
 
+You can also keep settings in a YAML or JSON file, named by `OMNIGLASS_SETTINGS_FILE`, with a
+section for each namespace:
+
+```yaml
+retention:
+  metric_days: 30
+ui:
+  theme: omniglass-light
+```
+
+The server checks the file and the variables when it starts. If anything is wrong it stops, and
+lists every problem:
+
+```text
+error: server: load settings file:
+/etc/omniglass/settings.yaml: retention.metric_days: expected number >= 1
+/etc/omniglass/settings.yaml: ui.theme: expected value to be one of "omniglass-dark, omniglass-light"
+```
+
+Fix each line, or remove it to use the default, and start the server again.
+
 In the console, **Settings** shows every namespace; **Edit** opens each key for change, its save
 button writes that one key, and a notice in the corner (`ui.theme saved`) confirms the save landed. A
 refused value stays on its row, beside the field.

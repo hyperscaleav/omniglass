@@ -59,6 +59,11 @@ pod fails there rather than serve on a schema it does not know ([how it boots](/
 Only `migrate` changes the schema. The server refuses a database that is behind, so an upgrade outside the
 chart is: stop the server, run `migrate` with the new release, start it.
 
+**A bad value in the settings file now stops the server.** An earlier release started anyway. Before
+you upgrade, look over the file that `OMNIGLASS_SETTINGS_FILE` names. If the new server does not
+start, its log lists every problem with the setting's name: fix or remove each line
+([settings](/admin-guide/values/settings/)).
+
 Upgrade the server first, then every outpost, in the same window. An outpost on a version that does not
 work with the server's (a different major or minor version) is paused, and shows **upgrade required**, until you upgrade it: it keeps
 collecting and holds its data, and the server accepts none of it
