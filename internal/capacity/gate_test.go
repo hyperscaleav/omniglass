@@ -211,3 +211,20 @@ func TestNoPhaseModelWithholdsAsNotPriced(t *testing.T) {
 		t.Errorf("no catalog: withheld %q, want %q", e.Withheld, ForecastNotPriced)
 	}
 }
+
+// A system built to no standard has slots and rules the range does not price
+// (#4227), so while one exists the forecast is withheld as not priced; with
+// none it shows.
+func TestASystemBuiltToNoStandardWithholdsAsNotPriced(t *testing.T) {
+	t.Parallel()
+	cat := gateCatalog(100)
+	cat.SystemsWithoutStandard = 1
+	e := vq(BuildLiveView(nil, benchVolume(100), gateCosts(VerdictProven), planDep(), nil, cat), QueueEvaluation)
+	if e.Withheld != ForecastNotPriced || e.HasRange || e.FullAtSystems != 0 || e.Bottleneck {
+		t.Errorf("one system with no standard: evaluation row = %+v, want withheld as not priced", e)
+	}
+	cat.SystemsWithoutStandard = 0
+	if e := vq(BuildLiveView(nil, benchVolume(100), gateCosts(VerdictProven), planDep(), nil, cat), QueueEvaluation); e.Withheld != "" || !e.HasRange {
+		t.Errorf("no system with no standard: evaluation row = %+v, want the range shown", e)
+	}
+}

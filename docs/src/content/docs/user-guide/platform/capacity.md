@@ -59,7 +59,8 @@ own standards, rules and products twice: at the quietest rates the bench saw, an
 bar, the headroom and where the queue fills read the busy end, so the page never promises more room
 than the bench showed. The range shows only when its costs passed their check on standards they were
 not fitted on, and were measured on this version's evaluation code. Otherwise the row gives the reason
-instead of the forecast: *not current*, *not proven* or *not priced*.
+instead of the forecast: *not current*, *not proven* or *not priced*. *Not priced* means there is no
+cost model, your catalog could not be read or priced, or a system is built to no standard.
 
 The database pool and the server CPU show their actual bar and *not proven* instead of the forecast,
 and the sizing table reads *Not proven* for the server's and the database's cores. See [Limits
@@ -132,6 +133,9 @@ saturating** (7 by default).
   product and transport, so a rule turned on or off for a single component counts as its product's
   binding says. A system rule bound to one system is not priced at all. Tracked in
   [#4221](https://github.com/hyperscaleav/omniglass/issues/4221).
+- **A system built to no standard is not priced.** Such a system has its own slots and rules, and the
+  forecast prices standards. While any system has no standard, the evaluation row reads *not priced*
+  instead of its range. Tracked in [#4227](https://github.com/hyperscaleav/omniglass/issues/4227).
 - **Sizing shows no evaluation range.** A sizing has no catalog of yours to price, so its evaluation
   row gives a reason instead of the range, and reads *not priced* once the costs are current. Tracked in [#4217](https://github.com/hyperscaleav/omniglass/issues/4217).
 - **Two forecasts are hidden until they are proven.** The database pool and the server CPU lean on

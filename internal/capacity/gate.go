@@ -14,8 +14,9 @@ import "math"
 
 // ForecastNotPriced is why the evaluation queue's forecast is left out when
 // there is no range to show: the cost table has no phase model, the model
-// has no rate bounds to price at, or the install's catalog was not read or
-// could not be priced. It is the reason the API and the page show in its
+// has no rate bounds to price at, the install's catalog was not read or
+// could not be priced, or the install has a system built to no standard,
+// whose own slots and rules the range does not price yet (#4227). It is the reason the API and the page show in its
 // place, as ForecastNotProven is for a model that failed its check.
 const ForecastNotPriced = "not priced: the cost model could not price this install's rules"
 
@@ -26,10 +27,14 @@ const ForecastNotPriced = "not priced: the cost model could not price this insta
 const ForecastStale = "not current: measured on older evaluation code"
 
 // EvaluationCatalog is what the range prices: the install's catalog as the
-// capacity read sees it, and how many systems are built to each standard.
+// capacity read sees it, how many systems are built to each standard, and
+// how many to none. A system built to no standard has slots and rules of its
+// own the range does not price yet (#4227), so while any exists the range is
+// not priced.
 type EvaluationCatalog struct {
-	Snapshot          CatalogSnapshot
-	SystemsByStandard map[string]int
+	Snapshot               CatalogSnapshot
+	SystemsByStandard      map[string]int
+	SystemsWithoutStandard int
 }
 
 // EvaluationGate is why the evaluation forecast is left out, empty when it is
@@ -84,7 +89,7 @@ func ShowEvaluationRange(f Forecast, m *PhaseModel, cat *EvaluationCatalog, dep 
 	var p rangePricer
 	var r EvaluationRange
 	priced := false
-	if m != nil && cat != nil {
+	if m != nil && cat != nil && cat.SystemsWithoutStandard == 0 {
 		if pr, err := newRangePricer(cat.Snapshot, m.RateBounds, *m, dep.Speed.Ratio); err == nil {
 			if rr, err := pr.price(systemCounts(cat.SystemsByStandard, 1)); err == nil {
 				p, r, priced = pr, rr, true

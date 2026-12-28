@@ -130,7 +130,7 @@ type capacityQueueBody struct {
 	ForecastUtilization *float64 `json:"forecast_utilization,omitempty" doc:"The model's utilization at the deployment's current volumes: 1 (100 percent) is the very limit of what the queue can keep up with (see basis); past it its backlog grows without end. On the evaluation row, the high end of its range (forecast_utilization_high) when one is priced. Absent while the queue is not yet calibrated, and on a per-kind evaluation row, which the model prices as one queue"`
 	ForecastLow         *float64 `json:"forecast_utilization_low,omitempty" doc:"The low end of the evaluation queue's forecast, in forecast_utilization's unit: this install's catalog priced with every rate (samples, changes and faults a second of each kind of key) at the lowest the evaluation bench saw. Until the install measures its own rates the evaluation forecast is this range, and forecast_utilization carries its high end. Only on the evaluation row, and absent with the forecast"`
 	ForecastHigh        *float64 `json:"forecast_utilization_high,omitempty" doc:"The high end of the evaluation queue's forecast: the catalog priced with every rate at the highest the evaluation bench saw. Never below forecast_utilization_low. Only on the evaluation row, and absent with the forecast"`
-	ForecastWithheld    string   `json:"forecast_withheld,omitempty" doc:"Why this queue's forecast is left out: the forecast, headroom, full_at_systems and late_at_systems are absent and its scale action is none. On the evaluation row, not current when the cost model was measured on older evaluation code, not proven while the cost model has not passed its check on kinds of systems it was not fitted on, and not priced when there is no cost model or this install's rules could not be priced with it. The database pool's and the server CPU's are left out as not proven until their own forecasts pass a check (#3612). Its actual utilization, backlog and target still stand. Absent when the forecast is shown"`
+	ForecastWithheld    string   `json:"forecast_withheld,omitempty" doc:"Why this queue's forecast is left out: the forecast, headroom, full_at_systems and late_at_systems are absent and its scale action is none. On the evaluation row, not current when the cost model was measured on older evaluation code, not proven while the cost model has not passed its check on kinds of systems it was not fitted on, and not priced when there is no cost model, this install's catalog could not be read or priced with it, or a system is built to no standard (#4227). The database pool's and the server CPU's are left out as not proven until their own forecasts pass a check (#3612). Its actual utilization, backlog and target still stand. Absent when the forecast is shown"`
 	Basis               string   `json:"basis,omitempty" enum:"serial,resource,estimated" doc:"What 100 percent is: serial (one worker that more cores do not help, the rule evaluation pipeline with its calc tick and sweep: 100 percent is the worker busy the whole of every second, from its items' measured wall time scaled by this host's per-core speed), resource (the server's CPU or the database's cores: 100 percent is all of it used, from the measured cost per item over what the host has) or estimated (not yet a clean unit: ingest's slot time includes its waits on the database). Absent with the forecast"`
 	MaxPerSecond        *float64 `json:"max_per_second,omitempty" doc:"The arrival a second at 100 percent, in the queue's own unit (samples, evaluations, passes, database seconds or cores of work): the most it can keep up with. Absent with the forecast"`
 	MaxMeasured         bool     `json:"max_measured" doc:"True when max_per_second is the most the evaluation bench saw the queue complete when it drove it flat out at this fleet's size, read on this host by its per-core speed; false when it comes from a unit cost"`
@@ -543,7 +543,7 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 			log.ErrorContext(ctx, "read capacity unit costs", "error", costErr)
 			return nil, huma.Error500InternalServerError("read capacity")
 		}
-		view, err := liveView(ctx, gw, costs, adm.deployment())
+		view, err := liveView(ctx, gw, costs, adm.deployment(), log)
 		if err != nil {
 			log.ErrorContext(ctx, "read capacity", "error", err)
 			return nil, huma.Error500InternalServerError("read capacity")
@@ -601,8 +601,10 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 // through the model, and the evaluation queue's forecast as a range (#3619)
 // priced from the install's catalog. Whether the range is shown is the
 // gate's (capacity.ShowEvaluationRange, #3621). The catalog is read only when
-// the cost table carries a phase model to price it with.
-func liveView(ctx context.Context, gw storage.Gateway, costs capacity.SizingCosts, dep capacity.Deployment) (capacity.View, error) {
+// the cost table carries a phase model to price it with. A catalog that cannot
+// be read is logged and left out, which the gate reads as "not priced"; the
+// rest of the view still serves.
+func liveView(ctx context.Context, gw storage.Gateway, costs capacity.SizingCosts, dep capacity.Deployment, log *slog.Logger) (capacity.View, error) {
 	in, err := gw.CapacityInputs(ctx)
 	if err != nil {
 		return capacity.View{}, fmt.Errorf("read capacity inputs: %w", err)
@@ -613,9 +615,11 @@ func liveView(ctx context.Context, gw storage.Gateway, costs capacity.SizingCost
 	if costs.PhaseModel != nil {
 		snap, err := gw.CatalogStructure(ctx)
 		if err != nil {
-			return capacity.View{}, fmt.Errorf("read capacity catalog: %w", err)
+			log.ErrorContext(ctx, "read capacity catalog", "error", err)
+		} else {
+			cat = &capacity.EvaluationCatalog{Snapshot: snap, SystemsByStandard: in.SystemsByStandard,
+				SystemsWithoutStandard: in.SystemsWithoutStandard}
 		}
-		cat = &capacity.EvaluationCatalog{Snapshot: snap, SystemsByStandard: in.SystemsByStandard}
 	}
 	return capacity.BuildLiveView(readings, vol, costs, dep, liveBacklogs(in), cat), nil
 }

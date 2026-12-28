@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -126,7 +129,7 @@ func TestTheLiveViewPricesTheLabCatalogAsARange(t *testing.T) {
 		t.Fatalf("the shipped cost table's phase model is marked current (evaluator %s); this test expects the campaign's older evaluator", costs.PhaseModel.CurrentEvaluatorHash)
 	}
 	dep := capacity.DefaultDeployment()
-	view, err := liveView(ctx, gw, costs, dep)
+	view, err := liveView(ctx, gw, costs, dep, slog.Default())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +161,7 @@ func TestTheLiveViewPricesTheLabCatalogAsARange(t *testing.T) {
 	}
 	t.Logf("%d systems of %d standards: %.2f..%.2f ms a second, busy %.4f..%.4f", systems, len(in.SystemsByStandard), r.LowMs, r.HighMs, r.LowBusy, r.HighBusy)
 
-	view, err = liveView(ctx, gw, costs, dep)
+	view, err = liveView(ctx, gw, costs, dep, slog.Default())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +193,7 @@ func TestTheLiveViewPricesTheLabCatalogAsARange(t *testing.T) {
 	pm := *costs.PhaseModel
 	pm.HeldOut.Verdict = capacity.VerdictUnproven
 	unproven.PhaseModel = &pm
-	view, err = liveView(ctx, gw, unproven, dep)
+	view, err = liveView(ctx, gw, unproven, dep, slog.Default())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,5 +201,57 @@ func TestTheLiveViewPricesTheLabCatalogAsARange(t *testing.T) {
 		if q.Queue == string(capacity.QueueEvaluation) && (q.ForecastWithheld != capacity.ForecastNotProven || q.ForecastLow != nil || q.ForecastHigh != nil || q.ForecastUtilization != nil) {
 			t.Errorf("an unproven table showed the evaluation forecast: %+v", q)
 		}
+	}
+}
+
+// failingCatalog is a gateway with a fleet of 100 systems whose catalog read
+// fails.
+type failingCatalog struct{ storage.UnimplementedGateway }
+
+func (failingCatalog) CapacityInputs(context.Context) (*storage.CapacityInputs, error) {
+	return &storage.CapacityInputs{SystemsByType: map[string]int{"room": 100}, SystemsByStandard: map[string]int{"room": 100},
+		Standards: 1, Drivers: 1, CalcRulesPerSystem: 1}, nil
+}
+
+func (failingCatalog) CatalogStructure(context.Context) (capacity.CatalogSnapshot, error) {
+	return capacity.CatalogSnapshot{}, errors.New("catalog read failed")
+}
+
+// A catalog that cannot be read does not fail the page (#3621): the error is
+// logged, the rest of the view still serves, and the evaluation row is
+// withheld as not priced, even with a model the gate would pass.
+func TestACatalogReadErrorWithholdsTheEvaluationRowAsNotPriced(t *testing.T) {
+	t.Parallel()
+	f, err := capacity.ParseUnitCosts(generated.UnitCostsJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	costs := capacity.SizingFromFile(f)
+	if costs.PhaseModel == nil {
+		t.Fatal("the shipped cost table has no phase model")
+	}
+	pm := *costs.PhaseModel
+	pm.MeasuredOnCurrentEvaluator, pm.HeldOut.Verdict = true, capacity.VerdictProven
+	costs.PhaseModel = &pm
+	var logs bytes.Buffer
+	view, err := liveView(context.Background(), failingCatalog{}, costs, capacity.DefaultDeployment(), slog.New(slog.NewTextHandler(&logs, nil)))
+	if err != nil {
+		t.Fatalf("a failed catalog read failed the view: %v", err)
+	}
+	found := false
+	for _, q := range view.Queues {
+		if q.Queue != capacity.QueueEvaluation {
+			continue
+		}
+		found = true
+		if q.Withheld != capacity.ForecastNotPriced || q.HasRange {
+			t.Errorf("evaluation row = %+v, want withheld as not priced", q)
+		}
+	}
+	if !found {
+		t.Fatal("no evaluation row in the view")
+	}
+	if !strings.Contains(logs.String(), "catalog read failed") {
+		t.Errorf("the catalog error was not logged: %q", logs.String())
 	}
 }

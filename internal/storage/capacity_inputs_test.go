@@ -74,6 +74,41 @@ func TestCapacityInputsCountsTheSystemsOfEachStandard(t *testing.T) {
 	}
 }
 
+// TestCapacityInputsCountsTheSystemsBuiltToNoStandard: a system built to no
+// standard is counted apart (#4227), so the forecast can say it is not
+// priced; the platform's own system is never counted.
+func TestCapacityInputsCountsTheSystemsBuiltToNoStandard(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	gw, ctx, _ := platformGatewayDSN(t)
+	all := scope.Set{All: true}
+	std, err := gw.CreateStandard(ctx, "", storage.Standard{Name: "built-room", Label: "Built room"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "built", StandardID: &std.ID}, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	in, err := gw.CapacityInputs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in.SystemsWithoutStandard != 0 {
+		t.Errorf("systems with no standard = %d, want 0 with every system built to one", in.SystemsWithoutStandard)
+	}
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "loose"}, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	if in, err = gw.CapacityInputs(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if in.SystemsWithoutStandard != 1 {
+		t.Errorf("systems with no standard = %d, want 1", in.SystemsWithoutStandard)
+	}
+}
+
 // TestCountProductComponents: the count is of the product's own components,
 // by name, and an unknown product is not found.
 func TestCountProductComponents(t *testing.T) {

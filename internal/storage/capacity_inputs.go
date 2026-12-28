@@ -24,8 +24,12 @@ type CapacityInputs struct {
 	// standard's name, the platform system left out. A system built to no
 	// standard is not counted here.
 	SystemsByStandard map[string]int
-	Standards         int
-	Drivers           int
+	// SystemsWithoutStandard counts the systems built to no standard, the
+	// platform system left out. Their own slots and rules are not priced
+	// yet (#4227), so while any exists the evaluation forecast is withheld.
+	SystemsWithoutStandard int
+	Standards              int
+	Drivers                int
 	// CalcRulesPerSystem is the calc rule evaluations actually bound, a
 	// system's own and its components', over the systems that hold them: what
 	// the calc tick runs per system. Zero while there is no system.
@@ -133,6 +137,12 @@ func (p *PG) CapacityInputs(ctx context.Context) (*CapacityInputs, error) {
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("storage: capacity systems by standard: %w", err)
+	}
+	if err := p.pool.QueryRow(ctx, `
+		select count(*) from system s left join system_type t on t.id = s.system_type_id
+		where s.standard_id is null and (t.id is null or not (t.namespace = 'builtin' and t.name = $1))`,
+		platformTypeName).Scan(&out.SystemsWithoutStandard); err != nil {
+		return nil, fmt.Errorf("storage: capacity systems with no standard: %w", err)
 	}
 	if err := p.pool.QueryRow(ctx, `select (select count(*) from standard), (select count(*) from driver)`).
 		Scan(&out.Standards, &out.Drivers); err != nil {
