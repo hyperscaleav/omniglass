@@ -5,7 +5,7 @@ import { CircleCheck, LayoutDashboard, OctagonX, Plus, TriangleAlert, resolveIco
 import type { ComponentGroup, ComponentRow, Lights, LocationNode } from "../lib/outline";
 import { isOpenable, NO_COMPONENTS, looseOf, wornSystem } from "../lib/outline";
 import { HEALTH_HUE, type HealthState } from "../lib/health";
-import OutlineName from "./OutlineName";
+import OutlineName, { InSystems } from "./OutlineName";
 import Tooltip from "./ui/Tooltip";
 import { CHEV, INDENT_VARS, TREE_HEAD, TREE_ROW, TREE_SELECTED, TreeChevron, guides, indentOf } from "./TreeRow";
 import { createTreeKeys } from "../lib/tree_keys";
@@ -129,8 +129,8 @@ export default function Outline(props: {
   onAdd: (locationId: string, kind: AddKind) => void;
   // The active alarm behind a component's light, when the caller has read one.
   issueOf?: (componentId: string) => string | undefined;
-  // The location the roots sit under, on its own page: its components in no
-  // system are rows too (#4099).
+  // The location the roots sit under, on its own page: the components it lists
+  // outside any system there are rows too (#4099, #4115).
   own?: LocationNode | null;
 }) {
   // What the row's + offers: a section per location the row stands for. A folded
@@ -315,6 +315,7 @@ export default function Outline(props: {
                       <>
                         <span class="flex-none text-faint"><Dynamic component={resolveIcon(c().icon)} size={16} /></span>
                         <OutlineName kind="component" label={c().label} class="min-w-[4rem]" />
+                        <Show when={c().inSystems}>{(labels) => <InSystems labels={labels()} />}</Show>
                         {/* The chip gives way first, so the name stays readable beside it: it
                             shrinks before the name does, and in a narrow outline it is a bare
                             count whose title carries the systems. */}
