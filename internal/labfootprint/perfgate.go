@@ -29,9 +29,9 @@ import (
 // and bytes a system costs) gates on any host. The host-dependent class
 // (time and resources) gates only on the host the baseline was generated on,
 // and is reported everywhere else. The reported class is shown beside them and
-// never gates: it says where a rise came from (#4155). A gated figure is the median of the runs,
-// and fails only when it is past its tolerance and past the noise the runs
-// themselves show. The tables below are the gate: changing a tolerance is a
+// never gates: it says where a rise came from (#4155). A gated figure is the
+// median of the runs, and fails only when it is past its tolerance and past the
+// noise the runs themselves show. The tables below are the gate: changing a tolerance is a
 // reviewed code change, never an edit to a baseline file.
 
 // ConsumerLaneBusyCeiling is the highest share of a window the busiest ingest
@@ -1046,6 +1046,11 @@ func (v PerfVerdict) WriteTable(w io.Writer) {
 		case ClassExact:
 		case ClassCeiling:
 			tol = "at most " + num(f.Tolerance)
+		case ClassReported:
+			if f.Baseline != 0 {
+				delta = fmt.Sprintf("%+.1f%%", f.DeltaRatio*100)
+			}
+			spread, tol = num(f.BaselineSpread)+"/"+num(f.Spread), "-"
 		default:
 			if f.Baseline != 0 {
 				delta = fmt.Sprintf("%+.1f%%", f.DeltaRatio*100)

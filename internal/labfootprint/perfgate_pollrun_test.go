@@ -63,6 +63,13 @@ func TestASlowSimulatedAnswerMovesOnlyTheSimulatorsFigure(t *testing.T) {
 	if v.Status != PerfPass {
 		t.Errorf("verdict %s, want pass: the simulator's time never gates", v.Status)
 	}
+	var out strings.Builder
+	v.WriteTable(&out)
+	for _, line := range strings.Split(out.String(), "\n") {
+		if strings.Contains(line, answerHTTP) && strings.Contains(line, "0%") {
+			t.Errorf("a figure that never gates shows a tolerance: %s", line)
+		}
+	}
 }
 
 // The simulator's figure never refuses a baseline either: runs that spread on

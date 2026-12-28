@@ -14,8 +14,8 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/obsstat"
 )
 
-// The outpost's request tally (#1639, poll run times #4155): the outpost half of the closed loop a scale
-// lab reconciles against what each simulated endpoint observed. A transport
+// The outpost's request tally (#1639, poll run times #4155): the outpost half
+// of the closed loop a scale lab reconciles against what each simulated endpoint observed. A transport
 // counts a connection when the connect (and any TLS handshake) succeeds and a
 // request where its bytes leave the outpost: an http request once its connection
 // is up, an snmp datagram once the socket took it. A tally is plain counters,
