@@ -260,8 +260,8 @@ func (p *PG) resolveAttach(ctx context.Context, q querier, es EndpointSpec) (*at
 	}, nil
 }
 
-// attachableSpec is the driver's parsed spec, refusing a driver that takes no
-// endpoint: a stub, and one that only receives what its service pushes.
+// attachableSpec parses the driver's spec. It refuses a driver that cannot have
+// an endpoint: one with no spec, or one that only receives what is pushed to it.
 func attachableSpec(d *Driver) (*driver.Spec, error) {
 	if len(d.Spec) == 0 {
 		return nil, fmt.Errorf("%w: driver %q is a stub with no spec", ErrAttachInvalid, d.Name)
@@ -290,8 +290,8 @@ func (p *PG) resolveInputs(ctx context.Context, q querier, d *Driver, sp *driver
 	})
 }
 
-// checkedInputs is resolveInputs with the check of a secret reference handed
-// in, so a caller with many attaches can ask it once a secret.
+// checkedInputs does the work of resolveInputs, with the secret check passed in.
+// A caller with many endpoints can then remember each secret's answer.
 func checkedInputs(d *Driver, sp *driver.Spec, supplied map[string]string, checkSecret func(in driver.Input, ref string) error) (map[string]string, error) {
 	declared := map[string]driver.Input{}
 	for _, in := range sp.Inputs {

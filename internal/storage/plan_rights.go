@@ -160,22 +160,18 @@ func (sc PlanScopes) reachEverything() bool {
 	return sc.SecretBind.All
 }
 
-// planPlace is where a planned system would land: the nearest parent that
-// exists already, the locations that place it (its own and those of parents
-// the same plan creates), and its own location, which its components share.
-// known is false when it cannot be told before the write. refused is the
-// answer when the caller's system:create does not admit the place.
+// planPlace is where a planned system would land.
 type planPlace struct {
-	known     bool
-	parentID  string
-	locations []string
-	own       string
-	refused   error
+	known     bool     // false when only the write can tell where it lands
+	parentID  string   // the nearest parent that exists already, if any
+	locations []string // its own location, and those of parents made in the same batch
+	own       string   // its own location, which its components share, if any
+	refused   error    // set when the caller may not create a system there
 }
 
-// planPlaces places every planned system, in order, answering for each what
-// resolveSystemPlace answers for one: a parent or a location resolves among
-// the rows the caller may read, and no others.
+// planPlaces works out where each planned system would land, in order. It gives
+// the answer resolveSystemPlace gives for one system, for all of them at once.
+// It says nothing about a parent or a location the caller may not read.
 func (p *PG) planPlaces(ctx context.Context, systems []PlannedSystem, sc PlanScopes) ([]planPlace, error) {
 	var parentRefs, locationRefs []string
 	for _, ps := range systems {
@@ -261,8 +257,9 @@ func (p *PG) planPlaces(ctx context.Context, systems []PlannedSystem, sc PlanSco
 	return out, nil
 }
 
-// planPlacesOf is the scope a location must sit in to be a place set admits: the
-// set's own cross-tier location roots, as placeAdmits asks for one location.
+// planPlacesOf turns the scope of a right on systems or components into the
+// scope of the locations it covers, so one query can ask which locations it
+// reaches. placeAdmits asks the same of a single location.
 func planPlacesOf(set scope.Set) scope.Set {
 	if set.All {
 		return set
@@ -270,18 +267,16 @@ func planPlacesOf(set scope.Set) scope.Set {
 	return scope.Set{IDs: set.LocationIDs}
 }
 
-// planParent is what a parent reference resolves to for the caller: its id; a
-// refusal, for a system the caller may read but not create under; or absent,
-// for one that does not exist or that the caller may not read. With none of
-// the three, only the write can say what is wrong with it.
+// planParent is what the caller gets for the parent a system names. At most one
+// field is set. With none set, only the write can say what is wrong.
 type planParent struct {
-	id      string
-	refused error
-	absent  bool
+	id      string // the parent, which the caller may create under
+	refused error  // the caller may read the parent but not create under it
+	absent  bool   // no such system, or one the caller may not read
 }
 
-// planParents is resolveSystemParent and refusePlatformSystem for many
-// references at once.
+// planParents looks up many parents at once. For each it gives the answer that
+// resolveSystemParent and refusePlatformSystem give for one.
 func (p *PG) planParents(ctx context.Context, refs []string, sc PlanScopes) (map[string]planParent, error) {
 	found, err := refIDsMany(ctx, p.pool, systemTable, refs)
 	if err != nil {
@@ -322,7 +317,7 @@ func (p *PG) planParents(ctx context.Context, refs []string, sc PlanScopes) (map
 	return out, nil
 }
 
-// inScopeOnly is the ids of ids that in admits.
+// inScopeOnly keeps the ids that the in set marks as reachable.
 func inScopeOnly(ids []string, in map[string]bool) []string {
 	var out []string
 	for _, id := range ids {
@@ -333,17 +328,19 @@ func inScopeOnly(ids []string, in map[string]bool) []string {
 	return out
 }
 
-// planReaches is, for each right a planned create needs, the parents and the
-// locations it reaches.
+// planReaches holds one planReached for each right a planned create needs.
 type planReaches []planReached
 
+// planReached is how far one right reaches.
 type planReached struct {
-	right              PlanRight
-	all                bool
-	parents, locations map[string]bool
+	right     PlanRight
+	all       bool            // it reaches everything, so the maps are empty
+	parents   map[string]bool // the parent systems it reaches
+	locations map[string]bool // the locations it reaches
 }
 
-// planReach asks each right once over every place.
+// planReach finds how far each right reaches. It asks about all the places in
+// one go, so a bigger batch does not run more queries.
 func (p *PG) planReach(ctx context.Context, places []planPlace, sc PlanScopes) (planReaches, error) {
 	var parents, locations []string
 	for _, at := range places {
@@ -381,11 +378,10 @@ func (p *PG) planReach(ctx context.Context, places []planPlace, sc PlanScopes) (
 	return out, nil
 }
 
-// refusal is the first right that does not reach a system landing at place or
-// the components created with it, nil when all do. A system is reached through
-// its parent or through a location that places it, as inScopeTree judges the
-// row once it exists. A component created for a slot has no parent, so only
-// its own location places it.
+// refusal names the first right that does not reach the new system or its
+// components, and is nil when every right does. A right reaches a system through
+// its parent or through one of its locations. A component made for a slot has
+// no parent, so a right reaches it only through its location.
 func (rs planReaches) refusal(place planPlace, attaches bool) error {
 	for _, r := range rs {
 		var ok bool
@@ -404,10 +400,10 @@ func (rs planReaches) refusal(place planPlace, attaches bool) error {
 	return nil
 }
 
-// planSecretCheck refuses a secret an attach names that the caller may see but
-// not bind, as the attach itself judges it, reading each driver once and each
-// secret once however many components name them. Any other fault of an attach
-// is left to the write.
+// planSecretCheck finds a secret that a planned endpoint names and the caller
+// may see but not bind. It remembers each driver and each secret it has read,
+// so a thousand components that share one secret read it once. Anything else
+// wrong with an endpoint is left to the write.
 type planSecretCheck struct {
 	p       *PG
 	sc      PlanScopes
@@ -415,15 +411,18 @@ type planSecretCheck struct {
 	secrets map[[3]string]error // by driver, input and secret
 }
 
+// planDriver is a driver and its parsed spec, both nil when it cannot be used.
 type planDriver struct {
 	driver *Driver
 	spec   *driver.Spec
 }
 
+// planSecrets starts a planSecretCheck with nothing read yet.
 func (p *PG) planSecrets(sc PlanScopes) planSecretCheck {
 	return planSecretCheck{p: p, sc: sc, drivers: map[string]planDriver{}, secrets: map[[3]string]error{}}
 }
 
+// refusal is the error for the first such secret in ps, nil when there is none.
 func (c planSecretCheck) refusal(ctx context.Context, ps PlannedSystem) error {
 	if c.sc.SecretBind.All {
 		return nil

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -88,5 +89,48 @@ func TestDocsReachTableMatchesTheRights(t *testing.T) {
 	}
 	for p := range documented {
 		t.Errorf("the table names %s, which the create does not need", p)
+	}
+}
+
+// TestConsoleNeedsMatchTheRights (#3306): the list the console checks before it
+// offers a create from a standard is the server's own, in the same order, with
+// and without an address.
+func TestConsoleNeedsMatchTheRights(t *testing.T) {
+	t.Parallel()
+	source, err := os.ReadFile(filepath.Join("..", "..", "web", "src", "lib", "system_from_standard.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, body, ok := strings.Cut(string(source), "export function standardSystemNeeds(")
+	if !ok {
+		t.Fatal("system_from_standard.ts has no standardSystemNeeds")
+	}
+	body, _, _ = strings.Cut(body, "\n}\n")
+	line := func(after string) []string {
+		t.Helper()
+		_, rest, ok := strings.Cut(body, after)
+		if !ok {
+			t.Fatalf("standardSystemNeeds has no %q: teach this test its new shape", after)
+		}
+		rest, _, _ = strings.Cut(rest, "\n")
+		var out []string
+		for _, m := range regexp.MustCompile(`\["([a-z_]+)", "([a-z_]+)"\]`).FindAllStringSubmatch(rest, -1) {
+			out = append(out, m[1]+":"+m[2])
+		}
+		return out
+	}
+	slots := line("const set: (readonly [string, string])[] = ")
+	address := append(slices.Clone(slots), line("return at.address ? ")...)
+	for _, c := range []struct {
+		attaches bool
+		console  []string
+	}{{false, slots}, {true, address}} {
+		var server []string
+		for _, r := range PlanNeeds(c.attaches) {
+			server = append(server, r.String())
+		}
+		if !slices.Equal(c.console, server) {
+			t.Errorf("attaching %v: the console asks for %v, the server for %v", c.attaches, c.console, server)
+		}
 	}
 }

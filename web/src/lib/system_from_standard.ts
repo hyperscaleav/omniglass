@@ -166,6 +166,8 @@ export function systemFromStandardBody(d: StandardSystemDraft): SystemFromStanda
 // no slot is given a product; a product chosen for any slot needs the
 // component set, and an address endpoint:create. The reads the walk offers
 // products from do not block the create: without them every slot stays empty.
+// The server's list is PlanNeeds in internal/storage/plan_rights.go. The Go test
+// TestConsoleNeedsMatchTheRights fails when this one differs from it.
 export function standardSystemNeeds(at: { chosen: boolean; address: boolean }): (readonly [string, string])[] {
   if (!at.chosen) return [["system", "create"]];
   const set: (readonly [string, string])[] = [["system", "create"], ["system", "read"], ["system", "update"], ["component", "create"], ["component", "read"], ["component", "update"]];

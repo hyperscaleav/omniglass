@@ -9,13 +9,14 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// refIDsMany is loadByRef for many references at once: the ids of the rows of
-// tbl each reference names, in any spelling (a uuid, a dotted address, a bare
-// name, which more than one row may go by), before any scope is applied. A
-// reference that names nothing, or is not a reference at all, has no ids. The
-// statements follow the depth of the longest address, not the number of
-// references. A caller must narrow the ids by its own scope before it says
-// anything about them, as resolveRef does.
+// refIDsMany looks up many references in one table at once. For each it gives
+// the ids of the rows it names, as loadByRef does for one. A reference can be a
+// uuid, a dotted address or a bare name, and several rows may share a bare name.
+// One that names nothing has no ids. A longer address takes more queries; more
+// references do not.
+//
+// It does not look at what the caller may see. The caller of this function must
+// drop the ids outside its scope before it says anything about them.
 func refIDsMany(ctx context.Context, q querier, tbl scopeTable, refs []string) (map[string][]string, error) {
 	out := map[string][]string{}
 	var ids, names []string
@@ -144,7 +145,7 @@ func refIDsMany(ctx context.Context, q querier, tbl scopeTable, refs []string) (
 	return out, nil
 }
 
-// refRowsMany runs one of refIDsMany's lookups and hands each row on.
+// refRowsMany runs one lookup query and calls row for each row it returns.
 func refRowsMany(ctx context.Context, q querier, sql string, row func(id, name, above string), args ...[]string) error {
 	in := make([]any, len(args))
 	for i, a := range args {
@@ -161,7 +162,7 @@ func refRowsMany(ctx context.Context, q querier, sql string, row func(id, name, 
 	return nil
 }
 
-// allRefIDs is every id refIDsMany found, once each.
+// allRefIDs lists every id refIDsMany found, each one once.
 func allRefIDs(found map[string][]string) []string {
 	var out []string
 	for _, ids := range found {
