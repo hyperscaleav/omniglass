@@ -455,6 +455,13 @@ telemetry: {
   health_recompute_due: {
     shape: sql_table
   }
+  health_transition: {
+    shape: sql_table
+    id: bigint {constraint: primary_key}
+    component_id: uuid {constraint: foreign_key}
+    location_id: uuid {constraint: foreign_key}
+    system_id: uuid {constraint: foreign_key}
+  }
   log_line: {
     shape: sql_table
     id: bigint {constraint: primary_key}
@@ -1220,6 +1227,9 @@ telemetry.event.outpost_id -> collection.outpost.user_id
 telemetry.event.source_event_id -> telemetry.event.id
 telemetry.event.source_log_line_id -> telemetry.log_line.id
 telemetry.event.system_id -> fleet.system.id
+telemetry.health_transition.component_id -> fleet.component.id
+telemetry.health_transition.location_id -> fleet.location.id
+telemetry.health_transition.system_id -> fleet.system.id
 telemetry.log_line.component_id -> fleet.component.id
 telemetry.metric_block.series_id -> telemetry.metric_series.id
 telemetry.metric_declared.command_id -> telemetry.command.id

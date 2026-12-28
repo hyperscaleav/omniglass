@@ -278,6 +278,12 @@
       "labelled": false
     },
     {
+      "table": "health_transition",
+      "shape": "id only",
+      "reason": "one change to an owner's health (#4170), keyed by its own id, which orders them; read as the owner's history, never named",
+      "labelled": false
+    },
+    {
       "table": "impersonation_session",
       "shape": "id only",
       "labelled": false

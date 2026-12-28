@@ -8099,6 +8099,76 @@
      }
     ]
    },
+   "health_transition": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "bigint",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "ts",
+      "type": "timestamp with time zone",
+      "nullable": false
+     },
+     {
+      "name": "owner_kind",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "location_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "location.id"
+     },
+     {
+      "name": "value",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "cause",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "root_alarm_id",
+      "type": "uuid",
+      "nullable": true
+     }
+    ],
+    "checks": [
+     {
+      "name": "health_transition_cause_check",
+      "expr": "CHECK ((((cause IS NULL) OR (cause = ANY (ARRAY['own'::text, 'impacted'::text]))) AND ((root_alarm_id IS NULL) OR (cause IS NOT NULL))))"
+     },
+     {
+      "name": "health_transition_owner_arc_check",
+      "expr": "CHECK (((num_nonnulls(component_id, system_id, location_id) =\nCASE\n    WHEN (owner_kind = 'fleet'::text) THEN 0\n    ELSE 1\nEND) AND\nCASE owner_kind\n    WHEN 'component'::text THEN (component_id IS NOT NULL)\n    WHEN 'system'::text THEN (system_id IS NOT NULL)\n    WHEN 'location'::text THEN (location_id IS NOT NULL)\n    ELSE true\nEND))"
+     },
+     {
+      "name": "health_transition_owner_kind_check",
+      "expr": "CHECK ((owner_kind = ANY (ARRAY['component'::text, 'system'::text, 'location'::text, 'fleet'::text])))"
+     }
+    ]
+   },
    "log_line": {
     "columns": [
      {

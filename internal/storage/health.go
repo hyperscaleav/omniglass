@@ -23,7 +23,8 @@ import (
 // Two rules carry the whole design.
 //
 // Transition-only recording. Health lands in property, the same
-// transition-only substrate the reachability strip reads: a row is written only
+// transition-only substrate the reachability strip reads, and a component's or a
+// system's lands in health_transition too, where it is kept for good (#4170): a row is written only
 // when the value differs from the last one recorded for that owner. The history
 // is therefore transitions and only transitions, which is what makes "when did this break"
 // answerable weeks later. Writing a row per recompute would bury the transitions in
@@ -766,9 +767,8 @@ func (p *PG) recomputeMovedLocation(ctx context.Context, q txQuerier, moved owne
 	return p.recomputeChain(ctx, q, nil, nil, named)
 }
 
-// recordHealth is the transition-only write, and the reason this slice adds no
-// history table of its own. It writes NOTHING when the computed verdict already
-// matches the last one recorded for this owner.
+// recordHealth is the transition-only write. It writes NOTHING when the computed
+// verdict already matches the last one recorded for this owner.
 //
 // The comparison is INSIDE the insert rather than a read the caller acts on. One
 // statement cannot record a value it did not just compare against, so no future
@@ -783,10 +783,9 @@ func (p *PG) recomputeMovedLocation(ctx context.Context, q txQuerier, moved owne
 // (now()). Two rows written in one transaction would otherwise share a timestamp,
 // and a slow transaction would stamp its transition before transitions that were recorded
 // while it ran, which is exactly backwards for a record whose whole job is saying
-// WHEN something changed. With that, ts and the identity id agree on the order,
-// and the reads below take the id. TODO(#801): the uuidv7 id is still a clock;
-// a stepped wall clock (the #780 root cause) can invert it across transactions,
-// and the durable fix is a DB-assigned sequence like the audit trail's.
+// WHEN something changed. For a component or a system it is never earlier than the
+// owner's last row (recordHealthMany), so ts and the identity id agree on the
+// order even when the server's clock steps back, and the reads below take the id.
 //
 // The first value for an owner is always recorded, even Healthy. An owner whose
 // history starts at its first health-relevant write has a defined beginning; the
