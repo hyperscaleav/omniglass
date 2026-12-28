@@ -307,7 +307,7 @@ func runNowTask(ctx context.Context, out *telemetrySpool, outpost string, runner
 	}
 	// A run now is a poll run like a scheduled one, so it counts in the
 	// endpoint's collection report (#1369), its CPU time too (#1870).
-	report.poll(task.EndpointID, cost, !landedData(dps) && len(faults) > 0)
+	report.ran(task, cost, !landedData(dps) && len(faults) > 0)
 	if ownRequest {
 		for _, f := range faults {
 			if terr, ok := collection.AsTerminal(f); ok {

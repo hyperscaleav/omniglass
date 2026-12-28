@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { api, clearToken, setToken, setUnauthorizedHandler } from "./client";
-import { getCalcRule } from "./api.gen";
+import { getCalcRule, previewDeleteOutpost } from "./api.gen";
+import { describeError } from "../lib/format";
 
 // The global 401 interceptor: a 401 from a PROTECTED route means a session that was
 // valid has ended (expired, reset, locked out), so it fires the registered handler
@@ -206,5 +207,55 @@ describe("client typing", () => {
       return n;
     };
     expect(refused).toBeTypeOf("function");
+  });
+});
+
+// A lost answer is not a refusal (#4185): the request failed with no reply, so
+// a write may have landed. A read saved nothing, so it says less.
+describe("client, when the server does not answer", () => {
+  const READ = "The server could not be reached.";
+  const WRITE = `${READ} This may or may not have been saved. Check before you try again.`;
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  // What the browser does with no network, and with an answer lost on the way.
+  const lost = () => vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))));
+  const words = (p: Promise<unknown>) => p.then(() => "answered", describeError);
+
+  it("says a write may have been saved", async () => {
+    lost();
+    expect(await words(api.POST("/vendors", { body: { name: "x" } as never }))).toBe(WRITE);
+    expect(await words(api.PATCH("/auth/me", { body: {} }))).toBe(WRITE);
+    expect(await words(api.DELETE("/components/{name}", { params: { path: { name: "x" } } }))).toBe(WRITE);
+  });
+
+  it("says the same when the reply is cut off after it started", async () => {
+    const cut = new Response("", { status: 201 });
+    vi.spyOn(cut, "text").mockRejectedValue(new TypeError("network error"));
+    vi.stubGlobal("fetch", vi.fn(async () => cut));
+    expect(await words(api.POST("/vendors", { body: { name: "x" } as never }))).toBe(WRITE);
+  });
+
+  it("does not say so of a read, by GET or by a POST that saves nothing", async () => {
+    lost();
+    expect(await words(api.GET("/vendors"))).toBe(READ);
+    expect(await words(getCalcRule("local", "x"))).toBe(READ);
+    expect(await words(api.POST("/components:renderLabel", { body: { product: "p" } }))).toBe(READ);
+    expect(await words(api.POST("/expressions:validate", { body: {} as never }))).toBe(READ);
+    expect(await words(api.POST("/event-rules:preview", { body: {} as never }))).toBe(READ);
+    expect(await words(previewDeleteOutpost("edge"))).toBe(READ);
+    expect(await words(api.POST("/auth/login", { body: { username: "x", password: "y" } }))).toBe(READ);
+    expect(await words(api.POST("/components/{name}:rename", { params: { path: { name: "x" } }, body: { name: "y", validate_only: true } }))).toBe(READ);
+  });
+
+  it("leaves a read the console called off as it is", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new DOMException("aborted", "AbortError"))));
+    await expect(api.GET("/vendors")).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("leaves a refusal in the server's own words", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ title: "Conflict", status: 409, detail: "vendor name already exists" }, { status: 409 })));
+    const { error } = await api.POST("/vendors", { body: { name: "x" } as never });
+    expect(describeError(error)).toBe("vendor name already exists");
   });
 });

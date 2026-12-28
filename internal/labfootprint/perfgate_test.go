@@ -43,7 +43,7 @@ func cleanRun() ScaleReport {
 		IngestLag:             Quantiles{P95: 900, N: 100},
 		FleetView:             Quantiles{P95: 80, N: 20},
 		Endpoints: &closedloop.EndpointReport{
-			Protocols: []closedloop.EndpointProtocol{{Protocol: "http", Latency: closedloop.Quantiles{P95: 12}}},
+			Protocols: []closedloop.EndpointProtocol{{Protocol: "http", PollRun: closedloop.Quantiles{P95: 12, N: 1000}}},
 			Outposts:  []closedloop.EndpointOutpost{{Outpost: "edge-hq"}},
 			GapTotals: gaps,
 		},
@@ -322,12 +322,12 @@ func TestComparePerfFigureMissingFromEitherSide(t *testing.T) {
 	base := baselineOf(t, runsWith(3, nil))
 	v := ComparePerf(base, runsWith(3, func(_ int, r *ScaleReport) {
 		r.FleetView = Quantiles{}
-		r.Endpoints.Protocols = append(r.Endpoints.Protocols, closedloop.EndpointProtocol{Protocol: "ssh", Latency: closedloop.Quantiles{P95: 30}})
+		r.Endpoints.Protocols = append(r.Endpoints.Protocols, closedloop.EndpointProtocol{Protocol: "ssh", PollRun: closedloop.Quantiles{P95: 30, N: 1000}})
 	}), nil)
 	if f := figureNamed(t, v, "fleet_view_p95_ms"); f.Status != PerfFail || !strings.Contains(f.Note, "not measured") {
 		t.Fatalf("missing figure %s (%q), want fail not measured", f.Status, f.Note)
 	}
-	if f := figureNamed(t, v, "endpoint_latency_p95_ms/ssh"); f.Status != PerfReported {
+	if f := figureNamed(t, v, "poll_run_p95_ms/ssh"); f.Status != PerfReported {
 		t.Fatalf("new figure %s, want reported", f.Status)
 	}
 }
@@ -523,6 +523,10 @@ func TestPerfGateFactsAreTheTables(t *testing.T) {
 		classes[f.Class]++
 		switch f.Class {
 		case ClassExact:
+		case ClassReported:
+			if f.Tolerance != 0 {
+				t.Errorf("%s never gates, yet states a tolerance of %v", f.Family, f.Tolerance)
+			}
 		case ClassCeiling:
 			if f.Tolerance <= 0 || f.Tolerance >= 1 {
 				t.Errorf("%s has a ceiling of %v", f.Family, f.Tolerance)
