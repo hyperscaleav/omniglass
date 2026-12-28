@@ -325,7 +325,8 @@ func (p *PG) learnHealthSwitch(ctx context.Context) {
 }
 
 // A location is rolled up from the RECORDED health of its direct children, the
-// systems placed in it and the locations under it. That is the same answer as
+// systems at it (systemsAt: those inside another with no location of their
+// own too, #4061) and the locations under it. That is the same answer as
 // folding every system in its subtree, because the rollup is worst-wins
 // (health.RollUp) and a child location's recorded verdict is already the fold
 // of its own subtree. So a recompute costs what it touches: one latest row a
@@ -339,7 +340,7 @@ func (p *PG) learnHealthSwitch(ctx context.Context) {
 // nothing.
 
 // locationChild is one direct child of a location as last recorded: a system
-// placed in it or a location under it, with the verdict and cause its health
+// at it or a location under it, with the verdict and cause its health
 // row holds (#3366). A child with no recorded row has never been unhealthy
 // and is not read.
 type locationChild struct {
@@ -348,24 +349,28 @@ type locationChild struct {
 	valued  health.Valued
 }
 
-// locationChildren reads, in one statement, the recorded health of every direct
-// child of the locations ids: the systems placed in each and the locations
-// under each, one latest row a child, by the owner indexes. A location is a
+// locationChildren reads, in two statements however many the locations, the
+// recorded health of every direct child of the locations ids: the systems at
+// each and the locations under each, one latest row a child, by the owner indexes. A location is a
 // batch of one when it is read alone (locationHealthCause).
 func locationChildren(ctx context.Context, q querier, ids []string) ([]locationChild, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
+	places, systems, err := systemsAt(ctx, q, ids, false)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := q.Query(ctx, `
 		with health as (
 			select id from property_type_in_effect() property_type where name = $2
 		), children as (
-			select s.location_id as loc, s.id as child_id, false as is_loc,
+			select s.place as loc, s.id as child_id, false as is_loc,
 			       (select sd.id from property sd
 			         where sd.property_type_id = (select id from health) and sd.system_id = s.id
 			           and sd.instance = '' and sd.provenance = 'calculated'
 			         order by sd.id desc limit 1) as row_id
-			from system s where s.location_id = any($1::uuid[])
+			from unnest($3::uuid[], $4::uuid[]) s(place, id)
 			union all
 			select c.parent_id, c.id, true,
 			       (select ld.id from property ld
@@ -377,7 +382,7 @@ func locationChildren(ctx context.Context, q querier, ids []string) ([]locationC
 		select children.loc::text, children.child_id::text, children.is_loc, pr.value #>> '{}', coalesce(pr.cause, ''), coalesce(pr.root_alarm_id::text, ''), r.raised_at
 		from children join property pr on pr.id = children.row_id
 		left join alarm r on r.id = pr.root_alarm_id
-		order by children.loc, children.is_loc, children.child_id`, ids, healthKey)
+		order by children.loc, children.is_loc, children.child_id`, ids, healthKey, places, systems)
 	if err != nil {
 		return nil, fmt.Errorf("storage: recorded health of the children of %d locations: %w", len(ids), err)
 	}

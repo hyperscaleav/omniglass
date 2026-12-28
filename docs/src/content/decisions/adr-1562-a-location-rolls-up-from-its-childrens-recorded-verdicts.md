@@ -40,3 +40,5 @@ refs: [1562, 1555, 670, 642]
   trigger that changes a location's children has to recompute the chain above them, as every trigger
   already does. The health reads (`SystemHealth`, `LocationHealth`) still compute live from the
   subtree, so a missed trigger costs an edge in the history, never a wrong report.
+- **Amended by [ADR-4061](/developer/architecture/decisions/adr-4061/):** the systems in a location are those with it as their own
+  location, and those inside them with none of their own. No index was added for it.
