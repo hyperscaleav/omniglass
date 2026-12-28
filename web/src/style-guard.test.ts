@@ -84,3 +84,27 @@ describe("button vocabulary", () => {
     expect(offenders, `\n${offenders.join("\n")}\n`).toEqual([]);
   });
 });
+
+// Guard (#4056): a system is drawn with <SubjectIcon kind="system"> (three
+// boxes) everywhere. So each place that draws one uses it, only SubjectIcon draws
+// the boxes itself, and the old grid icon is left for one thing: the heading of a
+// slot in a system's Components list, which is a slot, not a system.
+describe("system icon", () => {
+  const usesOf = (icon: string) =>
+    Object.entries(files)
+      .filter(([path]) => !/\.test\.tsx?$/.test(path) && !path.endsWith("/icons.tsx"))
+      .flatMap(([path, src]) => src.split("\n").flatMap((line) => (new RegExp(`<${icon}\\b|\\{\\s*${icon}\\s*\\}|[?:=]\\s*${icon}\\b`).test(line) ? [path.replace("./", "")] : [])));
+
+  it.each(["OutlineWorkspace", "Outline", "MemberRows", "SystemMap"])("%s draws a system with SubjectIcon", (name) => {
+    expect(files[`./components/${name}.tsx`]?.includes('<SubjectIcon kind="system"'), `${name}.tsx draws no SubjectIcon for a system`).toBe(true);
+  });
+
+  it("draws the three boxes in SubjectIcon only", () => {
+    expect(usesOf("Boxes")).toEqual(["components/SubjectIcon.tsx"]);
+  });
+
+  it("keeps the old grid icon for a slot's heading only", () => {
+    expect(usesOf("LayoutDashboard")).toEqual(["components/MemberRows.tsx"]);
+    expect(files["./components/MemberRows.tsx"]).toMatch(/<LayoutDashboard size=\{16\} \/><\/span>\s*\n[^\n]*g\.label/);
+  });
+});

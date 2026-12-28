@@ -16,6 +16,13 @@ describe("SubjectIcon", () => {
     expect(el.getAttribute("data-subject")).toBe("system");
   });
 
+  it("takes its parent's color when asked, and its own otherwise (#4056)", () => {
+    const host = document.createElement("div");
+    render(() => <SubjectIcon kind="system" color="inherit" />, host);
+    expect((host.querySelector("[data-subject]") as HTMLElement).style.color).toBe("");
+    expect((mount("system").querySelector("[data-subject]") as HTMLElement).style.color).toContain("--og-subject-system");
+  });
+
   it("is labelled Component for a component", () => {
     const el = mount("component").querySelector("[role=img]")!;
     expect(el.getAttribute("aria-label")).toBe("Component");

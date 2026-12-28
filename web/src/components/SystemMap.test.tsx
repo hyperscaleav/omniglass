@@ -171,6 +171,18 @@ describe("a child system on the map (#3645)", () => {
     marker.click();
     expect(opened).toEqual([["system", "s-a"]]);
   });
+
+  it("is drawn with the system mark, a component with its type icon (#4056)", () => {
+    boxWidth = 600;
+    const comp: MapMarker = { x: 0.2, y: 0.2, slot: "mic", slotLabel: "Mic", position: 1, occupant: { name: "mic-1", componentId: "c-mic-1", down: false } };
+    render(() => <SystemMap decl={decl} markers={[kid, comp]} member={{ ...member, label: (_, n) => n, system: () => ({ label: "Half A", health: "outage" }) }} onOpen={() => {}} />);
+    expect(screen.getByTestId("mapmarker-half-1").querySelector('[data-subject="system"]')).toBeTruthy();
+    expect(screen.getByTestId("mapmarker-mic-1").querySelector("[data-subject]")).toBeNull();
+    // The map says health by color, so the mark takes its parent's color: a system in outage is red, not blue.
+    const glyph = screen.getByTestId("mapmarker-half-1").querySelector("[data-glyph]")!;
+    expect(glyph.getAttribute("class")).toContain("text-error");
+    expect((glyph.querySelector("[data-subject]") as HTMLElement).style.color).toBe("");
+  });
 });
 
 // A service fills a slot and has no row in the system (#3756). One the reader may

@@ -1,7 +1,8 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { Dynamic } from "@solidjs/web";
 import Popover from "./ui/Popover";
-import { CircleCheck, LayoutDashboard, OctagonX, Plus, TriangleAlert, resolveIcon } from "./icons";
+import { CircleCheck, OctagonX, Plus, TriangleAlert, resolveIcon } from "./icons";
+import SubjectIcon from "./SubjectIcon";
 import type { ComponentGroup, ComponentRow, Lights, LocationNode } from "../lib/outline";
 import { isOpenable, NO_COMPONENTS, looseOf, wornSystem } from "../lib/outline";
 import { HEALTH_HUE, type HealthState } from "../lib/health";
@@ -305,7 +306,7 @@ export default function Outline(props: {
                   })()}
                 </Show>
                 <Show when={r().kind === "group"}>
-                  <span class="flex-none text-faint"><LayoutDashboard size={16} /></span>
+                  <span class="flex flex-none"><SubjectIcon kind="system" size={16} /></span>
                   <OutlineName kind="group" label={(r() as { group: ComponentGroup }).group.system!.label} />
                 </Show>
                 <Show when={r().kind === "component"}>
