@@ -110,6 +110,91 @@ func TestQueryCostOfAnOutageMovingTheAlarmsBelowIt(t *testing.T) {
 	})
 }
 
+// An access switch's alarm waits to be sent, with a fleet of quiet alarms under
+// it, while the core switch above it is out (#3741): its delivery puts it under
+// the core's, and marks the ones under it for the sweep. They are not locked.
+func TestQueryCostOfDeliveringAnAlarmWithAlarmsUnderIt(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "deliver an alarm that gets a new root, with alarms under it",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw := queuedAboveFleet(t, db, items)
+			return func() error { return deliverUnsent(gw) }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var marks, under int
+			if err := db.Conn.QueryRow(context.Background(), `select (select count(*) from alarm_root_recheck_due), (select count(*) from alarm a join alarm r on r.id = a.root_alarm_id
+				join component c on c.id = r.component_id where c.name = 'access')`).Scan(&marks, &under); err != nil {
+				t.Fatal(err)
+			}
+			if marks != items || under != items {
+				t.Errorf("delivery marked %d components and left %d alarms where they were, want %d of each", marks, under, items)
+			}
+		},
+	})
+}
+
+// The sweep after that delivery moves the alarms it marked.
+func TestQueryCostOfMovingTheAlarmsADeliveryMarked(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "check the alarms a delivery marked",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw := queuedAboveFleet(t, db, items)
+			if err := deliverUnsent(gw); err != nil {
+				t.Fatal(err)
+			}
+			return func() error { return gw.ExportRecheckRoots(context.Background()) }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var under int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from alarm a join alarm r on r.id = a.root_alarm_id
+				join component c on c.id = r.component_id where c.name = 'core'`).Scan(&under); err != nil {
+				t.Fatal(err)
+			}
+			if under != items+1 {
+				t.Errorf("%d alarms are under the core switch's, want %d", under, items+1)
+			}
+		},
+	})
+}
+
+// queuedAboveFleet is a core switch and an access switch below it, both out,
+// and items components behind the access switch, their alarms quiet under its
+// alarm. That one names no root yet and its raise is queued.
+func queuedAboveFleet(t testing.TB, db *querycost.DB, items int) *storage.PG {
+	t.Helper()
+	gw := db.Gateway(t)
+	if err := seed.Run(context.Background(), gw); err != nil {
+		t.Fatal(err)
+	}
+	db.Exec(t, `insert into component (name, product_id) select n, (select id from product limit 1) from unnest(array['core', 'access']) n`)
+	db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+	db.Exec(t, `insert into component_dependency (component_id, upstream_id, kind)
+		select c.id, u.id, 'path' from component c join component u on u.name = case when c.name = 'access' then 'core' else 'access' end
+		where c.name = 'access' or c.name like 'leaf-%'`)
+	for _, name := range []string{"core", "access", "leaf-%"} {
+		db.Exec(t, unreachableSQL, name)
+	}
+	db.Exec(t, `update alarm set root_alarm_id = (select a.id from alarm a join component c on c.id = a.component_id where c.name = 'access')
+		where component_id in (select id from component where name like 'leaf-%')`)
+	db.Exec(t, `insert into notification (alarm_id, component_id, rule_name, type_name, transition, subject, text, target_name, channel, status)
+		select a.id, a.component_id, 'r', 'alarm-raised', 'raised', 'down', 'down', 'ops-chat', 'webhook', 'queued'
+		from alarm a join component c on c.id = a.component_id where c.name = 'access'`)
+	return gw
+}
+
+// deliverUnsent takes the one queued notification, which must not be sent.
+func deliverUnsent(gw *storage.PG) error {
+	took, err := gw.DeliverNext(context.Background(), func(context.Context, storage.NotificationSend) storage.SendResult {
+		return storage.SendResult{Reason: "a caused alarm's raise was sent"}
+	})
+	if err == nil && !took {
+		err = fmt.Errorf("nothing was queued")
+	}
+	return err
+}
+
 // landRecordsPath lands one batch of a service's records, one value of each
 // lane per record: the ingest path every UCC platform poll and webhook takes
 // (#3633). Half the records are about components and half about systems. With

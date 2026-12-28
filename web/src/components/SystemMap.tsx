@@ -5,7 +5,8 @@ import Tooltip from "./ui/Tooltip";
 import { fitMarkers, layoutMarkers, type MapMarker, type Rect, type StandardMapDecl } from "../lib/system_map";
 import { healthHue } from "../lib/health";
 import type { MemberContext } from "../lib/detail";
-import { CircleDashed, LayoutDashboard, resolveIcon } from "./icons";
+import { CircleDashed, resolveIcon } from "./icons";
+import SubjectIcon from "./SubjectIcon";
 import Eyebrow from "./Eyebrow";
 
 // The room, top-down (#791, ADR-0128): the standard's declared positions
@@ -181,7 +182,7 @@ export default function SystemMap(props: {
                       }
                     >
                       <span data-glyph class={`inline-flex ${healthHue(memberHealth(), occ().down)}`}>
-                        <Dynamic component={kind() === "system" ? LayoutDashboard : resolveIcon(props.member?.icon(id()))} size={18} />
+                        {kind() === "system" ? <SubjectIcon kind="system" size={18} color="inherit" /> : <Dynamic component={resolveIcon(props.member?.icon(id()))} size={18} />}
                       </span>
                       <Show when={placed().label}>
                         {(b) => (

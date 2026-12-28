@@ -8,7 +8,8 @@ import ListShell from "./ListShell";
 import Eyebrow from "./Eyebrow";
 import Button from "./Button";
 import Outline, { DetailText, HealthSlots, OUTLINE_COLS, NARROW_HIDDEN, OUTLINE_FRAME, WIDE_ONLY, type AddKind, type OpenTarget } from "./Outline";
-import { LayoutDashboard, Plus, resolveIcon } from "./icons";
+import { Plus, resolveIcon } from "./icons";
+import SubjectIcon from "./SubjectIcon";
 import { can, canFleet, useMe } from "../lib/auth";
 import { useBlades } from "../lib/blades";
 import { useDrawerAddress } from "../lib/drawer_address";
@@ -486,7 +487,7 @@ function Results(props: { entries: OutlineEntry[]; outlineRoots: LocationNode[];
       <For each={props.entries} keyed={(e) => `${e.kind}:${e.id}`}>
         {(e) => {
           const location = () => (e().kind === "location" ? findLocation(props.outlineRoots, e().id) : undefined);
-          const Icon = () => (e().kind === "system" ? LayoutDashboard : resolveIcon(location()?.icon || (e().kind === "component" ? "box" : "map-pin")));
+          const Icon = () => resolveIcon(location()?.icon || (e().kind === "component" ? "box" : "map-pin"));
           const nameKind = (): NameKind => e().kind;
           return (
             <Tooltip as="li"
@@ -501,7 +502,7 @@ function Results(props: { entries: OutlineEntry[]; outlineRoots: LocationNode[];
               }}
             >
               <span class="col-span-2 flex min-w-0 items-center gap-2 pr-4 @max-[40rem]:col-span-1">
-                <span class="flex-none text-faint"><Dynamic component={Icon()} size={16} /></span>
+                <span class="flex flex-none">{e().kind === "system" ? <SubjectIcon kind="system" size={16} /> : <span class="text-faint"><Dynamic component={Icon()} size={16} /></span>}</span>
                 <span class="flex min-w-0 items-baseline">
                   <Show when={e().name}>
                     {(name) => (

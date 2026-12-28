@@ -53,10 +53,12 @@ func TestSSOSignsInThroughARealDexProvider(t *testing.T) {
 	owner := bootstrapOwnerTok(t, ctx, gw)
 
 	// Dex learns its issuer from the port it is mapped to, so it waits for its
-	// config, which is written once the port is known.
+	// config, which is written once the port is known. It waits for a second
+	// file, copied in after the config: a copy creates a file before it fills
+	// it, and Dex quits on an empty config.
 	ctr, err := testcontainers.Run(ctx, lab.DexImage,
 		testcontainers.WithExposedPorts("5556/tcp"),
-		testcontainers.WithEntrypoint("sh", "-c", "until [ -f /tmp/dex.yaml ]; do sleep 0.1; done; exec dex serve /tmp/dex.yaml"),
+		testcontainers.WithEntrypoint("sh", "-c", "until [ -f /tmp/dex.ready ]; do sleep 0.1; done; exec dex serve /tmp/dex.yaml"),
 	)
 	testcontainers.CleanupContainer(t, ctr)
 	if err != nil {
@@ -73,7 +75,10 @@ func TestSSOSignsInThroughARealDexProvider(t *testing.T) {
 	if err := ctr.CopyToContainer(ctx, []byte(cfg), "/tmp/dex.yaml", 0o644); err != nil {
 		t.Fatalf("write dex config: %v", err)
 	}
-	waitForDiscovery(t, issuer)
+	if err := ctr.CopyToContainer(ctx, nil, "/tmp/dex.ready", 0o644); err != nil {
+		t.Fatalf("tell dex its config is whole: %v", err)
+	}
+	waitForDiscovery(t, ctr, issuer)
 
 	// Dex listens on plain http on loopback: the allow list names it, which
 	// is the only way the egress contract reaches either.
@@ -119,7 +124,7 @@ func TestSSOSignsInThroughARealDexProvider(t *testing.T) {
 	}
 }
 
-func waitForDiscovery(t *testing.T, issuer string) {
+func waitForDiscovery(t *testing.T, ctr testcontainers.Container, issuer string) {
 	t.Helper()
 	deadline := time.Now().Add(60 * time.Second)
 	for time.Now().Before(deadline) {
@@ -132,7 +137,12 @@ func waitForDiscovery(t *testing.T, issuer string) {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	t.Fatalf("dex never served discovery at %s", issuer)
+	var said []byte
+	if logs, err := ctr.Logs(context.Background()); err == nil {
+		said, _ = io.ReadAll(logs)
+		_ = logs.Close()
+	}
+	t.Fatalf("dex never served discovery at %s; it said:\n%s", issuer, said)
 }
 
 func dexJar(t *testing.T) *cookiejar.Jar {

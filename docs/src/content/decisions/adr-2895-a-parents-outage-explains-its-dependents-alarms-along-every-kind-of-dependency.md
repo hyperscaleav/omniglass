@@ -1,9 +1,9 @@
 ---
 title: "A parent's outage explains its dependents' alarms, along every kind of dependency"
 date: 2026-12-03
-status: "Accepted, amended (#3697, #3737)"
+status: "Accepted, amended (#3697, #3737, #3741)"
 summary: "A fourth dependency kind, signal, says a component's function depends on its upstream, with a role (media, audio, control) for wording; it holds nothing. An alarm whose upstream (any kind, transitively) is in outage is consequential (since #3737, only where that cause is defined): it names its root alarm (the nearest upstream in outage, a chain flattened to one root), stays its own row, and its notifications are written suppressed with a neutral reason, the root named at read time within the reader's scope, its clear only when its raise was. When the root clears, a consequence that cleared closes quietly, and one still failing once its rule's fire sustain has run since is promoted to a root and notifies. Health is severity plus a cause: each recorded transition carries own or impacted and the root it sits under, which is what #2607's availability reads."
-refs: [2895, 3099, 3100, 3101, 3102, 3108, 2607, 1648, 1652, 2875, 1318, 2927]
+refs: [2895, 3099, 3100, 3101, 3102, 3108, 2607, 1648, 1652, 2875, 1318, 2927, 3741]
 ---
 
 - **Date:** 2026-12-03 | **Status:** Accepted | **Pages:** [core entities](/concepts/fleet/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits), [alarms and actions](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms), [health](/concepts/health-and-alarms/health/#health-carries-its-cause), [alarms](/user-guide/daily-work/alarms/#one-outage-not-a-storm)
@@ -122,3 +122,6 @@ refs: [2895, 3099, 3100, 3101, 3102, 3108, 2607, 1648, 1652, 2875, 1318, 2927]
   ([ADR-3737](/developer/architecture/decisions/adr-3737/)). An alarm raised by hand now always stands
   alone, so point 6's "a hand-raised one is due at the root's clear" no longer applies.
 - **Amended (2026-12-18, #3633):** point 5 no longer holds as written. A root whose component the reader may not read is named by that component's name and label alone, with no id, message or times, and the console shows it as plain text ([ADR-3633](/developer/architecture/decisions/adr-3633/)).
+- **Amended (2026-12-28, #3741):** point 3's flattening can miss an alarm another transaction holds. When an open alarm gets a
+  new root and others still name it, their components are marked for the root check the rule sweep already runs, and
+  they name the new root after it. They are not moved in the same step, so delivery locks no more alarm rows than before.
