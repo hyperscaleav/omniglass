@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
@@ -199,7 +200,7 @@ func TestEverySurfaceNamesTheKindThatActed(t *testing.T) {
 			if snapshot != k.want {
 				t.Errorf("the audit write denormalized %q, want %q: the trail survives a purge on this column alone", snapshot, k.want)
 			}
-			entries, err := gw.ListAuditLog(ctx, storage.AuditFilter{Verb: "login"})
+			entries, err := gw.ListAuditLog(ctx, storage.AuditFilter{Verb: "login"}, scope.Set{All: true})
 			if err != nil {
 				t.Fatalf("list the audit log: %v", err)
 			}

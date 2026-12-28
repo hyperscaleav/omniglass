@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/auth"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
@@ -60,7 +61,7 @@ func TestTokenMintAndRevokeAreAudited(t *testing.T) {
 
 	rows := func(verb string) []storage.AuditEntry {
 		t.Helper()
-		out, err := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: "credential", Verb: verb, Limit: 50})
+		out, err := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: "credential", Verb: verb, Limit: 50}, scope.Set{All: true})
 		if err != nil {
 			t.Fatalf("list %s: %v", verb, err)
 		}

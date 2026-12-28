@@ -148,8 +148,12 @@ func (s Set) AdmitsPlacement(locChain []string) bool {
 // grant also reaches across tiers for system, component and endpoint read and
 // create, endpoint run (#3873), and simulation read and update (ADR-4076)
 // (crossTierLocation): its root lands in LocationIDs.
-func Resolve(grants []Grant, idx rbac.RoleIndex, resource, action string) Set {
+//
+// tier is the rest of a deeper permission: Resolve(..., "audit", "read", "admin")
+// counts only the grants that carry audit:read:admin, not a plain audit:read.
+func Resolve(grants []Grant, idx rbac.RoleIndex, resource, action string, tier ...string) Set {
 	kinds := applicableKinds(resource)
+	permission := append([]string{resource, action}, tier...)
 	// subtree_excl_root narrows only the modify actions; read and create-placement
 	// keep the root so the holder can see the scope boundary and place children
 	// under it. self is the root row for read/update/delete but NOT create: a
@@ -165,7 +169,7 @@ func Resolve(grants []Grant, idx rbac.RoleIndex, resource, action string) Set {
 	crossTier := crossTierLocation(resource, action)
 	locSeen := map[string]bool{}
 	for _, g := range grants {
-		if !idx.Flatten([]string{g.Role}).Allows(resource, action) {
+		if !idx.Flatten([]string{g.Role}).Allows(permission...) {
 			continue // the role does not carry this action: the over-permit fix
 		}
 		if g.ScopeKind == "all" {
@@ -409,4 +413,10 @@ func applicableKinds(resource string) map[string]bool {
 // registration test fails make test on any gated permission naming one.
 func Registered(resource string) bool {
 	return len(applicableKinds(resource)) > 0
+}
+
+// FleetWide reports whether resource is registered as fleet-wide: no tier
+// contains it, so only an all-scoped grant confers it.
+func FleetWide(resource string) bool {
+	return applicableKinds(resource)["all"]
 }

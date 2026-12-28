@@ -5,12 +5,13 @@ sidebar:
   order: 103
 ---
 
-**Admin > Audit** (with `audit:read:admin`, so **administrators and owners** only) is the read-only audit trail:
+**Admin > Audit** (with `audit:read:admin`, so **administrators and owners** of the whole fleet only) is the read-only audit trail:
 every privileged action and every sign-in, newest first, each with when it happened, who did it, the action,
 and the resource. An action taken while impersonating shows the **real administrator** as the actor, with an
 `as <account>` tag naming the user whose identity they assumed (for example `admin as bob`), so
 accountability lands on the human who acted and impersonation never hides them. A read-only user (a viewer) does not
 see this page: the audit trail is admin-level information, so a plain "read everything" grant does not open it.
+The log covers the whole fleet, so the role must too: an administrator of one location does not see this page.
 Failed sign-ins on a real account show as **login failed** (and a sign-in to a disabled account as **login
 denied**), so you can spot a brute-force attempt; attempts on usernames that do not exist are not recorded.
 
