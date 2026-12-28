@@ -1,9 +1,14 @@
 package storage
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
+	"regexp"
+	"strings"
 	"testing"
 
+	"github.com/hyperscaleav/omniglass/internal/rbac"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 )
 
@@ -32,5 +37,56 @@ func TestEveryPlanScopeHasItsRight(t *testing.T) {
 		if f := typ.Field(i); f.Type == reflect.TypeFor[scope.Set]() && filled[f.Name] == "" {
 			t.Errorf("PlanScopes.%s has no right in planRights: the write would use a scope the check never asks", f.Name)
 		}
+	}
+}
+
+// TestDocsReachTableMatchesTheRights (#3306): the identity and access page's
+// "What a create needs to reach" table names the permissions the list holds,
+// no more and no fewer, and says "reaches" for a location's grant exactly
+// where scope.Resolve gives one that reach.
+func TestDocsReachTableMatchesTheRights(t *testing.T) {
+	t.Parallel()
+	page, err := os.ReadFile(filepath.Join("..", "..", "docs", "src", "content", "docs", "concepts", "access", "identity-access.mdx"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, ok := strings.Cut(string(page), "#### What a create needs to reach\n")
+	if !ok {
+		t.Fatal("the page has no section \"What a create needs to reach\"")
+	}
+	documented := map[string]bool{} // permission to whether a location's grant reaches
+	permission := regexp.MustCompile("`([a-z_]+:[a-z_]+)`")
+	inTable := false
+	for line := range strings.Lines(section) {
+		if !strings.HasPrefix(line, "|") {
+			if inTable {
+				break
+			}
+			continue
+		}
+		inTable = true
+		cells := strings.Split(line, "|")
+		if len(cells) != 5 {
+			t.Fatalf("a row of the table has %d cells, want 3: %s", len(cells)-2, line)
+		}
+		for _, m := range permission.FindAllStringSubmatch(cells[1], -1) {
+			documented[m[1]] = strings.TrimSpace(cells[3]) == "reaches"
+		}
+	}
+	for _, r := range PlanNeeds(true) {
+		says, ok := documented[r.String()]
+		if !ok {
+			t.Errorf("the table leaves out %s, which the create needs", r)
+			continue
+		}
+		delete(documented, r.String())
+		idx := rbac.RoleIndex{"r": {ID: "r", Permissions: []string{r.String()}}}
+		set := scope.Resolve([]scope.Grant{{Role: "r", ScopeKind: "location", ScopeID: "l"}}, idx, r.Resource, r.Action)
+		if reaches := len(set.LocationIDs) > 0; reaches != says {
+			t.Errorf("a location's grant of %s reaches the systems and components there: %v, but the table says %v", r, reaches, says)
+		}
+	}
+	for p := range documented {
+		t.Errorf("the table names %s, which the create does not need", p)
 	}
 }

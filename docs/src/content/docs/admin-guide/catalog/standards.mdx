@@ -601,9 +601,11 @@ refused naming the slot. Leave a slot out and it lands empty, with a Warning on 
 the answer lists it under `empty_slots`. Of a choice, fill one alternate's slots. An address per
 component in a slot's `attach` (with an `outpost`) attaches it as it lands. The standard must be one you
 hold. The console's **From a standard** is this walk, each single pin chosen for you to start from.
-Given slots, the create needs `system:create`, `system:read`, `system:update`, `component:create` and
-`component:update`, plus `endpoint:create` to attach
-([ADR-3287](/developer/architecture/decisions/adr-3287/)).
+Given slots, the create needs `system:create`, `system:read`, `system:update`, `component:create`,
+`component:read` and `component:update`, plus `endpoint:create` to attach
+([ADR-3287](/developer/architecture/decisions/adr-3287/)). Each must
+[reach the system and its components](/concepts/access/identity-access/#what-a-create-needs-to-reach);
+one that does not is refused by name before anything is written.
 
 **A component that cannot fill the slot is refused, and told why.** Assigning a display to a slot that
 accepts `video-bar` fails with a message naming both parties:
