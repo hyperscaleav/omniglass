@@ -32,6 +32,10 @@ type CatalogSnapshot struct {
 	// Endpoints are the keys an endpoint check lands on the components it
 	// reaches.
 	Endpoints []SnapshotEndpoint
+	// Platform is the install's own system: the server and outpost
+	// components the platform lands its keys on, in no slot. Its work is the
+	// install's once, however many systems it holds.
+	Platform SnapshotStandard
 }
 
 // SnapshotKey is one key a product reports and how its values move: how
@@ -131,7 +135,8 @@ const togetherLabel = "together"
 // BuildCatalogStandards turns a snapshot into one CatalogStandard per
 // standard, by name.
 //
-//   - A slot of Count components is Count members, each reporting its
+//   - A slot of Count components is Count members (in no slot when it has no
+//     name), each reporting its
 //     product's keys and carrying every component rule bound to one of them.
 //   - An endpoint check reaches a share of the components. Each member
 //     carries it with its rates and faults scaled by that share, so its work,
@@ -152,10 +157,22 @@ func BuildCatalogStandards(snap CatalogSnapshot) map[string]CatalogStandard {
 	return out
 }
 
+// BuildPlatformStandard is the install's own system as the estimator reads
+// it: its work is the install's, once, not each system's.
+func BuildPlatformStandard(snap CatalogSnapshot) CatalogStandard {
+	products := make(map[string]SnapshotProduct, len(snap.Products))
+	for _, p := range snap.Products {
+		products[p.Name] = p
+	}
+	return buildStandard(snap.Platform, products, snap)
+}
+
 func buildStandard(s SnapshotStandard, products map[string]SnapshotProduct, snap CatalogSnapshot) CatalogStandard {
 	var st CatalogStandard
 	for _, sl := range s.Slots {
-		st.Slots = append(st.Slots, CatalogSlot{Name: sl.Name, Quorum: sl.Quorum})
+		if sl.Name != "" {
+			st.Slots = append(st.Slots, CatalogSlot{Name: sl.Name, Quorum: sl.Quorum})
+		}
 		for range sl.Count {
 			st.Members = append(st.Members, buildMember(sl.Name, products[sl.Product], snap))
 		}

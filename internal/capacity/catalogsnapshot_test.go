@@ -181,3 +181,26 @@ func TestEachStandardComesOutByName(t *testing.T) {
 		t.Fatalf("%+v", out)
 	}
 }
+
+// The install's own system holds its platform components in no slot: a fault
+// of one opens the platform rule of its effect there, and its work is the
+// install's once.
+func TestThePlatformSystemHoldsItsComponentsInNoSlot(t *testing.T) {
+	t.Parallel()
+	snap := CatalogSnapshot{
+		Products:       []SnapshotProduct{{Name: "server", Keys: []SnapshotKey{{Key: "checkin-age", Lane: LaneMetric, SamplesPerS: 1.0 / 30, Fault: snapFault}}}},
+		ComponentRules: []SnapshotComponentRule{{Name: "outpost-silent", Key: "checkin-age", Fires: true, Effect: EffectOutage}},
+		PlatformRules:  []SnapshotPlatformRule{{Name: "component-outage", Alarm: EffectOutage}},
+		Platform:       SnapshotStandard{Name: "platform", Slots: []SnapshotSlot{{Product: "server", Count: 1}}},
+	}
+	st := BuildPlatformStandard(snap)
+	if len(st.Slots) != 0 || len(st.Members) != 1 || st.Members[0].Slot != "" {
+		t.Fatalf("%+v", st)
+	}
+	o := plain
+	o.AlarmsMarkSystems = true
+	w := EstimateCatalogWork(st, o)
+	wantNear(t, "members in slots", w.Members, 0)
+	wantNear(t, "component transitions", w.ComponentEvent.Transitions, 2.0/1000)
+	wantNear(t, "system transitions", w.SystemEvent.Transitions, 2.0/1000)
+}
