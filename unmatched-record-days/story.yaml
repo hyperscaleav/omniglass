@@ -1,0 +1,17 @@
+title: Choose how long a lost record stays listed
+description: The new setting for how long a record nothing has been heard of stays on a service's unmatched list.
+steps:
+  - goto: /settings
+    caption: Settings. Retention has a new window, seven days by default.
+  - click: { role: button, name: Edit, exact: true }
+    caption: Edit the settings.
+  - click: 'input[aria-label="unmatched_record_days"]'
+    caption: The new window sits with the other retention windows.
+  - press: Backspace
+    caption: Clear the seven.
+  - type: { target: 'input[aria-label="unmatched_record_days"]', text: "14" }
+    caption: Keep quiet records listed for two weeks.
+  - click: { role: button, name: Save }
+    caption: Save it.
+  - wait: { text: retention.unmatched_record_days saved, timeout: 10000 }
+    caption: Saved. The hourly clean-up uses it from its next pass.
