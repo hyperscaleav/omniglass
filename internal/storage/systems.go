@@ -1553,8 +1553,12 @@ func (p *PG) moveSystemOnce(ctx context.Context, actorID, name string, move Syst
 			return nil, err
 		}
 	}
+	// The rules read again below can move health, and so does the move itself:
+	// one recompute at the end, over both, so the health locks are taken once
+	// in their order (#3489).
+	hctx, deferred := deferHealth(ctx)
 	if !sameOptional(before.ParentID, after.ParentID) || !sameOptional(before.LocationID, after.LocationID) {
-		if err := p.ownersMoved(ctx, tx, nil, []string{after.ID}); err != nil {
+		if err := p.ownersMoved(hctx, tx, nil, []string{after.ID}); err != nil {
 			return nil, err
 		}
 	}
@@ -1572,9 +1576,12 @@ func (p *PG) moveSystemOnce(ctx context.Context, actorID, name string, move Syst
 			// systemConfig.afterDelete for the same shape).
 			left = append(left, *before.LocationID)
 		}
-		if err := p.recomputeMovedSystem(ctx, tx, after.ID, left...); err != nil {
+		if err := p.recomputeMovedSystem(hctx, tx, after.ID, left...); err != nil {
 			return nil, err
 		}
+	}
+	if err := deferred.flush(ctx, p, tx); err != nil {
+		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit move system: %w", err)
