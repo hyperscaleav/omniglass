@@ -404,9 +404,12 @@ test.describe("operator console", () => {
     await rowOf(buildingLabel).click();
     await expect(page.locator("aside[data-blade]")).toHaveAttribute("aria-labelledby", `blade-title-system-${systemId}`);
 
-    // Its address lands on that system's view (#872): one view per system,
-    // titled by the location, the place a card of context.
+    // Its address opens the location all the same (#4154), which lists the one
+    // system there; that card opens the system.
     await page.goto(`/web/locations/${buildingId}`);
+    await expect(page.getByTestId("location-subject")).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/web/locations/${buildingId}$`));
+    await page.getByTestId(`system-summary-${systemId}`).click();
     await page.waitForURL(new RegExp(`/web/systems/${systemId}$`));
     // The title is the location's label, with the system's own name beside it
     // since the label alone does not name the system (#3314).

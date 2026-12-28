@@ -11,7 +11,7 @@ steps:
   - click: { role: button, name: Expand Main in Branch Office 01, exact: true }
     caption: Open the building. Mille Lacs is a room on its second floor.
   - click: { role: treeitem, name: Mille Lacs }
-    caption: The room holds one system, so its row opens that system.
+    caption: It holds one system, so its row opens that system.
   - wait: { role: dialog, name: Mille Lacs }
     caption: The system's panel names the location it sits in.
   - click: 'aside[data-blade] [data-testid=location-card] >> role=link[name="Mille Lacs"]'
