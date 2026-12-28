@@ -238,6 +238,64 @@ func TestAnOlderInstallsLocationHealthIsPutRightAtStart(t *testing.T) {
 	n.outAt(t, "the server started", "north-r1", "north-b", "north")
 }
 
+// An older server beside a new one moves an inner system that is down, and does
+// not recompute the location it left (#4061). Nothing at that location is inside
+// another any more, and the next server to start still puts it right.
+func TestALocationAnOlderServerLeftInOutageIsPutRightAtStart(t *testing.T) {
+	t.Parallel()
+	n := newNestedFixture(t)
+	n.down(t, "lights")
+	n.outAt(t, "lights went down", "north-r1", "north-b", "north")
+	// The older server's move: the row, and no location's health.
+	if _, err := n.conn.Exec(n.ctx, `update system set parent_id = $1 where name = 'stage'`, n.ids["annex"]); err != nil {
+		t.Fatal(err)
+	}
+	gw, err := storage.NewPG(n.ctx, n.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	if _, err := gw.CalcTick(n.ctx); err != nil {
+		t.Fatal(err)
+	}
+	n.outAt(t, "the server started", "south-r1", "south-b", "south")
+}
+
+// A system made inside one that is on the move waits for the move, so it is at
+// the new place, and its health is counted there. If it did not wait, the move
+// would hold no lock on it, and an alarm on it could be recorded at the location
+// left and nowhere else.
+func TestASystemMadeInsideOneOnTheMoveWaitsForIt(t *testing.T) {
+	t.Parallel()
+	n := newNestedFixture(t)
+	h := newLockHolder(t, n.dsn)
+	h.lock(n.ctx, t, "health/system/"+n.ids["lights"])
+	moved, made := make(chan error, 1), make(chan error, 1)
+	south := "south-r1"
+	go func() {
+		_, err := n.gw.MoveSystem(n.ctx, "", "hall", storage.SystemMove{LocationName: &south}, n.all, n.all, n.all)
+		moved <- err
+	}()
+	h.awaitWaiter(t, "health/system/"+n.ids["lights"], moved)
+	var spot *storage.System
+	go func() {
+		hall := "hall"
+		var err error
+		spot, err = n.gw.CreateSystem(n.ctx, "", storage.SystemSpec{Name: "spot", ParentName: &hall}, n.all, n.all, n.all)
+		made <- err
+	}()
+	h.awaitWaiter(t, "label/recompute", made)
+	h.commit(n.ctx, t)
+	for what, done := range map[string]chan error{"the move": moved, "the create": made} {
+		if err := <-done; err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+	}
+	n.ids["spot"] = spot.ID
+	n.down(t, "spot")
+	n.outAt(t, "spot went down", "south-r1", "south-b", "south")
+}
+
 // Two servers at once: the inner system goes down and comes back on one while
 // the outer one moves on the other. Whichever commits first, the location the
 // inner system ends at has its health and the one it left does not, and neither
@@ -280,7 +338,7 @@ func TestAnInnerSystemsHealthAndItsOutersMoveNeverCross(t *testing.T) {
 				_, err := other.MoveSystem(n.ctx, "", "hall", storage.SystemMove{LocationName: &to}, n.all, n.all, n.all)
 				return err
 			},
-			// The rooms beside them, on both servers, under the same campuses.
+			// The systems beside them, on both servers, under the same campuses.
 			func() error { return n.gw.ExportRecompute(n.ctx, []string{n.ids["annex"], n.ids["stage"]}, nil) },
 			func() error { return other.ExportRecompute(n.ctx, []string{n.ids["lights"], n.ids["annex"]}, nil) },
 		)

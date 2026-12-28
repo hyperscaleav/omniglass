@@ -334,7 +334,8 @@ a Warning no longer degrades it, and a component in no slot now moves its system
 
 An older release left a system inside another out of its location's health, so an upgraded install can
 hold a location recorded healthy over a system that is down. Each time a server starts, it works out
-the health of every location with such a system in it, and of the locations above it, once. Where the
+once the health of every location with such a system in it, of every location recorded as less than
+healthy, and of the locations above them. Where the
 last recorded health is wrong, it records a new transition at that time. It changes no row already in
 the history, so the time before the upgrade still reads as it was recorded. While an older server still
 runs beside a new one, it can record the old answer again, and the next start puts it right.

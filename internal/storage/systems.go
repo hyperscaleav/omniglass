@@ -745,6 +745,17 @@ func (p *PG) createSystemTx(ctx context.Context, tx pgx.Tx, actorID string, spec
 		}
 	}
 
+	// A system inside another with no location of its own is where the outer one
+	// is, so it waits for a move of any system above it, which holds this lock to
+	// its commit: the move carries every system already there, and this one is
+	// either among them or made at the new place (#4061, recomputeMovedSystem).
+	// Before any row of its own, as a move takes it.
+	if spec.ParentName != nil && spec.LocationName == nil {
+		if err := lockLabelRecompute(ctx, tx); err != nil {
+			return nil, err
+		}
+	}
+
 	var parentID *string
 	if spec.ParentName == nil {
 		// A root is placed by its location alone (see createComponentTx).

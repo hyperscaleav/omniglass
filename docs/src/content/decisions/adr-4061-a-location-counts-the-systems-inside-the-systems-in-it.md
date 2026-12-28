@@ -18,9 +18,11 @@ refs: [4061, 4030, 3888, 3331, 1562, 642]
      it joined are both recomputed. A move that leaves the system where it was still recomputes nothing.
   3. **The locks.** A move takes the health lock of every system it carries along, with the moved one's, before any
      location's. A change of an inner system's health holds that system's lock while it works out the location, so it
-     is wholly before the move or wholly after it, and no location misses it.
+     is wholly before the move or wholly after it, and no location misses it. A system made inside another takes the
+     lock a move holds, so it cannot slip in while one runs.
   4. **Health already recorded.** Each server, once in its life, recomputes the locations that hold a system inside
-     another, and the ones above them. It adds a transition where the last recorded health is wrong. The history
+     another, the ones recorded as less than healthy, and the ones above them. The second group is there because an
+     older server can move such a system away and leave its old location recorded out. It adds a transition where the last recorded health is wrong. The history
      before that stays as it was recorded.
 - **Context:** Explore listed the inner system at the outer one's location, and that location could still read
   healthy while the inner system was down. The architect ruled on 2026-12-28 to fix it in the health code of today and not
@@ -29,4 +31,4 @@ refs: [4061, 4030, 3888, 3331, 1562, 642]
   rows of all the systems inside it, and a missed one would be wrong with nothing to show it. Also not chosen: a one-time
   migration for the recorded health. While a server is replaced, an older one can still record the old answer after
   the migration has run; a check at each start puts that right too.
-- **What stays as it was:** the inner system's health does not move the outer system's.
+- **What stays as it was:** being inside another system does not by itself move the outer one's health.

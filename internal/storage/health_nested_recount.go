@@ -13,9 +13,13 @@ const nestedRecountBatch = 200
 
 // recountNestedHealth works out again, once in each server's life, the health
 // of every location that has a system inside another with no location of its
-// own, and of every location above it (#4061). A server from before #4061 left
-// such a system out, so an upgraded install can hold a location recorded
-// healthy over a system that is down, until something else there changes.
+// own, of every location recorded as less than healthy, and of every location
+// above one (#4061). A server from before #4061 left such a system out, so an
+// upgraded install can hold a location recorded healthy over a system that is
+// down, until something else there changes. An older server running beside a new
+// one can also move or delete such a system and leave its old location recorded
+// out, with nothing there to say so any more: that is why every location
+// recorded as less than healthy is looked at.
 //
 // It records a transition, at the time it runs, only where the health recorded
 // last is wrong, and changes no row already there. So a second server, or the
@@ -29,13 +33,21 @@ func (p *PG) recountNestedHealth(ctx context.Context) error {
 	if p.nestedRecounted.Load() {
 		return nil
 	}
-	rows, err := p.pool.Query(ctx, `select distinct at.place::text from (
-			select `+systemPlaceSQL("s")+` as place from system s where s.location_id is null and s.parent_id is not null
-		) at where at.place is not null order by 1`)
+	rows, err := p.pool.Query(ctx, `with health as (
+			select id from property_type_in_effect() property_type where name = $1
+		), at(place) as (
+			select `+systemPlaceSQL("s")+` from system s where s.location_id is null and s.parent_id is not null
+			union
+			select l.id from location l where (
+				select p.value #>> '{}' from property p
+				where p.property_type_id = (select id from health) and p.location_id = l.id
+				  and p.instance = '' and p.provenance = 'calculated'
+				order by p.id desc limit 1) <> 'healthy'
+		) select place::text from at where place is not null order by 1`, healthKey)
 	if err != nil {
-		return fmt.Errorf("storage: locations with a system inside another: %w", err)
+		return fmt.Errorf("storage: locations whose health to recount: %w", err)
 	}
-	places, err := scanNames(rows, "locations with a system inside another")
+	places, err := scanNames(rows, "locations whose health to recount")
 	if err != nil {
 		return err
 	}

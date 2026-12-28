@@ -115,7 +115,9 @@ import (
 // then the systems, then the locations, each by id. The change holds the inner
 // system's lock while it works out the location. The move takes the lock of
 // every system it carries along (recomputeMovedSystem), so one of the two is
-// wholly before the other and the health lands where the system is.
+// wholly before the other and the health lands where the system is. A system made
+// inside another takes the label lock (3) that a move holds, so none appears
+// under a move after it has read which systems it carries along.
 //
 // # What still crosses
 //

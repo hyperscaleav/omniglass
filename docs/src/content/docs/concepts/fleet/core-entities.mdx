@@ -321,9 +321,9 @@ tops, and "everything" is the cascade's `platform` tier, never a location.
 ### Sub-components and sub-systems
 
 Nesting is same-kind: a chassis over its line cards, a hall over its member systems. It feeds the cascade
-(deeper wins) but never the outer system's health: a system's health rolls up to the location it is at,
-which is the outer system's when it has none of its own ([health](/concepts/health-and-alarms/health/)). Containment implies nothing about power or
-reach: a parent's reboot holds none of its children for being its children.
+(deeper wins). Being inside another system does not by itself move the outer one's health: a system's
+health rolls up to the location it is at, which is the outer system's when it has none of its own
+([health](/concepts/health-and-alarms/health/)). Containment implies nothing about power or reach: a parent's reboot holds none of its children for being its children.
 
 ### Dependency edges: what a component needs, apart from where it sits
 
