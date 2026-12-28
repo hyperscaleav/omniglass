@@ -283,3 +283,15 @@ func TestLoadFileDoesNotSayToQuoteADateForANumber(t *testing.T) {
 		}
 	}
 }
+
+// A setting's own name is always shown, whatever is beside it.
+func TestLoadFileShowsASettingsOwnName(t *testing.T) {
+	for body, want := range map[string]string{
+		"label: {acronyms: {}}":            "label.acronyms: expected array",
+		"collection: {report_seconds: {}}": "collection.report_seconds: expected integer",
+	} {
+		if msg, _ := refusal(t, body); !strings.Contains(msg, want) {
+			t.Errorf("%q: message = %q, want %q", body, msg, want)
+		}
+	}
+}

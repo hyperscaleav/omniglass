@@ -107,7 +107,11 @@ func parseFile(b []byte) (Doc, []string) {
 			patch[key] = v
 		}
 		for _, p := range problems(ns, patch) {
-			bad = append(bad, ns+"."+shownName(p.Key, keys[p.Key])+": "+p.Plain)
+			name := p.Key
+			if _, known := childType(namespaceType[ns], name); !known {
+				name = shownName(name, keys[name])
+			}
+			bad = append(bad, ns+"."+name+": "+p.Plain)
 		}
 	}
 	return doc, bad
