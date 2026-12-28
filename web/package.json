@@ -22,15 +22,15 @@
     "@codemirror/language": "^6.13.1",
     "@codemirror/lint": "^6.9.8",
     "@codemirror/state": "^6.7.6",
-    "@codemirror/view": "^6.44.3",
-    "@kobalte/core": "^2.1.0",
+    "@codemirror/view": "^6.44.5",
+    "@kobalte/core": "^2.1.2",
     "@lezer/highlight": "^1.2.5",
     "@solidjs/router": "^2.0.1",
-    "@solidjs/web": "2.0.5",
-    "solid-js": "^2.0.5"
+    "@solidjs/web": "2.0.6",
+    "solid-js": "^2.0.6"
   },
   "devDependencies": {
-    "@ag-ui/core": "1.0.5",
+    "@ag-ui/core": "1.0.8",
     "@playwright/test": "^1.66.1",
     "@solidjs/vite-plugin": "3.0.1",
     "@tailwindcss/vite": "^4.3.5",
@@ -42,14 +42,14 @@
     "axe-core": "^4.14.1",
     "daisyui": "^5.8.3",
     "gray-matter": "^4.0.3",
-    "js-yaml": "^5.6.0",
+    "js-yaml": "^5.6.1",
     "jsdom": "31.3.0",
-    "orval": "^8.54.0",
+    "orval": "^8.55.0",
     "pixelmatch": "^8.0.0",
     "pngjs": "^7.0.0",
     "tailwindcss": "^4.1.0",
     "typescript": "^7.1.2",
-    "vite": "^8.4.4",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2"
   }
 }
