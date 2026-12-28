@@ -48,7 +48,8 @@ export default function RelationshipCounts(props: { counts: ReturnType<typeof co
                 <Show when={counted()}>
                   <span class={["font-data text-xl tabular-nums", { "text-warning": c().todo }]}>{countText(c().n)}</span>
                 </Show>
-                <span class={["text-xs group-hover:underline", !counted() && c().todo ? "text-warning" : "text-muted"]}>{c().label}</span>
+                {/* With no number, the name itself has to look like something to press. */}
+                <span class={counted() ? "text-xs text-muted group-hover:underline" : ["text-sm underline-offset-2 group-hover:underline", c().todo ? "text-warning" : "text-primary"]}>{c().label}</span>
               </button>
             )}
           </For>

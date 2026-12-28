@@ -1208,6 +1208,16 @@ describe("the Relationships tab (#4036)", () => {
       const card = await screen.findByTestId("relationship-counts");
       await waitFor(() => expect(within(card).getAllByTestId(/^count-/).map((b) => b.getAttribute("aria-label"))).toEqual(["systems", "components", "pending", "unmatched"]));
       expect(card.textContent).not.toMatch(/\d/);
+      // With no number to press, the name is drawn as a link, or it reads as a
+      // label whose value is missing.
+      const words = [...card.querySelectorAll<HTMLElement>("button > span")];
+      expect(words.length).toBeGreaterThan(0);
+      for (const w of words) {
+        expect(w.classList.contains("group-hover:underline")).toBe(true);
+        expect(w.classList.contains("text-sm")).toBe(true);
+        const todo = /count-(pending|unmatched)/.test(w.parentElement!.dataset.testid!);
+        expect(w.classList.contains(todo ? "text-warning" : "text-primary")).toBe(true);
+      }
     });
 
     it("say how many it is linked to, and what is pending or unmatched", async () => {
