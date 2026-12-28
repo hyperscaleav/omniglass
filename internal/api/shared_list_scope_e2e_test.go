@@ -60,10 +60,21 @@ func sharedListWrites(t *testing.T, gw storage.Gateway) []sharedListWrite {
 	return out
 }
 
+// changesNoList names the routes on a list's address that are not a GET and still
+// change no list: a preview or a check that saves nothing, and a person's own opt
+// out of a rule's messages. A new one is added here by hand.
+var changesNoList = map[string]bool{
+	"preview-event-rule": true, "preview-system-event-rule": true,
+	"preview-calc-rule": true, "preview-system-calc-rule": true,
+	"preview-notification-type": true, "preview-driver": true, "validate-driver-spec": true,
+	"opt-in-action-rule": true, "opt-out-action-rule": true,
+}
+
 // TestEveryListRouteAsksForAListPermission closes the gap the stamps alone leave:
 // a write route on a new list, whose resource nobody added to the shared lists,
 // would be tested by nothing. A list is a collection some route addresses as
-// {namespace}/{name}.
+// {namespace}/{name}. It also holds each route to its own list's permission, so a
+// product route cannot ask for vendor:update.
 func TestEveryListRouteAsksForAListPermission(t *testing.T) {
 	t.Parallel()
 	routes := specRoutes(t, storage.UnimplementedGateway{})
@@ -82,16 +93,24 @@ func TestEveryListRouteAsksForAListPermission(t *testing.T) {
 	}
 	seen := 0
 	for _, r := range routes {
-		if !lists[collection(r.path)] || r.method == http.MethodGet || strings.HasSuffix(r.own, ":read") || strings.HasSuffix(r.own, ":preview") {
+		if !lists[collection(r.path)] || r.method == http.MethodGet || changesNoList[r.id] {
 			continue
 		}
 		seen++
-		// A person's own opt out of a shared rule's messages changes no rule.
-		if r.own == "notification:subscribe" {
+		// /command-types asks for command_type, and every rule catalog for rule.
+		own := strings.ReplaceAll(strings.TrimSuffix(collection(r.path), "s"), "-", "_")
+		if strings.HasSuffix(own, "_rule") {
+			own = "rule"
+		}
+		if strings.Contains(r.path, "/bindings") {
+			// A binding is a list change on one side only: a product or a standard.
+			if !isSharedListWrite(r.alternate) {
+				t.Errorf("%s binds a rule and names no shared list as its alternate permission: got %q", r.id, r.alternate)
+			}
 			continue
 		}
-		if !isSharedListWrite(r.own) && !isSharedListWrite(r.alternate) {
-			t.Errorf("%s changes a shared list and asks for %q: name the list's own permission, and add a new list to catalogCollections in catalog_key.go and to sharedListResources here", r.id, r.own)
+		if resource, _, _ := strings.Cut(r.own, ":"); !isSharedListWrite(r.own) || resource != own {
+			t.Errorf("%s changes a shared list and asks for %q: name the list's own permission (%s), and add a new list to catalogCollections in catalog_key.go and to sharedListResources here", r.id, r.own, own)
 		}
 	}
 	if seen < 50 {

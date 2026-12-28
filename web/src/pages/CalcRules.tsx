@@ -21,7 +21,7 @@ import { Ban, Pencil, Plus, RotateCcw, Save, X } from "../components/icons";
 import { entityLabel } from "../lib/entities";
 import { useFormActions } from "../lib/formactions";
 import { bindSelectValue } from "../lib/selectvalue";
-import { useMe, canFleet } from "../lib/auth";
+import { useMe, can, canFleet } from "../lib/auth";
 import { catalogLock } from "../lib/catalog";
 import { describeError, fmtTime, rel } from "../lib/format";
 import { type BladeDef, createBladeController, useBlades, useBladeEdit } from "../lib/blades";
@@ -725,6 +725,7 @@ function OutputCreate(p: { lane: "metric" | "property"; onCreated: (name: string
 // (lib/calc_rules, the alias rules generated from the server's) and gates
 // the submit, with the expression's own verdict.
 export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSaved: (r: CalcRule) => void }): JSX.Element {
+  const me = useMe();
   const properties = useRead(propertiesQuery);
   const metrics = useRead(metricTypesQuery);
   const [d, setD] = createStore<CalcDraft>(p.rule ? draftFromCalcRule(p.rule) : emptyCalcDraft());
@@ -921,8 +922,12 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
           when={creating()}
           fallback={
             <span class="flex flex-wrap gap-1.5">
-              <Button intent="quiet" size="xs" icon={Plus} onClick={() => setCreating("metric")}>New metric</Button>
-              <Button intent="quiet" size="xs" icon={Plus} onClick={() => setCreating("property")}>New property</Button>
+              <Show when={can(me.data, "metric_type", "create")}>
+                <Button intent="quiet" size="xs" icon={Plus} onClick={() => setCreating("metric")}>New metric</Button>
+              </Show>
+              <Show when={can(me.data, "property_type", "create")}>
+                <Button intent="quiet" size="xs" icon={Plus} onClick={() => setCreating("property")}>New property</Button>
+              </Show>
             </span>
           }
         >

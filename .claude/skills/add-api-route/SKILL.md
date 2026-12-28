@@ -21,6 +21,12 @@ code paths named here over architecture prose; api.md carries known drift.
   `x-omniglass-permission` on the operation, and prepends the `authn` and `require`
   middlewares. A write that lands at the platform tier adds `platformGated(...)` for its
   second permission.
+- A permission that changes the whole install, `platform:<action>` or a shared list's own
+  (`vendor:update`, `rule:create`), counts only from a grant over everything. `allows` in
+  `internal/api/auth.go` decides it for every gate, from the permission alone (ADR-4229). A new
+  catalog is covered once its collection is in `catalogCollections` (`internal/api/catalog_key.go`);
+  one with no `{namespace}/{name}` address goes in `sharedLists` (`internal/api/shared_lists.go`).
+  A handler's second permission asks `allows` too, never `scopeFor(...).All` by hand.
 - **Never register a gated route without `gated(...)`.** The spec-contract tests
   (`internal/api/authz_guard_test.go`) fail any operation with no stamp unless it is in
   the deliberate ungated allow-list (authn-only self routes, the public

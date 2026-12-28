@@ -9,7 +9,8 @@ import (
 // sharedLists are the resources whose rows every location uses: each catalog
 // with an address, so a new one is held to the rule from its first route, plus
 // the two whose permission is not a catalog table's name: the rules, which share
-// one permission across five catalogs, and the tag keys.
+// one permission across five catalogs, and the tag keys. The table also gives a few
+// names no permission uses (action_rule); they match nothing.
 var sharedLists = func() map[string]bool {
 	out := map[string]bool{"rule": true, "tag": true}
 	for _, table := range catalogCollections {

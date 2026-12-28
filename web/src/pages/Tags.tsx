@@ -168,8 +168,6 @@ function TagBladeBody(p: { name: string }): JSX.Element {
     seed: seedDrafts,
     save,
     destructive: () => (tag() && can(me.data, "tag", "delete") ? { label: "Delete", tone: "danger", onClick: removeTag } : undefined),
-    // A tag key has no official flag (every key is operator-owned), so the
-    // lock is judged on the permission arm alone.
   });
 
   return (

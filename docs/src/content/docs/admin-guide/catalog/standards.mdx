@@ -46,6 +46,8 @@ classifier is its own catalog rather than a use of a standard's own parent-varia
   conforms to it. **Delete** (with
   `standard:delete`) removes the row, behind
   a confirm.
+  **New**, **Edit** and **Delete** show only to someone whose grant covers
+  [everything](/admin-guide/catalog/#who-may-change-a-list).
 - **Delete is refused (409) while a system still conforms to it.** Repoint or remove those systems
   first.
 
@@ -513,7 +515,7 @@ the binding at `platform`, `standard` or `system`. Writing a catalog rule needs 
 `rule:delete` with an all-scope grant, as an event rule does, and writing its criteria also needs
 `component:read` and `system:read` with all-scope grants, since they evaluate every member of every
 system it is bound to, now and later, and a member can be a system that fills a slot. Binding to a standard needs `rule:read`,
-`standard:update` on any grant, and `system:update` on an all-scope grant, since it reaches every system
+`standard:update` and `system:update`, each on an all-scope grant, since it reaches every system
 built to the standard wherever it sits;
 binding to a system needs `rule:read` and `system:update` over that system, and an overriding criteria
 there also needs `component:read` over every component and service, and `system:read` over every system

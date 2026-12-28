@@ -190,7 +190,7 @@ export const FORKABLE_LOCK = "Official: ships with Omniglass. An edit saves as y
 
 // The footer's short note for each shipped-row sentence, the one place every
 // catalog page's wording comes from. The full sentence rides the tooltip. A
-// lock reason not listed here (a missing permission) is not a note.
+// lock reason not listed here is not a note.
 export const OFFICIAL_NOTES: ReadonlyMap<string, string> = new Map([
   [OFFICIAL_LOCK, "Official, read-only"],
   [READ_ONLY_KIND_LOCK, "Official, read-only"],
