@@ -158,7 +158,7 @@ standard fills, not the source's own, once per outlet. The corporate conference 
 its rack as its outlets' load reads it: outlet 1 the display, the bar and the codec, outlet 2 the
 DSP and the control processor, outlet 3 the amplifier, and the PDU is under `control`, so its
 switching API (`ferrite-pdu-api`) is wired beside its SNMP agent. Rebooting outlet 1 from the PDU's
-**Send command** (`set-outlet`, state `reboot`) darkens the display, the bar and the codec for the
+Timeline tab (**Issue a command**, `set-outlet`, state `reboot`) darkens the display, the bar and the codec for the
 PDU's 5 s cycle and each one's boot delay after (20 s, 30 s and 40 s), and the command holds their
 endpoints until each reads up again. None of them raises **Reachability lost**: the bar and the codec,
 dark past `set-outlet`'s 15 s quiet, are read down once it ends, but the rule does not fire while the
@@ -170,7 +170,7 @@ room, so the links and the switch's neighbor table cannot disagree. A port the r
 cable (the switch's `cable-pulled-ge2` fault, planted like any [device fault](/concepts/collection/simulation/#faults-inside-a-component))
 drops that port's link and darkens what is plugged into it, so the switch raises **Port link down** for the port and the
 component's own alarm is shown as caused by it. The switch also powers its bar, camera and panels over PoE: a dark switch darkens them, and the `poe-off-ge2` fault cuts
-one port's power, so the camera goes dark and its alarm is shown as caused by the port's. The corporate conference room's switch is also under `control`, so its web API (`gantry-poe-api`) is wired beside its SNMP agent: **Send command** `set-port-poe` with port `ge2` and state `off` turns the camera's power off, `on` brings it back, and `cycle` does both after the switch's 5 s delay, settling only once the port was seen off and then on. A PDU's `mains-lost` fault goes dark with every outlet off, and each
+one port's power, so the camera goes dark and its alarm is shown as caused by the port's. The corporate conference room's switch is also under `control`, so its web API (`gantry-poe-api`) is wired beside its SNMP agent: On the switch's Timeline tab, **Issue a command** `set-port-poe` with port `ge2` and state `off` turns the camera's power off and `on` brings it back. `cycle` cuts the power at once and gives it back after 5 s, and settles only once the port was seen off and then on. A PDU's `mains-lost` fault goes dark with every outlet off, and each
 component on its outlets goes dark with it, their alarms shown as caused by the PDU's. The `calendar` block is optional: each of its
 `meetings` names a standard of the scenario, with its knobs checked at load (a rate between 0 and 1, a
 slot mix of 15, 30 and 60 minutes, an attendance range from at least one, hours inside the day); a

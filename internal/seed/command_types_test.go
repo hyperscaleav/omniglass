@@ -150,6 +150,9 @@ func TestSeedCommandTypesShipSetPortPoe(t *testing.T) {
 	if sp.InstanceParam != "port" || sp.ValueParam != "state" || sp.TargetPropertyType != "poe-state" || sp.SettleWindowSeconds <= 30 {
 		t.Errorf("set-port-poe = %+v, want port its instance, state its value, settling on poe-state past a 30 s walk", sp)
 	}
+	if sp.SettleAfterSeconds == nil || *sp.SettleAfterSeconds != 0 {
+		t.Errorf("set-port-poe settle_after_seconds = %v, want 0, so a plain on or off settles only on a complete read after issue", sp.SettleAfterSeconds)
+	}
 	if sp.Disruptive || sp.PowerOutletParam != "" {
 		t.Errorf("set-port-poe disruptive=%v power outlet param=%q, want no hold until what a port feeds is read (#3753)", sp.Disruptive, sp.PowerOutletParam)
 	}

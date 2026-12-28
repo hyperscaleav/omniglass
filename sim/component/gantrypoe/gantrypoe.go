@@ -237,8 +237,9 @@ func portsFor(r Row) []any {
 			// "pulled" while a cable fault holds the cable out of the port
 			// (#3807): the link drops and the peer goes dark.
 			"cable": "in",
-			// "off" while a PoE fault holds the port's power cut (#3807);
-			// poe_capable says whether the component on the port is powered by
+			// "off" while the port's power is cut: a PoE fault holds it (#3807),
+			// the control call sets it, and a cycle sets it until the cycle
+			// ends. poe_capable says whether the component on the port is powered by
 			// the switch at all, by the same rule portsOf declares its power by.
 			"poe": "on", "poe_capable": false,
 			// when a cycle brings the port's power back on (unix seconds), 0
