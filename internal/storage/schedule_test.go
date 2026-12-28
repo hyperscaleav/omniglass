@@ -8,9 +8,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/schedule"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
-	"github.com/hyperscaleav/omniglass/internal/servicehours"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
@@ -119,8 +119,8 @@ func newScheduleRig(t *testing.T) *scheduleRig {
 
 func (r *scheduleRig) schedule(t *testing.T, name, zone string) {
 	t.Helper()
-	_, err := r.gw.CreateServiceSchedule(r.ctx, "", storage.ServiceSchedule{Name: name, Label: name,
-		Definition: servicehours.Definition{TimeZone: zone, Weekly: servicehours.Week{Monday: []servicehours.Span{{From: "09:00", To: "17:00"}}}}}, all)
+	_, err := r.gw.CreateSchedule(r.ctx, "", storage.Schedule{Name: name, Label: name,
+		Definition: schedule.Definition{TimeZone: zone, Weekly: schedule.Week{Monday: []schedule.Span{{From: "09:00", To: "17:00"}}}}}, all)
 	if err != nil {
 		t.Fatalf("create schedule %s: %v", name, err)
 	}
@@ -128,39 +128,39 @@ func (r *scheduleRig) schedule(t *testing.T, name, zone string) {
 
 func (r *scheduleRig) assign(t *testing.T, kind, owner, schedule string) {
 	t.Helper()
-	if _, err := r.gw.SetServiceScheduleAssignment(r.ctx, "", kind, owner, schedule, all, all, true); err != nil {
+	if _, err := r.gw.SetServiceHours(r.ctx, "", kind, owner, schedule, all, all, true); err != nil {
 		t.Fatalf("assign %s to %s %s: %v", schedule, kind, owner, err)
 	}
 }
 
-func (r *scheduleRig) resolve(t *testing.T, kind, name string) *storage.ResolvedServiceSchedule {
+func (r *scheduleRig) resolve(t *testing.T, kind, name string) *storage.ResolvedServiceHours {
 	t.Helper()
-	res, err := r.gw.ResolveServiceSchedule(r.ctx, kind, r.ids[name], all)
+	res, err := r.gw.ResolveServiceHours(r.ctx, kind, r.ids[name], all)
 	if err != nil {
 		t.Fatalf("resolve %s %s: %v", kind, name, err)
 	}
 	return res
 }
 
-func TestServiceScheduleSeedAndPlatformStart(t *testing.T) {
+func TestScheduleSeedAndPlatformStart(t *testing.T) {
 	t.Parallel()
 	r := newScheduleRig(t)
-	got, err := r.gw.GetServiceSchedule(r.ctx, storage.ServiceScheduleAlways)
+	got, err := r.gw.GetSchedule(r.ctx, storage.ScheduleAlways)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !got.Official || got.Label != "Always" || got.Definition.TimeZone != "UTC" {
 		t.Errorf("always = %+v, want official, labelled Always, in UTC", got)
 	}
-	s, err := servicehours.Compile(got.Definition)
+	s, err := schedule.Compile(got.Definition)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !s.IsOpen(scheduleTime(t, "2026-12-25T03:33:00Z")) {
+	if !s.Covers(scheduleTime(t, "2026-12-25T03:33:00Z")) {
 		t.Error("always must be open at any instant")
 	}
-	pa, err := r.gw.GetPlatformServiceSchedule(r.ctx)
-	if err != nil || pa.ServiceSchedule.Name != "always" {
+	pa, err := r.gw.GetPlatformServiceHours(r.ctx)
+	if err != nil || pa.Schedule.Name != "always" {
 		t.Fatalf("the platform starts on always, got %+v, %v", pa, err)
 	}
 	// A second boot leaves an operator's platform choice alone.
@@ -169,34 +169,34 @@ func TestServiceScheduleSeedAndPlatformStart(t *testing.T) {
 	if err := seed.Run(r.ctx, r.gw); err != nil {
 		t.Fatalf("reseed: %v", err)
 	}
-	if pa, _ = r.gw.GetPlatformServiceSchedule(r.ctx); pa.ServiceSchedule.Name != "hq-hours" {
-		t.Errorf("a boot replaced the operator's platform schedule with %q", pa.ServiceSchedule.Name)
+	if pa, _ = r.gw.GetPlatformServiceHours(r.ctx); pa.Schedule.Name != "hq-hours" {
+		t.Errorf("a boot replaced the operator's platform schedule with %q", pa.Schedule.Name)
 	}
 }
 
-func TestServiceScheduleCatalog(t *testing.T) {
+func TestScheduleCatalog(t *testing.T) {
 	t.Parallel()
 	r := newScheduleRig(t)
 	r.schedule(t, "campus-hours", "America/Denver")
 	// Create: duplicate name, bad zone, bad name, no all-scope grant.
-	def := servicehours.Definition{TimeZone: "America/Denver"}
-	if _, err := r.gw.CreateServiceSchedule(r.ctx, "", storage.ServiceSchedule{Name: "campus-hours", Definition: def}, all); !errors.Is(err, storage.ErrServiceScheduleExists) {
-		t.Errorf("duplicate name = %v, want ErrServiceScheduleExists", err)
+	def := schedule.Definition{TimeZone: "America/Denver"}
+	if _, err := r.gw.CreateSchedule(r.ctx, "", storage.Schedule{Name: "campus-hours", Definition: def}, all); !errors.Is(err, storage.ErrScheduleExists) {
+		t.Errorf("duplicate name = %v, want ErrScheduleExists", err)
 	}
-	if _, err := r.gw.CreateServiceSchedule(r.ctx, "", storage.ServiceSchedule{Name: "bad-zone", Definition: servicehours.Definition{TimeZone: "Mars/Olympus"}}, all); !errors.Is(err, storage.ErrServiceScheduleInvalid) {
-		t.Errorf("bad zone = %v, want ErrServiceScheduleInvalid", err)
+	if _, err := r.gw.CreateSchedule(r.ctx, "", storage.Schedule{Name: "bad-zone", Definition: schedule.Definition{TimeZone: "Mars/Olympus"}}, all); !errors.Is(err, storage.ErrScheduleInvalid) {
+		t.Errorf("bad zone = %v, want ErrScheduleInvalid", err)
 	}
-	if _, err := r.gw.CreateServiceSchedule(r.ctx, "", storage.ServiceSchedule{Name: "Bad Name", Definition: def}, all); !errors.Is(err, storage.ErrServiceScheduleInvalid) {
-		t.Errorf("bad name = %v, want ErrServiceScheduleInvalid", err)
+	if _, err := r.gw.CreateSchedule(r.ctx, "", storage.Schedule{Name: "Bad Name", Definition: def}, all); !errors.Is(err, storage.ErrScheduleInvalid) {
+		t.Errorf("bad name = %v, want ErrScheduleInvalid", err)
 	}
-	if _, err := r.gw.CreateServiceSchedule(r.ctx, "", storage.ServiceSchedule{Name: "scoped", Definition: def}, scope.Set{IDs: []string{r.ids["campus"]}}); !errors.Is(err, storage.ErrServiceScheduleForbidden) {
-		t.Errorf("scoped create = %v, want ErrServiceScheduleForbidden", err)
+	if _, err := r.gw.CreateSchedule(r.ctx, "", storage.Schedule{Name: "scoped", Definition: def}, scope.Set{IDs: []string{r.ids["campus"]}}); !errors.Is(err, storage.ErrScheduleForbidden) {
+		t.Errorf("scoped create = %v, want ErrScheduleForbidden", err)
 	}
 	// Update: hours and zone change, the name can change, and the row round-trips.
-	week := servicehours.Week{Tuesday: []servicehours.Span{{From: "08:00", To: "12:00"}}}
-	dates := []servicehours.DateHours{{Date: "2026-12-25"}}
+	week := schedule.Week{Tuesday: []schedule.Span{{From: "08:00", To: "12:00"}}}
+	dates := []schedule.DateHours{{Date: "2026-12-25"}}
 	zone := "Asia/Tokyo"
-	up, err := r.gw.UpdateServiceSchedule(r.ctx, "", "campus-hours", storage.ServiceSchedulePatch{TimeZone: &zone, Weekly: &week, Dates: &dates, Name: strptr("campus-hours-2")}, all)
+	up, err := r.gw.UpdateSchedule(r.ctx, "", "campus-hours", storage.SchedulePatch{TimeZone: &zone, Weekly: &week, Dates: &dates, Name: strptr("campus-hours-2")}, all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,51 +204,51 @@ func TestServiceScheduleCatalog(t *testing.T) {
 		t.Errorf("updated = %+v", up)
 	}
 	bad := "Nowhere/Land"
-	if _, err := r.gw.UpdateServiceSchedule(r.ctx, "", "campus-hours-2", storage.ServiceSchedulePatch{TimeZone: &bad}, all); !errors.Is(err, storage.ErrServiceScheduleInvalid) {
-		t.Errorf("update to a bad zone = %v, want ErrServiceScheduleInvalid", err)
+	if _, err := r.gw.UpdateSchedule(r.ctx, "", "campus-hours-2", storage.SchedulePatch{TimeZone: &bad}, all); !errors.Is(err, storage.ErrScheduleInvalid) {
+		t.Errorf("update to a bad zone = %v, want ErrScheduleInvalid", err)
 	}
-	if _, err := r.gw.UpdateServiceSchedule(r.ctx, "", "campus-hours-2", storage.ServiceSchedulePatch{Label: strptr("x")}, scope.Set{}); !errors.Is(err, storage.ErrServiceScheduleForbidden) {
-		t.Errorf("update without all scope = %v, want ErrServiceScheduleForbidden", err)
+	if _, err := r.gw.UpdateSchedule(r.ctx, "", "campus-hours-2", storage.SchedulePatch{Label: strptr("x")}, scope.Set{}); !errors.Is(err, storage.ErrScheduleForbidden) {
+		t.Errorf("update without all scope = %v, want ErrScheduleForbidden", err)
 	}
 	// The built-in is read-only, and read by uuid as well as name.
-	if _, err := r.gw.UpdateServiceSchedule(r.ctx, "", "always", storage.ServiceSchedulePatch{Label: strptr("x")}, all); !errors.Is(err, storage.ErrServiceScheduleOfficial) {
-		t.Errorf("update official = %v, want ErrServiceScheduleOfficial", err)
+	if _, err := r.gw.UpdateSchedule(r.ctx, "", "always", storage.SchedulePatch{Label: strptr("x")}, all); !errors.Is(err, storage.ErrScheduleOfficial) {
+		t.Errorf("update official = %v, want ErrScheduleOfficial", err)
 	}
-	if err := r.gw.DeleteServiceSchedule(r.ctx, "", "always", all); !errors.Is(err, storage.ErrServiceScheduleOfficial) {
-		t.Errorf("delete official = %v, want ErrServiceScheduleOfficial", err)
+	if err := r.gw.DeleteSchedule(r.ctx, "", "always", all); !errors.Is(err, storage.ErrScheduleOfficial) {
+		t.Errorf("delete official = %v, want ErrScheduleOfficial", err)
 	}
-	byName, _ := r.gw.GetServiceSchedule(r.ctx, "campus-hours-2")
-	if byID, err := r.gw.GetServiceSchedule(r.ctx, byName.ID); err != nil || byID.Name != "campus-hours-2" {
+	byName, _ := r.gw.GetSchedule(r.ctx, "campus-hours-2")
+	if byID, err := r.gw.GetSchedule(r.ctx, byName.ID); err != nil || byID.Name != "campus-hours-2" {
 		t.Errorf("get by uuid = %+v, %v", byID, err)
 	}
-	if _, err := r.gw.GetServiceSchedule(r.ctx, "nope"); !errors.Is(err, storage.ErrServiceScheduleNotFound) {
-		t.Errorf("get missing = %v, want ErrServiceScheduleNotFound", err)
+	if _, err := r.gw.GetSchedule(r.ctx, "nope"); !errors.Is(err, storage.ErrScheduleNotFound) {
+		t.Errorf("get missing = %v, want ErrScheduleNotFound", err)
 	}
 	// In use: assigned to a place, it cannot be deleted; unassigned, it can.
 	r.assign(t, "location", "campus", "campus-hours-2")
-	if err := r.gw.DeleteServiceSchedule(r.ctx, "", "campus-hours-2", all); !errors.Is(err, storage.ErrServiceScheduleInUse) {
-		t.Errorf("delete in use = %v, want ErrServiceScheduleInUse", err)
+	if err := r.gw.DeleteSchedule(r.ctx, "", "campus-hours-2", all); !errors.Is(err, storage.ErrScheduleInUse) {
+		t.Errorf("delete in use = %v, want ErrScheduleInUse", err)
 	}
-	if err := r.gw.DeleteServiceScheduleAssignment(r.ctx, "", "location", "campus", all, all); err != nil {
+	if err := r.gw.DeleteServiceHours(r.ctx, "", "location", "campus", all, all); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.gw.DeleteServiceSchedule(r.ctx, "", "campus-hours-2", all); err != nil {
+	if err := r.gw.DeleteSchedule(r.ctx, "", "campus-hours-2", all); err != nil {
 		t.Errorf("delete unused = %v", err)
 	}
-	list, err := r.gw.ListServiceSchedules(r.ctx)
+	list, err := r.gw.ListSchedules(r.ctx)
 	if err != nil || len(list) != 1 || list[0].Name != "always" {
 		t.Errorf("list = %v, %v, want only always left", list, err)
 	}
 	// Every write left its audit row.
 	for _, verb := range []string{"create", "update", "delete"} {
 		var n int
-		if err := r.conn.QueryRow(r.ctx, `select count(*) from audit_log where resource = 'service_schedule' and verb = $1`, verb).Scan(&n); err != nil || n == 0 {
+		if err := r.conn.QueryRow(r.ctx, `select count(*) from audit_log where resource = 'schedule' and verb = $1`, verb).Scan(&n); err != nil || n == 0 {
 			t.Errorf("no audit row for %s (%d, %v)", verb, n, err)
 		}
 	}
 }
 
-func TestServiceScheduleClosestAssignmentWins(t *testing.T) {
+func TestScheduleClosestAssignmentWins(t *testing.T) {
 	t.Parallel()
 	r := newScheduleRig(t)
 	for _, n := range []string{"campus-hours", "bldg-hours", "sys-hours", "nested-hours", "room-hours"} {
@@ -305,7 +305,7 @@ func TestServiceScheduleClosestAssignmentWins(t *testing.T) {
 	res := r.resolve(t, "system", "sys-nested-own")
 	var got []string
 	for i, c := range res.Candidates {
-		got = append(got, c.OwnerKind+":"+c.ServiceSchedule.Name)
+		got = append(got, c.OwnerKind+":"+c.Schedule.Name)
 		if c.Winner != (i == 0) {
 			t.Errorf("candidate %d winner = %v", i, c.Winner)
 		}
@@ -322,14 +322,14 @@ func TestServiceScheduleClosestAssignmentWins(t *testing.T) {
 	}
 
 	// Removing the nearest assignment hands the place to the next one up.
-	if err := r.gw.DeleteServiceScheduleAssignment(r.ctx, "", "system", "sys-own", all, all); err != nil {
+	if err := r.gw.DeleteServiceHours(r.ctx, "", "system", "sys-own", all, all); err != nil {
 		t.Fatal(err)
 	}
 	if res := r.resolve(t, "system", "sys-own"); res.Schedule.Name != "campus-hours" {
 		t.Errorf("after removing sys-own's, it is on %q, want campus-hours", res.Schedule.Name)
 	}
-	if err := r.gw.DeleteServiceScheduleAssignment(r.ctx, "", "system", "sys-own", all, all); !errors.Is(err, storage.ErrServiceScheduleAssignmentNotFound) {
-		t.Errorf("remove again = %v, want ErrServiceScheduleAssignmentNotFound", err)
+	if err := r.gw.DeleteServiceHours(r.ctx, "", "system", "sys-own", all, all); !errors.Is(err, storage.ErrServiceHoursNotFound) {
+		t.Errorf("remove again = %v, want ErrServiceHoursNotFound", err)
 	}
 	// Reassigning an owner changes the one row.
 	r.assign(t, "location", "campus", "room-hours")
@@ -337,12 +337,12 @@ func TestServiceScheduleClosestAssignmentWins(t *testing.T) {
 		t.Errorf("after reassigning campus, bldg is on %q, want room-hours", res.Schedule.Name)
 	}
 	var n int
-	if err := r.conn.QueryRow(r.ctx, `select count(*) from service_schedule_assignment where owner_kind = 'location' and location_id = $1`, r.ids["campus"]).Scan(&n); err != nil || n != 1 {
+	if err := r.conn.QueryRow(r.ctx, `select count(*) from service_hours where owner_kind = 'location' and location_id = $1`, r.ids["campus"]).Scan(&n); err != nil || n != 1 {
 		t.Errorf("campus holds %d assignments (%v), want exactly one", n, err)
 	}
 }
 
-func TestServiceScheduleFollowsAMovedSystemAndAPlatformChange(t *testing.T) {
+func TestScheduleFollowsAMovedSystemAndAPlatformChange(t *testing.T) {
 	t.Parallel()
 	r := newScheduleRig(t)
 	r.schedule(t, "campus-hours", "America/Denver")
@@ -367,7 +367,7 @@ func TestServiceScheduleFollowsAMovedSystemAndAPlatformChange(t *testing.T) {
 	}
 }
 
-func TestServiceScheduleAssignmentsDieWithTheirOwner(t *testing.T) {
+func TestServiceHourssDieWithTheirOwner(t *testing.T) {
 	t.Parallel()
 	r := newScheduleRig(t)
 	r.schedule(t, "room-hours", "America/Denver")
@@ -383,15 +383,15 @@ func TestServiceScheduleAssignmentsDieWithTheirOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	var n int
-	if err := r.conn.QueryRow(r.ctx, `select count(*) from service_schedule_assignment where owner_kind <> 'platform'`).Scan(&n); err != nil || n != 0 {
+	if err := r.conn.QueryRow(r.ctx, `select count(*) from service_hours where owner_kind <> 'platform'`).Scan(&n); err != nil || n != 0 {
 		t.Errorf("%d assignments outlived their owners (%v)", n, err)
 	}
-	if err := r.gw.DeleteServiceSchedule(r.ctx, "", "room-hours", all); err != nil {
+	if err := r.gw.DeleteSchedule(r.ctx, "", "room-hours", all); err != nil {
 		t.Errorf("a schedule only dead owners held cannot be deleted: %v", err)
 	}
 }
 
-func TestServiceScheduleAssignmentScope(t *testing.T) {
+func TestServiceHoursScope(t *testing.T) {
 	t.Parallel()
 	r := newScheduleRig(t)
 	r.schedule(t, "campus-hours", "America/Denver")
@@ -399,49 +399,49 @@ func TestServiceScheduleAssignmentScope(t *testing.T) {
 	inBldg := scope.Set{IDs: []string{r.ids["bldg"]}}
 
 	// A viewer scoped to bldg cannot see, or assign, a schedule outside it.
-	if _, err := r.gw.SetServiceScheduleAssignment(r.ctx, "", "location", "other", "campus-hours", inBldg, inBldg, false); !errors.Is(err, storage.ErrLocationNotFound) {
+	if _, err := r.gw.SetServiceHours(r.ctx, "", "location", "other", "campus-hours", inBldg, inBldg, false); !errors.Is(err, storage.ErrLocationNotFound) {
 		t.Errorf("assign outside read scope = %v, want ErrLocationNotFound", err)
 	}
-	if _, err := r.gw.SetServiceScheduleAssignment(r.ctx, "", "location", "campus", "campus-hours", inBldg, inBldg, false); !errors.Is(err, storage.ErrLocationNotFound) {
+	if _, err := r.gw.SetServiceHours(r.ctx, "", "location", "campus", "campus-hours", inBldg, inBldg, false); !errors.Is(err, storage.ErrLocationNotFound) {
 		t.Errorf("assign to a parent above its scope = %v, want ErrLocationNotFound", err)
 	}
-	if err := r.gw.DeleteServiceScheduleAssignment(r.ctx, "", "location", "campus", inBldg, inBldg); !errors.Is(err, storage.ErrLocationNotFound) {
+	if err := r.gw.DeleteServiceHours(r.ctx, "", "location", "campus", inBldg, inBldg); !errors.Is(err, storage.ErrLocationNotFound) {
 		t.Errorf("remove outside read scope = %v, want ErrLocationNotFound", err)
 	}
 	// Readable but not writable is a refusal that names the row, not a 404.
-	if _, err := r.gw.SetServiceScheduleAssignment(r.ctx, "", "location", "room-b", "campus-hours", inBldg, scope.Set{}, false); !errors.Is(err, storage.ErrLocationForbidden) {
+	if _, err := r.gw.SetServiceHours(r.ctx, "", "location", "room-b", "campus-hours", inBldg, scope.Set{}, false); !errors.Is(err, storage.ErrLocationForbidden) {
 		t.Errorf("assign readable but not writable = %v, want ErrLocationForbidden", err)
 	}
-	if _, err := r.gw.SetServiceScheduleAssignment(r.ctx, "", "system", "sys-other", "campus-hours", inBldg, inBldg, false); !errors.Is(err, storage.ErrSystemNotFound) {
+	if _, err := r.gw.SetServiceHours(r.ctx, "", "system", "sys-other", "campus-hours", inBldg, inBldg, false); !errors.Is(err, storage.ErrSystemNotFound) {
 		t.Errorf("assign a system outside scope = %v, want ErrSystemNotFound", err)
 	}
 	// Inside its scope it works, and a schedule that does not exist is its own refusal.
-	if _, err := r.gw.SetServiceScheduleAssignment(r.ctx, "", "location", "room-b", "campus-hours", inBldg, inBldg, false); err != nil {
+	if _, err := r.gw.SetServiceHours(r.ctx, "", "location", "room-b", "campus-hours", inBldg, inBldg, false); err != nil {
 		t.Errorf("assign inside scope = %v", err)
 	}
-	if _, err := r.gw.SetServiceScheduleAssignment(r.ctx, "", "location", "room-b", "no-such", inBldg, inBldg, false); !errors.Is(err, storage.ErrServiceScheduleNotFound) {
-		t.Errorf("assign a missing schedule = %v, want ErrServiceScheduleNotFound", err)
+	if _, err := r.gw.SetServiceHours(r.ctx, "", "location", "room-b", "no-such", inBldg, inBldg, false); !errors.Is(err, storage.ErrScheduleNotFound) {
+		t.Errorf("assign a missing schedule = %v, want ErrScheduleNotFound", err)
 	}
 	// The platform needs platform:update, whatever the scope.
-	if _, err := r.gw.SetServiceScheduleAssignment(r.ctx, "", "platform", "", "campus-hours", all, all, false); !errors.Is(err, storage.ErrServiceScheduleAssignmentForbidden) {
-		t.Errorf("platform without platform:update = %v, want ErrServiceScheduleAssignmentForbidden", err)
+	if _, err := r.gw.SetServiceHours(r.ctx, "", "platform", "", "campus-hours", all, all, false); !errors.Is(err, storage.ErrServiceHoursForbidden) {
+		t.Errorf("platform without platform:update = %v, want ErrServiceHoursForbidden", err)
 	}
 	// Reading: a place outside the read scope is not found.
-	if _, err := r.gw.ResolveServiceSchedule(r.ctx, "location", r.ids["other"], inBldg); !errors.Is(err, storage.ErrLocationNotFound) {
+	if _, err := r.gw.ResolveServiceHours(r.ctx, "location", r.ids["other"], inBldg); !errors.Is(err, storage.ErrLocationNotFound) {
 		t.Errorf("resolve outside scope = %v, want ErrLocationNotFound", err)
 	}
-	if _, err := r.gw.ResolveServiceSchedule(r.ctx, "system", r.ids["sys-other"], inBldg); !errors.Is(err, storage.ErrSystemNotFound) {
+	if _, err := r.gw.ResolveServiceHours(r.ctx, "system", r.ids["sys-other"], inBldg); !errors.Is(err, storage.ErrSystemNotFound) {
 		t.Errorf("resolve a system outside scope = %v, want ErrSystemNotFound", err)
 	}
 	// Inside, the answer is the inherited one, and it names where it came from;
 	// the API hides the name of a place the reader cannot open.
-	res, err := r.gw.ResolveServiceSchedule(r.ctx, "location", r.ids["bldg"], inBldg)
+	res, err := r.gw.ResolveServiceHours(r.ctx, "location", r.ids["bldg"], inBldg)
 	if err != nil || res.Schedule.Name != "campus-hours" || res.Source().OwnerName != "campus" {
 		t.Errorf("resolve inside scope = %+v, %v", res, err)
 	}
 	// Writes leave an audit row.
 	var n int
-	if err := r.conn.QueryRow(r.ctx, `select count(*) from audit_log where resource = 'service_schedule_assignment' and verb in ('create', 'update')`).Scan(&n); err != nil || n == 0 {
+	if err := r.conn.QueryRow(r.ctx, `select count(*) from audit_log where resource = 'service_hours' and verb in ('create', 'update')`).Scan(&n); err != nil || n == 0 {
 		t.Errorf("no audit row for the assignments (%d, %v)", n, err)
 	}
 }
@@ -449,7 +449,7 @@ func TestServiceScheduleAssignmentScope(t *testing.T) {
 // An assignment that resolves a schedule while someone deletes it must end as
 // "no such schedule" (the 422 an unknown name already gets), never a raw
 // foreign-key error that reads as a server fault.
-func TestServiceScheduleAssignedWhileDeleted(t *testing.T) {
+func TestScheduleAssignedWhileDeleted(t *testing.T) {
 	t.Parallel()
 	r := newScheduleRig(t)
 	r.schedule(t, "gone", "UTC")
@@ -457,19 +457,19 @@ func TestServiceScheduleAssignedWhileDeleted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.Exec(r.ctx, `delete from service_schedule where name = 'gone'`); err != nil {
+	if _, err := tx.Exec(r.ctx, `delete from schedule where name = 'gone'`); err != nil {
 		t.Fatal(err)
 	}
 	res := make(chan error, 1)
 	go func() {
-		_, err := r.gw.SetServiceScheduleAssignment(r.ctx, "", "location", "other", "gone", all, all, true)
+		_, err := r.gw.SetServiceHours(r.ctx, "", "location", "other", "gone", all, all, true)
 		res <- err
 	}()
 	time.Sleep(500 * time.Millisecond)
 	if err := tx.Commit(r.ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-res; !errors.Is(err, storage.ErrServiceScheduleNotFound) {
-		t.Fatalf("assigning a schedule deleted at the same moment = %v, want ErrServiceScheduleNotFound", err)
+	if err := <-res; !errors.Is(err, storage.ErrScheduleNotFound) {
+		t.Fatalf("assigning a schedule deleted at the same moment = %v, want ErrScheduleNotFound", err)
 	}
 }

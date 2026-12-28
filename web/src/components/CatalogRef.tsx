@@ -12,7 +12,7 @@ import { standardsQuery } from "../lib/standards";
 import { systemTypesQuery } from "../lib/system_types";
 import { locationTypesQuery } from "../lib/location_types";
 import { severityLevelsQuery } from "../lib/severity";
-import { serviceSchedulesQuery } from "../lib/service_schedule";
+import { schedulesQuery } from "../lib/schedule";
 import { notificationTypesQuery } from "../lib/notification_types";
 import { eventRulesQuery } from "../lib/event_rules";
 import { calcRulesQuery } from "../lib/calc_rules";
@@ -47,7 +47,7 @@ const CATALOGS: Partial<Record<DrawerKind, Catalog>> = {
   system_type: { read: systemTypesQuery },
   location_type: { read: locationTypesQuery },
   severity_level: { read: severityLevelsQuery },
-  service_schedule: { read: serviceSchedulesQuery },
+  schedule: { read: schedulesQuery },
   notification_type: { read: notificationTypesQuery },
   event_rule: { read: eventRulesQuery },
   calc_rule: { read: calcRulesQuery, match: tierOf("component") },

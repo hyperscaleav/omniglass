@@ -95,7 +95,7 @@ export const ROUTE_MANIFEST: RouteEntry[] = [
   // The severity catalog the rules raise at (#917, read view #921).
   { path: "/severity-levels", shell: "catalog", page: "SeverityLevels", smoke: "/severity-levels" },
   // The hours a place or a system is in service (#4172).
-  { path: "/service-schedules", shell: "catalog", page: "ServiceSchedules", smoke: "/service-schedules" },
+  { path: "/schedules", shell: "catalog", page: "Schedules", smoke: "/schedules" },
   { path: "/vendors", shell: "catalog", page: "Vendors", smoke: "/vendors" },
   { path: "/products", shell: "catalog", page: "Products", smoke: "/products" },
   // Smokes a drawer address (#2429): an `?open=` naming no row renders the list with

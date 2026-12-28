@@ -1,29 +1,29 @@
 import { query } from "@solidjs/router";
 import { api } from "../api/client";
 import type {
-  CreateServiceScheduleInputBody,
+  CreateScheduleInputBody,
   DateHours,
-  EffectiveServiceScheduleOutputBody,
-  ServiceScheduleAssignmentBody,
-  ServiceScheduleBody,
-  ServiceScheduleCandidateBody,
-  ServiceScheduleSourceBody,
+  EffectiveServiceHoursOutputBody,
+  ServiceHoursBody,
+  ScheduleBody,
+  ServiceHoursCandidateBody,
+  ServiceHoursSourceBody,
   Span,
-  UpdateServiceScheduleInputBody,
+  UpdateScheduleInputBody,
   Week,
 } from "../api/api.gen";
 import type { CatalogNameRef } from "./catalog_key";
 import type { ResolvedSource } from "./cascade";
 import { entityNameError } from "./names";
 
-// The service schedule catalog (#4172): named open hours, a time zone, and the
+// The schedule catalog (#4172): named open hours, a time zone, and the
 // dates that differ. A schedule is assigned to the platform, a location or a
 // system; the closest assignment wins. This file is the data layer and the pure
 // helpers (summary, draft, check) the catalog page and the assignment panels share.
 
-export type ServiceSchedule = ServiceScheduleBody;
-export type EffectiveServiceSchedule = EffectiveServiceScheduleOutputBody;
-export type ServiceScheduleCandidate = ServiceScheduleCandidateBody;
+export type Schedule = ScheduleBody;
+export type EffectiveServiceHours = EffectiveServiceHoursOutputBody;
+export type ServiceHoursCandidate = ServiceHoursCandidateBody;
 export type OwnerKind = "location" | "system";
 
 export const WEEKDAYS = [
@@ -45,7 +45,7 @@ const hoursText = (spans: Span[]) => (isAllDay(spans) ? "all day" : spans.map(sp
 export function hoursSummary(week: Week | undefined | null): string {
   const days = WEEKDAYS.map((d) => ({ short: d.short, spans: week?.[d.key] ?? [] }));
   const open = days.filter((d) => d.spans.length > 0);
-  if (open.length === 0) return "Closed";
+  if (open.length === 0) return "No hours";
   const text = (d: { spans: Span[] }) => hoursText(d.spans);
   if (open.length === 7 && open.every((d) => text(d) === text(open[0]))) return `Every day${isAllDay(open[0].spans) ? ", " : " "}${text(open[0])}`;
   const parts: string[] = [];
@@ -79,7 +79,7 @@ export function emptyScheduleDraft(): ScheduleDraft {
   return { name: "", label: "", time_zone: "", weekly: { monday: [], tuesday: [], wednesday: [], thursday: [], friday: [], saturday: [], sunday: [] }, dates: [] };
 }
 
-export function draftFromSchedule(s: ServiceSchedule): ScheduleDraft {
+export function draftFromSchedule(s: Schedule): ScheduleDraft {
   const d = emptyScheduleDraft();
   d.name = s.name;
   d.label = s.label ?? "";
@@ -99,15 +99,15 @@ function datesBody(d: ScheduleDraft): DateHours[] {
   return d.dates.map((x) => (x.hours.length > 0 ? { date: x.date, hours: x.hours.map((h) => ({ from: h.from, to: h.to })) } : { date: x.date }));
 }
 
-export function scheduleCreateBody(d: ScheduleDraft): CreateServiceScheduleInputBody {
-  const body: CreateServiceScheduleInputBody = { name: d.name, time_zone: d.time_zone, weekly: weekBody(d), dates: datesBody(d) };
+export function scheduleCreateBody(d: ScheduleDraft): CreateScheduleInputBody {
+  const body: CreateScheduleInputBody = { name: d.name, time_zone: d.time_zone, weekly: weekBody(d), dates: datesBody(d) };
   if (d.label.trim()) body.label = d.label.trim();
   return body;
 }
 
 // scheduleUpdateBody sends only what changed; the week and the dates go whole, as the server replaces them whole.
-export function scheduleUpdateBody(d: ScheduleDraft, was: ServiceSchedule): UpdateServiceScheduleInputBody {
-  const body: UpdateServiceScheduleInputBody = {};
+export function scheduleUpdateBody(d: ScheduleDraft, was: Schedule): UpdateScheduleInputBody {
+  const body: UpdateScheduleInputBody = {};
   if (d.name !== was.name) body.name = d.name;
   if (d.label.trim() !== (was.label ?? "")) body.label = d.label.trim();
   if (d.time_zone !== was.time_zone) body.time_zone = d.time_zone;
@@ -143,7 +143,7 @@ export function spansError(spans: Span[]): string | null {
   for (const s of spans) {
     if (!TIME_RE.test(s.from)) return "Use a 24-hour time such as 09:00.";
     if (!TIME_RE.test(s.to) && s.to !== "24:00") return "Use a 24-hour time such as 17:00, or 24:00 for the end of the day.";
-    if (s.from >= s.to) return "Closing time must be after opening time.";
+    if (s.from >= s.to) return "End time must be after start time.";
   }
   const sorted = [...spans].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
   for (let i = 1; i < sorted.length; i++) if (sorted[i].from < sorted[i - 1].to) return "Hours overlap.";
@@ -153,7 +153,7 @@ export function spansError(spans: Span[]): string | null {
 // The keys are name, time_zone, a weekday, and "date:<index>".
 export type ScheduleErrors = Record<string, string>;
 
-export function validateScheduleDraft(d: ScheduleDraft, existing: ServiceSchedule[], editing?: string): ScheduleErrors {
+export function validateScheduleDraft(d: ScheduleDraft, existing: Schedule[], editing?: string): ScheduleErrors {
   const e: ScheduleErrors = {};
   if (!d.name) e.name = "A name is required.";
   else {
@@ -183,7 +183,7 @@ export function validateScheduleDraft(d: ScheduleDraft, existing: ServiceSchedul
 
 // sourceOf turns the server's source into the shared cascade tooltip's shape.
 // `viewing` is the kind of page asking, so "this system" is said only on a system.
-export function sourceOf(src: Pick<ServiceScheduleSourceBody, "kind" | "id" | "name" | "label">, viewing: "location" | "system" | "component", here?: boolean): ResolvedSource {
+export function sourceOf(src: Pick<ServiceHoursSourceBody, "kind" | "id" | "name" | "label">, viewing: "location" | "system" | "component", here?: boolean): ResolvedSource {
   return { kind: src.kind, id: src.id, name: src.name, label: src.label, here: !!here && src.kind === viewing };
 }
 
@@ -196,67 +196,67 @@ export function assignedToLabel(c: { owner_kind: string; owner_name?: string; ow
 
 // ---- the wire ----
 
-export async function listServiceSchedules(): Promise<ServiceSchedule[]> {
-  const { data, error } = await api.GET("/service-schedules");
+export async function listSchedules(): Promise<Schedule[]> {
+  const { data, error } = await api.GET("/schedules");
   if (error) throw error;
-  return (data?.service_schedules ?? []) as ServiceSchedule[];
+  return (data?.schedules ?? []) as Schedule[];
 }
-export const serviceSchedulesQuery = query(listServiceSchedules, "service-schedules");
+export const schedulesQuery = query(listSchedules, "schedules");
 
-export async function createServiceSchedule(body: CreateServiceScheduleInputBody): Promise<ServiceSchedule> {
-  const { data, error } = await api.POST("/service-schedules", { body });
+export async function createSchedule(body: CreateScheduleInputBody): Promise<Schedule> {
+  const { data, error } = await api.POST("/schedules", { body });
   if (error) throw error;
-  return data as ServiceSchedule;
-}
-
-export async function updateServiceSchedule(ref: CatalogNameRef, body: UpdateServiceScheduleInputBody): Promise<ServiceSchedule> {
-  const { data, error } = await api.PATCH("/service-schedules/{namespace}/{name}", { params: { path: { namespace: ref.namespace, name: ref.name } }, body });
-  if (error) throw error;
-  return data as ServiceSchedule;
+  return data as Schedule;
 }
 
-export async function deleteServiceSchedule(ref: CatalogNameRef): Promise<void> {
-  const { error } = await api.DELETE("/service-schedules/{namespace}/{name}", { params: { path: { namespace: ref.namespace, name: ref.name } } });
+export async function updateSchedule(ref: CatalogNameRef, body: UpdateScheduleInputBody): Promise<Schedule> {
+  const { data, error } = await api.PATCH("/schedules/{namespace}/{name}", { params: { path: { namespace: ref.namespace, name: ref.name } }, body });
+  if (error) throw error;
+  return data as Schedule;
+}
+
+export async function deleteSchedule(ref: CatalogNameRef): Promise<void> {
+  const { error } = await api.DELETE("/schedules/{namespace}/{name}", { params: { path: { namespace: ref.namespace, name: ref.name } } });
   if (error) throw error;
 }
 
-export async function getEffectiveServiceSchedule(kind: OwnerKind, name: string): Promise<EffectiveServiceSchedule> {
+export async function getEffectiveServiceHours(kind: OwnerKind, name: string): Promise<EffectiveServiceHours> {
   const { data, error } =
     kind === "location"
-      ? await api.GET("/locations/{name}/effective-service-schedule", { params: { path: { name } } })
-      : await api.GET("/systems/{name}/effective-service-schedule", { params: { path: { name } } });
+      ? await api.GET("/locations/{name}/effective-service-hours", { params: { path: { name } } })
+      : await api.GET("/systems/{name}/effective-service-hours", { params: { path: { name } } });
   if (error) throw error;
-  return data as EffectiveServiceSchedule;
+  return data as EffectiveServiceHours;
 }
-export const effectiveServiceScheduleQuery = query(getEffectiveServiceSchedule, "effective-service-schedule");
+export const effectiveServiceHoursQuery = query(getEffectiveServiceHours, "effective-service-hours");
 
-export async function setServiceSchedule(kind: OwnerKind, name: string, serviceSchedule: string): Promise<void> {
-  const body = { service_schedule: serviceSchedule };
+export async function setServiceHours(kind: OwnerKind, name: string, schedule: string): Promise<void> {
+  const body = { schedule: schedule };
   const { error } =
     kind === "location"
-      ? await api.PUT("/locations/{name}/service-schedule", { params: { path: { name } }, body })
-      : await api.PUT("/systems/{name}/service-schedule", { params: { path: { name } }, body });
+      ? await api.PUT("/locations/{name}/service-hours", { params: { path: { name } }, body })
+      : await api.PUT("/systems/{name}/service-hours", { params: { path: { name } }, body });
   if (error) throw error;
 }
 
-export async function removeServiceSchedule(kind: OwnerKind, name: string): Promise<void> {
+export async function removeServiceHours(kind: OwnerKind, name: string): Promise<void> {
   const { error } =
     kind === "location"
-      ? await api.DELETE("/locations/{name}/service-schedule", { params: { path: { name } } })
-      : await api.DELETE("/systems/{name}/service-schedule", { params: { path: { name } } });
+      ? await api.DELETE("/locations/{name}/service-hours", { params: { path: { name } } })
+      : await api.DELETE("/systems/{name}/service-hours", { params: { path: { name } } });
   if (error) throw error;
 }
 
 // The platform's own assignment: the schedule every location and system uses
 // when nothing nearer names one.
-export async function getPlatformServiceSchedule(): Promise<ServiceScheduleAssignmentBody> {
-  const { data, error } = await api.GET("/platform/service-schedule");
+export async function getPlatformServiceHours(): Promise<ServiceHoursBody> {
+  const { data, error } = await api.GET("/platform/service-hours");
   if (error) throw error;
-  return data as ServiceScheduleAssignmentBody;
+  return data as ServiceHoursBody;
 }
-export const platformServiceScheduleQuery = query(getPlatformServiceSchedule, "platform-service-schedule");
+export const platformServiceHoursQuery = query(getPlatformServiceHours, "platform-service-hours");
 
-export async function setPlatformServiceSchedule(serviceSchedule: string): Promise<void> {
-  const { error } = await api.PUT("/platform/service-schedule", { body: { service_schedule: serviceSchedule } });
+export async function setPlatformServiceHours(schedule: string): Promise<void> {
+  const { error } = await api.PUT("/platform/service-hours", { body: { schedule: schedule } });
   if (error) throw error;
 }

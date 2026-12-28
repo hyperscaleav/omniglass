@@ -8,6 +8,7 @@ func TestScanTableColumnsIn(t *testing.T) {
 	tables := map[string]map[string]bool{
 		"event":     {"id": true, "origin": true, "correlation_id": true},
 		"interface": {"params": true},
+		"schedule":  {"id": true, "weekly": true},
 	}
 	seeded := map[string]bool{"endpoint-reachable": true}
 	cases := []struct {
@@ -21,6 +22,9 @@ func TestScanTableColumnsIn(t *testing.T) {
 		{"the `og.v1` subject family", 0},
 		{"the seeded `endpoint-reachable` verdict key", 0},
 		{"an illustrative `event.ghost_column` example", 0},
+		{"a poll's `schedule.every`, a driver spec field and not a column", 0},
+		{"the `schedule.ghost_column` is still caught", 1},
+		{"the `schedule.weekly` column is fine", 0},
 	}
 	for _, c := range cases {
 		if got := scanTableColumnsIn(c.line, tables, seeded); len(got) != c.want {

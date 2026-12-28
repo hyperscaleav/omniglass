@@ -11,20 +11,20 @@ import { identityColumn } from "../components/IdentityCell";
 import { Pencil, Plus, Save, Trash, X } from "../components/icons";
 import { entityLabel } from "../lib/entities";
 import {
-  type ServiceSchedule,
+  type Schedule,
   type ScheduleDraft,
   WEEKDAYS,
-  createServiceSchedule,
-  deleteServiceSchedule,
+  createSchedule,
+  deleteSchedule,
   draftFromSchedule,
   emptyScheduleDraft,
   hoursSummary,
   scheduleCreateBody,
   scheduleUpdateBody,
-  serviceSchedulesQuery,
-  updateServiceSchedule,
+  schedulesQuery,
+  updateSchedule,
   validateScheduleDraft,
-} from "../lib/service_schedule";
+} from "../lib/schedule";
 import { useMe, canFleet, fleetView } from "../lib/auth";
 import { useFormActions } from "../lib/formactions";
 import { describeError } from "../lib/format";
@@ -35,16 +35,16 @@ import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
 import CatalogKey from "../components/CatalogKey";
 import Button from "../components/Button";
 
-// Service schedules (Catalog > Locations > Service schedules, #4172): the named
-// hours a place or a system is in service. Each row is a schedule's hours in a
+// Schedules (Catalog > Time > Schedules, #4172): the named
+// hours of a week, in a time zone. Each row is a schedule's hours in a
 // line, its time zone and its origin. An operator schedule is created, edited and
 // deleted here in a Drawer; the shipped "Always" is read-only. Reads are
-// catalog-shaped, but a schedule's hours reach every place assigned it, so every
+// catalog-shaped, but a schedule's hours reach every use of it, so every
 // write is judged on the caller's all-scope permissions (fleetView), like the
-// other fleet catalogs. Where a schedule applies is set on the location or system.
+// other fleet catalogs. Which schedule a location or system is in service by is set on it (service hours).
 
-export const SERVICE_SCHEDULE_HINTS = {
-  name: "A lowercase kebab name, e.g. campus-hours. Renaming it carries every place assigned it.",
+export const SCHEDULE_HINTS = {
+  name: "A lowercase kebab name, e.g. campus-hours. Renaming it carries every use of it.",
   zone: "The time zone the hours are read in, such as America/Denver. Daylight saving follows the zone.",
   week: "The open hours for each weekday, as 24-hour times, such as 07:00 to 18:00. A day with none is closed. End the hours at 24:00 for the end of the day.",
   dates: "A date that is not like its weekday: leave it without hours to close that day, or give it its own hours to open late or on a day that is usually closed.",
@@ -54,8 +54,8 @@ function originBadge(official: boolean): JSX.Element {
   return official ? <span class="badge badge-ghost badge-sm">official</span> : <span class="badge badge-outline badge-sm">custom</span>;
 }
 
-const columns: FlatColumn<ServiceSchedule>[] = [
-  identityColumn<ServiceSchedule>(),
+const columns: FlatColumn<Schedule>[] = [
+  identityColumn<Schedule>(),
   { key: "hours", label: "Hours", sortVal: (s) => hoursSummary(s.weekly), cell: (s) => <span class="text-sm">{hoursSummary(s.weekly)}</span> },
   { key: "zone", label: "Time zone", width: "170px", sortVal: (s) => s.time_zone, cell: (s) => <span class="font-data text-sm">{s.time_zone}</span> },
   { key: "official", label: "Origin", width: "84px", sortVal: (s) => String(s.official), cell: (s) => originBadge(s.official) },
@@ -64,24 +64,24 @@ const columns: FlatColumn<ServiceSchedule>[] = [
 type SchedulesUi = { openEdit: (name: string) => void };
 const SchedulesUiContext = createContext<SchedulesUi | null>(null);
 
-export default function ServiceSchedules(): JSX.Element {
+export default function Schedules(): JSX.Element {
   const me = useMe();
-  const schedules = useRead(serviceSchedulesQuery);
+  const schedules = useRead(schedulesQuery);
   const rows = () => [...(schedules.data ?? [])].sort((a, b) => entityLabel(a).localeCompare(entityLabel(b)));
-  const canCreate = () => canFleet(me.data, "service_schedule", "create");
+  const canCreate = () => canFleet(me.data, "schedule", "create");
   const blades = createBladeController();
   const [editing, setEditing] = createSignal<string | null>(null);
   const editRow = () => findCatalogRow(schedules.data, editing() ?? "");
   const backToBlade = (name: string) => {
     setEditing(null);
-    blades.push({ kind: "service_schedule", id: name });
+    blades.push({ kind: "schedule", id: name });
   };
 
   return (
     <SchedulesUiContext value={{ openEdit: (name) => { blades.close(); setEditing(name); } }}>
-      <FlatList<ServiceSchedule>
+      <FlatList<Schedule>
         config={{
-          entity: { name: "service schedule", plural: "service schedules" },
+          entity: { name: "schedule", plural: "schedules" },
           rows,
           loading: () => schedules.isPending,
           error: () => schedules.error,
@@ -90,14 +90,14 @@ export default function ServiceSchedules(): JSX.Element {
             { key: "zone", type: "string", hint: "substring", get: (s) => s.time_zone, values: () => [] },
             { key: "official", type: "string", hint: "exact", get: (s) => (s.official ? "official" : "custom"), values: () => ["official", "custom"] },
           ],
-          filterPlaceholder: "filter service schedules by name…",
+          filterPlaceholder: "filter schedules by name…",
           columns,
-          empty: "No service schedules.",
+          empty: "No schedules.",
           rowId: (s) => catalogAddress(s),
           rowFind: findCatalogRow,
-          blades: { registry: { service_schedule: serviceScheduleBlade }, rootKind: "service_schedule", controller: blades },
+          blades: { registry: { schedule: scheduleBlade }, rootKind: "schedule", controller: blades },
           create: canCreate()
-            ? { label: "New service schedule", can: canCreate, body: (ctx) => <ScheduleForm mode="create" onSaved={ctx.select} /> }
+            ? { label: "New schedule", can: canCreate, body: (ctx) => <ScheduleForm mode="create" onSaved={ctx.select} /> }
             : undefined,
         }}
       />
@@ -112,37 +112,37 @@ export default function ServiceSchedules(): JSX.Element {
   );
 }
 
-function useScheduleRow(name: string): () => ServiceSchedule | undefined {
-  const schedules = useRead(serviceSchedulesQuery);
+function useScheduleRow(name: string): () => Schedule | undefined {
+  const schedules = useRead(schedulesQuery);
   return () => findCatalogRow(schedules.data, name);
 }
 
-function ServiceScheduleBladeTitle(p: { name: string }): JSX.Element {
+function ScheduleBladeTitle(p: { name: string }): JSX.Element {
   const row = useScheduleRow(p.name);
   return <BladeTitle row={row} fallback={p.name} />;
 }
 
-export const serviceScheduleBlade: BladeDef = {
-  Title: (p) => <ServiceScheduleBladeTitle name={p.id} />,
-  Body: (p) => <ServiceScheduleBladeBody name={p.id} />,
+export const scheduleBlade: BladeDef = {
+  Title: (p) => <ScheduleBladeTitle name={p.id} />,
+  Body: (p) => <ScheduleBladeBody name={p.id} />,
 };
 
-function ServiceScheduleBladeBody(p: { name: string }): JSX.Element {
+function ScheduleBladeBody(p: { name: string }): JSX.Element {
   const me = useMe();
   const blades = useBlades();
   const ui = useContext(SchedulesUiContext) ?? undefined;
   const row = useScheduleRow(p.name);
   const [err, setErr] = createSignal<string | null>(null);
-  const canUpdate = () => canFleet(me.data, "service_schedule", "update");
-  const canDelete = () => canFleet(me.data, "service_schedule", "delete");
+  const canUpdate = () => canFleet(me.data, "schedule", "update");
+  const canDelete = () => canFleet(me.data, "schedule", "delete");
 
-  async function remove(s: ServiceSchedule) {
-    if (!(await confirmDelete({ kind: "service schedule", name: s.name, consequence: "The server refuses it while a platform, location or system is assigned it." }))) return;
+  async function remove(s: Schedule) {
+    if (!(await confirmDelete({ kind: "schedule", name: s.name, consequence: "The server refuses it while service hours use it." }))) return;
     setErr(null);
     try {
-      await deleteServiceSchedule(s);
+      await deleteSchedule(s);
       blades.close();
-      await revalidated(serviceSchedulesQuery.key);
+      await revalidated(schedulesQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -162,12 +162,12 @@ function ServiceScheduleBladeBody(p: { name: string }): JSX.Element {
       const s = row();
       if (!s) return null;
       if (s.official) return OFFICIAL_LOCK;
-      return canUpdate() ? null : catalogLock(s, fleetView(me.data), "service_schedule");
+      return canUpdate() ? null : catalogLock(s, fleetView(me.data), "schedule");
     },
   });
 
   return (
-    <Show when={row()} fallback={<p class="text-sm text-faint">Service schedule not found.</p>}>
+    <Show when={row()} fallback={<p class="text-sm text-faint">Schedule not found.</p>}>
       {(s) => (
         <div class="flex flex-col gap-4">
           <Show when={err()}>
@@ -186,7 +186,7 @@ function ServiceScheduleBladeBody(p: { name: string }): JSX.Element {
                   {(d) => (
                     <tr>
                       <td class="pr-4">{d.long}</td>
-                      <td class="font-data tabular-nums">{(s().weekly[d.key] ?? []).length === 0 ? "Closed" : (s().weekly[d.key] ?? []).map((x) => `${x.from} to ${x.to}`).join(", ")}</td>
+                      <td class="font-data tabular-nums">{(s().weekly[d.key] ?? []).length === 0 ? "No hours" : (s().weekly[d.key] ?? []).map((x) => `${x.from} to ${x.to}`).join(", ")}</td>
                     </tr>
                   )}
                 </For>
@@ -202,7 +202,7 @@ function ServiceScheduleBladeBody(p: { name: string }): JSX.Element {
                     {(x) => (
                       <tr>
                         <td class="pr-4 font-data tabular-nums">{x.date}</td>
-                        <td class="font-data tabular-nums">{(x.hours ?? []).length === 0 ? "Closed" : (x.hours ?? []).map((h) => `${h.from} to ${h.to}`).join(", ")}</td>
+                        <td class="font-data tabular-nums">{(x.hours ?? []).length === 0 ? "No hours" : (x.hours ?? []).map((h) => `${h.from} to ${h.to}`).join(", ")}</td>
                       </tr>
                     )}
                   </For>
@@ -218,20 +218,20 @@ function ServiceScheduleBladeBody(p: { name: string }): JSX.Element {
 
 // ---- the form ----------------------------------------------------------------
 
-const SCHEDULE_DEPENDENTS: string[] = [serviceSchedulesQuery.key];
+const SCHEDULE_DEPENDENTS: string[] = [schedulesQuery.key];
 
-// One day's (or one date's) hours: an opening and a closing time each, a way to add
+// One day's (or one date's) hours: a start and an end time each, a way to add
 // hours and a way to remove them. No hours reads as closed.
 function SpanRows(p: { spans: { from: string; to: string }[]; label: string; onChange: (fn: (spans: { from: string; to: string }[]) => void) => void; error?: string }): JSX.Element {
   return (
     <div class="flex flex-col gap-1">
       <div class="flex flex-wrap items-center gap-2">
-        <Show when={p.spans.length === 0}><span class="text-sm text-faint">Closed</span></Show>
+        <Show when={p.spans.length === 0}><span class="text-sm text-faint">No hours</span></Show>
         <For each={p.spans}>
           {(sp, i) => (
             <span class="inline-flex items-center gap-1">
               <input
-                aria-label={`${p.label} opens`}
+                aria-label={`${p.label} starts`}
                 class="input input-bordered input-sm w-20 font-data"
                 placeholder="09:00"
                 value={sp.from}
@@ -239,7 +239,7 @@ function SpanRows(p: { spans: { from: string; to: string }[]; label: string; onC
               />
               <span class="text-faint">to</span>
               <input
-                aria-label={`${p.label} closes`}
+                aria-label={`${p.label} ends`}
                 class="input input-bordered input-sm w-20 font-data"
                 placeholder="17:00"
                 value={sp.to}
@@ -266,8 +266,8 @@ function zoneNames(): string[] {
   }
 }
 
-function ScheduleForm(p: { mode: "create" | "edit"; schedule?: ServiceSchedule; onSaved: (s: ServiceSchedule) => void }): JSX.Element {
-  const schedules = useRead(serviceSchedulesQuery);
+function ScheduleForm(p: { mode: "create" | "edit"; schedule?: Schedule; onSaved: (s: Schedule) => void }): JSX.Element {
+  const schedules = useRead(schedulesQuery);
   const all = () => schedules.data ?? [];
   const [d, setD] = createStore<ScheduleDraft>(p.schedule ? draftFromSchedule(p.schedule) : { ...emptyScheduleDraft(), time_zone: "UTC" });
   const [touched, setTouched] = createStore<Record<string, boolean>>({});
@@ -295,7 +295,7 @@ function ScheduleForm(p: { mode: "create" | "edit"; schedule?: ServiceSchedule; 
     setBusy(true);
     setFormErr(null);
     try {
-      const saved = p.mode === "create" ? await createServiceSchedule(scheduleCreateBody(d)) : await updateServiceSchedule(p.schedule!, scheduleUpdateBody(d, p.schedule!));
+      const saved = p.mode === "create" ? await createSchedule(scheduleCreateBody(d)) : await updateSchedule(p.schedule!, scheduleUpdateBody(d, p.schedule!));
       await revalidated(SCHEDULE_DEPENDENTS);
       p.onSaved(saved);
     } catch (e) {
@@ -315,7 +315,7 @@ function ScheduleForm(p: { mode: "create" | "edit"; schedule?: ServiceSchedule; 
       <FieldRow bind="label">
         <input class="input input-bordered w-full" value={d.label} placeholder="Campus hours" onInput={(e) => setD((s) => { s.label = e.currentTarget.value; })} />
       </FieldRow>
-      <FieldRow bind="name" info={SERVICE_SCHEDULE_HINTS.name}>
+      <FieldRow bind="name" info={SCHEDULE_HINTS.name}>
         <input
           class={["input input-bordered w-full font-data", { "input-error": !!shown("name") }]}
           aria-required="true"
@@ -325,19 +325,19 @@ function ScheduleForm(p: { mode: "create" | "edit"; schedule?: ServiceSchedule; 
         />
         {err("name")}
       </FieldRow>
-      <FieldRow label="Time zone" info={SERVICE_SCHEDULE_HINTS.zone}>
+      <FieldRow label="Time zone" info={SCHEDULE_HINTS.zone}>
         <input
           class={["input input-bordered w-full font-data", { "input-error": !!shown("time_zone") }]}
           aria-required="true"
-          list="service-schedule-zones"
+          list="schedule-zones"
           value={d.time_zone}
           placeholder="America/Denver"
           onInput={(e) => { setD((s) => { s.time_zone = e.currentTarget.value; }); touch("time_zone"); }}
         />
-        <datalist id="service-schedule-zones"><For each={zoneNames()}>{(z) => <option value={z} />}</For></datalist>
+        <datalist id="schedule-zones"><For each={zoneNames()}>{(z) => <option value={z} />}</For></datalist>
         {err("time_zone")}
       </FieldRow>
-      <FieldRow label="Week" info={SERVICE_SCHEDULE_HINTS.week}>
+      <FieldRow label="Week" info={SCHEDULE_HINTS.week}>
         <div class="flex flex-col gap-2" data-testid="schedule-week-form">
           <For each={WEEKDAYS}>
             {(day) => (
@@ -354,7 +354,7 @@ function ScheduleForm(p: { mode: "create" | "edit"; schedule?: ServiceSchedule; 
           </For>
         </div>
       </FieldRow>
-      <FieldRow label="Exceptions" info={SERVICE_SCHEDULE_HINTS.dates}>
+      <FieldRow label="Exceptions" info={SCHEDULE_HINTS.dates}>
         <div class="flex flex-col gap-2" data-testid="schedule-dates-form">
           <For each={d.dates}>
             {(x, i) => (

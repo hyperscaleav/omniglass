@@ -4846,6 +4846,90 @@ export type CreateRelationshipInputBody = {
   value: string;
 };
 
+export type Span = {
+  /** The start time, 24-hour HH:MM */
+  from: string;
+  /** The end time, 24-hour HH:MM; 24:00 is the end of the day */
+  to: string;
+};
+
+export type DateHours = {
+  /** The local date, YYYY-MM-DD, in the schedule's time zone */
+  date: string;
+  /**
+     * Hours that date, replacing the weekday's; none means no hours that day
+     * @nullable
+     */
+  hours?: Span[] | null;
+};
+
+export type Week = {
+  /**
+     * Hours on Fridays; none means no hours
+     * @nullable
+     */
+  friday?: Span[] | null;
+  /**
+     * Hours on Mondays; none means no hours
+     * @nullable
+     */
+  monday?: Span[] | null;
+  /**
+     * Hours on Saturdays; none means no hours
+     * @nullable
+     */
+  saturday?: Span[] | null;
+  /**
+     * Hours on Sundays; none means no hours
+     * @nullable
+     */
+  sunday?: Span[] | null;
+  /**
+     * Hours on Thursdays; none means no hours
+     * @nullable
+     */
+  thursday?: Span[] | null;
+  /**
+     * Hours on Tuesdays; none means no hours
+     * @nullable
+     */
+  tuesday?: Span[] | null;
+  /**
+     * Hours on Wednesdays; none means no hours
+     * @nullable
+     */
+  wednesday?: Span[] | null;
+};
+
+export type CreateScheduleInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * Exceptions to the week, by date: no hours on a holiday, or other hours for an event
+     * @nullable
+     */
+  dates?: DateHours[] | null;
+  /** A human label */
+  label?: string;
+  /**
+     * The schedule's name (lowercase kebab)
+     * @minLength 1
+     */
+  name: string;
+  /**
+     * The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
+     * @pattern ^[a-z0-9][a-z0-9-]*$
+     */
+  namespace?: string;
+  /**
+     * An IANA time zone name the hours are read in
+     * @minLength 1
+     */
+  time_zone: string;
+  /** The hours for each weekday; a weekday with none has no hours */
+  weekly: Week;
+};
+
 /**
  * The operator field map, validated against the type shape
  */
@@ -4891,90 +4975,6 @@ export type CreateSecretInputBody = {
      * @minLength 1
      */
   secret_type: string;
-};
-
-export type Span = {
-  /** The opening time, 24-hour HH:MM */
-  from: string;
-  /** The time it closes, 24-hour HH:MM; 24:00 is the end of the day */
-  to: string;
-};
-
-export type DateHours = {
-  /** The local date, YYYY-MM-DD, in the schedule's time zone */
-  date: string;
-  /**
-     * Open hours that date, replacing the weekday's; none means closed all day
-     * @nullable
-     */
-  hours?: Span[] | null;
-};
-
-export type Week = {
-  /**
-     * Open hours on Fridays; none means closed
-     * @nullable
-     */
-  friday?: Span[] | null;
-  /**
-     * Open hours on Mondays; none means closed
-     * @nullable
-     */
-  monday?: Span[] | null;
-  /**
-     * Open hours on Saturdays; none means closed
-     * @nullable
-     */
-  saturday?: Span[] | null;
-  /**
-     * Open hours on Sundays; none means closed
-     * @nullable
-     */
-  sunday?: Span[] | null;
-  /**
-     * Open hours on Thursdays; none means closed
-     * @nullable
-     */
-  thursday?: Span[] | null;
-  /**
-     * Open hours on Tuesdays; none means closed
-     * @nullable
-     */
-  tuesday?: Span[] | null;
-  /**
-     * Open hours on Wednesdays; none means closed
-     * @nullable
-     */
-  wednesday?: Span[] | null;
-};
-
-export type CreateServiceScheduleInputBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /**
-     * Exceptions to the week, by date: closed on a holiday (no hours), or open late for an event
-     * @nullable
-     */
-  dates?: DateHours[] | null;
-  /** A human label */
-  label?: string;
-  /**
-     * The schedule's name (lowercase kebab)
-     * @minLength 1
-     */
-  name: string;
-  /**
-     * The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
-     * @pattern ^[a-z0-9][a-z0-9-]*$
-     */
-  namespace?: string;
-  /**
-     * An IANA time zone name the hours are read in
-     * @minLength 1
-     */
-  time_zone: string;
-  /** The open hours for each weekday; a weekday with none is closed */
-  weekly: Week;
 };
 
 /**
@@ -5732,16 +5732,16 @@ export type EffectiveSecretsOutputBody = {
   secrets: ResolvedSecretBody[] | null;
 };
 
-export type ServiceScheduleCandidateBodyOwnerKind = typeof ServiceScheduleCandidateBodyOwnerKind[keyof typeof ServiceScheduleCandidateBodyOwnerKind];
+export type ServiceHoursCandidateBodyOwnerKind = typeof ServiceHoursCandidateBodyOwnerKind[keyof typeof ServiceHoursCandidateBodyOwnerKind];
 
 
-export const ServiceScheduleCandidateBodyOwnerKind = {
+export const ServiceHoursCandidateBodyOwnerKind = {
   platform: 'platform',
   location: 'location',
   system: 'system',
 } as const;
 
-export type ServiceScheduleRefBody = {
+export type ScheduleRefBody = {
   /** The schedule's uuid */
   id: string;
   /** The schedule's label */
@@ -5750,28 +5750,28 @@ export type ServiceScheduleRefBody = {
   name: string;
 };
 
-export type ServiceScheduleCandidateBody = {
+export type ServiceHoursCandidateBody = {
   /** Cascade tier: 0 platform, 1 location, 2 system */
   band: number;
   /** Distance up the tier's tree from the location (0 nearest) */
   depth: number;
   id: string;
-  /** The owner's id; absent for the platform, and for a location the caller may not read (the assignment still cascades) */
+  /** The owner's id; absent for the platform, and for a location the caller may not read (the service hours still apply) */
   owner_id?: string;
-  owner_kind: ServiceScheduleCandidateBodyOwnerKind;
+  owner_kind: ServiceHoursCandidateBodyOwnerKind;
   /** The owner's label, falling back to its name; absent where owner_id is */
   owner_label?: string;
   /** The owner's name; absent where owner_id is */
   owner_name?: string;
-  service_schedule: ServiceScheduleRefBody;
-  /** True for the assignment that applies; false for one it shadows */
+  schedule: ScheduleRefBody;
+  /** True for the service hours that apply; false for one it shadows */
   winner: boolean;
 };
 
 /**
- * The hours a location or a system is in service, in a time zone, with the dates that differ. Assigned to the platform, a location or a system; the closest assignment wins.
+ * A time zone, the hours of each weekday and the dates that differ, with a name so a use can pick it, such as Office hours, Monday to Wednesday 8 to 5. Not the schedules relationship type, which places a booking on a system.
  */
-export type ServiceScheduleBody = {
+export type ScheduleBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
@@ -5791,47 +5791,47 @@ export type ServiceScheduleBody = {
   official: boolean;
   /** The IANA time zone the hours are read in */
   time_zone: string;
-  /** The open hours for each weekday */
+  /** The hours for each weekday */
   weekly: Week;
 };
 
 /**
- * The tier the assignment sits on
+ * The tier the service hours sit on
  */
-export type ServiceScheduleSourceBodyKind = typeof ServiceScheduleSourceBodyKind[keyof typeof ServiceScheduleSourceBodyKind];
+export type ServiceHoursSourceBodyKind = typeof ServiceHoursSourceBodyKind[keyof typeof ServiceHoursSourceBodyKind];
 
 
-export const ServiceScheduleSourceBodyKind = {
+export const ServiceHoursSourceBodyKind = {
   platform: 'platform',
   location: 'location',
   system: 'system',
 } as const;
 
-export type ServiceScheduleSourceBody = {
-  /** The id of the location or system the assignment sits on; absent for the platform, and where the caller may not read that location (the schedule still applies) */
+export type ServiceHoursSourceBody = {
+  /** The id of the location or system the service hours sit on; absent for the platform, and where the caller may not read that location (the schedule still applies) */
   id?: string;
-  /** The tier the assignment sits on */
-  kind: ServiceScheduleSourceBodyKind;
+  /** The tier the service hours sit on */
+  kind: ServiceHoursSourceBodyKind;
   /** The label of that location, falling back to its name; absent where id is */
   label?: string;
   /** The name of that location; absent where id is */
   name?: string;
 };
 
-export type EffectiveServiceScheduleOutputBody = {
+export type EffectiveServiceHoursOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** True when this location has an assignment of its own; false when it inherits */
+  /** True when this location has service hours of its own; false when it inherits */
   assigned_here: boolean;
   /**
-     * Every assignment that reaches the location, the one that applies first and the ones it shadows after
+     * Every service hours setting that reaches the location, the one that applies first and the ones it shadows after
      * @nullable
      */
-  candidates: ServiceScheduleCandidateBody[] | null;
+  candidates: ServiceHoursCandidateBody[] | null;
   /** The schedule that applies, with its hours */
-  service_schedule: ServiceScheduleBody;
-  /** Where it was assigned */
-  source: ServiceScheduleSourceBody;
+  schedule: ScheduleBody;
+  /** Where the service hours were set */
+  source: ServiceHoursSourceBody;
 };
 
 /**
@@ -8861,6 +8861,13 @@ export type ListRelationshipsOutputBody = {
   relationships: RelationshipBody[] | null;
 };
 
+export type ListSchedulesOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** @nullable */
+  schedules: ScheduleBody[] | null;
+};
+
 export type SecretTypeFieldBody = {
   name: string;
   /** operator (set at creation) or lifecycle (filled by the secret's own machinery) */
@@ -8941,13 +8948,6 @@ export type ListSecretsOutputBody = {
   readonly $schema?: string;
   /** @nullable */
   secrets: SecretBody[] | null;
-};
-
-export type ListServiceSchedulesOutputBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** @nullable */
-  service_schedules: ServiceScheduleBody[] | null;
 };
 
 /**
@@ -12376,29 +12376,29 @@ export type SearchOutputBody = {
 };
 
 /**
- * Which tier owns the assignment
+ * Which tier owns these service hours
  */
-export type ServiceScheduleAssignmentBodyOwnerKind = typeof ServiceScheduleAssignmentBodyOwnerKind[keyof typeof ServiceScheduleAssignmentBodyOwnerKind];
+export type ServiceHoursBodyOwnerKind = typeof ServiceHoursBodyOwnerKind[keyof typeof ServiceHoursBodyOwnerKind];
 
 
-export const ServiceScheduleAssignmentBodyOwnerKind = {
+export const ServiceHoursBodyOwnerKind = {
   platform: 'platform',
   location: 'location',
   system: 'system',
 } as const;
 
-export type ServiceScheduleAssignmentBody = {
+export type ServiceHoursBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   id: string;
   /** The owning location's or system's id; absent for the platform */
   owner_id?: string;
-  /** Which tier owns the assignment */
-  owner_kind: ServiceScheduleAssignmentBodyOwnerKind;
+  /** Which tier owns these service hours */
+  owner_kind: ServiceHoursBodyOwnerKind;
   /** The owning location's or system's name; absent for the platform */
   owner_name?: string;
-  /** The schedule assigned */
-  service_schedule: ServiceScheduleRefBody;
+  /** The schedule the service hours use */
+  schedule: ScheduleRefBody;
 };
 
 export type SetAssignmentRouteInputBody = {
@@ -12493,14 +12493,14 @@ export type SetProductPropertyInputBody = {
   required?: boolean;
 };
 
-export type SetServiceScheduleBody = {
+export type SetScheduleBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * The schedule to assign, by name or uuid
+     * The schedule to use, by name or uuid
      * @minLength 1
      */
-  service_schedule: string;
+  schedule: string;
 };
 
 export type SetStandardMetricInputBody = {
@@ -13727,6 +13727,21 @@ export type UpdatePropertyInputBody = {
   validation?: unknown;
 };
 
+export type UpdateScheduleInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** Exceptions to the week, by date, replacing the whole list */
+  dates?: DateHours[];
+  /** A human label */
+  label?: string;
+  /** A new name; everything that uses it follows */
+  name?: string;
+  /** A new IANA time zone name */
+  time_zone?: string;
+  /** The hours for each weekday, replacing the whole week */
+  weekly?: Week;
+};
+
 /**
  * The field values to replace; an omitted field keeps its value
  */
@@ -13742,21 +13757,6 @@ export type UpdateSecretInputBody = {
      * @maxLength 200
      */
   label?: string;
-};
-
-export type UpdateServiceScheduleInputBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** Exceptions to the week, by date, replacing the whole list */
-  dates?: DateHours[];
-  /** A human label */
-  label?: string;
-  /** A new name; every location assigned it follows */
-  name?: string;
-  /** A new IANA time zone name */
-  time_zone?: string;
-  /** The open hours for each weekday, replacing the whole week */
-  weekly?: Week;
 };
 
 /**
@@ -19954,40 +19954,40 @@ export const effectiveSecrets = async (name: string, options?: Parameters<typeof
 
 
 
-export type effectiveComponentServiceScheduleResponse200 = {
-  data: EffectiveServiceScheduleOutputBody
+export type effectiveComponentServiceHoursResponse200 = {
+  data: EffectiveServiceHoursOutputBody
   status: 200
 }
 
-export type effectiveComponentServiceScheduleResponseDefault = {
+export type effectiveComponentServiceHoursResponseDefault = {
   data: ErrorModel
   status: Exclude<HTTPStatusCodes, 200>
 }
 
-export type effectiveComponentServiceScheduleResponseSuccess = (effectiveComponentServiceScheduleResponse200) & {
+export type effectiveComponentServiceHoursResponseSuccess = (effectiveComponentServiceHoursResponse200) & {
   headers: Headers;
 };
-export type effectiveComponentServiceScheduleResponseError = (effectiveComponentServiceScheduleResponseDefault) & {
+export type effectiveComponentServiceHoursResponseError = (effectiveComponentServiceHoursResponseDefault) & {
   headers: Headers;
 };
 
-export type effectiveComponentServiceScheduleResponse = (effectiveComponentServiceScheduleResponseSuccess | effectiveComponentServiceScheduleResponseError)
+export type effectiveComponentServiceHoursResponse = (effectiveComponentServiceHoursResponseSuccess | effectiveComponentServiceHoursResponseError)
 
-export const getEffectiveComponentServiceScheduleUrl = (name: string,) => {
-
-
+export const getEffectiveComponentServiceHoursUrl = (name: string,) => {
 
 
-  return `/components/${name}/effective-service-schedule`
+
+
+  return `/components/${name}/effective-service-hours`
 }
 
 /**
- * Resolves the service schedule that applies to a component. A component has none of its own: it follows its primary system (that system's own, else the systems around it, else the location the system is at and the locations above), and only a component with no primary system uses the location it is placed at. Last comes the platform's. The one that applies, where it was assigned, and every assignment it shadows. A location the caller may not read is left unnamed; its schedule still applies. Gated by component:read; the component must be in the caller's component read scope.
- * @summary Effective service schedule for a component
+ * Resolves the service hours that apply to a component. A component has none of its own: it follows its primary system (that system's own, else the systems around it, else the location the system is at and the locations above), and only a component with no primary system uses the location it is placed at. Last comes the platform's. The one that applies, where it was set, and every setting it shadows. A location the caller may not read is left unnamed; its service hours still apply. Gated by component:read; the component must be in the caller's component read scope.
+ * @summary Effective service hours for a component
  */
-export const effectiveComponentServiceSchedule = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<effectiveComponentServiceScheduleResponse> => {
+export const effectiveComponentServiceHours = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<effectiveComponentServiceHoursResponse> => {
 
-  return ogFetch<effectiveComponentServiceScheduleResponse>(getEffectiveComponentServiceScheduleUrl(name),
+  return ogFetch<effectiveComponentServiceHoursResponse>(getEffectiveComponentServiceHoursUrl(name),
   {
     ...options,
     method: 'GET'
@@ -24764,40 +24764,40 @@ export const effectiveLocationPlacement = async (name: string, options?: Paramet
 
 
 
-export type effectiveLocationServiceScheduleResponse200 = {
-  data: EffectiveServiceScheduleOutputBody
+export type effectiveLocationServiceHoursResponse200 = {
+  data: EffectiveServiceHoursOutputBody
   status: 200
 }
 
-export type effectiveLocationServiceScheduleResponseDefault = {
+export type effectiveLocationServiceHoursResponseDefault = {
   data: ErrorModel
   status: Exclude<HTTPStatusCodes, 200>
 }
 
-export type effectiveLocationServiceScheduleResponseSuccess = (effectiveLocationServiceScheduleResponse200) & {
+export type effectiveLocationServiceHoursResponseSuccess = (effectiveLocationServiceHoursResponse200) & {
   headers: Headers;
 };
-export type effectiveLocationServiceScheduleResponseError = (effectiveLocationServiceScheduleResponseDefault) & {
+export type effectiveLocationServiceHoursResponseError = (effectiveLocationServiceHoursResponseDefault) & {
   headers: Headers;
 };
 
-export type effectiveLocationServiceScheduleResponse = (effectiveLocationServiceScheduleResponseSuccess | effectiveLocationServiceScheduleResponseError)
+export type effectiveLocationServiceHoursResponse = (effectiveLocationServiceHoursResponseSuccess | effectiveLocationServiceHoursResponseError)
 
-export const getEffectiveLocationServiceScheduleUrl = (name: string,) => {
-
-
+export const getEffectiveLocationServiceHoursUrl = (name: string,) => {
 
 
-  return `/locations/${name}/effective-service-schedule`
+
+
+  return `/locations/${name}/effective-service-hours`
 }
 
 /**
- * Resolves the service schedule that applies to this location and where it was assigned: its own assignment, else the nearest one above it (a system: the systems it sits inside, then the location it is at and the locations above), else the platform's. Also every assignment it shadows, and whether this location has one of its own. A location the caller may not read is left unnamed; its schedule still applies. Gated by location:read; the location must be in the caller's read scope.
- * @summary Effective service schedule for a location
+ * Resolves the service hours that apply to this location and where the service hours were set: its own service hours, else the nearest above it (a system: the systems it sits inside, then the location it is at and the locations above), else the platform's. Also every service hours setting it shadows, and whether this location has one of its own. A location the caller may not read is left unnamed; its service hours still apply. Gated by location:read; the location must be in the caller's read scope.
+ * @summary Effective service hours for a location
  */
-export const effectiveLocationServiceSchedule = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<effectiveLocationServiceScheduleResponse> => {
+export const effectiveLocationServiceHours = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<effectiveLocationServiceHoursResponse> => {
 
-  return ogFetch<effectiveLocationServiceScheduleResponse>(getEffectiveLocationServiceScheduleUrl(name),
+  return ogFetch<effectiveLocationServiceHoursResponse>(getEffectiveLocationServiceHoursUrl(name),
   {
     ...options,
     method: 'GET'
@@ -25127,40 +25127,40 @@ export const setLocationProperty = async (name: string,
 
 
 
-export type deleteLocationServiceScheduleResponse204 = {
+export type deleteLocationServiceHoursResponse204 = {
   data: void
   status: 204
 }
 
-export type deleteLocationServiceScheduleResponseDefault = {
+export type deleteLocationServiceHoursResponseDefault = {
   data: ErrorModel
   status: Exclude<HTTPStatusCodes, 204>
 }
 
-export type deleteLocationServiceScheduleResponseSuccess = (deleteLocationServiceScheduleResponse204) & {
+export type deleteLocationServiceHoursResponseSuccess = (deleteLocationServiceHoursResponse204) & {
   headers: Headers;
 };
-export type deleteLocationServiceScheduleResponseError = (deleteLocationServiceScheduleResponseDefault) & {
+export type deleteLocationServiceHoursResponseError = (deleteLocationServiceHoursResponseDefault) & {
   headers: Headers;
 };
 
-export type deleteLocationServiceScheduleResponse = (deleteLocationServiceScheduleResponseSuccess | deleteLocationServiceScheduleResponseError)
+export type deleteLocationServiceHoursResponse = (deleteLocationServiceHoursResponseSuccess | deleteLocationServiceHoursResponseError)
 
-export const getDeleteLocationServiceScheduleUrl = (name: string,) => {
-
-
+export const getDeleteLocationServiceHoursUrl = (name: string,) => {
 
 
-  return `/locations/${name}/service-schedule`
+
+
+  return `/locations/${name}/service-hours`
 }
 
 /**
- * Removes this location's own assignment, so it uses what resolves above. A location with no assignment of its own is a 404. Audited. Gated by location:update; the read and update scopes drive the 404 versus 403 split. Hard delete: the row is removed.
- * @summary Remove a location's service schedule
+ * Removes this location's own service hours, so it uses what resolves above. A location with none of its own is a 404. Audited. Gated by location:update; the read and update scopes drive the 404 versus 403 split. Hard delete: the row is removed.
+ * @summary Remove a location's service hours
  */
-export const deleteLocationServiceSchedule = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteLocationServiceScheduleResponse> => {
+export const deleteLocationServiceHours = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteLocationServiceHoursResponse> => {
 
-  return ogFetch<deleteLocationServiceScheduleResponse>(getDeleteLocationServiceScheduleUrl(name),
+  return ogFetch<deleteLocationServiceHoursResponse>(getDeleteLocationServiceHoursUrl(name),
   {
     ...options,
     method: 'DELETE'
@@ -25171,44 +25171,44 @@ export const deleteLocationServiceSchedule = async (name: string, options?: Para
 
 
 
-export type setLocationServiceScheduleResponse200 = {
-  data: ServiceScheduleAssignmentBody
+export type setLocationServiceHoursResponse200 = {
+  data: ServiceHoursBody
   status: 200
 }
 
-export type setLocationServiceScheduleResponseDefault = {
+export type setLocationServiceHoursResponseDefault = {
   data: ErrorModel
   status: Exclude<HTTPStatusCodes, 200>
 }
 
-export type setLocationServiceScheduleResponseSuccess = (setLocationServiceScheduleResponse200) & {
+export type setLocationServiceHoursResponseSuccess = (setLocationServiceHoursResponse200) & {
   headers: Headers;
 };
-export type setLocationServiceScheduleResponseError = (setLocationServiceScheduleResponseDefault) & {
+export type setLocationServiceHoursResponseError = (setLocationServiceHoursResponseDefault) & {
   headers: Headers;
 };
 
-export type setLocationServiceScheduleResponse = (setLocationServiceScheduleResponseSuccess | setLocationServiceScheduleResponseError)
+export type setLocationServiceHoursResponse = (setLocationServiceHoursResponseSuccess | setLocationServiceHoursResponseError)
 
-export const getSetLocationServiceScheduleUrl = (name: string,) => {
-
-
+export const getSetLocationServiceHoursUrl = (name: string,) => {
 
 
-  return `/locations/${name}/service-schedule`
+
+
+  return `/locations/${name}/service-hours`
 }
 
 /**
- * Assigns a service schedule to this location, and everything beneath it inherits it unless a nearer assignment names another. One assignment per location: this creates it or changes it. The schedule is named by name or uuid; one that is not in the catalog is a 422. Audited. Gated by location:update; the read and update scopes drive the 404 versus 403 split.
- * @summary Set a location's service schedule
+ * Sets the service hours of this location to a schedule, and everything beneath it follows unless nearer service hours name another. One per location: this creates them or changes them. The schedule is named by name or uuid; one that is not in the catalog is a 422. Audited. Gated by location:update; the read and update scopes drive the 404 versus 403 split.
+ * @summary Set a location's service hours
  */
-export const setLocationServiceSchedule = async (name: string,
-    setServiceScheduleBody: NonReadonly<SetServiceScheduleBody>, options?: Parameters<typeof ogFetch>[1]): Promise<setLocationServiceScheduleResponse> => {
+export const setLocationServiceHours = async (name: string,
+    setScheduleBody: NonReadonly<SetScheduleBody>, options?: Parameters<typeof ogFetch>[1]): Promise<setLocationServiceHoursResponse> => {
 
-  return ogFetch<setLocationServiceScheduleResponse>(getSetLocationServiceScheduleUrl(name),
+  return ogFetch<setLocationServiceHoursResponse>(getSetLocationServiceHoursUrl(name),
   {
     ...options,
-    ...jsonRequestOptions('PUT', setServiceScheduleBody, options?.headers)
+    ...jsonRequestOptions('PUT', setScheduleBody, options?.headers)
   }
 );}
 
@@ -27741,40 +27741,40 @@ export const setPlatformOutpostBinding = async (setOutpostBindingBody: NonReadon
 
 
 
-export type getPlatformServiceScheduleResponse200 = {
-  data: ServiceScheduleAssignmentBody
+export type getPlatformServiceHoursResponse200 = {
+  data: ServiceHoursBody
   status: 200
 }
 
-export type getPlatformServiceScheduleResponseDefault = {
+export type getPlatformServiceHoursResponseDefault = {
   data: ErrorModel
   status: Exclude<HTTPStatusCodes, 200>
 }
 
-export type getPlatformServiceScheduleResponseSuccess = (getPlatformServiceScheduleResponse200) & {
+export type getPlatformServiceHoursResponseSuccess = (getPlatformServiceHoursResponse200) & {
   headers: Headers;
 };
-export type getPlatformServiceScheduleResponseError = (getPlatformServiceScheduleResponseDefault) & {
+export type getPlatformServiceHoursResponseError = (getPlatformServiceHoursResponseDefault) & {
   headers: Headers;
 };
 
-export type getPlatformServiceScheduleResponse = (getPlatformServiceScheduleResponseSuccess | getPlatformServiceScheduleResponseError)
+export type getPlatformServiceHoursResponse = (getPlatformServiceHoursResponseSuccess | getPlatformServiceHoursResponseError)
 
-export const getGetPlatformServiceScheduleUrl = () => {
-
-
+export const getGetPlatformServiceHoursUrl = () => {
 
 
-  return `/platform/service-schedule`
+
+
+  return `/platform/service-hours`
 }
 
 /**
- * Returns the schedule the platform is on, the floor every location without a nearer assignment inherits. A new install starts on the built-in always. Gated by platform:read.
- * @summary Get the platform's service schedule
+ * Returns the schedule the platform's service hours use, the floor every location without nearer service hours inherits. A new install starts on the built-in always. Gated by platform:read.
+ * @summary Get the platform's service hours
  */
-export const getPlatformServiceSchedule = async ( options?: Parameters<typeof ogFetch>[1]): Promise<getPlatformServiceScheduleResponse> => {
+export const getPlatformServiceHours = async ( options?: Parameters<typeof ogFetch>[1]): Promise<getPlatformServiceHoursResponse> => {
 
-  return ogFetch<getPlatformServiceScheduleResponse>(getGetPlatformServiceScheduleUrl(),
+  return ogFetch<getPlatformServiceHoursResponse>(getGetPlatformServiceHoursUrl(),
   {
     ...options,
     method: 'GET'
@@ -27785,43 +27785,43 @@ export const getPlatformServiceSchedule = async ( options?: Parameters<typeof og
 
 
 
-export type setPlatformServiceScheduleResponse200 = {
-  data: ServiceScheduleAssignmentBody
+export type setPlatformServiceHoursResponse200 = {
+  data: ServiceHoursBody
   status: 200
 }
 
-export type setPlatformServiceScheduleResponseDefault = {
+export type setPlatformServiceHoursResponseDefault = {
   data: ErrorModel
   status: Exclude<HTTPStatusCodes, 200>
 }
 
-export type setPlatformServiceScheduleResponseSuccess = (setPlatformServiceScheduleResponse200) & {
+export type setPlatformServiceHoursResponseSuccess = (setPlatformServiceHoursResponse200) & {
   headers: Headers;
 };
-export type setPlatformServiceScheduleResponseError = (setPlatformServiceScheduleResponseDefault) & {
+export type setPlatformServiceHoursResponseError = (setPlatformServiceHoursResponseDefault) & {
   headers: Headers;
 };
 
-export type setPlatformServiceScheduleResponse = (setPlatformServiceScheduleResponseSuccess | setPlatformServiceScheduleResponseError)
+export type setPlatformServiceHoursResponse = (setPlatformServiceHoursResponseSuccess | setPlatformServiceHoursResponseError)
 
-export const getSetPlatformServiceScheduleUrl = () => {
-
-
+export const getSetPlatformServiceHoursUrl = () => {
 
 
-  return `/platform/service-schedule`
+
+
+  return `/platform/service-hours`
 }
 
 /**
- * Sets the schedule every location inherits when no location or system above it names one. The platform always has one, so it is replaced and never removed. Audited. Gated by platform:update held with an all-scope grant: a grant at one location does not reach it.
- * @summary Set the platform's service schedule
+ * Sets the schedule the service hours of every location use when no location or system above it names one. The platform always has one, so it is replaced and never removed. Audited. Gated by platform:update held with an all-scope grant: a grant at one location does not reach it.
+ * @summary Set the platform's service hours
  */
-export const setPlatformServiceSchedule = async (setServiceScheduleBody: NonReadonly<SetServiceScheduleBody>, options?: Parameters<typeof ogFetch>[1]): Promise<setPlatformServiceScheduleResponse> => {
+export const setPlatformServiceHours = async (setScheduleBody: NonReadonly<SetScheduleBody>, options?: Parameters<typeof ogFetch>[1]): Promise<setPlatformServiceHoursResponse> => {
 
-  return ogFetch<setPlatformServiceScheduleResponse>(getSetPlatformServiceScheduleUrl(),
+  return ogFetch<setPlatformServiceHoursResponse>(getSetPlatformServiceHoursUrl(),
   {
     ...options,
-    ...jsonRequestOptions('PUT', setServiceScheduleBody, options?.headers)
+    ...jsonRequestOptions('PUT', setScheduleBody, options?.headers)
   }
 );}
 
@@ -29026,6 +29026,229 @@ export const listRoles = async ( options?: Parameters<typeof ogFetch>[1]): Promi
 
 
 
+export type listScheduleResponse200 = {
+  data: ListSchedulesOutputBody
+  status: 200
+}
+
+export type listScheduleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listScheduleResponseSuccess = (listScheduleResponse200) & {
+  headers: Headers;
+};
+export type listScheduleResponseError = (listScheduleResponseDefault) & {
+  headers: Headers;
+};
+
+export type listScheduleResponse = (listScheduleResponseSuccess | listScheduleResponseError)
+
+export const getListScheduleUrl = () => {
+
+
+
+
+  return `/schedules`
+}
+
+/**
+ * Lists the schedules: a time zone, the hours of each weekday and exceptions by date, named so a use can pick one. The built-in always has hours around the clock in UTC. Gated by schedule:read.
+ * @summary List schedules
+ */
+export const listSchedule = async ( options?: Parameters<typeof ogFetch>[1]): Promise<listScheduleResponse> => {
+
+  return ogFetch<listScheduleResponse>(getListScheduleUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type createScheduleResponse201 = {
+  data: ScheduleBody
+  status: 201
+}
+
+export type createScheduleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type createScheduleResponseSuccess = (createScheduleResponse201) & {
+  headers: Headers;
+};
+export type createScheduleResponseError = (createScheduleResponseDefault) & {
+  headers: Headers;
+};
+
+export type createScheduleResponse = (createScheduleResponseSuccess | createScheduleResponseError)
+
+export const getCreateScheduleUrl = () => {
+
+
+
+
+  return `/schedules`
+}
+
+/**
+ * Adds an operator schedule: a time zone, the hours for each weekday (a set of hours is a from and a to, 24-hour HH:MM, with 24:00 the end of the day, and none on a day means no hours), and exceptions by date (a date with no hours has none all day). A name already taken is a 409; an unknown time zone or hours that do not make sense is a 422. Audited. Gated by schedule:create, with an all-scope grant: one schedule can serve many uses.
+ * @summary Create a schedule
+ */
+export const createSchedule = async (createScheduleInputBody: NonReadonly<CreateScheduleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createScheduleResponse> => {
+
+  return ogFetch<createScheduleResponse>(getCreateScheduleUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', createScheduleInputBody, options?.headers)
+  }
+);}
+
+
+
+export type deleteScheduleResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteScheduleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type deleteScheduleResponseSuccess = (deleteScheduleResponse204) & {
+  headers: Headers;
+};
+export type deleteScheduleResponseError = (deleteScheduleResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteScheduleResponse = (deleteScheduleResponseSuccess | deleteScheduleResponseError)
+
+export const getDeleteScheduleUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/schedules/${namespace}/${name}`
+}
+
+/**
+ * Removes an operator schedule nothing uses. The built-in, or one the platform's, a location's or a system's service hours use, is a 409. Audited. Gated by schedule:delete, with an all-scope grant. Hard delete: the row is removed.
+ * @summary Delete a schedule
+ */
+export const deleteSchedule = async (namespace: string,
+    name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteScheduleResponse> => {
+
+  return ogFetch<deleteScheduleResponse>(getDeleteScheduleUrl(namespace,name),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type getScheduleResponse200 = {
+  data: ScheduleBody
+  status: 200
+}
+
+export type getScheduleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getScheduleResponseSuccess = (getScheduleResponse200) & {
+  headers: Headers;
+};
+export type getScheduleResponseError = (getScheduleResponseDefault) & {
+  headers: Headers;
+};
+
+export type getScheduleResponse = (getScheduleResponseSuccess | getScheduleResponseError)
+
+export const getGetScheduleUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/schedules/${namespace}/${name}`
+}
+
+/**
+ * Returns one schedule by name. Gated by schedule:read.
+ * @summary Get a schedule
+ */
+export const getSchedule = async (namespace: string,
+    name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getScheduleResponse> => {
+
+  return ogFetch<getScheduleResponse>(getGetScheduleUrl(namespace,name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type updateScheduleResponse200 = {
+  data: ScheduleBody
+  status: 200
+}
+
+export type updateScheduleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type updateScheduleResponseSuccess = (updateScheduleResponse200) & {
+  headers: Headers;
+};
+export type updateScheduleResponseError = (updateScheduleResponseDefault) & {
+  headers: Headers;
+};
+
+export type updateScheduleResponse = (updateScheduleResponseSuccess | updateScheduleResponseError)
+
+export const getUpdateScheduleUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/schedules/${namespace}/${name}`
+}
+
+/**
+ * Patches an operator schedule's name, label, time zone, weekly hours or dates (an absent field is unchanged; weekly and dates replace the whole value). Everything that uses it follows at once. The built-in is read-only (409). Audited. Gated by schedule:update, with an all-scope grant.
+ * @summary Update a schedule
+ */
+export const updateSchedule = async (namespace: string,
+    name: string,
+    updateScheduleInputBody: NonReadonly<UpdateScheduleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<updateScheduleResponse> => {
+
+  return ogFetch<updateScheduleResponse>(getUpdateScheduleUrl(namespace,name),
+  {
+    ...options,
+    ...jsonRequestOptions('PATCH', updateScheduleInputBody, options?.headers)
+  }
+);}
+
+
+
 export type searchResponse200 = {
   data: SearchOutputBody
   status: 200
@@ -29377,229 +29600,6 @@ export const revealSecret = async (secret: string, options?: Parameters<typeof o
     method: 'POST'
 
 
-  }
-);}
-
-
-
-export type listServiceScheduleResponse200 = {
-  data: ListServiceSchedulesOutputBody
-  status: 200
-}
-
-export type listServiceScheduleResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 200>
-}
-
-export type listServiceScheduleResponseSuccess = (listServiceScheduleResponse200) & {
-  headers: Headers;
-};
-export type listServiceScheduleResponseError = (listServiceScheduleResponseDefault) & {
-  headers: Headers;
-};
-
-export type listServiceScheduleResponse = (listServiceScheduleResponseSuccess | listServiceScheduleResponseError)
-
-export const getListServiceScheduleUrl = () => {
-
-
-
-
-  return `/service-schedules`
-}
-
-/**
- * Lists the service schedules: named hours a location or a system is in service, each with its time zone, weekly hours and its exceptions. The built-in always is open around the clock in UTC. Gated by service_schedule:read.
- * @summary List service schedules
- */
-export const listServiceSchedule = async ( options?: Parameters<typeof ogFetch>[1]): Promise<listServiceScheduleResponse> => {
-
-  return ogFetch<listServiceScheduleResponse>(getListServiceScheduleUrl(),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
-export type createServiceScheduleResponse201 = {
-  data: ServiceScheduleBody
-  status: 201
-}
-
-export type createServiceScheduleResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 201>
-}
-
-export type createServiceScheduleResponseSuccess = (createServiceScheduleResponse201) & {
-  headers: Headers;
-};
-export type createServiceScheduleResponseError = (createServiceScheduleResponseDefault) & {
-  headers: Headers;
-};
-
-export type createServiceScheduleResponse = (createServiceScheduleResponseSuccess | createServiceScheduleResponseError)
-
-export const getCreateServiceScheduleUrl = () => {
-
-
-
-
-  return `/service-schedules`
-}
-
-/**
- * Adds an operator service schedule: a time zone, the open hours for each weekday (a set of hours is a from and a to, 24-hour HH:MM, with 24:00 the end of the day, and none on a day means closed), and exceptions by date (a date with no hours is closed). A name already taken is a 409; an unknown time zone or hours that do not make sense is a 422. Audited. Gated by service_schedule:create, with an all-scope grant: one entry reaches many locations.
- * @summary Create a service schedule
- */
-export const createServiceSchedule = async (createServiceScheduleInputBody: NonReadonly<CreateServiceScheduleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createServiceScheduleResponse> => {
-
-  return ogFetch<createServiceScheduleResponse>(getCreateServiceScheduleUrl(),
-  {
-    ...options,
-    ...jsonRequestOptions('POST', createServiceScheduleInputBody, options?.headers)
-  }
-);}
-
-
-
-export type deleteServiceScheduleResponse204 = {
-  data: void
-  status: 204
-}
-
-export type deleteServiceScheduleResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 204>
-}
-
-export type deleteServiceScheduleResponseSuccess = (deleteServiceScheduleResponse204) & {
-  headers: Headers;
-};
-export type deleteServiceScheduleResponseError = (deleteServiceScheduleResponseDefault) & {
-  headers: Headers;
-};
-
-export type deleteServiceScheduleResponse = (deleteServiceScheduleResponseSuccess | deleteServiceScheduleResponseError)
-
-export const getDeleteServiceScheduleUrl = (namespace: string,
-    name: string,) => {
-
-
-
-
-  return `/service-schedules/${namespace}/${name}`
-}
-
-/**
- * Removes an operator schedule nothing is assigned. The built-in, or one assigned to the platform, a location or a system, is a 409. Audited. Gated by service_schedule:delete, with an all-scope grant. Hard delete: the row is removed.
- * @summary Delete a service schedule
- */
-export const deleteServiceSchedule = async (namespace: string,
-    name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteServiceScheduleResponse> => {
-
-  return ogFetch<deleteServiceScheduleResponse>(getDeleteServiceScheduleUrl(namespace,name),
-  {
-    ...options,
-    method: 'DELETE'
-
-
-  }
-);}
-
-
-
-export type getServiceScheduleResponse200 = {
-  data: ServiceScheduleBody
-  status: 200
-}
-
-export type getServiceScheduleResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 200>
-}
-
-export type getServiceScheduleResponseSuccess = (getServiceScheduleResponse200) & {
-  headers: Headers;
-};
-export type getServiceScheduleResponseError = (getServiceScheduleResponseDefault) & {
-  headers: Headers;
-};
-
-export type getServiceScheduleResponse = (getServiceScheduleResponseSuccess | getServiceScheduleResponseError)
-
-export const getGetServiceScheduleUrl = (namespace: string,
-    name: string,) => {
-
-
-
-
-  return `/service-schedules/${namespace}/${name}`
-}
-
-/**
- * Returns one service schedule by name. Gated by service_schedule:read.
- * @summary Get a service schedule
- */
-export const getServiceSchedule = async (namespace: string,
-    name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getServiceScheduleResponse> => {
-
-  return ogFetch<getServiceScheduleResponse>(getGetServiceScheduleUrl(namespace,name),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
-export type updateServiceScheduleResponse200 = {
-  data: ServiceScheduleBody
-  status: 200
-}
-
-export type updateServiceScheduleResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 200>
-}
-
-export type updateServiceScheduleResponseSuccess = (updateServiceScheduleResponse200) & {
-  headers: Headers;
-};
-export type updateServiceScheduleResponseError = (updateServiceScheduleResponseDefault) & {
-  headers: Headers;
-};
-
-export type updateServiceScheduleResponse = (updateServiceScheduleResponseSuccess | updateServiceScheduleResponseError)
-
-export const getUpdateServiceScheduleUrl = (namespace: string,
-    name: string,) => {
-
-
-
-
-  return `/service-schedules/${namespace}/${name}`
-}
-
-/**
- * Patches an operator schedule's name, label, time zone, weekly hours or dates (an absent field is unchanged; weekly and dates replace the whole value). Every location assigned it follows at once. The built-in is read-only (409). Audited. Gated by service_schedule:update, with an all-scope grant.
- * @summary Update a service schedule
- */
-export const updateServiceSchedule = async (namespace: string,
-    name: string,
-    updateServiceScheduleInputBody: NonReadonly<UpdateServiceScheduleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<updateServiceScheduleResponse> => {
-
-  return ogFetch<updateServiceScheduleResponse>(getUpdateServiceScheduleUrl(namespace,name),
-  {
-    ...options,
-    ...jsonRequestOptions('PATCH', updateServiceScheduleInputBody, options?.headers)
   }
 );}
 
@@ -32711,40 +32711,40 @@ export const unsnoozeSystemAlarm = async (name: string,
 
 
 
-export type effectiveSystemServiceScheduleResponse200 = {
-  data: EffectiveServiceScheduleOutputBody
+export type effectiveSystemServiceHoursResponse200 = {
+  data: EffectiveServiceHoursOutputBody
   status: 200
 }
 
-export type effectiveSystemServiceScheduleResponseDefault = {
+export type effectiveSystemServiceHoursResponseDefault = {
   data: ErrorModel
   status: Exclude<HTTPStatusCodes, 200>
 }
 
-export type effectiveSystemServiceScheduleResponseSuccess = (effectiveSystemServiceScheduleResponse200) & {
+export type effectiveSystemServiceHoursResponseSuccess = (effectiveSystemServiceHoursResponse200) & {
   headers: Headers;
 };
-export type effectiveSystemServiceScheduleResponseError = (effectiveSystemServiceScheduleResponseDefault) & {
+export type effectiveSystemServiceHoursResponseError = (effectiveSystemServiceHoursResponseDefault) & {
   headers: Headers;
 };
 
-export type effectiveSystemServiceScheduleResponse = (effectiveSystemServiceScheduleResponseSuccess | effectiveSystemServiceScheduleResponseError)
+export type effectiveSystemServiceHoursResponse = (effectiveSystemServiceHoursResponseSuccess | effectiveSystemServiceHoursResponseError)
 
-export const getEffectiveSystemServiceScheduleUrl = (name: string,) => {
-
-
+export const getEffectiveSystemServiceHoursUrl = (name: string,) => {
 
 
-  return `/systems/${name}/effective-service-schedule`
+
+
+  return `/systems/${name}/effective-service-hours`
 }
 
 /**
- * Resolves the service schedule that applies to this system and where it was assigned: its own assignment, else the nearest one above it (a system: the systems it sits inside, then the location it is at and the locations above), else the platform's. Also every assignment it shadows, and whether this system has one of its own. A location the caller may not read is left unnamed; its schedule still applies. Gated by system:read; the system must be in the caller's read scope.
- * @summary Effective service schedule for a system
+ * Resolves the service hours that apply to this system and where the service hours were set: its own service hours, else the nearest above it (a system: the systems it sits inside, then the location it is at and the locations above), else the platform's. Also every service hours setting it shadows, and whether this system has one of its own. A location the caller may not read is left unnamed; its service hours still apply. Gated by system:read; the system must be in the caller's read scope.
+ * @summary Effective service hours for a system
  */
-export const effectiveSystemServiceSchedule = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<effectiveSystemServiceScheduleResponse> => {
+export const effectiveSystemServiceHours = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<effectiveSystemServiceHoursResponse> => {
 
-  return ogFetch<effectiveSystemServiceScheduleResponse>(getEffectiveSystemServiceScheduleUrl(name),
+  return ogFetch<effectiveSystemServiceHoursResponse>(getEffectiveSystemServiceHoursUrl(name),
   {
     ...options,
     method: 'GET'
@@ -33429,40 +33429,40 @@ export const listSystemRelationships = async (name: string, options?: Parameters
 
 
 
-export type deleteSystemServiceScheduleResponse204 = {
+export type deleteSystemServiceHoursResponse204 = {
   data: void
   status: 204
 }
 
-export type deleteSystemServiceScheduleResponseDefault = {
+export type deleteSystemServiceHoursResponseDefault = {
   data: ErrorModel
   status: Exclude<HTTPStatusCodes, 204>
 }
 
-export type deleteSystemServiceScheduleResponseSuccess = (deleteSystemServiceScheduleResponse204) & {
+export type deleteSystemServiceHoursResponseSuccess = (deleteSystemServiceHoursResponse204) & {
   headers: Headers;
 };
-export type deleteSystemServiceScheduleResponseError = (deleteSystemServiceScheduleResponseDefault) & {
+export type deleteSystemServiceHoursResponseError = (deleteSystemServiceHoursResponseDefault) & {
   headers: Headers;
 };
 
-export type deleteSystemServiceScheduleResponse = (deleteSystemServiceScheduleResponseSuccess | deleteSystemServiceScheduleResponseError)
+export type deleteSystemServiceHoursResponse = (deleteSystemServiceHoursResponseSuccess | deleteSystemServiceHoursResponseError)
 
-export const getDeleteSystemServiceScheduleUrl = (name: string,) => {
-
-
+export const getDeleteSystemServiceHoursUrl = (name: string,) => {
 
 
-  return `/systems/${name}/service-schedule`
+
+
+  return `/systems/${name}/service-hours`
 }
 
 /**
- * Removes this system's own assignment, so it uses what resolves above. A system with no assignment of its own is a 404. Audited. Gated by system:update; the read and update scopes drive the 404 versus 403 split. Hard delete: the row is removed.
- * @summary Remove a system's service schedule
+ * Removes this system's own service hours, so it uses what resolves above. A system with none of its own is a 404. Audited. Gated by system:update; the read and update scopes drive the 404 versus 403 split. Hard delete: the row is removed.
+ * @summary Remove a system's service hours
  */
-export const deleteSystemServiceSchedule = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteSystemServiceScheduleResponse> => {
+export const deleteSystemServiceHours = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteSystemServiceHoursResponse> => {
 
-  return ogFetch<deleteSystemServiceScheduleResponse>(getDeleteSystemServiceScheduleUrl(name),
+  return ogFetch<deleteSystemServiceHoursResponse>(getDeleteSystemServiceHoursUrl(name),
   {
     ...options,
     method: 'DELETE'
@@ -33473,44 +33473,44 @@ export const deleteSystemServiceSchedule = async (name: string, options?: Parame
 
 
 
-export type setSystemServiceScheduleResponse200 = {
-  data: ServiceScheduleAssignmentBody
+export type setSystemServiceHoursResponse200 = {
+  data: ServiceHoursBody
   status: 200
 }
 
-export type setSystemServiceScheduleResponseDefault = {
+export type setSystemServiceHoursResponseDefault = {
   data: ErrorModel
   status: Exclude<HTTPStatusCodes, 200>
 }
 
-export type setSystemServiceScheduleResponseSuccess = (setSystemServiceScheduleResponse200) & {
+export type setSystemServiceHoursResponseSuccess = (setSystemServiceHoursResponse200) & {
   headers: Headers;
 };
-export type setSystemServiceScheduleResponseError = (setSystemServiceScheduleResponseDefault) & {
+export type setSystemServiceHoursResponseError = (setSystemServiceHoursResponseDefault) & {
   headers: Headers;
 };
 
-export type setSystemServiceScheduleResponse = (setSystemServiceScheduleResponseSuccess | setSystemServiceScheduleResponseError)
+export type setSystemServiceHoursResponse = (setSystemServiceHoursResponseSuccess | setSystemServiceHoursResponseError)
 
-export const getSetSystemServiceScheduleUrl = (name: string,) => {
-
-
+export const getSetSystemServiceHoursUrl = (name: string,) => {
 
 
-  return `/systems/${name}/service-schedule`
+
+
+  return `/systems/${name}/service-hours`
 }
 
 /**
- * Assigns a service schedule to this system, and everything beneath it inherits it unless a nearer assignment names another. One assignment per system: this creates it or changes it. The schedule is named by name or uuid; one that is not in the catalog is a 422. Audited. Gated by system:update; the read and update scopes drive the 404 versus 403 split.
- * @summary Set a system's service schedule
+ * Sets the service hours of this system to a schedule, and everything beneath it follows unless nearer service hours name another. One per system: this creates them or changes them. The schedule is named by name or uuid; one that is not in the catalog is a 422. Audited. Gated by system:update; the read and update scopes drive the 404 versus 403 split.
+ * @summary Set a system's service hours
  */
-export const setSystemServiceSchedule = async (name: string,
-    setServiceScheduleBody: NonReadonly<SetServiceScheduleBody>, options?: Parameters<typeof ogFetch>[1]): Promise<setSystemServiceScheduleResponse> => {
+export const setSystemServiceHours = async (name: string,
+    setScheduleBody: NonReadonly<SetScheduleBody>, options?: Parameters<typeof ogFetch>[1]): Promise<setSystemServiceHoursResponse> => {
 
-  return ogFetch<setSystemServiceScheduleResponse>(getSetSystemServiceScheduleUrl(name),
+  return ogFetch<setSystemServiceHoursResponse>(getSetSystemServiceHoursUrl(name),
   {
     ...options,
-    ...jsonRequestOptions('PUT', setServiceScheduleBody, options?.headers)
+    ...jsonRequestOptions('PUT', setScheduleBody, options?.headers)
   }
 );}
 

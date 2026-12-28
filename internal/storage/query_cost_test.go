@@ -1588,7 +1588,7 @@ func sweepOfAServiceOfManyRecords(t *testing.T, analyzed bool) {
 			db.Exec(t, `insert into component (name, product_id) select 'ucc', id from product where name = 'generic-service'`)
 			db.Exec(t, `insert into component (name, product_id) select 'other', id from product where name = 'generic-service'`)
 			// Every system has three members. The service manages all of them,
-			// and another service schedules every system.
+			// and another schedules every system.
 			n := 15*items + held
 			db.Exec(t, `insert into system (name) select 'sys-' || n from generate_series(1, $1::int) n`, n)
 			db.Exec(t, `insert into component (name, product_id) select 'bar-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, 3*n)

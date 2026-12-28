@@ -41,7 +41,7 @@ const COUNTS: [string, string, number][] = [
   ["/action-rules", "action_rules", 4],
   ["/notification-targets", "notification_targets", 3],
   ["/severity-levels", "severity_levels", 5],
-  ["/service-schedules", "service_schedules", 3],
+  ["/schedules", "schedules", 3],
   ["/tags", "tags", 9],
 ];
 
@@ -127,7 +127,7 @@ describe("CatalogShell", () => {
       "/vendors", "/products", "/drivers", "/component-types",
       "/standards", "/system-types", "/templates",
       "/location-types",
-      "/service-schedules",
+      "/schedules",
       "/tags",
     ]);
     // The location-type entry reads "Types" (the Locations header says where it lives).

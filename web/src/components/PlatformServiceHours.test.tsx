@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { render, fireEvent, screen, waitFor } from "../testing/render";
-import PlatformServiceSchedule from "./PlatformServiceSchedule";
+import PlatformServiceHours from "./PlatformServiceHours";
 import { reply, serve, type Req } from "../testing/server";
 import { uuidFor } from "../lib/testids";
 import { SignedIn } from "../testing/signed_in";
@@ -20,56 +20,56 @@ function mount(me: Me, opts: { fail?: boolean } = {}) {
   let current = always;
   const server = serve({
     "/auth/me": me,
-    "/service-schedules": { service_schedules: [always, work] },
-    "/platform/service-schedule": () => (opts.fail ? reply({ status: 500, title: "Internal Server Error" }, 500) : { id: "a1", owner_kind: "platform", service_schedule: ref(current) }),
-    "PUT /platform/service-schedule": (req: Req) => {
-      current = (req.body as { service_schedule: string }).service_schedule === "work-hours" ? work : always;
-      return { id: "a1", owner_kind: "platform", service_schedule: ref(current) };
+    "/schedules": { schedules: [always, work] },
+    "/platform/service-hours": () => (opts.fail ? reply({ status: 500, title: "Internal Server Error" }, 500) : { id: "a1", owner_kind: "platform", schedule: ref(current) }),
+    "PUT /platform/service-hours": (req: Req) => {
+      current = (req.body as { schedule: string }).schedule === "work-hours" ? work : always;
+      return { id: "a1", owner_kind: "platform", schedule: ref(current) };
     },
   });
-  render(() => <SignedIn><PlatformServiceSchedule /></SignedIn>);
+  render(() => <SignedIn><PlatformServiceHours /></SignedIn>);
   return server;
 }
 
-describe("PlatformServiceSchedule", () => {
+describe("PlatformServiceHours", () => {
   it("names the platform's schedule, its hours and its zone", async () => {
     const server = mount(reader);
     await server.settle();
-    await waitFor(() => expect(screen.getByTestId("platform-service-schedule-name").textContent).toBe("Always"));
-    expect(screen.getByTestId("platform-service-schedule-hours").textContent).toBe("Every day, all day");
-    expect(screen.getByTestId("platform-service-schedule-zone").textContent).toBe("UTC");
-    expect(screen.queryByLabelText("Service schedule")).toBeNull();
+    await waitFor(() => expect(screen.getByTestId("platform-service-hours-name").textContent).toBe("Always"));
+    expect(screen.getByTestId("platform-service-hours-hours").textContent).toBe("Every day, all day");
+    expect(screen.getByTestId("platform-service-hours-zone").textContent).toBe("UTC");
+    expect(screen.queryByLabelText("Service hours")).toBeNull();
   });
 
   it("lets a person who may set it pick another and then names it", async () => {
     const server = mount(owner);
     await server.settle();
-    await waitFor(() => expect(screen.getByLabelText("Service schedule")).toBeTruthy());
-    fireEvent.change(screen.getByLabelText("Service schedule"), { target: { value: "work-hours" } });
+    await waitFor(() => expect(screen.getByLabelText("Service hours")).toBeTruthy());
+    fireEvent.change(screen.getByLabelText("Service hours"), { target: { value: "work-hours" } });
     fireEvent.click(screen.getByRole("button", { name: "Set schedule" }));
     await server.settle();
-    expect(server.callsTo("PUT", "/platform/service-schedule")[0].body).toEqual({ service_schedule: "work-hours" });
-    await waitFor(() => expect(screen.getByTestId("platform-service-schedule-name").textContent).toBe("Work hours"));
-    expect(screen.getByTestId("platform-service-schedule-hours").textContent).toBe("Mon to Fri 08:00 to 17:00");
+    expect(server.callsTo("PUT", "/platform/service-hours")[0].body).toEqual({ schedule: "work-hours" });
+    await waitFor(() => expect(screen.getByTestId("platform-service-hours-name").textContent).toBe("Work hours"));
+    expect(screen.getByTestId("platform-service-hours-hours").textContent).toBe("Mon to Fri 08:00 to 17:00");
   });
 
   it("offers no picker when the grant does not reach the whole install", async () => {
     const server = mount(scoped);
     await server.settle();
-    await waitFor(() => expect(screen.getByTestId("platform-service-schedule-name")).toBeTruthy());
-    expect(screen.queryByLabelText("Service schedule")).toBeNull();
+    await waitFor(() => expect(screen.getByTestId("platform-service-hours-name")).toBeTruthy());
+    expect(screen.queryByLabelText("Service hours")).toBeNull();
   });
 
   it("asks nothing of the server and shows nothing to a person who may not read it", async () => {
     const server = mount({ ...reader, permissions: ["*:read"], fleet_permissions: ["*:read"] });
     await server.settle();
-    expect(server.callsTo("GET", "/platform/service-schedule")).toHaveLength(0);
-    expect(screen.queryByTestId("platform-service-schedule")).toBeNull();
+    expect(server.callsTo("GET", "/platform/service-hours")).toHaveLength(0);
+    expect(screen.queryByTestId("platform-service-hours")).toBeNull();
   });
 
   it("says it could not be read when the read fails", async () => {
     const server = mount(owner, { fail: true });
     await server.settle();
-    await waitFor(() => expect(screen.getByTestId("platform-service-schedule-unread").textContent).toBe("Could not be read"));
+    await waitFor(() => expect(screen.getByTestId("platform-service-hours-unread").textContent).toBe("Could not be read"));
   });
 });

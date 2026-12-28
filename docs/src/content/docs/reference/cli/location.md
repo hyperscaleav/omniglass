@@ -120,19 +120,19 @@ Example:
 omniglass location effective-placement list <name>
 ```
 
-### `omniglass location effective-service-schedule`
+### `omniglass location effective-service-hour`
 
-Commands for the effective-service-schedule resource
+Commands for the effective-service-hour resource
 
-#### `omniglass location effective-service-schedule list`
+#### `omniglass location effective-service-hour list`
 
-Effective service schedule for a location
+Effective service hours for a location
 
 ```
-omniglass location effective-service-schedule list <name>
+omniglass location effective-service-hour list <name>
 ```
 
-Resolves the service schedule that applies to this location and where it was assigned: its own assignment, else the nearest one above it (a system: the systems it sits inside, then the location it is at and the locations above), else the platform's. Also every assignment it shadows, and whether this location has one of its own. A location the caller may not read is left unnamed; its schedule still applies. Gated by location:read; the location must be in the caller's read scope.
+Resolves the service hours that apply to this location and where the service hours were set: its own service hours, else the nearest above it (a system: the systems it sits inside, then the location it is at and the locations above), else the platform's. Also every service hours setting it shadows, and whether this location has one of its own. A location the caller may not read is left unnamed; its service hours still apply. Gated by location:read; the location must be in the caller's read scope.
 
 Arguments:
   <name>  The name, uuid or dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -140,7 +140,7 @@ Arguments:
 Example:
 
 ```sh
-omniglass location effective-service-schedule list <name>
+omniglass location effective-service-hour list <name>
 ```
 
 ### `omniglass location get`
@@ -503,19 +503,19 @@ Example:
 omniglass location resetName <name>
 ```
 
-### `omniglass location service-schedule`
+### `omniglass location service-hours`
 
-Commands for the service-schedule resource
+Commands for the service-hours resource
 
-#### `omniglass location service-schedule delete`
+#### `omniglass location service-hours delete`
 
-Remove a location's service schedule
+Remove a location's service hours
 
 ```
-omniglass location service-schedule delete <name>
+omniglass location service-hours delete <name>
 ```
 
-Removes this location's own assignment, so it uses what resolves above. A location with no assignment of its own is a 404. Audited. Gated by location:update; the read and update scopes drive the 404 versus 403 split. Hard delete: the row is removed.
+Removes this location's own service hours, so it uses what resolves above. A location with none of its own is a 404. Audited. Gated by location:update; the read and update scopes drive the 404 versus 403 split. Hard delete: the row is removed.
 
 Arguments:
   <name>  The name, uuid or dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -523,30 +523,30 @@ Arguments:
 Example:
 
 ```sh
-omniglass location service-schedule delete <name>
+omniglass location service-hours delete <name>
 ```
 
-#### `omniglass location service-schedule set`
+#### `omniglass location service-hours set`
 
-Set a location's service schedule
+Set a location's service hours
 
 ```
-omniglass location service-schedule set <name> [flags]
+omniglass location service-hours set <name> [flags]
 ```
 
-Assigns a service schedule to this location, and everything beneath it inherits it unless a nearer assignment names another. One assignment per location: this creates it or changes it. The schedule is named by name or uuid; one that is not in the catalog is a 422. Audited. Gated by location:update; the read and update scopes drive the 404 versus 403 split.
+Sets the service hours of this location to a schedule, and everything beneath it follows unless nearer service hours name another. One per location: this creates them or changes them. The schedule is named by name or uuid; one that is not in the catalog is a 422. Audited. Gated by location:update; the read and update scopes drive the 404 versus 403 split.
 
 Arguments:
   <name>  The name, uuid or dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--service-schedule` | string | (none) | The schedule to assign, by name or uuid |
+| `--schedule` | string | (none) | The schedule to use, by name or uuid |
 
 Example:
 
 ```sh
-omniglass location service-schedule set <name> --service-schedule service_schedule
+omniglass location service-hours set <name> --schedule schedule
 ```
 
 ### `omniglass location setTag`

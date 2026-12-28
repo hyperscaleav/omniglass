@@ -161,7 +161,7 @@ func TestEveryOfficialCatalogIsNamespacedAndTheSeedWritesOnlyOg(t *testing.T) {
 	// The shipped rows are back in builtin beside the operator's (#1432), and a bare
 	// name resolves to the operator's: local shadows builtin. A role refuses the
 	// ambiguity instead, so its bare name resolves to nothing, as does a
-	// reserved signal key (#1447); severity levels and service schedules keep one row per name
+	// reserved signal key (#1447); severity levels and schedules keep one row per name
 	// (overridden, never shadowed), so none is written.
 	for _, table := range tables {
 		id := pgx.Identifier{table}.Sanitize()
@@ -172,7 +172,7 @@ func TestEveryOfficialCatalogIsNamespacedAndTheSeedWritesOnlyOg(t *testing.T) {
 			from `+id+` t`).Scan(&builtin, &shadowedBuiltin); err != nil {
 			t.Fatalf("%s: count builtin rows: %v", table, err)
 		}
-		if table == "severity_level" || table == "service_schedule" {
+		if table == "severity_level" || table == "schedule" {
 			if builtin != 0 {
 				t.Errorf("%s: %d builtin rows beside the operator's of the same names, want none", table, builtin)
 			}

@@ -1,4 +1,4 @@
-// The service schedule reads (#4172) every location and system page makes: the
+// The schedule reads (#4172) every location and system page makes: the
 // effective schedule of the page's owner, and the catalog the Configure tab
 // lists. A test that mounts either page spreads this into its route table.
 const ALWAYS = {
@@ -12,8 +12,8 @@ const ALWAYS = {
   weekly: Object.fromEntries(["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"].map((d) => [d, [{ from: "00:00", to: "24:00" }]])),
 };
 
-export const SERVICE_SCHEDULE_ROUTES = {
-  "/service-schedules": { service_schedules: [ALWAYS] },
-  "/locations/{name}/effective-service-schedule": { service_schedule: ALWAYS, source: { kind: "platform" }, assigned_here: false, candidates: [] },
-  "/systems/{name}/effective-service-schedule": { service_schedule: ALWAYS, source: { kind: "platform" }, assigned_here: false, candidates: [] },
+export const SCHEDULE_ROUTES = {
+  "/schedules": { schedules: [ALWAYS] },
+  "/locations/{name}/effective-service-hours": { schedule: ALWAYS, source: { kind: "platform" }, assigned_here: false, candidates: [] },
+  "/systems/{name}/effective-service-hours": { schedule: ALWAYS, source: { kind: "platform" }, assigned_here: false, candidates: [] },
 };

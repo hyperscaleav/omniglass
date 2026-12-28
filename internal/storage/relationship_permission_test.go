@@ -20,7 +20,7 @@ func TestMakingARelationshipTakesBothSidesAndEitherSideEndsIt(t *testing.T) {
 	}{
 		"manages a component": {manage("ucc-cloud", "D-1", "codec-a"), "codec-a"},
 		"manages a system":    {manageRoom("D-1", "room-a"), "room-a"},
-		"schedules a system":  {schedule("ucc-cloud", "D-1", "room-a"), "room-a"},
+		"schedules a system":  {schedulesRel("ucc-cloud", "D-1", "room-a"), "room-a"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

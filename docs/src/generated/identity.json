@@ -634,6 +634,12 @@
       "labelled": false
     },
     {
+      "table": "schedule",
+      "shape": "key-bearing",
+      "reason": "campus-hours, a named set of open hours a place is assigned",
+      "labelled": true
+    },
+    {
       "table": "schedules_relationship",
       "shape": "id only",
       "reason": "a booking service scheduling a system on one record (#3633); a relationship has no name, so it is addressed by its uuid",
@@ -651,6 +657,12 @@
       "labelled": true
     },
     {
+      "table": "service_hours",
+      "shape": "id only",
+      "reason": "a schedule assignment is set on a location, a system or the platform and is addressed through its owner, never named",
+      "labelled": false
+    },
+    {
       "table": "service_record",
       "shape": "id only",
       "reason": "a record a service reported and what its driver's match found for it (#3760), one row per service, key and value; read through the service, never addressed by name",
@@ -660,18 +672,6 @@
       "table": "service_record_field",
       "shape": "id only",
       "reason": "one field a service's record said (#3760), keyed by the record and the field; looked up by value, never addressed by name",
-      "labelled": false
-    },
-    {
-      "table": "service_schedule",
-      "shape": "key-bearing",
-      "reason": "campus-hours, a named set of open hours a place is assigned",
-      "labelled": true
-    },
-    {
-      "table": "service_schedule_assignment",
-      "shape": "id only",
-      "reason": "a service schedule assignment is set on a location, a system or the platform and is addressed through its owner, never named",
       "labelled": false
     },
     {

@@ -7,7 +7,7 @@ import { settingKeys } from "../lib/settingsValidation";
 import { clearToasts, toasts } from "../components/ui/Toast";
 import { serve } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
-import { SERVICE_SCHEDULE_ROUTES } from "../testing/service_schedule";
+import { SCHEDULE_ROUTES } from "../testing/schedule";
 import { uuidFor } from "../lib/testids";
 
 // The Settings page renders the settings-engine read through the shared KVRow
@@ -24,8 +24,8 @@ async function mount(read: SettingsRead, user: Me = me) {
     "/auth/me": user,
     "/settings": read,
     "PATCH /settings/{namespace}": read,
-    "/platform/service-schedule": { id: uuidFor("a-platform"), owner_kind: "platform", service_schedule: { id: uuidFor("st-always"), name: "always", label: "Always" } },
-    "/service-schedules": SERVICE_SCHEDULE_ROUTES["/service-schedules"],
+    "/platform/service-hours": { id: uuidFor("a-platform"), owner_kind: "platform", schedule: { id: uuidFor("st-always"), name: "always", label: "Always" } },
+    "/schedules": SCHEDULE_ROUTES["/schedules"],
   });
   render(() => <SignedIn><Settings /></SignedIn>);
   await server.settle();

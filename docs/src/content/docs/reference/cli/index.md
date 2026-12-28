@@ -63,12 +63,12 @@ Every command accepts these. An omitted flag falls back to its environment varia
 | [`omniglass relationship`](/reference/cli/relationship/) | Commands for the relationship resource |
 | [`omniglass relationship-type`](/reference/cli/relationship-type/) | Commands for the relationship-type resource |
 | [`omniglass role`](/reference/cli/role/) | Commands for the role resource |
+| [`omniglass schedule`](/reference/cli/schedule/) | Commands for the schedule resource |
 | [`omniglass search`](/reference/cli/search/) | Commands for the search resource |
 | [`omniglass secret`](/reference/cli/secret/) | Commands for the secret resource |
 | [`omniglass secret-type`](/reference/cli/secret-type/) | Commands for the secret-type resource |
 | [`omniglass seed-dev`](/reference/cli/seed-dev/) | Seed a dev database with the simulated world, its people and grants (idempotent; never for production) |
 | [`omniglass server`](/reference/cli/server/) | Run the control-plane server (HTTP API) |
-| [`omniglass service-schedule`](/reference/cli/service-schedule/) | Commands for the service-schedule resource |
 | [`omniglass session`](/reference/cli/session/) | Commands for the session resource |
 | [`omniglass set-password`](/reference/cli/set-password/) | Set or rotate a user's console password, revoking their sessions (direct DB) |
 | [`omniglass setting`](/reference/cli/setting/) | Commands for the setting resource |
@@ -96,7 +96,7 @@ Every command accepts these. An omitted flag falls back to its environment varia
 
 <script is:inline>
 (function () {
-  var groups = ["action-rule", "alarm", "approval", "assistant", "audit-log", "auth", "bootstrap", "calc-rule", "command-type", "component", "component-type", "dependency-proposal", "driver", "endpoint", "event-rule", "event-type", "expression", "file", "healthz", "lab", "location", "location-type", "mcp", "metric-type", "migrate", "notification", "notification-target", "notification-type", "omnibot", "outpost", "outpost-binding", "platform", "product", "property-type", "relationship", "relationship-type", "role", "search", "secret", "secret-type", "seed-dev", "server", "service-schedule", "session", "set-password", "setting", "severity-level", "sim", "simulation", "standard", "system", "system-calc-rule", "system-event-rule", "system-type", "tag", "task", "telemetry", "template", "token", "transport", "unclaimed-source", "user", "user-group", "variable", "vendor", "view", "webhook"];
+  var groups = ["action-rule", "alarm", "approval", "assistant", "audit-log", "auth", "bootstrap", "calc-rule", "command-type", "component", "component-type", "dependency-proposal", "driver", "endpoint", "event-rule", "event-type", "expression", "file", "healthz", "lab", "location", "location-type", "mcp", "metric-type", "migrate", "notification", "notification-target", "notification-type", "omnibot", "outpost", "outpost-binding", "platform", "product", "property-type", "relationship", "relationship-type", "role", "schedule", "search", "secret", "secret-type", "seed-dev", "server", "session", "set-password", "setting", "severity-level", "sim", "simulation", "standard", "system", "system-calc-rule", "system-event-rule", "system-type", "tag", "task", "telemetry", "template", "token", "transport", "unclaimed-source", "user", "user-group", "variable", "vendor", "view", "webhook"];
   var hash, best = '';
   try { hash = decodeURIComponent(location.hash.slice(1)); } catch (e) { return; }
   groups.forEach(function (g) {

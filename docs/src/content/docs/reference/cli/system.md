@@ -190,19 +190,19 @@ Example:
 omniglass system delete <name>
 ```
 
-### `omniglass system effective-service-schedule`
+### `omniglass system effective-service-hour`
 
-Commands for the effective-service-schedule resource
+Commands for the effective-service-hour resource
 
-#### `omniglass system effective-service-schedule list`
+#### `omniglass system effective-service-hour list`
 
-Effective service schedule for a system
+Effective service hours for a system
 
 ```
-omniglass system effective-service-schedule list <name>
+omniglass system effective-service-hour list <name>
 ```
 
-Resolves the service schedule that applies to this system and where it was assigned: its own assignment, else the nearest one above it (a system: the systems it sits inside, then the location it is at and the locations above), else the platform's. Also every assignment it shadows, and whether this system has one of its own. A location the caller may not read is left unnamed; its schedule still applies. Gated by system:read; the system must be in the caller's read scope.
+Resolves the service hours that apply to this system and where the service hours were set: its own service hours, else the nearest above it (a system: the systems it sits inside, then the location it is at and the locations above), else the platform's. Also every service hours setting it shadows, and whether this system has one of its own. A location the caller may not read is left unnamed; its service hours still apply. Gated by system:read; the system must be in the caller's read scope.
 
 Arguments:
   <name>  The name, uuid or dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -210,7 +210,7 @@ Arguments:
 Example:
 
 ```sh
-omniglass system effective-service-schedule list <name>
+omniglass system effective-service-hour list <name>
 ```
 
 ### `omniglass system event`
@@ -794,19 +794,19 @@ Example:
 omniglass system resetName <name>
 ```
 
-### `omniglass system service-schedule`
+### `omniglass system service-hours`
 
-Commands for the service-schedule resource
+Commands for the service-hours resource
 
-#### `omniglass system service-schedule delete`
+#### `omniglass system service-hours delete`
 
-Remove a system's service schedule
+Remove a system's service hours
 
 ```
-omniglass system service-schedule delete <name>
+omniglass system service-hours delete <name>
 ```
 
-Removes this system's own assignment, so it uses what resolves above. A system with no assignment of its own is a 404. Audited. Gated by system:update; the read and update scopes drive the 404 versus 403 split. Hard delete: the row is removed.
+Removes this system's own service hours, so it uses what resolves above. A system with none of its own is a 404. Audited. Gated by system:update; the read and update scopes drive the 404 versus 403 split. Hard delete: the row is removed.
 
 Arguments:
   <name>  The name, uuid or dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -814,30 +814,30 @@ Arguments:
 Example:
 
 ```sh
-omniglass system service-schedule delete <name>
+omniglass system service-hours delete <name>
 ```
 
-#### `omniglass system service-schedule set`
+#### `omniglass system service-hours set`
 
-Set a system's service schedule
+Set a system's service hours
 
 ```
-omniglass system service-schedule set <name> [flags]
+omniglass system service-hours set <name> [flags]
 ```
 
-Assigns a service schedule to this system, and everything beneath it inherits it unless a nearer assignment names another. One assignment per system: this creates it or changes it. The schedule is named by name or uuid; one that is not in the catalog is a 422. Audited. Gated by system:update; the read and update scopes drive the 404 versus 403 split.
+Sets the service hours of this system to a schedule, and everything beneath it follows unless nearer service hours name another. One per system: this creates them or changes them. The schedule is named by name or uuid; one that is not in the catalog is a 422. Audited. Gated by system:update; the read and update scopes drive the 404 versus 403 split.
 
 Arguments:
   <name>  The name, uuid or dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--service-schedule` | string | (none) | The schedule to assign, by name or uuid |
+| `--schedule` | string | (none) | The schedule to use, by name or uuid |
 
 Example:
 
 ```sh
-omniglass system service-schedule set <name> --service-schedule service_schedule
+omniglass system service-hours set <name> --schedule schedule
 ```
 
 ### `omniglass system setTag`

@@ -18,7 +18,7 @@ import { reply, serve, type Req, type Table } from "../testing/server";
 import { idleWatch } from "../testing/idle_watch";
 import { revalidated } from "../lib/read";
 import { ago, freezeClock } from "../testing/clock";
-import { SERVICE_SCHEDULE_ROUTES } from "../testing/service_schedule";
+import { SCHEDULE_ROUTES } from "../testing/schedule";
 
 // The clock stands still (#3499), so every age and snooze below is exact.
 freezeClock();
@@ -74,7 +74,7 @@ const noGlance = { keys: [], properties: [], metrics: [], instances: [], members
 function world(over: { actions?: string[]; components?: unknown[]; health?: unknown; slots?: unknown[]; fleet?: unknown; systems?: unknown[]; locations?: unknown[]; standards?: unknown[]; glance?: unknown; members?: unknown[]; rules?: unknown[]; relationships?: unknown; approvals?: unknown[]; me?: Me } = {}): Table {
   return {
     "/auth/me": over.me ?? me,
-    ...SERVICE_SCHEDULE_ROUTES,
+    ...SCHEDULE_ROUTES,
     "/severity-levels": { severity_levels: SEEDED_LEVELS },
     "/views/fleet": over.fleet ?? view,
     "/components:health": { components: [] },

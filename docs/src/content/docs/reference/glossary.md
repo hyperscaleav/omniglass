@@ -40,7 +40,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **presence** | Whether a reported row, such as an outlet, a port or a record, is still reported (live, missing, ended, never reported or unknown). |  |  |  |
 | **relationship** | How two things in the fleet are joined, such as a UCC platform that manages a system. | `/relationships` |  |  |
 | **root alarm** | An alarm that caused others on the components that depend on its own; it pages for them. |  |  |  |
-| **schedules** | A relationship type where a booking service places one of its calendar records on a system, so the system's bookings land there. |  |  |  |
+| **schedules** | A relationship type where a booking service places one of its calendar records on a system, so the system's bookings land there. Not the schedule catalog, which holds hours. |  |  |  |
 | **secret** | An encrypted credential set at one level of the fleet and inherited below it. | `/secrets` | `secret` |  |
 | **system** | The unit Omniglass monitors, a set of components in one location that works as one, with one health of its own. | `/systems` | `system` | the room as a system |
 | **tag** | An operator's key and value on a location, system or component, its key governed install-wide. | `/tags` | `tag` |  |
@@ -87,9 +87,10 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **role** | A named bundle of permissions granted to users, which may inherit another role's. | `/roles` | `role` |  |
 | **row noun** | The word a table read gives its rows, such as outlet or port, which the console shows in place of instance. |  |  |  |
 | **scene** | Content layered onto a scenario's world, such as the training scene's people, rules and planted faults, which a lab asks for by name. |  |  |  |
+| **schedule** | A time zone, the hours of each weekday and the dates that differ, with a name so a use can pick it, such as Office hours, Monday to Wednesday 8 to 5. Not the schedules relationship type, which places a booking on a system. | `/schedules` | `schedule` |  |
 | **secret type** | A shape a secret can take, such as a password or an API key, built into Omniglass. | `/secret-types` | `secret` |  |
 | **server collection** | The server collecting an endpoint that no outpost holds, by default, with no outpost row of its own. An endpoint can also be pinned to it. |  |  |  |
-| **service schedule** | The hours a location or a system is in service, in a time zone, with the dates that differ. Assigned to the platform, a location or a system; the closest assignment wins. | `/service-schedules` | `service_schedule` |  |
+| **service hours** | The schedule a location or a system is in service by, set on the platform, a location or a system; the closest one wins. |  |  |  |
 | **setting** | A platform or user preference, resolved from the user up to the platform default. | `/settings` | `settings` |  |
 | **severity level** | How bad an alarm is, ranked, with its color and whether it takes its component out. | `/severity-levels` | `severity_level` |  |
 | **simulated component** | A fictional component the lab simulator serves on a loopback address, speaking its product's real protocols from one live state so collection, alarms and the console run against it. |  |  | simulated device |

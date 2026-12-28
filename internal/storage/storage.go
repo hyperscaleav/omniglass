@@ -725,25 +725,25 @@ type Gateway interface {
 	CreateSeverityLevel(ctx context.Context, actorID string, l SeverityLevel, create scope.Set) (*SeverityLevel, error)
 	UpdateSeverityLevel(ctx context.Context, actorID, name string, patch SeverityLevelPatch, action scope.Set) (*SeverityLevel, error)
 	DeleteSeverityLevel(ctx context.Context, actorID, name string, action scope.Set) error
-	// The service schedule catalog (#4172): the hours a place is in service.
+	// The schedule catalog (#4172): the hours a place is in service.
 	// The built-in "always" comes from the boot seed; operator entries are
 	// created, edited and deleted under an all-scope grant (one entry reaches
-	// many places), else ErrServiceScheduleForbidden.
-	UpsertServiceSchedule(ctx context.Context, s ServiceSchedule) error
-	ListServiceSchedules(ctx context.Context) ([]ServiceSchedule, error)
-	GetServiceSchedule(ctx context.Context, ref string) (*ServiceSchedule, error)
-	CreateServiceSchedule(ctx context.Context, actorID string, s ServiceSchedule, create scope.Set) (*ServiceSchedule, error)
-	UpdateServiceSchedule(ctx context.Context, actorID, ref string, patch ServiceSchedulePatch, action scope.Set) (*ServiceSchedule, error)
-	DeleteServiceSchedule(ctx context.Context, actorID, ref string, action scope.Set) error
+	// many places), else ErrScheduleForbidden.
+	UpsertSchedule(ctx context.Context, s Schedule) error
+	ListSchedules(ctx context.Context) ([]Schedule, error)
+	GetSchedule(ctx context.Context, ref string) (*Schedule, error)
+	CreateSchedule(ctx context.Context, actorID string, s Schedule, create scope.Set) (*Schedule, error)
+	UpdateSchedule(ctx context.Context, actorID, ref string, patch SchedulePatch, action scope.Set) (*Schedule, error)
+	DeleteSchedule(ctx context.Context, actorID, ref string, action scope.Set) error
 	// Assigning one is the owner's own update permission, scoped to that
 	// owner: a location, a system, or the platform (platform:update). The
-	// closest assignment wins; ResolveServiceSchedule says which applies to a
+	// closest assignment wins; ResolveServiceHours says which applies to a
 	// location, system or component and where it comes from.
-	SetServiceScheduleAssignment(ctx context.Context, actorID, kind, owner, schedule string, read, action scope.Set, canPlatform bool) (*ServiceScheduleAssignment, error)
-	DeleteServiceScheduleAssignment(ctx context.Context, actorID, kind, owner string, read, action scope.Set) error
-	EnsurePlatformServiceSchedule(ctx context.Context, schedule string) error
-	GetPlatformServiceSchedule(ctx context.Context) (*ServiceScheduleAssignment, error)
-	ResolveServiceSchedule(ctx context.Context, kind, id string, read scope.Set) (*ResolvedServiceSchedule, error)
+	SetServiceHours(ctx context.Context, actorID, kind, owner, schedule string, read, action scope.Set, canPlatform bool) (*ServiceHours, error)
+	DeleteServiceHours(ctx context.Context, actorID, kind, owner string, read, action scope.Set) error
+	EnsurePlatformServiceHours(ctx context.Context, schedule string) error
+	GetPlatformServiceHours(ctx context.Context) (*ServiceHours, error)
+	ResolveServiceHours(ctx context.Context, kind, id string, read scope.Set) (*ResolvedServiceHours, error)
 	UpsertEventType(ctx context.Context, et EventType) error
 	ListEventTypes(ctx context.Context) ([]EventType, error)
 	// CatalogFingerprint digests the rows the ingest sample catalog is built

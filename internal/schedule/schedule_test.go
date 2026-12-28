@@ -1,4 +1,4 @@
-package servicehours
+package schedule
 
 import (
 	"strings"
@@ -35,7 +35,7 @@ func weekdays(spans ...Span) Week {
 	return Week{Monday: spans, Tuesday: spans, Wednesday: spans, Thursday: spans, Friday: spans}
 }
 
-func mustCompile(t *testing.T, d Definition) *Schedule {
+func mustCompile(t *testing.T, d Definition) *Compiled {
 	t.Helper()
 	s, err := Compile(d)
 	if err != nil {
@@ -44,7 +44,7 @@ func mustCompile(t *testing.T, d Definition) *Schedule {
 	return s
 }
 
-func TestOpenTime(t *testing.T) {
+func TestTimeWithin(t *testing.T) {
 	const den = "America/Denver"
 	office := Definition{TimeZone: den, Weekly: weekdays(Span{"07:00", "18:00"})}
 	withDates := office
@@ -119,12 +119,12 @@ func TestOpenTime(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			s := mustCompile(t, c.def)
-			got, err := s.OpenTime(c.from, c.to)
+			got, err := s.TimeWithin(c.from, c.to)
 			if err != nil {
-				t.Fatalf("OpenTime: %v", err)
+				t.Fatalf("TimeWithin: %v", err)
 			}
 			if got != c.want {
-				t.Errorf("OpenTime = %v, want %v", got, c.want)
+				t.Errorf("TimeWithin = %v, want %v", got, c.want)
 			}
 		})
 	}
@@ -165,16 +165,16 @@ func TestIntervalsClipToTheRange(t *testing.T) {
 	}
 }
 
-func TestOpenTimeRefusesAReversedRange(t *testing.T) {
+func TestTimeWithinRefusesAReversedRange(t *testing.T) {
 	s := mustCompile(t, Definition{TimeZone: "UTC", Weekly: Week{Monday: hours("09:00", "17:00")}})
-	if _, err := s.OpenTime(utc(t, "2026-12-15 00:00"), utc(t, "2026-12-14 00:00")); err == nil {
+	if _, err := s.TimeWithin(utc(t, "2026-12-15 00:00"), utc(t, "2026-12-14 00:00")); err == nil {
 		t.Fatal("a range that ends before it starts must be refused")
 	}
 }
 
-func TestOpenTimeRefusesARangeTooLongToWalk(t *testing.T) {
+func TestTimeWithinRefusesARangeTooLongToWalk(t *testing.T) {
 	s := mustCompile(t, Definition{TimeZone: "UTC", Weekly: Week{Monday: hours("09:00", "17:00")}})
-	if _, err := s.OpenTime(utc(t, "1990-01-01 00:00"), utc(t, "2090-01-01 00:00")); err == nil || !strings.Contains(err.Error(), "range") {
+	if _, err := s.TimeWithin(utc(t, "1990-01-01 00:00"), utc(t, "2090-01-01 00:00")); err == nil || !strings.Contains(err.Error(), "range") {
 		t.Fatalf("err = %v, want a refusal naming the range", err)
 	}
 }
@@ -200,8 +200,8 @@ func TestIsOpen(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := s.IsOpen(c.at); got != c.want {
-				t.Errorf("IsOpen(%v) = %v, want %v", c.at, got, c.want)
+			if got := s.Covers(c.at); got != c.want {
+				t.Errorf("Covers(%v) = %v, want %v", c.at, got, c.want)
 			}
 		})
 	}
@@ -243,9 +243,9 @@ func TestCompileRefuses(t *testing.T) {
 
 func TestCompileAcceptsSpansInAnyOrder(t *testing.T) {
 	s := mustCompile(t, Definition{TimeZone: "UTC", Weekly: Week{Monday: []Span{{"13:00", "17:00"}, {"09:00", "12:00"}}}})
-	got, err := s.OpenTime(utc(t, "2026-12-14 00:00"), utc(t, "2026-12-15 00:00"))
+	got, err := s.TimeWithin(utc(t, "2026-12-14 00:00"), utc(t, "2026-12-15 00:00"))
 	if err != nil || got != 7*time.Hour {
-		t.Errorf("OpenTime = %v, %v, want 7h", got, err)
+		t.Errorf("TimeWithin = %v, %v, want 7h", got, err)
 	}
 }
 
@@ -254,11 +254,11 @@ func TestAlwaysIsOpenAroundTheClockInUTC(t *testing.T) {
 	if Always().TimeZone != "UTC" {
 		t.Errorf("Always zone = %q, want UTC", Always().TimeZone)
 	}
-	got, err := s.OpenTime(utc(t, "2027-03-14 00:00"), utc(t, "2027-03-21 00:00"))
+	got, err := s.TimeWithin(utc(t, "2027-03-14 00:00"), utc(t, "2027-03-21 00:00"))
 	if err != nil || got != 7*24*time.Hour {
-		t.Errorf("OpenTime = %v, %v, want a full week", got, err)
+		t.Errorf("TimeWithin = %v, %v, want a full week", got, err)
 	}
-	if !s.IsOpen(utc(t, "2026-12-25 03:33")) {
+	if !s.Covers(utc(t, "2026-12-25 03:33")) {
 		t.Error("Always must be open at any instant")
 	}
 }
@@ -291,5 +291,17 @@ func TestCompileRefusesTheHostsOwnZones(t *testing.T) {
 		if _, err := Compile(Definition{TimeZone: z}); err == nil {
 			t.Errorf("zone %q was accepted", z)
 		}
+	}
+}
+
+// The refusal for backwards hours uses the words on screen: start and end.
+func TestCompileNamesStartAndEnd(t *testing.T) {
+	t.Parallel()
+	_, err := Compile(Definition{TimeZone: "UTC", Weekly: Week{Monday: hours("18:00", "07:00")}})
+	if err == nil || !strings.Contains(err.Error(), "end time must be after start time") {
+		t.Fatalf("want the start and end words, got %v", err)
+	}
+	if strings.Contains(err.Error(), "opening") || strings.Contains(err.Error(), "closing") {
+		t.Fatalf("the old words are still there: %v", err)
 	}
 }

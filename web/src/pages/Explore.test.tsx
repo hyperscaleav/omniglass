@@ -6,7 +6,7 @@ import { type FleetView } from "../lib/fleet";
 import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
 import { serve, reply, type Table, type Req } from "../testing/server";
-import { SERVICE_SCHEDULE_ROUTES } from "../testing/service_schedule";
+import { SCHEDULE_ROUTES } from "../testing/schedule";
 
 // The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
 vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
@@ -72,7 +72,7 @@ const types = [
 // would for nothing there.
 const gone = reply({ title: "Not Found", status: 404, detail: "not part of this test" }, 404);
 const panelReads: Table = {
-  ...SERVICE_SCHEDULE_ROUTES,
+  ...SCHEDULE_ROUTES,
   "/severity-levels": { severity_levels: [] },
   "/property-types": { properties: [] },
   "/endpoints": { endpoints: [] },

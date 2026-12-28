@@ -179,7 +179,7 @@ terms:
         replacement: service, or the managing component
   - word: schedules
     plural: schedules
-    definition: A relationship type where a booking service places one of its calendar records on a system, so the system's bookings land there.
+    definition: A relationship type where a booking service places one of its calendar records on a system, so the system's bookings land there. Not the schedule catalog, which holds hours.
     audience: operator
   - word: record
     plural: records
@@ -454,14 +454,18 @@ terms:
     schema: SeverityLevelBody
     permission: severity_level
     nav: /severity-levels
-  - word: service schedule
-    plural: service schedules
-    definition: The hours a location or a system is in service, in a time zone, with the dates that differ. Assigned to the platform, a location or a system; the closest assignment wins.
+  - word: schedule
+    plural: schedules
+    definition: A time zone, the hours of each weekday and the dates that differ, with a name so a use can pick it, such as Office hours, Monday to Wednesday 8 to 5. Not the schedules relationship type, which places a booking on a system.
     audience: admin
-    collection: service-schedules
-    schema: ServiceScheduleBody
-    permission: service_schedule
-    nav: /service-schedules
+    collection: schedules
+    schema: ScheduleBody
+    permission: schedule
+    nav: /schedules
+  - word: service hours
+    plural: service hours
+    definition: The schedule a location or a system is in service by, set on the platform, a location or a system; the closest one wins.
+    audience: admin
   - word: event rule
     plural: event rules
     definition: A rule that watches signals and fires when its criteria hold, raising an alarm if it carries a severity.

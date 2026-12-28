@@ -17,7 +17,7 @@ var ErrCatalogKeyNotFound = errors.New("storage: no catalog row holds that names
 var keyedCatalogs = map[string]bool{
 	"metric_type": true, "property_type": true, "event_type": true, "command_type": true,
 	"component_type": true, "system_type": true, "location_type": true, "secret_type": true,
-	"severity_level": true, "service_schedule": true, "notification_type": true, "component_event_rule": true, "system_event_rule": true, "action_rule": true,
+	"severity_level": true, "schedule": true, "notification_type": true, "component_event_rule": true, "system_event_rule": true, "action_rule": true,
 	"component_calc_rule": true, "system_calc_rule": true, "vendor": true, "product": true, "driver": true, "standard": true,
 	"role": true,
 }

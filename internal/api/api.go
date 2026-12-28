@@ -541,7 +541,7 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 	registerLabCalendarRoutes(api, a, gw, o.labCalendar)
 	registerEventTypeRoutes(api, a, gw)
 	registerSeverityLevelRoutes(api, a, gw)
-	registerServiceScheduleRoutes(api, a, gw)
+	registerScheduleRoutes(api, a, gw)
 	registerEventRuleRoutes(api, a, gw)
 	registerEventRuleBindingRoutes(api, a, gw)
 	registerCalcRuleRoutes(api, a, gw)

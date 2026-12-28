@@ -1,12 +1,12 @@
 import { describe, it, expect } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import ServiceSchedules from "./ServiceSchedules";
+import Schedules from "./Schedules";
 import { type Me } from "../lib/auth";
 import { reply, serve, type Req } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
 import { uuidFor } from "../lib/testids";
 
-// The service schedules page (#4172): the named hours a location or a system is
+// The schedules page (#4172): the named hours a location or a system is
 // in service. A row is the schedule's hours in a line, its zone and its origin; an
 // operator schedule is created, edited and deleted here, the shipped Always is
 // read-only, and a write is judged on an all-scope grant.
@@ -25,12 +25,12 @@ const CAMPUS = {
 async function mount(me: Me = owner) {
   const server = serve({
     "/auth/me": me,
-    "/service-schedules": { service_schedules: [ALWAYS, CAMPUS] },
-    "POST /service-schedules": (req: Req) => ({ ...CAMPUS, ...(req.body as object), id: uuidFor("sst-s3"), namespace: "local", official: false }),
-    "PATCH /service-schedules/{namespace}/{name}": (req: Req) => ({ ...CAMPUS, ...(req.body as object) }),
-    "DELETE /service-schedules/{namespace}/{name}": () => reply(null, 204),
+    "/schedules": { schedules: [ALWAYS, CAMPUS] },
+    "POST /schedules": (req: Req) => ({ ...CAMPUS, ...(req.body as object), id: uuidFor("sst-s3"), namespace: "local", official: false }),
+    "PATCH /schedules/{namespace}/{name}": (req: Req) => ({ ...CAMPUS, ...(req.body as object) }),
+    "DELETE /schedules/{namespace}/{name}": () => reply(null, 204),
   });
-  const r = render(() => <SignedIn><ServiceSchedules /></SignedIn>);
+  const r = render(() => <SignedIn><Schedules /></SignedIn>);
   await server.settle();
   return Object.assign(r, { server });
 }
@@ -43,7 +43,7 @@ const blade = async () =>
     return el as HTMLElement;
   });
 
-describe("Service schedules page", () => {
+describe("Schedules page", () => {
   it("lists each schedule's hours in a line, its zone and its origin", async () => {
     await mount();
     const rows = bodyRows().map((r) => r.textContent ?? "");
@@ -62,8 +62,8 @@ describe("Service schedules page", () => {
     fireEvent.click(bodyRows().find((r) => r.textContent?.includes("Campus hours"))!.querySelector("td")!);
     const b = await blade();
     expect(within(b).getByTestId("schedule-week").textContent).toContain("Monday07:00 to 18:00");
-    expect(within(b).getByTestId("schedule-week").textContent).toContain("SaturdayClosed");
-    expect(within(b).getByTestId("schedule-dates").textContent).toContain("2026-12-25Closed");
+    expect(within(b).getByTestId("schedule-week").textContent).toContain("SaturdayNo hours");
+    expect(within(b).getByTestId("schedule-dates").textContent).toContain("2026-12-25No hours");
   });
 
   it("keeps the shipped Always read-only", async () => {
@@ -75,15 +75,15 @@ describe("Service schedules page", () => {
     expect(within(b).queryByText("Edit")).toBeNull();
   });
 
-  it("offers New service schedule to a caller who may create one", async () => {
+  it("offers New schedule to a caller who may create one", async () => {
     await mount();
-    expect(screen.getByText("New service schedule")).toBeTruthy();
+    expect(screen.getByText("New schedule")).toBeTruthy();
   });
 
   it("calls the dates that differ Exceptions, and keeps the rail free of a hint beside New", async () => {
     const { server } = await mount();
     expect(screen.queryByText("What a schedule does")).toBeNull();
-    fireEvent.click(screen.getByText("New service schedule"));
+    fireEvent.click(screen.getByText("New schedule"));
     await server.settle();
     expect(screen.getByText("Exceptions")).toBeTruthy();
     expect(screen.queryByText(/stretch/i)).toBeNull();
@@ -92,12 +92,12 @@ describe("Service schedules page", () => {
 
   it("offers no create to a reader", async () => {
     await mount(viewer);
-    expect(screen.queryByText("New service schedule")).toBeNull();
+    expect(screen.queryByText("New schedule")).toBeNull();
   });
 
   it("creates a schedule from the form with its week and dates", async () => {
     const { server } = await mount();
-    fireEvent.click(screen.getByText("New service schedule"));
+    fireEvent.click(screen.getByText("New schedule"));
     await server.settle();
     fireEvent.input(screen.getByPlaceholderText("campus-hours"), { target: { value: "lab-hours" } });
     fireEvent.input(screen.getByPlaceholderText("America/Denver"), { target: { value: "America/Denver" } });
@@ -120,15 +120,15 @@ describe("Service schedules page", () => {
 
   it("holds the submit while the hours do not make sense", async () => {
     const { server } = await mount();
-    fireEvent.click(screen.getByText("New service schedule"));
+    fireEvent.click(screen.getByText("New schedule"));
     await server.settle();
     fireEvent.input(screen.getByPlaceholderText("campus-hours"), { target: { value: "lab-hours" } });
     fireEvent.input(screen.getByPlaceholderText("America/Denver"), { target: { value: "America/Denver" } });
     fireEvent.click(within(screen.getByTestId("schedule-week-form")).getAllByText("Add hours")[0]);
     await server.settle();
-    fireEvent.input(screen.getByLabelText("Monday closes"), { target: { value: "08:00" } });
+    fireEvent.input(screen.getByLabelText("Monday ends"), { target: { value: "08:00" } });
     await waitFor(() => expect((screen.getByText("Create schedule").closest("button") as HTMLButtonElement).disabled).toBe(true));
-    expect(screen.getByText("Closing time must be after opening time.")).toBeTruthy();
+    expect(screen.getByText("End time must be after start time.")).toBeTruthy();
   });
 
   it("sends only what changed when it saves an edit", async () => {
@@ -141,7 +141,7 @@ describe("Service schedules page", () => {
     fireEvent.click(screen.getByText("Save schedule").closest("button")!);
     await waitFor(() => expect(server.calls.filter((c) => c.method === "PATCH")).toHaveLength(1));
     const patch = server.calls.find((c) => c.method === "PATCH")!;
-    expect(patch.path).toMatch(/\/service-schedules\/local\/campus-hours$/);
+    expect(patch.path).toMatch(/\/schedules\/local\/campus-hours$/);
     expect(patch.body).toEqual({ label: "Campus" });
   });
 });

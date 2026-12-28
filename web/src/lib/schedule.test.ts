@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import type { ServiceScheduleBody } from "../api/api.gen";
+import type { ScheduleBody } from "../api/api.gen";
 import {
   WEEKDAYS,
   assignedToLabel,
@@ -10,15 +10,15 @@ import {
   scheduleUpdateBody,
   sourceOf,
   validateScheduleDraft,
-} from "./service_schedule";
+} from "./schedule";
 import { sourceWords } from "./cascade";
 import { uuidFor } from "./testids";
 
-const always: ServiceScheduleBody = {
+const always: ScheduleBody = {
   id: "s-always", name: "always", label: "Always", namespace: "builtin", official: true, time_zone: "UTC", dates: [],
   weekly: Object.fromEntries(WEEKDAYS.map((d) => [d.key, [{ from: "00:00", to: "24:00" }]])),
 };
-const campus: ServiceScheduleBody = {
+const campus: ScheduleBody = {
   id: "s-campus", name: "campus-hours", label: "Campus hours", namespace: "local", official: false, time_zone: "America/Denver",
   weekly: {
     monday: [{ from: "07:00", to: "18:00" }], tuesday: [{ from: "07:00", to: "18:00" }], wednesday: [{ from: "07:00", to: "18:00" }],
@@ -35,7 +35,7 @@ describe("hoursSummary", () => {
     expect(hoursSummary(campus.weekly)).toBe("Mon to Fri 07:00 to 18:00, Sat 10:00 to 14:00");
   });
   it("names a week with nothing open", () => {
-    expect(hoursSummary({})).toBe("Closed");
+    expect(hoursSummary({})).toBe("No hours");
   });
   it("keeps a day with two sets of hours on one line", () => {
     expect(hoursSummary({ monday: [{ from: "08:00", to: "12:00" }, { from: "13:00", to: "17:00" }] })).toBe("Mon 08:00 to 12:00 and 13:00 to 17:00");
@@ -110,10 +110,10 @@ describe("validateScheduleDraft", () => {
     d.time_zone = "";
     expect(validateScheduleDraft(d, taken).time_zone).toBeTruthy();
   });
-  it("refuses hours that close before it opens, or one that is not a time", () => {
+  it("refuses hours that end before they start, or one that is not a time", () => {
     const d = ok();
     d.weekly.monday = [{ from: "18:00", to: "07:00" }];
-    expect(validateScheduleDraft(d, taken).monday).toBe("Closing time must be after opening time.");
+    expect(validateScheduleDraft(d, taken).monday).toBe("End time must be after start time.");
     d.weekly.monday = [{ from: "9am", to: "17:00" }];
     expect(validateScheduleDraft(d, taken).monday).toBeTruthy();
     d.weekly.monday = [{ from: "09:00", to: "24:00" }];

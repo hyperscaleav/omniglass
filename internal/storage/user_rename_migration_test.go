@@ -22,7 +22,7 @@ const userRenameVersion = "20261117224704"
 // and trigger in the public schema whose name spells principal, human or
 // service. A column like service_name on another table is not the subject, and
 // nor is service_record (#3760), what a managing component reports, nor
-// service_schedule (#4172), the hours a location or a system is in service.
+// schedule (#4172), the hours a location or a system is in service.
 const schemaPrincipalNames = `
 	select relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
 	 where n.nspname = 'public' and (relname ~ 'principal' or relname ~ '^(human|service)(_|$)') and relname !~ '^service_(record|schedule)'

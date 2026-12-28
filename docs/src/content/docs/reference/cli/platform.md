@@ -137,43 +137,43 @@ Example:
 omniglass platform outpost-binding set
 ```
 
-### `omniglass platform service-schedule`
+### `omniglass platform service-hours`
 
-Commands for the service-schedule resource
+Commands for the service-hours resource
 
-#### `omniglass platform service-schedule get`
+#### `omniglass platform service-hours get`
 
-Get the platform's service schedule
+Get the platform's service hours
 
 ```
-omniglass platform service-schedule get
+omniglass platform service-hours get
 ```
 
-Returns the schedule the platform is on, the floor every location without a nearer assignment inherits. A new install starts on the built-in always. Gated by platform:read.
+Returns the schedule the platform's service hours use, the floor every location without nearer service hours inherits. A new install starts on the built-in always. Gated by platform:read.
 
 Example:
 
 ```sh
-omniglass platform service-schedule get
+omniglass platform service-hours get
 ```
 
-#### `omniglass platform service-schedule set`
+#### `omniglass platform service-hours set`
 
-Set the platform's service schedule
+Set the platform's service hours
 
 ```
-omniglass platform service-schedule set [flags]
+omniglass platform service-hours set [flags]
 ```
 
-Sets the schedule every location inherits when no location or system above it names one. The platform always has one, so it is replaced and never removed. Audited. Gated by platform:update held with an all-scope grant: a grant at one location does not reach it.
+Sets the schedule the service hours of every location use when no location or system above it names one. The platform always has one, so it is replaced and never removed. Audited. Gated by platform:update held with an all-scope grant: a grant at one location does not reach it.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--service-schedule` | string | (none) | The schedule to assign, by name or uuid |
+| `--schedule` | string | (none) | The schedule to use, by name or uuid |
 
 Example:
 
 ```sh
-omniglass platform service-schedule set --service-schedule service_schedule
+omniglass platform service-hours set --schedule schedule
 ```
 
