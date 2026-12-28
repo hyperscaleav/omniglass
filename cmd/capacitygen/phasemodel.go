@@ -30,8 +30,11 @@ type benchRunsSection struct {
 // phaseModel fits the fixed cost form on the bench's standards section and
 // records the costs, their source and the held-out verdict. It is nil when
 // the bench has no standards section. Runs of more than one evaluator are
-// refused: their costs are of different code.
-func phaseModel(src NamedBytes) (*capacity.PhaseModel, error) {
+// refused: their costs are of different code. So are runs of an evaluator
+// that is not current, the hash of the evaluator's source in this tree
+// (#3620): a speedup or a slowdown since would ship as stale costs, so the
+// campaign is run again on this build instead.
+func phaseModel(src NamedBytes, current string) (*capacity.PhaseModel, error) {
 	var sr standardsRuns
 	if err := json.Unmarshal(src.Data, &sr); err != nil {
 		return nil, fmt.Errorf("%s: %w", src.Path, err)
@@ -56,6 +59,20 @@ func phaseModel(src NamedBytes) (*capacity.PhaseModel, error) {
 	}
 	if len(hashes) > 1 {
 		return nil, fmt.Errorf("%s: the %s runs measured %d evaluators (%s); fit one at a time", src.Path, standardsSection, len(hashes), strings.Join(hashes, ", "))
+	}
+	if current == "" {
+		return nil, fmt.Errorf("%s: could not read the evaluator's code in this tree, so the %s runs cannot be checked against it", src.Path, standardsSection)
+	}
+	if hashes[0] != current {
+		var commits []string
+		for _, b := range source.Builds {
+			if !slices.Contains(commits, b.Commit) {
+				commits = append(commits, b.Commit)
+			}
+		}
+		return nil, fmt.Errorf("%s: the %s runs were measured on evaluator %s (build %s), but the evaluator's code has changed since (it is now %s), so their costs are stale. "+
+			"Run the standards campaign again on this build (make eval-bench, then make eval-bench-merge) and run make gen again",
+			src.Path, standardsSection, hashes[0], strings.Join(commits, ", "), current)
 	}
 	slices.Sort(source.Dates)
 	slices.SortFunc(source.Builds, func(a, b capacity.BenchBuild) int { return strings.Compare(a.Commit, b.Commit) })

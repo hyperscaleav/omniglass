@@ -6,7 +6,8 @@
 // catalog as the bench drove it (internal/labload). Nothing in the table is
 // hand-written, and any figure the sources lack is written as missing with
 // the reason, never as a guess or a zero, so the docs read "not yet
-// calibrated" for it (#3281).
+// calibrated" for it (#3281). It refuses a phase model fitted on runs of an
+// evaluator whose code has changed since (#3620).
 package main
 
 import (
@@ -16,6 +17,7 @@ import (
 	"sort"
 
 	"github.com/hyperscaleav/omniglass/internal/capacity"
+	"github.com/hyperscaleav/omniglass/internal/evalbench"
 	"github.com/hyperscaleav/omniglass/internal/labload"
 )
 
@@ -52,6 +54,10 @@ func main() {
 		log.Fatalf("capacitygen: the benched catalog: %v", err)
 	}
 	in.Catalog = &snap
+	// make gen runs at the repository root, as the paths above assume.
+	if in.EvaluatorHash, _, err = evalbench.EvaluatorHash("."); err != nil {
+		log.Fatalf("capacitygen: read the evaluator's code: %v", err)
+	}
 	out, err := Generate(in)
 	if err != nil {
 		log.Fatalf("capacitygen: %v", err)

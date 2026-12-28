@@ -89,6 +89,8 @@ func withStandards(t *testing.T, sec map[string]any) Inputs {
 		t.Fatal(err)
 	}
 	in.EvalBench.Data = b
+	// The fixture's runs measured evaluator h1, and the tree is at h1 too.
+	in.EvaluatorHash = "h1"
 	return in
 }
 
@@ -194,5 +196,36 @@ func TestNoStandardsNoPhaseModel(t *testing.T) {
 		if c.PhaseModel != nil {
 			t.Errorf("%s has a phase model with no standards section", c.Host.Name)
 		}
+	}
+}
+
+// make gen refuses costs measured on an older evaluator (#3620): a phase
+// model fitted on runs of the evaluator in the tree is written, one fitted on
+// runs of another is refused with a plain message naming both and saying how
+// to refit, and with no evaluator read from the tree nothing is checked
+// against, so that is refused too.
+func TestAPhaseModelOfAnotherEvaluatorIsRefused(t *testing.T) {
+	in := withStandards(t, standardsFixture(t, nil))
+	if _, err := Generate(in); err != nil {
+		t.Fatalf("runs of the current evaluator: %v", err)
+	}
+	in.EvaluatorHash = "h9"
+	_, err := Generate(in)
+	if err == nil {
+		t.Fatal("a phase model of another evaluator was written")
+	}
+	for _, want := range []string{"h1", "h9", "c0ffee", "make eval-bench"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("refusal %q does not name %q", err, want)
+		}
+	}
+	in.EvaluatorHash = ""
+	if _, err := Generate(in); err == nil {
+		t.Fatal("a phase model was written with no evaluator to check it against")
+	}
+	// With no standards section there is no phase model to check.
+	plain := fixture(t)
+	if _, err := Generate(plain); err != nil {
+		t.Fatalf("no standards, no check: %v", err)
 	}
 }
