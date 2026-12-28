@@ -174,6 +174,11 @@ names the same way, so a parent outside read is the 404 of a parent that does no
 403s it can earn name their cause: a parent it can read but not place a row under, and a root create
 no grant admits ([the three-way split](/concepts/access/identity-access/#the-three-way-status-split)).
 
+**A zero byte in text** is a 422 naming the field, because the database cannot store it. One check
+covers every route that takes a JSON body. A file's bytes may hold anything, since they travel
+base64-encoded. Device readings are kept instead: a `POST /telemetry:push` or a webhook
+post lands with each zero byte replaced.
+
 ## Every route is stamped and scoped
 
 Each operation declares its permission at registration, and the stamp lands in the document as
