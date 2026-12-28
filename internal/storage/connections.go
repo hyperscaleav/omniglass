@@ -41,7 +41,10 @@ const (
 // dependencyWord is how the dependency routes name one kind of connection.
 type dependencyWord struct{ connection, kind, role string }
 
-// dependencyWords is every kind of connection the dependency routes know.
+// dependencyWords is every kind of connection the dependency routes know. A
+// kind missing from here cannot be written yet: writeConnection reads back what
+// it made in these words, finds no row and fails. A new kind (#4165) needs a
+// line here, or its own way of being read back.
 var dependencyWords = []dependencyWord{
 	{connection.KindPowerCord, DependencyPower, ""},
 	{connection.KindNetworkLink, DependencyPath, ""},

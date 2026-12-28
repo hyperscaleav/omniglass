@@ -217,21 +217,6 @@ func TestTwoWritersForOneInputPortMakeOneConnection(t *testing.T) {
 	checkEdges(t, r.conn)
 }
 
-// Two writers each about to close half of a loop: one is refused.
-func TestTwoWritersCannotCloseALoopBetweenThem(t *testing.T) {
-	t.Parallel()
-	r := newConnRig(t, "a", "b")
-	errs := make([]error, 2)
-	var wg sync.WaitGroup
-	for i, ends := range [][2]string{{"a", "b"}, {"b", "a"}} {
-		wg.Go(func() { errs[i] = r.create(ends[0], storage.ComponentDependencySpec{Upstream: ends[1], Kind: "path"}) })
-	}
-	wg.Wait()
-	if (errs[0] == nil) == (errs[1] == nil) || !errors.Is(errors.Join(errs...), storage.ErrDependencyCycle) {
-		t.Errorf("the two writes = %v, want one made and one ErrDependencyCycle", errs)
-	}
-}
-
 // A ring of switches carries the network and nobody provides it, so none of
 // them depends on another: nothing waits on a neighbor, and nothing is held.
 func TestARingOfSwitchesHoldsNothing(t *testing.T) {

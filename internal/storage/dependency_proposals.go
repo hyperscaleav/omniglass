@@ -248,37 +248,57 @@ func markDecided(ctx context.Context, tx pgx.Tx, actorID string, d *DependencyPr
 // there ends and a new one takes its place (writeConnection). It
 // returns the accepted proposal and the edge as now declared.
 func (p *PG) AcceptDependencyProposal(ctx context.Context, actorID, id string, read, update scope.Set) (*DependencyProposal, *ComponentDependency, error) {
-	tx, d, err := p.decideProposal(ctx, id, read, update)
+	// The delete of either component takes the proposal and the link from the
+	// other end, so the two can cross.
+	a, err := retryDeadlock(ctx, func() (acceptedProposal, error) { return p.acceptProposalOnce(ctx, actorID, id, read, update) })
 	if err != nil {
 		return nil, nil, err
+	}
+	p.rejudgePortRules(ctx, a.moved)
+	p.rejudgePortRules(ctx, a.edge)
+	return a.proposal, a.edge, nil
+}
+
+// acceptedProposal is what one accept did. moved is the edge as it was, nil
+// when there was none.
+type acceptedProposal struct {
+	proposal    *DependencyProposal
+	moved, edge *ComponentDependency
+}
+
+func (p *PG) acceptProposalOnce(ctx context.Context, actorID, id string, read, update scope.Set) (acceptedProposal, error) {
+	var none acceptedProposal
+	tx, d, err := p.decideProposal(ctx, id, read, update)
+	if err != nil {
+		return none, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	spec := ComponentDependencySpec{Upstream: d.UpstreamID, Kind: d.Kind, Outlet: d.Outlet, Port: d.Port}
 	if err := ValidateDependencyEdge(spec); err != nil {
-		return nil, nil, err
+		return none, err
 	}
 	// decideProposal holds the source's lock, so no pass and no create of the
 	// same edge runs beside this.
 	before, edge, err := acceptEdge(ctx, tx, actorID, d, spec)
 	if err != nil {
-		return nil, nil, err
+		return none, err
 	}
 	if err := withdrawDeclaredProposals(ctx, tx, edge, d.ID); err != nil {
-		return nil, nil, err
+		return none, err
 	}
 	if err := markDecided(ctx, tx, actorID, d, ProposalAccepted, "accept"); err != nil {
-		return nil, nil, err
+		return none, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return nil, nil, fmt.Errorf("storage: commit accept dependency proposal: %w", err)
+		return none, fmt.Errorf("storage: commit accept dependency proposal: %w", err)
 	}
-	p.rejudgePortRules(ctx, before)
-	p.rejudgePortRules(ctx, edge)
-	return d, edge, nil
+	return acceptedProposal{proposal: d, moved: before, edge: edge}, nil
 }
 
 // acceptEdge writes the edge an accepted proposal names, and returns the one it
-// moved, nil for none, with the edge as now declared.
+// moved, nil for none, with the edge as now declared. A proposal names no input
+// port, so at most one connection makes way for it today. Once one can name an
+// input (#4167), several can, and the caller must have the ports of each evaluated again.
 func acceptEdge(ctx context.Context, tx pgx.Tx, actorID string, d *DependencyProposal, spec ComponentDependencySpec) (*ComponentDependency, *ComponentDependency, error) {
 	if spec.Kind != DependencyHost {
 		ended, made, err := writeConnection(ctx, tx, actorID, connectionFor(d.ComponentID, d.UpstreamID, spec, claimProposal))
