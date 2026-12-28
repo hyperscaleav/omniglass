@@ -26,7 +26,7 @@ vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
 // build quiet, shared occupants chipped, and the no-slot strip a state rather
 // than an error. The identity route's default face (ADR-0129).
 
-const me: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
+const me: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 
 const view: FleetView = {
   locations: [

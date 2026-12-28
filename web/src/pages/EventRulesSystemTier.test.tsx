@@ -229,6 +229,15 @@ describe("Event rules page, system tier", () => {
   // A system rule's blade carries the sections a component rule's does
   // (#3333), from its /state: where it is firing, its open alarms and what
   // waits out a sustain, each by system and the members it evaluated.
+  // A system rule's lists hold only what the reader may read (#4100).
+  it("numbers nothing on a system rule for a reader of one location", async () => {
+    await mount({ ...viewer, fleet_permissions: [] }, "/event-rules?open=system%3Alocal%2Fno-picture");
+    const b = await blade();
+    const firing = within(b).getByRole("region", { name: "Firing" });
+    await waitFor(() => expect(within(firing).getByText("boardroom")).toBeTruthy());
+    expect(b.textContent).not.toMatch(/(Firing|Open alarms|Waiting out a sustain) \(\d+\)/);
+  });
+
   it("shows where a system rule fires, its open alarms and its waiting streaks, by system and member", async () => {
     await mount(admin, "/event-rules?open=system%3Alocal%2Fno-picture");
     const b = await blade();

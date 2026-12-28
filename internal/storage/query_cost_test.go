@@ -231,8 +231,8 @@ func deliverUnsent(gw *storage.PG) error {
 func landRecordsPath(name string, matched, compared bool) querycost.Path {
 	const service, key = "ucc", "ucc-room-id"
 	return querycost.Path{
-		Name:         name,
-		LocksPerItem: "a property value is written under its owner's own lock (ADR-1747), and each record here has an owner of its own",
+		Name:      name,
+		LocksUpTo: landingLocks,
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw := db.Gateway(t)
@@ -620,8 +620,9 @@ func TestQueryCostOfEndingExpiredSnoozes(t *testing.T) {
 func TestQueryCostOfLandingAServicesRecords(t *testing.T) {
 	t.Parallel()
 	querycost.Check(t, querycost.Path{
-		Name:         "land a push of one record per system",
-		LocksPerItem: "the first report of a record writes its presence (live) as a property value under its owner's own lock (ADR-1747), and each record here has an owner of its own",
+		Name:      "land a push of one record per system",
+		LocksUpTo: presenceLocks,
+		Each:      storage.RecordPresenceWrite,
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw := db.Gateway(t)
@@ -676,14 +677,70 @@ func TestQueryCostOfLandingAServicesRecords(t *testing.T) {
 	})
 }
 
+// landingLocks is the most locks a landing may hold, however many owners it
+// writes: the locks every property series shares (ADR-3765), and room for those
+// on the tables, their days and their indexes, which do not grow with the batch.
+const landingLocks = storage.PropertyLocks + 400
+
+// presenceLocks is the most locks a write of what a service lists may hold: 100
+// property locks, and room for those on the tables, their days and their indexes.
+// Landings wait for the property locks it holds, so it must hold few of them
+// (#3765). It is a number of its own: a larger recordPresenceWrite must fail it.
+const presenceLocks = 100 + 200
+
+// A batch that reports one property on each of thousands of components holds
+// the same fixed number of locks as one ten times smaller (#3765). With a lock
+// for each series, a few such batches at once filled the table of locks that
+// all of Postgres shares.
+func TestQueryCostOfLandingAPropertyOnEachOfManyComponents(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name:      "land a property on each of many components",
+		Items:     5000,
+		LocksUpTo: landingLocks,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'codec-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+			rows, err := db.Conn.Query(ctx, `select id::text from component where name like 'codec-%'`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+			if err != nil {
+				t.Fatal(err)
+			}
+			b := storage.IngestBatch{BatchID: "wide", Writer: storage.PushWriter()}
+			for _, id := range ids {
+				b.Properties = append(b.Properties, storage.PropertySampleWrite{OwnerKind: "component", OwnerID: id,
+					Key: "power-state", Value: "on", Source: "push", TS: time.Now().UTC()})
+			}
+			return func() error { _, err := gw.LandBatch(ctx, b); return err }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var n int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from property where provenance = 'observed'`).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n != items {
+				t.Errorf("%d properties landed, want %d", n, items)
+			}
+		},
+	})
+}
+
 // A service lists its records of a large fleet, and half of them are gone from
 // the list (#3633). One complete read marks every record it left out, and
 // writes the presence of each, in sets and not one record at a time.
 func TestQueryCostOfACompleteReadOfAServicesList(t *testing.T) {
 	t.Parallel()
 	querycost.Check(t, querycost.Path{
-		Name:         "land a complete read that leaves half the records out",
-		LocksPerItem: "the presence of a record is written as a property value under its owner's own lock (ADR-1747), and each record here has an owner of its own",
+		Name:      "land a complete read that leaves half the records out",
+		LocksUpTo: presenceLocks,
+		Each:      storage.RecordPresenceWrite,
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw := db.Gateway(t)
@@ -731,8 +788,10 @@ func TestQueryCostOfACompleteReadOfAServicesList(t *testing.T) {
 func TestQueryCostOfThePassOverRecordsNotReportedInTime(t *testing.T) {
 	t.Parallel()
 	querycost.Check(t, querycost.Path{
-		Name:         "mark the records not reported in time",
-		LocksPerItem: "the presence of a record is written as a property value under its owner's own lock (ADR-1747), and each record here has an owner of its own",
+		Name:      "mark the records not reported in time",
+		Items:     1000,
+		LocksUpTo: presenceLocks,
+		Each:      storage.RecordPresenceWrite,
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw := db.Gateway(t)
@@ -776,6 +835,78 @@ func TestQueryCostOfThePassOverRecordsNotReportedInTime(t *testing.T) {
 			}
 		},
 	})
+}
+
+// A pass over what a large service lists writes it in many short transactions, so
+// each one may read only the pairs it writes. If it read the service's whole list,
+// ten times the records would cost a pass a hundred times the rows (#3765).
+func TestQueryCostOfEachWriteOfALargeServicesPresenceReadsOnlyItsPairs(t *testing.T) {
+	t.Parallel()
+	r := querycost.Check(t, querycost.Path{
+		Name:         "write the presence of a large service that went quiet",
+		Items:        5000,
+		LogEveryPlan: true,
+		LocksUpTo:    presenceLocks,
+		Each:         storage.RecordPresenceWrite,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'bookings', id from product where name = 'generic-service'`)
+			db.Exec(t, `insert into system (name) select 'sys-' || n from generate_series(1, $1::int) n`, items)
+			db.Exec(t, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
+				select c.id, s.name, s.id, k.id, s.name, 'seed' from component c, system s, property_type k
+				where c.name = 'bookings' and s.name like 'sys-%' and k.name = 'ucc-room-id'`)
+			db.Exec(t, `insert into manages_relationship_live (relationship_id, last_reported_at, missing_since, presence_written)
+				select id, now(), now(), 'live' from manages_relationship`)
+			db.Exec(t, `insert into record_presence_state (service_id, owner_id, owner_kind, instance, presence)
+				select upstream_component_id, downstream_system_id, 'system', 'bookings', 'live' from manages_relationship`)
+			db.Exec(t, `analyze`)
+			return func() error {
+				_, err := gw.RecordPresencePass(ctx)
+				return err
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var written int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from record_presence_state where presence = 'missing'`).Scan(&written); err != nil {
+				t.Fatal(err)
+			}
+			if written != items {
+				t.Errorf("%d written, want %d", written, items)
+			}
+		},
+	})
+	// Each pair has one relationship and one live row, and Postgres may count an
+	// index entry beside its row. Five rows for each pair is room to spare, and far
+	// below the service's whole list.
+	most := int64(5 * storage.RecordPresenceWrite)
+	// What was last written is one small row for each pair. Up to some tens of
+	// thousands of them, Postgres finds one scan of the whole table about as cheap
+	// as a lookup for each pair, and picks either as its statistics fall. Past that
+	// it uses the index. So a write may scan it once, and never once for each pair.
+	const lastWritten = "record_presence_state"
+	checked := 0
+	for _, c := range r.Large.Costs {
+		if c.Plan == "" || (!strings.Contains(c.SQL, "for update of l") && !strings.Contains(c.SQL, "as rel_presences")) {
+			continue
+		}
+		checked++
+		list := querycost.RowsRead(c.Plan, lastWritten)
+		noted := c.Read - list
+		t.Logf("rows read in the slowest run at %d records: %d of the list, %d of what was last written", r.Large.Items, list, noted)
+		if list > most {
+			t.Errorf("one write of %d pairs reads %d rows of a list of %d, want at most %d\n%s", storage.RecordPresenceWrite, list, r.Large.Items, most, c.Plan)
+		}
+		if noted > int64(r.Large.Items) {
+			t.Errorf("one write reads %d rows of %s, more than one scan of its %d\n%s", noted, lastWritten, r.Large.Items, c.Plan)
+		}
+	}
+	if checked != 2 {
+		t.Fatalf("found the plans of %d statements, want 2: the lock of the pairs and the read of their presence", checked)
+	}
 }
 
 // reportedFixture fills db with a managing component that manages items records, half
@@ -1022,8 +1153,8 @@ func TestQueryCostOfReadingWhatAManagerReportedDoesNotReadHistory(t *testing.T) 
 func TestQueryCostOfLandingLogLinesOnTheirRecords(t *testing.T) {
 	t.Parallel()
 	querycost.Check(t, querycost.Path{
-		Name:         "land a managing component's batch with a log line on each component",
-		LocksPerItem: "a property value is written under its owner's own lock (ADR-1747), and each record here has an owner of its own",
+		Name:      "land a managing component's batch with a log line on each component",
+		LocksUpTo: landingLocks,
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw, id := reportedFixture(t, db, items)
@@ -1073,7 +1204,7 @@ func TestQueryCostOfLandingASystemPropertyReadsOneRowOfItsSeries(t *testing.T) {
 	r := querycost.Check(t, querycost.Path{
 		Name:         "land a managing component's value on a system whose series keeps a long history",
 		LogEveryPlan: true,
-		LocksPerItem: "a property value is written under its owner's own lock (ADR-1747)",
+		LocksUpTo:    landingLocks,
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw, id := reportedFixture(t, db, items)
@@ -2617,6 +2748,81 @@ func TestQueryCostOfReadingWhatIsBrokenOnPushingServices(t *testing.T) {
 				}
 				return nil
 			}
+		},
+	})
+}
+
+// A batch of systems with components, all in one location, is checked before
+// it is written for whether the caller's rights reach what it makes (#3306).
+// The answer is the location's, so it is read once however many rows there are.
+func TestQueryCostOfCheckingWhatABatchCreateReaches(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "check a batch create of systems with components, for a caller whose rights are at one location",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			hq, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq", LocationType: "building"}, all, all)
+			if err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into system (name, location_id) select 'cost-' || n, (select id from location where name = 'hq') from generate_series(1, $1::int) n`, items)
+			db.Exec(t, `analyze`)
+			systems := make([]storage.PlannedSystem, items)
+			for i := range systems {
+				systems[i] = storage.PlannedSystem{System: storage.SystemSpec{Name: fmt.Sprintf("new-%d", i), LocationName: &hq.Name},
+					Components: []storage.PlannedComponent{{Slot: "screen"}}}
+			}
+			sc := storage.NewPlanScopes(func(resource, action string) scope.Set {
+				if action == "update" {
+					return all
+				}
+				return scope.Set{LocationIDs: []string{hq.ID}, IDs: []string{hq.ID}}
+			}, false)
+			return func() error { return gw.CheckPlanReach(ctx, systems, sc) }
+		},
+	})
+}
+
+// The same check over a batch whose every row lands in a location of its own,
+// named by its address: the statements follow the rights, not the rows.
+func TestQueryCostOfCheckingWhatABatchCreateReachesInManyLocations(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "check a batch create of systems with components, each in a location of its own, for a caller whose rights are at the location above",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			hq, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq", LocationType: "building"}, all, all)
+			if err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into secret (name, secret_type, owner_kind, location_id, value)
+				select 'hq-comm', st.id, 'location', l.id, '{}'::jsonb from secret_type st, location l where st.name = 'snmp-community' and l.name = 'hq'`)
+			snmp := "snmp-generic"
+			db.Exec(t, `insert into location (name, location_type, parent_id)
+				select 'cost-' || n, l.location_type, l.id from location l, generate_series(1, $1::int) n where l.name = 'hq'`, items)
+			db.Exec(t, `analyze`)
+			systems := make([]storage.PlannedSystem, items)
+			for i := range systems {
+				at := fmt.Sprintf("hq.cost-%d", i+1)
+				systems[i] = storage.PlannedSystem{System: storage.SystemSpec{Name: fmt.Sprintf("new-%d", i), LocationName: &at},
+					Components: []storage.PlannedComponent{{Slot: "screen", Endpoints: []storage.EndpointSpec{{Driver: &snmp,
+						Inputs: map[string]string{"host": fmt.Sprintf("10.9.%d.%d", i/250, i%250+1), "community": "hq-comm"}}}}}}
+			}
+			sc := storage.NewPlanScopes(func(resource, action string) scope.Set {
+				if action == "update" {
+					return all
+				}
+				return scope.Set{LocationIDs: []string{hq.ID}, IDs: []string{hq.ID}}
+			}, false)
+			return func() error { return gw.CheckPlanReach(ctx, systems, sc) }
 		},
 	})
 }

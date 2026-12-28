@@ -178,6 +178,25 @@ describe("Calc rules page", () => {
     extra = {};
   });
 
+  // The state lists only owners the reader may read (#4100).
+  it.each([
+    ["a reader of everything", viewer, true],
+    ["a reader of one location", { ...viewer, fleet_permissions: [] }, false],
+  ])("numbers a calc rule's owners only for who sees them all: %s", async (_who, who, counted) => {
+    window.history.pushState({}, "", `/calc-rules?open=system%3Alocal%2F${mean.name}`);
+    try {
+      await mount(who);
+      const b = await blade();
+      const region = within(b).getByRole("region", { name: "State" });
+      await waitFor(() => expect(region.querySelector("li[data-owner]")).toBeTruthy());
+      expect(region.textContent!.includes("14 owners")).toBe(counted);
+      expect(region.textContent!.includes("and 12 more")).toBe(counted);
+      expect(within(region).getByRole("button", { name: counted ? "and 12 more" : "Show more" })).toBeTruthy();
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
+  });
+
   it("lists each rule with its owner kind, inputs, reduce as code, output and live counts", async () => {
     routes();
     await mount();

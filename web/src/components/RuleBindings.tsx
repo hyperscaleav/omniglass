@@ -1,4 +1,5 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
+import { canFleet, useMe } from "../lib/auth";
 import type { JSX } from "@solidjs/web";
 
 import { revalidate } from "@solidjs/router";
@@ -197,6 +198,9 @@ export default function RuleBindings(p: { kind: RuleKind; rule: CatalogNameRef; 
   // the list, not row by row.
   const allShipped = () => rows().length > 1 && rows().every((b) => b.official);
   const onePoint = () => (rows().length > 1 && rows().every((b) => b.point === rows()[0].point) ? rows()[0].point : undefined);
+  const me = useMe();
+  // The list holds only the bindings the reader may read (#4100).
+  const counted = () => canFleet(me.data, "component", "read") && canFleet(me.data, "system", "read");
   const sharedWords = () => {
     const pt = onePoint();
     const parts = [pt ? `Each on ${an(POINT_WORDS[pt])}` : "", allShipped() ? (pt ? "shipped with the platform" : "Each shipped with the platform") : ""].filter(Boolean);
@@ -206,7 +210,7 @@ export default function RuleBindings(p: { kind: RuleKind; rule: CatalogNameRef; 
   return (
     <section class="flex flex-col gap-2" aria-label="Bindings" data-testid="rule-bindings">
       <Eyebrow
-        label={`Bound to${q.data ? ` (${rows().length})` : ""}`}
+        label={`Bound to${q.data && counted() ? ` (${rows().length})` : ""}`}
         hint={BINDING_HINTS.bindings}
         right={
           <Show when={allowed().length > 0 && !open() && rows().length > 0}>

@@ -29,9 +29,10 @@ const link = (kind: DrawerKind, entity: Labelled & { id?: string }): UsedByRow =
 });
 
 // The list routes count only what the reader may read, so for one who may not
-// read them all a count of none is not known to be true, and the group is left out.
-const noneUnknown = (me: ReturnType<typeof useMe>, resource: string, total: number | undefined) =>
-  total === 0 && !canFleet(me.data, resource, "read");
+// read them all a count could be too low and none is not known to be true: the
+// number is left off (#4100), and a group with nothing to list is left out.
+const uncounted = (me: ReturnType<typeof useMe>, resource: string) => !canFleet(me.data, resource, "read");
+const noneUnknown = (me: ReturnType<typeof useMe>, resource: string, total: number | undefined) => total === 0 && uncounted(me, resource);
 
 // A read that failed with nothing in hand has no count to show (#4104).
 const failed = (...reads: { isError: boolean; data: unknown }[]) => reads.some((r) => r.isError && r.data === undefined);
@@ -46,6 +47,7 @@ function useComponentGroup(label: string, filter: () => ComponentFilter, seeAll:
       ? {
           label,
           count: q.data?.total ?? 0,
+          uncounted: uncounted(me, "component"),
           loading: q.isPending,
           failed: failed(q),
           rows: (q.data?.rows ?? []).map((c) => ({ key: c.id, element: <FleetLink kind="component" row={c} /> })),
@@ -111,6 +113,7 @@ export function StandardUsedBy(p: { name: string; label: string }): JSX.Element 
       ? {
           label: "Systems",
           count: q.data?.total ?? 0,
+          uncounted: uncounted(me, "system"),
           loading: q.isPending,
           failed: failed(q),
           rows: (q.data?.rows ?? []).map((s) => ({ key: s.id, element: <FleetLink kind="system" row={s} /> })),
@@ -188,6 +191,9 @@ export function CollectedByDriver(p: { driver: string; title: string }): JSX.Ele
   const properties = useRead(propertiesQuery);
   const events = useRead(eventTypesQuery);
   const row = () => (drivers.data ?? []).find((d) => d.name === p.driver);
+  // A list that is not in hand cannot say what is missing from it (#4113).
+  const reads = [drivers, metrics, properties, events];
+  const unread = () => (failed(...reads) ? "Could not be read." : reads.some((r) => r.isPending) ? "…" : undefined);
   const collected = createMemo(() =>
     driverCollects(row()?.spec, new Set((metrics.data ?? []).map((m) => m.name)), new Set((properties.data ?? []).map((x) => x.name)), new Set((events.data ?? []).map((e) => e.name))),
   );
@@ -198,7 +204,7 @@ export function CollectedByDriver(p: { driver: string; title: string }): JSX.Ele
   return (
     <section class="flex flex-col gap-2 border-t border-base-300 pt-3" aria-label={p.title} data-testid="collected-by-driver">
       <h3 class="eyebrow">{p.title}</h3>
-      <Show when={row()} fallback={<p class="text-xs text-faint">{drivers.isPending ? "…" : "This driver is not in the catalog."}</p>}>
+      <Show when={!unread() && row()} fallback={<p class="text-xs text-faint">{unread() ?? "This driver is not in the catalog."}</p>}>
         <Show when={!none()} fallback={<p class="text-xs text-faint">The driver collects nothing and offers no commands.</p>}>
           <KeyList label="Metrics" kind="metric" names={collected().metrics} />
           <KeyList label="Properties" kind="property" names={collected().properties} />

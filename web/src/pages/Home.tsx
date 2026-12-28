@@ -78,7 +78,7 @@ export default function Home() {
             testid="home-attention"
             {...(fleet.isError || !attention()
               ? countOf(fleet.isError, undefined, "")
-              : { value: String(attention()!.total), unit: attentionPhrase(attention()!, seesAll()), tone: attention()!.total > 0 ? "text-warning" : "text-primary" })}
+              : { value: seesAll() || attention()!.total === 0 ? String(attention()!.total) : "-", unit: attentionPhrase(attention()!, seesAll()), tone: attention()!.total > 0 ? "text-warning" : "text-primary" })}
             onClick={() => navigate(`/explore?chips=${encodeURIComponent(JSON.stringify([ATTENTION_CHIP]))}`)}
           />
         </Show>

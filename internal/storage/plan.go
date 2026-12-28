@@ -74,6 +74,8 @@ type PlannedValue struct {
 // ComponentRead and ComponentUpdate are the component end of a slot
 // assignment (#510) and the scope a declared component value is written
 // under; SystemUpdate is the scope a declared system value is written under.
+// A route fills it with NewPlanScopes, from the list of rights its own check
+// reads, so a new scope here needs its entry in planRights.
 type PlanScopes struct {
 	LocationCreate, LocationRead                    scope.Set
 	SystemCreate, SystemRead, SystemUpdate          scope.Set
@@ -284,8 +286,8 @@ func (p *PG) createPlannedComponentTx(ctx context.Context, tx pgx.Tx, actorID st
 	}
 	for _, e := range pc.Endpoints {
 		id := c.ID
-		e.Component, e.SecretRead, e.SecretBind, e.CanAdmin, e.ComponentRead = &id, sc.SecretRead, sc.SecretBind, sc.CanAdmin, sc.ComponentRead
-		e.SimulationUpdate = sc.SimulationUpdate
+		e = sc.endpoint(e)
+		e.Component = &id
 		if _, err := p.createEndpointTx(ctx, tx, actorID, e, sc.EndpointCreate); err != nil {
 			return nil, &PlanError{Stage: "endpoint", Slot: pc.Slot, Err: err}
 		}

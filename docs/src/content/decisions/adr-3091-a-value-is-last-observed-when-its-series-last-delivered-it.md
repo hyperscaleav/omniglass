@@ -21,7 +21,7 @@ refs: [3091, 3061, 455, 2877, 1282, 38]
      stamp. Deleting the owner or the property type deletes the stamps, and retention prunes an ended
      table instance's stamps with its rows.
   2. **The ingest writes it, changed or not.** Every series a batch delivers is stamped in the
-     batch's transaction, in one multi-row upsert, under the series locks the guard already holds. A
+     batch's transaction, in one multi-row upsert, under the property locks the guard already holds. A
      series stamped within a few seconds is skipped, as the endpoint's `last_seen` is (#943). A value
      is stamped only when delivered: a partial poll stamps what it read, a missing table row and a
      fanned owner its conduit dropped are not stamped, and listener and push values get real times.

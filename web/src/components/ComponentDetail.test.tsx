@@ -1061,6 +1061,17 @@ describe("the Relationships tab (#4036)", () => {
   const lines = () => [...screen.getByTestId("relationships-tab").querySelectorAll("[role=row][data-key]")];
   const states = () => lines().map((r) => r.getAttribute("data-state"));
 
+  // What is pending is read in the reader's scope, so its number is not whole (#4100).
+  it.each([
+    ["a reader of everything", ["*:read"], true],
+    ["a reader of one location", [], false],
+  ])("numbers the tab only for who sees it all: %s", async (_who, fleet, counted) => {
+    await mountPage(TAB, { ...platform, me: { ...me, fleet_permissions: fleet } });
+    await waitFor(() => expect(states()).toContain("pending"));
+    expect(await waitFor(() => railTab(/^Relationships \(/))).toBeTruthy();
+    expect(railTab(/^Relationships \(/).textContent).toBe(counted ? "Relationships (1)" : "Relationships (pending)");
+  });
+
   it("holds what is pending, what is unmatched and the links in one list, and the Overview none of them", async () => {
     await mountPage(undefined, platform);
     for (const id of ["relationship-tree", "relationships", "leaf-rules"]) expect(screen.queryByTestId(id)).toBeNull();
@@ -1190,6 +1201,24 @@ describe("the Relationships tab (#4036)", () => {
 
   describe("the counts on the Overview", () => {
     const counts = async () => within(await screen.findByTestId("relationship-counts")).getAllByTestId(/^count-/).map((b) => b.getAttribute("aria-label"));
+
+    // The tab's rows are only what the reader may read (#4100).
+    it("give a reader of one location the names with no numbers", async () => {
+      await mountPage(undefined, { ...platform, me: { ...me, fleet_permissions: [] } });
+      const card = await screen.findByTestId("relationship-counts");
+      await waitFor(() => expect(within(card).getAllByTestId(/^count-/).map((b) => b.getAttribute("aria-label"))).toEqual(["systems", "components", "pending", "unmatched"]));
+      expect(card.textContent).not.toMatch(/\d/);
+      // With no number to press, the name is drawn as a link, or it reads as a
+      // label whose value is missing.
+      const words = [...card.querySelectorAll<HTMLElement>("button > span")];
+      expect(words.length).toBeGreaterThan(0);
+      for (const w of words) {
+        expect(w.classList.contains("group-hover:underline")).toBe(true);
+        expect(w.classList.contains("text-sm")).toBe(true);
+        const todo = /count-(pending|unmatched)/.test(w.parentElement!.dataset.testid!);
+        expect(w.classList.contains(todo ? "text-warning" : "text-primary")).toBe(true);
+      }
+    });
 
     it("say how many it is linked to, and what is pending or unmatched", async () => {
       await mountPage(undefined, platform);

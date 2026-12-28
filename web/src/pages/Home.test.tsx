@@ -203,7 +203,7 @@ describe("Home Need attention card", () => {
   } as unknown as FleetView;
 
   it("names the systems and components that need attention, a shared component once", async () => {
-    await mount(meWith(["outpost:read"]), view, troubled);
+    await mount(meWith(["outpost:read", "system:read", "component:read"]), view, troubled);
     const card = screen.getByTestId("home-attention");
     expect(card).toHaveTextContent("2 systems, 2 components need attention");
   });
@@ -223,6 +223,16 @@ describe("Home Need attention card", () => {
   ])("keeps the words to their scope for a person who reads %s fleet-wide", async (_what, fleetPerms) => {
     await mount({ ...meWith(["system:read", "component:read"]), fleet_permissions: fleetPerms }, view, calm);
     expect(screen.getByTestId("home-attention")).toHaveTextContent("Nothing needs attention in your scope");
+  });
+
+  it.each([
+    ["no system or component", []],
+    ["every system but not every component", ["system:read"]],
+  ])("gives no number to a person who reads %s fleet-wide (#4100)", async (_what, fleetPerms) => {
+    await mount({ ...meWith(["system:read", "component:read"]), fleet_permissions: fleetPerms }, view, troubled);
+    const card = screen.getByTestId("home-attention");
+    expect(card).toHaveTextContent("Something needs attention in your scope");
+    expect(card.textContent).not.toMatch(/\d/);
   });
 
   it("opens Explore with the attention chip pressed", async () => {

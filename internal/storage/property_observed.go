@@ -62,7 +62,7 @@ type observedSeries struct {
 
 // observedSeriesOf folds a batch's rows into the series they observe, each
 // once at its latest time, in a fixed order. A series is the transition
-// guard's (propertySeriesLockKey), so every one is locked when this runs.
+// guard's (propertySeriesKey), so the lock of each is held when this runs.
 // Pure.
 func observedSeriesOf(evs []PropertySampleWrite, arcs []string, stamps []time.Time, managedBy string) []observedSeries {
 	type id struct{ kind, arc, key, instance, observer string }

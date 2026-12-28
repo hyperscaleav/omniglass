@@ -93,6 +93,16 @@ describe("a rule's bindings (#3257)", () => {
     expect(within(screen.getByTestId("binding-transport:icmp")).getByText("shipped")).toBeInTheDocument();
   });
 
+  // The list holds only the bindings the reader may read (#4100).
+  it.each([
+    ["a reader of everything", ["*:read"], true],
+    ["a reader of one location", [], false],
+  ])("counts bindings only for who sees them all: %s", async (_who, fleet, counted) => {
+    await mount({ me: { ...owner, fleet_permissions: fleet } });
+    await screen.findByTestId("binding-product:kestrel");
+    expect(screen.getByTestId("rule-bindings").textContent!.includes("Bound to (3)")).toBe(counted);
+  });
+
   it("says once that every binding shipped with the platform, not on each row", async () => {
     const shipped = ["http", "https", "icmp"].map((n, i): RuleBinding => ({ id: uuidFor(`s${i}`), address: `transport:${n}`, point: "transport", name: n, official: true, overrides: {}, actions: [] }));
     await mount({ bindings: shipped });
