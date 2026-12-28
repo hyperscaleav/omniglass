@@ -1,0 +1,64 @@
+// staged is what a person has changed on a list but not saved yet: rows to add
+// and stored rows to remove. It is theirs, so it is kept apart from the list and
+// laid over whatever the server last sent. A page reads its data again whenever
+// its browser tab is come back to; with nothing copied from the list, a re-read
+// has nothing to clear (#4192). Only the editor clears it: on a save that
+// worked, on Cancel, or when it turns to another person or group.
+//
+// `same` says whether two rows mean the same thing (a role at a scope, a claim
+// value). A stored row also has an id, which these functions compare themselves.
+
+export type Staged<A, C> = { adds: A[]; removes: C[] };
+type Same<A, C> = (a: A | C, b: A | C) => boolean;
+
+export const nothingStaged = <A, C>(): Staged<A, C> => ({ adds: [], removes: [] });
+
+const idOf = (x: object): unknown => ("id" in x ? x.id : undefined);
+
+function matches<A extends object, C extends { id: string }>(a: A | C, b: A | C, same: Same<A, C>): boolean {
+  return (idOf(a) !== undefined && idOf(a) === idOf(b)) || same(a, b);
+}
+
+// mergeStaged lays the staged changes over the stored list as it now reads. What
+// comes out is exactly what is shown and what a save sends, all as the server
+// last had it: a removal of a row that is gone is done, and an addition that is
+// stored now is not sent twice. A removal goes by the row's id, and by its
+// meaning only when that id is gone: taken away and given back, it is still a
+// row this person wants removed.
+export function mergeStaged<A extends object, C extends { id: string }>(
+  current: C[], staged: Staged<A, C>, same: Same<A, C>,
+): { kept: C[]; removes: C[]; adds: A[] } {
+  const gone = new Set<C>();
+  for (const r of staged.removes) {
+    const byId = current.filter((c) => c.id === r.id);
+    for (const c of byId.length ? byId : current.filter((c) => same(r, c))) gone.add(c);
+  }
+  return {
+    kept: current.filter((c) => !gone.has(c)),
+    removes: current.filter((c) => gone.has(c)),
+    adds: staged.adds.filter((a) => !current.some((c) => same(a, c))),
+  };
+}
+
+// stageAdd stages an addition once. Adding back a row marked for removal takes
+// the removal back instead of asking for a second one.
+export function stageAdd<A extends object, C extends { id: string }>(staged: Staged<A, C>, add: A, same: Same<A, C>): Staged<A, C> {
+  if (staged.removes.some((r) => matches(add, r, same))) return unstage(staged, add, same);
+  if (staged.adds.some((a) => matches(add, a, same))) return staged;
+  return { ...staged, adds: [...staged.adds, add] };
+}
+
+// stageRemove marks a stored row for removal. An addition of the same thing goes
+// with it, so a staged row that someone else stored first can still be removed.
+export function stageRemove<A extends object, C extends { id: string }>(staged: Staged<A, C>, row: C, same: Same<A, C>): Staged<A, C> {
+  const rest = unstage(staged, row, same);
+  return { ...rest, removes: [...rest.removes, row] };
+}
+
+// unstage takes back whatever is staged for this row.
+export function unstage<A extends object, C extends { id: string }>(staged: Staged<A, C>, item: A | C, same: Same<A, C>): Staged<A, C> {
+  return {
+    adds: staged.adds.filter((a) => !matches(item, a, same)),
+    removes: staged.removes.filter((r) => !matches(item, r, same)),
+  };
+}
