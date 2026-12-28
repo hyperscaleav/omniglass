@@ -4,8 +4,9 @@
 
 /** @typedef {Record<string, { status: number, rows: Record<string, any>[], paged?: boolean }>} Snapshot */
 
-// Fields that move by themselves while a lab runs, so a change in one says nothing.
-const CLOCK = /(_at|_seconds|^age|^last_)/;
+// Fields that move by themselves while a lab runs, so a change in one says nothing. Named one
+// by one: a changed setting (wait_seconds) or a changed past moment (acknowledged_at) is a loss.
+const CLOCK = /^(updated|observed|read|computed|changed|newest|inputs_captured|inputs_changed|refresh_accepted)_at$|^last_(seen|hour|protocol|message|status)$|^last_.*_at$|^age(_seconds)?$/;
 
 /**
  * The list routes of an API document that need nothing filled in.

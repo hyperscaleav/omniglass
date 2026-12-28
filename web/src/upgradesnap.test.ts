@@ -36,6 +36,14 @@ describe("comparing two snapshots", () => {
     const paged = (id: string) => ({ "/audit-log": { status: 200, rows: [{ id }], paged: true } });
     expect(compareSnapshots(paged("1"), paged("2"))).toEqual([]);
   });
+  it("reports a changed setting that is a length of time or only looks like a clock", () => {
+    const before = { "/a": snap([{ id: "1", label: "Hall", wait_seconds: 30, is_attached: true }]) };
+    const after = { "/a": snap([{ id: "1", label: "Hall", wait_seconds: 60, is_attached: false }]) };
+    expect(compareSnapshots(before, after)).toEqual(["/a: wait_seconds changed on 1 row(s), e.g. Hall", "/a: is_attached changed on 1 row(s), e.g. Hall"]);
+  });
+  it("reports a past moment that changed, since only history can lose one", () => {
+    expect(compareSnapshots({ "/a": snap([{ id: "1", acknowledged_at: "x" }]) }, { "/a": snap([{ id: "1", acknowledged_at: null }]) })).toEqual(["/a: acknowledged_at changed on 1 row(s), e.g. 1"]);
+  });
   it("says nothing of new rows, new fields or clocks", () => {
     const before = { "/a": snap([{ id: "1", updated_at: "x", last_seen: "x" }]) };
     const after = { "/a": snap([{ id: "1", updated_at: "y", last_seen: "y", extra: 1 }, { id: "2" }]) };
