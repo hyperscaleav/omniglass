@@ -1,0 +1,40 @@
+title: Save only what you changed
+description: An older form no longer puts back someone else's value, and an emptied field is cleared.
+setup:
+  - post: /variables
+    body: { name: meeting-note, label: Meeting note, owner_kind: platform, value_type: string, value: one }
+  - post: /user-groups
+    body: { name: front-desk, label: Front desk, description: Old words }
+steps:
+  - goto: /variables
+    caption: A variable holds the value one.
+  - click: 'role=cell[name=/Meeting note/] >> nth=0'
+    caption: Open it.
+  - click: 'aside[data-blade] >> role=button[name="Edit"s]'
+    caption: Start editing.
+  - cli: { run: "omniglass variable update meeting-note --value '\"two\"'", shows: '"two"', lines: 9 }
+    caption: Meanwhile, someone else changes the value to two.
+  - type: { target: 'aside[data-blade] input >> nth=0', text: ' 2' }
+    caption: You change only the label.
+  - click: 'aside[data-blade] >> role=button[name="Save"s]'
+    caption: Save.
+  - cli: { run: "omniglass variable list | grep -B3 -A4 'Meeting note 2'", shows: '"value": "two"' }
+    caption: Your label is saved, and their value stays.
+    poster: true
+  - goto: /user-groups
+    caption: Now a group with a description.
+  - click: 'role=cell[name=/Front desk/] >> nth=0'
+    caption: Open it.
+  - click: 'aside[data-blade] >> role=button[name="Edit"s]'
+    caption: Edit it.
+  - click: 'aside[data-blade] input >> nth=1'
+    caption: Click the description.
+  - press: Control+a
+    caption: Select it all.
+  - press: Backspace
+    caption: Empty it.
+  - click: 'aside[data-blade] >> role=button[name="Save"s]'
+    caption: Save.
+  - cli: { run: "omniglass user-group get front-desk | grep description || echo 'no description'", shows: no description }
+    caption: The description is gone. Before, it came back.
+    hold: 1500
