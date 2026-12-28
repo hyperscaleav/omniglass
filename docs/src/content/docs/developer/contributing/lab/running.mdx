@@ -512,6 +512,9 @@ those leans on Linux networking that a bare binary on a workstation does not get
 - **Impairments rewrite the network namespace.** Unplug, latency, jitter, loss and rate are an
   nftables table and traffic shaping on `lo`, applied with `NET_ADMIN`, and Linux only. On a
   workstation's own namespace they would reshape the whole machine's loopback.
+  Latency, jitter, loss and rate also need the kernel's netem. Some cloud machines have a kernel
+  without it: unplug still works there, the lab's two slow components stay fast, and recording a
+  walkthrough that drops or delays traffic stops at the start and says why.
 
 Every container runs on a Linux kernel: natively on Linux, and inside Docker Desktop's VM on macOS
 and on Windows (WSL2). So all of the above holds the same way on all three. Each container gets a
