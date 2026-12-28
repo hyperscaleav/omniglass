@@ -208,6 +208,23 @@ describe("Home Need attention card", () => {
     expect(card).toHaveTextContent("2 systems, 2 components need attention");
   });
 
+  // The fleet view lists only what the person may read (#4101).
+  const calm = { locations: [], systems: [{ id: uuidFor("calm"), name: "calm", label: "", health: "healthy", dots: [] }] } as unknown as FleetView;
+  it("says nothing needs attention to a person who may read every system and component", async () => {
+    await mount(meWith(["system:read", "component:read"]), view, calm);
+    expect(screen.getByTestId("home-attention")).toHaveTextContent("Nothing needs attention");
+    expect(screen.getByTestId("home-attention")).not.toHaveTextContent("in your scope");
+  });
+
+  it.each([
+    ["no system or component", []],
+    ["every system but not every component", ["system:read"]],
+    ["every component but not every system", ["component:read"]],
+  ])("keeps the words to their scope for a person who reads %s fleet-wide", async (_what, fleetPerms) => {
+    await mount({ ...meWith(["system:read", "component:read"]), fleet_permissions: fleetPerms }, view, calm);
+    expect(screen.getByTestId("home-attention")).toHaveTextContent("Nothing needs attention in your scope");
+  });
+
   it("opens Explore with the attention chip pressed", async () => {
     const { path, search } = await mount(meWith(["outpost:read"]), view, troubled);
     fireEvent.click(screen.getByTestId("home-attention"));

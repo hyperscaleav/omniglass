@@ -383,11 +383,28 @@ export type OutlineEntry = {
   search: string;
 };
 
-export function entriesOf(outline: Outline, roots?: LocationNode[]): OutlineEntry[] {
+// A location's components in no system.
+export const looseOf = (n: LocationNode | null | undefined): ComponentRow[] => n?.groups.find((g) => !g.system)?.components ?? [];
+
+// own is the location the roots sit under, on its own page: its components in
+// no system are listed too (#4099).
+export function entriesOf(outline: Outline, roots?: LocationNode[], own?: LocationNode | null): OutlineEntry[] {
   const out: OutlineEntry[] = [];
   // A component serving several systems is listed under each in the tree, but
   // is one row to filter and to count.
   const seen = new Set<string>();
+  const componentEntry = (c: ComponentRow, path: string[], standard: string): OutlineEntry => ({
+    kind: "component",
+    id: c.id,
+    label: c.label,
+    path,
+    type: "",
+    standard,
+    product: c.product,
+    health: c.health,
+    tags: outline.tags.get(c.id) ?? {},
+    search: [c.label, c.name, c.product].join(" "),
+  });
   const visit = (n: LocationNode, above: string[]) => {
     const own = n.chain[n.chain.length - 1].label;
     const path = [...above, ...n.chain.slice(0, -1).map((c) => c.label)];
@@ -429,24 +446,15 @@ export function entriesOf(outline: Outline, roots?: LocationNode[]): OutlineEntr
       for (const c of g.components) {
         if (seen.has(c.id)) continue;
         seen.add(c.id);
-        out.push({
-          kind: "component",
-          id: c.id,
-          label: c.label,
-          path: below,
-          type: "",
-          standard: g.system?.standard ?? "",
-          product: c.product,
-          health: c.health,
-          tags: outline.tags.get(c.id) ?? {},
-          search: [c.label, c.name, c.product].join(" "),
-        });
+        out.push(componentEntry(c, below, g.system?.standard ?? ""));
       }
     }
     for (const k of n.children) visit(k, below);
   };
-  if (roots) for (const r of roots) visit(r, []);
-  else {
+  if (roots) {
+    for (const r of roots) visit(r, []);
+    for (const c of looseOf(own)) out.push(componentEntry(c, [], ""));
+  } else {
     for (const r of outline.roots) visit(r, []);
     if (outline.unplaced) visit(outline.unplaced, []);
   }
