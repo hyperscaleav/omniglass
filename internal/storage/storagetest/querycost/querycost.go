@@ -59,12 +59,23 @@ type Path struct {
 	// millisecond, for a path whose test reads rows read from a plan and must
 	// not pass for want of one.
 	LogEveryPlan bool
+	// Each is how many items the path writes in one transaction, for one that
+	// writes a long list in many short ones; 0 for none. Its statements may then
+	// run up to twice in each transaction, and still may not read more on every run.
+	Each int
 	// Verify fails t when the path did not do its work, so that a path with
 	// nothing to do does not pass as a cheap one. It is not measured.
 	Verify func(t testing.TB, db *DB, items int)
 	// LocksPerItem is the reason the locks held may grow with the items, ""
 	// when they may not.
 	LocksPerItem string
+	// LocksUpTo is the most locks the path may ever hold, for one whose locks
+	// grow with the items only up to a fixed number; 0 when it has none. A path
+	// that holds more fails, whatever its size.
+	LocksUpTo int
+	// Items is the larger size for a path that has to be measured at one of its
+	// own, 0 for the size every path is measured at.
+	Items int
 }
 
 // DB is the measured database a Path's Setup fills.
@@ -148,6 +159,9 @@ func Check(t *testing.T, p Path) Report {
 			t.Fatalf("%s = %q: want a number, %d or more", ItemsEnv, v, step)
 		}
 		items = n
+	}
+	if p.Items > 0 {
+		items = p.Items
 	}
 	r := Report{Path: p, Small: measure(t, p, items/step), Large: measure(t, p, items)}
 	t.Logf("\n%s", r.Markdown())
@@ -257,7 +271,7 @@ func (r Report) Growing() []string {
 		if !grows(small.Calls, c.Calls) || transactionSQL.MatchString(c.SQL) {
 			continue
 		}
-		if r.reason(c.SQL) == "" {
+		if r.reason(c) == "" {
 			out = append(out, fmt.Sprintf("%s: a statement runs once per item: %d calls for %d items, %d for %d: %s",
 				r.Path.Name, small.Calls, r.Small.Items, c.Calls, r.Large.Items, oneLine(c.SQL, 300)))
 		}
@@ -266,19 +280,28 @@ func (r Report) Growing() []string {
 				r.Path.Name, small.perCall(), r.Small.Items, c.perCall(), r.Large.Items, oneLine(c.SQL, 300)))
 		}
 	}
-	if r.Path.LocksPerItem == "" && grows(int64(r.Small.MaxLocks), int64(r.Large.MaxLocks)) {
+	if most := r.Path.LocksUpTo; most > 0 {
+		if r.Large.MaxLocks > most {
+			out = append(out, fmt.Sprintf("%s: %d locks held for %d items, more than the %d it may ever hold",
+				r.Path.Name, r.Large.MaxLocks, r.Large.Items, most))
+		}
+	} else if r.Path.LocksPerItem == "" && grows(int64(r.Small.MaxLocks), int64(r.Large.MaxLocks)) {
 		out = append(out, fmt.Sprintf("%s: the locks held grow with the items: %d for %d items, %d for %d",
 			r.Path.Name, r.Small.MaxLocks, r.Small.Items, r.Large.MaxLocks, r.Large.Items))
 	}
 	return out
 }
 
-func (r Report) reason(sql string) string {
-	flat := oneLine(sql, 0)
+// reason is why a statement whose calls grow with the items may, "" for none.
+func (r Report) reason(c Cost) string {
+	flat := oneLine(c.SQL, 0)
 	for part, why := range r.Path.PerItem {
 		if strings.Contains(flat, oneLine(part, 0)) {
 			return why
 		}
+	}
+	if each := r.Path.Each; each > 0 && c.Calls <= int64(2*(r.Large.Items/each+1)) {
+		return fmt.Sprintf("the path writes %d items in each transaction", each)
 	}
 	return ""
 }
@@ -316,7 +339,7 @@ func (r Report) Markdown() string {
 		small := r.Small.Costs[c.SQL]
 		per := ""
 		if grows(small.Calls, c.Calls) {
-			if per = r.reason(c.SQL); per == "" {
+			if per = r.reason(c); per == "" {
 				per = "**yes**"
 			}
 			if readsMore(small, c) {

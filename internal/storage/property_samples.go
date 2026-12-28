@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/fnv"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -157,11 +159,6 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 	if len(evs) == 0 {
 		return 0, nil
 	}
-	if transitionOnly {
-		if err := lockPropertySeries(ctx, tx, evs, arcs); err != nil {
-			return 0, err
-		}
-	}
 	// Settlement only cares about properties a command type targets; learn
 	// which once per batch, and read the transaction's clock once.
 	now, err := dbNow(ctx, tx)
@@ -182,6 +179,12 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 	if err := p.markCalcPending(ctx, tx, marks, w.rule()); err != nil {
 		return 0, err
 	}
+	// After the marks, as every writer takes them (Locking).
+	if transitionOnly {
+		if err := lockPropertySeries(ctx, tx, evs, arcs); err != nil {
+			return 0, err
+		}
+	}
 	provenance, sourceRule, sourceVersion, sourceRuleID := w.provenanceArgs()
 	clock := sampleClock{q: tx, now: now}
 	stamps := make([]time.Time, len(evs))
@@ -196,7 +199,7 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 	}
 	carried := make(map[string]int, len(evs))
 	for i, ev := range evs {
-		carried[propertySeriesLockKey(ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source)]++
+		carried[propertySeriesKey(ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source)]++
 	}
 	// insert lands the rows at idx, all of one owner kind and each of its own
 	// series, in one statement, and marks each row it wrote in landed. The
@@ -303,7 +306,7 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 	for _, kind := range propertyOwnerKinds {
 		var once []int
 		for i, ev := range evs {
-			if ev.OwnerKind == kind && carried[propertySeriesLockKey(ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source)] == 1 {
+			if ev.OwnerKind == kind && carried[propertySeriesKey(ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source)] == 1 {
 				once = append(once, i)
 			}
 		}
@@ -349,7 +352,7 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 	var ownSystems, ownKeys []string
 	var reachComps, reachNames []string
 	for i, ev := range evs {
-		if carried[propertySeriesLockKey(ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source)] > 1 {
+		if carried[propertySeriesKey(ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source)] > 1 {
 			if err := insert(ev.OwnerKind, []int{i}); err != nil {
 				return 0, err
 			}
@@ -429,57 +432,76 @@ func sameObserverSQL(managed bool) string {
 	return `upstream_component_id is null and source = u.source`
 }
 
-// lockPropertySeries takes the transition lock of every property series the
+// propertyLocks is how many locks every property series in the database shares
+// (#3765). One lock a series let a few large batches fill the table of locks
+// that all of Postgres's transactions share, which fails them and anything else
+// then running. Shared, a batch holds at most this many, however large it is.
+// The cost is that two batches wait for each other when any of their owners
+// share a lock, not only when they write one series.
+//
+// Every server must use the same number and the same propertyLockName. Two that
+// differ do not keep each other out, so a change to either is a change to say
+// so in its release.
+const propertyLocks = 1024
+
+// propertyLockName is the name of the lock that an owner's property series
+// take, whatever their type, instance and source: `property/<n>`, n from 0 to
+// propertyLocks. A series has one owner, so two writers of one series always
+// take one lock. Naming it by the owner alone keeps a batch about one component
+// to one lock, and lets a writer that knows only which owners it is about to
+// write take its locks first (writeRecordPresence). The owner is its id, never
+// its name, so an owner has one lock whatever it is called (#627).
+func propertyLockName(ownerKind, ownerID string) string {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(ownerKind + "/" + ownerID))
+	return fmt.Sprintf("property/%04d", h.Sum64()%propertyLocks)
+}
+
+// lockPropertySeries takes the transition locks of the property series the
 // batch writes, for the rest of the caller's transaction, in sorted order (so
-// two batches over overlapping series never deadlock on each other), after
-// the batch's rule rows and marks (LandBatch takes them first) and before any
+// two batches over the same locks never deadlock on each other), after
+// the batch's rule rows and marks and before any
 // series or health lock its judging takes, in one statement however many
 // series. It is what makes the guard's compare-then-insert atomic per series
 // (lockAdvisory): a second batch writing the series waits here, and its
 // conditional insert then reads the first one's committed row rather than a
-// snapshot that predates it. Only the ingest's guarded write takes it, and a
-// landing batch that already holds every one of the locks (lockGroups) takes
-// none again (#1928).
+// snapshot that predates it. Only a guarded write takes them. A transaction
+// takes all of its locks here once: a second take, of others, could cross
+// another transaction's, since owners that have nothing to do with each other
+// share them. So a batch that writes in several steps takes them first, for
+// every step (lockGroups), and each step then takes none again (#1928).
 func lockPropertySeries(ctx context.Context, tx pgx.Tx, evs []PropertySampleWrite, arcs []string) error {
-	keys := propertySeriesLockKeys(evs, arcs)
-	if len(keys) == 0 {
+	names := propertyLockNames(evs, arcs)
+	if len(names) == 0 {
 		return nil
 	}
-	if b, ok := tx.(*batchTx); ok && b.heldSeries(keys) {
+	if b, ok := tx.(*batchTx); ok && b.heldSeries(names) {
 		return nil
 	}
 	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended(t.k, 0))
-		from unnest($1::text[]) with ordinality as t(k, ord) order by t.ord`, keys); err != nil {
+		from unnest($1::text[]) with ordinality as t(k, ord) order by t.ord`, names); err != nil {
 		return fmt.Errorf("storage: lock property series: %w", err)
 	}
 	return nil
 }
 
-// propertySeriesLockKeys is the distinct series lock keys of evs, whose owner
-// primary keys are arcs, sorted.
-func propertySeriesLockKeys(evs []PropertySampleWrite, arcs []string) []string {
-	keys := make([]string, 0, len(evs))
-	seen := make(map[string]bool, len(evs))
+// propertyLockNames is the distinct names of the locks evs' series take, evs'
+// owners' primary keys being arcs, sorted.
+func propertyLockNames(evs []PropertySampleWrite, arcs []string) []string {
+	seen := map[string]bool{}
 	for i, ev := range evs {
-		k := propertySeriesLockKey(ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source)
-		if !seen[k] {
-			seen[k] = true
-			keys = append(keys, k)
-		}
+		seen[propertyLockName(ev.OwnerKind, arcs[i])] = true
 	}
-	slices.Sort(keys)
-	return keys
+	return slices.Sorted(maps.Keys(seen))
 }
 
-// propertySeriesLockKey is the string one property series' transition lock
-// hashes: `property/<kind>/<owner id>/<type>/<instance>/<source>`. The owner
-// is its id, never its name, so two owners sharing a name never share a lock
-// (#627), and the source is the series' observer (ADR-2877), so two observers
-// of one row take two locks as they are two series. An instance or a source
-// holding a slash (a fanned row's `<component>/<endpoint>`) can make two series
-// share a key, which only serializes them.
-func propertySeriesLockKey(ownerKind, ownerID, key, instance, source string) string {
-	return "property/" + ownerKind + "/" + ownerID + "/" + key + "/" + instance + "/" + source
+// propertySeriesKey names one property series, as the transition guard tells
+// them apart: `<kind>/<owner id>/<type>/<instance>/<source>`. The owner is its
+// id, never its name, and the source is the series' observer (ADR-2877). An
+// instance or a source holding a slash (a fanned row's `<component>/<endpoint>`)
+// can make two series share a key, which only lands their rows one at a time.
+func propertySeriesKey(ownerKind, ownerID, key, instance, source string) string {
+	return ownerKind + "/" + ownerID + "/" + key + "/" + instance + "/" + source
 }
 
 // LatestProperty returns the most recent observed property row for a component

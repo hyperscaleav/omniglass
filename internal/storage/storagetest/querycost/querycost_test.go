@@ -123,6 +123,22 @@ func TestAReadOfTheWholeListPerItemIsReportedWhateverTheReason(t *testing.T) {
 	}
 }
 
+// A path that writes its items so many at a time runs a statement in each
+// transaction. One that runs more often than that is still per item.
+func TestAStatementInEachTransactionOfAListIsNotPerItem(t *testing.T) {
+	t.Parallel()
+	report := func(small, large int64) Report {
+		cost := func(n int64) map[string]Cost { return map[string]Cost{"insert": {SQL: "insert", Calls: n, Pages: n}} }
+		return Report{Path: Path{Each: 100}, Small: Run{Items: 500, Costs: cost(small)}, Large: Run{Items: 5000, Costs: cost(large)}}
+	}
+	if g := report(10, 100).Growing(); len(g) != 0 {
+		t.Errorf("growing = %q for two in each transaction, want none", g)
+	}
+	if g := report(500, 5000).Growing(); len(g) != 1 || !strings.Contains(g[0], "once per item") {
+		t.Errorf("growing = %q for one per item, want it reported", g)
+	}
+}
+
 func TestALockPerItemIsReported(t *testing.T) {
 	t.Parallel()
 	r := both(t, probe(false, true))
@@ -132,6 +148,14 @@ func TestALockPerItemIsReported(t *testing.T) {
 	r.Path.LocksPerItem = "a fixed batch"
 	if g := r.Growing(); len(g) != 0 {
 		t.Errorf("growing = %q with a reason given, want none", g)
+	}
+	r.Path.LocksPerItem, r.Path.LocksUpTo = "", r.Large.MaxLocks
+	if g := r.Growing(); len(g) != 0 {
+		t.Errorf("growing = %q at the most it may hold, want none", g)
+	}
+	r.Path.LocksUpTo--
+	if g := r.Growing(); len(g) != 1 || !strings.Contains(g[0], "it may ever hold") {
+		t.Errorf("growing = %q over the most it may hold, want the locks alone", g)
 	}
 }
 
