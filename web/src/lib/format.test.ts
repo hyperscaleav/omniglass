@@ -27,6 +27,12 @@ describe("describeError", () => {
     })).toBe("validation failed: name_rule.stem: expected length <= 90");
   });
 
+  // A moved-name or no-name refusal sends one sentence as both the detail and
+  // the field error, and it is read once (#4185).
+  it("does not repeat a field error that only says the detail again", () => {
+    expect(describeError({ detail: "this try created nothing", errors: [{ message: "this try created nothing", location: "body.expected_name" }] })).toBe("this try created nothing");
+  });
+
   // One value failing two keywords reports twice and says one thing, so the
   // duplicates collapse rather than reading as two problems.
   it("collapses duplicate field errors and keeps a location-less one", () => {

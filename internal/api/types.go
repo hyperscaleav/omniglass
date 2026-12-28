@@ -126,7 +126,7 @@ func mapDraftedNameErr(err error) (error, bool) {
 	var moved *storage.DraftedNameMovedError
 	if errors.As(err, &moved) {
 		msg := fmt.Sprintf(
-			"this create would name the row %q, not %q as the form was shown, because the number was taken or the type that names it changed while the form was open. Nothing was created.",
+			"this create would name the row %q, not %q as the form was shown, because the number was taken or the type that names it changed while the form was open. This try created nothing. An earlier try may have made it, so look before you create again.",
 			moved.Name, moved.Expected)
 		return huma.Error409Conflict(msg, &huma.ErrorDetail{
 			Message:  msg,

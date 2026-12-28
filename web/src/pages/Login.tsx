@@ -4,6 +4,7 @@ import { useNavigate } from "../lib/base";
 import { useGuestLogin, useLogin, useTokenLogin } from "../lib/auth";
 import { resolveNext } from "../lib/next";
 import { ssoErrorMessage } from "../lib/ssoErrors";
+import { describeError } from "../lib/format";
 import { useAuthStatus } from "../lib/authStatus";
 import { BrandMark, Wordmark } from "../components/Brand";
 import Button from "../components/Button";
@@ -60,6 +61,8 @@ export default function Login() {
         return;
       }
       navigate(next(), { replace: true });
+    } catch (er) {
+      setError(describeError(er));
     } finally {
       setBusy(false);
     }
@@ -76,6 +79,8 @@ export default function Login() {
         return;
       }
       navigate(next(), { replace: true });
+    } catch (er) {
+      setError(describeError(er));
     } finally {
       setBusy(false);
     }
