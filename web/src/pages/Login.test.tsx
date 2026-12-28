@@ -20,6 +20,21 @@ function mount(status: Record<string, unknown>, path = "/login") {
 }
 
 describe("Login", () => {
+  // #4185: with no network the sign-in said nothing at all.
+  it("says the server could not be reached", async () => {
+    window.history.pushState({}, "", "/login");
+    vi.stubGlobal("fetch", vi.fn((req: Request) =>
+      new URL(req.url).pathname.endsWith("/auth/status")
+        ? Promise.resolve(Response.json({ bootstrapped: true, lab: false, sso_providers: [] }))
+        : Promise.reject(new TypeError("Failed to fetch")),
+    ));
+    render(() => <Login />);
+    fireEvent.input(await screen.findByLabelText("Username"), { target: { value: "dev" } });
+    fireEvent.input(screen.getByLabelText("Password"), { target: { value: "dev" } });
+    fireEvent.submit(screen.getByLabelText("Password").closest("form")!);
+    expect((await screen.findByRole("alert")).textContent?.trim()).toBe("The server could not be reached.");
+  });
+
   it("offers single sign-on when a provider is configured", async () => {
     mount({ bootstrapped: true, lab: false, sso_providers: ["default"] });
     expect(await screen.findByRole("button", { name: "Sign in with SSO" })).toBeInTheDocument();

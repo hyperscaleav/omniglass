@@ -210,9 +210,12 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   **The number is true rather than reserved, and Create is where that is settled.** Nothing is created
   and no number is held while you fill the form in, so somebody else creating in the same place can
   take it first. When that happens your Create is **refused**, with a message naming the number that
-  moved, and the form re-reads and shows the name that is free now: press Create again to take it. You
-  are never quietly given a different name from the one you were shown, which is the whole point of a
-  field that arrives filled in.
+  moved, and the form re-reads and shows the name that is free now. That try created nothing, but an
+  earlier one may have, so look before you press Create again. You are never quietly given a different
+  name from the one you were shown, which is the whole point of a field that arrives filled in.
+
+  **If the server does not answer**, the form says it could not be reached. Your save may or may not
+  have worked (the request can arrive and the reply get lost), so check the list before you try again.
 
   The locked **label** is the real label, rendered by the same rule engine that will stamp it,
   against the classification and placement you have just chosen, and against that same number. The
