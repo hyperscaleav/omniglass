@@ -33,6 +33,10 @@ let turn = 0;
 let back = Promise.resolve();
 let release = () => {};
 let signingOut: Promise<boolean> | undefined;
+// untouched: the gate has opened and nobody has pressed anything since. A save
+// that was under way when it shut would carry on by itself here, its first reads
+// answered at last. Nothing is saved until the person who signed in asks for it.
+let untouched = false;
 const holders = new Set<(held: boolean) => void>();
 const [signInNeeded, setSignInNeeded] = createSignal(false, { ownedWrite: true });
 
@@ -42,6 +46,7 @@ export { signInNeeded };
 export const pageHeld = () => phase === "asking";
 export const gateTurn = () => turn;
 export const pagePerson = () => person;
+export const unasked = () => untouched;
 
 // signedInAgain resolves once the gate is open: at once when it is not shut.
 export const signedInAgain = (): Promise<void> => back;
@@ -88,8 +93,19 @@ export function reopen(): void {
   const wasShut = phase === "asking";
   phase = "in";
   if (!wasShut) return;
+  waitForTouch();
   hold(false);
   release();
+}
+
+const TOUCHES = ["pointerdown", "keydown", "click"] as const;
+function waitForTouch() {
+  untouched = true;
+  for (const t of TOUCHES) window.addEventListener(t, touch, true);
+}
+function touch() {
+  untouched = false;
+  for (const t of TOUCHES) window.removeEventListener(t, touch, true);
 }
 
 // refused says what a 401 means for a request sent on turn `at`: "again" once
@@ -139,8 +155,6 @@ function share(id: string) {
 }
 
 // loadFresh throws this page away. It never resolves, so nothing after it runs.
-// The page's own "discard your changes?" question must not stop it: a listener
-// that captures runs before any that does not.
 export function loadFresh(to?: string): Promise<never> {
   noQuestion();
   if (to === undefined) window.location.reload();
@@ -148,9 +162,16 @@ export function loadFresh(to?: string): Promise<never> {
   return new Promise<never>(() => {});
 }
 
+// The page's own "discard your changes?" question must not stop a fresh load.
+// The window runs its beforeunload listeners in the order they were added, so
+// this one is added as the module loads, before any page is drawn.
+let goingFresh = false;
 export function noQuestion(): void {
-  window.addEventListener("beforeunload", (e) => e.stopImmediatePropagation(), { capture: true });
+  goingFresh = true;
 }
+window.addEventListener("beforeunload", (e) => {
+  if (goingFresh) e.stopImmediatePropagation();
+});
 
 // watchOtherTabs loads the page fresh when somebody else signs in in another
 // tab, or when Back brings a page out of the browser's memory shut or not the
@@ -179,4 +200,6 @@ export function resetGate(): void {
   phase = "in";
   signingOut = undefined;
   back = Promise.resolve();
+  touch();
+  goingFresh = false;
 }

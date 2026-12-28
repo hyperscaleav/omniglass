@@ -136,12 +136,13 @@ describe("the browser's other tabs", () => {
   });
 });
 
-it("a page's own leaving question does not stop a fresh load", () => {
-  const ask = (e: Event) => e.preventDefault();
+it("a page's own leaving question does not stop a fresh load, and stops any other", () => {
+  const ask = vi.fn((e: Event) => e.preventDefault());
   window.addEventListener("beforeunload", ask);
+  const leaving = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+  expect(leaving()).toBe(false);
   noQuestion();
-  const e = new Event("beforeunload", { cancelable: true });
-  window.dispatchEvent(e);
-  expect(e.defaultPrevented).toBe(false);
+  expect(leaving()).toBe(true);
+  expect(ask).toHaveBeenCalledTimes(1);
   window.removeEventListener("beforeunload", ask);
 });

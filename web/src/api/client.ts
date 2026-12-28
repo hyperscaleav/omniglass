@@ -1,5 +1,5 @@
 import type { paths } from "./paths.gen";
-import { gateTurn, pageHeld, refused, signedInAgain, stillIn } from "../lib/session_gate";
+import { gateTurn, pageHeld, refused, signedInAgain, stillIn, unasked } from "../lib/session_gate";
 
 // Typed client over the Huma API. Two auth paths, both accepted by the server: a
 // human signs in with a password and gets an httpOnly session cookie (sent
@@ -108,8 +108,9 @@ export function throughGate<T>(ask: () => Promise<T>): Promise<T> {
   }
 }
 
-// notDone answers a write the ended session refused, or that was never sent. It
-// is not sent again by itself: the person presses Save again.
+// notDone answers a write the ended session refused, or that was never sent, a
+// later step of a save under way included. It is not sent by itself: the person
+// presses Save again.
 const notDone = () =>
   new Response(JSON.stringify({ status: 401, title: "Unauthorized", detail: "Your session ended, so this was not saved. Try again." }), {
     status: 401,
@@ -132,6 +133,7 @@ async function send(url: string, init: RequestInit): Promise<{ request: Request;
       await signedInAgain();
       if (!again) return { request, response: notDone() };
     }
+    if (!passes && !again && unasked()) return { request, response: notDone() };
     const at = gateTurn();
     const token = getToken();
     if (token) request.headers.set("Authorization", `Bearer ${token}`);

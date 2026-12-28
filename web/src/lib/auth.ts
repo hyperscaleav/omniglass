@@ -47,6 +47,14 @@ function ownToken(ask: <T>(f: () => Promise<T>) => Promise<T> = (f) => f()): Pro
   return asked.own;
 }
 
+// settled keeps the answer the page already has when a new one says the same, so
+// a refresh, or signing in again, redraws nothing built from who is signed in.
+let known: Me | undefined;
+function settled(me: Me): Me {
+  if (!known || JSON.stringify(known) !== JSON.stringify(me)) known = me;
+  return known;
+}
+
 async function readMe(): Promise<Me | null> {
   const at = gateTurn();
   const { data, error, response } = await api.GET("/auth/me");
@@ -58,7 +66,7 @@ async function readMe(): Promise<Me | null> {
   const proven = namesOne(me);
   if (!meet(me.user.id, proven && !getToken())) return loadFresh();
   if (proven && getToken()) void ownToken().then((own) => own && gateTurn() === at && meet(me.user.id, true));
-  return me;
+  return settled(me);
 }
 
 // The impersonation ends with its token, which the refused request cleared.
@@ -95,7 +103,7 @@ async function arrive(next?: string): Promise<SignInResult> {
   const me = data as Me;
   const proven = namesOne(me) && (await ownToken(throughGate));
   if (!welcome(me.user.id, proven)) return loadFresh(next);
-  setRead(meQuery, [], me);
+  setRead(meQuery, [], settled(me));
   reopen();
   await revalidated(meQuery.key);
   return { ok: true };

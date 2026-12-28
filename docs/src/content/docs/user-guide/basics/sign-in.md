@@ -10,13 +10,32 @@ sidebar:
 Sign in with your username and password. On success the server sets an httpOnly session
 cookie (the browser never exposes a token to scripts), and the cookie rides on every request
 for the rest of the session. Sign out from the menu in the sidebar footer, which revokes the
-session and clears the cookie.
+session and clears the cookie. If the server does not answer, the console says **Sign-out did not
+finish** and stays where it is. You may still be signed in, so try again.
 
 ::screenshot{#sign-in}
 
 The login screen also has a **"Use a bearer token instead"** toggle: paste a token (for a
 machine user, or an operator who works from the CLI) and the console authenticates with the
 `Authorization` header rather than a password. Either path lands you in the same console.
+
+## When your session ends while you work
+
+A session can end while you are in the middle of a form: it runs out, or you sign out in another
+browser tab. You do not lose what you typed. A box titled **Your session ended** opens over the page.
+Sign in there and carry on where you were.
+
+- **The page waits.** While the box is open, the page behind it cannot be used, sends nothing and
+  shows nothing new.
+- **Press Save again.** A save that the end of the session stopped is not sent by itself. The form
+  says it was not saved.
+- **It has to be you.** If someone else signs in, the page loads fresh, so they never see or send
+  what you typed. The same happens for a guest, for an agent's token, and when you were
+  impersonating someone.
+- **Single sign-on leaves the page**, so what you typed is lost. The box says so before you go. To
+  keep it, sign in with a password or a token.
+
+If an administrator reset your password, you set a new one first, and what you typed is lost.
 
 ## Signing in as a guest
 

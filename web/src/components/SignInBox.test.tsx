@@ -5,7 +5,7 @@ import { query } from "@solidjs/router";
 import { fireEvent, renderRoutes, screen, waitFor, within } from "../testing/render";
 import { reply, serve, type Server, type Table } from "../testing/server";
 import { api, setUnauthorizedHandler } from "../api/client";
-import { dropUser, meQuery, type Me } from "../lib/auth";
+import { can, dropUser, meQuery, useMe, type Me } from "../lib/auth";
 import { actingAs, impersonate } from "../lib/impersonation";
 import { describeError } from "../lib/format";
 import { revalidated, useRead } from "../lib/read";
@@ -13,6 +13,7 @@ import { createClock } from "../lib/clock";
 import { Toaster, clearToasts, toast } from "./ui/Toast";
 import Login from "../pages/Login";
 import AppRoot from "./AppRoot";
+import FlatList from "./FlatList";
 import Sidebar from "./Sidebar";
 import ForceChangePassword from "./ForceChangePassword";
 import { AuthGuard } from "./AuthGuard";
@@ -210,6 +211,76 @@ describe("a session that ends while somebody is working", () => {
     await waitFor(() => expect(landed).toHaveBeenCalledWith(expect.objectContaining({ data: { approvals: [] } })));
     expect(server.callsTo("GET", "/approvals")).toHaveLength(2);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("does not finish a save by itself that was under way when the session ended", async () => {
+    // The save reads first, as the Configure form does, and writes after.
+    const twoStep = () => {
+      const [said, setSaid] = createSignal("");
+      const save = async () => {
+        await get("/approvals");
+        const { error } = await api.POST("/vendors", { body: { name: "Acme" } as never });
+        setSaid(error ? describeError(error) : "saved");
+      };
+      return <main><button onClick={save}>Save</button><output data-testid="said">{said()}</output></main>;
+    };
+    const server = open({ "/approvals": signedIn(() => ({ approvals: [] })) }, twoStep);
+    const save = await screen.findByText("Save");
+    session = null;
+    fireEvent.click(save);
+    await signIn("ann");
+    await waitFor(() => expect(screen.getByTestId("said")).toHaveTextContent("this was not saved. Try again."));
+    expect(server.callsTo("POST", "/vendors")).toHaveLength(0);
+    fireEvent.click(save);
+    await waitFor(() => expect(screen.getByTestId("said")).toHaveTextContent(/^saved$/));
+  });
+
+  // A create drawer is a dialog of its own, drawn from what the person may do.
+  const NewVendor = () => {
+    const me = useMe();
+    return (
+      <FlatList<{ id: string }>
+        config={{
+          entity: { name: "vendor", plural: "vendors" },
+          rows: () => [],
+          loading: () => false,
+          error: () => null,
+          filterKeys: [],
+          filterPlaceholder: "",
+          columns: [],
+          empty: "None.",
+          create: can(me.data, "vendor", "create")
+            ? { label: "New vendor", can: () => can(me.data, "vendor", "create"), body: () => <input aria-label="Name" /> }
+            : undefined,
+        }}
+      />
+    );
+  };
+  it.each([
+    ["nothing about them changed", ann],
+    ["their access changed meanwhile", { ...ann, permissions: ["vendor:*", "*:read"] }],
+  ])("keeps an open drawer and what is typed in it when %s", async (_, after) => {
+    open({
+      "POST /auth/login": () => {
+        session = { ...after };
+        return reply(null, 204);
+      },
+    }, NewVendor);
+    fireEvent.click(await screen.findByRole("button", { name: "New vendor" }));
+    const field = await screen.findByLabelText("Name");
+    type("Name", "Acme");
+    session = null;
+    void get("/healthz");
+    const b = await box();
+    // The drawer hides from a screen reader what is outside it; not this box.
+    await pause(30);
+    expect(b.closest("[aria-hidden='true']")).toBeNull();
+    expect(screen.getAllByRole("dialog")).toEqual([b]);
+    await signIn("ann");
+    await waitFor(() => expect(b).not.toBeInTheDocument());
+    await pause(30);
+    expect(screen.getByLabelText("Name")).toBe(field);
+    expect(field).toHaveValue("Acme");
   });
 
   it("opens when it is /auth/me that hears the session ended", async () => {

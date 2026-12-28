@@ -15,6 +15,11 @@ import { onHold, pageHeld, pagePerson, signInNeeded } from "../lib/session_gate"
 export default function SignInBox() {
   const host = document.createElement("div");
   host.dataset.signInBox = "";
+  // Kobalte's own mark for what an open dialog must not hide from a screen reader
+  // or count as outside it, so the page's dialogs stay open under this one. It is
+  // looked for inside what is added to the body, so it cannot be on host itself.
+  const layer = host.appendChild(document.createElement("div"));
+  layer.dataset.kbTopLayer = "";
   let unseal: (() => void) | undefined;
   const cover = (held: boolean) => {
     unseal?.();
@@ -32,7 +37,7 @@ export default function SignInBox() {
       <ModalDialog
         open
         onClose={() => {}}
-        mount={host}
+        mount={layer}
         style={layerStyle("signIn")}
         frameClass="fixed inset-0 grid place-items-center overflow-y-auto p-4"
         class="w-full max-w-sm rounded-box border border-base-300 bg-base-200 p-6 shadow-xl outline-none"
