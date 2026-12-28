@@ -1,0 +1,18 @@
+# The evaluation forecast as a range (#3612): the capacity page prices this
+# install's rules at the bench's low and high rates, and hides the range with a
+# plain reason when the costs are stale, unproven or cannot be priced.
+title: See why the rule evaluation forecast is hidden
+description: Open Capacity, read the evaluation row and its reason, then ask the API.
+ready:
+  goto: /platform/capacity
+  wait: { text: 'not current', timeout: 30000 }
+steps:
+  - goto: /platform/capacity
+    caption: Capacity shows how busy each part of the server is.
+    hold: 500
+  - wait: { text: 'not current', timeout: 15000 }
+    caption: 'Rule evaluation hides its forecast: the costs were measured on older code.'
+    hold: 800
+  - cli: { run: "omniglass platform capacity get | grep -E 'forecast_withheld'", shows: 'not current' }
+    caption: The API says the same, with the reason.
+    poster: true
