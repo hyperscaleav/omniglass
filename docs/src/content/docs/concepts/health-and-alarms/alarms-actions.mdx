@@ -624,9 +624,9 @@ Every inbox read is scoped again by the caller's component read scope as it stan
 audited and only ever the caller's own.
 
 A person-addressed row is visible wherever its alarm is, so the alarm's history stays whole, but its
-recipient is named only to that person and to holders of `user:read:admin` over the whole fleet
+recipient is named only to that person and to holders of `user:read:admin`
 ([identity and access](/concepts/access/identity-access/#people-as-notification-audiences)). Binding a group
-or a person to a target takes `user_group:read:admin` or `user:read:admin`, from one grant over the whole fleet, on top of
+or a person to a target takes `user_group:read:admin` or `user:read:admin` on top of
 `notification_target:create`, and a group or person a target names cannot be deleted from under it.
 
 ### Role targets, and the shipped platform routing
