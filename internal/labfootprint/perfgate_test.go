@@ -43,7 +43,7 @@ func cleanRun() ScaleReport {
 		IngestLag:             Quantiles{P95: 900, N: 100},
 		FleetView:             Quantiles{P95: 80, N: 20},
 		Endpoints: &closedloop.EndpointReport{
-			Protocols: []closedloop.EndpointProtocol{{Protocol: "http", PollRun: closedloop.Quantiles{P95: 12}}},
+			Protocols: []closedloop.EndpointProtocol{{Protocol: "http", PollRun: closedloop.Quantiles{P95: 12, N: 1000}}},
 			Outposts:  []closedloop.EndpointOutpost{{Outpost: "edge-hq"}},
 			GapTotals: gaps,
 		},
@@ -322,7 +322,7 @@ func TestComparePerfFigureMissingFromEitherSide(t *testing.T) {
 	base := baselineOf(t, runsWith(3, nil))
 	v := ComparePerf(base, runsWith(3, func(_ int, r *ScaleReport) {
 		r.FleetView = Quantiles{}
-		r.Endpoints.Protocols = append(r.Endpoints.Protocols, closedloop.EndpointProtocol{Protocol: "ssh", PollRun: closedloop.Quantiles{P95: 30}})
+		r.Endpoints.Protocols = append(r.Endpoints.Protocols, closedloop.EndpointProtocol{Protocol: "ssh", PollRun: closedloop.Quantiles{P95: 30, N: 1000}})
 	}), nil)
 	if f := figureNamed(t, v, "fleet_view_p95_ms"); f.Status != PerfFail || !strings.Contains(f.Note, "not measured") {
 		t.Fatalf("missing figure %s (%q), want fail not measured", f.Status, f.Note)

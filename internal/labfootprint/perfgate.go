@@ -51,6 +51,12 @@ const ConsumerLaneBusyCeiling = 0.7
 // two, so the floor changes nothing there.
 const LatencyFloorMS = 0.02
 
+// MinPollRuns is the fewest poll runs of a protocol every run must hold for
+// its p95 to gate. A p95 is set by the slowest 5 % of the runs, so 400 puts at
+// least 20 polls there. With a few, one slow poll moves the figure: a 300
+// system baseline was refused on websocket, the protocol polled least (#4155).
+const MinPollRuns = 400
+
 // PerfClass is how a figure gates.
 type PerfClass string
 
@@ -200,6 +206,44 @@ type gatedFamily struct {
 	Unit     string
 	About    string
 	Read     func(ScaleReport) map[string]float64
+	// MinRuns is the fewest poll runs behind a figure, in every run, for it
+	// to gate; Runs reads a run's count by figure name. 0 is no minimum.
+	MinRuns int
+	Runs    func(ScaleReport) map[string]int
+}
+
+// fewestRuns is the smallest count of poll runs behind name in any run, 0 for
+// a run that polled none.
+func (fam gatedFamily) fewestRuns(name string, runs []ScaleReport) int {
+	fewest := 0
+	for i, r := range runs {
+		if n := fam.Runs(r)[name]; i == 0 || n < fewest {
+			fewest = n
+		}
+	}
+	return fewest
+}
+
+func tooFewNote(fewest, need int) string {
+	return fmt.Sprintf("too few to gate: %d poll runs in its smallest run, needs %d", fewest, need)
+}
+
+// TooFewPollRuns names each figure the runs hold too few poll runs to gate,
+// with how many it had: what a baseline made from them leaves out.
+func TooFewPollRuns(runs []ScaleReport) []string {
+	var out []string
+	for _, fam := range gatedFamilies() {
+		if fam.MinRuns == 0 {
+			continue
+		}
+		names, _ := gatedValues(fam, runs)
+		for _, n := range names {
+			if fewest := fam.fewestRuns(n, runs); fewest < fam.MinRuns {
+				out = append(out, n+": "+tooFewNote(fewest, fam.MinRuns))
+			}
+		}
+	}
+	return out
 }
 
 // exactFamily is a figure family that must read 0 on every run.
@@ -276,9 +320,7 @@ func gatedFamilies() []gatedFamily {
 			"WAL one evaluation of a rule kind writes, claim overhead included; moves with checkpoint timing, so its tolerance is wider than a count's"),
 		unitCostFamily("unit_cost_db_ms_per_evaluation", ClassHostDependent, 0.20, "ms",
 			"database time one evaluation of a rule kind takes, claim overhead included"),
-		endpointFamily("poll_run_p95_ms", ClassHostDependent, 0.20, LatencyFloorMS,
-			"p95 time of the outposts' poll runs, start to end, per protocol",
-			func(p closedloop.EndpointProtocol) closedloop.Quantiles { return p.PollRun }),
+		pollRunFamily(),
 		endpointFamily("simulator_answer_p95_ms", ClassReported, 0, 0,
 			"the simulator's own p95 time to answer a request, per protocol; not Omniglass's time",
 			func(p closedloop.EndpointProtocol) closedloop.Quantiles { return p.SimulatorAnswer }),
@@ -333,6 +375,26 @@ func endpointFamily(family string, class PerfClass, tol, floor float64, about st
 			}
 			return out
 		}}
+}
+
+// pollRunFamily is the gated poll time: a protocol's figure gates only when
+// every run held MinPollRuns runs of it.
+func pollRunFamily() gatedFamily {
+	const name = "poll_run_p95_ms"
+	of := func(p closedloop.EndpointProtocol) closedloop.Quantiles { return p.PollRun }
+	fam := endpointFamily(name, ClassHostDependent, 0.20, LatencyFloorMS, fmt.Sprintf(
+		"p95 time of the outposts' poll runs, start to end, per protocol; gates only when every run has at least %d poll runs of it", MinPollRuns), of)
+	fam.MinRuns = MinPollRuns
+	fam.Runs = func(r ScaleReport) map[string]int {
+		out := map[string]int{}
+		if r.Endpoints != nil {
+			for _, p := range r.Endpoints.Protocols {
+				out[name+"/"+p.Protocol] = of(p).N
+			}
+		}
+		return out
+	}
+	return fam
 }
 
 // unitCostFamily is a unit-cost figure family: the run's UnitCosts under the
@@ -591,7 +653,10 @@ type FigureVerdict struct {
 	// Floor is the figure's least allowed move in its own unit, 0 when it
 	// has none.
 	Floor float64 `json:"floor,omitempty"`
-	Note  string  `json:"note,omitempty"`
+	// PollRuns is the poll runs behind the figure in its smallest run, for a
+	// figure that needs a number of them to gate.
+	PollRuns *int   `json:"poll_runs,omitempty"`
+	Note     string `json:"note,omitempty"`
 }
 
 // PerfVerdict is a check: invalid, fail, noisy or pass, with every figure.
@@ -837,6 +902,25 @@ func gatedVerdicts(base Baseline, runs []ScaleReport, tol Tolerances, hostMatch 
 				fv.Observed, fv.Spread = medianSpread(got)
 			}
 			b, held := inBase[n]
+			few := false
+			if fam.MinRuns > 0 {
+				fewest := fam.fewestRuns(n, runs)
+				fv.PollRuns, few = &fewest, fewest < fam.MinRuns
+			}
+			if few {
+				if held {
+					fv.Baseline, fv.BaselineSpread = b.Median, b.Spread
+					if len(got) > 0 {
+						fv.Delta = fv.Observed - b.Median
+						if b.Median != 0 {
+							fv.DeltaRatio = fv.Delta / math.Abs(b.Median)
+						}
+					}
+				}
+				fv.Status, fv.Note = PerfReported, tooFewNote(*fv.PollRuns, fam.MinRuns)
+				out = append(out, fv)
+				continue
+			}
 			if !held {
 				fv.Status, fv.Note = PerfReported, "not in the baseline"
 				out = append(out, fv)
@@ -962,6 +1046,9 @@ func GenerateBaseline(in PerfInputs, runs []ScaleReport, tol Tolerances) (Baseli
 		names, vals := gatedValues(fam, runs)
 		for _, n := range names {
 			got := vals[n]
+			if fam.MinRuns > 0 && fam.fewestRuns(n, runs) < fam.MinRuns {
+				continue
+			}
 			gated := fam.Class != ClassReported
 			if gated && len(got) < len(runs) {
 				bad = append(bad, fmt.Sprintf("%s was measured in %d of %d runs", n, len(got), len(runs)))
@@ -1039,7 +1126,7 @@ func (v PerfVerdict) WriteTable(w io.Writer) {
 		fmt.Fprintf(w, "host: %s; the baseline's is %s: host-dependent figures are reported, not gated\n", v.Host, v.BaselineHost)
 	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "STATUS\tFIGURE\tCLASS\tBASELINE\tOBSERVED\tDELTA\tSPREAD (BASE/RUNS)\tTOLERANCE\tNOTE")
+	fmt.Fprintln(tw, "STATUS\tFIGURE\tCLASS\tBASELINE\tOBSERVED\tDELTA\tSPREAD (BASE/RUNS)\tTOLERANCE\tPOLL RUNS\tNOTE")
 	for _, f := range v.Figures {
 		delta, spread, tol := num(f.Delta), "-", "0"
 		switch f.Class {
@@ -1061,7 +1148,11 @@ func (v PerfVerdict) WriteTable(w io.Writer) {
 				tol = num(f.Floor) + " ms"
 			}
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", f.Status, f.Name, f.Class, num(f.Baseline), num(f.Observed), delta, spread, tol, f.Note)
+		polls := "-"
+		if f.PollRuns != nil {
+			polls = strconv.Itoa(*f.PollRuns)
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", f.Status, f.Name, f.Class, num(f.Baseline), num(f.Observed), delta, spread, tol, polls, f.Note)
 	}
 	tw.Flush()
 }

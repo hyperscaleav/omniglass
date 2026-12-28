@@ -13,7 +13,7 @@ const websocketP95 = "poll_run_p95_ms/websocket"
 func websocketRuns(p95 ...float64) []ScaleReport {
 	return runsWith(len(p95), func(i int, r *ScaleReport) {
 		r.Endpoints.Protocols = append(r.Endpoints.Protocols, closedloop.EndpointProtocol{
-			Protocol: "websocket", PollRun: closedloop.Quantiles{P95: p95[i]}})
+			Protocol: "websocket", PollRun: closedloop.Quantiles{P95: p95[i], N: 1000}})
 	})
 }
 

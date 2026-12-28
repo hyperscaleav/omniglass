@@ -1,6 +1,7 @@
 package labfootprint
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -24,7 +25,7 @@ func timedRuns(poll, answer time.Duration) []ScaleReport {
 		tally := collection.NewRequestTally()
 		before := tally.Snapshot(time.Now())
 		hist := obsstat.LatencyHistogram{}
-		for range 100 {
+		for range 500 {
 			tally.PollRan("http", poll)
 			hist.Record(answer)
 		}
@@ -104,5 +105,98 @@ func TestAnOldBaselineReportsThePollFigure(t *testing.T) {
 		if f.Name == "endpoint_latency_p95_ms/http" {
 			t.Errorf("the old figure is still read: %+v", f)
 		}
+	}
+}
+
+const pollRunWS = "poll_run_p95_ms/websocket"
+
+// countedRuns is three clean runs, each holding a websocket poll figure over
+// that many poll runs, and an http one over plenty.
+func countedRuns(p95 float64, polls ...int) []ScaleReport {
+	return runsWith(3, func(i int, r *ScaleReport) {
+		r.Endpoints.Protocols = append(r.Endpoints.Protocols, closedloop.EndpointProtocol{
+			Protocol: "websocket", PollRun: closedloop.Quantiles{P95: p95, N: polls[i%len(polls)]}})
+	})
+}
+
+// A baseline leaves out a poll figure any of whose runs had too few polls,
+// however far its runs spread, and says how many it had.
+func TestTooFewPollRunsStayOutOfABaseline(t *testing.T) {
+	runs := countedRuns(7, 900, 399, 900)
+	runs[2].Endpoints.Protocols[1].PollRun.P95 = 20
+	base, err := GenerateBaseline(gateInputs(), runs, nil)
+	if err != nil {
+		t.Fatalf("GenerateBaseline: %v", err)
+	}
+	for _, f := range base.Figures {
+		if f.Name == pollRunWS {
+			t.Errorf("the baseline holds %+v, from a run with 399 polls", f)
+		}
+	}
+	notes := strings.Join(TooFewPollRuns(runs), "\n")
+	if !strings.Contains(notes, pollRunWS) || !strings.Contains(notes, "399") || !strings.Contains(notes, "400") {
+		t.Errorf("notes %q, want the figure, the 399 it had and the 400 it needs", notes)
+	}
+	if strings.Contains(notes, pollRunHTTP) {
+		t.Errorf("notes name a figure with enough polls: %q", notes)
+	}
+}
+
+// A check whose run has too few polls reports the figure, slower or not, and
+// that holds for a protocol that ran no polls at all.
+func TestTooFewPollRunsNeverGateACheck(t *testing.T) {
+	base := baselineOf(t, countedRuns(7, 900))
+	for name, c := range map[string]struct {
+		runs  []ScaleReport
+		polls int
+	}{
+		"one short run": {countedRuns(70, 900, 225, 900), 225},
+		"no polls":      {runsWith(3, nil), 0},
+	} {
+		v := ComparePerf(base, c.runs, nil)
+		f := figureNamed(t, v, pollRunWS)
+		want := fmt.Sprintf("%d poll runs", c.polls)
+		if f.Status != PerfReported || f.PollRuns == nil || *f.PollRuns != c.polls ||
+			!strings.Contains(f.Note, want) || !strings.Contains(f.Note, "400") {
+			t.Errorf("%s: %s (%q), polls %v; want reported, naming %d and 400", name, f.Status, f.Note, f.PollRuns, c.polls)
+		}
+		if v.Status != PerfPass {
+			t.Errorf("%s: verdict %s, want pass", name, v.Status)
+		}
+	}
+}
+
+// At exactly 400 polls in every run the figure gates, and the table says how
+// many it had.
+func TestFourHundredPollRunsGate(t *testing.T) {
+	base := baselineOf(t, countedRuns(7, 400))
+	v := ComparePerf(base, countedRuns(70, 400), nil)
+	if f := figureNamed(t, v, pollRunWS); f.Status != PerfFail {
+		t.Fatalf("%s reads %s (%q), want fail", pollRunWS, f.Status, f.Note)
+	}
+	var out strings.Builder
+	v.WriteTable(&out)
+	if !strings.Contains(out.String(), "POLL RUNS") {
+		t.Fatalf("no poll runs column:\n%s", out.String())
+	}
+	for _, line := range strings.Split(out.String(), "\n") {
+		if strings.Contains(line, pollRunWS) && !slices.Contains(strings.Fields(line), "400") {
+			t.Errorf("the row does not show its 400 polls: %s", line)
+		}
+	}
+}
+
+// A protocol with enough polls still fails on a slowdown beside one without.
+func TestEnoughPollRunsStillFailBesideTooFew(t *testing.T) {
+	base := baselineOf(t, countedRuns(7, 225))
+	v := ComparePerf(base, runsWith(3, func(i int, r *ScaleReport) {
+		*r = countedRuns(70, 225)[i]
+		r.Endpoints.Protocols[0].PollRun.P95 = 40
+	}), nil)
+	if f := figureNamed(t, v, pollRunHTTP); f.Status != PerfFail {
+		t.Errorf("%s reads %s, want fail", pollRunHTTP, f.Status)
+	}
+	if f := figureNamed(t, v, pollRunWS); f.Status != PerfReported {
+		t.Errorf("%s reads %s, want reported", pollRunWS, f.Status)
 	}
 }

@@ -128,7 +128,7 @@
       "floor": 0.02,
       "two_sided": false,
       "unit": "ms",
-      "about": "p95 time of the outposts' poll runs, start to end, per protocol"
+      "about": "p95 time of the outposts' poll runs, start to end, per protocol; gates only when every run has at least 400 poll runs of it"
     },
     {
       "family": "simulator_answer_p95_ms",

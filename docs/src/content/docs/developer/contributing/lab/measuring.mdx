@@ -528,6 +528,10 @@ The two times for a protocol tell a rise apart:
 - **`poll_run_p95_ms`** is Omniglass's polls. Each outpost times every scheduled poll and run now, whole.
   A poll refused or held sent nothing, so it is not timed. A protocol with no simulator behind it (ping,
   serial) has no figure.
+  A protocol's figure gates only when every lab run held at least 400 poll runs of it, so at least 20
+  sit in the slowest 5 %. With fewer, one slow poll can move it. It then reads reported, a baseline leaves
+  it out, and its note says how many it had. The table's **poll runs** column shows the count from the run
+  with the fewest.
 - **`simulator_answer_p95_ms`** is the simulator. It starts when a simulated component gets a request and
   stops when it has answered.
 
@@ -562,10 +566,11 @@ How to read the verdict table it prints, one row a figure:
 - **improved**: better than the baseline by more than its tolerance. It never fails; regenerate the
   baseline so the gain is held.
 - **reported**: a figure that gates nothing. It is one in the reported class, one the baseline does not
-  hold yet, or a host-dependent figure measured on a host other than the baseline's (another CPU, core
-  count or memory size). The figure is printed for the reader and gates nothing; the counted figures
-  still gate in full. The table's host line names both hosts. Run on the baseline's host class (a test
-  VM of 8 cores and 16 GiB, for every rung) to gate them.
+  hold yet, a poll run figure with too few poll runs, or a host-dependent figure measured on a host
+  other than the baseline's (another CPU, core count or memory size). The figure is printed for the
+  reader and gates nothing; the counted figures still gate in full. The table's host line names both
+  hosts. Run on the baseline's host class (a test VM of 8 cores and 16 GiB, for every rung) to gate
+  them.
 
 The [delivery table](#reading-the-delivery-table)'s rows are exact figures, one a kind a hop, named
 `delivery_loss/<hop>/<kind>` for every row the table prints a loss for (a kind with nothing in reads
