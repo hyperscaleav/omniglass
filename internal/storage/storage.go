@@ -1594,6 +1594,15 @@ type Gateway interface {
 	UpdateNotificationType(ctx context.Context, actorID, ref string, patch NotificationTypePatch) (*NotificationType, error)
 	DeleteNotificationType(ctx context.Context, actorID, ref string) error
 	PreviewNotificationType(ctx context.Context, ref, componentID, alarmID, transition string, subject, text *string) (*NotificationPreview, error)
+	// The dashboard catalog (#1829): shared by the whole install, so a read
+	// takes no scope and a write takes an all-scope grant (else
+	// ErrDashboardForbidden). The list leaves the document out. edit changes
+	// the row under its lock and refuses the write by returning an error.
+	ListDashboards(ctx context.Context) ([]Dashboard, error)
+	GetDashboard(ctx context.Context, ref string) (*Dashboard, error)
+	CreateDashboard(ctx context.Context, actorID string, spec DashboardSpec, create scope.Set) (*Dashboard, error)
+	UpdateDashboard(ctx context.Context, actorID, ref string, action scope.Set, edit func(*Dashboard) error) (*Dashboard, error)
+	DeleteDashboard(ctx context.Context, actorID, ref string, action scope.Set) error
 	// The notification_target (#618): admin-only, every operation an
 	// all-scope grant (else ErrNotificationTargetForbidden). The URL is
 	// sensitive: reads carry it for the API to mask, the reveal audits it.

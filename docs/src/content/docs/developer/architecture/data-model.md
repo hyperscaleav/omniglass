@@ -214,6 +214,10 @@ catalog: {
     id: uuid {constraint: primary_key}
     parent_id: uuid {constraint: foreign_key}
   }
+  dashboard: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+  }
   driver: {
     shape: sql_table
     id: uuid {constraint: primary_key}
