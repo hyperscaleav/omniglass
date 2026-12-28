@@ -56,6 +56,10 @@ describe("staging", () => {
     const s = stageAdd(stageRemove(none, row("a"), same), { key: "a" }, same);
     expect(mergeStaged([row("a")], s, same)).toEqual({ kept: [row("a")], removes: [], adds: [] });
   });
+  it("adding a row whose staged removal is already done sends the addition", () => {
+    const s = stageAdd(stageRemove(none, row("a"), same), { key: "a" }, same);
+    expect(mergeStaged([], s, same)).toEqual({ kept: [], removes: [], adds: [{ key: "a" }] });
+  });
   it("removing a row whose staged addition has landed removes it", () => {
     const s = stageRemove(staged(["n"]), row("9", "n"), same);
     expect(mergeStaged([row("9", "n")], s, same)).toEqual({ kept: [], removes: [row("9", "n")], adds: [] });

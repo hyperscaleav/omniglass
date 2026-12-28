@@ -40,12 +40,13 @@ export function mergeStaged<A extends object, C extends { id: string }>(
   };
 }
 
-// stageAdd stages an addition once. Adding back a row marked for removal takes
-// the removal back instead of asking for a second one.
+// stageAdd stages an addition once. A removal of the same thing goes with it:
+// adding back a row that is still stored then changes nothing, and adding one
+// whose removal is already done is sent like any other.
 export function stageAdd<A extends object, C extends { id: string }>(staged: Staged<A, C>, add: A, same: Same<A, C>): Staged<A, C> {
-  if (staged.removes.some((r) => matches(add, r, same))) return unstage(staged, add, same);
   if (staged.adds.some((a) => matches(add, a, same))) return staged;
-  return { ...staged, adds: [...staged.adds, add] };
+  const rest = unstage(staged, add, same);
+  return { ...rest, adds: [...rest.adds, add] };
 }
 
 // stageRemove marks a stored row for removal. An addition of the same thing goes

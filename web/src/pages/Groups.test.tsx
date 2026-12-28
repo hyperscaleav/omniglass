@@ -433,6 +433,28 @@ describe("staged changes to a group and a tab switch", () => {
     expect(writes(server)).toEqual([`DELETE /idp-mappings/${uuidFor("m-no-2")} null`]);
   });
 
+  // One claim value may be mapped under two providers, after a change of provider.
+  const elsewhere = { ...mapping("m-old", "av-support"), issuer: "https://old.example.com" };
+
+  it("unmaps the same claim value of two providers in one save", async () => {
+    const server = await edit({ mappings: [mapping("m-av", "av-support"), elsewhere] });
+    fireEvent.click(within(screen.getAllByText("av-support")[0].closest("div")!).getByLabelText("Remove"));
+    fireEvent.click(within(row("av-support")).getByLabelText("Remove"));
+    expect(screen.queryByText("av-support")).toBeNull();
+    await save(server);
+    expect(writes(server)).toEqual([`DELETE /idp-mappings/${uuidFor("m-av")} null`, `DELETE /idp-mappings/${uuidFor("m-old")} null`]);
+  });
+
+  it("leaves the other provider's mapping when the one to remove is already gone", async () => {
+    const server = await edit({ mappings: [elsewhere, mapping("m-av", "av-support")] });
+    fireEvent.click(within(screen.getAllByText("av-support")[0].closest("div")!).getByLabelText("Remove"));
+    server.set("/user-groups/{group}/idp-mappings", { mappings: [mapping("m-av", "av-support")] });
+    await comeBack(server);
+    expect(screen.getAllByText("av-support")).toHaveLength(1);
+    await save(server);
+    expect(writes(server)).toEqual([]);
+  });
+
   it("shows a staged member once when someone else added them, and does not add them twice", async () => {
     const server = await edit({ members: [] });
     fireEvent.change(screen.getByText("Add a member...").closest("select")!, { target: { value: alice.id } });

@@ -29,12 +29,13 @@ import { describeError } from "../lib/format";
 import { confirmDelete } from "../lib/confirm";
 
 // What can be staged on a group. A stored member is named by the user it is, so
-// that user's id is the row's id; a mapping is named by its claim value.
+// that user's id is the row's id. A mapping is named by its claim value and its
+// provider; a new one takes the configured provider, so it names none.
 type NewMember = { id: string };
 type MemberRow = GroupMember & { id: string };
-type NewMapping = { claim_value: string };
+type NewMapping = { claim_value: string; issuer?: string };
 const sameMember = (a: NewMember, b: NewMember) => a.id === b.id;
-const sameMapping = (a: NewMapping, b: NewMapping) => a.claim_value === b.claim_value;
+const sameMapping = (a: NewMapping, b: NewMapping) => a.claim_value === b.claim_value && (!a.issuer || !b.issuer || a.issuer === b.issuer);
 
 // GroupDetail is a group's blade body under the read -> Edit -> Save contract. Read
 // mode shows the profile, members (a drill to the member's user blade when the
