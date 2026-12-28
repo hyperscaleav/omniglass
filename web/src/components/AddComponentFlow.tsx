@@ -65,6 +65,7 @@ import { nameRefused, useLabelDraft } from "../lib/labeldraft";
 import { pathTo } from "../lib/treeselect";
 import { createFormActions } from "../lib/formactions";
 import { can, useMe } from "../lib/auth";
+import { NoAnswerError } from "../api/client";
 import { describeError } from "../lib/format";
 import { entityLabel } from "../lib/entities";
 import { useNavigate, withBase } from "../lib/base";
@@ -316,8 +317,11 @@ export default function AddComponentFlow(): JSX.Element {
         // and the Endpoint step is where the next save makes what is missing.
         setCreated(e.made);
         await revalidated([componentsQuery.key, endpointsQuery.key, fleetViewQuery.key]);
+        // A lost answer is not a refusal (#4185): say only what is known.
         setErr(
-          e.at === "slot"
+          e.cause instanceof NoAnswerError
+            ? `Saved the component. Its ${e.at}: ${e.cause.detail}`
+            : e.at === "slot"
             ? `Saved the component, but its slot was refused: ${describeError(e.cause)} Fill the slot from the system's page. Save again here to add its endpoint.`
             : `Saved the component, but the server refused its endpoint: ${describeError(e.cause)} Fix it here and save again.`,
         );
