@@ -1,0 +1,32 @@
+title: An outlet that is already on confirms from a new read
+description: Turn on a power strip outlet that is already on. It settles on the next read of the strip, not after the full wait.
+ready:
+  goto: /components/hq-divisible-conference-1-power-1
+  wait: { role: tab, name: Timeline, timeout: 120000 }
+setup:
+  - until: { get: /components/hq-divisible-conference-1-power-1/instances, contains: outlet-state, timeout: 120000 }
+  - pause: 45
+steps:
+  - goto: /components/hq-divisible-conference-1-power-1
+    caption: A power strip in a meeting room. Its outlet 1 is on.
+  - click: { role: tab, name: Timeline }
+    caption: The Timeline holds what the strip was told.
+  - click: { role: button, name: Issue a command }
+    caption: Send it a command.
+  - select: { target: 'form select >> nth=0', value: set-outlet }
+    caption: Choose to set an outlet.
+  - select: { target: 'form select >> nth=2', value: '1' }
+    caption: Outlet 1.
+  - select: { target: 'form select >> nth=1', value: 'on' }
+    caption: Turn it on, though it already is.
+  - click: { role: button, name: Issue, exact: true }
+    caption: Issue it.
+  - wait: { selector: '[data-testid=command-toast]:has-text("settled")', timeout: 40000 }
+    caption: A new read of the strip still says on, so it settled.
+    hold: 2000
+  - click: { role: button, name: Open }
+    caption: Open the command.
+  - wait: { selector: '[data-testid=command-detail]' }
+    caption: Why it settled, and how long after it was sent.
+    poster: true
+    hold: 2500
