@@ -5,7 +5,7 @@ status: "Folded into [Alarms and actions](/concepts/health-and-alarms/alarms-act
 summary: "An event rule's alarm is optional (an informational rule raises none); a rule names the event types it writes (a required fire type, an optional clear type); its in-force state is its own condition row; it writes one event per edge, carrying the alarm the edge moved, and a severity toggled on or off moves alarms with no condition event; a hand clear holds while the condition persists"
 ---
 
-- **Date:** 2026-10-20 | **Status:** Folded into [Alarms and actions](/concepts/health-and-alarms/alarms-actions/) | **Pages:** [alarms and actions](/concepts/health-and-alarms/alarms-actions/), [events](/concepts/telemetry/events/), [calculations](/concepts/rules/calculations/), [glossary](/reference/glossary/)
+- **Date:** 2026-10-20 | **Status:** Folded into [Alarms and actions](/concepts/health-and-alarms/alarms-actions/) | **Pages:** [alarms and actions](/concepts/health-and-alarms/alarms-actions/), [events](/concepts/telemetry/events/), [calculations](/concepts/rules/calculations/), [ADR-4196](/developer/architecture/decisions/adr-4196/), [glossary](/reference/glossary/)
 - **Decision:** The event-to-alarm edge of ADR-0050's design is built (epic #938) on ADR-0144's rules,
   on six points:
   1. **The alarm is optional** (ruled 2026-10-19: optional was always the intent; some events are
@@ -44,3 +44,4 @@ summary: "An event rule's alarm is optional (an informational rule raises none);
   whose condition had not moved. Hand-raised alarms write no events (audit rows only), a thin cut of the
   epic.
 - **Amended (#3357):** the audit rows of an alarm record people only. An open or clear the evaluator makes on its own writes none, since the alarm row and its events record it ([ADR-3357](/developer/architecture/decisions/adr-3357/)).
+- **Amended (#4196):** a hand-raised alarm writes events too, `alarm-raised` and `alarm-cleared`, beside its audit rows. An alarm opened by turning a severity on (point 5) still writes no event: it names the one from when its rule fired ([ADR-4196](/developer/architecture/decisions/adr-4196/)).

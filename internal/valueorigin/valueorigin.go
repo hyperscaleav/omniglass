@@ -54,6 +54,9 @@ const (
 	KindDerived Kind = "derived"
 	// Commanded: a command caused the occurrence.
 	KindCommanded Kind = "commanded"
+	// ByHand: a person did it (raised or cleared an alarm), and the occurrence
+	// says who.
+	KindByHand Kind = "by-hand"
 	// Scheduled: a schedule raised the occurrence.
 	KindScheduled Kind = "scheduled"
 	// Seeded: a demo or training scene wrote it; no device observed it.
@@ -70,7 +73,7 @@ const seedScene = "the training scene"
 
 // Kinds lists every kind, for the API's enum.
 func Kinds() []Kind {
-	return []Kind{KindDeclared, KindDefault, KindCalc, KindPolled, KindListened, KindCollected, KindPushed, KindProbed, KindPlatform, KindDerived, KindCommanded, KindScheduled, KindSeeded}
+	return []Kind{KindDeclared, KindDefault, KindCalc, KindPolled, KindListened, KindCollected, KindPushed, KindProbed, KindPlatform, KindDerived, KindCommanded, KindByHand, KindScheduled, KindSeeded}
 }
 
 // Origin is where one value came from. The zero value says nothing.
@@ -468,6 +471,8 @@ func (o Origin) Label() string {
 		return "event rule " + o.Rule
 	case KindCommanded:
 		return "command"
+	case KindByHand:
+		return "by hand"
 	case KindScheduled:
 		return "schedule"
 	case KindSeeded:
@@ -518,6 +523,8 @@ func (o Origin) Summary() string {
 		return "Derived by event rule " + o.Rule + "."
 	case KindCommanded:
 		return "Caused by a command sent to the device."
+	case KindByHand:
+		return "Done by a person."
 	case KindScheduled:
 		return "Raised by a schedule."
 	case KindSeeded:

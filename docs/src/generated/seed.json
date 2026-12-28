@@ -2033,6 +2033,16 @@
    "name": "rule-cleared",
    "label": "Rule Cleared",
    "description": "An event rule cleared where it had fired: rule-fired's closing half, written once when the rule's clear criteria has held for its clear sustain. The pair brackets how long the firing lasted."
+  },
+  {
+   "name": "alarm-raised",
+   "label": "Alarm Raised by Hand",
+   "description": "A person raised an alarm on a component. Its message says who, and what they said is wrong. An alarm a rule raises has the rule's own event (rule-fired) and none of this type. The notification type of the same name is the message sent about an alarm, whoever raised it."
+  },
+  {
+   "name": "alarm-cleared",
+   "label": "Alarm Cleared by Hand",
+   "description": "A person cleared an alarm a person had raised: alarm-raised's closing half. An alarm a rule raised writes none, whoever clears it."
   }
  ],
  "command_types": [

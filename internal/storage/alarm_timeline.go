@@ -8,6 +8,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
 
 // AlarmTimelineEntry is one line of an alarm's timeline (#950): an event
@@ -68,8 +70,10 @@ func auditAlarmAction(verb string) string {
 // component, or an id that names no alarm, is ErrAlarmNotFound.
 //
 // The platform's audit lines name the rule as the alarm's first event
-// recorded it (source_rule, which outlives the rule); before any event (a
-// hand-raised alarm has none), the rule's current name. Each event line keeps
+// recorded it (source_rule, which outlives the rule); with none (an alarm that
+// opened after its rule fired), the rule's current name. A hand raise and its
+// clear write both an event and an audit row, one fact twice (#4196): the audit
+// line, which names the person, is the one shown. Each event line keeps
 // the name it was written under, so a rule renamed mid-episode (#977) shows
 // its old name on the fire event and its new one on the clear.
 func (p *PG) AlarmTimeline(ctx context.Context, componentID, alarmID string, view RecipientView) ([]AlarmTimelineEntry, error) {
@@ -102,6 +106,8 @@ func (p *PG) AlarmTimeline(ctx context.Context, componentID, alarmID string, vie
 				'' as channel, false as personal, '' as recipient, '' as rid
 			from event e join event_type t on t.id = e.event_type_id
 			where e.alarm_id = $1::uuid
+			  and not (t.name = any($3) and exists (select 1 from audit_log d
+				where d.resource = 'alarm' and d.resource_id = $2 and d.verb in ('create', 'update') and d.ts = e.ts))
 			union all
 			select l.ts, 'audit', l.verb, coalesce(l.actor_username, ''), '', '', coalesce(l.new->>'Message', ''), 1, l.seq,
 				'', '', '', 0, '', '', false, '', ''
@@ -120,7 +126,7 @@ func (p *PG) AlarmTimeline(ctx context.Context, componentID, alarmID string, vie
 				n.channel, n.recipient_name is not null, coalesce(n.recipient_name, ''), coalesce(n.recipient_user_id::text, '')
 			from notification n
 			where n.alarm_id = $1::uuid
-		) x order by at, rank, tiebreak, nid`, alarmID, alarmID)
+		) x order by at, rank, tiebreak, nid`, alarmID, alarmID, []string{writerclass.AlarmRaised, writerclass.AlarmCleared})
 	if err != nil {
 		return nil, fmt.Errorf("storage: alarm %s timeline: %w", alarmID, err)
 	}

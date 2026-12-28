@@ -22,7 +22,7 @@ func (p *PG) ExportRaiseThenFail(ctx context.Context, componentName string, spec
 	if err != nil {
 		return err
 	}
-	if _, err := p.raiseAlarmTx(ctx, tx, "", c, spec, nil); err != nil {
+	if _, _, err := p.raiseAlarmTx(ctx, tx, "", c, spec, nil, handOpening(ctx, tx, "", c.ID, spec.Message)); err != nil {
 		return err
 	}
 	return errRolledBack
@@ -49,7 +49,9 @@ func (p *PG) ExportRuleRaiseAndClear(ctx context.Context, ruleName, componentNam
 	if clear {
 		id, err = p.clearRuleAlarmTx(ctx, tx, "", *r, c, "", clearCause{})
 	} else {
-		id, err = p.raiseRuleAlarm(ctx, tx, "", *r, c, "")
+		id, _, err = p.raiseRuleAlarm(ctx, tx, "", *r, c, "", alarmOpening{write: func(alarmID string, eventID int64) error {
+			return writeRuleEvent(ctx, tx, *r, genericFireEvent, c, "", alarmID, transitionSample{}, clearCause{}, eventMark{id: eventID})
+		}})
 	}
 	if err != nil {
 		return "", err

@@ -6123,6 +6123,13 @@
       "type": "ARRAY",
       "nullable": false,
       "default": "'{}'::uuid[]"
+     },
+     {
+      "name": "opening_event_id",
+      "type": "bigint",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "event.id"
      }
     ],
     "checks": [
@@ -7733,6 +7740,11 @@
       "type": "ARRAY",
       "nullable": false,
       "default": "'{}'::uuid[]"
+     },
+     {
+      "name": "fire_event_id",
+      "type": "bigint",
+      "nullable": true
      }
     ]
    },
@@ -10635,6 +10647,11 @@
       "type": "ARRAY",
       "nullable": false,
       "default": "'{}'::uuid[]"
+     },
+     {
+      "name": "fire_event_id",
+      "type": "bigint",
+      "nullable": true
      }
     ]
    },

@@ -147,6 +147,9 @@ func eventOrigin(lk valueorigin.Lookup, e Event) valueorigin.Origin {
 		}
 		return valueorigin.DerivedByRule(e.DerivedByRule, id)
 	case "caused":
+		if e.Source == handAlarmSource {
+			return valueorigin.OfKind(valueorigin.KindByHand)
+		}
 		return valueorigin.OfKind(valueorigin.KindCommanded)
 	case "scheduled":
 		return valueorigin.OfKind(valueorigin.KindScheduled)

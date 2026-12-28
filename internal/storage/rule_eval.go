@@ -1096,43 +1096,52 @@ func (p *PG) startFiring(ctx context.Context, tx pgx.Tx, r EventRule, comp *Comp
 		tb.comp = append(tb.comp, compTransition{fire: true, r: r, compID: comp.ID, name: comp.Name, instance: instance, s: s})
 		return nil
 	}
-	tag, err := tx.Exec(ctx, `insert into component_event_rule_firing (rule_id, component_id, instance, since, upstream_component_ids)
-		values ($1::uuid, $2::uuid, $3, now(), $4::uuid[]) on conflict (rule_id, component_id, instance) do nothing`, r.ID, comp.ID, instance, managerArray(s.managers))
+	var eventID int64
+	err := tx.QueryRow(ctx, `insert into component_event_rule_firing (rule_id, component_id, instance, since, upstream_component_ids, fire_event_id)
+		values ($1::uuid, $2::uuid, $3, now(), $4::uuid[], `+nextEventIDSQL+`) on conflict (rule_id, component_id, instance) do nothing
+		returning fire_event_id`, r.ID, comp.ID, instance, managerArray(s.managers)).Scan(&eventID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("storage: rule %s firing on %s: %w", r.Name, comp.Name, err)
 	}
-	if tag.RowsAffected() == 0 {
-		return nil
-	}
 	evalTransitioned(ctx)
-	alarmID, err := p.raiseRuleAlarm(ctx, tx, "", r, comp, instance)
+	write := func(alarmID string, id int64) error {
+		return writeRuleEvent(ctx, tx, r, r.FireEventType, comp, instance, alarmID, s, clearCause{}, eventMark{id: id})
+	}
+	if r.Severity == "" {
+		return write("", eventID)
+	}
+	alarmID, opened, err := p.raiseRuleAlarm(ctx, tx, "", r, comp, instance, alarmOpening{eventID: eventID, write: write})
 	if err != nil {
 		return err
 	}
 	// The alarm keeps a copy of the firing's managing components (#3633), written only
 	// when it names one: this path raises through the shared alarm raise.
-	if alarmID != "" && len(s.managers) > 0 {
+	if len(s.managers) > 0 {
 		if _, err := tx.Exec(ctx, `update alarm set upstream_component_ids = $2::uuid[] where id = $1::uuid`, alarmID, managerArray(s.managers)); err != nil {
 			return fmt.Errorf("storage: rule %s alarm managing components on %s: %w", r.Name, comp.Name, err)
 		}
 	}
-	return writeRuleEvent(ctx, tx, r, r.FireEventType, comp, instance, alarmID, s, clearCause{})
+	if opened {
+		return nil // the raise wrote its event
+	}
+	return write(alarmID, eventID)
 }
 
 // raiseRuleAlarm opens a rule's alarm on a component and instance, audited
 // as actorID ("" is the system, the evaluator's actor; a rule edit's raise
-// names the editor), and returns its id; an informational rule (no
-// severity) raises none ("").
-func (p *PG) raiseRuleAlarm(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, comp *Component, instance string) (string, error) {
-	if r.Severity == "" {
-		return "", nil
-	}
+// names the editor), and returns its id, and whether this raise opened it.
+// The rule has a severity: an informational one raises none. opening is the
+// rule's fire event.
+func (p *PG) raiseRuleAlarm(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, comp *Component, instance string, opening alarmOpening) (string, bool, error) {
 	id := r.ID
-	a, err := p.raiseAlarmTx(ctx, tx, actorID, comp, AlarmSpec{Severity: r.Severity, Message: ruleMessage(r), DedupKey: ruleDedupKey(r.ID, instance)}, &id)
+	a, opened, err := p.raiseAlarmTx(ctx, tx, actorID, comp, AlarmSpec{Severity: r.Severity, Message: ruleMessage(r), DedupKey: ruleDedupKey(r.ID, instance)}, &id, opening)
 	if err != nil {
-		return "", fmt.Errorf("storage: rule %s raise on %s: %w", r.Name, comp.Name, err)
+		return "", false, fmt.Errorf("storage: rule %s raise on %s: %w", r.Name, comp.Name, err)
 	}
-	return a.ID, nil
+	return a.ID, opened, nil
 }
 
 // endFiring clears a rule on a component and
@@ -1163,7 +1172,7 @@ func (p *PG) endFiring(ctx context.Context, tx pgx.Tx, actorID string, r EventRu
 	if tag.RowsAffected() == 0 || r.ClearEventType == "" {
 		return nil
 	}
-	err = writeRuleEvent(ctx, tx, r, r.ClearEventType, comp, instance, alarmID, s, cause)
+	err = writeRuleEvent(ctx, tx, r, r.ClearEventType, comp, instance, alarmID, s, cause, eventMark{})
 	if errors.Is(err, ErrKeyWriterRefused) {
 		// A rule stored with a clear event type the writer ruling now
 		// refuses (ADR-1100) still lets its firing go: the firing
@@ -1181,8 +1190,9 @@ func (p *PG) endFiring(ctx context.Context, tx pgx.Tx, actorID string, r EventRu
 // key and value as attributes. A clear with a cause (an instance that ended,
 // #2888) carries the cause's reason as an attribute and its sentence as the
 // message: the evaluator's clear writes no audit row (#3357), so the event is
-// where the alarm's timeline reads why it ended.
-func writeRuleEvent(ctx context.Context, tx pgx.Tx, r EventRule, eventType string, comp *Component, instance, alarmID string, s transitionSample, cause clearCause) error {
+// where the alarm's timeline reads why it ended. mark is the event's id and
+// time when they are already decided (#4196).
+func writeRuleEvent(ctx context.Context, tx pgx.Tx, r EventRule, eventType string, comp *Component, instance, alarmID string, s transitionSample, cause clearCause, mark eventMark) error {
 	// An event rule's event, held to the event type's writer class
 	// (ADR-0161): a rule stored before its fire type was refused at write
 	// still cannot write an outpost's collection-failed.
@@ -1201,11 +1211,13 @@ func writeRuleEvent(ctx context.Context, tx pgx.Tx, r EventRule, eventType strin
 	if err != nil {
 		return fmt.Errorf("storage: rule %s event attributes: %w", r.Name, err)
 	}
-	if _, err := tx.Exec(ctx, `insert into event (owner_kind, component_id, event_type_id, instance, origin, message, attributes,
+	if _, err := tx.Exec(ctx, `insert into event (id, ts, owner_kind, component_id, event_type_id, instance, origin, message, attributes,
 			provenance, source, source_rule, source_rule_version, derived_by_rule_id, alarm_id)
-		values ('component', $1::uuid, (select id from event_type_in_effect() event_type where name = $2), $3, 'derived', $4, $5::jsonb,
+		overriding system value
+		values (coalesce(nullif($10::bigint, 0), `+nextEventIDSQL+`), coalesce($11::timestamptz, now()),
+			'component', $1::uuid, (select id from event_type_in_effect() event_type where name = $2), $3, 'derived', $4, $5::jsonb,
 			'observed', 'rule', $6, $7, $8::uuid, $9::uuid)`,
-		comp.ID, eventType, instance, message, string(b), r.Name, r.Version, r.ID, nullIfEmpty(alarmID)); err != nil {
+		comp.ID, eventType, instance, message, string(b), r.Name, r.Version, r.ID, nullIfEmpty(alarmID), mark.id, inputTime(mark.at)); err != nil {
 		return fmt.Errorf("storage: rule %s event %s on %s: %w", r.Name, eventType, comp.Name, err)
 	}
 	return nil
@@ -1711,9 +1723,9 @@ func ruleFirings(ctx context.Context, tx pgx.Tx, r EventRule, on string) ([]rule
 // override stands over the rule's, #3252). Turned on, each firing opens its
 // alarm; turned off, each alarm the rule holds open resolves, and its
 // firing stays. Neither writes a fire or clear event: the firing
-// did not move, so an episode keeps exactly one fire and one clear event,
-// and the alarm's open or resolve is recorded in its audit row, naming the
-// editor. A change from one level to another leaves open alarms at the level
+// did not move, so an episode keeps exactly one fire and one clear event. The
+// alarm opened late names the event from when the rule fired (firingEvent), and
+// its open or resolve is recorded in its audit row, naming the editor. A change from one level to another leaves open alarms at the level
 // they were raised at.
 func (p *PG) settleSeverity(ctx context.Context, tx pgx.Tx, actorID string, old, r EventRule) error {
 	if (old.Severity == "") == (r.Severity == "") {
@@ -1757,7 +1769,11 @@ func (p *PG) settleFiringSeverity(ctx context.Context, tx pgx.Tx, actorID string
 		return err
 	}
 	if is.Severity != "" {
-		_, err := p.raiseRuleAlarm(ctx, tx, actorID, is, &o.comp, instance)
+		id, err := firingEvent(ctx, tx, is, &o.comp, instance)
+		if err != nil {
+			return err
+		}
+		_, _, err = p.raiseRuleAlarm(ctx, tx, actorID, is, &o.comp, instance, alarmOpening{eventID: id})
 		return err
 	}
 	_, err := p.clearRuleAlarmTx(ctx, tx, actorID, is, &o.comp, instance, clearCause{})

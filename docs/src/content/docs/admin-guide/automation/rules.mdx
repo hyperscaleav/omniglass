@@ -380,7 +380,7 @@ Two behaviors follow from acting on transitions:
   severity raises alarms for the firings it already holds; setting a rule to None resolves its open
   alarms and keeps it firing. Neither writes a fire or clear event, since the rule did
   not move; the alarm's own audit rows (on its timeline) record the raise or resolve and who edited the
-  rule. One consequence: turning a severity off and back on raises an alarm again for every firing still
+  rule, and the alarm names the event from when the rule fired. One consequence: turning a severity off and back on raises an alarm again for every firing still
   held, including one whose alarm was cleared by hand.
 
 ## Bind a rule

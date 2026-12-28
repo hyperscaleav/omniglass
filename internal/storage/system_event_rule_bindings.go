@@ -780,8 +780,9 @@ func (p *PG) evaluateHeldFirings(ctx context.Context, tx pgx.Tx, prior, r System
 // settleSystemSeverity carries a rule's severity, turned on or off on one
 // system, to what it holds there: turned off, each alarm it holds open
 // resolves and its firing stays; turned on, each firing with no open alarm
-// opens one at the new severity. Neither writes a fire or clear event: the
-// firing did not move.
+// opens one at the new severity, naming the event from when the rule fired
+// (systemFiringEvent). Neither writes a fire or clear event: the firing did not
+// move.
 func (p *PG) settleSystemSeverity(ctx context.Context, tx pgx.Tx, actorID string, r SystemEventRule, systemID string) error {
 	held, err := heldOn(ctx, tx, systemID)
 	if err != nil {
@@ -804,13 +805,14 @@ func (p *PG) settleSystemSeverity(ctx context.Context, tx pgx.Tx, actorID string
 			}
 		case r.Severity != "" && h.alarmID == "" && h.firing:
 			slots := identitySlots(h.identity)
-			root, err := systemAlarmRoot(ctx, tx, rootAsk{systemID, r.Name, h.identity, r.FireCriteria, slots})
+			fired, err := systemFiringEvent(ctx, tx, &r, systemID, h.identity)
 			if err != nil {
 				return err
 			}
 			id := r.ID
 			if _, _, err := p.raiseSystemAlarmTx(ctx, tx, actorID, sys, SystemAlarmSpec{Severity: r.Severity, Message: standardRuleMessage(r),
-				DedupKey: standardRuleDedup(r.ID, h.identity), Slots: slots, StandardRuleID: &id, RootAlarmID: root}); err != nil {
+				DedupKey: standardRuleDedup(r.ID, h.identity), Slots: slots, StandardRuleID: &id,
+				ask: &rootAsk{systemID, r.Name, h.identity, r.FireCriteria, slots}}, alarmOpening{eventID: fired}); err != nil {
 				return err
 			}
 		}
