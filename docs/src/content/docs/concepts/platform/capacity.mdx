@@ -405,7 +405,8 @@ listed under [Limits today](/developer/architecture/scaling/#limits-today) in sc
   because the install does not yet record each standard's evaluation work. Tracked in
   [#3954](https://github.com/hyperscaleav/omniglass/issues/3954).
 - **A rule switched for one component is priced as its product's.** The catalog read prices products,
-  not components, so a binding on a single component is not read. Tracked in
+  not components, so a binding on a single component is not read. A system rule bound to one system is
+  not read either, so it is not priced. Tracked in
   [#4221](https://github.com/hyperscaleav/omniglass/issues/4221).
 - **A sizing prices no catalog.** `POST /platform/capacity:size` has no catalog to price, so its
   evaluation row never carries the range: it reads *not priced* once the costs are current. Tracked in

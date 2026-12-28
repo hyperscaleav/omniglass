@@ -287,7 +287,9 @@ type catalogSystemBinding struct {
 }
 
 // catalogSystemBindings are the system event rules' bindings at the platform
-// or a standard.
+// or a standard. A binding to one system (system_id set), and so its
+// overrides, is not read: a system rule bound to one system is not priced
+// yet (#4221).
 func (p *PG) catalogSystemBindings(ctx context.Context) ([]catalogSystemBinding, error) {
 	rows, err := p.pool.Query(ctx, `select rule_id::text, case when platform then 'platform' else 'standard' end, coalesce(standard_id::text, ''),
 		enabled, fire_criteria, clear_criteria, fire_sustain, clear_sustain

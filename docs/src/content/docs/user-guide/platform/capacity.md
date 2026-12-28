@@ -130,7 +130,8 @@ saturating** (7 by default).
   [#3954](https://github.com/hyperscaleav/omniglass/issues/3954).
 - **A rule switched for one component is priced as its product's.** The forecast prices rules by
   product and transport, so a rule turned on or off for a single component counts as its product's
-  binding says. Tracked in [#4221](https://github.com/hyperscaleav/omniglass/issues/4221).
+  binding says. A system rule bound to one system is not priced at all. Tracked in
+  [#4221](https://github.com/hyperscaleav/omniglass/issues/4221).
 - **Sizing shows no evaluation range.** A sizing has no catalog of yours to price, so its evaluation
   row gives a reason instead of the range, and reads *not priced* once the costs are current. Tracked in [#4217](https://github.com/hyperscaleav/omniglass/issues/4217).
 - **Two forecasts are hidden until they are proven.** The database pool and the server CPU lean on
