@@ -186,7 +186,7 @@ var simBlock = netip.MustParsePrefix("127.60.0.0/16")
 // API names the holder only after a scoped read of it succeeds.
 type SimAddressTakenError struct {
 	Address  string
-	Holder   string // the holder's name
+	Holder   string // the holder's name, empty for a planned address
 	HolderID string // the holder's id, for that scoped read
 }
 
@@ -205,13 +205,7 @@ func (e *SimAddressTakenError) Is(target error) bool { return target == ErrSimAd
 // simulated device it is that device's alias (#2461). A host outside the
 // simulated block is never a claim.
 func claimSimAddress(ctx context.Context, tx pgx.Tx, outpostID string, component *string, params []byte) error {
-	var p struct {
-		Target string `json:"target"`
-	}
-	if err := json.Unmarshal(params, &p); err != nil || p.Target == "" {
-		return nil
-	}
-	host := TargetHost(p.Target)
+	host := TargetHost(endpointTargetText(params))
 	addr, err := netip.ParseAddr(host)
 	if err != nil || !simBlock.Contains(addr) {
 		return nil
@@ -255,8 +249,11 @@ func (e *SimAddressOutOfReachError) Is(target error) bool { return target == Err
 
 // simReach is what a caller aiming an endpoint may do: endpoints is the scope of
 // the write itself (endpoint:create or endpoint:update), simulations their
-// simulation:update.
-type simReach struct{ endpoints, simulations scope.Set }
+// simulation:update. planned is EndpointSpec.SimAddressPlanned.
+type simReach struct {
+	endpoints, simulations scope.Set
+	planned                bool
+}
 
 // simulatedHost is the simulated address an endpoint's params target, in its one
 // plain spelling, or "" when they target none. The target is read every way a
@@ -275,15 +272,15 @@ func simulatedHost(params []byte) string {
 	return ""
 }
 
-// endpointTargetText is the target an endpoint's params name, or "".
+// endpointTargetText is the target an endpoint's params name, or "". It takes
+// the one key as the database reads it from the stored params.
 func endpointTargetText(params []byte) string {
-	var p struct {
-		Target string `json:"target"`
-	}
+	var p map[string]any
 	if err := json.Unmarshal(params, &p); err != nil {
 		return ""
 	}
-	return p.Target
+	target, _ := p[targetParam].(string)
+	return target
 }
 
 // checkSimAddressSpelling refuses a simulated address written any other way than
@@ -313,10 +310,11 @@ const simAddressUsersSQL = `
 // may change the simulation of the component they aim, their simulation:update
 // covers it too. Every endpoint counts, a probe as much as an attach, and
 // wherever it is placed, since a placement can change later. An address off the
-// simulated block is never refused: real components may share one.
+// simulated block is never refused: real components may share one. An address
+// planned as free is refused when any other component uses it by now.
 func checkSimAddressReach(ctx context.Context, tx pgx.Tx, component *string, params []byte, reach simReach) error {
 	host := simulatedHost(params)
-	if host == "" || (reach.endpoints.All && (reach.simulations.All || reach.simulations.Empty())) {
+	if host == "" {
 		return nil
 	}
 	for _, set := range []scope.Set{reach.endpoints, reach.simulations} {
@@ -324,9 +322,13 @@ func checkSimAddressReach(ctx context.Context, tx pgx.Tx, component *string, par
 			return err
 		}
 	}
-	// The lock a claim takes, so two writes at once see each other's row.
+	// The lock a claim takes, so two writes at once see each other's row. Every
+	// caller takes it.
 	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext($1))`, simAddressClaimKey); err != nil {
 		return fmt.Errorf("storage: take sim address claim lock: %w", err)
+	}
+	if !reach.planned && reach.endpoints.All && (reach.simulations.All || reach.simulations.Empty()) {
+		return nil
 	}
 	rows, err := tx.Query(ctx, simAddressUsersSQL, host, component)
 	if err != nil {
@@ -338,6 +340,9 @@ func checkSimAddressReach(ctx context.Context, tx pgx.Tx, component *string, par
 	}
 	if len(others) == 0 {
 		return nil
+	}
+	if reach.planned {
+		return &SimAddressTakenError{Address: host}
 	}
 	ids := slices.Clone(others)
 	if component != nil {

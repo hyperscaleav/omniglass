@@ -16,4 +16,4 @@ refs: [1274, 1265, 1272, 1279]
 - **Not chosen:**
   - **Batching every row and judging afterwards.** Changes rule outcomes for a series repeated in one batch (the test above).
   - **`COPY` into the metric table.** The fastest path for bulk loads, but a COPY cannot join the type by name, return a NOT NULL failure as the per-sample path does, or share the transaction's statement shape with the rest of the batch. At a few rows per batch, one `insert ... select` is the same round trip.
-  - **Batching the property lane.** Properties are transition-only: each row's insert is conditional on the series' latest value under a per-series lock. They are sparse by construction, so the gain is small and the risk is not.
+  - **Batching the property lane.** Properties are transition-only: each row's insert is conditional on the series' latest value under a lock (one for each series then, a shared one since [ADR-3765](/developer/architecture/decisions/adr-3765/)). They are sparse by construction, so the gain is small and the risk is not.

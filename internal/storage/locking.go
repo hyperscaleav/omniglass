@@ -37,7 +37,8 @@ import (
 //  8. a system's evaluating lock and its rules' (evaluateSystemRules says their
 //     own order), then event rule rows, by id
 //  9. calc marks (component_calc_rule_pending), by rule and owner
-//  10. property series, sorted (lockPropertySeries)
+//  10. property series: the locks they share, all at once and sorted
+//     (lockPropertySeries), then a manages relationship's live row, by id
 //  11. due marks (component_event_due), in dueMarkOrderSQL's order
 //  12. rule series, sorted (ruleSeriesLockKey)
 //  13. health (lockHealthOwners), then notifications and snoozes
@@ -99,6 +100,8 @@ import (
 //	link create             2 for a system, 4, 6
 //	link purge              4, 5 key share, 6, 7
 //	matching pass           6
+//	record presence         9, 10, 11
+//	server identity         9, 10, 11
 //	record prune            6 (service_record rows, by service, key and value)
 //	approval                2 for a system, 4, 5 key share when it moves a link, 6, 7, 8, 12, 13
 //	slot assign             2, 3 for a member or 4 for a service, 13

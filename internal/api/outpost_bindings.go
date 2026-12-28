@@ -368,5 +368,5 @@ func simAddressTakenByMove(err error) error {
 	if errors.As(err, &taken) {
 		return huma.Error409Conflict(simAddressTakenDetail(taken.Address, ""))
 	}
-	return huma.Error409Conflict("simulated address already taken")
+	return huma.Error409Conflict("simulated address not available")
 }

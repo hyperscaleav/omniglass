@@ -280,6 +280,51 @@ func TestEveryWriterOfAServiceInASlotTakesItsLocksInOrder(t *testing.T) {
 	}
 }
 
+// What the server itself says of a component takes its locks in the same order
+// as a landing: the marks of the calc rules that read the value, then the locks
+// that property series share, which a landing about another component can hold
+// (#3765).
+func TestWhatTheServerSaysOfAComponentTakesItsLocksInOrder(t *testing.T) {
+	t.Parallel()
+	r := newPresenceRig(t)
+	counter := querycount.New()
+	gw, err := storage.NewPG(r.ctx, r.dsn, storage.WithQueryTracer(counter))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gw.Close)
+	r.subject("codec-1", "D-1")
+	r.report("D-1")
+	for _, key := range []string{"listed-by-service", "server-version"} {
+		if _, err := r.gw.CreateMetricType(r.ctx, "", storage.MetricTypeSpec{Name: "time-" + key, DataType: "float"}); err != nil {
+			t.Fatal(err)
+		}
+		rule, err := r.gw.CreateCalcRule(r.ctx, "", storage.CalcRuleSpec{ComponentRead: all, Name: "reads-" + key, OwnerKind: rules.OwnerComponent,
+			Inputs: []rules.CalcInput{{Alias: "s", Key: key, Lane: rules.LaneProperty, WindowExpr: "last_1h", Fold: `time_in_state("live")`}},
+			Reduce: rules.CalcReduce{Expr: "s"}, OutputKey: "time-" + key}, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.gw.BindCalcRuleUnfit(r.ctx, "component", rule.Name, storage.CalcRulePoint{Component: "codec-1"}, storage.CalcRuleOverrides{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.read("left-out", "other") // D-1 is missing now, for the next read to change back
+	for _, w := range []lockWriter{
+		{"record presence", []int{9, 10}, func() error {
+			_, err := gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: "back", Groups: []storage.IngestGroup{{Writer: storage.OutpostWriter(r.svc, "ep"),
+				RecordRead: &storage.RecordReadWrite{Key: "ucc-room-id", Values: []string{"D-1"}}}}})
+			return err
+		}},
+		{"server identity", []int{9, 10}, func() error {
+			return gw.RecordServerIdentity(r.ctx, r.ids["codec-1"], "v1", time.Now().UTC())
+		}},
+	} {
+		counter.Reset()
+		w.holdToOrder(t, counter, gw)
+	}
+}
+
 // ruled links d1 to codec-1 with what a link's locks turn on: an event rule
 // that waits an hour and a calc rule, both on keys d1 reports, and the streak
 // its value started.
@@ -379,10 +424,13 @@ func TestALandingAndAServiceDeleteNeverWaitOnEachOther(t *testing.T) {
 	r := newStartRig(t)
 	r.ruled()
 	gw := patientGateway(t, r.ctx, r.dsn)
+	// The first report since the link writes that the service lists codec-1, in a
+	// transaction of its own, under the lock held below.
+	r.must(landRecords(r.ctx, gw, r.ids["cloud"], "cloud", "both-0", []sent{{"d1", "off", 2, r.hour(0).Add(time.Second)}}))
 	bothFinish(t, r.ctx, r.dsn, `select pg_advisory_xact_lock(hashtextextended($1, 0))`,
-		[]any{"property/component/" + r.ids["codec-1"] + "/power-state//cloud/push"},
+		[]any{storage.PropertyLockName("component", r.ids["codec-1"])},
 		func(ctx context.Context) error {
-			return landRecords(ctx, gw, r.ids["cloud"], "cloud", "both-1", []sent{{"d1", "on", 2, r.hour(0).Add(time.Second)}})
+			return landRecords(ctx, gw, r.ids["cloud"], "cloud", "both-1", []sent{{"d1", "on", 2, r.hour(0).Add(2 * time.Second)}})
 		},
 		func(ctx context.Context) error {
 			return gw.DeleteComponent(ctx, "", "cloud", all, all, storage.Edits{Components: all, Systems: all})
