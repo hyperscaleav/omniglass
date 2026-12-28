@@ -3,7 +3,8 @@
 -- A dashboard (#1829, ADR-1829): a named set of widgets on a grid, kept as a
 -- versioned document. It is a catalog row like any other, keyed by namespace
 -- and name. schema_version says which version of the document format variables
--- and widgets are written in. A widget keeps the query it reads by and never
+-- and widgets are written in. revision goes up with every write, so a save made
+-- from an old copy can be refused. A widget keeps the query it reads by and never
 -- the data, so a row here holds nothing a reader's scope would hide.
 CREATE TABLE IF NOT EXISTS public.dashboard (
     id uuid DEFAULT uuidv7() PRIMARY KEY,
@@ -15,6 +16,7 @@ CREATE TABLE IF NOT EXISTS public.dashboard (
     template_ref jsonb CONSTRAINT dashboard_template_ref_check CHECK (jsonb_typeof(template_ref) = 'object'),
     variables jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT dashboard_variables_check CHECK (jsonb_typeof(variables) = 'array'),
     widgets jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT dashboard_widgets_check CHECK (jsonb_typeof(widgets) = 'array'),
+    revision integer NOT NULL DEFAULT 1 CONSTRAINT dashboard_revision_check CHECK (revision > 0),
     official boolean NOT NULL DEFAULT false,
     created_at timestamp with time zone NOT NULL DEFAULT now(),
     updated_at timestamp with time zone NOT NULL DEFAULT now(),

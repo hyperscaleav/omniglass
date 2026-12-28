@@ -45,7 +45,7 @@ func TestDashboards(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if made.ID == "" || made.Official || made.SchemaVersion != 1 {
+	if made.ID == "" || made.Official || made.SchemaVersion != 1 || made.Revision != 1 {
 		t.Fatalf("created %+v", made)
 	}
 	if _, err := gw.CreateDashboard(ctx, "", spec, all); !errors.Is(err, storage.ErrDashboardExists) {
@@ -90,7 +90,7 @@ func TestDashboards(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.Label != "" || string(after.Widgets) != "[]" || string(after.Variables) != string(made.Variables) || !after.UpdatedAt.After(made.UpdatedAt) {
+	if after.Label != "" || string(after.Widgets) != "[]" || string(after.Variables) != string(made.Variables) || !after.UpdatedAt.After(made.UpdatedAt) || after.Revision != 2 {
 		t.Fatalf("after the edit: %+v", after)
 	}
 	refused := errors.New("refused")
@@ -100,8 +100,8 @@ func TestDashboards(t *testing.T) {
 	}); !errors.Is(err, refused) {
 		t.Fatalf("an edit that refuses: %v, want its own error", err)
 	}
-	if got, _ := gw.GetDashboard(ctx, "health"); got.Description != "How things are" {
-		t.Fatalf("a refused edit was stored: %q", got.Description)
+	if got, _ := gw.GetDashboard(ctx, "health"); got.Description != "How things are" || got.Revision != 2 {
+		t.Fatalf("a refused edit was stored: %+v", got)
 	}
 
 	if _, err := conn.Exec(ctx, `insert into dashboard (namespace, name, schema_version, official) values ('builtin', 'shipped', 1, true)`); err != nil {

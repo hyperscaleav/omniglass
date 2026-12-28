@@ -334,6 +334,12 @@
       "default": "'[]'::jsonb"
      },
      {
+      "name": "revision",
+      "type": "integer",
+      "nullable": false,
+      "default": "1"
+     },
+     {
       "name": "official",
       "type": "boolean",
       "nullable": false,
@@ -360,6 +366,10 @@
      {
       "name": "dashboard_namespace_check",
       "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
+     },
+     {
+      "name": "dashboard_revision_check",
+      "expr": "CHECK ((revision \u003e 0))"
      },
      {
       "name": "dashboard_schema_version_check",

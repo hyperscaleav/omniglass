@@ -23,6 +23,8 @@ import (
 // Here the variables and the widgets are JSON arrays kept as they were given.
 
 // Dashboard is one stored dashboard. TemplateRef is nil when it names none.
+// Revision starts at 1 and goes up with every write, so a caller can tell
+// that what they read has changed since.
 type Dashboard struct {
 	ID            string
 	Name          string
@@ -32,6 +34,7 @@ type Dashboard struct {
 	TemplateRef   json.RawMessage
 	Variables     json.RawMessage
 	Widgets       json.RawMessage
+	Revision      int
 	Official      bool
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
@@ -58,13 +61,13 @@ var (
 )
 
 const (
-	dashboardHeadCols = `id, name, coalesce(label, ''), description, schema_version, official, created_at, updated_at`
+	dashboardHeadCols = `id, name, coalesce(label, ''), description, schema_version, revision, official, created_at, updated_at`
 	dashboardCols     = dashboardHeadCols + `, template_ref, variables, widgets`
 )
 
 func scanDashboard(row pgx.Row) (*Dashboard, error) {
 	var d Dashboard
-	if err := row.Scan(&d.ID, &d.Name, &d.Label, &d.Description, &d.SchemaVersion, &d.Official, &d.CreatedAt, &d.UpdatedAt,
+	if err := row.Scan(&d.ID, &d.Name, &d.Label, &d.Description, &d.SchemaVersion, &d.Revision, &d.Official, &d.CreatedAt, &d.UpdatedAt,
 		&d.TemplateRef, &d.Variables, &d.Widgets); err != nil {
 		return nil, err
 	}
@@ -97,7 +100,7 @@ func (p *PG) ListDashboards(ctx context.Context) ([]Dashboard, error) {
 	}
 	out := []Dashboard{}
 	var d Dashboard
-	if _, err := pgx.ForEachRow(rows, []any{&d.ID, &d.Name, &d.Label, &d.Description, &d.SchemaVersion, &d.Official, &d.CreatedAt, &d.UpdatedAt}, func() error {
+	if _, err := pgx.ForEachRow(rows, []any{&d.ID, &d.Name, &d.Label, &d.Description, &d.SchemaVersion, &d.Revision, &d.Official, &d.CreatedAt, &d.UpdatedAt}, func() error {
 		out = append(out, d)
 		return nil
 	}); err != nil {
@@ -199,7 +202,7 @@ func (p *PG) UpdateDashboard(ctx context.Context, actorID, ref string, action sc
 		return nil, err
 	}
 	after, err := scanDashboard(tx.QueryRow(ctx, `
-		update dashboard set label = $2, description = $3, schema_version = $4, variables = $5::jsonb, widgets = $6::jsonb, updated_at = now()
+		update dashboard set label = $2, description = $3, schema_version = $4, variables = $5::jsonb, widgets = $6::jsonb, revision = revision + 1, updated_at = now()
 		where id = $1 returning `+dashboardCols,
 		before.ID, labelOrNull(next.Label), next.Description, next.SchemaVersion, jsonArray(next.Variables), jsonArray(next.Widgets)))
 	if err != nil {

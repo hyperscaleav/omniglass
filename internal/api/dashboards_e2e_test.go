@@ -65,6 +65,7 @@ type dashboardWire struct {
 	Label         string           `json:"label"`
 	Description   string           `json:"description"`
 	SchemaVersion int              `json:"schema_version"`
+	Revision      int              `json:"revision"`
 	TemplateRef   map[string]any   `json:"template_ref"`
 	Variables     []map[string]any `json:"variables"`
 	Widgets       []map[string]any `json:"widgets"`
@@ -232,7 +233,7 @@ func TestDashboardCRUD(t *testing.T) {
 	}
 
 	widget := map[string]any{"id": "a", "type": "text", "grid": map[string]any{"x": 0, "y": 0, "w": 1, "h": 1}}
-	got := decodeDashboard(t, f.do(f.owner, http.MethodPatch, "/dashboards/local/empty", map[string]any{"label": "Full", "widgets": []any{widget}}, http.StatusOK))
+	got := decodeDashboard(t, f.do(f.owner, http.MethodPatch, "/dashboards/local/empty", map[string]any{"label": "Full", "widgets": []any{widget}, "schema_version": 1, "revision": empty.Revision}, http.StatusOK))
 	if got.Label != "Full" || len(got.Widgets) != 1 || got.SchemaVersion != 1 {
 		t.Fatalf("patched to %+v", got)
 	}
@@ -240,7 +241,7 @@ func TestDashboardCRUD(t *testing.T) {
 	if got.Label != "Full" || got.Description != "d" || len(got.Widgets) != 1 {
 		t.Fatalf("a patch of one field changed another: %+v", got)
 	}
-	got = decodeDashboard(t, f.do(f.owner, http.MethodPatch, "/dashboards/local/empty", map[string]any{"widgets": []any{}, "label": ""}, http.StatusOK))
+	got = decodeDashboard(t, f.do(f.owner, http.MethodPatch, "/dashboards/local/empty", map[string]any{"widgets": []any{}, "label": "", "schema_version": 1, "revision": got.Revision}, http.StatusOK))
 	if got.Label != "" || len(got.Widgets) != 0 {
 		t.Fatalf("an empty list did not clear the widgets: %+v", got)
 	}
@@ -251,7 +252,8 @@ func TestDashboardCRUD(t *testing.T) {
 	f.do(f.owner, http.MethodDelete, "/dashboards/local/empty", nil, http.StatusNotFound)
 }
 
-// Every refusal says where the problem is, and all of them come at once.
+// Every refusal says where the problem is, and those of one kind come at once:
+// what the schema refuses first, then what only the server can check.
 func TestDashboardRefusalsNameTheField(t *testing.T) {
 	t.Parallel()
 	f := newDashboardFixture(t)
@@ -508,4 +510,209 @@ func TestDashboardBindingIsReadInTheReadersOwnScope(t *testing.T) {
 	if status, body := v.c.send(viewer, http.MethodPost, "/views:run", map[string]any{"bindings": []any{theirs}}); status != http.StatusNotFound {
 		t.Fatalf("a viewer at loc-a running a widget on codec-b = %d %s, want a 404", status, body)
 	}
+}
+
+// Two people change one dashboard. A list saved from an old copy is refused
+// rather than undoing what the other did, and what they did survives.
+func TestDashboardStaleListIsRefused(t *testing.T) {
+	t.Parallel()
+	f := newDashboardFixture(t)
+	widget := func(id string, y int) map[string]any {
+		return map[string]any{"id": id, "type": "text", "grid": map[string]any{"x": 0, "y": y, "w": 1, "h": 1}}
+	}
+	const at = "/dashboards/local/shared"
+	old := decodeDashboard(t, f.do(f.owner, http.MethodPost, "/dashboards", map[string]any{"schema_version": 1, "name": "shared",
+		"widgets": []any{widget("w1", 0), widget("w2", 1)}}, http.StatusCreated))
+	if old.Revision != 1 {
+		t.Fatalf("a new dashboard is at revision %d, want 1", old.Revision)
+	}
+
+	// B moves w1. A widget's own patch needs no revision.
+	moved := decodeDashboard(t, f.do(f.owner, http.MethodPatch, at+"/widgets/w1", map[string]any{"grid": map[string]any{"x": 5, "y": 7, "w": 1, "h": 1}}, http.StatusOK))
+	if moved.Revision != 2 {
+		t.Fatalf("after one change it is at revision %d, want 2", moved.Revision)
+	}
+
+	// A saves the list they opened before that, then a list with no revision.
+	for _, list := range []string{"widgets", "variables"} {
+		stale := map[string]any{"schema_version": 1, "revision": old.Revision, list: []any{}}
+		if p := f.refused(http.MethodPatch, at, stale, http.StatusConflict); !strings.Contains(p.Detail, "changed since you read it") {
+			t.Errorf("a stale %s says %q", list, p.Detail)
+		}
+		delete(stale, "revision")
+		if p := f.refused(http.MethodPatch, at, stale, http.StatusUnprocessableEntity); p.at("body.revision") == "" {
+			t.Errorf("%s with no revision: %+v, want it asked for", list, p)
+		}
+		if p := f.refused(http.MethodPatch, at, map[string]any{"schema_version": 1, "update_mask": []string{list}}, http.StatusUnprocessableEntity); p.at("body.revision") == "" {
+			t.Errorf("clearing %s with no revision: %+v, want it asked for", list, p)
+		}
+	}
+	f.refused(http.MethodPatch, at, map[string]any{"revision": old.Revision, "label": "x"}, http.StatusConflict)
+	kept := decodeDashboard(t, f.do(f.owner, http.MethodGet, at, nil, http.StatusOK))
+	if !reflect.DeepEqual(kept, moved) {
+		t.Fatalf("a refused save changed the dashboard:\n%+v\nwant\n%+v", kept, moved)
+	}
+
+	// A label is one value, so it needs no revision; the list does, and the
+	// revision the last write answered with is enough.
+	named := decodeDashboard(t, f.do(f.owner, http.MethodPatch, at, map[string]any{"label": "Shared"}, http.StatusOK))
+	got := decodeDashboard(t, f.do(f.owner, http.MethodPatch, at, map[string]any{"schema_version": 1, "revision": named.Revision, "widgets": []any{widget("w1", 0)}}, http.StatusOK))
+	if len(got.Widgets) != 1 || got.Revision != named.Revision+1 {
+		t.Fatalf("a save from the current revision left %+v", got)
+	}
+	if out := f.do(f.owner, http.MethodGet, "/dashboards", nil, http.StatusOK); !bytes.Contains(out, []byte(fmt.Sprintf(`"revision":%d`, got.Revision))) {
+		t.Errorf("the list does not say the revision: %s", out)
+	}
+}
+
+// A whole-dashboard change can be written as YAML too.
+func TestDashboardPatchTakesYAML(t *testing.T) {
+	t.Parallel()
+	f := newDashboardFixture(t)
+	f.do(f.owner, http.MethodPost, "/dashboards", map[string]any{"schema_version": 1, "name": "a"}, http.StatusCreated)
+	status, ct, out := f.raw(http.MethodPatch, "/dashboards/local/a", "Application/YAML", `
+schema_version: 1
+revision: 1
+label: From a file
+widgets:
+  - {id: note, type: text, grid: {x: 0, y: 0, w: 2, h: 2}, options: {since: 2026-12-01}}
+`)
+	if status != http.StatusOK || !strings.Contains(ct, "application/json") {
+		t.Fatalf("patch from YAML = %d %s %s", status, ct, out)
+	}
+	got := decodeDashboard(t, out)
+	if got.Label != "From a file" || len(got.Widgets) != 1 || got.Widgets[0]["options"].(map[string]any)["since"] != "2026-12-01" {
+		t.Fatalf("patched to %+v", got)
+	}
+}
+
+// A widget's options come back as they were sent, and stay that way while
+// another widget changes. A whole number past 2^53 is where a float gives up.
+func TestDashboardOptionsKeepTheirValues(t *testing.T) {
+	t.Parallel()
+	f := newDashboardFixture(t)
+	const options = `{"big":9007199254740993,"max":1234567890123456789012345,"step":1.10,"text":"<a> & b","none":null}`
+	if status, _, out := f.raw(http.MethodPost, "/dashboards", "application/json", `{"schema_version":1,"name":"exact","widgets":[
+		{"id":"a","type":"t","grid":{"x":0,"y":0,"w":1,"h":1},"options":`+options+`},
+		{"id":"b","type":"t","grid":{"x":0,"y":1,"w":1,"h":1}}]}`); status != http.StatusCreated {
+		t.Fatalf("create = %d %s", status, out)
+	}
+	check := func(when string, raw []byte) {
+		t.Helper()
+		var d struct {
+			Widgets []struct {
+				Options json.RawMessage `json:"options"`
+			} `json:"widgets"`
+		}
+		if err := json.Unmarshal(raw, &d); err != nil {
+			t.Fatal(err)
+		}
+		exact := func(raw []byte) map[string]any {
+			dec, m := json.NewDecoder(bytes.NewReader(raw)), map[string]any{}
+			dec.UseNumber()
+			if err := dec.Decode(&m); err != nil {
+				t.Fatalf("%s: %s: %v", when, raw, err)
+			}
+			return m
+		}
+		if got, want := exact(d.Widgets[0].Options), exact([]byte(options)); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s the options are %v, want %v", when, got, want)
+		}
+	}
+	const at = "/dashboards/local/exact"
+	check("read back", f.do(f.owner, http.MethodGet, at, nil, http.StatusOK))
+	f.do(f.owner, http.MethodPatch, at+"/widgets/b", map[string]any{"label": "x"}, http.StatusOK)
+	check("after another widget changed", f.do(f.owner, http.MethodGet, at, nil, http.StatusOK))
+
+	for name, options := range map[string]string{"a list": `[1]`, "a string": `"x"`} {
+		if status, _, out := f.raw(http.MethodPatch, at+"/widgets/b", "application/json", `{"options":`+options+`}`); status != http.StatusUnprocessableEntity {
+			t.Errorf("options that are %s = %d %s, want a 422", name, status, out)
+		}
+	}
+	// Written out in full these take thousands of digits.
+	for _, n := range []string{"1e-16000", "1e-99999999", "1" + strings.Repeat("0", 200)} {
+		status, _, out := f.raw(http.MethodPatch, at+"/widgets/b", "application/json", `{"options":{"deep":[{"n":`+n+`}]}}`)
+		if status != http.StatusUnprocessableEntity || !bytes.Contains(out, []byte("body.options")) {
+			t.Errorf("options with the number %.20s = %d %.200s, want a 422 at body.options", n, status, out)
+		}
+	}
+	f.do(f.owner, http.MethodPatch, at+"/widgets/a", map[string]any{"update_mask": []string{"options"}}, http.StatusOK)
+	if got := decodeDashboard(t, f.do(f.owner, http.MethodGet, at, nil, http.StatusOK)); got.Widgets[0]["options"] != nil {
+		t.Errorf("cleared options read as %v", got.Widgets[0]["options"])
+	}
+}
+
+// One size limit holds for every way in: a dashboard cannot be grown past it
+// one widget at a time.
+func TestDashboardSizeLimitHoldsForWidgetPatches(t *testing.T) {
+	t.Parallel()
+	f := newDashboardFixture(t)
+	widget := func(id string) map[string]any {
+		return map[string]any{"id": id, "type": "t", "grid": map[string]any{"x": 0, "y": 0, "w": 1, "h": 1}}
+	}
+	f.do(f.owner, http.MethodPost, "/dashboards", map[string]any{"schema_version": 1, "name": "large", "widgets": []any{widget("a"), widget("b")}}, http.StatusCreated)
+	big := map[string]any{"options": map[string]any{"text": strings.Repeat("x", 600<<10)}}
+	f.do(f.owner, http.MethodPatch, "/dashboards/local/large/widgets/a", big, http.StatusOK)
+	status, out := f.send(f.owner, http.MethodPatch, "/dashboards/local/large/widgets/b", big)
+	if status != http.StatusUnprocessableEntity || !bytes.Contains(out, []byte("1 MiB")) {
+		t.Fatalf("a second 600 KiB widget = %d %.200s, want a 422 naming the limit", status, out)
+	}
+}
+
+// A dashboard a newer server wrote may use the same fields differently, so
+// this one leaves it alone, and a list has to say which version it is in.
+func TestDashboardVersionsOnAPatch(t *testing.T) {
+	t.Parallel()
+	f := newDashboardFixture(t)
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(f.ctx)
+	if _, err := conn.Exec(f.ctx, `insert into dashboard (name, schema_version, widgets) values ('newer', 2, '[{"id": "a", "type": "t", "grid": {"x": 0, "y": 0, "w": 1, "h": 1}, "later": true}]')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"", "/widgets/a"} {
+		if p := f.refused(http.MethodPatch, "/dashboards/local/newer"+path, map[string]any{"label": "x"}, http.StatusConflict); !strings.Contains(p.Detail, "version 2") {
+			t.Errorf("a change to a newer document says %q", p.Detail)
+		}
+	}
+	var version int
+	var widgets string
+	if err := conn.QueryRow(f.ctx, `select schema_version, widgets::text from dashboard where name = 'newer'`).Scan(&version, &widgets); err != nil || version != 2 || !strings.Contains(widgets, "later") {
+		t.Errorf("the newer document is now version %d %s %v", version, widgets, err)
+	}
+
+	f.do(f.owner, http.MethodPost, "/dashboards", map[string]any{"schema_version": 1, "name": "ok"}, http.StatusCreated)
+	for _, list := range []string{"widgets", "variables"} {
+		if p := f.refused(http.MethodPatch, "/dashboards/local/ok", map[string]any{"revision": 1, list: []any{}}, http.StatusUnprocessableEntity); p.at("body.schema_version") == "" {
+			t.Errorf("%s with no schema_version: %+v, want it asked for", list, p)
+		}
+	}
+}
+
+// The media type is compared whole. A JSON Patch is not a dashboard, whatever
+// its name ends in, and every type that is read has its version checked.
+func TestDashboardMediaTypes(t *testing.T) {
+	t.Parallel()
+	f := newDashboardFixture(t)
+	for _, ct := range []string{"application/json-patch+json", "application/merge-patch+json", "application/jsonx", "text/json", "application/yaml-seq", "nonsense"} {
+		if status, _, out := f.raw(http.MethodPost, "/dashboards", ct, `{"schema_version":1,"name":"a"}`); status != http.StatusUnsupportedMediaType {
+			t.Errorf("%s = %d %s, want a 415", ct, status, out)
+		}
+	}
+	for _, ct := range []string{"application/json", "application/json; charset=utf-8", "APPLICATION/JSON", "", "application/yaml", "application/x-yaml", "text/yaml", "text/x-yaml"} {
+		status, _, out := f.raw(http.MethodPost, "/dashboards", ct, `{"schema_version":2,"name":"a","panels":[]}`)
+		var p problemWire
+		if err := json.Unmarshal(out, &p); err != nil || status != http.StatusUnprocessableEntity || len(p.Errors) != 1 || p.at("body.schema_version") == "" {
+			t.Errorf("%q = %d %s, want its version refused alone", ct, status, out)
+		}
+	}
+}
+
+// A document may name the schema an editor checked it against.
+func TestDashboardMayNameItsSchema(t *testing.T) {
+	t.Parallel()
+	f := newDashboardFixture(t)
+	f.do(f.owner, http.MethodPost, "/dashboards", map[string]any{"$schema": "./dashboard.schema.json", "schema_version": 1, "name": "a"}, http.StatusCreated)
 }

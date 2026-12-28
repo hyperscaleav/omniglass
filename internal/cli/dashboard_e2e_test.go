@@ -28,6 +28,14 @@ func TestDashboardFromTheCLI(t *testing.T) {
 	if got := run("list"); !strings.Contains(got, "lobby") {
 		t.Errorf("the list does not name it:\n%s", got)
 	}
+	// Replacing the list takes the revision it was made from: 2, after the move.
+	list := []string{"dashboard", "update", "lobby", "--schema-version", "1", "--widgets", "[]", "--server", r.url, "--token", r.owner, "--revision"}
+	if out, err := runCLI(t, append(list, "1")...); err == nil || !strings.Contains(out+err.Error(), "changed since you read it") {
+		t.Errorf("a list from an old revision = %v %s, want it refused", err, out)
+	}
+	if out, err := runCLI(t, append(list, "2")...); err != nil {
+		t.Errorf("a list from the current revision: %v %s", err, out)
+	}
 	run("delete", "lobby")
 	if got := run("list"); strings.Contains(got, "lobby") {
 		t.Errorf("the list still names a deleted dashboard:\n%s", got)

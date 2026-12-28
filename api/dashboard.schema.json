@@ -140,7 +140,7 @@
         },
         "options": {
           "additionalProperties": {},
-          "description": "Settings for this type of widget. Stored as written and not checked",
+          "description": "Settings for this type of widget. What they mean is not checked. Every value is kept as sent, though not the order of the keys. A number may take 100 characters written out in full",
           "type": "object"
         },
         "stack_order": {
@@ -306,7 +306,12 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
+  "description": "The shape of a dashboard. A schema cannot say everything the server checks: that names and ids are not used twice, that a widget ends inside the grid, that a binding is one a read would run, that a widget's variable is declared and fits its binding, or how large the whole may be.",
   "properties": {
+    "$schema": {
+      "description": "Where an editor finds this schema. Not stored",
+      "type": "string"
+    },
     "description": {
       "description": "What the dashboard is for",
       "maxLength": 2000,

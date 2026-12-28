@@ -4328,7 +4328,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create a dashboard",
-					Long:    "Stores a new dashboard, sent whole as JSON or as YAML (Content-Type application/yaml); the answer is always JSON. A document that is not valid is a 422 that lists every problem with the field it is at, and a schema_version this server does not know is refused before anything else is read. What a binding or a variable names is not looked up, so a dashboard may name a component that does not exist yet, or one you cannot see. A taken name is a 409. Audited. Gated by dashboard:create on an all-scope grant, since everybody sees what you make.",
+					Long:    "Stores a new dashboard, sent whole as JSON or as YAML (Content-Type application/yaml); the answer is always JSON. A document that is not valid is a 422 that names the field of each problem. The shape is checked first and what it says second, so fixing one round can bring out another. A schema_version this server does not know is refused before anything else is read. What a binding or a variable names is not looked up, so a dashboard may name a component that does not exist yet, or one you cannot see. A taken name is a 409. Audited. Gated by dashboard:create on an all-scope grant, since everybody sees what you make.",
 					Example: "  omniglass dashboard create --name name --schema-version <int>",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -4438,6 +4438,7 @@ func generatedCommands() []*cobra.Command {
 			cmd := func() *cobra.Command {
 				var fDescription string
 				var fLabel string
+				var fRevision int
 				var fSchemaVersion int
 				var fUpdateMask string
 				var fVariables string
@@ -4445,7 +4446,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "update <name>",
 					Short:   "Update a dashboard",
-					Long:    "Changes a dashboard's label, description, variables or widgets, sent as JSON or as YAML. A field left out stays as it is; a list you send replaces the whole list. The dashboard is checked as it would be after the change, and one that would not be valid is a 422 that lists every problem. Its name and template_ref are fixed at creation. One Omniglass ships is read-only (409). Audited. Gated by dashboard:update on an all-scope grant.",
+					Long:    "Changes a dashboard's label, description, variables or widgets, sent as JSON or as YAML. A field left out stays as it is; a list you send replaces the whole list. To replace a list, send the revision you read and the schema_version it is written in: if somebody has changed the dashboard since, nothing is written and the answer is a 409. The dashboard is checked as it would be after the change, and one that would not be valid is a 422 that names the field of each problem. Its name and template_ref are fixed at creation. One Omniglass ships is read-only (409). Audited. Gated by dashboard:update on an all-scope grant.",
 					Example: "  omniglass dashboard update system-health",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -4460,6 +4461,9 @@ func generatedCommands() []*cobra.Command {
 						}
 						if cmd.Flags().Changed("label") {
 							body["label"] = fLabel
+						}
+						if cmd.Flags().Changed("revision") {
+							body["revision"] = fRevision
 						}
 						if cmd.Flags().Changed("schema-version") {
 							body["schema_version"] = fSchemaVersion
@@ -4478,7 +4482,8 @@ func generatedCommands() []*cobra.Command {
 				}
 				cmd.Flags().StringVar(&fDescription, "description", "", "What the dashboard is for (empty clears it)")
 				cmd.Flags().StringVar(&fLabel, "label", "", "What people see in place of the name (empty clears it)")
-				cmd.Flags().IntVar(&fSchemaVersion, "schema-version", 0, "The version of the document format variables and widgets are written in. Unset, the version this server writes")
+				cmd.Flags().IntVar(&fRevision, "revision", 0, "The dashboard's revision when you read it. Required to change variables or widgets, since a list replaces the whole one stored. If the dashboard has changed since, nothing is written and the answer is a 409")
+				cmd.Flags().IntVar(&fSchemaVersion, "schema-version", 0, "The version of the document format variables and widgets are written in. Required to change either")
 				cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED; send [\"*\"] for full replacement. A field this resource does not patch is a 422 naming it (a JSON array)")
 				cmd.Flags().StringVar(&fVariables, "variables", "", "The whole list of variables, replacing the one stored; an empty list clears it (a JSON array)")
 				cmd.Flags().StringVar(&fWidgets, "widgets", "", "The whole list of widgets, replacing the one stored; an empty list clears it. To change one widget, patch it by its id (a JSON array)")
@@ -4504,7 +4509,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "update <name> <widget>",
 						Short:   "Update one widget",
-						Long:    "Changes one widget of a dashboard by its id, sent as JSON or as YAML, and leaves every other widget alone. A field left out stays as it is, so moving a widget takes only its grid. Two people changing two widgets at once both keep their change. The answer is the whole dashboard. To add or remove a widget, send the dashboard's whole widget list. An id the dashboard does not have is a 404. One Omniglass ships is read-only (409). Audited. Gated by dashboard:update on an all-scope grant.",
+						Long:    "Changes one widget of a dashboard by its id, sent as JSON or as YAML, and leaves every other widget alone. A field left out stays as it is, so moving a widget takes only its grid. Two people changing two widgets at once both keep their change. The answer is the whole dashboard. It needs no revision, since it replaces nothing it does not name. To add or remove a widget, send the dashboard's whole widget list. An id the dashboard does not have is a 404. One Omniglass ships is read-only (409). Audited. Gated by dashboard:update on an all-scope grant.",
 						Example: "  omniglass dashboard widget update system-health temperature",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {

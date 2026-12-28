@@ -3,10 +3,14 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"math/big"
 	"reflect"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 )
@@ -56,7 +60,61 @@ type dashboardWidget struct {
 	StackOrder *int             `json:"stack_order,omitempty" minimum:"0" maximum:"10000" doc:"Where it comes when the widgets stack in one column on a narrow screen, lowest first. Unset, widgets stack in reading order: top to bottom, then left to right"`
 	Variable   string           `json:"variable,omitempty" maxLength:"100" doc:"The dashboard variable whose picks the binding reads. The binding names the same kind and gives no refs or filter of its own"`
 	Binding    *viewBindingBody `json:"binding,omitempty" doc:"The query the widget reads by, exactly what POST /views:run takes. It is stored as written and run as whoever opens the dashboard, so they see only what their own scope reaches. Its range may be left out, for whoever runs it to fill in"`
-	Options    map[string]any   `json:"options,omitempty" doc:"Settings for this type of widget. Stored as written and not checked"`
+	Options    dashboardOptions `json:"options,omitempty" doc:"Settings for this type of widget. What they mean is not checked. Every value is kept as sent, though not the order of the keys. A number may take 100 characters written out in full"`
+}
+
+// dashboardOptions is a JSON object kept as the text it was sent as. Reading
+// it into Go values would round a large whole number, and a widget nobody
+// touched would change when the one beside it did.
+type dashboardOptions json.RawMessage
+
+func (o dashboardOptions) MarshalJSON() ([]byte, error) { return json.RawMessage(o).MarshalJSON() }
+
+func (o *dashboardOptions) UnmarshalJSON(raw []byte) error {
+	if string(raw) == "null" {
+		*o = nil
+		return nil
+	}
+	return (*json.RawMessage)(o).UnmarshalJSON(raw)
+}
+
+// Schema says it is an object with any fields.
+func (dashboardOptions) Schema(huma.Registry) *huma.Schema {
+	return &huma.Schema{Type: huma.TypeObject, AdditionalProperties: &huma.Schema{}}
+}
+
+// exponentLength is how many characters the numbers in raw grow by when their
+// exponents are written out, as the database does. It refuses a number that
+// takes more than numberLengthLimit that way, since 1e-9999 is short to send
+// and long to read back.
+func exponentLength(raw []byte) (int, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	total := 0
+	for {
+		tok, err := dec.Token()
+		if errors.Is(err, io.EOF) {
+			return total, nil
+		}
+		if err != nil {
+			return 0, err
+		}
+		n, ok := tok.(json.Number)
+		if !ok {
+			continue
+		}
+		grows := 0
+		if i := strings.IndexAny(n.String(), "eE"); i >= 0 {
+			if grows, err = strconv.Atoi(n.String()[i+1:]); err != nil {
+				grows = numberLengthLimit
+			}
+			grows = max(grows, -grows)
+		}
+		if len(n)+grows > numberLengthLimit {
+			return 0, fmt.Errorf("the number %.20s takes more than %d characters written out in full", n, numberLengthLimit)
+		}
+		total += grows
+	}
 }
 
 type dashboardGrid struct {
@@ -90,7 +148,8 @@ func checkDashboardVersion(body []byte) error {
 // dashboardProblems is everything wrong with a document that its schema cannot
 // say: names used twice, a widget off the grid, a binding the read would
 // refuse, a variable that does not fit its widget. It returns all of them,
-// each at its field, so one round trip is enough to fix a document.
+// each at its field. It runs only on a document its schema accepts, so fixing
+// what the schema refused can bring these out.
 func dashboardProblems(variables []dashboardVariable, widgets []dashboardWidget) []error {
 	var out []error
 	at := func(location, format string, args ...any) {
@@ -123,6 +182,9 @@ func dashboardProblems(variables []dashboardVariable, widgets []dashboardWidget)
 		seen[w.ID] = true
 		if w.Grid.X+w.Grid.W > dashboardColumns {
 			at(loc+".grid", "x plus w is %d, past the grid's %d columns", w.Grid.X+w.Grid.W, dashboardColumns)
+		}
+		if _, err := exponentLength(w.Options); err != nil {
+			at(loc+".options", "%s", err)
 		}
 		if b := w.Binding; b != nil {
 			if b.Page != "" {
@@ -178,7 +240,10 @@ func DashboardSchemaJSON() ([]byte, error) {
 	}
 	doc["$schema"] = "https://json-schema.org/draft/2020-12/schema"
 	doc["title"] = "Omniglass dashboard"
+	doc["description"] = "The shape of a dashboard. A schema cannot say everything the server checks: that names and ids are not used twice, that a widget ends inside the grid, that a binding is one a read would run, that a widget's variable is declared and fits its binding, or how large the whole may be."
 	doc["$defs"] = reg.Map()
+	// The server takes the line an editor finds the schema by, and drops it.
+	doc["properties"].(map[string]any)["$schema"] = map[string]any{"type": "string", "description": "Where an editor finds this schema. Not stored"}
 	var out bytes.Buffer
 	enc := json.NewEncoder(&out)
 	enc.SetEscapeHTML(false)

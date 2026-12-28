@@ -31,6 +31,9 @@ func TestDashboardSchemaIsCurrent(t *testing.T) {
 	if err := json.Unmarshal(got, &doc); err != nil {
 		t.Fatal(err)
 	}
+	if doc.Properties["$schema"] == nil {
+		t.Error("the schema refuses a document that names its schema, which the server takes")
+	}
 	if doc.Schema == "" || len(doc.Required) != 2 || doc.Properties["widgets"] == nil || doc.Defs["ViewBindingBody"] == nil {
 		t.Fatalf("the schema does not stand on its own: %s %v %v", doc.Schema, doc.Required, doc.Defs)
 	}

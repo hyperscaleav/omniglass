@@ -5906,6 +5906,10 @@ components:
         official:
           description: Shipped with Omniglass and read-only
           type: boolean
+        revision:
+          description: Goes up by one with every change to the dashboard. Send back the one you read when you replace its widgets or variables
+          format: int64
+          type: integer
         schema_version:
           description: The version of the document format it is written in
           format: int64
@@ -5937,6 +5941,7 @@ components:
         - schema_version
         - variables
         - widgets
+        - revision
         - official
         - created_at
         - updated_at
@@ -6054,6 +6059,10 @@ components:
         official:
           description: Shipped with Omniglass and read-only
           type: boolean
+        revision:
+          description: Goes up by one with every change to the dashboard
+          format: int64
+          type: integer
         schema_version:
           description: The version of the document format it is written in
           format: int64
@@ -6066,6 +6075,7 @@ components:
         - namespace
         - name
         - schema_version
+        - revision
         - official
         - created_at
         - updated_at
@@ -6147,7 +6157,7 @@ components:
           type: string
         options:
           additionalProperties: {}
-          description: Settings for this type of widget. Stored as written and not checked
+          description: Settings for this type of widget. What they mean is not checked. Every value is kept as sent, though not the order of the keys. A number may take 100 characters written out in full
           type: object
         stack_order:
           description: "Where it comes when the widgets stack in one column on a narrow screen, lowest first. Unset, widgets stack in reading order: top to bottom, then left to right"
@@ -20501,8 +20511,13 @@ components:
           description: What people see in place of the name (empty clears it)
           maxLength: 200
           type: string
+        revision:
+          description: The dashboard's revision when you read it. Required to change variables or widgets, since a list replaces the whole one stored. If the dashboard has changed since, nothing is written and the answer is a 409
+          format: int64
+          minimum: 1
+          type: integer
         schema_version:
-          description: The version of the document format variables and widgets are written in. Unset, the version this server writes
+          description: The version of the document format variables and widgets are written in. Required to change either
           enum:
             - 1
           format: int64
@@ -27090,7 +27105,7 @@ paths:
       summary: List dashboards
       x-omniglass-permission: dashboard:read
     post:
-      description: Stores a new dashboard, sent whole as JSON or as YAML (Content-Type application/yaml); the answer is always JSON. A document that is not valid is a 422 that lists every problem with the field it is at, and a schema_version this server does not know is refused before anything else is read. What a binding or a variable names is not looked up, so a dashboard may name a component that does not exist yet, or one you cannot see. A taken name is a 409. Audited. Gated by dashboard:create on an all-scope grant, since everybody sees what you make.
+      description: Stores a new dashboard, sent whole as JSON or as YAML (Content-Type application/yaml); the answer is always JSON. A document that is not valid is a 422 that names the field of each problem. The shape is checked first and what it says second, so fixing one round can bring out another. A schema_version this server does not know is refused before anything else is read. What a binding or a variable names is not looked up, so a dashboard may name a component that does not exist yet, or one you cannot see. A taken name is a 409. Audited. Gated by dashboard:create on an all-scope grant, since everybody sees what you make.
       operationId: create-dashboard
       requestBody:
         content:
@@ -27185,7 +27200,7 @@ paths:
       summary: Get a dashboard
       x-omniglass-permission: dashboard:read
     patch:
-      description: Changes a dashboard's label, description, variables or widgets, sent as JSON or as YAML. A field left out stays as it is; a list you send replaces the whole list. The dashboard is checked as it would be after the change, and one that would not be valid is a 422 that lists every problem. Its name and template_ref are fixed at creation. One Omniglass ships is read-only (409). Audited. Gated by dashboard:update on an all-scope grant.
+      description: "Changes a dashboard's label, description, variables or widgets, sent as JSON or as YAML. A field left out stays as it is; a list you send replaces the whole list. To replace a list, send the revision you read and the schema_version it is written in: if somebody has changed the dashboard since, nothing is written and the answer is a 409. The dashboard is checked as it would be after the change, and one that would not be valid is a 422 that names the field of each problem. Its name and template_ref are fixed at creation. One Omniglass ships is read-only (409). Audited. Gated by dashboard:update on an all-scope grant."
       operationId: update-dashboard
       parameters:
         - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
@@ -27230,7 +27245,7 @@ paths:
       x-omniglass-permission: dashboard:update
   /dashboards/{namespace}/{name}/widgets/{widget}:
     patch:
-      description: Changes one widget of a dashboard by its id, sent as JSON or as YAML, and leaves every other widget alone. A field left out stays as it is, so moving a widget takes only its grid. Two people changing two widgets at once both keep their change. The answer is the whole dashboard. To add or remove a widget, send the dashboard's whole widget list. An id the dashboard does not have is a 404. One Omniglass ships is read-only (409). Audited. Gated by dashboard:update on an all-scope grant.
+      description: Changes one widget of a dashboard by its id, sent as JSON or as YAML, and leaves every other widget alone. A field left out stays as it is, so moving a widget takes only its grid. Two people changing two widgets at once both keep their change. The answer is the whole dashboard. It needs no revision, since it replaces nothing it does not name. To add or remove a widget, send the dashboard's whole widget list. An id the dashboard does not have is a 404. One Omniglass ships is read-only (409). Audited. Gated by dashboard:update on an all-scope grant.
       operationId: update-dashboard-widget
       parameters:
         - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"

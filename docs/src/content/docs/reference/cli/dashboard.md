@@ -19,7 +19,7 @@ Create a dashboard
 omniglass dashboard create [flags]
 ```
 
-Stores a new dashboard, sent whole as JSON or as YAML (Content-Type application/yaml); the answer is always JSON. A document that is not valid is a 422 that lists every problem with the field it is at, and a schema_version this server does not know is refused before anything else is read. What a binding or a variable names is not looked up, so a dashboard may name a component that does not exist yet, or one you cannot see. A taken name is a 409. Audited. Gated by dashboard:create on an all-scope grant, since everybody sees what you make.
+Stores a new dashboard, sent whole as JSON or as YAML (Content-Type application/yaml); the answer is always JSON. A document that is not valid is a 422 that names the field of each problem. The shape is checked first and what it says second, so fixing one round can bring out another. A schema_version this server does not know is refused before anything else is read. What a binding or a variable names is not looked up, so a dashboard may name a component that does not exist yet, or one you cannot see. A taken name is a 409. Audited. Gated by dashboard:create on an all-scope grant, since everybody sees what you make.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -94,13 +94,14 @@ Update a dashboard
 omniglass dashboard update <name> [flags]
 ```
 
-Changes a dashboard's label, description, variables or widgets, sent as JSON or as YAML. A field left out stays as it is; a list you send replaces the whole list. The dashboard is checked as it would be after the change, and one that would not be valid is a 422 that lists every problem. Its name and template_ref are fixed at creation. One Omniglass ships is read-only (409). Audited. Gated by dashboard:update on an all-scope grant.
+Changes a dashboard's label, description, variables or widgets, sent as JSON or as YAML. A field left out stays as it is; a list you send replaces the whole list. To replace a list, send the revision you read and the schema_version it is written in: if somebody has changed the dashboard since, nothing is written and the answer is a 409. The dashboard is checked as it would be after the change, and one that would not be valid is a 422 that names the field of each problem. Its name and template_ref are fixed at creation. One Omniglass ships is read-only (409). Audited. Gated by dashboard:update on an all-scope grant.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--description` | string | (none) | What the dashboard is for (empty clears it) |
 | `--label` | string | (none) | What people see in place of the name (empty clears it) |
-| `--schema-version` | int | `0` | The version of the document format variables and widgets are written in. Unset, the version this server writes |
+| `--revision` | int | `0` | The dashboard's revision when you read it. Required to change variables or widgets, since a list replaces the whole one stored. If the dashboard has changed since, nothing is written and the answer is a 409 |
+| `--schema-version` | int | `0` | The version of the document format variables and widgets are written in. Required to change either |
 | `--update-mask` | string | (none) | Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED; send ["*"] for full replacement. A field this resource does not patch is a 422 naming it (a JSON array) |
 | `--variables` | string | (none) | The whole list of variables, replacing the one stored; an empty list clears it (a JSON array) |
 | `--widgets` | string | (none) | The whole list of widgets, replacing the one stored; an empty list clears it. To change one widget, patch it by its id (a JSON array) |
@@ -123,7 +124,7 @@ Update one widget
 omniglass dashboard widget update <name> <widget> [flags]
 ```
 
-Changes one widget of a dashboard by its id, sent as JSON or as YAML, and leaves every other widget alone. A field left out stays as it is, so moving a widget takes only its grid. Two people changing two widgets at once both keep their change. The answer is the whole dashboard. To add or remove a widget, send the dashboard's whole widget list. An id the dashboard does not have is a 404. One Omniglass ships is read-only (409). Audited. Gated by dashboard:update on an all-scope grant.
+Changes one widget of a dashboard by its id, sent as JSON or as YAML, and leaves every other widget alone. A field left out stays as it is, so moving a widget takes only its grid. Two people changing two widgets at once both keep their change. The answer is the whole dashboard. It needs no revision, since it replaces nothing it does not name. To add or remove a widget, send the dashboard's whole widget list. An id the dashboard does not have is a 404. One Omniglass ships is read-only (409). Audited. Gated by dashboard:update on an all-scope grant.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
