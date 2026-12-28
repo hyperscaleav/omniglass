@@ -30,8 +30,8 @@ Sign in there and carry on where you were.
 - **Press Save again.** A save that the end of the session stopped is not sent by itself. The form
   says it was not saved.
 - **It has to be you.** If someone else signs in, the page loads fresh, so they never see or send
-  what you typed. The same happens for a guest, for a machine user's or an agent's token, and when you were
-  impersonating someone.
+  what you typed. The same happens for a guest, for a machine user's or an agent's token, and when
+  the session that ended was one where you were impersonating someone.
 - **Single sign-on leaves the page**, so what you typed is lost. The box says so before you go. To
   keep it, sign in with a password or a token.
 
