@@ -989,6 +989,89 @@
      }
     ]
    },
+   "connection_kind": {
+    "columns": [
+     {
+      "name": "name",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "medium",
+      "type": "text",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "connection_medium.name"
+     },
+     {
+      "name": "reached_through",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
+     }
+    ]
+   },
+   "connection_kind_protocol": {
+    "columns": [
+     {
+      "name": "kind",
+      "type": "text",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "connection_kind.name"
+     },
+     {
+      "name": "protocol",
+      "type": "text",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "connection_protocol.name"
+     },
+     {
+      "name": "direction",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "provider",
+      "type": "text",
+      "nullable": false
+     }
+    ],
+    "checks": [
+     {
+      "name": "connection_kind_protocol_direction_check",
+      "expr": "CHECK ((direction = ANY (ARRAY['forward'::text, 'reverse'::text, 'both'::text])))"
+     },
+     {
+      "name": "connection_kind_protocol_provider_check",
+      "expr": "CHECK ((provider = ANY (ARRAY['from'::text, 'to'::text, 'none'::text])))"
+     }
+    ]
+   },
+   "connection_medium": {
+    "columns": [
+     {
+      "name": "name",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     }
+    ]
+   },
+   "connection_protocol": {
+    "columns": [
+     {
+      "name": "name",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     }
+    ]
+   },
    "deleted_endpoint_instance": {
     "columns": [
      {
@@ -4198,47 +4281,20 @@
       "nullable": false
      },
      {
-      "name": "outlet",
-      "type": "text",
-      "nullable": true
-     },
-     {
       "name": "created_at",
       "type": "timestamp with time zone",
       "nullable": false,
       "default": "now()"
-     },
-     {
-      "name": "port",
-      "type": "text",
-      "nullable": true
-     },
-     {
-      "name": "signal",
-      "type": "text",
-      "nullable": true
      }
     ],
     "checks": [
      {
       "name": "component_dependency_kind_check",
-      "expr": "CHECK ((kind = ANY (ARRAY['power'::text, 'host'::text, 'path'::text, 'signal'::text])))"
-     },
-     {
-      "name": "component_dependency_outlet_check",
-      "expr": "CHECK ((((kind = 'power'::text) AND (outlet IS NOT NULL) AND ((char_length(outlet) \u003e= 1) AND (char_length(outlet) \u003c= 64))) OR ((kind \u003c\u003e 'power'::text) AND (outlet IS NULL))))"
-     },
-     {
-      "name": "component_dependency_port_check",
-      "expr": "CHECK (((port IS NULL) OR ((kind = 'path'::text) AND ((char_length(port) \u003e= 1) AND (char_length(port) \u003c= 64)))))"
+      "expr": "CHECK ((kind = 'host'::text))"
      },
      {
       "name": "component_dependency_self_check",
       "expr": "CHECK ((component_id \u003c\u003e upstream_id))"
-     },
-     {
-      "name": "component_dependency_signal_check",
-      "expr": "CHECK ((((kind = 'signal'::text) = (signal IS NOT NULL)) AND ((signal IS NULL) OR (signal = ANY (ARRAY['media'::text, 'audio'::text, 'control'::text])))))"
      }
     ],
     "uniques": [
@@ -4262,6 +4318,243 @@
       "name": "last_pushed_at",
       "type": "timestamp with time zone",
       "nullable": false
+     }
+    ]
+   },
+   "connection_claim": {
+    "columns": [
+     {
+      "name": "connection_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "connection_relationship.id"
+     },
+     {
+      "name": "source",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ],
+    "checks": [
+     {
+      "name": "connection_claim_source_check",
+      "expr": "CHECK ((source = ANY (ARRAY['hand'::text, 'proposal'::text, 'backfill'::text])))"
+     }
+    ]
+   },
+   "connection_edge": {
+    "columns": [
+     {
+      "name": "connection_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "connection_relationship.id"
+     },
+     {
+      "name": "host_dependency_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component_dependency.id"
+     },
+     {
+      "name": "protocol",
+      "type": "text",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "connection_protocol.name"
+     },
+     {
+      "name": "provider_component_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "provider_port",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "dependent_component_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "dependent_port",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "reached_through",
+      "type": "boolean",
+      "nullable": false
+     }
+    ],
+    "checks": [
+     {
+      "name": "connection_edge_not_itself_check",
+      "expr": "CHECK ((provider_component_id \u003c\u003e dependent_component_id))"
+     },
+     {
+      "name": "connection_edge_source_check",
+      "expr": "CHECK ((num_nonnulls(connection_id, host_dependency_id) = 1))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "connection_edge_connection_key",
+      "definition": "CREATE UNIQUE INDEX connection_edge_connection_key ON public.connection_edge USING btree (connection_id, protocol) WHERE (connection_id IS NOT NULL)"
+     },
+     {
+      "name": "connection_edge_host_key",
+      "definition": "CREATE UNIQUE INDEX connection_edge_host_key ON public.connection_edge USING btree (host_dependency_id) WHERE (host_dependency_id IS NOT NULL)"
+     },
+     {
+      "name": "connection_edge_no_port_key",
+      "definition": "CREATE UNIQUE INDEX connection_edge_no_port_key ON public.connection_edge USING btree (dependent_component_id, provider_component_id, protocol) WHERE (dependent_port IS NULL)"
+     }
+    ]
+   },
+   "connection_relationship": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()",
+      "pk": true
+     },
+     {
+      "name": "from_component_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "from_port",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "to_component_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "to_port",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "kind",
+      "type": "text",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "connection_kind.name"
+     },
+     {
+      "name": "medium",
+      "type": "text",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "connection_medium.name"
+     },
+     {
+      "name": "reached_through",
+      "type": "boolean",
+      "nullable": false
+     },
+     {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "ended_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     }
+    ],
+    "checks": [
+     {
+      "name": "connection_relationship_ended_check",
+      "expr": "CHECK ((ended_at \u003e= created_at))"
+     },
+     {
+      "name": "connection_relationship_from_port_check",
+      "expr": "CHECK (((char_length(from_port) \u003e= 1) AND (char_length(from_port) \u003c= 64)))"
+     },
+     {
+      "name": "connection_relationship_not_itself_check",
+      "expr": "CHECK ((from_component_id \u003c\u003e to_component_id))"
+     },
+     {
+      "name": "connection_relationship_to_port_check",
+      "expr": "CHECK (((char_length(to_port) \u003e= 1) AND (char_length(to_port) \u003c= 64)))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "connection_relationship_input_key",
+      "definition": "CREATE UNIQUE INDEX connection_relationship_input_key ON public.connection_relationship USING btree (to_component_id, to_port) WHERE ((ended_at IS NULL) AND (to_port IS NOT NULL))"
+     }
+    ]
+   },
+   "connection_relationship_protocol": {
+    "columns": [
+     {
+      "name": "connection_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "connection_relationship.id"
+     },
+     {
+      "name": "protocol",
+      "type": "text",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "connection_protocol.name"
+     },
+     {
+      "name": "direction",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "provider",
+      "type": "text",
+      "nullable": false
+     }
+    ],
+    "checks": [
+     {
+      "name": "connection_relationship_protocol_direction_check",
+      "expr": "CHECK ((direction = ANY (ARRAY['forward'::text, 'reverse'::text, 'both'::text])))"
+     },
+     {
+      "name": "connection_relationship_protocol_provider_check",
+      "expr": "CHECK ((provider = ANY (ARRAY['from'::text, 'to'::text, 'none'::text])))"
      }
     ]
    },
