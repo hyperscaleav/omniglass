@@ -1,0 +1,45 @@
+# A location's health counts a system inside another (#4061). The setup makes a
+# town hall off camera: a stage's AV system in it, and the stage's lighting
+# system inside that one, with no location of its own.
+title: A location's health counts a system inside another
+description: A system inside another goes down and comes back, and the location they are at follows it both ways.
+setup:
+  - post: /locations
+    body: { name: town-hall, label: Town Hall, location_type: campus }
+  - post: /systems
+    body: { name: stage-av, label: Stage AV, location: town-hall }
+  - post: /systems
+    body: { name: stage-lighting, label: Stage lighting, parent: stage-av }
+  - post: /components
+    body: { name: light-desk, label: Light desk, product: generic-device, system: stage-lighting }
+  - until: { get: /locations/town-hall/health, contains: healthy, timeout: 60000 }
+steps:
+  - goto: /locations/town-hall
+    caption: The Town Hall is healthy.
+  - wait: { selector: '[data-testid="location-header"]:has(.badge-healthy)' }
+    caption: Stage AV is here. Stage lighting is inside it, with no location of its own.
+    hold: 1500
+  - cli: { run: 'omniglass component alarm create light-desk --severity high --message "No power"', shows: No power }
+    caption: The light desk loses power, so Stage lighting goes down.
+  - wait: { selector: '[data-testid="location-header"]:has(.badge-error)', timeout: 40000 }
+    caption: The Town Hall now reads outage too. Before, it stayed healthy.
+    hold: 1500
+  - goto: /locations/town-hall
+    caption: Open it again to see which system is out.
+  - wait: { selector: '[data-testid="location-systems"]:has(.badge-error)', timeout: 30000 }
+    caption: It is Stage lighting, the one inside Stage AV.
+    hold: 2000
+    poster: true
+  - goto: /components/light-desk?tab=configure
+    caption: The power comes back.
+  - click: { role: button, name: Edit, exact: true }
+    caption: Edit the light desk.
+  - click: 'button[aria-label^="Clear alarm"]'
+    caption: Clear its alarm.
+  - wait: { selector: '[role=group][aria-label="Recently cleared alarms"] >> text=lasted' }
+    caption: The alarm is cleared.
+  - goto: /locations/town-hall
+    caption: Back to the Town Hall.
+  - wait: { selector: '[data-testid="location-header"]:has(.badge-healthy)', timeout: 30000 }
+    caption: The Town Hall is healthy again.
+    hold: 2000
