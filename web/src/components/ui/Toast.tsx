@@ -30,7 +30,7 @@ import { X } from "../icons";
 // shown and the queued), for a test or a surface that reads it.
 
 export type ToastTone = "info" | "success" | "warning" | "error";
-export type ToastAction = { label: string; onClick: () => void };
+export type ToastAction = { label: string; onClick: () => void; reads?: boolean };
 export type ToastEntry = { id: number; tone: ToastTone; title: string; body?: () => JSX.Element; action?: ToastAction };
 export type ToastInput = Omit<ToastEntry, "id"> & {
   // How long it stays, in milliseconds; 0 keeps it until dismissed.
@@ -76,6 +76,7 @@ function Card(props: { toastId: number; entry: ToastEntry; ttlMs: number }) {
           {(a) => (
             <div>
               <Button
+                reads={a().reads}
                 size="xs"
                 intent="quiet"
                 onClick={() => {

@@ -126,7 +126,7 @@ export function SnoozeControl(props: { componentId: string; owner?: AlarmOwner; 
           </Button>
         }
       >
-        <Popover class={["btn btn-quiet btn-xs", { "btn-square": !!props.compact, "gap-1.5": !props.compact }]}
+        <Popover changes class={["btn btn-quiet btn-xs", { "btn-square": !!props.compact, "gap-1.5": !props.compact }]}
           placement="bottom-end"
           open={openMenu() === key()}
           onOpenChange={(o) => {
@@ -146,10 +146,10 @@ export function SnoozeControl(props: { componentId: string; owner?: AlarmOwner; 
                 <For each={SNOOZE_PRESETS}>
                   {(p) => (
                     <li>
-                      <button type="button" class="px-2 py-1.5 text-left text-[12px]"
+                      <Button intent="bare" class="px-2 py-1.5 text-left text-[12px]"
                         onClick={() => void run(() => snoozeAlarm(owner(), props.alarm.id, p.duration))}>
                         {p.label}
-                      </button>
+                      </Button>
                     </li>
                   )}
                 </For>

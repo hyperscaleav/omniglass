@@ -1,6 +1,7 @@
 import { query } from "@solidjs/router";
 import { api, getToken, setToken, clearToken, throughGate, orMessage } from "../api/client";
 import { actingAs, dismissEnded, forgetImpersonation } from "./impersonation";
+import { noteReadOnly } from "./read_only";
 import { NOBODY, gateTurn, loadFresh, meet, onHold, pageHeld, pagePerson, reopen, share, sharedUser, signOut, signedOut, welcome } from "./session_gate";
 import { listOf } from "./format";
 import { revalidated, setRead, useRead } from "./read";
@@ -20,8 +21,9 @@ export type Me = {
   // (event rules), which a grant bounded to a location or system never does.
   fleet_permissions?: string[];
   grants: { role: string; scope_kind: string; scope_id?: string }[];
-  // True when the session can change nothing, its own profile included (the
-  // guest login). The server reports it; the console hides the writes.
+  // True when the session can change nothing, its own profile included: the
+  // guest login, or a View as session. The server refuses each write; the console
+  // greys the buttons that would send one (lib/read_only).
   read_only?: boolean;
   // Set when an agent's token is acting for the user.
   agent?: string;
@@ -55,8 +57,10 @@ function ownToken(ask: <T>(f: () => Promise<T>) => Promise<T> = (f) => f()): Pro
 
 // settled keeps the answer the page already has when a new one says the same, so
 // a refresh, or signing in again, redraws nothing built from who is signed in.
+// Every answer passes here, so this is where the read-only rule hears of it.
 let known: Me | undefined;
 function settled(me: Me): Me {
+  noteReadOnly(!!me.read_only);
   if (!known || JSON.stringify(known) !== JSON.stringify(me)) known = me;
   return known;
 }
@@ -66,7 +70,10 @@ async function readMe(): Promise<Me | null> {
   const { data, error, response } = await api.GET("/auth/me");
   // Who was signed in changed while this was out: ask again.
   if (at !== gateTurn()) return readMe();
-  if (response.status === 401) return null;
+  if (response.status === 401) {
+    noteReadOnly(false);
+    return null;
+  }
   if (error) throw error;
   const me = data as Me;
   const proven = namesOne(me);
@@ -207,6 +214,7 @@ export function useTokenLogin() {
 // dropUser forgets who was signed in, so the auth guard goes to the sign-in page.
 export function dropUser(): void {
   if (!getToken()) forgetImpersonation();
+  noteReadOnly(false);
   setRead(meQuery, [], null);
 }
 

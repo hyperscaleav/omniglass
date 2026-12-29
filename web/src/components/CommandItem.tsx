@@ -70,7 +70,7 @@ function Line(props: { c: Command; asked: string; wait: string; now: number; ope
   const want = () => intendedText(props.c);
   return (
     <div data-testid="command-line" class="flex min-h-6 flex-nowrap items-center gap-x-2 text-sm">
-      <Button
+      <Button reads
         square
         size="xs"
         icon={props.open ? ChevronDown : ChevronRight}

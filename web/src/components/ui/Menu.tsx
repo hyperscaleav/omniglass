@@ -2,6 +2,7 @@ import { For, Show, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Content, Group, GroupLabel, Item, Portal, Root, Separator, Trigger } from "@kobalte/core/dropdown-menu";
 import type { Placement } from "./placement";
+import { readOnlyReason } from "../../lib/read_only";
 
 // Menu (#3061): a row's actions behind one button, over Kobalte's
 // DropdownMenu (named exports, never the namespace). Kobalte owns the menu
@@ -16,7 +17,11 @@ import type { Placement } from "./placement";
 // with Back to the items. A heading names what the menu acts on. Groups and
 // items the caller cannot take are simply not passed: the menu renders what
 // it is given.
-export type MenuItemDef = { label: string; onSelect?: () => void; detail?: JSX.Element; testid?: string };
+//
+// An item changes something unless it says `reads` or only opens a detail: a
+// read-only session greys it (#4252). The arrow keys still reach it, and it says
+// why, but choosing it does nothing.
+export type MenuItemDef = { label: string; onSelect?: () => void; detail?: JSX.Element; testid?: string; reads?: boolean };
 export type MenuGroupDef = { label: string; items: MenuItemDef[] };
 
 export const MENU_CLASS = "z-50 min-w-48 max-w-80 rounded-box border border-base-300 bg-base-100 p-1 text-sm shadow-2xl focus:outline-none";
@@ -50,6 +55,8 @@ export default function Menu(props: {
     }
     props.onOpenChange?.(v);
   };
+  const why = (it: MenuItemDef) => (it.reads || it.detail ? undefined : readOnlyReason());
+  const refused = () => props.groups.flatMap((g) => g.items).map(why).find(Boolean);
   const groups = () => props.groups.filter((g) => g.items.length > 0);
   return (
     <Root open={open()} onOpenChange={change} placement={props.placement ?? "bottom-end"} gutter={4}>
@@ -61,6 +68,7 @@ export default function Menu(props: {
           <Show when={props.heading}>
             <p class="truncate px-2 pt-1 pb-1.5 text-xs font-medium text-base-content/85">{props.heading}</p>
           </Show>
+          <Show when={refused()}>{(reason) => <p class="px-2 pt-1 pb-1.5 text-xs text-muted">{reason()}</p>}</Show>
           <Show
             when={detail()}
             fallback={
@@ -81,10 +89,13 @@ export default function Menu(props: {
                                 focusOnMount(el);
                               }
                             }}
-                            class={ITEM_CLASS}
+                            class={[ITEM_CLASS, { "text-faint": !!why(it) }]}
+                            aria-disabled={why(it) ? "true" : undefined}
+                            aria-description={why(it)}
                             data-testid={it.testid}
-                            closeOnSelect={!it.detail}
+                            closeOnSelect={!it.detail && !why(it)}
                             onSelect={() => {
+                              if (why(it)) return;
                               if (!it.detail) return it.onSelect?.();
                               opener = `${g.label}/${it.label}`;
                               setDetail(it);

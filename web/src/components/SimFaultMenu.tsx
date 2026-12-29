@@ -8,7 +8,7 @@ import { describeError } from "../lib/format";
 import { pushToast } from "../lib/toast";
 import { FAULT_GROUPS, FAULT_GROUP_LABEL, applyFaultSteps, faultActions, type FaultAction, type HeldFault } from "../lib/simfaults";
 import { componentSimQuery, mayChangeSim, toImpairment, type SimComponent, type SimSurface } from "../lib/simulation";
-import Tooltip from "./ui/Tooltip";
+import Button from "./Button";
 
 // SimFaultMenu: the named ways to break a simulated component, and Restore (#2462),
 // generated from what its profile can do (lib/simfaults). One button opens the
@@ -55,18 +55,18 @@ export default function SimFaultMenu(props: {
   }
 
   const item = (a: () => FaultAction) => (
-    <Tooltip
-      through
-      type="button"
-      class={[inline() ? "btn btn-quiet btn-sm" : "w-full px-2 py-1.5 text-left text-[12px]", { "btn-danger": inline() && a().group === "restore" }]}
-      content={a().hint}
+    <Button
+      tipThrough
+      intent={!inline() ? "bare" : a().group === "restore" ? "danger" : "quiet"}
+      class={inline() ? "" : "w-full px-2 py-1.5 text-left text-[12px]"}
+      title={a().hint}
       disabled={busy() !== null}
       data-testid="sim-fault-action"
       data-action={a().id}
       onClick={() => void run(a())}
     >
       {a().label}
-    </Tooltip>
+    </Button>
   );
 
   return (
@@ -89,7 +89,7 @@ export default function SimFaultMenu(props: {
           </div>
         }
       >
-        <Popover class="btn btn-quiet btn-xs gap-1.5"
+        <Popover changes class="btn btn-quiet btn-xs gap-1.5"
           placement="bottom-end"
           open={open()}
           onOpenChange={setOpen}

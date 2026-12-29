@@ -28,3 +28,4 @@ refs: [2726, 2727, 1796, 1790]
   no value follows itself and that id order is time order (every live read takes the highest id), so the
   owner's series is rebuilt under its health lock with the seeded edges first and its own rows copied
   after them, and an edge at or after the owner's first recorded one is refused.
+- **Amended (#4170):** the seed also writes its past health to `health_transition`, the table that keeps health changes for good. That table has no source column, so those rows carry no label. The same changes in `property` still do ([ADR-4170](/developer/architecture/decisions/adr-4170/)).

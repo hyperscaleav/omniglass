@@ -146,6 +146,7 @@ export default function ConfirmHost(props: { navigate?: (href: string) => void }
       confirmIcon={pendingConfirm()?.tone === "danger" ? Trash : undefined}
       tone={pendingConfirm()?.tone ?? "action"}
       onConfirm={() => void act()}
+      reads={pendingConfirm()?.reads}
       busy={busy()}
       disabled={warning.asking()}
       withheld={warning.refused()}
@@ -236,7 +237,7 @@ function BlockerRow(props: { blocker: DeleteBlocker; follow: (e: MouseEvent, hre
             </Button>
           }
         >
-          <Button size="xs" intent="quiet" onClick={keep} disabled={busy()}>
+          <Button reads size="xs" intent="quiet" onClick={keep} disabled={busy()}>
             Keep
           </Button>
           <Show when={!warning.refused()}>
