@@ -234,7 +234,8 @@ func causeBodyOf(a *storage.Alarm) *alarmCauseBody {
 // scrubCauses cuts each direct cause down to its component's name and label
 // unless the caller may open that component (ADR-3869), and leaves out a
 // relationship to a component they may not open: a list of relationships leaves
-// that one out too (ADR-3633).
+// that one out too (ADR-3633). The rule goes with the rest: it says what kind of
+// alarm that component has.
 func (a *authenticator) scrubCauses(ctx context.Context, gw storage.Gateway, bodies []alarmBody) error {
 	var refs []relatedRef
 	for i := range bodies {
@@ -261,7 +262,7 @@ func (a *authenticator) scrubCauses(ctx context.Context, gw storage.Gateway, bod
 			c.Relationship = nil
 		}
 		if !rel.admits("component", &c.ComponentID) {
-			c.ComponentID, c.AlarmID = "", ""
+			*c = alarmCauseBody{Component: c.Component, ComponentLabel: c.ComponentLabel, Relationship: c.Relationship}
 		}
 	}
 	return nil

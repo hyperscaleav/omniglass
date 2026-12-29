@@ -20,7 +20,7 @@ refs: [4174, 2895, 3737, 3752, 3869, 4196, 3635, 3638, 4166, 4197, 4198]
      stops the search there.
   4. **An alarm keeps how it was linked:** its direct cause, the rule and the relationship. The API answers
      "why was this grouped?" and "why was this not grouped?", with the first thing about each rule that did not
-     fit. A reader who may not open the cause's component sees its name and label, as
+     fit. A reader who may not open the cause's component sees its name and label and not the rule, as
      [ADR-3869](/developer/architecture/decisions/adr-3869/) says. A relationship to a component they may not open is left
      out, and so is anything a rule found there.
   5. **A key that nothing reads yet is refused, by name.** These are `when`, `event_type`, `caused`, the side

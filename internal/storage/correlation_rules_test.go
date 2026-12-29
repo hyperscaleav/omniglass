@@ -360,6 +360,63 @@ func TestAnAlarmOpenedLateIsJudgedByWhenItsEventHappened(t *testing.T) {
 	}
 }
 
+// An alarm opening while its rule is being written never waits for that write
+// and is never lost to it. It names a rule that is only being changed, and no
+// rule when that one is being deleted. The write is held at its audit row.
+func TestAnAlarmOpensWhileItsRuleIsWritten(t *testing.T) {
+	t.Parallel()
+	label := "Network gone"
+	for name, c := range map[string]struct {
+		write func(r *causeRig) error
+		names string
+	}{
+		"deleted": {func(r *causeRig) error { return r.gw.DeleteCorrelationRule(r.ctx, "", "network-lost", r.all) }, ""},
+		"changed": {func(r *causeRig) error {
+			_, err := r.gw.UpdateCorrelationRule(r.ctx, "", "network-lost", storage.CorrelationRulePatch{Label: &label}, r.all)
+			return err
+		}, "network-lost"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newCauseRig(t)
+			if _, err := r.gw.CreateCorrelationRule(r.ctx, "", ownRule(), r.all); err != nil {
+				t.Fatal(err)
+			}
+			r.down(t, "switch-1")
+			hold, err := r.conn.Begin(r.ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := hold.Exec(r.ctx, `lock table audit_log in exclusive mode`); err != nil {
+				t.Fatal(err)
+			}
+			wrote := make(chan error, 1)
+			go func() { wrote <- c.write(r) }()
+			for waiting, tries := false, 0; !waiting; tries++ {
+				if err := hold.QueryRow(r.ctx, `select exists (select 1 from pg_locks where relation = 'audit_log'::regclass and not granted)`).Scan(&waiting); err != nil || tries > 500 {
+					t.Fatalf("the write never reached its audit row: %v", err)
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			// Freed after a while, so an alarm that waits fails here and not at the suite's limit.
+			free := time.AfterFunc(5*time.Second, func() { _ = hold.Rollback(r.ctx) })
+			display := r.noSignal(t, "display-1")
+			if !free.Stop() {
+				t.Error("the alarm waited for the rule's write")
+			} else if err := hold.Rollback(r.ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-wrote; err != nil {
+				t.Errorf("the write = %v", err)
+			}
+			got := r.alarm(t, "display-1", display.ID)
+			if got.RootComponentName != "switch-1" || got.Cause == nil || got.Cause.RuleName != c.names {
+				t.Errorf("the alarm = %+v cause %+v, want it under switch-1 by rule %q", got, got.Cause, c.names)
+			}
+		})
+	}
+}
+
 // Every alarm says why no rule links it, by the first thing that failed, from
 // what the reader may open alone.
 func TestAnAlarmSaysWhyNoRuleLinksIt(t *testing.T) {
@@ -417,6 +474,18 @@ func TestAnAlarmSaysWhyNoRuleLinksIt(t *testing.T) {
 			t.Errorf("a reader of the display alone is told %+v", v)
 		}
 	}
+	// The switch's own root opened too late for the display. A reader who may
+	// not open that root is judged by the switch alone, and learns no time of it.
+	r.opened(t, other, 8*time.Minute)
+	r.opened(t, sw, 5*time.Minute)
+	if _, err := r.conn.Exec(r.ctx, `update alarm set root_alarm_id = $2::uuid, cause_alarm_id = $2::uuid where id = $1::uuid`, sw.ID, pdu.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.opened(t, pdu, time.Minute)
+	_, vs = ask("display-2", other.ID, r.all)
+	failed("the switch's root opened too late", vs, map[string]correlate.Miss{"upstream-down": correlate.MissTime})
+	_, vs = ask("display-2", other.ID, scope.Set{IDs: []string{r.comps["display-2"], r.comps["switch-1"]}})
+	failed("a reader who may not open the switch's root", vs, map[string]correlate.Miss{"upstream-down": ""})
 	hand := r.raise(t, "display-2", "high", "cracked panel")
 	_, vs = ask("display-2", hand.ID, r.all)
 	failed("raised by hand", vs, map[string]correlate.Miss{"upstream-down": correlate.MissEvent})

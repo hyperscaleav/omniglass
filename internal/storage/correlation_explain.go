@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -31,7 +32,9 @@ type CorrelationVerdict struct {
 // read admits alone: a component the reader may not open, its relationships and
 // its alarms are taken out before anything is asked, so no answer tells one is
 // there. It writes nothing. The caller has checked the component's own scope; an
-// alarm that is not on it is ErrAlarmNotFound.
+// alarm that is not on it is ErrAlarmNotFound. An alarm the reader may open, under
+// a root they may not, is judged as a root itself, so no answer tells when the
+// one they cannot see opened.
 func (p *PG) ExplainAlarm(ctx context.Context, componentID, alarmID string, read scope.Set) (*Alarm, []CorrelationVerdict, error) {
 	if len(uuidRoots([]string{alarmID})) == 0 {
 		return nil, nil, ErrAlarmNotFound
@@ -72,6 +75,10 @@ func (p *PG) explainAloneTx(ctx context.Context, tx pgx.Tx, alarmID string, read
 	if err != nil {
 		return nil, err
 	}
+	hidden, err := rootsNotOpen(ctx, tx, round.Alarms, read)
+	if err != nil {
+		return nil, err
+	}
 	seen := correlate.Round{Rules: round.Rules}
 	for _, e := range round.Edges {
 		if open[e.Dependent] && open[e.Upstream] {
@@ -85,6 +92,9 @@ func (p *PG) explainAloneTx(ctx context.Context, tx pgx.Tx, alarmID string, read
 		}
 		if a.ID == alarmID {
 			alarm = &a
+		}
+		if hidden[a.Named] || hidden[a.Root] {
+			a.Root, a.Named, a.NamedSince, a.Cause = "", "", time.Time{}, correlate.Cause{}
 		}
 		seen.Alarms = append(seen.Alarms, a)
 	}
@@ -129,4 +139,41 @@ func (p *PG) explainAloneTx(ctx context.Context, tx pgx.Tx, alarmID string, read
 		out = append(out, c)
 	}
 	return out, nil
+}
+
+// rootsNotOpen is the roots alarms name whose component read does not admit.
+func rootsNotOpen(ctx context.Context, tx pgx.Tx, alarms []correlate.Alarm, read scope.Set) (map[string]bool, error) {
+	var ids, components []string
+	for _, a := range alarms {
+		if a.Named != "" {
+			ids = append(ids, a.Named)
+		}
+		if a.Root != "" {
+			ids = append(ids, a.Root)
+		}
+	}
+	rows, err := tx.Query(ctx, `select id::text, coalesce(component_id::text, '') from alarm where id = any($1::uuid[])`, ids)
+	if err != nil {
+		return nil, fmt.Errorf("storage: read the roots' components: %w", err)
+	}
+	on := map[string]string{}
+	var id, component string
+	if _, err := pgx.ForEachRow(rows, []any{&id, &component}, func() error {
+		on[id] = component
+		if component != "" {
+			components = append(components, component)
+		}
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("storage: read the roots' components: %w", err)
+	}
+	open, err := inScopeIDs(ctx, tx, componentTable, components, read)
+	if err != nil {
+		return nil, err
+	}
+	hidden := map[string]bool{}
+	for _, id := range ids {
+		hidden[id] = !open[on[id]]
+	}
+	return hidden, nil
 }

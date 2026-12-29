@@ -362,11 +362,14 @@ func (r rootingRows) args(more ...any) []any {
 }
 
 // rootingSQL is the rows of a rootingRows, its parameters the first seven, and
-// setCauseSQL writes one's cause over the alarm a. A rule deleted meanwhile
-// is left out: its key would refuse the whole write.
+// setCauseSQL writes one's cause over the alarm a. A rule deleted meanwhile,
+// or being deleted now, is left out: its key would refuse the whole write, or
+// wait for the delete, which may be waiting for an alarm this transaction
+// holds. The lock keeps the rule until the write commits. An edit of the rule
+// does not conflict with it (getCorrelationRule).
 const rootingSQL = `unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[]) as t(id, root, cause, rule, via, protocol, port)`
 
-const setCauseSQL = `cause_alarm_id = nullif(t.cause, '')::uuid, correlation_rule_id = (select c.id from correlation_rule c where c.id = nullif(t.rule, '')::uuid),
+const setCauseSQL = `cause_alarm_id = nullif(t.cause, '')::uuid, correlation_rule_id = (select c.id from correlation_rule c where c.id = nullif(t.rule, '')::uuid for key share skip locked),
 			cause_component_id = nullif(t.via, '')::uuid, cause_protocol = nullif(t.protocol, ''), cause_port = nullif(t.port, '')`
 
 // rootRoundTx roots a round's raised component alarms, raised in the order

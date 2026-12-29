@@ -65,7 +65,7 @@ func TestAnAlarmSaysWhyItIsGroupedOrNotOverHTTP(t *testing.T) {
 	}
 	hidden := func(raw string, names bool) {
 		t.Helper()
-		if strings.Contains(raw, f.ids["pdu-1"]) || strings.Contains(raw, "ac_power") || !names && strings.Contains(raw, "pdu-1") {
+		if strings.Contains(raw, f.ids["pdu-1"]) || strings.Contains(raw, "ac_power") || names && strings.Contains(raw, "upstream-down") || !names && strings.Contains(raw, "pdu-1") {
 			t.Errorf("a reader who may not open pdu-1 is told: %s", raw)
 		}
 	}
@@ -86,9 +86,9 @@ func TestAnAlarmSaysWhyItIsGroupedOrNotOverHTTP(t *testing.T) {
 	}
 	scoped, raw = f.correlation(codecOnly, "codec-1", child)
 	hidden(raw, true)
-	if !scoped.Caused || scoped.Cause == nil || scoped.Cause.Component != "pdu-1" || scoped.Cause.Rule != "upstream-down" ||
+	if !scoped.Caused || scoped.Cause == nil || scoped.Cause.Component != "pdu-1" || scoped.Cause.Rule != "" ||
 		scoped.Cause.AlarmID != "" || scoped.Cause.ComponentID != "" || scoped.Cause.Relationship != nil {
-		t.Errorf("a reader of the codec alone is told the cause %+v, want pdu-1 by name and the rule", scoped.Cause)
+		t.Errorf("a reader of the codec alone is told the cause %+v, want pdu-1 by name alone", scoped.Cause)
 	}
 	hidden(string(f.c.do(codecOnly, http.MethodGet, "/components/codec-1/alarms", nil, http.StatusOK)), true)
 	hidden(string(f.c.do(codecOnly, http.MethodGet, "/alarms", nil, http.StatusOK)), true)

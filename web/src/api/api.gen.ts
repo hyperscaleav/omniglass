@@ -865,7 +865,7 @@ export type AlarmBody = {
 };
 
 /**
- * The first thing that did not fit, checked in this order. off: the rule is switched off. event: the alarm is about another event. relationship: nothing its component depends on is joined by such a connection. related_event: no such alarm is open there. alarm_effect: the alarm there does less to its component. same_port: it is about another port, or a port is not known. time_limit: the two events are too far apart. loop: this alarm is what caused that one. Absent when all of it fits, so the rule links the alarm if it is judged again
+ * The first thing that did not fit, checked in this order. off: the rule is switched off. event: the alarm is about another event. relationship: nothing its component depends on is joined by such a connection. related_event: no such alarm is open there. alarm_effect: the alarm there does less to its component. same_port: it is about another port, or a port is not known. time_limit: the two events are too far apart. loop: this alarm is what caused that one. Absent when all of it fits, as far as the caller may read, so the rule links the alarm if it is judged again
  */
 export type CorrelationVerdictBodyFailed = typeof CorrelationVerdictBodyFailed[keyof typeof CorrelationVerdictBodyFailed];
 
@@ -884,7 +884,7 @@ export const CorrelationVerdictBodyFailed = {
 export type CorrelationVerdictBody = {
   /** The related alarm the rule found there; absent when it found none */
   alarm_id?: string;
-  /** The first thing that did not fit, checked in this order. off: the rule is switched off. event: the alarm is about another event. relationship: nothing its component depends on is joined by such a connection. related_event: no such alarm is open there. alarm_effect: the alarm there does less to its component. same_port: it is about another port, or a port is not known. time_limit: the two events are too far apart. loop: this alarm is what caused that one. Absent when all of it fits, so the rule links the alarm if it is judged again */
+  /** The first thing that did not fit, checked in this order. off: the rule is switched off. event: the alarm is about another event. relationship: nothing its component depends on is joined by such a connection. related_event: no such alarm is open there. alarm_effect: the alarm there does less to its component. same_port: it is about another port, or a port is not known. time_limit: the two events are too far apart. loop: this alarm is what caused that one. Absent when all of it fits, as far as the caller may read, so the rule links the alarm if it is judged again */
   failed?: CorrelationVerdictBodyFailed;
   /** The relationship the rule came closest along; absent when it found none */
   relationship?: AlarmRelationshipBody;
@@ -3926,6 +3926,9 @@ export type CorrelationRelationshipBody = {
   side: string;
 };
 
+/**
+ * A rule that says one event caused another, by what the two events are, the relationship between their components and the longest time between them.
+ */
 export type CorrelationRuleBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
