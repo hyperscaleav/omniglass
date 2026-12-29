@@ -232,9 +232,12 @@ func keepStamps(ctx context.Context, tx pgx.Tx, w subjectWindow) error {
 		select r.id, o.property_type_id, o.instance, o.provenance, o.observer, o.observed_at
 		from service_record r join property_observed o on o.owner_id = $2::uuid and o.provenance = 'observed'
 			and o.observer like r.service_id::text || '/%'
-		where r.id = $1::uuid and exists (select 1 from property p where p.record_id = r.id and p.property_type_id = o.property_type_id
+		-- One row by the record's index, never its whole history.
+		cross join lateral (select from property p where p.record_id = $1::uuid and p.property_type_id = o.property_type_id
 			and p.instance = o.instance and p.provenance = 'observed'
-			and regexp_replace(p.source, '^.*/', '') = substr(o.observer, strpos(o.observer, '/') + 1))
+			and regexp_replace(p.source, '^.*/', '') = substr(o.observer, strpos(o.observer, '/') + 1)
+			order by p.ts desc, p.id desc limit 1) said
+		where r.id = $1::uuid
 		on conflict (owner_id, property_type_id, instance, provenance, observer) do update set observed_at = excluded.observed_at
 			where property_observed.observed_at < excluded.observed_at`, w.record, w.was); err != nil {
 		return fmt.Errorf("storage: keep when the record's properties were last reported: %w", err)
