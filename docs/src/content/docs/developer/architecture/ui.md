@@ -59,7 +59,13 @@ typed stays ([ADR-4194](/developer/architecture/decisions/adr-4194/)). Every req
 - **The page opens again only for the same person**, by user id, and only when the id names one human
   both before and after. A guest, a machine user, an agent, an impersonated user, or a token that is not in the
   person's own list does not count. For anyone else the page loads fresh, without asking about unsaved
-  typing. Other tabs in the same browser do the same.
+  typing.
+- **Back and Forward are undone** before the router hears of them, so no page changes and no page asks
+  about unsaved typing behind the box.
+- **Other tabs follow.** The tabs share one stored value, `og-user`: who is signed in, or empty from a
+  sign-out or the start of a sign-in until `/auth/me` has answered. Every request checks it first. Empty
+  shuts the gate, somebody else's id loads the page fresh, and the same person's id opens the gate once
+  the server agrees. If the answer is lost, the gate stays shut.
 
 Signing out on purpose opens no box. It counts as done only when the server answers `204`, or `401` for a
 session that was already over. The sign-in page and the box both draw `SignInForm`, so they always offer

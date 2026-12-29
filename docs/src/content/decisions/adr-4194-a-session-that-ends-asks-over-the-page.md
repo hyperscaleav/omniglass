@@ -11,7 +11,8 @@ refs: [4194]
   over the page, and the page behind it is inert, sends nothing and shows nothing new. It opens again only
   for the same person: the same user id, and an id that names one human both before and after. A guest, a
   machine user, an agent, an impersonated user, and a token missing from the person's own list are not enough. Then the page
-  loads fresh. A read is sent again. A write is not: the person presses Save again.
+  loads fresh. A read is sent again. A write is not: the person presses Save again. The browser's other
+  tabs stop as soon as someone signs out, and stay stopped until they hear that the same person is back.
 - **Context:** the console went to the sign-in page as soon as a request was refused, and whatever was
   typed went with it. Three other ways were turned down. **Saving drafts in the browser** leaves one
   person's typing on a shared computer. **Sending a stopped save again by itself** can change something

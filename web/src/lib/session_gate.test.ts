@@ -86,10 +86,15 @@ describe("the live stream", () => {
 });
 
 describe("the browser's other tabs", () => {
-  const change = (newValue: string | null, key = "og-user") => window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
+  // As the browser does it: the value is there by the time the event says so.
+  const change = (newValue: string | null, key = "og-user") => {
+    if (newValue === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, newValue);
+    window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
+  };
   function watch() {
     const fresh = vi.fn();
-    const stop = watchOtherTabs(fresh);
+    const stop = watchOtherTabs({ fresh });
     return { fresh, stop };
   }
 

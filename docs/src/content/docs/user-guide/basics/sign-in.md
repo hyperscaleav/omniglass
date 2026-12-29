@@ -27,11 +27,14 @@ Sign in there and carry on where you were.
 
 - **The page waits.** While the box is open, the page behind it cannot be used, sends nothing and
   shows nothing new.
+- **Back and Forward do nothing** until you sign in. If you close the tab or leave the console, the
+  browser asks first.
+- **Your other tabs stop too**, as soon as someone signs out in one of them. When you sign in again in
+  one tab, the others carry on by themselves.
 - **Press Save again.** A save that the end of the session stopped is not sent by itself. The form
   says it was not saved.
 - **It has to be you.** If someone else signs in, the page loads fresh, so they never see or send
-  what you typed. The same happens for a guest, for a machine user's or an agent's token, and when
-  the session that ended was one where you were impersonating someone.
+  what you typed. The same happens for a guest, and for a machine user's or an agent's token.
 - **Single sign-on leaves the page**, so what you typed is lost. The box says so before you go. To
   keep it, sign in with a password or a token.
 

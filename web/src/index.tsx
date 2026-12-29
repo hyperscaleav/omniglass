@@ -4,7 +4,7 @@ import { render } from "@solidjs/web";
 import { createRouter } from "@solidjs/router";
 import "./app.css";
 import { setUnauthorizedHandler } from "./api/client";
-import { dropUser } from "./lib/auth";
+import { dropUser, rejoin } from "./lib/auth";
 import { watchOtherTabs } from "./lib/session_gate";
 import App from "./App";
 import AppRoot from "./components/AppRoot";
@@ -22,7 +22,7 @@ if (!root) throw new Error("missing #root element");
 // carrying the current path to return to. A session that ends under somebody at
 // work opens the sign-in box over the page instead (AppRoot, lib/session_gate).
 setUnauthorizedHandler(dropUser);
-watchOtherTabs();
+watchOtherTabs({ same: () => void rejoin() });
 
 // ProtectedShell gates the console: AuthGuard intercepts /auth/me and redirects
 // unauthenticated callers to /login; App renders the rail + top bar around the

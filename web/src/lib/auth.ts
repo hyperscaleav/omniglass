@@ -1,7 +1,7 @@
 import { query } from "@solidjs/router";
 import { api, getToken, setToken, clearToken, throughGate } from "../api/client";
 import { actingAs, forgetImpersonation } from "./impersonation";
-import { gateTurn, loadFresh, meet, onHold, reopen, signOut, signedOut, welcome } from "./session_gate";
+import { NOBODY, gateTurn, loadFresh, meet, onHold, pageHeld, pagePerson, reopen, share, sharedUser, signOut, signedOut, welcome } from "./session_gate";
 import { listOf } from "./format";
 import { revalidated, setRead, useRead } from "./read";
 
@@ -91,7 +91,8 @@ export function useMe() {
   return useRead(meQuery, undefined, { staleTime: 30_000, retry: false });
 }
 
-export type SignInResult = { ok: true } | { ok: false; message: string };
+// refused: the server said no, so whoever was signed in before still is.
+export type SignInResult = { ok: true } | { ok: false; message: string; refused?: boolean };
 const NOT_REACHED = "Could not reach the server.";
 
 // arrive settles a sign-in the server accepted: it reads who that was, and only
@@ -104,60 +105,91 @@ async function arrive(next?: string): Promise<SignInResult> {
   const { data, response } = await throughGate(() => api.GET("/auth/me"));
   if (response.status === 401 && getToken()) {
     clearToken();
-    return { ok: false, message: "That token is not valid." };
+    return { ok: false, message: "That token is not valid.", refused: true };
   }
   if (!data) return { ok: false, message: NOT_REACHED };
   const me = data as Me;
   const proven = namesOne(me) && (await ownToken(throughGate));
+  await settle(me, proven, next);
+  return { ok: true };
+}
+
+// settle lets the page go on as me, or loads it fresh for anyone else.
+async function settle(me: Me, proven: boolean, next?: string): Promise<void> {
   if (!welcome(me.user.id, proven)) return loadFresh(next);
   setRead(meQuery, [], settled(me));
   reopen();
   await revalidated(meQuery.key);
-  return { ok: true };
+}
+
+// signingIn stops this browser's other tabs before a sign-in goes out. They hear
+// who it was from arrive; with no answer they stay stopped.
+async function signingIn(attempt: () => Promise<SignInResult>): Promise<SignInResult> {
+  const before = sharedUser();
+  share(NOBODY);
+  const r = await attempt();
+  if (!r.ok && r.refused && before && sharedUser() === NOBODY) share(before);
+  return r;
+}
+
+// rejoin gives a stopped page back when another tab says its own person is signed
+// in, if the server says so too. Nobody else is signing in here meanwhile: that
+// would have taken the news back. No answer leaves the page stopped.
+let rejoining: Promise<void> | undefined;
+export function rejoin(): Promise<void> {
+  return (rejoining ??= comeBack().catch(() => {}).finally(() => (rejoining = undefined)));
+}
+async function comeBack(): Promise<void> {
+  const { data } = await throughGate(() => api.GET("/auth/me"));
+  if (!data) return;
+  const me = data as Me;
+  const proven = namesOne(me) && (await ownToken(throughGate));
+  if (!pageHeld() || sharedUser() !== pagePerson()?.id) return;
+  await settle(me, proven);
 }
 
 // useLogin posts a username and password to /auth/login. On success the server
 // sets the session cookie; arrive then settles who that is.
 export function useLogin() {
-  return async (username: string, password: string, next?: string): Promise<SignInResult> => {
+  return (username: string, password: string, next?: string): Promise<SignInResult> => signingIn(async () => {
     // Drop any stale bearer token so it cannot shadow the new session cookie.
     clearToken();
     const { error, response } = await throughGate(() => api.POST("/auth/login", { body: { username, password } }));
     if (response.status === 403) {
       // The password was correct but the account is disabled (a distinct 403).
-      return { ok: false, message: "This account is disabled. Contact your administrator." };
+      return { ok: false, message: "This account is disabled. Contact your administrator.", refused: true };
     }
     if (response.status === 401) {
-      return { ok: false, message: "Invalid username or password." };
+      return { ok: false, message: "Invalid username or password.", refused: true };
     }
     if (error) {
       return { ok: false, message: NOT_REACHED };
     }
     return arrive(next);
-  };
+  });
 }
 
 // useGuestLogin starts a guest session (#3226): POST /auth/guest, which the
 // server answers only while guest sign-in is on, setting the session cookie
 // as a password sign-in does.
 export function useGuestLogin() {
-  return async (next?: string): Promise<SignInResult> => {
+  return (next?: string): Promise<SignInResult> => signingIn(async () => {
     clearToken();
     const { error, response } = await throughGate(() => api.POST("/auth/guest", {}));
     if (response.status === 404) {
-      return { ok: false, message: "Guest sign-in is off." };
+      return { ok: false, message: "Guest sign-in is off.", refused: true };
     }
     if (error) {
       return { ok: false, message: NOT_REACHED };
     }
     return arrive(next);
-  };
+  });
 }
 
 // useTokenLogin stores a pasted bearer token (the optional token path) and
 // validates it by reading /auth/me; a token that did not get in is not left behind.
 export function useTokenLogin() {
-  return async (token: string, next?: string): Promise<SignInResult> => {
+  return (token: string, next?: string): Promise<SignInResult> => signingIn(async () => {
     setToken(token.trim());
     try {
       const r = await arrive(next);
@@ -167,7 +199,7 @@ export function useTokenLogin() {
       clearToken();
       throw e;
     }
-  };
+  });
 }
 
 // dropUser forgets who was signed in, so the auth guard goes to the sign-in page.

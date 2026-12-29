@@ -2,7 +2,7 @@ import { Show, createSignal } from "solid-js";
 import { useGuestLogin, useLogin, useTokenLogin, type SignInResult } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { useAuthStatus } from "../lib/authStatus";
-import { loadFresh } from "../lib/session_gate";
+import { NOBODY, loadFresh, share } from "../lib/session_gate";
 import Button from "./Button";
 
 // SignInForm is every way to sign in: a username + password (the default,
@@ -65,6 +65,11 @@ export default function SignInForm(props: {
   }
 
   const onGuest = () => run(guestLogin);
+  function onSso(provider: string) {
+    // The other tabs wait until the page it comes back to has read who that was.
+    share(NOBODY);
+    void loadFresh(`/auth/oidc/start/${encodeURIComponent(provider)}`);
+  }
   function onSubmit(e: SubmitEvent) {
     e.preventDefault();
     void run((next) => (mode() === "password" ? login(username().trim(), password(), next) : tokenLogin(token(), next)));
@@ -101,7 +106,7 @@ export default function SignInForm(props: {
         <Show when={ssoProvider()}>
           {(provider) => (
             <>
-              <Button type="button" intent="action" size="md" class="w-full" describedBy={props.over ? "sso-leaves" : undefined} onClick={() => void loadFresh(`/auth/oidc/start/${encodeURIComponent(provider())}`)}>
+              <Button type="button" intent="action" size="md" class="w-full" describedBy={props.over ? "sso-leaves" : undefined} onClick={() => onSso(provider())}>
                 Sign in with SSO
               </Button>
               <Show when={props.over}>

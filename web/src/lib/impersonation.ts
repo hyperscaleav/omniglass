@@ -48,9 +48,9 @@ export async function impersonate(
   }
   localStorage.setItem(REAL_TOKEN_KEY, getToken());
   localStorage.setItem(REAL_USER_KEY, pagePerson()?.id ?? "");
-  setToken(data.token);
-  // This browser's other tabs send the same token now.
+  // This browser's other tabs send the same token from here on, so they hear first.
   share(id);
+  setToken(data.token);
   const meta: ActingAs = { target: targetName, mode };
   localStorage.setItem(META_KEY, JSON.stringify(meta));
   setActingAs(meta);
@@ -76,10 +76,10 @@ export async function stopImpersonating(): Promise<void> {
     await throughGate(() => api.POST("/auth/me:stopImpersonation", {})).catch(() => undefined);
     return true;
   });
-  if (real) setToken(real);
-  else clearToken();
   const admin = localStorage.getItem(REAL_USER_KEY);
   if (admin) share(admin);
+  if (real) setToken(real);
+  else clearToken();
   forgetImpersonation();
   // Same as impersonate(): the user changed back, so drop every cached query
   // rather than show the impersonated user's rows during the re-read.

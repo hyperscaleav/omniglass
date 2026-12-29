@@ -1,12 +1,13 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSignal } from "solid-js";
-import { query } from "@solidjs/router";
+import { query, useBeforeLeave, useLocation, useNavigate } from "@solidjs/router";
 import { fireEvent, renderRoutes, screen, waitFor, within } from "../testing/render";
 import { reply, serve, type Server, type Table } from "../testing/server";
 import { api, setUnauthorizedHandler } from "../api/client";
-import { can, dropUser, meQuery, useMe, type Me } from "../lib/auth";
+import { can, dropUser, meQuery, rejoin, useMe, type Me } from "../lib/auth";
 import { useRevokeSession } from "../lib/sessions";
+import { noQuestion, watchOtherTabs } from "../lib/session_gate";
 import { actingAs, impersonate, stopImpersonating } from "../lib/impersonation";
 import { uuidFor } from "../lib/testids";
 import { describeError } from "../lib/format";
@@ -183,6 +184,19 @@ describe("a session that ends while somebody is working", () => {
     await waitFor(() => expect(reachable(screen.getByLabelText("Name"))).toBe(true));
     expect(reachable(late)).toBe(true);
     late.remove();
+  });
+
+  it("asks the server nothing by itself, though the last person known was its own", async () => {
+    const stop = watchOtherTabs({ same: rejoin });
+    const server = await work();
+    session = null;
+    await box();
+    await server.settle();
+    const sent = server.calls.length;
+    void get("/approvals");
+    await polled(server);
+    expect(server.calls.length).toBe(sent);
+    stop();
   });
 
   it("sends nothing and shows nothing new while the box is open, then carries on", async () => {
@@ -492,6 +506,168 @@ describe("the sign-in page and the box", () => {
   });
 });
 
+describe("Back and Forward under the box", () => {
+  it("leave the page, its address and its typing in place, and ask nothing", async () => {
+    window.history.pushState({}, "", "/products");
+    const question = vi.fn();
+    const Guarded = () => {
+      const navigate = useNavigate();
+      useBeforeLeave(question);
+      return <><Work /><button onClick={() => navigate("/vendors")}>Go</button><p data-testid="at">{useLocation().pathname}</p></>;
+    };
+    const server = open({}, Guarded);
+    fireEvent.click(await screen.findByText("Go"));
+    await waitFor(() => expect(screen.getByTestId("at")).toHaveTextContent("/vendors"));
+    type("Name", "Acme");
+    session = null;
+    await box();
+    question.mockClear();
+    const here = window.history.state as unknown;
+    const undone = vi.spyOn(window.history, "go");
+    // Twice, as a person who sees nothing happen does.
+    window.history.back();
+    window.history.back();
+    await waitFor(() => expect(undone).toHaveBeenCalled());
+    await waitFor(() => expect(window.history.state).toEqual(here));
+    await server.settle();
+    expect(window.history.state).toEqual(here);
+    expect(window.location.pathname).toBe("/vendors");
+    expect(question).not.toHaveBeenCalled();
+    expect(screen.getByTestId("at")).toHaveTextContent("/vendors");
+    expect(screen.getByLabelText("Name")).toHaveValue("Acme");
+    await signIn("ann");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByLabelText("Name")).toHaveValue("Acme");
+    window.history.back();
+    await waitFor(() => expect(screen.getByTestId("at")).toHaveTextContent("/products"));
+  });
+
+  it("ask before the browser leaves the console, but not for a fresh load", async () => {
+    await work();
+    const leaving = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    expect(leaving()).toBe(true);
+    session = null;
+    await box();
+    expect(leaving()).toBe(false);
+    noQuestion();
+    expect(leaving()).toBe(true);
+  });
+});
+
+describe("a change of person in another tab", () => {
+  // What the other tab writes, and the event the browser sends this one for it.
+  const other = (id: string) => {
+    localStorage.setItem("og-user", id);
+    window.dispatchEvent(new StorageEvent("storage", { key: "og-user", newValue: id }));
+  };
+  let stop = () => {};
+  beforeEach(() => void (stop = watchOtherTabs({ fresh: () => void fresh(), same: rejoin })));
+  afterEach(() => stop());
+
+  it("stops this one as soon as somebody signs out, and gives it back to the same person", async () => {
+    const server = await work();
+    other("");
+    await box();
+    await server.settle();
+    const sent = server.calls.length;
+    fireEvent.click(screen.getByText("Save"));
+    await polled(server);
+    expect(server.calls.length).toBe(sent);
+    other("u-ann");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByLabelText("Name")).toHaveValue("Acme");
+    expect(server.callsTo("POST", "/vendors")).toHaveLength(0);
+    expect(fresh).not.toHaveBeenCalled();
+  });
+
+  it("holds a save that is pressed before this tab has had the news", async () => {
+    const server = await work();
+    localStorage.setItem("og-user", "");
+    session = bob;
+    fireEvent.click(screen.getByText("Save"));
+    await box();
+    await polled(server);
+    expect(server.callsTo("POST", "/vendors")).toHaveLength(0);
+    other("u-bob");
+    expect(fresh).toHaveBeenCalled();
+    await polled(server);
+    expect(server.callsTo("POST", "/vendors")).toHaveLength(0);
+  });
+
+  it.each([
+    ["the answer is lost", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["nobody is signed in", () => refusal()],
+  ])("stays shut when it is told it is the same person but %s", async (_n, answer) => {
+    const server = await work();
+    other("");
+    await box();
+    server.set("/auth/me", answer);
+    other("u-ann");
+    await polled(server);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(server.callsTo("GET", "/auth/me").length).toBeGreaterThan(1);
+  });
+
+  it("does not take up again while someone is signing in", async () => {
+    const server = await work();
+    other("");
+    await box();
+    let answer!: () => void;
+    server.set("/auth/me", () => new Promise((r) => (answer = () => r(ann))));
+    other("u-ann");
+    await waitFor(() => expect(answer).toBeDefined());
+    localStorage.setItem("og-user", "");
+    answer();
+    await polled(server);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+});
+
+describe("what the other tabs are told", () => {
+  const told = () => localStorage.getItem("og-user");
+
+  it("is that nobody is known, from before a sign-in goes out until who it is has been read", async () => {
+    const during: (string | null)[] = [];
+    let answer: (() => void) | undefined;
+    await work({
+      "POST /auth/login": () => {
+        during.push(told());
+        session = ann;
+        return reply(null, 204);
+      },
+      "/auth/me": () => (session ? (during.length ? new Promise((r) => (answer = () => r(ann))) : ann) : refusal()),
+    });
+    expect(told()).toBe("u-ann");
+    session = null;
+    await signIn("ann");
+    await waitFor(() => expect(answer).toBeDefined());
+    expect(during).toEqual([""]);
+    expect(told()).toBe("");
+    answer!();
+    await waitFor(() => expect(told()).toBe("u-ann"));
+  });
+
+  it("stays that when the answer is lost", async () => {
+    let lost = false;
+    await work({ "/auth/me": () => (lost ? Promise.reject(new TypeError("Failed to fetch")) : signedIn(() => session)({ body: null })) });
+    session = null;
+    const b = within(await box());
+    lost = true;
+    await signIn("bob");
+    expect(await b.findByRole("alert")).toHaveTextContent("could not be reached");
+    expect(told()).toBe("");
+  });
+
+  it("is put back when the sign-in is refused", async () => {
+    await work();
+    session = null;
+    const b = within(await box());
+    await signIn("ann", "wrong");
+    expect(await b.findByRole("alert")).toHaveTextContent("Invalid username or password.");
+    expect(told()).toBe("u-ann");
+  });
+});
+
 describe("signing out", () => {
   const Railed = () => (
     <>
@@ -506,6 +682,13 @@ describe("signing out", () => {
     return server;
   }
   const signOut = () => fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+
+  it("tells the other tabs", async () => {
+    await railed();
+    expect(localStorage.getItem("og-user")).toBe("u-ann");
+    signOut();
+    await waitFor(() => expect(localStorage.getItem("og-user")).toBe(""));
+  });
 
   it("goes to the sign-in page with no box, though the page's reads are refused", async () => {
     const server = await railed();

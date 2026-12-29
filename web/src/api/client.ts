@@ -1,5 +1,5 @@
 import type { paths } from "./paths.gen";
-import { callStarted, gateTurn, pageHeld, refused, signedInAgain, stillIn, unasked } from "../lib/session_gate";
+import { callStarted, gateTurn, heed, pageHeld, refused, signedInAgain, stillIn, unasked } from "../lib/session_gate";
 
 // Typed client over the Huma API. Two auth paths, both accepted by the server: a
 // human signs in with a password and gets an httpOnly session cookie (sent
@@ -143,9 +143,12 @@ async function send(url: string, init: RequestInit): Promise<{ request: Request;
   const again = !mayHaveSaved((init.method ?? "GET").toUpperCase(), url, init.body);
   for (;;) {
     const request = new Request(`${BASE_URL}${url}`, { redirect: "follow", ...init, credentials: "include" });
+    // Another tab may have signed out, or signed somebody else in.
+    if (!passes) heed();
     if (!passes && pageHeld()) {
       await signedInAgain();
       if (!again) return { request, response: notDone() };
+      continue;
     }
     if (!passes && !again && unasked()) return { request, response: notDone() };
     const at = gateTurn();

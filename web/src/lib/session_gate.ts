@@ -23,7 +23,10 @@ export type Person = { id: string; proven: boolean };
 // box is open. out: signed out on purpose.
 type Phase = "in" | "leaving" | "asking" | "out";
 
+// Who is signed in in this browser, for its other tabs: a user id, or NOBODY from
+// a sign-out, or the start of a sign-in, until somebody has been read back.
 const USER_KEY = "og-user";
+export const NOBODY = "";
 
 let person: Person | null = null;
 let phase: Phase = "in";
@@ -68,7 +71,9 @@ function hold(held: boolean) {
 }
 
 function shut() {
+  if (phase === "asking") return;
   phase = "asking";
+  place = depthNow();
   back = new Promise((r) => (release = r));
   hold(true);
 }
@@ -77,9 +82,11 @@ function shut() {
 // go on. It may not when the page is somebody else's.
 export function meet(id: string, proven: boolean): boolean {
   if (person && person.id !== id) return false;
+  // A page that was already going has no news of its own: another tab may know better.
+  const news = !person || phase === "out" || sharedUser() === null;
   person = { id, proven };
   if (phase === "out") phase = "in";
-  share(id);
+  if (news) share(id);
   return true;
 }
 
@@ -154,6 +161,7 @@ export function stillIn(at: number): void {
 export function signedOut(): void {
   phase = "out";
   turn++;
+  share(NOBODY);
 }
 
 // signOut runs the sign-out request, which answers whether the server said the
@@ -171,8 +179,27 @@ export async function signOut(ask: () => Promise<boolean>): Promise<boolean> {
 // share tells this browser's other tabs who is signed in: they hold the same
 // cookie (and the same stored token), so another person's page must not stay up in
 // one of them.
+export const sharedUser = () => localStorage.getItem(USER_KEY);
 export function share(id: string) {
-  if (localStorage.getItem(USER_KEY) !== id) localStorage.setItem(USER_KEY, id);
+  if (sharedUser() !== id) localStorage.setItem(USER_KEY, id);
+}
+
+// What the page does when another tab's news is that it is somebody else's
+// (fresh), or its own person's again (same). The app sets them (index.tsx).
+type Tabs = { fresh: () => void; same: () => void };
+const alone: Tabs = { fresh: () => void loadFresh(), same: () => {} };
+let tabs = alone;
+
+// heed acts on who is signed in, as the other tabs last wrote it. The transport
+// calls it before each request. It fails closed: with nobody known the gate is
+// shut, and only the same person, read back from the server, opens it.
+export function heed(): void {
+  const id = sharedUser();
+  if (!person || phase === "out" || id === null || id === person.id) return;
+  if (id !== NOBODY) {
+    shut();
+    tabs.fresh();
+  } else if (phase === "in") shut();
 }
 
 // loadFresh throws this page away. It never resolves, so nothing after it runs.
@@ -192,22 +219,45 @@ export function noQuestion(): void {
 }
 window.addEventListener("beforeunload", (e) => {
   if (goingFresh) e.stopImmediatePropagation();
+  // The box says that what was typed is still here.
+  else if (pageHeld() && person?.proven) e.preventDefault();
 });
 
-// watchOtherTabs loads the page fresh when somebody else signs in in another
-// tab, or when Back brings a page out of the browser's memory shut or not the
-// signed-in person's. The app calls it once (index.tsx).
-export function watchOtherTabs(fresh: () => void = () => void loadFresh()): () => void {
-  const notOurs = (id: string | null) => !!person && phase !== "out" && id !== null && id !== person.id;
+// Back and Forward do nothing under the box. The browser has moved by the time it
+// says so, so this moves it back to the entry the page was on, by the depth the
+// router stamps on each one. It is added before the router's own listener, which
+// never hears of it: no page changes, and no page asks about its unsaved typing.
+let place: number | undefined;
+const depthNow = () => (window.history.state as { _depth?: number } | null)?._depth;
+window.addEventListener("popstate", (e) => {
+  if (!pageHeld()) return;
+  e.stopImmediatePropagation();
+  if (place === undefined) return;
+  // An entry with no depth is from before the router started, so it is further back.
+  const away = place - (depthNow() ?? place - 1);
+  if (away) window.history.go(away);
+});
+
+// watchOtherTabs follows who the other tabs say is signed in: the page stops when
+// somebody signs out in one of them, loads fresh for somebody else, and goes on for
+// the same person. A page that Back brings out of the browser's memory shut loads
+// fresh. The app calls it once (index.tsx).
+export function watchOtherTabs(on: Partial<Tabs>): () => void {
+  tabs = { ...alone, ...on };
   const onStorage = (e: StorageEvent) => {
-    if (e.key === USER_KEY && notOurs(e.newValue)) fresh();
+    if (e.key !== USER_KEY) return;
+    if (pageHeld() && person && sharedUser() === person.id) tabs.same();
+    else heed();
   };
   const onShow = (e: PageTransitionEvent) => {
-    if (e.persisted && (pageHeld() || notOurs(localStorage.getItem(USER_KEY)))) fresh();
+    if (!e.persisted) return;
+    if (pageHeld()) tabs.fresh();
+    else heed();
   };
   window.addEventListener("storage", onStorage);
   window.addEventListener("pageshow", onShow);
   return () => {
+    tabs = alone;
     window.removeEventListener("storage", onStorage);
     window.removeEventListener("pageshow", onShow);
   };

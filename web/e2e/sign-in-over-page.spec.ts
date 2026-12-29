@@ -12,9 +12,11 @@ test.describe("a session that ends over a half-filled form", () => {
   test.skip(!USER || !PASSWORD, "set OG_E2E_USER/OG_E2E_PASSWORD (run via `make test-e2e`)");
 
   // Opens New vendor, types a name, ends the session and presses Create.
-  async function endWhileTyping(page: Page, name: string) {
-    await signIn(page, { user: USER, password: PASSWORD });
-    await gotoSettled(page, "/web/vendors");
+  async function endWhileTyping(page: Page, name: string, at: { here?: boolean } = {}) {
+    if (!at.here) {
+      await signIn(page, { user: USER, password: PASSWORD });
+      await gotoSettled(page, "/web/vendors");
+    }
     await page.getByRole("button", { name: "New vendor" }).click();
     const form = page.getByRole("dialog", { name: "New vendor" });
     await form.locator("input").first().fill(name);
@@ -53,6 +55,58 @@ test.describe("a session that ends over a half-filled form", () => {
     await expect(form).toHaveCount(0);
     const { namespace, id } = (await (await made).json()) as { namespace: string; id: string };
     expect((await page.request.delete(`/api/v1/vendors/${namespace}/${id}`)).ok()).toBe(true);
+  });
+
+  test("Back under the box leaves the page and the typing in place", async ({ page }) => {
+    await signIn(page, { user: USER, password: PASSWORD });
+    await gotoSettled(page, "/web/products");
+    await page.getByRole("link", { name: /^Vendors/ }).first().click();
+    await page.waitForURL((u) => u.pathname === "/web/vendors");
+    const { form, box } = await endWhileTyping(page, "Still here", { here: true });
+    await page.evaluate(() => {
+      history.back();
+      history.back();
+    });
+    await page.goBack().catch(() => null);
+    await expect.poll(() => new URL(page.url()).pathname).toBe("/web/vendors");
+    await expect(box).toBeVisible();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await signInOver(page, USER!, PASSWORD!);
+    await expect(box).toHaveCount(0);
+    expect(new URL(page.url()).pathname).toBe("/web/vendors");
+    await expect(form.locator("input").first()).toHaveValue("Still here");
+  });
+
+  test("a sign-out stops the other tab, and signing in again there gives it back", async ({ page, context }) => {
+    await signIn(page, { user: USER, password: PASSWORD });
+    await gotoSettled(page, "/web/vendors");
+    await page.getByRole("button", { name: "New vendor" }).click();
+    const form = page.getByRole("dialog", { name: "New vendor" });
+    await form.locator("input").first().fill("In the first tab");
+    const box = page.getByTestId("sign-in-box");
+    const tab = await context.newPage();
+    await gotoSettled(tab, "/web/vendors");
+    // Nothing the first tab asks from here on may go out, so no refusal tells it.
+    const sent: string[] = [];
+    let out = false;
+    page.on("request", (r) => {
+      if (out && r.url().includes("/api/v1/") && !r.url().includes("/auth/")) sent.push(r.url());
+    });
+    await tab.getByRole("button", { name: "Sign out" }).click();
+    await tab.waitForURL((u) => u.pathname.endsWith("/login"));
+    await expect(box).toBeVisible();
+    out = true;
+    // The answer that says who signed in is lost: the first tab stays stopped.
+    await tab.route("**/api/v1/auth/me", (r) => r.abort());
+    await signInOver(tab, USER!, PASSWORD!);
+    await expect(tab.getByRole("alert")).toContainText("could not be reached");
+    await expect(box).toBeVisible();
+    expect(sent).toEqual([]);
+    await tab.unroute("**/api/v1/auth/me");
+    out = false;
+    await signInOver(tab, USER!, PASSWORD!);
+    await expect(box).toHaveCount(0);
+    await expect(form.locator("input").first()).toHaveValue("In the first tab");
   });
 
   test("somebody else gets the page fresh, and no question stops it", async ({ page, browser, baseURL }) => {
