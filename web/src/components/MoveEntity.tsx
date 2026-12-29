@@ -1,5 +1,5 @@
-import { Show, createMemo, createSignal } from "solid-js";
-import { createSaveRun } from "../lib/leave_guard";
+import { Show, createMemo, createSignal, onCleanup } from "solid-js";
+import { createFormSave } from "../lib/leave_guard";
 import { NoAnswerError } from "../api/client";
 import type { JSX } from "@solidjs/web";
 import Button from "./Button";
@@ -80,7 +80,7 @@ export default function MoveEntity(props: {
       const list = props.places.map((o) => (o.value === props.currentPlace ? { ...o, disabled: true, detail: o.detail ? `${o.detail} (current)` : "current" } : o));
       return props.currentPlace ? [{ value: ROOT, label: "No location", detail: "unplaces it" }, ...list] : list;
     }
-    if (m === "system") return (props.systems ?? []).map((o) => (o.value === fromSystem() ? { ...o, disabled: true, detail: o.detail ? `${o.detail} (current)` : "current" } : o));
+    if (m === "system") return (props.systems ?? []).map((o) => (o.value === fromSystem() && !owed() ? { ...o, disabled: true, detail: o.detail ? `${o.detail} (current)` : "current" } : o));
     const list = props.parents.map((o) => (o.value === props.currentParent ? { ...o, disabled: true, detail: o.detail ? `${o.detail} (current)` : "current" } : o));
     return props.currentParent ? [{ value: ROOT, label: "No parent (top level)", detail: "needs a grant over every location" }, ...list] : list;
   });
@@ -108,41 +108,70 @@ export default function MoveEntity(props: {
     return hit ? hit.label : v;
   };
 
-  // The system a move is leaving, for a try after one that already made the
-  // destination the primary (#4184). Otherwise it is the primary as it is now.
-  let leaving: { to: string; from: string } | undefined;
+  // What a half-done move still has to do (#4184): the systems to leave, and
+  // what the component served before the first try, which stays.
+  const [owed, setOwed] = createSignal<{ leave: string[]; had: string[] } | undefined>(undefined);
+  // Cancel forgets the try in flight along with what is owed.
+  let tries = 0;
+  const save = createFormSave();
+  onCleanup(() => void save.tell());
+  const cancel = () => {
+    save.tell();
+    tries++;
+    setOwed(undefined);
+    setOpen(false);
+    reset();
+  };
 
   async function run() {
     const to = dest();
     if (to === null || busy()) return;
     setBusy(true);
     setErr(null);
-    const sent = createSaveRun();
+    const mine = ++tries;
+    const system = mode() === "system";
+    const before = owed();
+    const leave = (before?.leave ?? [fromSystem()]).filter((s) => s && s !== to);
+    const had = before?.had ?? (props.members ?? []).map((m) => m.system_id ?? "");
+    const where = to === ROOT ? (mode() === "place" ? "no location" : "the top level") : labelOf(to);
+    let landed = 0;
     try {
-      const where = to === ROOT ? (mode() === "place" ? "no location" : "the top level") : labelOf(to);
-      if (mode() === "system") {
-        // The slots the component holds where it is leaving, read fresh: a held
-        // slot refuses the leave, and a stale list would fail it halfway.
-        const now = fromSystem();
-        const from = now !== to ? now : leaving?.to === to ? leaving.from : "";
-        leaving = { to, from };
-        const held = from ? (componentSlots(await systemSlots(from)).filter((s) => (s.assigned_to ?? []).length > 0 && heldBy(s, props.members ?? [])).map((s) => s.name)) : [];
-        await applyMembershipSteps(props.id, planSystemMove({ members: props.members ?? [], to, from: from || undefined, toSlot: slot() ?? undefined, fromSlots: held }), (write) => sent.step(write, "the move"));
-        leaving = undefined;
-      } else {
-        const body = mode() === "place" ? { location: to === ROOT ? "" : to } : { parent: to === ROOT ? "" : to };
-        if (props.kind === "component") await moveComponent(props.id, body);
-        else await moveSystem(props.id, body);
-      }
+      await save.run(async (step) => {
+        const counted = async <T,>(write: Promise<T>) => {
+          const done = await step(write, "the move");
+          landed++;
+          return done;
+        };
+        if (system) {
+          // The slots the component holds where it is leaving, read fresh: a
+          // held slot refuses the leave, and a stale list would fail it halfway.
+          const left: { system: string; slots: string[] }[] = [];
+          for (const s of leave) {
+            const slots = componentSlots(await systemSlots(s)).filter((x) => (x.assigned_to ?? []).length > 0 && heldBy(x, props.members ?? []));
+            left.push({ system: s, slots: slots.map((x) => x.name) });
+          }
+          const [first, ...also] = left;
+          const steps = planSystemMove({ members: props.members ?? [], to, from: first?.system ?? "", toSlot: slot() ?? undefined, fromSlots: first?.slots ?? [], also });
+          await applyMembershipSteps(props.id, steps, counted);
+        } else {
+          const body = mode() === "place" ? { location: to === ROOT ? "" : to } : { parent: to === ROOT ? "" : to };
+          if (props.kind === "component") await counted(moveComponent(props.id, body));
+          else await counted(moveSystem(props.id, body));
+        }
+      });
+      setOwed(undefined);
       setDone(`Moved to ${where}.`);
       setOpen(false);
       reset();
       await props.onMoved();
     } catch (e) {
       // In place: the panel stays open under the choice the server refused.
-      setErr(sent.why(e));
+      setErr(save.why(e));
       // Part of it is stored, or may be: show what is.
-      if (sent.landed() || e instanceof NoAnswerError) await props.onPartial();
+      if (landed || e instanceof NoAnswerError) {
+        if (system && mine === tries) setOwed({ leave: [...new Set([...leave, ...(had.includes(to) ? [] : [to])])], had });
+        await props.onPartial();
+      }
     } finally {
       setBusy(false);
     }
@@ -154,7 +183,7 @@ export default function MoveEntity(props: {
         when={open()}
         fallback={
           <span class="flex flex-wrap items-center gap-2">
-            <Button size="sm" onClick={() => { setDone(null); setOpen(true); }}>Move to...</Button>
+            <Button size="sm" onClick={() => { setDone(null); reset(); setOpen(true); }}>Move to...</Button>
             <Show when={done()}>{(d) => <span role="status" class="text-xs text-muted">{d()}</span>}</Show>
           </span>
         }
@@ -180,7 +209,7 @@ export default function MoveEntity(props: {
           <Show when={err()}>{(m) => <p role="alert" class="text-sm text-error">{m()}</p>}</Show>
           <span class="flex gap-2">
             <Button intent="action" size="sm" loading={busy()} disabled={dest() === null} onClick={() => void run()}>Move</Button>
-            <Button reads size="sm" onClick={() => { leaving = undefined; setOpen(false); reset(); }}>Cancel</Button>
+            <Button reads size="sm" onClick={cancel}>Cancel</Button>
           </span>
         </div>
       </Show>

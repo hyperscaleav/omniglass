@@ -32,10 +32,13 @@ type Store = {
   refuse: Set<string>;
   refuseLabel: boolean;
   loseMapping: boolean;
+  // The label is stored, its answer is lost, and nothing can be read after.
+  loseLabel: boolean;
+  down: boolean;
 };
 
 function fake(over: Partial<Store> = {}) {
-  const s: Store = { label: "Help Desk", mappings: [], grants: [], refuse: new Set(), refuseLabel: false, loseMapping: false, ...over };
+  const s: Store = { label: "Help Desk", mappings: [], grants: [], refuse: new Set(), refuseLabel: false, loseMapping: false, loseLabel: false, down: false, ...over };
   const addGrant = (req: Req) => {
     const role = roles.find((r) => r.id === (req.body as { role: string }).role)!.name;
     if (s.refuse.has(role)) return conflict(`no ${role} grant here`);
@@ -49,14 +52,23 @@ function fake(over: Partial<Store> = {}) {
     return reply(null, 204);
   };
   const group = () => ({ id: G, name: "help-desk", label: s.label, member_count: 0, grant_count: s.grants.length });
-  const alice = (): User => ({ id: ALICE, kind: "person", active: true, person: { username: "alice", email: "alice@example.com", label: "Alice Ng" }, grants: s.grants as User["grants"], groups: [] });
+  const alice = (): User => ({ id: ALICE, kind: "person", active: true, person: { username: "alice", email: "alice@example.com", label: s.label }, grants: s.grants as User["grants"], groups: [] });
+  const read = <T,>(body: T): T => (s.down ? lost() : body);
+  const keepLabel = (value: string) => {
+    s.label = value;
+    if (s.loseLabel) {
+      s.loseLabel = false;
+      s.down = true;
+      return lost();
+    }
+  };
   const server = serve({
     "/auth/me": me,
-    "/user-groups": () => ({ groups: [group()] }),
-    "/user-groups/{group}": () => group(),
+    "/user-groups": () => read({ groups: [group()] }),
+    "/user-groups/{group}": () => read(group()),
     "PATCH /user-groups/{group}": (req: Req) => {
       if (s.refuseLabel) return conflict("that label is taken");
-      s.label = (req.body as { label: string }).label;
+      keepLabel((req.body as { label: string }).label);
       return group();
     },
     "/user-groups/{group}/members": { members: [] },
@@ -75,8 +87,12 @@ function fake(over: Partial<Store> = {}) {
     "/user-groups/{group}/grants": () => ({ grants: s.grants }),
     "POST /user-groups/{group}/grants": addGrant,
     "DELETE /user-groups/{group}/grants/{grant}": dropGrant,
-    "/users": () => ({ users: [alice()] }),
-    "/users/{id}": () => alice(),
+    "/users": () => read({ users: [alice()] }),
+    "/users/{id}": () => read(alice()),
+    "PATCH /users/{id}": (req: Req) => {
+      keepLabel((req.body as { label: string }).label);
+      return alice();
+    },
     "/users/{id}/sessions": { sessions: [] },
     "/users/{id}/identity-links": { links: [] },
     "POST /users/{id}/grants": addGrant,
@@ -242,4 +258,25 @@ describe.each(["groups", "users"] as const)("grants on the %s page (#4184)", (pa
     await press(server);
     expect(saved()).toBe(true);
   });
+});
+
+describe("a label typed back after a lost answer the page could not read past (#4184)", () => {
+  for (const page of ["groups", "users"] as const) {
+    it(`is sent (${page})`, async () => {
+      const { s, server } = await open(page, { loseLabel: true });
+      const box = () => (page === "groups" ? screen.getByPlaceholderText("Field Crew") : within(blade()).getByDisplayValue(typed));
+      let typed = "Help Desk";
+      const type = (value: string) => {
+        fireEvent.input(box(), { target: { value } });
+        typed = value;
+      };
+      type("Service Desk");
+      await press(server);
+      expect(s.label).toBe("Service Desk");
+      s.down = false;
+      type("Help Desk");
+      await press(server);
+      expect(s.label).toBe("Help Desk");
+    });
+  }
 });

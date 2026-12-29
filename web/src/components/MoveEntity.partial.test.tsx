@@ -4,6 +4,7 @@ import { reply, serve, type Req } from "../testing/server";
 import MoveEntity from "./MoveEntity";
 import { pickInPicker } from "./ui/Picker.testkit";
 import type { Member } from "../lib/members";
+import { clearToasts, toasts } from "../lib/toast";
 import { createSignal, flush } from "solid-js";
 
 // A move to another system is several calls (#4184). Refused part way, the
@@ -89,4 +90,88 @@ describe("MoveEntity refused part way (#4184)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Move" }));
     await waitFor(() => expect(held.map((m) => m.system_id)).toEqual(["sys-a", "sys-b"]));
   });
+
+  // A fake of the component's memberships. `refused` names "add:sys" or
+  // "remove:sys" the server will not do.
+  function fleet(first: Member[]) {
+    const state = { held: first, refused: new Set<string>() };
+    const no = () => reply({ title: "Conflict", status: 409, detail: "not now" }, 409);
+    const server = serve({
+      "/systems/{name}/slots": { slots: [] },
+      "PUT /systems/{name}/members/{component}": (req: Req) => {
+        if (state.refused.has(`add:${req.params.name}`)) return no();
+        state.held = [...state.held, member(req.params.name, false)];
+        return reply(null, 204);
+      },
+      "POST /systems/{name}/members/{component}:setPrimary": (req: Req) => {
+        state.held = state.held.map((m) => ({ ...m, primary: m.system_id === req.params.name }));
+        return reply(null, 204);
+      },
+      "DELETE /systems/{name}/members/{component}": (req: Req) => {
+        if (state.refused.has(`remove:${req.params.name}`)) return no();
+        state.held = state.held.filter((m) => m.system_id !== req.params.name);
+        return reply(null, 204);
+      },
+    });
+    const [members, setMembers] = createSignal(state.held);
+    const reread = () => void setMembers(state.held);
+    render(() => (
+      <MoveEntity kind="component" id="c1" places={[]} parents={[]} onMoved={reread} onPartial={reread} members={members()}
+        systems={[{ value: "sys-a", label: "Room A" }, { value: "sys-b", label: "Room B" }, { value: "sys-c", label: "Room C" }]} />
+    ));
+    const ids = () => state.held.map((m) => m.system_id).sort();
+    const move = async (to?: string) => {
+      if (to) await pickInPicker(screen.getByRole("combobox", { name: "Destination" }), to);
+      fireEvent.click(screen.getByRole("button", { name: "Move" }));
+      await server.settle();
+    };
+    const openPanel = () => {
+      fireEvent.click(screen.getByRole("button", { name: "Move to..." }));
+      fireEvent.click(screen.getByRole("radio", { name: "Another system" }));
+    };
+    openPanel();
+    return { state, server, ids, move, openPanel };
+  }
+
+  it("a half-done move, then a different system, leaves both the old ones", async () => {
+    const f = fleet([member("sys-a", true)]);
+    f.state.refused.add("remove:sys-a");
+    await f.move("Room B");
+    f.state.refused.clear();
+    await f.move("Room C");
+    await waitFor(() => expect(f.ids()).toEqual(["sys-c"]));
+  });
+
+  it("keeps a system it also served before the move started", async () => {
+    const f = fleet([member("sys-a", true), member("sys-b", false)]);
+    f.state.refused.add("remove:sys-a");
+    await f.move("Room B");
+    f.state.refused.clear();
+    await f.move("Room C");
+    await waitFor(() => expect(f.ids()).toEqual(["sys-b", "sys-c"]));
+  });
+
+  it("can pick the half-moved system again after another is refused", async () => {
+    const f = fleet([member("sys-a", true)]);
+    f.state.refused.add("remove:sys-a");
+    await f.move("Room B");
+    f.state.refused.add("add:sys-c");
+    await f.move("Room C");
+    f.state.refused.clear();
+    await f.move("Room B");
+    await waitFor(() => expect(f.ids()).toEqual(["sys-b"]));
+  });
+
+  for (const how of ["the panel is cancelled", "the form is left"]) {
+    it(`says a refusal that lands after ${how}`, async () => {
+      clearToasts();
+      const f = fleet([member("sys-a", true)]);
+      f.state.refused.add("remove:sys-a");
+      await pickInPicker(screen.getByRole("combobox", { name: "Destination" }), "Room B");
+      fireEvent.click(screen.getByRole("button", { name: "Move" }));
+      if (how === "the form is left") cleanup();
+      else fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(toasts().map((t) => t.title)).toEqual(["Part of your change was saved."]));
+    });
+  }
 });

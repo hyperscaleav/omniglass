@@ -7,6 +7,8 @@
 // null), never as undefined: undefined is a field the form does not state at
 // all, and is left out.
 
+import { NoAnswerError } from "../api/client";
+
 // changedFields is the part of `saved` that differs from `opened`.
 export function changedFields<T extends object>(opened: T, saved: T): Partial<T> {
   const out: Partial<T> = {};
@@ -36,4 +38,32 @@ export function landedOf<T extends object>(tried: Partial<T>, now: T): Partial<T
   const out: Partial<T> = {};
   for (const k of Object.keys(tried) as (keyof T)[]) if (sameValue(tried[k], now[k])) out[k] = tried[k];
   return out;
+}
+
+// createUnsure keeps the fields of a write that got no answer. The server may
+// hold what was sent or what was there before, and the page may not have read
+// it since, so those fields are sent again whatever the form last knew.
+export function createUnsure() {
+  const fields = new Set<string>();
+  return {
+    changed<T extends object>(opened: T, saved: T): Partial<T> {
+      const known = { ...opened } as Record<string, unknown>;
+      fields.forEach((f) => (known[f] = undefined));
+      return changedFields(known as T, saved);
+    },
+    has: (field: string) => fields.has(field),
+    async sent<R>(names: string[], write: Promise<R>): Promise<R> {
+      try {
+        const done = await write;
+        names.forEach((f) => fields.delete(f));
+        return done;
+      } catch (e) {
+        if (e instanceof NoAnswerError) names.forEach((f) => fields.add(f));
+        throw e;
+      }
+    },
+    // A read showed it stored as sent.
+    read: (landed: object) => Object.keys(landed).forEach((f) => fields.delete(f)),
+    clear: () => fields.clear(),
+  };
 }

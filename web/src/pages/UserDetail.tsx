@@ -1,6 +1,6 @@
 import { changing } from "../lib/read_only";
 import { entityLabel } from "../lib/entities";
-import { changedFields, hasChanges, landedOf } from "../lib/changes";
+import { hasChanges, landedOf, createUnsure } from "../lib/changes";
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { query, useSearchParams } from "@solidjs/router";
@@ -128,9 +128,11 @@ export function UserDetail(props: { id: string }) {
   // Seed the profile inputs from the user when edit mode opens.
   // The fields as the form opened, which a save compares with (#4182).
   let opened = { username: "", label: "", email: "" };
+  const unsure = createUnsure();
   createEffect(() => edit.editing(), (isEditing) => {
     if (isEditing) {
       const h = p()?.person;
+      unsure.clear();
       opened = { username: h?.username ?? "", label: h?.label ?? "", email: h?.email ?? "" };
       setUsername(opened.username);
       setLabel(opened.label);
@@ -188,11 +190,11 @@ export function UserDetail(props: { id: string }) {
     save: async (step) => {
       setActErr(null);
       const wire = (f: typeof opened) => ({ username: f.username.trim(), label: f.label.trim(), email: f.email.trim() });
-      const patch: UpdateUser = p()?.person ? changedFields(wire(opened), wire({ username: username(), label: label(), email: email() })) : {};
+      const patch: UpdateUser = p()?.person ? unsure.changed(wire(opened), wire({ username: username(), label: label(), email: email() })) : {};
       // The word on screen for each field.
       const said: Record<string, string> = { username: "the username", label: "the name", email: "the email" };
       try {
-        if (hasChanges(patch)) await step(updateUser(props.id, patch), Object.keys(patch).map((k) => said[k]));
+        if (hasChanges(patch)) await step(unsure.sent(Object.keys(patch), updateUser(props.id, patch)), Object.keys(patch).map((k) => said[k]));
         // What landed is what a retry compares with, should the grants fail.
         Object.assign(opened, patch);
         await grantCommit(step);
@@ -200,7 +202,9 @@ export function UserDetail(props: { id: string }) {
         // Show what is stored now. The slot says why beside Save (SaveError).
         await revalidated(USERS_KEY);
         const h = p()?.person;
-        Object.assign(opened, landedOf(patch as Partial<typeof opened>, { username: h?.username ?? "", label: h?.label ?? "", email: h?.email ?? "" }));
+        const landed = landedOf(patch as Partial<typeof opened>, { username: h?.username ?? "", label: h?.label ?? "", email: h?.email ?? "" });
+        unsure.read(landed);
+        Object.assign(opened, landed);
         throw e; // keep edit mode open for a retry
       }
       await revalidated(USERS_KEY);

@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, flush } from "solid-js";
-import { changedFields, hasChanges, landedOf } from "../lib/changes";
+import { hasChanges, landedOf, createUnsure } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { revalidate } from "@solidjs/router";
 import { revalidated, useRead } from "../lib/read";
@@ -61,9 +61,10 @@ import { createFormActions } from "../lib/formactions";
 // fixed order: Identity, Classification, Placement, the kind's panels, Tags.
 // Every field keeps its own gate: editing begins on <kind>:update, the name
 // stays read-only without <kind>:rename, the location's parent mover needs
-// <kind>:move. One save model: the update PATCH first, the move second, the
-// rename LAST (it alone can 409 past the advisory precheck; last means a
-// refusal leaves the rest saved), the invalidation in a finally.
+// <kind>:move. One save model: a system or a component sends the rename first,
+// so a refused name leaves the rest as it was; a location sends its type and
+// its move before the rename, since they decide which names are taken. A save
+// refused part way says what landed, and reads again in a finally.
 //
 // The kind panels (slots, properties, reconciliation, reachability, alarms)
 // wire their drills through the ambient blade stack (useBlades), so any host
@@ -215,6 +216,13 @@ export default function EntityForm(props: {
   const [addedMembers, setAddedMembers] = createSignal<ReadonlySet<string>>(new Set());
   const memberList = () => memberships.data ?? [];
   const serverPrimary = () => memberList().find((m) => m.primary)?.system_id ?? "";
+  // A staged add that is stored now is no longer staged (#4184).
+  createEffect(memberList, (list) => {
+    setAddedMembers((prev) => {
+      const next = [...prev].filter((id) => !list.some((m) => m.system_id === id));
+      return next.length === prev.size ? prev : new Set(next);
+    });
+  });
   // Membership is its own verb (system:update on the system AND component:update
   // on the component, the same pair the create form's System field needs), and
   // the picker offers only systems the caller's update scope reaches.
@@ -248,6 +256,7 @@ export default function EntityForm(props: {
     parent: (rec.parent_id as string) ?? "",
   });
   let opened = fieldsOf({});
+  const unsure = createUnsure();
   // What the server has taken of a staged membership change is unstaged.
   const forget = (s: MembershipStep) => {
     const without = (set: ReadonlySet<string>) => new Set([...set].filter((id) => id !== s.system));
@@ -313,6 +322,7 @@ export default function EntityForm(props: {
       setName(r.name);
       const rec = row()!;
       opened = fieldsOf(rec);
+      unsure.clear();
       if (props.kind === "system") {
         setStandard((rec.standard as string) ?? "");
         setSystemType((rec.system_type as string) ?? "");
@@ -336,10 +346,11 @@ export default function EntityForm(props: {
       const r = raw();
       if (!r) return;
       const wanted = name().trim();
-      // Not again when the row already reads it: a lost answer may have saved.
-      const renamed = canRename() && wanted !== opened.name && wanted !== r.name;
+      // Compared with what was written, never with the row: after a failed read
+      // the row is older than the last write (#4184).
+      const renamed = canRename() && (wanted !== opened.name || unsure.has("name"));
       const parent = parentName();
-      const moved = props.kind === "location" && canMove() && parent !== initialParent() && parent !== ((row()!.parent_id as string) ?? "");
+      const moved = props.kind === "location" && canMove() && (parent !== initialParent() || unsure.has("parent"));
       // Addressed by uuid throughout (#627): a duplicate name in another
       // placement is legal, and the route carries the id a rename never moves.
       const update = (props.kind === "system" ? updateSystem : props.kind === "location" ? updateLocation : updateComponent) as (id: string, body: object) => Promise<unknown>;
@@ -350,14 +361,14 @@ export default function EntityForm(props: {
       const patch = async (changed: Partial<typeof opened>) => {
         if (!hasChanges(changed)) return;
         Object.assign(tried, changed);
-        await step(update(r.id, changed), Object.keys(changed).map((k) => said[k]));
+        await step(unsure.sent(Object.keys(changed), update(r.id, changed)), Object.keys(changed).map((k) => said[k]));
         // What landed is what a retry compares with, should a later step fail.
         Object.assign(opened, changed);
       };
       const rename = async () => {
         if (!renamed) return;
         tried.name = wanted;
-        await step(rewrite(r.id, wanted), "the new name");
+        await step(unsure.sent(["name"], rewrite(r.id, wanted)), "the new name");
         opened.name = wanted;
       };
       let ok = false;
@@ -367,14 +378,14 @@ export default function EntityForm(props: {
         // names are taken where it lands.
         if (props.kind === "system") {
           await rename();
-          await patch(changedFields(
+          await patch(unsure.changed(
             { label: opened.label, standard_id: opened.standard_id, system_type_id: opened.system_type_id },
             { label: pen.value(), standard_id: standard(), system_type_id: systemType() },
           ));
         } else if (props.kind === "location") {
           // With a new name in hand the label waits for it.
           const first = renamed ? [] : (["label"] as const);
-          await patch(changedFields(
+          await patch(unsure.changed(
             { location_type: opened.location_type, ...(first.length ? { label: opened.label } : {}) },
             { location_type: locationType(), ...(first.length ? { label: pen.value() } : {}) },
           ));
@@ -382,18 +393,19 @@ export default function EntityForm(props: {
           // a name would 409 on the legal duplicate.
           if (moved) {
             tried.parent = parent;
-            await step(moveLocation(r.id, parent), "the new parent");
+            await step(unsure.sent(["parent"], moveLocation(r.id, parent)), "the new parent");
             setInitialParent(parent);
           }
           await rename();
-          await patch(changedFields({ label: opened.label }, { label: pen.value() }));
+          await patch(unsure.changed({ label: opened.label }, { label: pen.value() }));
         } else {
           await rename();
-          await patch(changedFields({ label: opened.label }, { label: pen.value() }));
+          await patch(unsure.changed({ label: opened.label }, { label: pen.value() }));
           // Membership is its own verb, not a field on the patch.
           if (mayWriteMembership()) {
-            for (const s of planMembershipChanges(memberList(), primaryDraft(), removedMembers(), addedMembers())) {
-              await applyMembershipSteps(r.id, [s], (write) => step(write, "the systems"));
+            const held = unsure.has("primary") ? memberList().map((m) => ({ ...m, primary: false })) : memberList();
+            for (const s of planMembershipChanges(held, primaryDraft(), removedMembers(), addedMembers())) {
+              await applyMembershipSteps(r.id, [s], (write) => step(s.op === "setPrimary" ? unsure.sent(["primary"], write) : write, "the systems"));
               done.push(() => forget(s));
             }
           }
@@ -412,6 +424,7 @@ export default function EntityForm(props: {
         const now = row();
         if (!ok && now) {
           const landed = landedOf(tried, fieldsOf(now));
+          unsure.read(landed);
           Object.assign(opened, landed);
           if (landed.parent !== undefined) setInitialParent(landed.parent);
         }

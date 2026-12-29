@@ -1,5 +1,5 @@
 import { entityLabel } from "../lib/entities";
-import { changedFields, hasChanges, landedOf } from "../lib/changes";
+import { hasChanges, landedOf, createUnsure } from "../lib/changes";
 import { createEffect, createMemo, createSignal, Show } from "solid-js";
 import { query, useSearchParams } from "@solidjs/router";
 import { revalidated, useRead } from "../lib/read";
@@ -81,8 +81,10 @@ export function GroupDetail(props: { id: string }) {
   // group data, so a background refetch does not clobber in-progress edits).
   // The fields as the form opened, which a save compares with (#4182).
   let opened = { label: "", description: "" };
+  const unsure = createUnsure();
   createEffect(() => edit.editing(), (isEditing) => {
     if (isEditing) {
+      unsure.clear();
       opened = { label: group.data?.label ?? "", description: group.data?.description ?? "" };
       setLabel(opened.label);
       setDescription(opened.description);
@@ -140,11 +142,11 @@ export function GroupDetail(props: { id: string }) {
       setErr(null);
       // An emptied field is sent empty, which clears it (#4183).
       const wire = (f: typeof opened) => ({ label: f.label.trim(), description: f.description.trim() });
-      const changed = changedFields(wire(opened), wire({ label: label(), description: description() }));
+      const changed = unsure.changed(wire(opened), wire({ label: label(), description: description() }));
       // What the server has taken is unstaged, so the next Save sends the rest.
       const done: (() => void)[] = [];
       try {
-        if (hasChanges(changed)) await step(updateGroup(props.id, changed), Object.keys(changed).map((k) => `the ${k}`));
+        if (hasChanges(changed)) await step(unsure.sent(Object.keys(changed), updateGroup(props.id, changed)), Object.keys(changed).map((k) => `the ${k}`));
         // What landed is what a retry compares with, should a later step fail.
         Object.assign(opened, changed);
         const [people, maps] = [memberMerge(), mappingMerge()];
@@ -166,7 +168,9 @@ export function GroupDetail(props: { id: string }) {
         await revalidated(GROUPS_KEY);
         done.forEach((forget) => forget());
         const now = { label: group.data?.label ?? "", description: group.data?.description ?? "" };
-        Object.assign(opened, landedOf(changed, now));
+        const landed = landedOf(changed, now);
+        unsure.read(landed);
+        Object.assign(opened, landed);
         throw e; // keep edit mode open so the operator can retry
       }
       await revalidated(GROUPS_KEY);
