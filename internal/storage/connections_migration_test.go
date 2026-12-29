@@ -17,9 +17,9 @@ import (
 // server did, and compare what the move and its undo leave.
 
 const (
-	connectionTablesVersion = "20261229014400"
-	connectionMoveVersion   = "20261229014402"
-	connectionMoveFile      = "migrations/20261229014402_connection_backfill.sql"
+	connectionTablesVersion = "20261229143600"
+	connectionMoveVersion   = "20261229143602"
+	connectionMoveFile      = "migrations/20261229143602_connection_backfill.sql"
 )
 
 // oldLinks fills component_dependency on a database below the move: ten
