@@ -1,6 +1,7 @@
 package storage_test
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -392,16 +393,40 @@ func TestAnAlarmOpensWhileItsRuleIsWritten(t *testing.T) {
 			}
 			wrote := make(chan error, 1)
 			go func() { wrote <- c.write(r) }()
-			for waiting, tries := false, 0; !waiting; tries++ {
-				if err := hold.QueryRow(r.ctx, `select exists (select 1 from pg_locks where relation = 'audit_log'::regclass and not granted)`).Scan(&waiting); err != nil || tries > 500 {
+			writer := 0
+			for tries := 0; writer == 0; tries++ {
+				if err := hold.QueryRow(r.ctx, `select coalesce(max(pid), 0) from pg_locks where relation = 'audit_log'::regclass and not granted
+					and database = (select oid from pg_database where datname = current_database())`).Scan(&writer); err != nil || tries > 3000 {
 					t.Fatalf("the write never reached its audit row: %v", err)
 				}
 				time.Sleep(10 * time.Millisecond)
 			}
-			// Freed after a while, so an alarm that waits fails here and not at the suite's limit.
-			free := time.AfterFunc(5*time.Second, func() { _ = hold.Rollback(r.ctx) })
+			// The locks say whether the alarm waits, not the clock. One that does is let go.
+			watch, err := pgx.Connect(r.ctx, r.dsn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { watch.Close(context.Background()) })
+			opened, waited := make(chan struct{}), make(chan bool, 1)
+			go func() {
+				for {
+					select {
+					case <-opened:
+						waited <- false
+						return
+					case <-time.After(10 * time.Millisecond):
+					}
+					var behind bool
+					if err := watch.QueryRow(r.ctx, `select exists (select 1 from pg_stat_activity where $1 = any(pg_blocking_pids(pid)))`, writer).Scan(&behind); err != nil || behind {
+						_ = hold.Rollback(r.ctx)
+						waited <- true
+						return
+					}
+				}
+			}()
 			display := r.noSignal(t, "display-1")
-			if !free.Stop() {
+			close(opened)
+			if <-waited {
 				t.Error("the alarm waited for the rule's write")
 			} else if err := hold.Rollback(r.ctx); err != nil {
 				t.Fatal(err)
