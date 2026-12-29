@@ -204,7 +204,7 @@ func registerDashboardRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 			"A document that is not valid is a 422 that names the field of each problem. The shape is checked first and what it says second, so fixing one round can bring out another. " +
 			"A schema_version this server does not know is refused before anything else is read. " +
 			"What a binding or a variable names is not looked up, so a dashboard may name a component that does not exist yet, or one you cannot see. " +
-			"A taken name is a 409. Audited. Gated by dashboard:create on an all-scope grant, since everybody sees what you make.",
+			"A taken name is a 409. Audited. Gated by dashboard:create.",
 	}, "dashboard", "create"), checkDashboardVersion, func(ctx context.Context, in *createDashboardInput) (*dashboardOutput, error) {
 		if problems := dashboardProblems(in.Body.Variables, in.Body.Widgets); len(problems) > 0 {
 			return nil, huma.Error422UnprocessableEntity("validation failed", problems...)
@@ -234,7 +234,7 @@ func registerDashboardRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Description: "Changes a dashboard's label, description, variables or widgets, sent as JSON or as YAML. A field left out stays as it is; a list you send replaces the whole list. " +
 			"To replace a list, send the revision you read and the schema_version it is written in: if somebody has changed the dashboard since, nothing is written and the answer is a 409. " +
 			"The dashboard is checked as it would be after the change, and one that would not be valid is a 422 that names the field of each problem. " +
-			"Its name and template_ref are fixed at creation. One Omniglass ships is read-only (409). Audited. Gated by dashboard:update on an all-scope grant.",
+			"Its name and template_ref are fixed at creation. One Omniglass ships is read-only (409). Audited. Gated by dashboard:update.",
 	}, "dashboard", "update"), checkDashboardVersion, func(ctx context.Context, in *updateDashboardInput) (*dashboardOutput, error) {
 		b := in.Body
 		write, err := resolveUpdateMask(b.UpdateMask, dashboardPatchFields, updatemask.Fields{
@@ -286,7 +286,7 @@ func registerDashboardRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Description: "Changes one widget of a dashboard by its id, sent as JSON or as YAML, and leaves every other widget alone. A field left out stays as it is, so moving a widget takes only its grid. " +
 			"Two people changing two widgets at once both keep their change. The answer is the whole dashboard. " +
 			"It needs no revision, since it replaces nothing it does not name. To add or remove a widget, send the dashboard's whole widget list. An id the dashboard does not have is a 404. " +
-			"One Omniglass ships is read-only (409). Audited. Gated by dashboard:update on an all-scope grant.",
+			"One Omniglass ships is read-only (409). Audited. Gated by dashboard:update.",
 	}, "dashboard", "update"), nil, func(ctx context.Context, in *updateDashboardWidgetInput) (*dashboardOutput, error) {
 		b := in.Body
 		write, err := resolveUpdateMask(b.UpdateMask, dashboardWidgetPatchFields, updatemask.Fields{
@@ -350,7 +350,7 @@ func registerDashboardRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Path:          "/dashboards/{namespace}/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a dashboard",
-		Description:   "Removes a dashboard. One Omniglass ships is read-only (409). Audited. Gated by dashboard:delete on an all-scope grant.",
+		Description:   "Removes a dashboard. One Omniglass ships is read-only (409). Audited. Gated by dashboard:delete.",
 	}), "dashboard", "delete"), func(ctx context.Context, in *dashboardRefInput) (*struct{}, error) {
 		if err := gw.DeleteDashboard(ctx, actorID(ctx), in.Name, a.scopeFor(ctx, "dashboard", "delete")); err != nil {
 			return nil, mapDashboardErr(err)

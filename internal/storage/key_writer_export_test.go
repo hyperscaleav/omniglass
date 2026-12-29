@@ -32,6 +32,8 @@ var SampleWritePaths = map[string][]writerclass.Writer{
 	"writeSystemRuleEvent":  {writerclass.EventRule},
 	"writeRuleEvents":       {writerclass.EventRule},
 	"writeSystemRuleEvents": {writerclass.EventRule},
+	"writeHandAlarmEvent":   {writerclass.HandAlarm},
+	"LandSeededAlarms":      {writerclass.EventRule},
 }
 
 // WriteMetricAsRule writes evs through the metric sample path as the calc rule
@@ -72,7 +74,7 @@ func (p *PG) WriteRuleEvent(ctx context.Context, ruleID, eventType, componentID,
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	r := EventRule{ID: ruleID, Name: "test-rule", SampleKey: "video-input", Version: 1}
-	if err := writeRuleEvent(ctx, tx, r, eventType, &Component{ID: componentID, Name: "test"}, instance, "", transitionSample{}, clearCause{}); err != nil {
+	if err := writeRuleEvent(ctx, tx, r, eventType, &Component{ID: componentID, Name: "test"}, instance, "", transitionSample{}, clearCause{}, eventMark{}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -86,7 +88,7 @@ func (p *PG) WriteSystemRuleEvent(ctx context.Context, eventType, systemID strin
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err := writeSystemRuleEvent(ctx, tx, &SystemEventRule{Name: "test-rule"}, eventType, systemID, "", nil, ""); err != nil {
+	if err := writeSystemRuleEvent(ctx, tx, &SystemEventRule{Name: "test-rule"}, eventType, systemID, "", nil, "", eventMark{}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

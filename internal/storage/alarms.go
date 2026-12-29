@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
 
 // The alarm write side. An alarm is component-local and impairs it wholesale
@@ -431,7 +432,11 @@ func (p *PG) RaiseAlarm(ctx context.Context, actorID, componentName string, spec
 		return nil, err
 	}
 
-	a, err := p.raiseAlarmTx(ctx, tx, actorID, component, spec, nil)
+	message := spec.Message
+	if message == "" {
+		message = spec.DedupKey
+	}
+	a, _, err := p.raiseAlarmTx(ctx, tx, actorID, component, spec, nil, handOpening(ctx, tx, actorID, component.ID, message))
 	if err != nil {
 		return nil, err
 	}
@@ -444,9 +449,11 @@ func (p *PG) RaiseAlarm(ctx context.Context, actorID, componentName string, spec
 // raiseAlarmTx is RaiseAlarm's body inside a transaction the caller owns: the
 // hand raise and the rule evaluator (#919) raise through the same guarded
 // conditional insert, audit row and health recompute. ruleID names the rule
-// that raised it, nil for a hand raise. A raise that lands on an open alarm
-// of the same dedup key returns that alarm and writes nothing.
-func (p *PG) raiseAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, component *Component, spec AlarmSpec, ruleID *string) (*Alarm, error) {
+// that raised it, nil for a hand raise, and opening the event that opens it
+// (#4196), written after the alarm and before its cause is chosen. A raise that
+// lands on an open alarm of the same dedup key returns that alarm and false, and
+// writes nothing.
+func (p *PG) raiseAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, component *Component, spec AlarmSpec, ruleID *string, opening alarmOpening) (*Alarm, bool, error) {
 	if spec.DedupKey == "" {
 		// The message is the dedup key when the raiser supplies no
 		// explicit key (ADR-0075): the same message re-raised is the
@@ -464,12 +471,13 @@ func (p *PG) raiseAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, compon
 	// its name (#557).
 	a := Alarm{ComponentID: component.ID, ComponentName: component.Name, Severity: spec.Severity,
 		Message: spec.Message, DedupKey: spec.DedupKey, RaisedByRuleID: ruleID}
+	var eventID int64
 	err := tx.QueryRow(ctx, `
-		insert into alarm (component_id, severity, message, dedup_key, raised_by_rule_id)
-		values ($1::uuid, $2, $3, coalesce(nullif($4, ''), gen_random_uuid()::text), $5::uuid)
+		insert into alarm (component_id, severity, message, dedup_key, raised_by_rule_id, opening_event_id)
+		values ($1::uuid, $2, $3, coalesce(nullif($4, ''), gen_random_uuid()::text), $5::uuid, coalesce(nullif($6::bigint, 0), `+nextEventIDSQL+`))
 		on conflict (component_id, dedup_key) where cleared_at is null do nothing
-		returning id, raised_at, dedup_key`,
-		component.ID, spec.Severity, spec.Message, spec.DedupKey, ruleID).Scan(&a.ID, &a.RaisedAt, &a.DedupKey)
+		returning id, raised_at, dedup_key, opening_event_id`,
+		component.ID, spec.Severity, spec.Message, spec.DedupKey, ruleID, opening.eventID).Scan(&a.ID, &a.RaisedAt, &a.DedupKey, &eventID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// The severity names a level in the catalog (#917). A raise that
 		// lands on an open alarm's dedup key inserts nothing, so the foreign
@@ -477,10 +485,10 @@ func (p *PG) raiseAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, compon
 		// raise costs no extra statement.
 		var known bool
 		if err := tx.QueryRow(ctx, `select exists (select 1 from severity_level where name = $1)`, spec.Severity).Scan(&known); err != nil {
-			return nil, fmt.Errorf("storage: check alarm severity: %w", err)
+			return nil, false, fmt.Errorf("storage: check alarm severity: %w", err)
 		}
 		if !known {
-			return nil, ErrAlarmSeverity
+			return nil, false, ErrAlarmSeverity
 		}
 		existing, gerr := scanAlarm(tx.QueryRow(ctx, `
 			select `+alarmCols+`
@@ -488,16 +496,21 @@ func (p *PG) raiseAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, compon
 			where a.component_id = $1::uuid
 			  and a.dedup_key = $2 and a.cleared_at is null`, component.ID, spec.DedupKey))
 		if gerr != nil {
-			return nil, fmt.Errorf("storage: read existing open alarm on %q: %w", component.Name, gerr)
+			return nil, false, fmt.Errorf("storage: read existing open alarm on %q: %w", component.Name, gerr)
 		}
-		return existing, nil
+		return existing, false, nil
 	}
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23503" && pgErr.ConstraintName == "alarm_severity_fkey" {
-		return nil, ErrAlarmSeverity
+		return nil, false, ErrAlarmSeverity
 	}
 	if err != nil {
-		return nil, fmt.Errorf("storage: insert alarm on %q: %w", component.Name, err)
+		return nil, false, fmt.Errorf("storage: insert alarm on %q: %w", component.Name, err)
+	}
+	if opening.write != nil {
+		if err := opening.write(a.ID, eventID); err != nil {
+			return nil, false, err
+		}
 	}
 
 	// Correlation (#3100): an upstream's outage explains the new alarm, and
@@ -509,23 +522,23 @@ func (p *PG) raiseAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, compon
 	// alarm rows are held (#3102). The sweep recomputes them.
 	roots, err := rootRoundTx(ctx, tx, []string{a.ID}, true)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	a.RootAlarmID = roots[a.ID]
 	if err := writeAlarmAudit(ctx, tx, actorID, "create", a.ID, nil, a); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	// The component is in hand: its chain without a second lookup.
 	if err := p.recomputeChain(ctx, tx, []ownerRef{{ID: component.ID, Name: component.Name}}, nil, nil); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	// The raise's notifications, in its transaction (#618): a hand raise
 	// and a rule's raise both pass here, and a re-raise that landed on an
 	// open alarm returned above, so each opened alarm notifies once.
 	if err := p.queueNotificationsTx(ctx, tx, component.ID, a.ID, TransitionRaised); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return &a, nil
+	return &a, true, nil
 }
 
 // ClearAlarm marks an active alarm cleared and recomputes health in the same
@@ -559,15 +572,26 @@ func (p *PG) ClearAlarm(ctx context.Context, actorID, componentName, alarmID str
 	}
 
 	var cleared time.Time
-	var dedupKey, root string
+	var dedupKey, root, message string
+	var ruleID *string
+	var opened bool
 	if err := tx.QueryRow(ctx, `
 		update alarm set cleared_at = now(), updated_at = now()
 		where id = $1 and component_id = $2::uuid and cleared_at is null
-		returning cleared_at, dedup_key, `+causedRootSQL, alarmID, component.ID).Scan(&cleared, &dedupKey, &root); err != nil {
+		returning cleared_at, dedup_key, `+causedRootSQL+`, coalesce(nullif(message, ''), dedup_key), raised_by_rule_id::text, opening_event_id is not null`,
+		alarmID, component.ID).Scan(&cleared, &dedupKey, &root, &message, &ruleID, &opened); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrAlarmNotFound
 		}
 		return fmt.Errorf("storage: clear alarm %s: %w", alarmID, err)
+	}
+	// The clear of an alarm a person raised writes its closing event (#4196). A
+	// rule's alarm has the rule's own, and one raised before alarms had events
+	// has no start to close.
+	if opened && handRaised(ruleID, dedupKey) {
+		if err := writeHandAlarmEvent(ctx, tx, writerclass.AlarmCleared, actorID, component.ID, alarmID, message, 0); err != nil {
+			return err
+		}
 	}
 	// Both images, and the dedup key: an alarm's audit rows outlive it (#1339).
 	image := map[string]any{"component": component.Name, "dedup_key": dedupKey, "cleared_at": cleared}

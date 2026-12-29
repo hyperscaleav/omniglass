@@ -159,8 +159,8 @@ func (a *authenticator) calcBindingGate(ctx context.Context, c calcCatalog, poin
 	if !a.allows(ctx, "rule", "read") {
 		return huma.Error403Forbidden("binding a calc rule takes rule:read")
 	}
-	if !a.allows(ctx, point, "update") {
-		return huma.Error403Forbidden("binding a calc rule to a " + point + " takes " + point + ":update")
+	if err := a.requireAt(ctx, "binding a calc rule to a "+point+" takes "+point+":update", point, "update"); err != nil {
+		return err
 	}
 	if point == c.broad && !a.scopeFor(ctx, c.owner, "update").All {
 		return huma.Error403Forbidden("binding a calc rule to a " + point + " reaches every " + c.owner + " of it, so it takes an all-scope grant")

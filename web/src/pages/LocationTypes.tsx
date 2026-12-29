@@ -301,7 +301,7 @@ function LocationTypeBladeBody(p: { id: string }): JSX.Element {
         ? { label: "Delete", tone: "danger" as const, onClick: removeType }
         : undefined;
     },
-    locked: () => catalogLock(row(), me.data, "location_type", { forkable: true }),
+    locked: () => catalogLock(row(), can(me.data, "location_type", "update")),
   });
 
   return (

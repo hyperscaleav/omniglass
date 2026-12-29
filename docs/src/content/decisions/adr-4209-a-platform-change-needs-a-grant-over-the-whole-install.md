@@ -16,7 +16,9 @@ refs: [4209]
      count only from a grant over everything whose role holds them. Two grants do not add up to one.
   2. **One place decides.** `canPlatform` in the API answers it for every platform change, whether the platform
      right is the route's own permission or its second one. A test reads the routes from the generated spec, so a
-     new route is held to the rule with no list to keep.
+     new route is held to the rule with no list to keep. (Since
+     [ADR-4229](/developer/architecture/decisions/adr-4229/) the check sits in `allows`, which every route gate
+     calls. `canPlatform` asks the same question for a handler's second permission.)
   3. **The resource permission is checked as before,** beside the platform right.
   4. **Reads do not change.** Each platform read keeps the reach it had.
   5. **The refusal says why:** a 403 that names the permission and the grant it must come from.

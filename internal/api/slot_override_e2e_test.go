@@ -124,13 +124,13 @@ func TestLoweringCapacityBelowAQuorumOverrideIsAConflict(t *testing.T) {
 	if !strings.Contains(problem.Detail, "cap-room") || !strings.Contains(problem.Detail, "quorum") {
 		t.Fatalf("owner's refusal = %q, want it to name cap-room and its quorum", problem.Detail)
 	}
-	// An admin over another location edits standards but cannot read
-	// cap-room: refused, nothing named.
+	// Someone who edits every standard and reads only another location cannot
+	// read cap-room: refused, nothing named.
 	c.do(owner, http.MethodPost, "/locations", map[string]any{"name": "elsewhere", "location_type": "campus"}, http.StatusCreated)
-	admin := userWithGrants(t, ctx, dsn, "cap-admin", []grant{{role: "admin", scopeKind: "location", scopeID: entityID(t, c, owner, "/locations", "elsewhere")}})
-	c.do(admin, http.MethodGet, "/systems/cap-room", nil, http.StatusNotFound)
-	raw := string(c.do(admin, http.MethodPatch, slot, map[string]any{"capacity": 2}, http.StatusConflict))
+	c, editor := standardEditor(t, c, dsn, grant{role: "admin", scopeKind: "location", scopeID: entityID(t, c, owner, "/locations", "elsewhere")})
+	c.do(editor, http.MethodGet, "/systems/cap-room", nil, http.StatusNotFound)
+	raw := string(c.do(editor, http.MethodPatch, slot, map[string]any{"capacity": 2}, http.StatusConflict))
 	if strings.Contains(raw, "cap-room") {
-		t.Fatalf("admin's refusal = %s, want no system named", raw)
+		t.Fatalf("the editor's refusal = %s, want no system named", raw)
 	}
 }

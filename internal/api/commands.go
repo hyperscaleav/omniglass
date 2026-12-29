@@ -415,6 +415,7 @@ func mapCommandErr(err error) error {
 	// constraint, not just the fact of violation.
 	case errors.Is(err, storage.ErrCommandParamsInvalid), errors.Is(err, storage.ErrCommandInstanceNamedTwice),
 		errors.Is(err, storage.ErrCommandInstanceUnknown),
+		errors.Is(err, storage.ErrCommandInstanceNoReading),
 		errors.Is(err, storage.ErrCommandValueNamedTwice):
 		return huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, storage.ErrCommandNotFound):

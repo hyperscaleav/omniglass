@@ -414,6 +414,25 @@ Platform health page (`GET /views/platform`) and the capacity routes (`GET /plat
 `POST /platform/capacity:size`), each at the fleet-wide scope. `admin` holds it through `platform:*` and `owner`
 through `>`; `viewer`, `operator`, `deploy` and `guest` do not.
 
+### A shared list belongs to every location
+
+Vendors, products, drivers, standards, the types, tag keys, rules, severity levels and dashboards are lists the whole
+install shares. A change to one shows everywhere, so the list's own permission (`product:update`,
+`tag:create`) counts only from a grant over everything
+([ADR-4229](/developer/architecture/decisions/adr-4229/)). It needs no `platform:<action>` permission, so an
+operator over everything still edits the types their role names.
+
+- **What is kept under a list follows it:** a product's properties and metrics, a standard's slots, and a rule's
+  binding to a product, a standard or a transport.
+- **A row of its own does not:** a rule bound to one component or system, and a tag's value on one, take that
+  row's own permission from a grant that covers it.
+- **Reading a list, a preview and a check that saves nothing** need no more than they did.
+- **Building from a list is not a change to it.** Someone who runs one location creates its systems, components
+  and endpoints from the shared standards and products.
+
+As with a platform change, two grants do not add up, and a refusal is a 403 that names the permission and the
+grant it needs. The console shows **New**, **Edit** and **Delete** only to someone who may use them.
+
 ### The owner invariant
 
 At least one active `owner @ all` grant exists at all times. A deferred constraint trigger
@@ -588,7 +607,8 @@ scope by:
 - **Users, roles and grants**: the action must be in an all-scope grant.
 - **Catalogs** (the metric, property, event and command types, tags, products, standards): each its
   own resource with its own verbs (`property_type:create`, `standard:update`), so a curator role mints
-  entries without IAM. A shipped row is forked, never written
+  entries without IAM. A change takes the verb from
+  [a grant over everything](#a-shared-list-belongs-to-every-location). A shipped row is forked, never written
   ([storage](/developer/architecture/storage/#conventions)).
 - **Settings**: a read takes the permission alone. A write also needs `platform:update` from a grant over
   the whole install. The settings queries filter no rows by scope, a recorded carve-out

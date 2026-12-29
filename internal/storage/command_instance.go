@@ -99,17 +99,25 @@ func isIntegerDigits(s string) bool {
 // which instances a component has.
 var ErrCommandInstanceUnknown = errors.New("storage: the command's instance names no row of its target's table")
 
+// ErrCommandInstanceNoReading is a command whose instance names a row of its
+// target's table that holds no value of the target (#4177): a switch port that
+// gives no power has no poe-state, so there is nothing to set on it.
+var ErrCommandInstanceNoReading = errors.New("storage: the command's instance has no value for what it sets")
+
 // maxListedRows is how many of a table's rows a refusal names before it
 // counts the rest.
 const maxListedRows = 20
 
 // checkInstanceRow holds a command's instance to the rows the table reads of
 // its target key on the component hold, live or missing (a missing row is
-// the remedy case: switch it back on). An ended row is refused as an unknown
-// one; a later read that sees it revives it. A component no complete read of
-// such a table has landed on yet has no known rows, so nothing is refused;
-// nor is a target no table read emits (a static instance, a pushed one).
-func checkInstanceRow(ctx context.Context, q querier, ownerKind, arc, key, param, instance string) error {
+// the remedy case: switch it back on), that have a value of that key (#4177):
+// a row with none (a switch port that gives no power has no poe-state) has
+// nothing to set. An ended row is refused as an unknown one; a later read
+// that sees it revives it. A component no complete read of such a table has
+// landed on yet has no known rows, so nothing is refused; nor is a target no
+// table read emits (a static instance, a pushed one).
+func checkInstanceRow(ctx context.Context, q querier, ownerKind, arc string, ct *CommandType, instance string) error {
+	key, param := ct.TargetPropertyType+ct.TargetMetricType, ct.InstanceParam
 	if ownerKind != "component" || key == "" || instance == "" {
 		return nil
 	}
@@ -123,10 +131,54 @@ func checkInstanceRow(ctx context.Context, q querier, ownerKind, arc, key, param
 		where e.component = $1::uuid and `+tableEmitsKeySQL("e", "tr", "$2")+``, arc, key).Scan(&rows, &reads); err != nil {
 		return fmt.Errorf("storage: the rows of %s's table: %w", key, err)
 	}
-	if !reads || slices.Contains(rows, instance) {
+	if !reads {
 		return nil
 	}
+	held := slices.Contains(rows, instance)
+	if held {
+		// The accepted issue asks only about the row it names.
+		has, err := rowsWithValue(ctx, q, ct, arc, []string{instance})
+		if err != nil || len(has) > 0 {
+			return err
+		}
+	}
+	valued, err := rowsWithValue(ctx, q, ct, arc, rows)
+	if err != nil {
+		return err
+	}
+	if held {
+		have := "no row has one"
+		if len(valued) > 0 {
+			have = "the rows with one are " + listedRows(valued)
+		}
+		return fmt.Errorf("%w: %s %q has no %s reading, so there is nothing to set on it; %s", ErrCommandInstanceNoReading, param, instance, key, have)
+	}
+	if len(valued) == 0 && len(rows) > 0 {
+		return fmt.Errorf("%w: %s %q names no row of the %s table, and no row of it has a reading", ErrCommandInstanceUnknown, param, instance, key)
+	}
+	rows = valued
 	return fmt.Errorf("%w: %s %q names no row of the %s table, which holds %s", ErrCommandInstanceUnknown, param, instance, key, listedRows(rows))
+}
+
+// rowsWithValue is those of a component's rows that have an observed value of
+// the command type's target: one probe per row asked, stopping at its first
+// value, so the cost does not follow the length of the rows' history.
+func rowsWithValue(ctx context.Context, q querier, ct *CommandType, arc string, rows []string) ([]string, error) {
+	key := ct.TargetPropertyType + ct.TargetMetricType
+	held := `select 1 from property v where v.owner_kind = 'component' and v.component_id = $1::uuid
+		and v.property_type_id = (select k.id from property_type_in_effect() k where k.name = $2)
+		and v.instance = r.instance and v.provenance = 'observed'`
+	if ct.TargetMetricType != "" {
+		held = `select 1 from metric_series s where ` +
+			metricSeriesWhere("s", "'component'", "$1::uuid", "(select k.id from metric_type_in_effect() k where k.name = $2)") +
+			` and s.instance = r.instance and s.provenance = 'observed'`
+	}
+	var out []string
+	if err := q.QueryRow(ctx, `select coalesce(array_agg(r.instance), '{}') from unnest($3::text[]) r(instance)
+		cross join lateral (select 1 from (`+held+`) one limit 1) h`, arc, key, rows).Scan(&out); err != nil {
+		return nil, fmt.Errorf("storage: the rows with a %s value: %w", key, err)
+	}
+	return out, nil
 }
 
 // listedRows is a table's rows as a refusal names them: in the order a

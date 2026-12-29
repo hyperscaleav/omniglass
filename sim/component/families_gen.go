@@ -16,11 +16,9 @@ import (
 	fam_kestrelfolio "github.com/hyperscaleav/omniglass/sim/component/kestrelfolio"
 	fam_kestrelgaze "github.com/hyperscaleav/omniglass/sim/component/kestrelgaze"
 	fam_kestrelrelay "github.com/hyperscaleav/omniglass/sim/component/kestrelrelay"
-	fam_kestrelvroom "github.com/hyperscaleav/omniglass/sim/component/kestrelvroom"
 	fam_lyraarc "github.com/hyperscaleav/omniglass/sim/component/lyraarc"
 	fam_lyraassist "github.com/hyperscaleav/omniglass/sim/component/lyraassist"
 	fam_lyrahx "github.com/hyperscaleav/omniglass/sim/component/lyrahx"
-	fam_meridianextender "github.com/hyperscaleav/omniglass/sim/component/meridianextender"
 	fam_meridianswitcher "github.com/hyperscaleav/omniglass/sim/component/meridianswitcher"
 	fam_newtroncore "github.com/hyperscaleav/omniglass/sim/component/newtroncore"
 	fam_newtronpanel "github.com/hyperscaleav/omniglass/sim/component/newtronpanel"
@@ -49,11 +47,9 @@ func families() []spec.Spec {
 		fam_kestrelfolio.Spec(),
 		fam_kestrelgaze.Spec(),
 		fam_kestrelrelay.Spec(),
-		fam_kestrelvroom.Spec(),
 		fam_lyraarc.Spec(),
 		fam_lyraassist.Spec(),
 		fam_lyrahx.Spec(),
-		fam_meridianextender.Spec(),
 		fam_meridianswitcher.Spec(),
 		fam_newtroncore.Spec(),
 		fam_newtronpanel.Spec(),
@@ -84,11 +80,9 @@ func familyDirs() []string {
 		"kestrelfolio",
 		"kestrelgaze",
 		"kestrelrelay",
-		"kestrelvroom",
 		"lyraarc",
 		"lyraassist",
 		"lyrahx",
-		"meridianextender",
 		"meridianswitcher",
 		"newtroncore",
 		"newtronpanel",

@@ -186,6 +186,9 @@ Each operation declares its permission at registration, and the stamp lands in t
 `x-omniglass-platform-permission`, which counts only from a grant over the whole install; one whose
 second check depends on the body (a component create that names a system also writes a membership) carries
 `x-omniglass-conditional-permission` ([ADR-0107](/developer/architecture/decisions/adr-0107/)).
+A stamp that changes a [shared list](/concepts/access/identity-access/#a-shared-list-belongs-to-every-location)
+(`vendor:update`) counts only from a grant over everything as well. The route gate checks this from the
+permission itself, so a new catalog's routes are held to it with nothing to add.
 So the document is a machine-readable map of the authorization contract, and the set of stamps is the
 [permission universe](/concepts/access/identity-access/#the-permission-universe-published-per-route) the
 Roles page shows.

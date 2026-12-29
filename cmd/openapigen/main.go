@@ -1,7 +1,8 @@
 // Command openapigen writes the API's OpenAPI 3.1 document to api/openapi.json
 // and api/openapi.yaml, server-less, from the route registrations. Run via
 // `make gen`. The Go API (the Huma operation registrations) is the single
-// source of truth; the committed spec files are derived artifacts.
+// source of truth; the committed spec files are derived artifacts. It also writes
+// the console's copy of the shared lists (web/src/lib/shared_lists.gen.ts).
 //
 // It also writes api/dashboard.schema.json, the JSON Schema of the dashboard
 // document on its own (#1829), from the same Go types.
@@ -55,6 +56,7 @@ func main() {
 	}
 	writeFile(filepath.Join("api", "openapi.json"), jsonDoc)
 	writeFile(filepath.Join("api", "openapi.yaml"), append(yamlDoc, '\n'))
+	writeFile(filepath.Join("web", "src", "lib", "shared_lists.gen.ts"), api.SharedListsTS())
 	writeFile(filepath.Join("api", "dashboard.schema.json"), dashboardDoc)
 }
 
