@@ -61,7 +61,7 @@ func TestValidateMetricWindowUnderThreeDaysRefused(t *testing.T) {
 }
 
 func TestEnvMetricWindowUnderThreeDaysRefusedWithItsMessage(t *testing.T) {
-	err := validateEnvValue("retention", "metric_days", 2, "2")
+	err := validateEnvValue("retention", "metric_days", 2)
 	if err == nil || !strings.Contains(err.Error(), "3-day minimum") {
 		t.Fatalf("err = %v", err)
 	}

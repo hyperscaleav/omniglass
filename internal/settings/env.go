@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -37,7 +38,8 @@ var (
 // (string as-is, bool/number parsed, list split on commas as the default tag
 // is). A variable that names a profile-domain namespace, an unknown key, or a
 // value that will not parse fails with the variable's NAME; the value is
-// never quoted because it may be a bare secret name or a URL.
+// never quoted because it may be a bare secret name or a URL. Every bad
+// variable is reported, one line each.
 //
 // Every platform-domain key is settable, assistant.base_url and key_secret and
 // the mail relay's included. The secret:bind gate on those keys judges an API
@@ -52,7 +54,8 @@ func LoadEnv(env []string) (Doc, error) {
 	namespaces := indexNamespaces()
 	fieldsByNS := indexSettingFields()
 	out := Doc{}
-	for _, entry := range env {
+	var bad []error
+	for _, entry := range slices.Sorted(slices.Values(env)) {
 		name, value, ok := splitEnv(entry)
 		if !ok || !strings.HasPrefix(name, EnvPrefix) {
 			continue
@@ -62,82 +65,81 @@ func LoadEnv(env []string) (Doc, error) {
 		// A name with no separator, or more than two segments, is ill-formed.
 		idx := strings.Index(tail, EnvSep)
 		if idx < 0 || idx == 0 || idx == len(tail)-len(EnvSep) {
-			return nil, fmt.Errorf("settings: %s: %w (expected %s<NAMESPACE>__<KEY>)", name, ErrEnvMalformedVariable, EnvPrefix)
+			bad = append(bad, fmt.Errorf("settings: %s: %w (expected %s<NAMESPACE>__<KEY>)", name, ErrEnvMalformedVariable, EnvPrefix))
+			continue
 		}
 		ns := strings.ToLower(tail[:idx])
 		key := strings.ToLower(tail[idx+len(EnvSep):])
 		if strings.Contains(key, EnvSep) {
-			return nil, fmt.Errorf("settings: %s: %w (key contains %q; a nested key is not a setting path)", name, ErrEnvMalformedVariable, EnvSep)
+			bad = append(bad, fmt.Errorf("settings: %s: %w (key contains %q; a nested key is not a setting path)", name, ErrEnvMalformedVariable, EnvSep))
+			continue
 		}
 		nsDecl, ok := namespaces[ns]
 		if !ok {
-			return nil, fmt.Errorf("settings: %s: %w (unknown namespace %q)", name, ErrEnvUnknownKey, ns)
+			bad = append(bad, fmt.Errorf("settings: %s: %w (unknown namespace %q)", name, ErrEnvUnknownKey, ns))
+			continue
 		}
 		if nsDecl.Domain != "platform" {
-			return nil, fmt.Errorf("settings: %s: %w (%q is a %s-domain namespace)", name, ErrEnvProfileNamespace, ns, nsDecl.Domain)
+			bad = append(bad, fmt.Errorf("settings: %s: %w (%q is a %s-domain namespace)", name, ErrEnvProfileNamespace, ns, nsDecl.Domain))
+			continue
 		}
 		field, ok := fieldsByNS[ns][key]
 		if !ok {
-			return nil, fmt.Errorf("settings: %s: %w (%q has no key %q)", name, ErrEnvUnknownKey, ns, key)
+			bad = append(bad, fmt.Errorf("settings: %s: %w (%q has no key %q)", name, ErrEnvUnknownKey, ns, key))
+			continue
 		}
 		coerced, err := coerceEnvValue(value, field.Type)
 		if err != nil {
-			return nil, fmt.Errorf("settings: %s: %w (%s)", name, ErrEnvBadValue, err)
+			bad = append(bad, fmt.Errorf("settings: %s: %w (%s)", name, ErrEnvBadValue, err))
+			continue
 		}
-		if err := validateEnvValue(ns, key, coerced, value); err != nil {
-			return nil, fmt.Errorf("settings: %s: %w (%s)", name, ErrEnvBadValue, err)
+		if err := validateEnvValue(ns, key, coerced); err != nil {
+			bad = append(bad, fmt.Errorf("settings: %s: %w (%s)", name, ErrEnvBadValue, err))
+			continue
 		}
 		if out[ns] == nil {
 			out[ns] = map[string]any{}
 		}
 		out[ns][key] = coerced
 	}
+	if len(bad) > 0 {
+		return nil, errors.Join(bad...)
+	}
 	return out, nil
 }
 
 // validateEnvValue holds an env value to the same declared constraints a
-// console patch meets (enum, range, the per-key value checks), through
-// Validate, so a value the console would refuse cannot enter the cascade from
+// console patch and the settings file meet (enum, range, the per-key value
+// checks), so a value the console would refuse cannot enter the cascade from
 // the environment. The value goes through JSON first, the shape a patch has.
-// The message never carries the raw value: a check that would quote it gets a
-// generic message instead.
-func validateEnvValue(ns, key string, coerced any, raw string) error {
-	b, err := json.Marshal(coerced)
+// The message never carries the raw value.
+func validateEnvValue(ns, key string, coerced any) error {
+	v, err := jsonShape(coerced)
 	if err != nil {
-		return errors.New("the value does not encode")
+		return err
 	}
-	var v any
-	if err := json.Unmarshal(b, &v); err != nil {
-		return errors.New("the value does not encode")
+	var said []string
+	for _, p := range problems(ns, map[string]any{key: v}) {
+		said = append(said, p.Plain)
 	}
-	err = Validate(ns, map[string]any{key: v})
-	if err == nil {
-		return nil
+	if len(said) > 0 {
+		return errors.New(strings.Join(said, "; "))
 	}
-	var fe *FieldError
-	if errors.As(err, &fe) && (fe.Safe || !quotesValue(fe.Message, raw)) {
-		return errors.New(fe.Message)
-	}
-	return errors.New("the value is not one this setting accepts")
+	return nil
 }
 
-// quotesValue reports whether msg carries the raw value or any entry of it.
-// A list variable is checked entry by entry, since a check on one bad entry
-// quotes that entry and not the whole comma-separated value. It fails closed:
-// a short entry that happens to appear in msg costs only the specific message.
-func quotesValue(msg, raw string) bool {
-	if raw == "" {
-		return false
+// jsonShape is a decoded value as a JSON patch would carry it (every number a
+// float64), the shape the check reads.
+func jsonShape(v any) (any, error) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, errors.New("is not a value a setting can hold")
 	}
-	if strings.Contains(msg, raw) {
-		return true
+	var out any
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, errors.New("is not a value a setting can hold")
 	}
-	for _, part := range strings.Split(raw, ",") {
-		if part = strings.TrimSpace(part); part != "" && strings.Contains(msg, part) {
-			return true
-		}
-	}
-	return false
+	return out, nil
 }
 
 // splitEnv is os.LookupEnv's split applied to an Environ entry: the KEY=VALUE
