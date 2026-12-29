@@ -63,7 +63,9 @@ refs: [2875, 1648, 2877, 2895, 2861]
      with no `port_of` is refused; see [ADR-3808](/developer/architecture/decisions/adr-3808/).
   5. **Scope.** A proposal is listed only when the caller reads both its ends (`component:read`),
      and an accept or a dismiss costs `component:update` on the dependent; an end outside read is
-     the non-disclosing 404.
+     the non-disclosing 404. **Amended (#4165):** an accept now takes what making the connection
+     takes, `component:update` and `command:issue` on both components; a dismiss is as it was
+     ([ADR-4165](/developer/architecture/decisions/adr-4165/)).
 - **Context:** #2875, found during #2861's PoE switch trial (the architect, 2026-11-28: "certain
   switch ports will have dependencies, and ideally we can automatically discover them"). AV gear
   hangs off switch ports the way it hangs off PDU outlets, and the switch already knows what is

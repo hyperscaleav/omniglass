@@ -1,6 +1,6 @@
 ---
 title: Relationships
-description: "How components and systems are tied together: a relationship has two ends and a type, and the three types built so far are a component managing a system or another component, a booking service scheduling a system, and a component or system being a member of a system."
+description: "How components and systems are tied together: one manages another, a booking service schedules a system, a device belongs to a system, or a cable connects two devices."
 sidebar:
   order: 104
 ---
@@ -21,7 +21,7 @@ Every relationship has the same parts:
   making one costs. `GET /relationship-types` (`relationship_type:read`) lists every type with all of
   those facts; the code holds the list, so it is the same on every install.
 - **A record**: the row of the upstream the relationship is on, named by a key and a value. A manages
-  or schedules relationship is always on a record; a membership never is.
+  or schedules relationship is always on a record; a membership or a connection never is.
 - **How it was made**, in `by`: by hand, from a proposal someone approved, derived, or by a seed. A
   link from an older version may say a match made it.
 

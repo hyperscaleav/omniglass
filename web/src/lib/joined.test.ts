@@ -57,7 +57,7 @@ describe("joinRows", () => {
 
   it("has words for every kind in the catalog, and says a kind it does not know as it is", () => {
     for (const k of CONNECTION_KINDS) expect(joinRows("component", CODEC, [conn("a", "codec", k.name)], undefined)[0]).toMatchObject({ verb: k.downstreamVerb, cable: k.label });
-    expect(joinRows("component", CODEC, [conn("a", "codec", "fibre-link", "x1", ["light"])], undefined)[0]).toMatchObject({ verb: "connected to", on: "port x1", cable: "fibre-link", carries: "light" });
+    expect(joinRows("component", CODEC, [conn("a", "codec", "not-a-connection-kind", "x1", ["not-a-protocol"])], undefined)[0]).toMatchObject({ verb: "connected to", on: "port x1", cable: "not-a-connection-kind", carries: "not-a-protocol" });
   });
 
   // The hints are written by hand, so they are held to the lists the server goes by: what a

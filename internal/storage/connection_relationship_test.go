@@ -92,7 +92,7 @@ func TestAConnectionOfTheWrongShapeIsRefused(t *testing.T) {
 	}{
 		"a power cord with no outlet": {cable(connection.KindPowerCord, "pdu", "", "tv"), storage.ErrConnectionInvalid, "outlet"},
 		"no kind":                     {cable("", "pdu", "3", "tv"), storage.ErrConnectionInvalid, "kind"},
-		"a kind nobody ships":         {cable("power", "pdu", "3", "tv"), storage.ErrConnectionInvalid, `"power"`},
+		"a kind nobody ships":         {cable("not-a-connection-kind", "pdu", "3", "tv"), storage.ErrConnectionInvalid, `"not-a-connection-kind"`},
 		"a component to itself":       {cable(connection.KindNetworkLink, "tv", "", "tv"), storage.ErrConnectionInvalid, "itself"},
 		"a port too long":             {cable(connection.KindNetworkLink, "pdu", strings.Repeat("p", 65), "tv"), storage.ErrConnectionInvalid, "64"},
 		"a record":                    {with(cord, func(s *storage.RelationshipSpec) { s.Key, s.Value = "ucc-room-id", "r1" }), storage.ErrConnectionInvalid, "key"},
