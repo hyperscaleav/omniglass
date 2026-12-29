@@ -20733,7 +20733,7 @@
             "type": "string"
           },
           "owner": {
-            "description": "The component it landed on, by its current name",
+            "description": "The component or system it landed on, by its current name",
             "type": "string"
           },
           "owner_id": {
@@ -20741,9 +20741,10 @@
             "type": "string"
           },
           "owner_kind": {
-            "description": "What the line landed on: always a component, since a system keeps no log of its own",
+            "description": "What the line landed on",
             "enum": [
-              "component"
+              "component",
+              "system"
             ],
             "type": "string"
           },
@@ -20796,7 +20797,7 @@
             "type": "string"
           },
           "logs": {
-            "description": "The lines the managing component reported on components the caller may view, newest first, the newest 200",
+            "description": "The lines the managing component reported on components and systems the caller may view, newest first, the newest 200",
             "items": {
               "$ref": "#/components/schemas/ReportedLogBody"
             },
@@ -25299,7 +25300,7 @@
             "description": "Structured fields parsed from the line, when present"
           },
           "component": {
-            "description": "The member component the line is about",
+            "description": "The member component the line is about; empty for a line about the system itself",
             "type": "string"
           },
           "correlation_id": {
@@ -25319,7 +25320,7 @@
           },
           "managed_by": {
             "$ref": "#/components/schemas/UpstreamComponentBody",
-            "description": "The component that manages the member and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line the member reported itself, and when scheduled_by is set"
+            "description": "The component that manages what the line is about and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line the member reported itself, and when scheduled_by is set"
           },
           "message": {
             "description": "The raw log text",
@@ -25332,7 +25333,7 @@
           },
           "scheduled_by": {
             "$ref": "#/components/schemas/UpstreamComponentBody",
-            "description": "The component that schedules the member and the line came through (#3739), named as managed_by names its component. Absent otherwise"
+            "description": "The component that schedules what the line is about and the line came through (#3739), named as managed_by names its component. Absent otherwise"
           },
           "severity": {
             "description": "The line's severity, when classified",
@@ -28754,7 +28755,7 @@
             ]
           },
           "kind": {
-            "description": "The entity kind the selector names. The binding needs <kind>:read on top of view:read, and resolves only inside that read's scope. Log lines belong to components",
+            "description": "The entity kind the selector names. The binding needs <kind>:read on top of view:read, and resolves only inside that read's scope.",
             "enum": [
               "component",
               "system"
@@ -29011,7 +29012,7 @@
             "type": "string"
           },
           "entity": {
-            "description": "The writing component's uuid",
+            "description": "The uuid of the component or system the line is about",
             "type": "string"
           },
           "facility": {
@@ -29029,7 +29030,7 @@
           },
           "managed_by": {
             "$ref": "#/components/schemas/UpstreamComponentBody",
-            "description": "The component that manages the writer and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line the component reported itself, and when scheduled_by is set"
+            "description": "The component that manages what the line is about and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line a component reported itself, and when scheduled_by is set"
           },
           "message": {
             "type": "string"
@@ -29041,7 +29042,7 @@
           },
           "scheduled_by": {
             "$ref": "#/components/schemas/UpstreamComponentBody",
-            "description": "The component that schedules the writer and the line came through (#3739), named as managed_by names its component. Absent otherwise"
+            "description": "The component that schedules what the line is about and the line came through (#3739), named as managed_by names its component. Absent otherwise"
           },
           "severity": {
             "type": "string"
@@ -35806,7 +35807,7 @@
     },
     "/components/{name}/reported/logs": {
       "get": {
-        "description": "Returns the log lines the component reported on the components it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the managing component and is not here. Gated by component:read on the managing component; each component is held to component:read, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.",
+        "description": "Returns the log lines the component reported on the components and systems it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. Gated by component:read on the managing component; each owner is held to its own tier's view, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.",
         "operationId": "list-component-reported-logs",
         "parameters": [
           {
@@ -48271,7 +48272,7 @@
     },
     "/systems/{name}/logs": {
       "get": {
-        "description": "Returns the raw log lines of the members the caller's component:read admits, merged newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400) and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources those members' lines carry in the window. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+        "description": "Returns the system's own log lines, those a service reported about it, and the raw log lines of the members the caller's component:read admits, merged newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400) and capped, each member's line naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources those lines carry in the window. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
         "operationId": "list-system-logs",
         "parameters": [
           {
@@ -48377,7 +48378,7 @@
             "description": "Error"
           }
         },
-        "summary": "List a system's members' recent log lines",
+        "summary": "List a system's recent log lines, members included",
         "x-omniglass-mcp": {},
         "x-omniglass-permission": "system:read"
       }

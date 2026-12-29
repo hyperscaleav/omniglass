@@ -176,7 +176,7 @@ for it: the strictest of the class, the caller's roles and an override on the to
 | [`unsnooze-system-alarm`](/reference/mcp/tools/systems/#unsnooze-system-alarm) | End a system alarm's snooze | `alarm:snooze` | adds |
 | [`list-system-events`](/reference/mcp/tools/systems/#list-system-events) | List a system's recent events, members included | `system:read` | read-only, idempotent |
 | [`get-system-health`](/reference/mcp/tools/systems/#get-system-health) | Read a system's health | `system:read` | read-only, idempotent |
-| [`list-system-logs`](/reference/mcp/tools/systems/#list-system-logs) | List a system's members' recent log lines | `system:read` | read-only, idempotent |
+| [`list-system-logs`](/reference/mcp/tools/systems/#list-system-logs) | List a system's recent log lines, members included | `system:read` | read-only, idempotent |
 | [`list-system-members`](/reference/mcp/tools/systems/#list-system-members) | List the components in a system | `system:read` | read-only, idempotent |
 | [`add-system-member`](/reference/mcp/tools/systems/#add-system-member) | Put a component in a system | `system:update` | destructive, idempotent |
 | [`list-system-metrics`](/reference/mcp/tools/systems/#list-system-metrics) | List a system's effective metrics | `system:read` | read-only, idempotent |

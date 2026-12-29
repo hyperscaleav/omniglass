@@ -3845,7 +3845,7 @@ func generatedCommands() []*cobra.Command {
 						cmd := &cobra.Command{
 							Use:     "list <name>",
 							Short:   "List the log lines a component reported on others",
-							Long:    "Returns the log lines the component reported on the components it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the managing component and is not here. Gated by component:read on the managing component; each component is held to component:read, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.\n\nArguments:\n  <name>  The managing component's name, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+							Long:    "Returns the log lines the component reported on the components and systems it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. Gated by component:read on the managing component; each owner is held to its own tier's view, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.\n\nArguments:\n  <name>  The managing component's name, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 							Example: "  omniglass component reported log list <name>",
 							Args:    pathArgs(1),
 							RunE: func(cmd *cobra.Command, args []string) error {
@@ -10681,8 +10681,8 @@ func generatedCommands() []*cobra.Command {
 					var qUntil string
 					cmd := &cobra.Command{
 						Use:     "list <name>",
-						Short:   "List a system's members' recent log lines",
-						Long:    "Returns the raw log lines of the members the caller's component:read admits, merged newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400) and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources those members' lines carry in the window. Gated by system:read; an out-of-scope system is a non-disclosing 404.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Short:   "List a system's recent log lines, members included",
+						Long:    "Returns the system's own log lines, those a service reported about it, and the raw log lines of the members the caller's component:read admits, merged newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400) and capped, each member's line naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources those lines carry in the window. Gated by system:read; an out-of-scope system is a non-disclosing 404.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass system log list <name>",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {

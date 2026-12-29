@@ -952,7 +952,7 @@ type Gateway interface {
 	// an owner the reader cannot view is left out, with no count of it.
 	ReportedValues(ctx context.Context, managerID string, limit int, compRead, sysRead scope.Set, only ...ReportedOwner) (ReportedValues, error)
 	ReportedEvents(ctx context.Context, managerID string, window HistoryRange, limit int, compRead, sysRead scope.Set, only ...ReportedOwner) (ReportedEvents, error)
-	ReportedLogs(ctx context.Context, managerID string, window HistoryRange, limit int, filter LogFilter, compRead scope.Set, only ...ReportedOwner) (ReportedLogs, error)
+	ReportedLogs(ctx context.Context, managerID string, window HistoryRange, limit int, filter LogFilter, compRead, sysRead scope.Set, only ...ReportedOwner) (ReportedLogs, error)
 
 	// The outpost tier: the edge runtime's enrollment lifecycle and worklist. An outpost
 	// is fleet-wide (all-scope create/enroll/read, like a user). The claim,
