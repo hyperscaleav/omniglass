@@ -651,6 +651,25 @@ describe("Move to... on a component's and a system's edit face (#1804)", () => {
     expect(calls().some((c) => c.path.includes("/members/"))).toBe(false);
   });
 
+  it("a move that gets no answer keeps the staged membership changes (#4184)", async () => {
+    const { slot } = await mountKind("component", mover, {
+      ...moveWrites(),
+      "POST /components/{name}:move": () => {
+        throw new TypeError("network error");
+      },
+    });
+    const form = await screen.findByTestId("entity-form");
+    slot().begin();
+    flush();
+    await pickInPicker(await within(form).findByRole("combobox", { name: "Also serves..." }), "Beta");
+    fireEvent.click(await within(form).findByRole("button", { name: "Move to..." }));
+    await pickInPicker(within(form).getByRole("combobox", { name: "Destination" }), "Boardroom B");
+    fireEvent.click(within(form).getByRole("button", { name: "Move" }));
+    await within(form).findByRole("alert");
+    await waitFor(() => expect(revalidated()).toContain("component-systems"));
+    expect(slot().dirty()).toBe(true);
+  });
+
   it("is withheld without <kind>:move", async () => {
     const { slot } = await mountKind("component", noMove);
     const form = await screen.findByTestId("entity-form");

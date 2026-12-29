@@ -54,6 +54,9 @@ export default function MoveEntity(props: {
   members?: Member[];
   // Called after a move landed, to refresh what the page draws from.
   onMoved: () => void | Promise<void>;
+  // Called after a move that may have stored only part (#4184): read again,
+  // and keep what the person staged.
+  onPartial: () => void | Promise<void>;
 }): JSX.Element {
   const [open, setOpen] = createSignal(false);
   const [mode, setMode] = createSignal<Mode>("place");
@@ -105,8 +108,9 @@ export default function MoveEntity(props: {
     return hit ? hit.label : v;
   };
 
-  // The system a move is leaving, kept over a refused try (#4184).
-  let leaving: string | undefined;
+  // The system a move is leaving, for a try after one that already made the
+  // destination the primary (#4184). Otherwise it is the primary as it is now.
+  let leaving: { to: string; from: string } | undefined;
 
   async function run() {
     const to = dest();
@@ -119,7 +123,9 @@ export default function MoveEntity(props: {
       if (mode() === "system") {
         // The slots the component holds where it is leaving, read fresh: a held
         // slot refuses the leave, and a stale list would fail it halfway.
-        const from = (leaving ??= fromSystem());
+        const now = fromSystem();
+        const from = now !== to ? now : leaving?.to === to ? leaving.from : "";
+        leaving = { to, from };
         const held = from ? (componentSlots(await systemSlots(from)).filter((s) => (s.assigned_to ?? []).length > 0 && heldBy(s, props.members ?? [])).map((s) => s.name)) : [];
         await applyMembershipSteps(props.id, planSystemMove({ members: props.members ?? [], to, from: from || undefined, toSlot: slot() ?? undefined, fromSlots: held }), (write) => sent.step(write, "the move"));
         leaving = undefined;
@@ -136,7 +142,7 @@ export default function MoveEntity(props: {
       // In place: the panel stays open under the choice the server refused.
       setErr(sent.why(e));
       // Part of it is stored, or may be: show what is.
-      if (sent.landed() || e instanceof NoAnswerError) await props.onMoved();
+      if (sent.landed() || e instanceof NoAnswerError) await props.onPartial();
     } finally {
       setBusy(false);
     }

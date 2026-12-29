@@ -592,6 +592,18 @@ export default function EntityForm(props: {
                     }
                     await refresh();
                   }}
+                  onPartial={async () => {
+                    // Keep the staged changes: Save skips the ones already stored.
+                    // Only a primary the move itself changed outdates the draft.
+                    const primary = () => memberList().find((m) => m.primary)?.system_id;
+                    const was = primary();
+                    await refresh();
+                    const now = primary();
+                    if (props.kind === "component" && now !== was) {
+                      setPrimaryDraft(undefined);
+                      setRemovedMembers((prev) => new Set([...prev].filter((id) => id !== now)));
+                    }
+                  }}
                 />
               </Show>
             </>
