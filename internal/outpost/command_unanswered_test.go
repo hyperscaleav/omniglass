@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/collection"
+	"github.com/hyperscaleav/omniglass/internal/nettest"
 )
 
 // TestADeliverySaysWhetherItsAnswerWasLost (#4253): the report tells the
@@ -15,6 +16,7 @@ func TestADeliverySaysWhetherItsAnswerWasLost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer func() { _ = l.Close() }()
 	go func() {
 		c, err := l.Accept()
 		if err != nil {
@@ -29,7 +31,7 @@ func TestADeliverySaysWhetherItsAnswerWasLost(t *testing.T) {
 	if _, out, lost := executeDelivery(t.Context(), runner, d, nil); out == "" || !lost {
 		t.Fatalf("hung up: outcome %q, unanswered %v, want a failure whose answer was lost", out, lost)
 	}
-	_ = l.Close()
+	d.Target = nettest.RefusedAddr(t)
 	if _, out, lost := executeDelivery(t.Context(), runner, d, nil); out == "" || lost {
 		t.Fatalf("refused: outcome %q, unanswered %v, want a failure that never reached the component", out, lost)
 	}

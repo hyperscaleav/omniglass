@@ -11,19 +11,8 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/driver"
+	"github.com/hyperscaleav/omniglass/internal/nettest"
 )
-
-// closedPort is a loopback address nothing listens on.
-func closedPort(t *testing.T) string {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := l.Addr().String()
-	_ = l.Close()
-	return addr
-}
 
 // silent accepts connections and never answers.
 func silent(t *testing.T) string {
@@ -60,7 +49,7 @@ func TestAnswerLost(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	line := collection.NewLineExchanger()
-	_, err := line.Exchange(ctx, closedPort(t), "ON", time.Second)
+	_, err := line.Exchange(ctx, nettest.RefusedAddr(t), "ON", time.Second)
 	if err == nil || collection.AnswerLost(err) {
 		t.Errorf("line, connection refused: lost = true or no error (%v)", err)
 	}
@@ -74,7 +63,7 @@ func TestAnswerLost(t *testing.T) {
 			Target: target, Request: driver.Request{Method: http.MethodPost, Path: "/on"}, Timeout: 500 * time.Millisecond, BodyCap: 1024}, nil)
 		return err
 	}
-	if err := post(closedPort(t)); err == nil || collection.AnswerLost(err) {
+	if err := post(nettest.RefusedAddr(t)); err == nil || collection.AnswerLost(err) {
 		t.Errorf("http, connection refused: lost = true or no error (%v)", err)
 	}
 	if err := post(silent(t)); err == nil || !collection.AnswerLost(err) {
