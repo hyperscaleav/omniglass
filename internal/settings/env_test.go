@@ -275,6 +275,17 @@ func indexOfSub(s, sub string) int {
 	return -1
 }
 
+// The agent overrides name roles and tools, and only the file can set them, so
+// the boot's name check reads the file alone (#4200).
+func TestLoadEnvRefusesTheAgentOverrideMaps(t *testing.T) {
+	for _, key := range []string{"ROLES", "TOOLS"} {
+		_, err := LoadEnv([]string{EnvPrefix + "AGENT" + EnvSep + key + "=no-such-name"})
+		if !errors.Is(err, ErrEnvBadValue) {
+			t.Errorf("%s: err = %v, want ErrEnvBadValue", key, err)
+		}
+	}
+}
+
 // TestEnvReferenceListsOnlyLoadableKeys pins the generated env reference to
 // what LoadEnv accepts: a map key such as agent.roles is refused at boot, so
 // it must not appear as a variable an operator could set.

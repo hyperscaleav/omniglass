@@ -207,6 +207,7 @@ func MeasureDrivers(ctx context.Context, cfg DriverConfig) (table DriverCostTabl
 	ready := filepath.Join(dir, "lab.env")
 	h.say("bringing up the throwaway lab %s with no fleet, to sweep %d drivers", cfg.Project, len(targets))
 	cmd := exec.Command(cfg.Binary, driverRunArgs(cfg, ready, os.Getpid())...)
+	cmd.Env = labEnviron(os.Environ())
 	cmd.Stdout, cmd.Stderr = cfg.LabLog, cfg.LabLog
 	if err := cmd.Start(); err != nil {
 		return DriverCostTable{}, fmt.Errorf("start the lab: %w", err)

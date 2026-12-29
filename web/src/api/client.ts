@@ -45,27 +45,91 @@ export function isDenied(err: unknown): boolean {
 }
 
 // A lost answer is not a refusal (#4185). A refusal is the server's reply, and
-// keeps the server's own words. A lost answer is a request with no reply (no
-// network, a dropped connection), so nobody knows whether a write landed. It is
-// told apart here, the one transport, and thrown with its words as the detail
-// every surface already reads. A request that saves nothing says less.
+// keeps the server's own words. A lost answer is a request with no reply from the
+// server (no network, a dropped connection, a proxy's own error page), so nobody
+// knows whether a write landed. It is told apart here, the one transport, and
+// thrown with its words as the detail every surface already reads. A request
+// that changes nothing says less.
 const NOT_REACHED = "The server could not be reached.";
+// What a request may have done, or null when it does nothing.
+type Deed = "saved" | "removed" | "sent" | null;
 export class NoAnswerError extends Error {
   readonly detail: string;
-  constructor(mayHaveSaved: boolean, cause: unknown) {
-    const detail = mayHaveSaved ? `${NOT_REACHED} This may or may not have been saved. Check before you try again.` : NOT_REACHED;
+  readonly mayHaveLanded: boolean;
+  constructor(deed: Deed, cause: unknown) {
+    const detail = deed ? `${NOT_REACHED} This may or may not have been ${deed}. Check before you try again.` : NOT_REACHED;
     super(detail, { cause });
     this.detail = detail;
+    this.mayHaveLanded = deed !== null;
   }
+}
+
+// mayHaveLanded says a failed write got no answer, so it may have worked: the
+// words around it must not say it failed (#4212).
+// The headline for that, where a surface has one.
+export const NO_ANSWER = "No answer. It may have worked.";
+export const mayHaveLanded = (e: unknown): e is NoAnswerError => e instanceof NoAnswerError && e.mayHaveLanded;
+
+// orMessage is for a write that answers { ok: false, message } for its page to
+// show: a lost answer is one of those, not a rejection nobody catches (#4212).
+export function orMessage<A extends unknown[], R>(write: (...args: A) => Promise<R>): (...args: A) => Promise<R | { ok: false; message: string }> {
+  return async (...args: A) => {
+    try {
+      return await write(...args);
+    } catch (e) {
+      if (e instanceof NoAnswerError) return { ok: false as const, message: e.detail };
+      throw e;
+    }
+  };
 }
 
 // The POSTs that save nothing: a draft, a preview, a check, a sum, a read of a
 // value, and signing in. A POST not listed here gets the careful words.
-const SAVES_NOTHING = /(:renderLabel|:preview|:previewDelete|:plan|:checkName|:testDraft|:validate|:size|:reveal|:copy|\/views:run|\/polls\/[^/]+:run|\/auth\/(login|guest))$/;
-function mayHaveSaved(method: string, url: string, body: BodyInit | null | undefined): boolean {
-  if (method === "GET" || method === "HEAD") return false;
-  if (SAVES_NOTHING.test(url.split("?")[0])) return false;
-  return !(typeof body === "string" && body.includes('"validate_only":true'));
+const SAVES_NOTHING = /(:renderLabel|:preview|:previewDelete|:plan|:checkName|:testDraft|:validate|:size|:reveal|:copy|\/auth\/me\/action-rules\/[^/]+:test|\/views:run|\/polls\/[^/]+:run|\/auth\/(login|guest))$/;
+// The POSTs that send something out, to a receiver or a component.
+const SENDS = /(\/notification-targets\/[^/]+:test|\/notifications\/[^/]+:retry|\/commands:issue|\/simulation:fire)$/;
+// DELETEs that remove nothing: clearing an alarm keeps it in history, and
+// restoring settings puts the defaults back.
+const REMOVES_NOTHING = /(\/alarms\/[^/]+|\/settings\/[^/]+)$/;
+// The POSTs that take something away.
+const REMOVES = /:(purge|revoke|revokeAll|unlink|removeTag|removeAvatar)$/;
+// A dry run says so in its own top-level field, not somewhere inside a value.
+function dryRun(body: BodyInit | null | undefined): boolean {
+  if (typeof body !== "string") return false;
+  try {
+    return (JSON.parse(body) as { validate_only?: unknown } | null)?.validate_only === true;
+  } catch {
+    return false;
+  }
+}
+function deedOf(method: string, url: string, body: BodyInit | null | undefined): Deed {
+  if (method === "GET" || method === "HEAD") return null;
+  const path = url.split("?")[0];
+  if (SAVES_NOTHING.test(path)) return null;
+  if (dryRun(body)) return null;
+  if ((method === "DELETE" && !REMOVES_NOTHING.test(path)) || REMOVES.test(path)) return "removed";
+  return SENDS.test(path) ? "sent" : "saved";
+}
+
+// The server marks its own errors: problem JSON that names the status and one
+// of the API's own schemas.
+async function ownRefusal(reply: Response): Promise<boolean> {
+  if (!reply.headers.get("Content-Type")?.startsWith("application/problem+json")) return false;
+  const body = (await reply.clone().json().catch(() => null)) as { status?: unknown; $schema?: unknown } | null;
+  return body?.status === reply.status && typeof body.$schema === "string" && body.$schema.includes("/api/v1/schemas/");
+}
+
+// fromServer turns a reply that is not the server's own into a lost answer
+// (#4212). An error from 500 up, and a 408, is a refusal only with the server's
+// mark: a proxy's page says nothing about what the server did. A success is JSON,
+// an event stream or has no content; a proxy's sign-in page answers 200 too.
+async function fromServer(reply: Response): Promise<Response> {
+  if (reply.status === 408 || reply.status >= 500) {
+    if (await ownRefusal(reply)) return reply;
+  } else if (!reply.ok || reply.status === 204 || reply.status === 205 || /json|text\/event-stream/.test(reply.headers.get("Content-Type") ?? "")) {
+    return reply;
+  }
+  throw new Error(`a ${reply.status} that is not the server's own`);
 }
 
 // answered waits for part of the server's reply, and turns its loss into a
@@ -75,7 +139,7 @@ async function answered<T>(reply: Promise<T>, url: string, init: RequestInit): P
     return await reply;
   } catch (e) {
     if ((e as { name?: string } | null)?.name === "AbortError") throw e;
-    throw new NoAnswerError(mayHaveSaved((init.method ?? "GET").toUpperCase(), url, init.body), e);
+    throw new NoAnswerError(deedOf((init.method ?? "GET").toUpperCase(), url, init.body), e);
   }
 }
 
@@ -104,9 +168,9 @@ function pageOver(refused: string): Promise<never> {
   return new Promise(() => {});
 }
 
-// sessionEnded reads the server's reason off a 401. The person's own sign-in
+// impersonationEnded reads the server's reason off a 401. The person's own sign-in
 // having ended is a different 401, with no such type.
-async function sessionEnded(response: Response): Promise<boolean> {
+async function impersonationEnded(response: Response): Promise<boolean> {
   const body = (await response.clone().json().catch(() => null)) as { type?: unknown } | null;
   return body?.type === "urn:omniglass:impersonation-ended";
 }
@@ -127,12 +191,17 @@ export const lastWrite = () => sent;
 const writing = new Set<Write>();
 export const writesOut = (): Write[] => [...writing];
 // Chained onto the reply before its caller, so the refusal is copied unread.
-function track(reply: Promise<Response>) {
+function track(reply: Promise<Response>, deed: Deed, passes: boolean) {
   const write: Write = {
     seq: ++sent,
     done: reply.then(
-      (r) => (r.ok ? null : r.clone().json().catch(() => ({ status: r.status }))),
-      (e) => Promise.reject(new NoAnswerError(true, e)),
+      async (r) => {
+        if (r.ok) return null;
+        // A session that ended reads as it does on an open form (#4212).
+        if (r.status === 401 && !passes && !(await impersonationEnded(r))) return SESSION_ENDED;
+        return r.clone().json().catch(() => ({ status: r.status }));
+      },
+      (e) => Promise.reject(new NoAnswerError(deed, e)),
     ),
   };
   writing.add(write);
@@ -170,8 +239,9 @@ async function counted<T>(run: () => Promise<T>): Promise<T> {
 // notDone answers a write the ended session refused, or that was never sent, a
 // later step of a save under way included. It is not sent by itself: the person
 // presses Save again.
+const SESSION_ENDED = { status: 401, title: "Unauthorized", detail: "Your session ended, so this was not saved. Try again." };
 const notDone = () =>
-  new Response(JSON.stringify({ status: 401, title: "Unauthorized", detail: "Your session ended, so this was not saved. Try again." }), {
+  new Response(JSON.stringify(SESSION_ENDED), {
     status: 401,
     headers: { "Content-Type": "application/json" },
   });
@@ -185,7 +255,8 @@ const notDone = () =>
 // (again). It defers to the current global fetch on every call so tests can stub it.
 async function send(url: string, init: RequestInit): Promise<{ request: Request; response: Response }> {
   const passes = passesGate(url);
-  const again = !mayHaveSaved((init.method ?? "GET").toUpperCase(), url, init.body);
+  const deed = deedOf((init.method ?? "GET").toUpperCase(), url, init.body);
+  const again = deed === null;
   for (;;) {
     if (pageClosed()) return new Promise(() => {});
     const request = new Request(`${BASE_URL}${url}`, { redirect: "follow", ...init, credentials: "include" });
@@ -200,8 +271,8 @@ async function send(url: string, init: RequestInit): Promise<{ request: Request;
     const at = gateTurn();
     const token = getToken();
     if (token) request.headers.set("Authorization", `Bearer ${token}`);
-    const reply = globalThis.fetch(request);
-    if (!again) track(reply);
+    const reply = globalThis.fetch(request).then(fromServer);
+    if (!again) track(reply, deed, passes);
     const ask = answered(reply, url, init);
     if (passes) return { request, response: await ask };
     const response = await quietly(ask);
@@ -210,7 +281,7 @@ async function send(url: string, init: RequestInit): Promise<{ request: Request;
       return { request, response };
     }
     // Not the person's own sign-in: nobody needs to sign in again.
-    if (token && (await sessionEnded(response)) && !(await leftOnPurpose())) return pageOver(token);
+    if (token && (await impersonationEnded(response)) && !(await leftOnPurpose())) return pageOver(token);
     // The refused token is dead. Another tab may have stored a new one since.
     if (token && getToken() === token) clearToken();
     if ((await refused(at)) === "over") {

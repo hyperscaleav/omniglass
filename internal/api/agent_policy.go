@@ -122,37 +122,63 @@ func (a *authenticator) operations() map[string]*huma.Operation {
 	return a.ops
 }
 
-// checkAgentOverrides refuses an agent-namespace patch whose override names a
-// role the install does not have or a tool the API does not register, so a
-// typo cannot leave the role or tool it meant unrestricted. A null (a delete)
-// may name anything, so a stale override can always be dropped.
-func (a *authenticator) checkAgentOverrides(ctx context.Context, patch map[string]any) error {
+// AgentOverrideProblem is one agent-policy override that names something the
+// install cannot apply it to.
+type AgentOverrideProblem struct {
+	Key  string // the agent setting: roles or tools
+	Name string // the role or tool the override names
+	Say  string
+}
+
+// AgentOverrideProblems is the console's check on override names for a caller
+// with no server yet: the boot, over the settings file (#4200).
+func AgentOverrideProblems(ctx context.Context, gw storage.Gateway, agent map[string]any) ([]AgentOverrideProblem, error) {
+	a := &authenticator{gw: gw, api: specAPI(gw)}
+	return a.agentOverrideProblems(ctx, agent)
+}
+
+// agentOverrideProblems is every override in an agent-namespace patch that
+// names a role the install does not have or a tool the API does not register,
+// by setting then name. A null (a delete) may name anything, so a stale
+// override can always be dropped.
+func (a *authenticator) agentOverrideProblems(ctx context.Context, patch map[string]any) ([]AgentOverrideProblem, error) {
+	var out []AgentOverrideProblem
 	if roles, ok := patch["roles"].(map[string]any); ok {
 		idx, err := a.roleIndex(ctx)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		for r, v := range roles {
-			if _, known := idx[r]; v != nil && !known {
-				return huma.Error422UnprocessableEntity("settings: agent.roles: unknown role " + r)
+		for _, r := range slices.Sorted(maps.Keys(roles)) {
+			if _, known := idx[r]; roles[r] != nil && !known {
+				out = append(out, AgentOverrideProblem{Key: "roles", Name: r, Say: "unknown role " + r})
 			}
 		}
 	}
 	if tools, ok := patch["tools"].(map[string]any); ok {
 		ops := a.operations()
-		for t, v := range tools {
-			if v == nil {
+		for _, t := range slices.Sorted(maps.Keys(tools)) {
+			if tools[t] == nil {
 				continue
 			}
 			if _, known := ops[t]; !known {
-				return huma.Error422UnprocessableEntity("settings: agent.tools: unknown tool " + t)
-			}
-			if agentPolicyExemptOps[t] {
-				return huma.Error422UnprocessableEntity("settings: agent.tools: " + t + " answers every agent, so it takes no override")
+				out = append(out, AgentOverrideProblem{Key: "tools", Name: t, Say: "unknown tool " + t})
+			} else if agentPolicyExemptOps[t] {
+				out = append(out, AgentOverrideProblem{Key: "tools", Name: t, Say: t + " answers every agent, so it takes no override"})
 			}
 		}
 	}
-	return nil
+	return out, nil
+}
+
+// checkAgentOverrides refuses an agent-namespace patch with an override name
+// the install cannot apply, so a typo cannot leave the role or tool it meant
+// unrestricted.
+func (a *authenticator) checkAgentOverrides(ctx context.Context, patch map[string]any) error {
+	bad, err := a.agentOverrideProblems(ctx, patch)
+	if err != nil || len(bad) == 0 {
+		return err
+	}
+	return huma.Error422UnprocessableEntity("settings: agent." + bad[0].Key + ": " + bad[0].Say)
 }
 
 type agentClassPolicy struct {
