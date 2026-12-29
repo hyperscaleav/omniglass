@@ -75,9 +75,10 @@ refs: [2895, 3099, 3100, 3101, 3102, 3108, 2607, 1648, 1652, 2875, 1318, 2927, 3
      lost by root, the non-healthy stretches grouped by `root_alarm_id`, so one switch's outage is
      charged once across every room it took down. Rows recorded before causes read `own`. No SLO math
      is built here.
-     **Amended (2026-12-28, #4170):** the changes are now also kept in `health_transition`, which no
-     retention pass empties. That is what #2607 reads once the readers move (#4171)
-     ([ADR-4170](/developer/architecture/decisions/adr-4170/)).
+     **Amended (2026-12-28, #4170):** a component's and a system's changes are now also kept in
+     `health_transition`, which no retention pass empties. #2607 reads them there once the readers move
+     (#4171). A location keeps only the changes copied at the upgrade, because it stops having a health of
+     its own (#4173). See [ADR-4170](/developer/architecture/decisions/adr-4170/).
   9. **The console.** The fleet queue groups consequences under their root, counted and opened in
      place; Why strips name the root ("upstream switch-1: Reachability lost since 14:02"); a health header reads
      "impacted by <root>", linked, within the reader's scope.
