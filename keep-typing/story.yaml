@@ -1,0 +1,20 @@
+title: A form keeps what you typed
+steps:
+  - goto: /event-rules?open=display-powered-off
+    caption: Open a rule.
+  - click: { role: button, name: Edit, exact: true }
+    caption: Start to edit it.
+  - type: { target: { role: textbox, name: Message, exact: true }, text: The room display is off }
+    caption: Type a message. Do not save yet.
+    hold: 1000
+  - cli: { run: 'omniglass event-rule update display-powered-off --description "Edited by someone else"', shows: Edited by someone else, lines: 6 }
+    caption: Someone else changes the same rule.
+  - hover: { role: textbox, name: Message, exact: true }
+    caption: The page reads the rule again. Your text stays.
+    hold: 10000
+    poster: true
+  - click: { role: button, name: Save rule }
+    caption: Save.
+  - cli: { run: 'omniglass event-rule get display-powered-off | grep -E "message|description"', shows: The room display is off }
+    caption: Your message is stored.
+    hold: 1500
