@@ -52,3 +52,21 @@ func (p *PG) ExportRecomputeBothWays(ctx context.Context, components, systems []
 	single, err = run(true)
 	return batch, single, err
 }
+
+// ExportRecomputeComponentHealth recomputes the health of components as one
+// change, and keeps what it records.
+func (p *PG) ExportRecomputeComponentHealth(ctx context.Context, components []string) error {
+	refs := make([]ownerRef, len(components))
+	for i, id := range components {
+		refs[i] = ownerRef{ID: id}
+	}
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := p.recomputeChain(ctx, tx, refs, nil, nil); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}

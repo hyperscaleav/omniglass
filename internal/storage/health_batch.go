@@ -120,8 +120,8 @@ type healthRecord struct {
 // The same statement writes a component's or a system's row to health_transition
 // too (#4170), the record that is kept for good, at the same time, so the two
 // never part. The time is the clock's, right or wrong: healthHistory makes sense
-// of it, and nothing changes it. Every reader still reads property. A location's goes to property alone: it is to
-// have no health of its own (#4173).
+// of it, and nothing changes it. Every reader still reads property. A location's
+// health goes to property only. #4173 removes a location's own health.
 func recordHealthMany(ctx context.Context, q txQuerier, ownerKind string, recs []healthRecord) error {
 	if len(recs) == 0 {
 		return nil

@@ -20,8 +20,9 @@ import (
 // it, and since their own times are still stored, putting that one row right
 // puts them all right.
 
-// healthHistory is what an owner's health was from from until to: the change in
-// effect at from, then each one before to, in order.
+// healthHistory is what an owner's health was between two times, the parameters
+// from and to: the change in effect at the first, then each change before the
+// second, in order.
 //
 // A stored time cannot pick the rows by itself, because a row with a wrong one
 // may belong inside the range and be stored outside it. Two ids do: the owner's
