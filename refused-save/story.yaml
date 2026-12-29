@@ -1,0 +1,39 @@
+title: A save refused part way says what was saved
+description: One of two new grants is refused. The page says so, and the next Save works.
+setup:
+  - post: /users
+    body: { username: sam-field, label: Sam Field }
+steps:
+  - goto: /users
+    caption: Open Users.
+  - click: 'text=Sam Field >> nth=0'
+    caption: Pick a person.
+  - click: { role: button, name: Edit }
+    caption: Edit them.
+  - type: { target: { role: combobox, name: Add a grant }, text: viewer }
+    caption: Add a viewer grant.
+  - press: Enter
+    caption: Take the role.
+  - type: { target: { role: combobox, name: Add a grant }, text: all }
+    caption: Over everything.
+  - press: Enter
+    caption: One grant is ready.
+  - type: { target: { role: combobox, name: Add a grant }, text: operator }
+    caption: Add a second one.
+  - press: Enter
+    caption: Take the role.
+  - type: { target: { role: combobox, name: Add a grant }, text: all }
+    caption: Over everything.
+  - press: Enter
+    caption: Two grants are ready.
+  - cli: { run: omniglass user grant create sam-field --role operator --scope-kind all, shows: operator }
+    caption: Someone else gives operator first.
+  - click: { role: button, name: Save }
+    caption: Now press Save.
+  - wait: { text: Saved part of the grants }
+    caption: It says part was saved, and why.
+    poster: true
+  - click: { role: button, name: Save }
+    caption: Press Save again.
+  - wait: { role: button, name: Edit }
+    caption: It goes through. Both grants are there.
