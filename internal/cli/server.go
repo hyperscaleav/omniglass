@@ -127,6 +127,33 @@ func loadSettings(path string, environ []string) (file, env settings.Doc, err er
 	return file, env, errors.Join(fileErr, envErr)
 }
 
+// checkSettingsNames refuses a settings file that names a role or tool the
+// install does not have, every one at once, as the console refuses it on a
+// save (#4200). Roles are rows, so it runs once the boot seed has written the
+// shipped ones; the environment cannot set these maps.
+func checkSettingsNames(ctx context.Context, gw storage.Gateway, path string, file settings.Doc) error {
+	if len(file["agent"]) == 0 {
+		return nil // nothing to check, so no route table to build
+	}
+	bad, err := api.AgentOverrideProblems(ctx, gw, file["agent"])
+	if err != nil {
+		return fmt.Errorf("server: check settings file: %w", err)
+	}
+	if len(bad) == 0 {
+		return nil
+	}
+	line := settings.FileLines(path)
+	said := make([]error, len(bad))
+	for i, p := range bad {
+		at := ""
+		if n := line("agent", p.Key, p.Name); n > 0 {
+			at = fmt.Sprintf("line %d: ", n)
+		}
+		said[i] = fmt.Errorf("%s: agent.%s: %s%s", path, p.Key, at, p.Say)
+	}
+	return fmt.Errorf("server: load settings file:\n%w", errors.Join(said...))
+}
+
 // runServer boots the control plane: check the schema, open the Storage
 // Gateway, serve the HTTP API, and shut down gracefully on SIGINT/SIGTERM.
 func runServer(ctx context.Context, version string, lab bool, presentation string) error {
@@ -187,6 +214,9 @@ func runServer(ctx context.Context, version string, lab bool, presentation strin
 		return err
 	}
 	log.Info("boot seed applied")
+	if err := checkSettingsNames(ctx, gw, c.SettingsFile, settingsFile); err != nil {
+		return err
+	}
 	// Env-backed platform secrets (#2223) are checked against the seeded
 	// type catalog, so they install after the seed; their JSON was judged
 	// before the gateway opened. Memory only: nothing is sealed or written.
