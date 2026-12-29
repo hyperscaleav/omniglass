@@ -232,3 +232,19 @@ func TestALostAnswerLeavesTheReadingToDecide(t *testing.T) {
 		})
 	}
 }
+
+// TestARefusalForAMissingOutletStillNamesIt (#4253): the component refuses a
+// command for an outlet the reads no longer find: the failed reason names the
+// absence beside the refusal.
+func TestARefusalForAMissingOutletStillNamesIt(t *testing.T) {
+	t.Parallel()
+	r := onRig(t)
+	r.exec(t, `update table_instance set missing_since = '2026-11-29 14:02+00' where instance = '1'`)
+	id, _ := r.send(t, "set-outlet", `{"outlet": 1, "state": "on"}`, 0)
+	r.report(t, id, "http 400: no such outlet")
+	status, reason, _ := commandEnd(t, connectDSN(t, r.dsn), id)
+	want := "instance 1 missing since 2026-11-29 14:02 UTC, so its last reading does not count; the execution failed: http 400: no such outlet"
+	if status != "failed" || reason != want {
+		t.Fatalf("command = %s (%q), want failed with %q", status, reason, want)
+	}
+}

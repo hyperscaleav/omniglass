@@ -683,6 +683,9 @@ func (p *PG) recordExecution(ctx context.Context, outpost string, commandID int6
 			return err
 		} else if o == nil && storedErr != "" && !unanswered {
 			r := reportOutcome(storedErr)
+			if r.reason, err = p.withAbsence(ctx, sp, ownerKind, arc, instance, commandType, r.reason); err != nil {
+				return err
+			}
 			o = &r
 		}
 		if o == nil {
@@ -718,6 +721,27 @@ func (p *PG) recordExecution(ctx context.Context, outpost string, commandID int6
 		return fmt.Errorf("storage: commit record execution: %w", err)
 	}
 	return nil
+}
+
+// withAbsence leads a failed run's reason with the instance's absence when no
+// complete read sees it (absentInstanceWords): a component that refuses a
+// command for an outlet it lost says so less plainly than the reads do.
+func (p *PG) withAbsence(ctx context.Context, q querier, ownerKind, arc, instance, commandType, reason string) (string, error) {
+	if instance == "" {
+		return reason, nil
+	}
+	ct, err := scanCommandType(q.QueryRow(ctx, `select `+commandTypeCols+` from `+refRows("command_type", commandType)+` command_type where `+catalogRefCol(commandType)+` = $1`, commandType))
+	if err != nil {
+		return "", fmt.Errorf("storage: command type %s: %w", commandType, err)
+	}
+	state, at, err := instanceAbsence(ctx, q, ownerKind, arc, instance, targetKey(ct))
+	if err != nil {
+		return "", err
+	}
+	if words := absentInstanceWords(instance, state, at); words != "" {
+		return words + "; " + reason, nil
+	}
+	return reason, nil
 }
 
 // fireAndForget reports a command that opened no intended row: nothing it

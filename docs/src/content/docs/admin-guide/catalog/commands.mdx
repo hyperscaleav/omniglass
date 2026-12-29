@@ -174,7 +174,7 @@ instance is judged on that instance, whichever endpoint observes it, so one swit
 endpoint settles on the instance another endpoint reads. Only a live instance counts: a command
 on a table row a complete read no longer sees is issued, but the row's last reading settles
 nothing, so past its window it times out saying which instance is missing and since when (or
-when it ended). A command given no
+when it ended), or fails at once, saying the same, when the component refuses it. A command given no
 instance is judged on what the endpoint that carries it (the one it went out over, or the one it is
 queued for) observes of the component's own value, and one no endpoint can carry on every live
 observation of its target, settling when any of them agrees

@@ -266,7 +266,8 @@ with that error as its reason, even when the value it reads already matches
 ([#4253](https://github.com/hyperscaleav/omniglass/issues/4253)). One case is left open: the command
 went out and no answer came back, so nobody knows whether it ran. Then what is observed still decides
 it. A command that settles from its reply, or one that sets nothing, has nothing else to go on, and
-fails. A command a new reading already settled before the report arrived stays `settled`.
+fails. A command a new reading already settled before the report arrived stays `settled`
+([ADR-4253](/developer/architecture/decisions/adr-4253/)).
 
 The computed settlement looks only at readings, so it can say `settled` for a command recorded
 `failed`. The recorded status is the outcome.
@@ -283,7 +284,8 @@ outlet over http and reads it over snmp). Only a live instance counts
 point 6): a command on a table row a complete read no longer sees is still issued and delivered,
 but the row's last reading is not evidence, so it settles only when the row returns and agrees.
 Past its window (at once for a zero window) it times out, its reason naming the instance and since
-when it is missing ("instance 3 missing since 2026-11-29 14:02 UTC"), or when it ended. One with no
+when it is missing ("instance 3 missing since 2026-11-29 14:02 UTC"), or when it ended. If the
+component refuses the command, it fails at once instead, with the same words before the error. One with no
 instance on what the endpoint carrying it
 observes of the component's own value (the empty instance, that endpoint its `source`, #2885), where
 its reply is recorded too; one no endpoint can carry on every live instance of its target, settled
@@ -292,7 +294,8 @@ still queued when its window closes is a timeout that says where it stopped, nev
 
 **The PDU's outlet settles on its walk** (#2891): `set-outlet {"outlet": 3, "state": "off"}` intends
 `off` at `outlet-state[3]` and is switched over the PDU's http API, and it settles when the PDU's snmp
-walk next reads outlet 3 off; on an outlet the walk no longer finds it times out naming it. A plain
+walk next reads outlet 3 off; on an outlet the walk no longer finds it fails when the PDU refuses it,
+or else times out, naming the outlet either way. A plain
 `on` or `off` settles only on a complete read of the outlet table after it was sent (#4176), so an
 `on` sent to an outlet already on never settles on the reading from before, and with no read since it
 times out.
