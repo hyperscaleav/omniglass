@@ -1,0 +1,23 @@
+title: A simulated video bar, now one YAML file
+description: The Kestrel VRoom is no longer a Go program. It still takes a call, and Omniglass still sees it.
+steps:
+  - goto: /simulation?chips=%5B%7B%22key%22%3A%22search%22%2C%22op%22%3A%22contains%22%2C%22values%22%3A%5B%22hq-mr75-1-video-bar-1%22%5D%7D%5D
+    caption: This simulated video bar used to be a Go program. It is now one YAML file.
+  - click: '[data-testid="sim-row"] >> nth=0'
+    caption: Open it.
+  - click: { role: tab, name: Behaviors }
+    caption: What it does by itself comes from that file.
+  - click: { role: tab, name: Operations }
+    caption: So do its API calls.
+  - click: '[data-op="http-api:r:POST /api/call/dial"] button'
+    caption: Place a call with three people in it.
+  - click: { role: button, name: Send, exact: true }
+    caption: Send it to the bar.
+  - wait: { text: '"ok": true', timeout: 10000 }
+    caption: The bar answers, as it did before.
+  - goto: /components/hq-mr75-1-video-bar-1
+    caption: Now open the bar as an operator sees it.
+  - wait: { selector: 'tr:has-text("Participant Count"):has-text("3")', timeout: 45000 }
+    caption: Omniglass reads the call from the bar.
+    poster: true
+    hold: 2500
