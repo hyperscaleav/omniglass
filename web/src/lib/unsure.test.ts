@@ -3,9 +3,9 @@ import { createUnsure } from "./changes";
 import { NoAnswerError } from "../api/client";
 import { nothingStaged, resettle, type Staged } from "./staged";
 
-const lost = () => Promise.reject(new NoAnswerError(true, ""));
+const lost = () => Promise.reject(new NoAnswerError("saved", ""));
 const ok = () => Promise.resolve("now");
-const down = () => Promise.reject(new NoAnswerError(true, ""));
+const down = () => Promise.reject(new NoAnswerError("saved", ""));
 
 describe("createUnsure (#4184)", () => {
   it("has nothing to settle, and reads nothing, when every write was answered", async () => {
@@ -34,7 +34,7 @@ describe("createUnsure (#4184)", () => {
   it("asks for its read only once it is called, after the write", async () => {
     const u = createUnsure();
     const order: string[] = [];
-    await u.sent("name", Promise.resolve().then(() => { order.push("write"); throw new NoAnswerError(true, ""); })).catch(() => {});
+    await u.sent("name", Promise.resolve().then(() => { order.push("write"); throw new NoAnswerError("saved", ""); })).catch(() => {});
     await u.settle(async () => void order.push("read"));
     expect(order).toEqual(["write", "read"]);
   });
