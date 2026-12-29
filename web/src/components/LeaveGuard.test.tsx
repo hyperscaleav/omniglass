@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, afterEach, beforeEach } from "vitest";
 import { onCleanup } from "solid-js";
-import { fireEvent, flush, renderRoutes, screen, waitFor, within } from "../testing/render";
+import { fireEvent, flush, render, renderRoutes, screen, waitFor, within } from "../testing/render";
 import { useLocation } from "@solidjs/router";
 import AppRoot from "./AppRoot";
 import ConfigureFace from "./ConfigureFace";
@@ -343,5 +343,63 @@ describe("a Configure save left before its end", () => {
     await waitFor(() => expect(screen.getByTestId("elsewhere")).toBeTruthy());
     answer(reply({ status: 409, detail: "label taken" }, 409));
     await waitFor(() => expect(titles()).toEqual([PARTLY]));
+  });
+});
+
+// A property's failure keeps its own words and its kind: a refusal says the
+// server's reason, a lost answer says it may have saved (#4180).
+describe("a property save left before its answer", () => {
+  afterEach(() => clearToasts());
+  const PUT = "PUT /systems/{name}/properties/{property}";
+
+  async function leaveOnePropertySave(route: () => Promise<Response>) {
+    await mount({ [PUT]: route });
+    await edit();
+    await typeProperty();
+    fireEvent.click(button("Save"));
+    await waitFor(() => expect(button("Cancel")).toBeDisabled());
+    toElsewhere();
+    await waitFor(() => expect(screen.getByTestId("elsewhere")).toBeTruthy());
+  }
+  const said = () => toasts().map((t) => t.title).join(" ");
+
+  it("says a lost answer may have saved", async () => {
+    let lose!: (e: Error) => void;
+    const wait = new Promise<Response>((_, r) => (lose = r));
+    await leaveOnePropertySave(() => wait);
+    lose(new TypeError("Failed to fetch"));
+    await waitFor(() => expect(said()).toMatch(/may or may not have been saved/));
+    expect(said()).not.toContain("Your change was not saved.");
+  });
+
+  it("shows the server's own reason for a refusal", async () => {
+    let answer!: (r: Response) => void;
+    const wait = new Promise<Response>((r) => (answer = r));
+    await leaveOnePropertySave(() => wait);
+    answer(reply({ status: 422, detail: "room-number is out of range" }, 422));
+    await waitFor(() => expect(said()).toContain("Your change was not saved."));
+    const body = toasts()[0].body!;
+    render(() => <>{body()}</>);
+    expect(await screen.findByText("room-number is out of range")).toBeTruthy();
+  });
+});
+
+describe("a Configure save with more than one thing wrong", () => {
+  afterEach(() => clearToasts());
+
+  // The refusal of one property must not hide that another may have saved.
+  it("says it may have saved when any property's answer is lost", async () => {
+    let lose!: (e: Error) => void;
+    const wait = new Promise<Response>((_, r) => (lose = r));
+    await mount({
+      "PUT /systems/{name}/properties/{property}": () => reply({ status: 422, detail: "out of range" }, 422),
+      "PATCH /systems/{name}": () => wait,
+    });
+    await edit();
+    typeLabel();
+    fireEvent.click(button("Save"));
+    await waitFor(() => expect(button("Cancel")).toBeDisabled());
+    lose(new TypeError("Failed to fetch"));
+    await waitFor(() => expect(screen.getByText(/may or may not have been saved/)).toBeTruthy());
   });
 });

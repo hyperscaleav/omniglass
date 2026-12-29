@@ -18,6 +18,7 @@ import { displayValue, parseInput, type ValueType } from "../lib/variables";
 import { useMe, can } from "../lib/auth";
 import { type BladeDef, type BladeEdit } from "../lib/blades";
 import { describeError } from "../lib/format";
+import { NoAnswerError } from "../api/client";
 import FieldControl from "./FieldControl";
 import BladeTitle from "./BladeTitle";
 import { Check } from "./icons";
@@ -209,9 +210,14 @@ export default function PropertiesPanel(
       const empty = overridingOf(p) ? draftOf(p).trim() === "" : !hasDefault(p);
       if (empty) { setInvalid((s) => { s[p.property_type_name] = true; }); anyInvalid = true; }
     }
-    if (anyInvalid) throw new Error("A required property is missing a value.");
+    if (anyInvalid) {
+      const missing = "A required property is missing a value.";
+      throw Object.assign(new Error(missing), { detail: missing });
+    }
 
-    let firstErr: string | undefined;
+    // Thrown as it came, so its reason and its kind reach whoever reports the
+    // save; a lost answer goes before a refusal, since it may have saved (#4180).
+    let failed: unknown;
     setErrs(() => ({}));
     const { kind, name } = owner();
     for (const p of rows()) {
@@ -231,11 +237,11 @@ export default function PropertiesPanel(
       } catch (e) {
         const msg = describeError(e);
         setErrs((s) => { s[p.property_type_name] = msg; });
-        if (!firstErr) firstErr = msg;
+        if (!failed || e instanceof NoAnswerError) failed = e;
       }
     }
     await revalidated(ownerPropertiesKeys(owner().kind, owner().name));
-    if (firstErr) throw new Error(firstErr);
+    if (failed) throw failed;
   };
   const off = props.edit?.onSave(flush);
   onCleanup(() => off?.());

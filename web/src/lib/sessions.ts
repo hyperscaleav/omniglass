@@ -2,6 +2,7 @@ import { query } from "@solidjs/router";
 import { api } from "../api/client";
 import { meQuery } from "./auth";
 import { keyPrefix, revalidated, useRead } from "./read";
+import { describeError } from "./format";
 
 // Self-service sessions for the SPA (issue #172). A session or token is a bearer
 // credential the caller owns; the server returns only non-secret metadata (never the
@@ -39,7 +40,7 @@ export async function createSelfToken(
   const body: { description: string; ttl_days?: number } = { description };
   if (ttlDays) body.ttl_days = ttlDays;
   const { data, error } = await api.POST("/auth/me/tokens", { body });
-  if (error || !data) return { ok: false, message: "Could not create the token." };
+  if (error || !data) return { ok: false, message: describeError(error) };
   return { ok: true, token: data.token, prefix: data.prefix, expires_at: data.expires_at };
 }
 

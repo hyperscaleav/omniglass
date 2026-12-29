@@ -21,7 +21,7 @@ import { serve, type Table } from "../testing/server";
 
 const ASK = "Discard your unsaved changes?";
 const asked = () => screen.queryByRole("alertdialog", { name: ASK });
-const me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
+const me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 const alice = { id: uuidFor("sl-alice"), kind: "person", active: true, person: { username: "alice", label: "Alice Ng" }, grants: [{ id: uuidFor("sl-g1"), role: "admin", scope_kind: "all" }], groups: [] };
 const group = { id: uuidFor("sl-hd"), name: "help-desk", label: "Help Desk", member_count: 1, grant_count: 0 };
 const tag = { id: uuidFor("sl-tag"), name: "tier", label: "Tier", applies_to: ["component"], propagates: true, allowed_values: ["gold"] };
