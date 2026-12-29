@@ -1,0 +1,104 @@
+{
+  "id": "connections-4165",
+  "title": "What is this plugged into?",
+  "description": "The Relationships tab says how two components are connected, from this page's side.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "A display says which outlet powers it.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "wait",
+      "caption": "The power conditioner, outlet 1.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "goto",
+      "caption": "A camera says which switch port it uses.",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "click",
+      "caption": "Open the row. The link carries the network and its power.",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "wait",
+      "caption": "PoE shows because the switch says that port is giving power.",
+      "still": "step-05.png"
+    },
+    {
+      "n": 6,
+      "kind": "goto",
+      "caption": "The switch lists what is on each port.",
+      "still": "step-06.png"
+    },
+    {
+      "n": 7,
+      "kind": "goto",
+      "caption": "Now plug the display into the switch.",
+      "still": "step-07.png"
+    },
+    {
+      "n": 8,
+      "kind": "click",
+      "caption": "Add a relationship.",
+      "still": "step-08.png"
+    },
+    {
+      "n": 9,
+      "kind": "select",
+      "caption": "Choose a network link.",
+      "still": "step-09.png"
+    },
+    {
+      "n": 10,
+      "kind": "type",
+      "caption": "Filter the list to one system.",
+      "still": "step-10.png"
+    },
+    {
+      "n": 11,
+      "kind": "select",
+      "caption": "Pick the switch.",
+      "still": "step-11.png"
+    },
+    {
+      "n": 12,
+      "kind": "type",
+      "caption": "Name its port.",
+      "still": "step-12.png"
+    },
+    {
+      "n": 13,
+      "kind": "click",
+      "caption": "Add it.",
+      "still": "step-13.png"
+    },
+    {
+      "n": 14,
+      "kind": "wait",
+      "caption": "The display now shows its outlet and its port.",
+      "still": "step-14.png"
+    },
+    {
+      "n": 15,
+      "kind": "cli",
+      "caption": "The API and the command line use the same words.",
+      "still": "step-15.png"
+    }
+  ],
+  "poster": "step-06.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 76.6,
+    "bytes": 942147,
+    "previewBytes": 771496
+  }
+}

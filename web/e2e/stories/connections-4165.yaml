@@ -1,0 +1,36 @@
+title: What is this plugged into?
+description: The Relationships tab says how two components are connected, from this page's side.
+steps:
+  - goto: /components/hq-divisible-conference-1-main-display-1?tab=relationships
+    caption: A display says which outlet powers it.
+  - wait: { selector: '[data-testid=relationships]:has-text("powered by, outlet 1")' }
+    caption: The power conditioner, outlet 1.
+  - goto: /components/hq-divisible-conference-1-camera-1?tab=relationships
+    caption: A camera says which switch port it uses.
+  - click: '[data-testid^="from-network-link"]:has-text("Network Switch")'
+    caption: Open the row. The link carries the network and its power.
+  - wait: { selector: '[data-testid=connection-panel]:has-text("Network, PoE")' }
+    caption: PoE shows because the switch says that port is giving power.
+  - goto: /components/hq-divisible-conference-1-network-switch-1?tab=relationships
+    caption: The switch lists what is on each port.
+    poster: true
+  - goto: /components/hq-divisible-conference-1-main-display-1?tab=relationships
+    caption: Now plug the display into the switch.
+  - click: { role: button, name: Add relationship }
+    caption: Add a relationship.
+  - select: { target: 'select[aria-label="Relationship"]', value: network-link }
+    caption: Choose a network link.
+  - type: { target: 'input[aria-label="Filter components"]', text: hq-divisible-conference-1 }
+    caption: Filter the list to one system.
+  - select: { target: 'select[aria-label="Component"]', value: 'Network Switch' }
+    caption: Pick the switch.
+  - type: { target: 'input[aria-label="Port"]', text: ge8 }
+    caption: Name its port.
+  - click: { role: button, name: Add relationship }
+    caption: Add it.
+  - wait: { selector: '[data-testid^="from-network-link"]:has-text("port ge8")' }
+    caption: The display now shows its outlet and its port.
+  - cli:
+      run: omniglass relationship list --type connection --downstream hq-divisible-conference-1-main-display-1 --downstream-kind component | grep -E '"(type|upstream|upstream_verb|upstream_port|kind|kind_label)"'
+      shows: ge8
+    caption: The API and the command line use the same words.
