@@ -461,8 +461,8 @@ the model: a namespaced catalog entry, bound where it applies, overridden per bi
   own slots, declare every slot the rule's criteria read, else the bind is refused naming the slot. A
   system built to no standard has only the slots of its own, and a rule bound to it reads them. No slot
   is on every system, so criteria in force at the platform read only `members`, `unslotted`, `slots` and
-  `system`. Binding or
-  overriding at the platform needs fleet-wide grants. The most specific binding wins field by field (the
+  `system`. Binding,
+  overriding or unbinding at the platform takes `rule:update` and `system:update`, each on an all-scope grant. The most specific binding wins field by field (the
   system's own, then its standard's, then the platform's, then the rule), and a system reached at more
   than one level evaluates the rule once, so it opens one alarm. A system binding written on a
   platform-bound rule waits only on the systems that rule reaches, so turning it off for one system
@@ -634,9 +634,9 @@ Every inbox read is scoped again by the caller's component read scope as it stan
 audited and only ever the caller's own.
 
 A person-addressed row is visible wherever its alarm is, so the alarm's history stays whole, but its
-recipient is named only to that person and to holders of `user:read:admin`
+recipient is named only to that person and to holders of `user:read:admin` over the whole fleet
 ([identity and access](/concepts/access/identity-access/#people-as-notification-audiences)). Binding a group
-or a person to a target takes `user_group:read:admin` or `user:read:admin` on top of
+or a person to a target takes `user_group:read:admin` or `user:read:admin`, from one grant over the whole fleet, on top of
 `notification_target:create`, and a group or person a target names cannot be deleted from under it.
 
 ### Role targets, and the shipped platform routing

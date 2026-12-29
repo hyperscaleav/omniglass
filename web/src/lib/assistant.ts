@@ -1,5 +1,6 @@
 import { query } from "@solidjs/router";
 import { api, sendRaw } from "../api/client";
+import { signedInAgain } from "./session_gate";
 import { describeError } from "./format";
 import type { ContextEntry, SkillCall } from "./handover";
 
@@ -301,7 +302,11 @@ export async function runOmnibot(name: string, input: RunInput, onEvent: (ev: Ag
     if (response.status === 422 && (err as { type?: unknown } | null)?.type === unmatchedType) throw new RunUnmatched(message);
     throw response.status === 403 ? new RunRefused(message) : new Error(message);
   }
-  for await (const ev of readEvents(response.body)) onEvent(ev);
+  for await (const ev of readEvents(response.body)) {
+    // A reply still streaming as the sign-in box opens waits behind it (#4194).
+    await signedInAgain();
+    onEvent(ev);
+  }
 }
 
 // startConversation makes the person a new conversation, named for them, the

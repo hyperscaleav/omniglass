@@ -1288,6 +1288,60 @@ export interface paths {
       error: og.renderComponentLabelResponseError["data"];
     };
   };
+  "/dashboards": {
+    get: {
+      path: never;
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listDashboardResponseSuccess["data"];
+      error: og.listDashboardResponseError["data"];
+    };
+    post: {
+      path: never;
+      query: never;
+      body: NonNullable<Parameters<typeof og.createDashboard>[0]>;
+      bodyRequired: true;
+      data: og.createDashboardResponseSuccess["data"];
+      error: og.createDashboardResponseError["data"];
+    };
+  };
+  "/dashboards/{namespace}/{name}": {
+    get: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getDashboardResponseSuccess["data"];
+      error: og.getDashboardResponseError["data"];
+    };
+    delete: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.deleteDashboardResponseSuccess["data"];
+      error: og.deleteDashboardResponseError["data"];
+    };
+    patch: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.updateDashboard>[2]>;
+      bodyRequired: true;
+      data: og.updateDashboardResponseSuccess["data"];
+      error: og.updateDashboardResponseError["data"];
+    };
+  };
+  "/dashboards/{namespace}/{name}/widgets/{widget}": {
+    patch: {
+      path: { "namespace": string; "name": string; "widget": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.updateDashboardWidget>[3]>;
+      bodyRequired: true;
+      data: og.updateDashboardWidgetResponseSuccess["data"];
+      error: og.updateDashboardWidgetResponseError["data"];
+    };
+  };
   "/dependency-proposals": {
     get: {
       path: never;

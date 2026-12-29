@@ -280,6 +280,121 @@
      }
     ]
    },
+   "dashboard": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()",
+      "pk": true
+     },
+     {
+      "name": "namespace",
+      "type": "text",
+      "nullable": false,
+      "default": "'local'::text"
+     },
+     {
+      "name": "name",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "label",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "description",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "schema_version",
+      "type": "integer",
+      "nullable": false
+     },
+     {
+      "name": "template_ref",
+      "type": "jsonb",
+      "nullable": true
+     },
+     {
+      "name": "variables",
+      "type": "jsonb",
+      "nullable": false,
+      "default": "'[]'::jsonb"
+     },
+     {
+      "name": "widgets",
+      "type": "jsonb",
+      "nullable": false,
+      "default": "'[]'::jsonb"
+     },
+     {
+      "name": "revision",
+      "type": "integer",
+      "nullable": false,
+      "default": "1"
+     },
+     {
+      "name": "official",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
+     },
+     {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ],
+    "checks": [
+     {
+      "name": "dashboard_builtin_official_check",
+      "expr": "CHECK (((namespace \u003c\u003e 'builtin'::text) OR official))"
+     },
+     {
+      "name": "dashboard_namespace_check",
+      "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
+     },
+     {
+      "name": "dashboard_revision_check",
+      "expr": "CHECK ((revision \u003e 0))"
+     },
+     {
+      "name": "dashboard_schema_version_check",
+      "expr": "CHECK ((schema_version \u003e 0))"
+     },
+     {
+      "name": "dashboard_template_ref_check",
+      "expr": "CHECK ((jsonb_typeof(template_ref) = 'object'::text))"
+     },
+     {
+      "name": "dashboard_variables_check",
+      "expr": "CHECK ((jsonb_typeof(variables) = 'array'::text))"
+     },
+     {
+      "name": "dashboard_widgets_check",
+      "expr": "CHECK ((jsonb_typeof(widgets) = 'array'::text))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "dashboard_namespace_name_key",
+      "definition": "CREATE UNIQUE INDEX dashboard_namespace_name_key ON public.dashboard USING btree (namespace, name)"
+     }
+    ]
+   },
    "driver": {
     "columns": [
      {

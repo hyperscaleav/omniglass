@@ -30,7 +30,9 @@ func newPortRig(t *testing.T) *portRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer gw.Close()
+	// The rig's gateway reads the community, so a pull can render the command.
+	t.Cleanup(gw.Close)
+	f.gw = gw
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{Name: "sw-g-community", SecretType: "snmp-community", OwnerKind: "platform",
 		Fields: map[string]string{"community": "public"}}, all, true); err != nil {
 		t.Fatal(err)
@@ -40,6 +42,16 @@ func newPortRig(t *testing.T) *portRig {
 		Inputs: map[string]string{"host": "10.20.9.31", "community": "sw-g-community"}, SecretRead: all, SecretBind: all, CanAdmin: true}, all)
 	if err != nil {
 		t.Fatalf("attach gantry-poe-snmp: %v", err)
+	}
+	// The API endpoint carries the commands; the walk above reads them back.
+	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{Name: "sw-g-login", SecretType: "basic-auth", OwnerKind: "platform",
+		Fields: map[string]string{"username": "admin", "password": "admin"}}, all, true); err != nil {
+		t.Fatal(err)
+	}
+	api := "gantry-poe-api"
+	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &api, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
+		Inputs: map[string]string{"host": "10.20.9.31", "login": "sw-g-login"}, SecretRead: all, SecretBind: all, CanAdmin: true}, all); err != nil {
+		t.Fatalf("attach gantry-poe-api: %v", err)
 	}
 	var compID string
 	if err := connectDSN(t, f.dsn).QueryRow(ctx, `select id::text from component where name = 'sw-g'`).Scan(&compID); err != nil {
@@ -70,8 +82,16 @@ func (r *portRig) observe(t *testing.T, port, value string, at time.Time) {
 		at, r.comp, port, value)
 }
 
-// issue issues set-port-poe and moves its issue back by ago.
+// issue issues set-port-poe, run by the outpost at once, moved back by ago.
 func (r *portRig) issue(t *testing.T, params string, ago time.Duration) (int64, time.Time) {
+	t.Helper()
+	id, at := r.issueUnsent(t, params, ago)
+	r.ran(t, id, at)
+	return id, at
+}
+
+// issueUnsent issues set-port-poe, not yet pulled by the outpost.
+func (r *portRig) issueUnsent(t *testing.T, params string, ago time.Duration) (int64, time.Time) {
 	t.Helper()
 	cmd, err := r.gw.IssueCommand(context.Background(), r.actor, "component", "sw-g", "set-port-poe", "", nil, json.RawMessage(params))
 	if err != nil {

@@ -113,6 +113,20 @@ func bootServerIdentity(ctx context.Context, gw identityRecorder, log *slog.Logg
 	}
 }
 
+// loadSettings reads and checks the settings file and environment layers,
+// reporting the bad values of both together.
+func loadSettings(path string, environ []string) (file, env settings.Doc, err error) {
+	file, fileErr := settings.LoadFile(path)
+	if fileErr != nil {
+		fileErr = fmt.Errorf("server: load settings file:\n%w", fileErr)
+	}
+	env, envErr := settings.LoadEnv(environ)
+	if envErr != nil {
+		envErr = fmt.Errorf("server: load settings env:\n%w", envErr)
+	}
+	return file, env, errors.Join(fileErr, envErr)
+}
+
 // runServer boots the control plane: check the schema, open the Storage
 // Gateway, serve the HTTP API, and shut down gracefully on SIGINT/SIGTERM.
 func runServer(ctx context.Context, version string, lab bool, presentation string) error {
@@ -120,6 +134,18 @@ func runServer(ctx context.Context, version string, lab bool, presentation strin
 	log := serverLogger(os.Stdout)
 
 	if err := clearReadyFile(c.ReadyFile); err != nil {
+		return err
+	}
+	// Settings engine: the operator file and environment layers are captured
+	// once at boot, the declared defaults are reflected from the type, and the
+	// platform DB override is read live per call. The gateway builds the
+	// resolver (it IS the override reader) and the API is handed the same
+	// one, so the labels the gateway renders and the settings the console
+	// reads cannot come from two documents. The file and env are loaded
+	// BEFORE the gateway because the gateway captures them, and before the
+	// database is touched, so a bad value stops the server at once (#4193).
+	settingsFile, settingsEnv, err := loadSettings(c.SettingsFile, config.Environ(settings.EnvPrefix))
+	if err != nil {
 		return err
 	}
 	if err := migrate.Check(c.DSN); err != nil {
@@ -132,21 +158,6 @@ func runServer(ctx context.Context, version string, lab bool, presentation strin
 	}
 	log.Info("encryption key loaded", "source", source)
 
-	// Settings engine: the operator file and environment layers are captured
-	// once at boot, the declared defaults are reflected from the type, and the
-	// platform DB override is read live per call. The gateway builds the
-	// resolver (it IS the override reader) and the API is handed the same
-	// one, so the labels the gateway renders and the settings the console
-	// reads cannot come from two documents. The file and env are loaded
-	// BEFORE the gateway because the gateway captures them.
-	settingsFile, err := settings.LoadFile(c.SettingsFile)
-	if err != nil {
-		return fmt.Errorf("server: load settings file: %w", err)
-	}
-	settingsEnv, err := settings.LoadEnv(config.Environ(settings.EnvPrefix))
-	if err != nil {
-		return fmt.Errorf("server: load settings env: %w", err)
-	}
 	envSecrets, err := secret.ParseEnv(config.Environ(secret.EnvPrefix))
 	if err != nil {
 		return fmt.Errorf("server: load env secrets: %w", err)
