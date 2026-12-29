@@ -8,7 +8,7 @@
 // Its monitoring face is SNMP on the Meridian enterprise arc, the switcher's
 // branch at .1: the routed input, the signal on it and a table of the signal on
 // each input. Its control face is a small HTTP JSON API behind a Meridian
-// header key: the route, and a reboot. The extender (meridianextender) shares
+// header key: the route, and a reboot. The extender (the meridian-extender profile) shares
 // the arc and the key but has a different API (a status and a reboot, no route),
 // so it is a family of its own.
 //

@@ -78,6 +78,10 @@ command_types:
           description: The state to switch the outlet to, or reboot to cycle it off and on.
     target_property_type: outlet-state
     settle_window_seconds: 90
+    # A plain on or off waits for a complete read of the outlet table after
+    # issue (#4176): an unchanged state is not stored again, so the reading
+    # from before the command would otherwise match it.
+    settle_after_seconds: 0
     disruptive: true
     quiet_seconds: 15
     hold_seconds: 300

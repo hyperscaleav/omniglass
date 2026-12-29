@@ -1,6 +1,7 @@
-package meridianextender
+package component
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -9,40 +10,56 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/spec/spectest"
 )
 
-func TestFamilyConforms(t *testing.T) { spectest.Conform(t, Spec()) }
+// extender is the Meridian extender as its profile gives it
+// (meridian-extender.yaml).
+func extender(t *testing.T) spec.Spec { return profileOf(t, "meridian-extender") }
 
-func TestEveryRowIsAProductThatReportsItself(t *testing.T) {
-	cat, err := spec.NewCatalog(Spec())
+const (
+	pathLink      = "status.extender.link"
+	pathSignal    = "status.extender.signal"
+	pathBootEpoch = "status.device.boot_epoch"
+)
+
+func TestTheExtenderIsAProductThatReportsItself(t *testing.T) {
+	cat, err := spec.NewCatalog(extender(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, r := range Rows {
-		res, ok := cat.ForProduct(r.Product)
-		if !ok || res.Definition.ID() != Name {
-			t.Fatalf("%s resolves to %+v, want the %s family", r.Product, res.Definition, Name)
-		}
-		if res.Identity.Model != r.Model || res.Identity.ComponentType != "av-extender" || res.Identity.Summary != r.Summary() {
-			t.Errorf("%s: identity = %+v", r.Product, res.Identity)
-		}
-		f := spectest.NewFake(Spec(), r.Product)
-		got := string(statusRoute(f, spec.HTTPRequest{}).Body.([]byte))
-		if !strings.Contains(got, `"model": "`+r.Model+`"`) || !strings.Contains(got, `"firmware": "`+r.Firmware+`"`) {
-			t.Errorf("%s: status = %s", r.Product, got)
-		}
+	res, ok := cat.ForProduct("meridian-xl-1")
+	if !ok || res.Definition.ID() != "meridian-extender" {
+		t.Fatalf("it resolves to %+v, want the meridian-extender profile", res.Definition)
+	}
+	if res.Identity.Model != "XL-1" || res.Identity.ComponentType != "av-extender" || res.Identity.Summary != "Meridian XL-1, AV extender" {
+		t.Errorf("identity = %+v", res.Identity)
+	}
+	var status map[string]map[string]any
+	body := ask(t, spectest.NewFake(extender(t), "meridian-xl-1"), "GET /api/status", nil).Body.([]byte)
+	if err := json.Unmarshal(body, &status); err != nil || status["device"]["model"] != "XL-1" || status["device"]["firmware"] != "3.2.0" {
+		t.Errorf("status = %s (%v)", body, err)
+	}
+}
+
+func TestTheExtendersUptimeIsWholeWhateverIsHeld(t *testing.T) {
+	f := spectest.NewFake(extender(t), "meridian-xl-1")
+	_ = f.Write("status.device.uptime", 61.5)
+	var status map[string]map[string]any
+	body := ask(t, f, "GET /api/status", nil).Body.([]byte)
+	if err := json.Unmarshal(body, &status); err != nil || status["device"]["uptime"] != 61.0 {
+		t.Errorf("status = %s (%v)", body, err)
 	}
 }
 
 // An extender has no route: its API is a status and a reboot, and the
 // reboot retrains a link a scenario pulled.
 func TestAnExtenderTakesNoRouteAndARebootRetrainsTheLink(t *testing.T) {
-	for _, r := range Spec().HTTP {
+	for _, r := range extender(t).HTTP {
 		if strings.Contains(r.Match, "route") {
 			t.Fatalf("an extender serves %s", r.Match)
 		}
 	}
-	f := spectest.NewFake(Spec(), "meridian-xl-1")
+	f := spectest.NewFake(extender(t), "meridian-xl-1")
 	_ = f.Write(pathLink, "down")
-	for _, r := range Spec().HTTP {
+	for _, r := range extender(t).HTTP {
 		if r.Match == "POST /api/admin/reboot" {
 			r.Handle(f, spec.HTTPRequest{})
 		}
@@ -56,8 +73,8 @@ func TestAnExtenderTakesNoRouteAndARebootRetrainsTheLink(t *testing.T) {
 // absent otherwise, and a room with no calendar keeps it. The link is the
 // cable's, and no tick touches it.
 func TestTheSignalFollowsTheMeetingAndTheLinkIsLeftAlone(t *testing.T) {
-	f := spectest.NewFake(Spec(), "meridian-xl-1")
-	tick := Spec().Ticks[0]
+	f := spectest.NewFake(extender(t), "meridian-xl-1")
+	tick := extender(t).Ticks[0]
 	_ = f.Write(pathLink, "down")
 	step := func(room calendar.RoomState) {
 		for _, ch := range tick.Run(f, spec.TickContext{Room: room}) {

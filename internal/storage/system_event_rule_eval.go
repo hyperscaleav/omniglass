@@ -1253,12 +1253,14 @@ func (p *PG) fireSystemRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r *Sys
 		tb.sys = append(tb.sys, sysTransition{fire: true, r: r, sys: sys.ID, identity: identity, slots: slots, members: memberNames(&b), at: at, managers: b.managers})
 		return nil
 	}
-	tag, err := tx.Exec(ctx, `insert into system_event_rule_firing (rule_id, system_id, identity, upstream_component_ids) values ($1::uuid, $2::uuid, $3, $4::uuid[])
-		on conflict do nothing`, r.ID, sys.ID, identity, managerArray(b.managers))
-	if err != nil {
+	var eventID int64
+	err := tx.QueryRow(ctx, `insert into system_event_rule_firing (rule_id, system_id, identity, upstream_component_ids, fire_event_id)
+		values ($1::uuid, $2::uuid, $3, $4::uuid[], `+nextEventIDSQL+`)
+		on conflict do nothing returning fire_event_id`, r.ID, sys.ID, identity, managerArray(b.managers)).Scan(&eventID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("storage: record rule %s firing on %s: %w", r.Name, sys.ID, err)
 	}
-	if tag.RowsAffected() > 0 {
+	if err == nil {
 		evalTransitioned(ctx)
 	}
 	alarmID := ""
@@ -1267,18 +1269,23 @@ func (p *PG) fireSystemRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r *Sys
 		// An open alarm of a rule that explains this one, on a slot and
 		// member both name, is its root (#3209), set before the raise's
 		// notifications so they are written suppressed.
-		root, err := systemAlarmRoot(ctx, tx, rootAsk{sys.ID, r.Name, identity, r.FireCriteria, slots})
+		a, opened, err := p.raiseSystemAlarmTx(ctx, tx, "", sys, SystemAlarmSpec{Severity: r.Severity, Message: standardRuleMessage(*r),
+			DedupKey: standardRuleDedup(r.ID, identity), Slots: slots, StandardRuleID: &id, OpensAt: inputTime(at), ManagedBy: b.managers,
+			ask: &rootAsk{sys.ID, r.Name, identity, r.FireCriteria, slots}},
+			alarmOpening{eventID: eventID, write: func(alarmID string, eventID int64) error {
+				return orGenericFire(r.FireEventType, func(typ string) error {
+					return writeSystemRuleEvent(ctx, tx, r, typ, sys.ID, alarmID, &b, "", eventMark{id: eventID})
+				})
+			}})
 		if err != nil {
 			return err
 		}
-		a, _, err := p.raiseSystemAlarmTx(ctx, tx, "", sys, SystemAlarmSpec{Severity: r.Severity, Message: standardRuleMessage(*r),
-			DedupKey: standardRuleDedup(r.ID, identity), Slots: slots, StandardRuleID: &id, RootAlarmID: root, OpensAt: inputTime(at), ManagedBy: b.managers})
-		if err != nil {
-			return err
+		if opened {
+			return nil // the raise wrote its event
 		}
 		alarmID = a.ID
 	}
-	return admittedEvent(writeSystemRuleEvent(ctx, tx, r, r.FireEventType, sys.ID, alarmID, &b, ""))
+	return admittedEvent(writeSystemRuleEvent(ctx, tx, r, r.FireEventType, sys.ID, alarmID, &b, "", eventMark{id: eventID}))
 }
 
 // admittedEvent lets a rule's transition stand when the event type it names is one
@@ -1328,7 +1335,7 @@ func (p *PG) endSystemFiring(ctx context.Context, tx pgx.Tx, actorID string, r *
 	if reason == ClearReasonResolved {
 		reason = ""
 	}
-	return admittedEvent(writeSystemRuleEvent(ctx, tx, r, r.ClearEventType, sys.ID, alarmID, b, reason))
+	return admittedEvent(writeSystemRuleEvent(ctx, tx, r, r.ClearEventType, sys.ID, alarmID, b, reason, eventMark{}))
 }
 
 // memberNames is a fill's member names by slot, nil for no fill (a release).
@@ -1348,8 +1355,9 @@ func memberNames(b *slotFill) map[string]string {
 // which outlive a rename), carrying the alarm the same transaction opened or
 // resolved ("" for none), with the rule's message and, for a fill read, each
 // read slot's member as attributes; reason is why a release ended it, "" for
-// a clear that held.
-func writeSystemRuleEvent(ctx context.Context, tx pgx.Tx, r *SystemEventRule, eventType, systemID, alarmID string, b *slotFill, reason string) error {
+// a clear that held. mark is the event's id and time when they are already
+// decided (#4196).
+func writeSystemRuleEvent(ctx context.Context, tx pgx.Tx, r *SystemEventRule, eventType, systemID, alarmID string, b *slotFill, reason string, mark eventMark) error {
 	// A rule's event is the rule's: never a key another writer owns (ADR-0161).
 	if err := admitWrites(ctx, tx, writeEvent, gatewayWriter(writerclass.EventRule), []keyedWrite{{key: eventType}}); err != nil {
 		return err
@@ -1369,11 +1377,12 @@ func writeSystemRuleEvent(ctx context.Context, tx pgx.Tx, r *SystemEventRule, ev
 	if err != nil {
 		return fmt.Errorf("storage: rule %s event attributes: %w", r.Name, err)
 	}
-	if _, err := tx.Exec(ctx, `insert into event (owner_kind, system_id, event_type_id, instance, origin, message, attributes,
+	if _, err := tx.Exec(ctx, `insert into event (id, ts, owner_kind, system_id, event_type_id, instance, origin, message, attributes,
 			provenance, source, source_rule, alarm_id)
-		values ('system', $1::uuid, (select id from event_type_in_effect() event_type where name = $2), '', 'derived', $3, $4::jsonb,
+		overriding system value
+		values (coalesce(nullif($7::bigint, 0), `+nextEventIDSQL+`), coalesce($8::timestamptz, now()), 'system', $1::uuid, (select id from event_type_in_effect() event_type where name = $2), '', 'derived', $3, $4::jsonb,
 			'observed', 'rule', $5, $6::uuid)`,
-		systemID, eventType, standardRuleMessage(*r), string(raw), r.Name, nullIfEmpty(alarmID)); err != nil {
+		systemID, eventType, standardRuleMessage(*r), string(raw), r.Name, nullIfEmpty(alarmID), mark.id, inputTime(mark.at)); err != nil {
 		return fmt.Errorf("storage: rule %s event %s on system %s: %w", r.Name, eventType, systemID, err)
 	}
 	return nil
@@ -1465,17 +1474,6 @@ func (p *PG) reconcileStandardMarks(ctx context.Context) error {
 	p.standardWatermark.Store(safe)
 	p.standardNoted.forget(safe)
 	return nil
-}
-
-// systemAlarmRoot is the root a new alarm stands under (systemAlarmRoots): a
-// failing member's root, else the open alarm of a rule that explains it, or
-// that alarm's own root while it is open. "" for none.
-func systemAlarmRoot(ctx context.Context, q querier, ask rootAsk) (string, error) {
-	roots, err := systemAlarmRoots(ctx, q, []rootAsk{ask})
-	if err != nil {
-		return "", err
-	}
-	return roots[0], nil
 }
 
 // correlateSystemAlarms keeps the system's alarms' roots true (#3209, onto
@@ -1608,7 +1606,7 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 		}
 		asks[i] = rootAsk{c.system, c.rule, c.identity, c.fire, slots}
 	}
-	roots, err := systemAlarmRoots(ctx, tx, asks)
+	roots, err := systemAlarmRoots(ctx, tx, asks, nil)
 	if err != nil {
 		return err
 	}

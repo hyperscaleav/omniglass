@@ -8,17 +8,21 @@ import (
 	"testing"
 )
 
+// profileLoader is the one package under sim/ that reads YAML: the loader of
+// simulation profiles (ADR-4178).
+const profileLoader = "sim/profile"
+
 // retiredYAMLFindings is every path in a repo tree that brings the simulator's
-// YAML device profiles or their behavior templates back (#2837). A simulated
-// device is a Go family (sim/component/<family>, ADR-2829): its identity, faces,
-// state and behavior are typed Go, and its responses are typed values the
-// engine encodes. So the tree holds, under sim/ and internal/simfamilygen/:
+// earlier YAML, whose behavior was in templates, back (#2837). A simulated
+// device is a Go family (sim/component/<family>) or a simulation profile, one
+// file under internal/labcatalog/profiles that names Go blocks for its behavior
+// (ADR-4178). So the tree holds, under sim/ and internal/simfamilygen/:
 //
 //   - no YAML file: a profile, a surface fragment, a schema or a fixture of one;
-//   - no response or behavior template (*.gotempl, *.gotmpl), the files a
-//     profile's routes and commands rendered;
+//   - no response or behavior template (*.gotempl, *.gotmpl);
 //   - no sim/profiles package, the embed of both;
-//   - no import of the YAML decoder: a loader for any such file.
+//   - no import of the YAML decoder but in the one profile loader, sim/profile
+//     (not a package under it): a second format, or a second way in.
 //
 // A simulated device's web page is html/template markup embedded in its own
 // package (*.html), which is neither.
@@ -38,7 +42,7 @@ func retiredYAMLFindings(root string) ([]string, error) {
 		}
 		switch ext := strings.ToLower(filepath.Ext(path)); {
 		case ext == ".yaml" || ext == ".yml":
-			found = append(found, rel+": a YAML file in the simulator (a device is a Go family)")
+			found = append(found, rel+": a YAML file in the simulator (a profile is a file under internal/labcatalog/profiles)")
 		case strings.HasSuffix(path, ".gotempl") || strings.HasSuffix(path, ".gotmpl"):
 			found = append(found, rel+": a behavior or response template (a device answers in Go)")
 		case ext == ".go":
@@ -46,8 +50,8 @@ func retiredYAMLFindings(root string) ([]string, error) {
 			if rerr != nil {
 				return rerr
 			}
-			if strings.Contains(string(b), `"gopkg.in/yaml.v3"`) {
-				found = append(found, rel+": imports the YAML decoder (nothing in the simulator reads a profile file)")
+			if strings.Contains(string(b), `"gopkg.in/yaml.v3"`) && filepath.ToSlash(filepath.Dir(rel)) != profileLoader {
+				found = append(found, rel+": imports the YAML decoder (only the profile loader, "+profileLoader+", reads YAML)")
 			}
 		}
 		return nil
@@ -65,15 +69,15 @@ func retiredYAMLFindings(root string) ([]string, error) {
 	return found, nil
 }
 
-// TestNoYAMLDeviceProfileOrBehaviorTemplateReappears fails the build when a
-// YAML device profile, a behavior template or a loader for either comes back.
+// TestNoYAMLDeviceProfileOrBehaviorTemplateReappears fails the build when YAML
+// or a behavior template comes back under sim/, or a second loader appears.
 func TestNoYAMLDeviceProfileOrBehaviorTemplateReappears(t *testing.T) {
 	found, err := retiredYAMLFindings(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(found) > 0 {
-		t.Errorf("the simulator's YAML profiles are retired (#2837); a device is a Go family under sim/component:\n  %s", strings.Join(found, "\n  "))
+		t.Errorf("the simulator holds no YAML and no behavior template (#2837, ADR-4178); a device is a Go family under sim/component or a profile under internal/labcatalog/profiles:\n  %s", strings.Join(found, "\n  "))
 	}
 }
 
@@ -93,6 +97,8 @@ func TestRetiredYAMLGuardSeesWhatItGuards(t *testing.T) {
 	clean := t.TempDir()
 	write(clean, "sim/component/lamp/lamp.go", "package lamp\n")
 	write(clean, "sim/component/lamp/dashboard.html", "<html></html>\n")
+	write(clean, "sim/profile/decode.go", "package profile\nimport \"gopkg.in/yaml.v3\"\n") // the one loader
+	write(clean, "internal/labcatalog/profiles/lamp.yaml", "name: lamp\n")
 	write(clean, "internal/seed/products.yaml", "a: b\n") // outside sim/: not the guard's
 	if got, err := retiredYAMLFindings(clean); err != nil || len(got) != 0 {
 		t.Fatalf("a Go-only tree: %v, %v", got, err)
@@ -103,6 +109,8 @@ func TestRetiredYAMLGuardSeesWhatItGuards(t *testing.T) {
 		"a behavior template":                   {"sim/component/lamp/status.json.gotempl", "{}\n"},
 		"a template, other ext":                 {"sim/component/lamp/status.gotmpl", "{}\n"},
 		"a YAML loader":                         {"sim/loader/load.go", "package loader\nimport \"gopkg.in/yaml.v3\"\n"},
+		"a loader beside the loader":            {"sim/profile/page/load.go", "package page\nimport \"gopkg.in/yaml.v3\"\n"},
+		"a profile beside its loader":           {"sim/profile/lamp.yaml", "name: lamp\n"},
 		"a profile beside the family generator": {"internal/simfamilygen/families.yaml", "a: b\n"},
 	} {
 		root := t.TempDir()

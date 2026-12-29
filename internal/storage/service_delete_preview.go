@@ -81,7 +81,8 @@ const historyLostSQL = `with l as materialized (select distinct r.downstream_com
 		or exists (select 1 from property_observed o where o.owner_id = coalesce(l.c, l.s) and o.observer like $1::text || '/%%')
 		or (select e.ts from event e where e.component_id = l.c and e.upstream_component_id = $1::uuid order by e.ts desc limit 1) is not null
 		or (select e.ts from event e where e.system_id = l.s and e.upstream_component_id = $1::uuid order by e.ts desc limit 1) is not null
-		or (select g.id from log_line g where g.component_id = l.c and g.upstream_component_id = $1::uuid order by coalesce(g.received_at, g.ts) desc limit 1) is not null`
+		or (select g.id from log_line g where g.component_id = l.c and g.upstream_component_id = $1::uuid order by coalesce(g.received_at, g.ts) desc limit 1) is not null
+		or (select g.id from log_line g where g.system_id = l.s and g.upstream_component_id = $1::uuid order by coalesce(g.received_at, g.ts) desc limit 1) is not null`
 
 // historyLost is what deleting the service would take, and how much of it is
 // outside what the caller may edit: one read for each kind the caller may edit

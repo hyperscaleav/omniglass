@@ -323,6 +323,7 @@ type compEvent struct {
 	s        transitionSample
 	cause    clearCause
 	clearing bool
+	id       int64 // drawn with the firing it starts, 0 to draw one
 }
 
 func (p *PG) writeComponentRound(ctx context.Context, tx pgx.Tx, round []compTransition) error {
@@ -345,21 +346,24 @@ func (p *PG) writeComponentRound(ctx context.Context, tx pgx.Tx, round []compTra
 		for i, e := range fires {
 			rs[i], cs[i], is[i], obs[i] = e.r.ID, e.compID, e.instance, managerArray(e.s.managers)
 		}
-		rows, err := tx.Query(ctx, `insert into component_event_rule_firing (rule_id, component_id, instance, since, upstream_component_ids)
-			select t.r, t.c, t.i, now(), t.o::uuid[] from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[]) as t(r, c, i, o)
+		// Each firing draws the id of its fire event, which its alarm names
+		// before the event is written (#4196).
+		rows, err := tx.Query(ctx, `insert into component_event_rule_firing (rule_id, component_id, instance, since, upstream_component_ids, fire_event_id)
+			select t.r, t.c, t.i, now(), t.o::uuid[], `+nextEventIDSQL+` from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[]) as t(r, c, i, o)
 			on conflict (rule_id, component_id, instance) do nothing
-			returning rule_id::text, component_id::text, instance`, rs, cs, is, obs)
+			returning rule_id::text, component_id::text, instance, fire_event_id`, rs, cs, is, obs)
 		if err != nil {
 			return fmt.Errorf("storage: record %d rule firings: %w", len(fires), err)
 		}
-		inserted := map[string]bool{}
+		fireEvent := map[string]int64{} // series -> its fire event's id
 		for rows.Next() {
 			var r, c, i string
-			if err := rows.Scan(&r, &c, &i); err != nil {
+			var id int64
+			if err := rows.Scan(&r, &c, &i, &id); err != nil {
 				rows.Close()
 				return err
 			}
-			inserted[r+"/"+c+"/"+i] = true
+			fireEvent[r+"/"+c+"/"+i] = id
 			evalTransitioned(ctx)
 		}
 		rows.Close()
@@ -368,25 +372,27 @@ func (p *PG) writeComponentRound(ctx context.Context, tx pgx.Tx, round []compTra
 		}
 		var raising []compTransition
 		for _, e := range fires {
-			if inserted[e.series()] {
+			if _, ok := fireEvent[e.series()]; ok {
 				raising = append(raising, e)
 			}
 		}
 		alarms := map[string]string{} // component/dedup key -> alarm id
 		var newAlarms []string        // "component/dedup" of those this round opened
 		var rc, rsev, rmsg, rkey, rrule, robs []string
+		var rev []int64
 		for _, e := range raising {
 			if e.r.Severity == "" {
 				continue
 			}
 			rc, rsev, rmsg = append(rc, e.compID), append(rsev, e.r.Severity), append(rmsg, ruleMessage(e.r))
 			rkey, rrule, robs = append(rkey, ruleDedupKey(e.r.ID, e.instance)), append(rrule, e.r.ID), append(robs, managerArray(e.s.managers))
+			rev = append(rev, fireEvent[e.series()])
 		}
 		if len(rc) > 0 {
-			rows, err := tx.Query(ctx, `insert into alarm (component_id, severity, message, dedup_key, raised_by_rule_id, upstream_component_ids)
-				select t.c, t.sev, t.msg, t.k, t.r, t.o::uuid[] from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::uuid[], $6::text[]) as t(c, sev, msg, k, r, o)
+			rows, err := tx.Query(ctx, `insert into alarm (component_id, severity, message, dedup_key, raised_by_rule_id, upstream_component_ids, opening_event_id)
+				select t.c, t.sev, t.msg, t.k, t.r, t.o::uuid[], t.ev from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::uuid[], $6::text[], $7::bigint[]) as t(c, sev, msg, k, r, o, ev)
 				on conflict (component_id, dedup_key) where cleared_at is null do nothing
-				returning id::text, component_id::text, dedup_key`, rc, rsev, rmsg, rkey, rrule, robs)
+				returning id::text, component_id::text, dedup_key`, rc, rsev, rmsg, rkey, rrule, robs, rev)
 			if err != nil {
 				return alarmSeverityErr(fmt.Errorf("storage: raise %d rule alarms: %w", len(rc), err))
 			}
@@ -447,7 +453,7 @@ func (p *PG) writeComponentRound(ctx context.Context, tx pgx.Tx, round []compTra
 			if e.r.Severity != "" {
 				alarmID = alarms[e.compID+"/"+ruleDedupKey(e.r.ID, e.instance)]
 			}
-			events = append(events, compEvent{r: e.r, typ: e.r.FireEventType, compID: e.compID, instance: e.instance, alarmID: alarmID, s: e.s})
+			events = append(events, compEvent{r: e.r, typ: e.r.FireEventType, compID: e.compID, instance: e.instance, alarmID: alarmID, s: e.s, id: fireEvent[e.series()]})
 		}
 	}
 
@@ -528,14 +534,16 @@ func (p *PG) writeComponentRound(ctx context.Context, tx pgx.Tx, round []compTra
 		}
 	}
 
+	// The events, before a cause is chosen, so choosing one can read them
+	// (#4196).
+	if err := writeRuleEvents(ctx, tx, events); err != nil {
+		return err
+	}
 	// The round's raises are rooted together, and what they explain adopted,
 	// by the one chooser (rootRoundTx): after the round's ends are cleared, so
 	// an alarm that ends in the same round roots nothing, and before the
-	// events, the health recompute and the notifications, which read the roots.
+	// health recompute and the notifications, which read the roots.
 	if _, err := rootRoundTx(ctx, tx, opened, true); err != nil {
-		return err
-	}
-	if err := writeRuleEvents(ctx, tx, events); err != nil {
 		return err
 	}
 	if len(healthComps) > 0 {
@@ -584,6 +592,7 @@ func writeRuleEvents(ctx context.Context, tx pgx.Tx, events []compEvent) error {
 	}
 	var types, insts, msgs, attrs, names, ids, alarms, comps []string
 	var vers []int32
+	var eids []int64
 	for _, e := range events {
 		if e.clearing && refused[e.typ] {
 			continue
@@ -602,18 +611,19 @@ func writeRuleEvents(ctx context.Context, tx pgx.Tx, events []compEvent) error {
 		}
 		comps, types, insts, msgs = append(comps, e.compID), append(types, e.typ), append(insts, e.instance), append(msgs, msg)
 		attrs, names, ids, alarms = append(attrs, string(raw)), append(names, e.r.Name), append(ids, e.r.ID), append(alarms, e.alarmID)
-		vers = append(vers, int32(e.r.Version))
+		vers, eids = append(vers, int32(e.r.Version)), append(eids, e.id)
 	}
 	if len(types) == 0 {
 		return nil
 	}
-	if _, err := tx.Exec(ctx, `insert into event (owner_kind, component_id, event_type_id, instance, origin, message, attributes,
+	if _, err := tx.Exec(ctx, `insert into event (id, owner_kind, component_id, event_type_id, instance, origin, message, attributes,
 			provenance, source, source_rule, source_rule_version, derived_by_rule_id, alarm_id)
-		select 'component', x.c::uuid, et.id, x.inst, 'derived', x.msg, x.attrs::jsonb, 'observed', 'rule', x.rname, x.ver, x.rid::uuid, nullif(x.alarm, '')::uuid
-		from unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::int[], $8::text[], $9::text[])
-			with ordinality as x(c, etype, inst, msg, attrs, rname, ver, rid, alarm, ord)
+		overriding system value
+		select coalesce(nullif(x.eid, 0), `+nextEventIDSQL+`), 'component', x.c::uuid, et.id, x.inst, 'derived', x.msg, x.attrs::jsonb, 'observed', 'rule', x.rname, x.ver, x.rid::uuid, nullif(x.alarm, '')::uuid
+		from unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::int[], $8::text[], $9::text[], $10::bigint[])
+			with ordinality as x(c, etype, inst, msg, attrs, rname, ver, rid, alarm, eid, ord)
 		left join (select id, name from event_type_in_effect() event_type) et on et.name = x.etype
-		order by x.ord`, comps, types, insts, msgs, attrs, names, vers, ids, alarms); err != nil {
+		order by x.ord`, comps, types, insts, msgs, attrs, names, vers, ids, alarms, eids); err != nil {
 		return fmt.Errorf("storage: write %d rule events: %w", len(types), err)
 	}
 	return nil
@@ -711,16 +721,19 @@ func (a rootAsk) whole() bool { return a.identity == "" }
 // they stand, so a set of asks never names one another's roots as an ask at
 // a time would; a caller writing them is lifted after
 // (correlateSystemAlarmsMany), or asks for one alarm a system (a round).
-func systemAlarmRoots(ctx context.Context, q querier, asks []rootAsk) ([]string, error) {
+// opened are the alarms the asker has just opened, which it asks for (#4196):
+// they stand in the table already and none is another's cause, as when an alarm
+// was opened after its root was chosen.
+func systemAlarmRoots(ctx context.Context, q querier, asks []rootAsk, opened []string) ([]string, error) {
 	roots := make([]string, len(asks))
 	if len(asks) == 0 {
 		return roots, nil
 	}
-	members, err := failingMemberRoots(ctx, q, asks)
+	members, err := failingMemberRoots(ctx, q, asks, textArray(opened))
 	if err != nil {
 		return nil, err
 	}
-	offered, err := explainingOffers(ctx, q, asks)
+	offered, err := explainingOffers(ctx, q, asks, textArray(opened))
 	if err != nil {
 		return nil, err
 	}
@@ -754,8 +767,8 @@ func askArgs(asks []rootAsk) (fi []int32, fs, fn []string, fw []bool, si []int32
 // offered until the member's alarm is promoted, as the member's own health
 // still names it (componentHealthCauses), so the two read one cause. Outside is not on the
 // system, a member of it (in a slot or not), a system inside it at any
-// depth, or a member of one of those.
-func failingMemberRoots(ctx context.Context, q querier, asks []rootAsk) ([][]correlate.MemberRoot, error) {
+// depth, or a member of one of those. An alarm in opened offers nothing.
+func failingMemberRoots(ctx context.Context, q querier, asks []rootAsk, opened []string) ([][]correlate.MemberRoot, error) {
 	out := make([][]correlate.MemberRoot, len(asks))
 	fi, fs, _, fw, si, _, sc := askArgs(asks)
 	// A member's alarm is not why a service lists the system no more
@@ -785,13 +798,13 @@ func failingMemberRoots(ctx context.Context, q querier, asks []rootAsk) ([][]cor
 					where sm.downstream_system_id = inside.id and sm.upstream_component_id is not null)))
 		from member m
 		-- a component's alarm, or a child system's (#3657)
-		join alarm a on (a.component_id = m.comp or a.system_id = m.comp) and a.cleared_at is null
+		join alarm a on (a.component_id = m.comp or a.system_id = m.comp) and a.cleared_at is null and a.id <> all($6::uuid[])
 		join severity_level l on l.name = a.severity and (l.health_effect = 'outage'
 			or (m.whole and l.health_effect = 'degraded' and not exists (select 1 from alarm o
 				join severity_level ol on ol.name = o.severity and ol.health_effect = 'outage'
-				where (o.component_id = m.comp or o.system_id = m.comp) and o.cleared_at is null)))
+				where (o.component_id = m.comp or o.system_id = m.comp) and o.cleared_at is null and o.id <> all($6::uuid[]))))
 		left join alarm r on r.id = a.root_alarm_id and a.promoted_at is null
-		join alarm ro on ro.id = coalesce(r.id, a.id)`, fi, fs, si, sc, fw)
+		join alarm ro on ro.id = coalesce(r.id, a.id)`, fi, fs, si, sc, fw, opened)
 	if err != nil {
 		return nil, fmt.Errorf("storage: failing member roots of %d alarms: %w", len(asks), err)
 	}
@@ -809,19 +822,19 @@ func failingMemberRoots(ctx context.Context, q querier, asks []rootAsk) ([][]cor
 
 // explainingOffers is, for each ask, the open alarms of the rules that
 // explain its rule, on a slot and member both name, each with its own root
-// while that root is open and it is unpromoted.
-func explainingOffers(ctx context.Context, q querier, asks []rootAsk) ([][]correlate.Alarm, error) {
+// while that root is open and it is unpromoted. An alarm in opened offers nothing.
+func explainingOffers(ctx context.Context, q querier, asks []rootAsk, opened []string) ([][]correlate.Alarm, error) {
 	offered := make([][]correlate.Alarm, len(asks))
 	fi, fs, fn, _, si, sn, sc := askArgs(asks)
 	rows, err := q.Query(ctx, `select distinct f.i, a.id::text, a.raised_at,
 			coalesce(case when a.promoted_at is null and ra.cleared_at is null then ra.id::text end, '')
 		from unnest($1::int[], $2::uuid[], $3::text[]) as f(i, s, n)
-		join alarm a on a.system_id = f.s and a.cleared_at is null
+		join alarm a on a.system_id = f.s and a.cleared_at is null and a.id <> all($7::uuid[])
 		left join alarm ra on ra.id = a.root_alarm_id
 		join system_event_rule sr on sr.id = a.system_event_rule_id and f.n = any(sr.explains)
 		join alarm_slot x on x.alarm_id = a.id
 		join unnest($4::int[], $5::text[], $6::text[]) as t(i, slot, comp) on t.i = f.i and t.slot = x.slot_name and nullif(t.comp, '')::uuid = coalesce(x.component_id, x.child_system_id)`,
-		fi, fs, fn, si, sn, sc)
+		fi, fs, fn, si, sn, sc, opened)
 	if err != nil {
 		return nil, fmt.Errorf("storage: explaining roots of %d alarms: %w", len(asks), err)
 	}
@@ -841,19 +854,19 @@ func explainingOffers(ctx context.Context, q querier, asks []rootAsk) ([][]corre
 }
 
 // systemAlarmOpensSQL is when a system rule's alarm opens, over a row t
-// with its system s, root and input time at (#3656): at the newest input
+// with its system s and input time at (#3656): at the newest input
 // change its rule read, capped at the wall clock (clock_timestamp, not the
 // transaction's start, which a batch that waited on a lock is long past).
-// The floor applies after the cap, so it never opens before its root
-// opened, the system's last alarm change, or the newest change on the
+// The floor applies after the cap, so it never opens before
+// the system's last alarm change, or the newest change on the
 // system that made its rules read something new: its creation, a component
 // joining it, a slot assignment, an override, a declaration of one of its
 // slots, a member's alarm clearing (which can move a choice's active
 // alternate), or someone's write that took one of those away or changed what
 // its rules ask (recordSystemChanges, #3697).
-// With no input time known it opens now.
+// With no input time known it opens now. Its root is chosen after it is
+// written, and rootOpenedSystemAlarms holds it to open no earlier than that.
 const systemAlarmOpensSQL = `greatest(least(clock_timestamp(), coalesce(t.at, clock_timestamp())),
-		(select ro.raised_at from alarm ro where ro.id = nullif(t.root, '')::uuid),
 		(select max(greatest(o.raised_at, o.cleared_at)) from alarm o where o.system_id = t.s),
 		(select greatest(sy.created_at,
 			(select max(sm.created_at) from membership_relationship sm where sm.downstream_system_id = sy.id and sm.upstream_component_id is not null),
@@ -875,8 +888,9 @@ func inputTime(at time.Time) *time.Time {
 }
 
 // writeSystemRound writes one round of system transitions, a statement a
-// table: the firings, the alarms (each explained raise under its root) and
-// their slots, the ended firings and cleared alarms, and the events. It adds
+// table: the firings, the alarms and their slots, their fire events, the root
+// of each explained raise (chosen once its event is written, #4196), then the
+// ended firings, the cleared alarms and their clear events. It adds
 // the systems whose alarms moved to healthSys, and their transitions to
 // notices, for the batch to recompute and announce.
 func (p *PG) writeSystemRound(ctx context.Context, tx pgx.Tx, transitions []sysTransition, explained map[string]bool, healthSys refSet, notices *[]alarmNotice) error {
@@ -899,43 +913,50 @@ func (p *PG) writeSystemRound(ctx context.Context, tx pgx.Tx, transitions []sysT
 		for i, e := range all {
 			rs[i], ss[i], is[i], obs[i] = e.r.ID, e.sys, e.identity, managerArray(e.managers)
 		}
-		tag, err := tx.Exec(ctx, `insert into system_event_rule_firing (rule_id, system_id, identity, upstream_component_ids)
-			select t.r, t.s, t.i, t.o::uuid[] from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[]) as t(r, s, i, o)
-			on conflict do nothing`, rs, ss, is, obs)
+		// Each firing draws the id of its fire event, which its alarm names
+		// before the event is written (#4196).
+		rows, err := tx.Query(ctx, `insert into system_event_rule_firing (rule_id, system_id, identity, upstream_component_ids, fire_event_id)
+			select t.r, t.s, t.i, t.o::uuid[], `+nextEventIDSQL+` from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[]) as t(r, s, i, o)
+			on conflict do nothing
+			returning rule_id::text, system_id::text, identity, fire_event_id`, rs, ss, is, obs)
 		if err != nil {
 			return fmt.Errorf("storage: record %d rule firings: %w", len(all), err)
 		}
-		for range tag.RowsAffected() {
+		fireEvent := map[string]int64{} // system/dedup -> its fire event's id
+		for rows.Next() {
+			var r, s, i string
+			var id int64
+			if err := rows.Scan(&r, &s, &i, &id); err != nil {
+				rows.Close()
+				return err
+			}
+			fireEvent[s+"/"+standardRuleDedup(r, i)] = id
 			evalTransitioned(ctx)
 		}
-		alarms := map[string]string{} // system/dedup -> alarm id
-		// The raises look for their roots, one statement a kind for the
-		// round (a round names each system once): a failing member's root,
-		// then an explaining rule's alarm (#3656).
-		asks := make([]rootAsk, len(fires))
-		for i, e := range fires {
-			asks[i] = rootAsk{e.sys, e.r.Name, e.identity, e.r.FireCriteria, e.slots}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("storage: record %d rule firings: %w", len(all), err)
 		}
-		roots, err := systemAlarmRoots(ctx, tx, asks)
-		if err != nil {
-			return err
-		}
+		alarms := map[string]string{}  // system/dedup -> alarm id
+		openedBy := map[string]int64{} // alarm id -> its opening event's id
 		var sc, ssev, smsg, skey, srule, sobs []string
 		var sat []*time.Time
+		var sev []int64
 		slotOf := map[string][]AlarmSlot{}
 		for _, e := range fires {
 			key := standardRuleDedup(e.r.ID, e.identity)
 			sc, ssev, smsg, skey, srule = append(sc, e.sys), append(ssev, e.r.Severity), append(smsg, standardRuleMessage(*e.r)), append(skey, key), append(srule, e.r.ID)
 			sat = append(sat, inputTime(e.at))
 			sobs = append(sobs, managerArray(e.managers))
+			sev = append(sev, fireEvent[e.sys+"/"+key])
 			slotOf[e.sys+"/"+key] = e.slots
 		}
 		if len(sc) > 0 {
-			rows, err := tx.Query(ctx, `insert into alarm (owner_kind, system_id, severity, message, dedup_key, system_event_rule_id, root_alarm_id, raised_at, upstream_component_ids)
-				select 'system', t.s, t.sev, t.msg, t.k, t.r, nullif(t.root, '')::uuid, `+systemAlarmOpensSQL+`, t.o::uuid[]
-				from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::uuid[], $6::text[], $7::timestamptz[], $8::text[]) as t(s, sev, msg, k, r, root, at, o)
+			rows, err := tx.Query(ctx, `insert into alarm (owner_kind, system_id, severity, message, dedup_key, system_event_rule_id, raised_at, upstream_component_ids, opening_event_id)
+				select 'system', t.s, t.sev, t.msg, t.k, t.r, `+systemAlarmOpensSQL+`, t.o::uuid[], coalesce(nullif(t.ev, 0), `+nextEventIDSQL+`)
+				from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::uuid[], $6::timestamptz[], $7::text[], $8::bigint[]) as t(s, sev, msg, k, r, at, o, ev)
 				on conflict (system_id, dedup_key) where cleared_at is null and system_id is not null do nothing
-				returning id::text, system_id::text, dedup_key`, sc, ssev, smsg, skey, srule, roots, sat, sobs)
+				returning id::text, system_id::text, dedup_key, opening_event_id`, sc, ssev, smsg, skey, srule, sat, sobs, sev)
 			if err != nil {
 				return alarmSeverityErr(fmt.Errorf("storage: raise %d system alarms: %w", len(sc), err))
 			}
@@ -943,11 +964,12 @@ func (p *PG) writeSystemRound(ctx context.Context, tx pgx.Tx, transitions []sysT
 			var sk []bool
 			for rows.Next() {
 				var id, s, k string
-				if err := rows.Scan(&id, &s, &k); err != nil {
+				var ev int64
+				if err := rows.Scan(&id, &s, &k, &ev); err != nil {
 					rows.Close()
 					return err
 				}
-				alarms[s+"/"+k] = id
+				alarms[s+"/"+k], openedBy[id] = id, ev
 				a, n, c, kc := alarmSlotArgs(id, slotOf[s+"/"+k])
 				sa, sn, sco, sk = append(sa, a...), append(sn, n...), append(sco, c...), append(sk, kc...)
 				healthSys.add(ownerRef{ID: s})
@@ -985,11 +1007,39 @@ func (p *PG) writeSystemRound(ctx context.Context, tx pgx.Tx, transitions []sysT
 			}
 		}
 		for _, e := range all {
-			alarmID := ""
+			k := e.sys + "/" + standardRuleDedup(e.r.ID, e.identity)
+			ev := sysEvent{r: e.r, typ: e.r.FireEventType, sys: e.sys, members: e.members, id: fireEvent[k]}
 			if e.r.Severity != "" {
-				alarmID = alarms[e.sys+"/"+standardRuleDedup(e.r.ID, e.identity)]
+				ev.alarmID = alarms[k]
+				if id, ok := openedBy[ev.alarmID]; ok {
+					ev.id, ev.opens = id, true
+				}
 			}
-			events = append(events, sysEvent{r: e.r, typ: e.r.FireEventType, sys: e.sys, alarmID: alarmID, members: e.members})
+			events = append(events, ev)
+		}
+		// The fire events, then the causes: choosing one can read them (#4196).
+		if err := writeSystemRuleEvents(ctx, tx, events); err != nil {
+			return err
+		}
+		events = nil
+		// The raises look for their roots, one statement a kind for the
+		// round (a round names each system once): a failing member's root,
+		// then an explaining rule's alarm (#3656). Only an alarm this round
+		// opened asks: one already open keeps its own.
+		var asks []rootAsk
+		var opened []string
+		for _, e := range fires {
+			id := alarms[e.sys+"/"+standardRuleDedup(e.r.ID, e.identity)]
+			if _, ok := openedBy[id]; ok {
+				asks, opened = append(asks, rootAsk{e.sys, e.r.Name, e.identity, e.r.FireCriteria, e.slots}), append(opened, id)
+			}
+		}
+		roots, err := systemAlarmRoots(ctx, tx, asks, opened)
+		if err != nil {
+			return err
+		}
+		if err := rootOpenedSystemAlarms(ctx, tx, opened, roots); err != nil {
+			return err
 		}
 	}
 
@@ -1087,6 +1137,30 @@ type sysEvent struct {
 	// strict makes a type the writer ruling refuses an error; a batch's events
 	// are not (admittedEvent): the firing and the alarm still move.
 	strict bool
+	// opens is a fire event that opens alarmID: a type the ruling refuses is
+	// then written as rule-fired, since the alarm has an event all the same.
+	opens bool
+	id    int64 // drawn with the firing it starts, 0 to draw one
+}
+
+// rootOpenedSystemAlarms points each alarm just opened at the root chosen for
+// it ("" for none), and has it open no earlier than its root did. It writes
+// nothing when nothing roots any of them.
+func rootOpenedSystemAlarms(ctx context.Context, tx pgx.Tx, opened, roots []string) error {
+	var ids, to []string
+	for i, root := range roots {
+		if root != "" {
+			ids, to = append(ids, opened[i]), append(to, root)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `update alarm a set root_alarm_id = r.id, raised_at = greatest(a.raised_at, r.raised_at)
+		from unnest($1::uuid[], $2::uuid[]) as t(id, root) join alarm r on r.id = t.root where a.id = t.id`, ids, to); err != nil {
+		return fmt.Errorf("storage: root %d system alarms: %w", len(ids), err)
+	}
+	return nil
 }
 
 // writeSystemRuleEvents writes system rule events in one statement, each
@@ -1122,9 +1196,13 @@ func writeSystemRuleEvents(ctx context.Context, tx pgx.Tx, events []sysEvent) er
 		}
 	}
 	var ss, ts, ms, as, alarms, rnames []string
+	var eids []int64
 	for _, e := range events {
 		if refused[e.typ] {
-			continue
+			if !e.opens {
+				continue
+			}
+			e.typ = genericFireEvent
 		}
 		a := map[string]any{"rule": e.r.Name, "rule_id": e.r.ID}
 		if e.members != nil {
@@ -1138,17 +1216,18 @@ func writeSystemRuleEvents(ctx context.Context, tx pgx.Tx, events []sysEvent) er
 			return fmt.Errorf("storage: rule %s event attributes: %w", e.r.Name, err)
 		}
 		ss, ts, ms, as = append(ss, e.sys), append(ts, e.typ), append(ms, standardRuleMessage(*e.r)), append(as, string(raw))
-		rnames, alarms = append(rnames, e.r.Name), append(alarms, e.alarmID)
+		rnames, alarms, eids = append(rnames, e.r.Name), append(alarms, e.alarmID), append(eids, e.id)
 	}
 	if len(ts) == 0 {
 		return nil
 	}
-	if _, err := tx.Exec(ctx, `insert into event (owner_kind, system_id, event_type_id, instance, origin, message, attributes,
+	if _, err := tx.Exec(ctx, `insert into event (id, owner_kind, system_id, event_type_id, instance, origin, message, attributes,
 			provenance, source, source_rule, alarm_id)
-		select 'system', x.s::uuid, et.id, '', 'derived', x.msg, x.attrs::jsonb, 'observed', 'rule', x.rname, nullif(x.alarm, '')::uuid
-		from unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[]) with ordinality as x(s, etype, msg, attrs, rname, alarm, ord)
+		overriding system value
+		select coalesce(nullif(x.eid, 0), `+nextEventIDSQL+`), 'system', x.s::uuid, et.id, '', 'derived', x.msg, x.attrs::jsonb, 'observed', 'rule', x.rname, nullif(x.alarm, '')::uuid
+		from unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::bigint[]) with ordinality as x(s, etype, msg, attrs, rname, alarm, eid, ord)
 		left join (select id, name from event_type_in_effect() event_type) et on et.name = x.etype
-		order by x.ord`, ss, ts, ms, as, rnames, alarms); err != nil {
+		order by x.ord`, ss, ts, ms, as, rnames, alarms, eids); err != nil {
 		return fmt.Errorf("storage: write %d rule events: %w", len(ts), err)
 	}
 	return nil

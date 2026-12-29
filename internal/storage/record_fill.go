@@ -228,15 +228,13 @@ func moveSamples(ctx context.Context, tx pgx.Tx, record string) (bool, error) {
 type rowLane struct{ owner, change, returning, after string }
 
 func rowLaneOf(lane string) rowLane {
-	// A system keeps no log of its own, so a line about one stays with the
-	// record.
-	if lane == "log_line" {
-		return rowLane{"m.system_id is null and t.component_id is distinct from m.component_id and (m.was_id is null or m.was_id = t.component_id)",
-			"component_id = k.component_id", "t.id", "select 1"}
-	}
 	l := rowLane{"(t.component_id is distinct from m.component_id or t.system_id is distinct from m.system_id) and (m.was_id is null or m.was_id in (t.component_id, t.system_id))",
-		"owner_kind = case when k.component_id is not null then 'component' when k.system_id is not null then 'system' else 'record' end, component_id = k.component_id, system_id = k.system_id",
-		"t.id", "select 1"}
+		"component_id = k.component_id, system_id = k.system_id", "t.id", "select 1"}
+	// A log line's owner is its arc alone: it has no owner kind.
+	if lane == "log_line" {
+		return l
+	}
+	l.change = "owner_kind = case when k.component_id is not null then 'component' when k.system_id is not null then 'system' else 'record' end, " + l.change
 	if lane == "property" {
 		// The hours whose time in state changes, on both sides.
 		l.returning = "t.id, t.ts, t.property_type_id, t.instance, old.component_id as was_component, old.system_id as was_system, t.component_id, t.system_id"

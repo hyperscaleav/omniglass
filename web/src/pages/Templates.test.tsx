@@ -38,7 +38,7 @@ const hq: Location = { id: uuidFor("l-hq"), name: "hq", label: "HQ", location_ty
 const west: Location = { id: uuidFor("l-west"), name: "west", label: "West", location_type: "building", parent_id: hq.id, path: "hq.west" };
 const standards: Standard[] = [{ id: uuidFor("std-mr"), name: "meeting-room", label: "Meeting room", namespace: "local", official: false }];
 
-const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
+const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username: "viewer" }, permissions: ["*:read"], grants: [] };
 
 let landed = "";
@@ -52,7 +52,7 @@ function Landing() {
 // location, system and component create/update/rename/move, no standard:create,
 // no endpoint:create.
 const deploy: Me = {
-  user: { id: "u-deploy", kind: "person" }, person: { username: "deploy" }, grants: [],
+  user: { id: "u-deploy", kind: "person" }, person: { username: "deploy" }, grants: [], fleet_permissions: ["*:read"],
   permissions: ["*:read", ...["location", "system", "component"].flatMap((r) => ["create", "update", "rename", "move"].map((a) => `${r}:${a}`))],
 };
 

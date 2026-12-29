@@ -52,12 +52,12 @@ Scope says which owners a write may reach. The **writer class** says who may wri
 ([ADR-0161](/developer/architecture/decisions/adr-0161/)).
 Every metric, property and event type has exactly one, resolved from code and the catalogs and never
 stored (`internal/writerclass`), and the type reads report it as `writer_class`
-([who writes a key](/concepts/telemetry/properties/#who-writes-a-key-the-writer-class)). Two classes are
-reserved: an outpost's own probe keys, and the keys only the Omniglass process writes. An operator
-cannot create a type in either.
+([who writes a key](/concepts/telemetry/properties/#who-writes-a-key-the-writer-class)). Some
+classes are reserved, such as an outpost's own probe keys and the events of an alarm a person raised:
+that link lists them all. An operator cannot create a type in a reserved class.
 
 Every gateway function that writes a sample or an event names its writer (an outpost's task, the
-push lane, a calc rule, the health rollup, a command, an operator) and admits every row against its
+push lane, a calc rule, the health rollup, a command, an operator, a person raising an alarm) and admits every row against its
 key's class (`admitWrites`) before anything lands, refusing the write with `ErrKeyWriterRefused`, a
 422 naming the key and who writes it. Like scope it is structural: a source guard fails on a
 function that writes a sample or event row without being a registered path that runs the check. An
@@ -287,7 +287,7 @@ relationship says which component or system it is
 - **Its source:** `upstream_component_id`, the service, and `record_id`, the record it named.
 - **Its subject:** the owner arc, as on any row. With no live relationship the owner is the record itself:
   `owner_kind` is `record`, the arc is empty, and no read or rule of a component or system finds the row. A log
-  line has no owner kind: its `component_id` is empty.
+  line has no owner kind: its `component_id` and `system_id` are both empty.
 
 A landing works out each record's subject from the live relationships, and reads them again in its own transaction,
 holding the service's records with a shared lock. If one changed, the batch lands nothing and is worked out

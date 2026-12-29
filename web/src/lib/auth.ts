@@ -4,6 +4,7 @@ import { actingAs, forgetImpersonation } from "./impersonation";
 import { NOBODY, gateTurn, loadFresh, meet, onHold, pageHeld, pagePerson, reopen, share, sharedUser, signOut, signedOut, welcome } from "./session_gate";
 import { listOf } from "./format";
 import { revalidated, setRead, useRead } from "./read";
+import { SHARED_LISTS, SHARED_LIST_READS } from "./shared_lists.gen";
 
 // Auth for the SPA. Authentication is an httpOnly session cookie set by
 // POST /auth/login; GET /auth/me resolves the user (200) or rejects (401).
@@ -373,10 +374,13 @@ function matchTopic(pat: string[], path: string[]): boolean {
 // only for a two-token read query, so the floor never reaches a `:admin` tier) and
 // the sensitive-resource set (a bare `*` does not floor a sensitive resource, so a
 // `*:read`-only viewer cannot read secrets), so the console hides exactly what the
-// server would deny. A UI hint only; the server is the authority.
+// server would deny. A change to a shared list (a vendor, a product, a rule) counts
+// only from a grant over everything (#4229), so it is judged on fleet_permissions.
+// A UI hint only; the server is the authority.
 export function can(me: Me | null | undefined, ...tokens: string[]): boolean {
   if (!me) return false;
-  const pats = permPatterns(me.permissions);
+  const wholeInstall = SHARED_LISTS.has(tokens[0]) && !SHARED_LIST_READS.has(tokens[1]);
+  const pats = permPatterns(wholeInstall ? (me.fleet_permissions ?? []) : me.permissions);
   for (const pat of pats) if (matchTopic(pat, tokens)) return true;
   if (tokens.length === 2 && tokens[1] === "read") {
     const sensitive = SENSITIVE_RESOURCES.has(tokens[0]);
@@ -389,7 +393,7 @@ export function can(me: Me | null | undefined, ...tokens: string[]): boolean {
 
 // fleetView is the user as fleet-wide config sees it: only the
 // permissions its all-scope grants carry. Pass it wherever a check takes a Me
-// (can, catalogLock) to judge a fleet-wide resource on what the server will
+// (can) to judge a fleet-wide resource on what the server will
 // actually admit, since the gateway refuses such a write without an all-scope
 // grant even when a bounded grant carries the permission.
 export function fleetView(me: Me | null | undefined): Me | null {
