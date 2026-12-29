@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { uuidFor } from "../lib/testids";
 import { createSignal } from "solid-js";
 import { render, fireEvent, flush } from "../testing/render";
-import GrantBuilder from "./GrantBuilder";
+import GrantBuilder, { type SentGrant } from "./GrantBuilder";
 import type { TreeNode } from "../lib/treeselect";
 import type { ExistingGrant } from "../lib/grantdraft";
 
@@ -22,7 +22,7 @@ const scopeName = (id: string): string | undefined => ({ "loc-boi": "boi", "loc-
 function mount(current: ExistingGrant[] = []) {
   const onSave = vi.fn().mockResolvedValue(undefined);
   const utils = render(() => (
-    <GrantBuilder emptyText="none" userId="p1" current={current} roles={roles} entities={entities} scopeName={scopeName} canGrant canRevoke onSave={onSave} />
+    <GrantBuilder emptyText="none" userId="p1" current={current} roles={roles} entities={entities} scopeName={scopeName} canGrant canRevoke onSave={onSave} read={async () => []} />
   ));
   return { onSave, ...utils };
 }
@@ -100,7 +100,7 @@ describe("GrantBuilder", () => {
     const stored: ExistingGrant[] = [{ id: "g1", role: "viewer", scope_kind: "all" }];
     const onSave = vi.fn().mockResolvedValue(undefined);
     const { getByRole, queryByText } = render(() => (
-      <GrantBuilder emptyText="none" userId="p1" current={stored} roles={[{ id: uuidFor("id-viewer"), name: "viewer", label: "Viewer", title: "" }]} entities={entities} scopeName={scopeName} canGrant canRevoke onSave={onSave} />
+      <GrantBuilder emptyText="none" userId="p1" current={stored} roles={[{ id: uuidFor("id-viewer"), name: "viewer", label: "Viewer", title: "" }]} entities={entities} scopeName={scopeName} canGrant canRevoke onSave={onSave} read={async () => []} />
     ));
     typeEnter(getByRole("combobox"), "viewer");
     typeEnter(getByRole("combobox"), "all");
@@ -143,6 +143,7 @@ describe("GrantBuilder", () => {
         canGrant
         canRevoke
         onSave={onSave}
+        read={async () => []}
       />
     ));
     const input = getByRole("combobox");
@@ -169,7 +170,7 @@ describe("GrantBuilder", () => {
     const id = "01a29e34-c97b-7977-97f5-0fb2b1a7f4a1";
     const onSave = vi.fn().mockResolvedValue(undefined);
     const { container, getByRole, getByText, queryByLabelText } = render(() => (
-      <GrantBuilder emptyText="none" userId="p1" current={[]} roles={[{ id, name: "viewer", label: "Viewer", title: "reads" }]} entities={entities} scopeName={scopeName} canGrant canRevoke onSave={onSave} />
+      <GrantBuilder emptyText="none" userId="p1" current={[]} roles={[{ id, name: "viewer", label: "Viewer", title: "reads" }]} entities={entities} scopeName={scopeName} canGrant canRevoke onSave={onSave} read={async () => []} />
     ));
     const input = getByRole("combobox");
     fireEvent.input(input, { target: { value: "view" } });
@@ -205,7 +206,7 @@ describe("GrantBuilder when the page reads again", () => {
     const [user, setUser] = createSignal({ id: "p1", grants: first });
     const onSave = vi.fn().mockResolvedValue(undefined);
     const utils = render(() => (
-      <GrantBuilder emptyText="none" userId={user().id} current={user().grants} roles={rolePicks} entities={entities} scopeName={scopeName} canGrant canRevoke onSave={onSave} />
+      <GrantBuilder emptyText="none" userId={user().id} current={user().grants} roles={rolePicks} entities={entities} scopeName={scopeName} canGrant canRevoke onSave={onSave} read={async () => []} />
     ));
     const reread = (grants: ExistingGrant[], id = "p1") => { setUser({ id, grants: grants.map((g) => ({ ...g })) }); flush(); };
     return { onSave, reread, ...utils };
@@ -321,14 +322,14 @@ describe("GrantBuilder when the read after a refused save fails", () => {
   it("unstages what landed and passes on the refusal", async () => {
     const refusal = new Error("refused");
     // A plain function: a spy keeps a second, unhandled copy of the rejection.
-    const onSave = async (d: { adds: unknown[] }, _step: unknown, landed: (g: never) => void) => {
-      landed(d.adds[0] as never);
+    const onSave = async (d: { adds: unknown[] }, _step: unknown, sent: SentGrant) => {
+      await sent({ op: "add", item: d.adds[0] as never }, Promise.resolve());
       throw refusal;
     };
     let commit!: () => Promise<void>;
     const { getByRole, queryByLabelText } = render(() => (
       <GrantBuilder emptyText="none" userId="p1" current={[]} roles={roles} entities={entities} scopeName={scopeName} canGrant canRevoke
-        onSave={onSave} reread={() => Promise.reject(new Error("no network"))} bind={(api) => {
+        onSave={onSave} read={async () => []} reread={() => Promise.reject(new Error("no network"))} bind={(api) => {
           commit = () => api.commit();
         }} />
     ));

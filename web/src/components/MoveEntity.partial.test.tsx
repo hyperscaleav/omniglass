@@ -19,6 +19,7 @@ describe("MoveEntity refused part way (#4184)", () => {
     let held = [member("sys-a", true)];
     let refuse = true;
     const server = serve({
+      "/components/{name}/memberships": () => ({ memberships: held }),
       "/systems/{name}/slots": { slots: [] },
       "PUT /systems/{name}/members/{component}": (req: Req) => {
         held = [...held, member(req.params.name, false)];
@@ -97,6 +98,7 @@ describe("MoveEntity refused part way (#4184)", () => {
     const state = { held: first, refused: new Set<string>() };
     const no = () => reply({ title: "Conflict", status: 409, detail: "not now" }, 409);
     const server = serve({
+      "/components/{name}/memberships": () => ({ memberships: state.held }),
       "/systems/{name}/slots": { slots: [] },
       "PUT /systems/{name}/members/{component}": (req: Req) => {
         if (state.refused.has(`add:${req.params.name}`)) return no();
@@ -174,4 +176,118 @@ describe("MoveEntity refused part way (#4184)", () => {
       await waitFor(() => expect(toasts().map((t) => t.title)).toEqual(["Part of your change was saved."]));
     });
   }
+});
+
+// A write with no answer leaves the memberships unknown until a read made
+// after it works (#4184).
+function dropping(first: Member[]) {
+  const state = { held: first, down: false, dropAt: "", gate: undefined as Promise<void> | undefined };
+  const lost = (): never => {
+    throw new TypeError("network error");
+  };
+  const act = (what: string, apply: () => void) => {
+    if (state.down) return lost();
+    apply();
+    if (state.dropAt === what) {
+      state.dropAt = "";
+      state.down = true;
+      return lost();
+    }
+    return reply(null, 204);
+  };
+  const server = serve({
+    "/systems/{name}/slots": { slots: [] },
+    "/components/{name}/memberships": () => (state.down ? lost() : { memberships: state.held }),
+    "PUT /systems/{name}/members/{component}": async (req: Req) => {
+      await state.gate;
+      return act(`add:${req.params.name}`, () => (state.held = [...state.held.filter((m) => m.system_id !== req.params.name), member(req.params.name, false)]));
+    },
+    "POST /systems/{name}/members/{component}:setPrimary": (req: Req) =>
+      act(`primary:${req.params.name}`, () => (state.held = state.held.map((m) => ({ ...m, primary: m.system_id === req.params.name })))),
+    "DELETE /systems/{name}/members/{component}": (req: Req) =>
+      act(`remove:${req.params.name}`, () => (state.held = state.held.filter((m) => m.system_id !== req.params.name))),
+  });
+  // The page never manages to read again: it keeps what it opened with.
+  render(() => (
+    <MoveEntity kind="component" id="c1" places={[]} parents={[]} onMoved={() => {}} onPartial={() => {}} members={first}
+      systems={[{ value: "sys-a", label: "Room A" }, { value: "sys-b", label: "Room B" }, { value: "sys-c", label: "Room C" }, { value: "sys-d", label: "Room D" }]} />
+  ));
+  const ids = () => state.held.map((m) => m.system_id).sort();
+  const open = () => {
+    fireEvent.click(screen.getByRole("button", { name: "Move to..." }));
+    fireEvent.click(screen.getByRole("radio", { name: "Another system" }));
+  };
+  const move = async (to?: string) => {
+    if (to) await pickInPicker(screen.getByRole("combobox", { name: "Destination" }), to);
+    fireEvent.click(screen.getByRole("button", { name: "Move" }));
+    await server.settle();
+  };
+  open();
+  return { state, server, ids, open, move };
+}
+
+describe("MoveEntity after a lost answer (#4184)", () => {
+  for (const at of ["add:sys-b", "primary:sys-b"]) {
+    for (const [then, want] of [["Room C", ["sys-c", "sys-d"]], ["Room A", ["sys-a", "sys-d"]]] as const) {
+      it(`lost at ${at}, then ${then}, leaves the one it half joined`, async () => {
+        const f = dropping([member("sys-a", true), member("sys-d", false)]);
+        f.state.dropAt = at;
+        await f.move("Room B");
+        await f.move(then);
+        expect(screen.queryByText(/^Moved to/)).toBeNull();
+        expect(screen.getByRole("alert").textContent).toMatch(/could not be reached/i);
+        f.state.down = false;
+        await f.move();
+        expect(f.ids()).toEqual(want);
+        expect(screen.getByText(`Moved to ${then}.`)).toBeTruthy();
+      });
+    }
+  }
+
+  it("a finished move that was cancelled leaves the box opened again alone", async () => {
+    clearToasts();
+    let release!: () => void;
+    const f = dropping([member("sys-a", true)]);
+    f.state.gate = new Promise<void>((r) => (release = r));
+    await pickInPicker(screen.getByRole("combobox", { name: "Destination" }), "Room B");
+    fireEvent.click(screen.getByRole("button", { name: "Move" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    f.open();
+    await pickInPicker(screen.getByRole("combobox", { name: "Destination" }), "Room C");
+    release();
+    await waitFor(() => expect(f.ids()).toEqual(["sys-b"]));
+    await f.server.settle();
+    expect((screen.getByRole("combobox", { name: "Destination" }) as HTMLInputElement).value).toBe("Room C");
+    expect(screen.queryByText(/^Moved to/)).toBeNull();
+    expect(toasts().map((t) => t.title)).toEqual(["Your save went through."]);
+  });
+});
+
+// The page may not have read the move it lost, so the place it shows is not
+// known to be the current one (#4184).
+it("can move back after a lost answer to a move to another location (#4184)", async () => {
+  let at = "loc-a";
+  let lose = true;
+  const server = serve({
+    "POST /components/{name}:move": (req: Req) => {
+      at = (req.body as { location: string }).location;
+      if (lose) {
+        lose = false;
+        throw new TypeError("network error");
+      }
+      return {};
+    },
+  });
+  render(() => (
+    <MoveEntity kind="component" id="c1" currentPlace="loc-a" places={[{ value: "loc-a", label: "Floor 1" }, { value: "loc-b", label: "Floor 2" }]} parents={[]} onMoved={() => {}} onPartial={() => {}} />
+  ));
+  fireEvent.click(screen.getByRole("button", { name: "Move to..." }));
+  const move = async (to: string) => {
+    await pickInPicker(screen.getByRole("combobox", { name: "Destination" }), to);
+    fireEvent.click(screen.getByRole("button", { name: "Move" }));
+    await server.settle();
+  };
+  await move("Floor 2");
+  await move("Floor 1");
+  expect(at).toBe("loc-a");
 });

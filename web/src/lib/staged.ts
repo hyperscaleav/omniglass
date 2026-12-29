@@ -63,3 +63,26 @@ export function unstage<A extends object, C extends { id: string }>(staged: Stag
     removes: staged.removes.filter((r) => !matches(item, r, same)),
   };
 }
+
+// Mark is a staged change whose write got no answer (#4184).
+export type Mark<A, C> = { op: "add"; item: A } | { op: "remove"; item: C };
+
+// resettle lines what is staged up with the list, read again after writes that
+// got no answer. A change the person has since taken back may have landed, so
+// taking it back is staged like any other change; one already so is dropped.
+export function resettle<A extends object, C extends { id: string }>(
+  staged: Staged<A, C>, marks: Mark<A, C>[], current: C[], same: Same<A, C>, asAdd: (row: C) => A,
+): Staged<A, C> {
+  let next = staged;
+  for (const m of marks) {
+    const wanted = (list: (A | C)[]) => list.some((x) => matches(m.item, x, same));
+    const stored = current.filter((c) => matches(m.item, c, same));
+    if (m.op === "add") {
+      if (!wanted(staged.adds)) for (const c of stored) next = stageRemove(next, c, same);
+    } else if (!wanted(staged.removes) && !stored.length) {
+      next = stageAdd(next, asAdd(m.item), same);
+    }
+  }
+  const { adds, removes } = mergeStaged(current, next, same);
+  return { adds, removes };
+}

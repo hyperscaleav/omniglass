@@ -31,39 +31,30 @@ function sameValue(a: unknown, b: unknown): boolean {
   return keys.length === Object.keys(y).length && keys.every((k) => k in y && sameValue(x[k], y[k]));
 }
 
-// landedOf is the part of a save that failed which the record, read again, now
-// holds as sent: it landed, so the form compares with it from here on. This
-// covers a write whose answer was lost.
-export function landedOf<T extends object>(tried: Partial<T>, now: T): Partial<T> {
-  const out: Partial<T> = {};
-  for (const k of Object.keys(tried) as (keyof T)[]) if (sameValue(tried[k], now[k])) out[k] = tried[k];
-  return out;
-}
-
-// createUnsure keeps the fields of a write that got no answer. The server may
-// hold what was sent or what was there before, and the page may not have read
-// it since, so those fields are sent again whatever the form last knew.
-export function createUnsure() {
-  const fields = new Set<string>();
+// createUnsure remembers the writes that got no answer (#4184). What they
+// touched is unknown until a read made after them works, and the row the page
+// holds, or a read that failed, settles nothing. So a Save calls settle first:
+// it reads again, and a read that fails stops the Save with its own error.
+export function createUnsure<M = string>() {
+  let marks: M[] = [];
   return {
-    changed<T extends object>(opened: T, saved: T): Partial<T> {
-      const known = { ...opened } as Record<string, unknown>;
-      fields.forEach((f) => (known[f] = undefined));
-      return changedFields(known as T, saved);
-    },
-    has: (field: string) => fields.has(field),
-    async sent<R>(names: string[], write: Promise<R>): Promise<R> {
+    async sent<R>(what: M | M[], write: Promise<R>): Promise<R> {
       try {
-        const done = await write;
-        names.forEach((f) => fields.delete(f));
-        return done;
+        return await write;
       } catch (e) {
-        if (e instanceof NoAnswerError) names.forEach((f) => fields.add(f));
+        if (e instanceof NoAnswerError) marks.push(...[what].flat() as M[]);
         throw e;
       }
     },
-    // A read showed it stored as sent.
-    read: (landed: object) => Object.keys(landed).forEach((f) => fields.delete(f)),
-    clear: () => fields.clear(),
+    any: () => marks.length > 0,
+    // What is stored now, and what was unknown until this read told us.
+    async settle<R>(read: () => Promise<R>): Promise<{ now: R; marks: M[] } | undefined> {
+      if (!marks.length) return undefined;
+      const now = await read();
+      const was = marks;
+      marks = [];
+      return { now, marks: was };
+    },
+    clear: () => void (marks = []),
   };
 }

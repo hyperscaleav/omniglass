@@ -1,5 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, flush } from "solid-js";
-import { hasChanges, landedOf, createUnsure } from "../lib/changes";
+import { changedFields, hasChanges, createUnsure } from "../lib/changes";
+import { resettle, type Mark } from "../lib/staged";
 import type { JSX } from "@solidjs/web";
 import { revalidate } from "@solidjs/router";
 import { revalidated, useRead } from "../lib/read";
@@ -23,12 +24,12 @@ import { can, useMe } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { notSaved, whenGone } from "../lib/leave_guard";
 import { entityLabel } from "../lib/entities";
-import { systemsQuery, updateSystem, renameSystem, checkSystemRename, type NameCheck } from "../lib/systems";
+import { listSystems, systemsQuery, updateSystem, renameSystem, checkSystemRename, type NameCheck } from "../lib/systems";
 import { fleetViewQuery } from "../lib/fleet";
 import { SYSTEM_SLOTS_PREFIX } from "../lib/system_slots";
-import { MEMBERSHIP_KEYS, applyMembershipSteps, bindableSystemNodes, componentSystemsQuery, planMembershipChanges, type MembershipStep } from "../lib/members";
-import { locationsQuery, updateLocation, moveLocation, renameLocation, checkLocationRename } from "../lib/locations";
-import { componentsQuery, updateComponent, renameComponent, resetComponentName, checkComponentRename } from "../lib/components";
+import { MEMBERSHIP_KEYS, applyMembershipSteps, bindableSystemNodes, componentSystems, componentSystemsQuery, planMembershipChanges, type MembershipStep } from "../lib/members";
+import { listLocations, locationsQuery, updateLocation, moveLocation, renameLocation, checkLocationRename } from "../lib/locations";
+import { listComponents, componentsQuery, updateComponent, renameComponent, resetComponentName, checkComponentRename } from "../lib/components";
 import { standardsQuery } from "../lib/standards";
 import { systemTypesQuery } from "../lib/system_types";
 import { locationTypesQuery } from "../lib/location_types";
@@ -257,7 +258,10 @@ export default function EntityForm(props: {
     parent: (rec.parent_id as string) ?? "",
   });
   let opened = fieldsOf({});
-  const unsure = createUnsure();
+  // A field, or a staged system change, whose write got no answer (#4184).
+  type Sys = { id: string };
+  type Unknown = string | (Mark<Sys, Sys> & { clear?: boolean });
+  const unsure = createUnsure<Unknown>();
   // What the server has taken of a staged membership change is unstaged.
   const forget = (s: MembershipStep) => {
     const without = (set: ReadonlySet<string>) => new Set([...set].filter((id) => id !== s.system));
@@ -347,71 +351,107 @@ export default function EntityForm(props: {
       const r = raw();
       if (!r) return;
       const wanted = name().trim();
+      const parent = parentName();
       // Compared with what was written, never with the row: after a failed read
       // the row is older than the last write (#4184).
-      const renamed = canRename() && (wanted !== opened.name || unsure.has("name"));
-      const parent = parentName();
-      const moved = props.kind === "location" && canMove() && (parent !== initialParent() || unsure.has("parent"));
+      let renamed = false;
+      let moved = false;
+      let held = memberList();
+      let added = addedMembers();
+      let removed = removedMembers();
+      let primary = primaryDraft();
+      // What got no answer is read again before anything is compared with it; a
+      // read that fails stops the Save.
+      const settle = async () => {
+        const read = (props.kind === "system" ? listSystems : props.kind === "location" ? listLocations : listComponents) as () => Promise<{ id: string }[]>;
+        const got = await unsure.settle(async () => ({
+          row: (await read()).find((x) => x.id === r.id) as Record<string, unknown> | undefined,
+          members: props.kind === "component" ? await componentSystems(r.id) : [],
+        }));
+        if (!got) return;
+        if (got.now.row) {
+          const now = fieldsOf(got.now.row) as Record<string, string>;
+          for (const m of got.marks) if (typeof m === "string" && m in now) (opened as Record<string, string>)[m] = now[m];
+          if (got.marks.includes("parent")) setInitialParent(now.parent);
+        }
+        if (props.kind !== "component") return;
+        held = got.now.members;
+        const marks = got.marks.filter((m) => typeof m !== "string");
+        const ids = (list: Iterable<string>): Sys[] => [...list].map((id) => ({ id }));
+        // A primary cleared is a remove the chips do not list.
+        const cleared = primary === "" ? marks.filter((m) => m.clear).map((m) => m.item.id) : [];
+        const next = resettle(
+          { adds: ids([...added, ...(primary ? [primary] : [])]), removes: ids([...removed, ...cleared]) },
+          marks, ids(held.map((m) => m.system_id ?? "")), (a, b) => a.id === b.id, (c) => c,
+        );
+        added = new Set(next.adds.map((x) => x.id).filter((id) => id !== primary));
+        removed = new Set(next.removes.map((x) => x.id).filter((id) => !cleared.includes(id)));
+        if (cleared.length && !next.removes.some((x) => cleared.includes(x.id))) primary = undefined;
+        setAddedMembers(added);
+        setRemovedMembers(removed);
+        setPrimaryDraft(primary);
+      };
       // Addressed by uuid throughout (#627): a duplicate name in another
       // placement is legal, and the route carries the id a rename never moves.
       const update = (props.kind === "system" ? updateSystem : props.kind === "location" ? updateLocation : updateComponent) as (id: string, body: object) => Promise<unknown>;
       const rewrite: (id: string, to: string) => Promise<unknown> = props.kind === "system" ? renameSystem : props.kind === "location" ? renameLocation : renameComponent;
       const said: Record<string, string> = { label: "the label", standard_id: "the standard", system_type_id: "the type", location_type: "the type" };
-      const tried: Partial<typeof opened> = {};
       const done: (() => void)[] = [];
-      const patch = async (changed: Partial<typeof opened>) => {
+      const patch = async (from: Partial<typeof opened>, to: Partial<typeof opened>) => {
+        const changed = changedFields(from, to);
         if (!hasChanges(changed)) return;
-        Object.assign(tried, changed);
         await step(unsure.sent(Object.keys(changed), update(r.id, changed)), Object.keys(changed).map((k) => said[k]));
         // What landed is what a retry compares with, should a later step fail.
         Object.assign(opened, changed);
       };
       const rename = async () => {
         if (!renamed) return;
-        tried.name = wanted;
-        await step(unsure.sent(["name"], rewrite(r.id, wanted)), "the new name");
+        await step(unsure.sent("name", rewrite(r.id, wanted)), "the new name");
         opened.name = wanted;
       };
-      let ok = false;
       try {
+        if (unsure.any()) await settle();
+        renamed = canRename() && wanted !== opened.name;
+        moved = props.kind === "location" && canMove() && parent !== initialParent();
         // The rename goes first, so a refused name leaves the rest as it was
         // (#4184). A location's type and move come before it: they decide which
         // names are taken where it lands.
         if (props.kind === "system") {
           await rename();
-          await patch(unsure.changed(
+          await patch(
             { label: opened.label, standard_id: opened.standard_id, system_type_id: opened.system_type_id },
             { label: pen.value(), standard_id: standard(), system_type_id: systemType() },
-          ));
+          );
         } else if (props.kind === "location") {
           // With a new name in hand the label waits for it.
           const first = renamed ? [] : (["label"] as const);
-          await patch(unsure.changed(
+          await patch(
             { location_type: opened.location_type, ...(first.length ? { label: opened.label } : {}) },
             { location_type: locationType(), ...(first.length ? { label: pen.value() } : {}) },
-          ));
+          );
           // The move posts the parent's uuid (#627): the API dual-accepts, and
           // a name would 409 on the legal duplicate.
           if (moved) {
-            tried.parent = parent;
-            await step(unsure.sent(["parent"], moveLocation(r.id, parent)), "the new parent");
+            await step(unsure.sent("parent", moveLocation(r.id, parent)), "the new parent");
             setInitialParent(parent);
           }
           await rename();
-          await patch(unsure.changed({ label: opened.label }, { label: pen.value() }));
+          await patch({ label: opened.label }, { label: pen.value() });
         } else {
           await rename();
-          await patch(unsure.changed({ label: opened.label }, { label: pen.value() }));
+          await patch({ label: opened.label }, { label: pen.value() });
           // Membership is its own verb, not a field on the patch.
           if (mayWriteMembership()) {
-            const held = unsure.has("primary") ? memberList().map((m) => ({ ...m, primary: false })) : memberList();
-            for (const s of planMembershipChanges(held, primaryDraft(), removedMembers(), addedMembers())) {
-              await applyMembershipSteps(r.id, [s], (write) => step(s.op === "setPrimary" ? unsure.sent(["primary"], write) : write, "the systems"));
+            const markOf = (s: MembershipStep): Unknown =>
+              s.op === "add" ? { op: "add", item: { id: s.system } }
+                : s.op === "remove" ? { op: "remove", item: { id: s.system }, clear: !removed.has(s.system) }
+                  : "primary";
+            for (const s of planMembershipChanges(held, primary, removed, added)) {
+              await applyMembershipSteps(r.id, [s], (write) => step(unsure.sent(markOf(s), write), "the systems"));
               done.push(() => forget(s));
             }
           }
         }
-        ok = true;
       } finally {
         // The kind's list AND the fleet view: Explore's cards, the blade's own
         // title and the workspace header all read the view, so refreshing the
@@ -420,15 +460,6 @@ export default function EntityForm(props: {
         // landed before the refusal is what the page must show.
         await refresh();
         done.forEach((f) => f());
-        // The slot records why and the host shows it beside Save (SaveError),
-        // where the operator is, and the face stays in edit for a retry.
-        const now = row();
-        if (!ok && now) {
-          const landed = landedOf(tried, fieldsOf(now));
-          unsure.read(landed);
-          Object.assign(opened, landed);
-          if (landed.parent !== undefined) setInitialParent(landed.parent);
-        }
       }
     },
     destructive: props.destructive,

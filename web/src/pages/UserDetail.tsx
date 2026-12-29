@@ -1,11 +1,11 @@
 import { changing } from "../lib/read_only";
 import { entityLabel } from "../lib/entities";
-import { hasChanges, landedOf, createUnsure } from "../lib/changes";
+import { changedFields, hasChanges, createUnsure } from "../lib/changes";
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { query, useSearchParams } from "@solidjs/router";
 import { useRead, revalidated } from "../lib/read";
-import GrantBuilder from "../components/GrantBuilder";
+import GrantBuilder, { type SentGrant } from "../components/GrantBuilder";
 import { RelatedList } from "../components/DetailShell";
 import KVStacked from "../components/KVStacked";
 import { Ban, Eye, Key, LogOut, Mask, Trash, X } from "../components/icons";
@@ -21,7 +21,7 @@ import type { TreeNode } from "../lib/treeselect";
 import type { ExistingGrant, GrantRef, ScopeOp } from "../lib/grantdraft";
 import {
   type User, type ScopeKind, type UpdateUser,
-  USERS_KEY, rolesQuery, userQuery, updateUser, createGrant, revokeGrant, setUserActive,
+  USERS_KEY, rolesQuery, userQuery, getUser, updateUser, createGrant, revokeGrant, setUserActive,
   archiveUser, restoreUser, purgeUser, resetUserPassword,
   setUserAvatar, removeUserAvatar, userAvatarQuery,
   userName, kindBadge, kindLabel, userInitials,
@@ -190,10 +190,14 @@ export function UserDetail(props: { id: string }) {
     save: async (step) => {
       setActErr(null);
       const wire = (f: typeof opened) => ({ username: f.username.trim(), label: f.label.trim(), email: f.email.trim() });
-      const patch: UpdateUser = p()?.person ? unsure.changed(wire(opened), wire({ username: username(), label: label(), email: email() })) : {};
+      let patch: UpdateUser = {};
       // The word on screen for each field.
       const said: Record<string, string> = { username: "the username", label: "the name", email: "the email" };
       try {
+        // What got no answer is read again first; a read that fails stops here.
+        const got = unsure.any() ? await unsure.settle(() => getUser(props.id)) : undefined;
+        if (got) for (const k of got.marks as (keyof typeof opened)[]) opened[k] = got.now.person?.[k] ?? "";
+        if (p()?.person) patch = changedFields(wire(opened), wire({ username: username(), label: label(), email: email() }));
         if (hasChanges(patch)) await step(unsure.sent(Object.keys(patch), updateUser(props.id, patch)), Object.keys(patch).map((k) => said[k]));
         // What landed is what a retry compares with, should the grants fail.
         Object.assign(opened, patch);
@@ -201,10 +205,6 @@ export function UserDetail(props: { id: string }) {
       } catch (e) {
         // Show what is stored now. The slot says why beside Save (SaveError).
         await revalidated(USERS_KEY);
-        const h = p()?.person;
-        const landed = landedOf(patch as Partial<typeof opened>, { username: h?.username ?? "", label: h?.label ?? "", email: h?.email ?? "" });
-        unsure.read(landed);
-        Object.assign(opened, landed);
         throw e; // keep edit mode open for a retry
       }
       await revalidated(USERS_KEY);
@@ -628,11 +628,11 @@ function GrantEditor(props: { user: User; editing: boolean; canGrant: boolean; c
     return m;
   });
 
-  const current = createMemo<ExistingGrant[]>(() =>
-    props.user.grants
+  const direct = (list: User["grants"]): ExistingGrant[] =>
+    list
       .filter((g) => g.id && !g.group_id)
-      .map((g) => ({ id: g.id!, role: g.role, scope_kind: g.scope_kind as ScopeKind, scope_id: g.scope_id ?? undefined, scope_op: (g.scope_op as ScopeOp) || undefined })),
-  );
+      .map((g) => ({ id: g.id!, role: g.role, scope_kind: g.scope_kind as ScopeKind, scope_id: g.scope_id ?? undefined, scope_op: (g.scope_op as ScopeOp) || undefined }));
+  const current = createMemo<ExistingGrant[]>(() => direct(props.user.grants));
   const inherited = createMemo(() => props.user.grants.filter((g) => g.group_id));
 
   const entities = (kind: "location" | "system" | "component"): TreeNode[] => {
@@ -640,14 +640,12 @@ function GrantEditor(props: { user: User; editing: boolean; canGrant: boolean; c
     return list.map((e) => ({ id: e.id, value: e.id, label: e.name, parentId: e.parent, rank: 0 }));
   };
 
-  async function onSave(diff: { adds: GrantRef[]; removes: ExistingGrant[] }, step: Step, landed: (g: GrantRef) => void) {
+  async function onSave(diff: { adds: GrantRef[]; removes: ExistingGrant[] }, step: Step, sent: SentGrant) {
     for (const a of diff.adds) {
-      await step(createGrant(props.user.id, { role: a.role, scope_kind: a.scope_kind, scope_id: a.scope_kind === "all" ? undefined : a.scope_id, scope_op: a.scope_kind === "all" ? undefined : a.scope_op }), "the grants");
-      landed(a);
+      await step(sent({ op: "add", item: a }, createGrant(props.user.id, { role: a.role, scope_kind: a.scope_kind, scope_id: a.scope_kind === "all" ? undefined : a.scope_id, scope_op: a.scope_kind === "all" ? undefined : a.scope_op })), "the grants");
     }
     for (const r of diff.removes) {
-      await step(revokeGrant(props.user.id, r.id), "the grants");
-      landed(r);
+      await step(sent({ op: "remove", item: r }, revokeGrant(props.user.id, r.id)), "the grants");
     }
   }
 
@@ -662,6 +660,7 @@ function GrantEditor(props: { user: User; editing: boolean; canGrant: boolean; c
         canGrant={props.editing && props.canGrant}
         canRevoke={props.editing && props.canRevoke}
         onSave={onSave}
+        read={async () => direct((await getUser(props.user.id)).grants)}
         reread={() => revalidated(USERS_KEY)}
         emptyText="No grants yet. This user can sign in but has no permissions."
         bind={props.onBind}

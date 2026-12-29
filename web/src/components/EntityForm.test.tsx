@@ -448,7 +448,8 @@ describe("a component's memberships, editable from its own face (#767)", () => {
         if (down) throw new TypeError("network error");
         return { memberships: held };
       },
-      "POST /systems/{name}/members/{component}:setPrimary": () => {
+      "POST /systems/{name}/members/{component}:setPrimary": (req: Req) => {
+        held.splice(0, held.length, ...held.map((m) => ({ ...m, primary: m.system_id === req.params.name })));
         if (lose) {
           lose = false;
           down = true;
@@ -463,8 +464,11 @@ describe("a component's memberships, editable from its own face (#767)", () => {
     const primary = await within(form).findByRole("combobox", { name: "Primary system" });
     fireEvent.change(primary, { target: { value: gamma } });
     await slot().save().catch(() => {});
-    down = false;
     fireEvent.change(primary, { target: { value: alpha } });
+    // Still unreachable: the Save stops, and does not close as saved.
+    await slot().save().catch(() => {});
+    expect(slot().editing()).toBe(true);
+    down = false;
     await slot().save();
     expect(writes().at(-1)).toEqual({ method: "POST", path: `/systems/${alpha}/members/${comp}:setPrimary` });
   });
@@ -1317,6 +1321,22 @@ describe("a save that is refused part way (#4184)", () => {
       f.row.down = false;
       if (what === "name") f.rename(typeBack);
       else f.relabel(typeBack);
+      await f.save();
+      expect(f.row[what]).toBe(typeBack);
+    });
+  }
+
+  for (const [what, typeBack] of [["name", "mic"], ["label", "Before"]] as const) {
+    it(`sends the old ${what} once the network returns, after two Saves that got nowhere (#4184)`, async () => {
+      const f = await face({ loseLabel: true });
+      f.rename("desk-mic");
+      f.relabel("After");
+      await f.save();
+      if (what === "name") f.rename(typeBack);
+      else f.relabel(typeBack);
+      await f.save();
+      expect(f.slot().editing()).toBe(true);
+      f.row.down = false;
       await f.save();
       expect(f.row[what]).toBe(typeBack);
     });

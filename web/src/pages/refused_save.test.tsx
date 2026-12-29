@@ -35,26 +35,37 @@ type Store = {
   // The label is stored, its answer is lost, and nothing can be read after.
   loseLabel: boolean;
   down: boolean;
+  // The next grant write is stored, its answer is lost, and the network drops.
+  loseGrant: boolean;
 };
 
 function fake(over: Partial<Store> = {}) {
-  const s: Store = { label: "Help Desk", mappings: [], grants: [], refuse: new Set(), refuseLabel: false, loseMapping: false, loseLabel: false, down: false, ...over };
+  const s: Store = { label: "Help Desk", mappings: [], grants: [], refuse: new Set(), refuseLabel: false, loseMapping: false, loseLabel: false, down: false, loseGrant: false, ...over };
+  const answer = <T,>(body: T): T => {
+    if (!s.loseGrant) return body;
+    s.loseGrant = false;
+    s.down = true;
+    return lost();
+  };
   const addGrant = (req: Req) => {
+    if (s.down) return lost();
     const role = roles.find((r) => r.id === (req.body as { role: string }).role)!.name;
     if (s.refuse.has(role)) return conflict(`no ${role} grant here`);
     if (s.grants.some((g) => g.role === role)) return conflict("that grant already exists");
     s.grants = [...s.grants, grant(role)];
-    return reply(grant(role), 201);
+    return answer(reply(grant(role), 201));
   };
   const dropGrant = (req: Req) => {
+    if (s.down) return lost();
     if (!s.grants.some((g) => g.id === req.params.grant)) return reply({ title: "Not Found", status: 404, detail: "grant not found" }, 404);
     s.grants = s.grants.filter((g) => g.id !== req.params.grant);
-    return reply(null, 204);
+    return answer(reply(null, 204));
   };
   const group = () => ({ id: G, name: "help-desk", label: s.label, member_count: 0, grant_count: s.grants.length });
   const alice = (): User => ({ id: ALICE, kind: "person", active: true, person: { username: "alice", email: "alice@example.com", label: s.label }, grants: s.grants as User["grants"], groups: [] });
   const read = <T,>(body: T): T => (s.down ? lost() : body);
   const keepLabel = (value: string) => {
+    if (s.down) lost();
     s.label = value;
     if (s.loseLabel) {
       s.loseLabel = false;
@@ -72,7 +83,7 @@ function fake(over: Partial<Store> = {}) {
       return group();
     },
     "/user-groups/{group}/members": { members: [] },
-    "/user-groups/{group}/idp-mappings": () => ({ mappings: s.mappings }),
+    "/user-groups/{group}/idp-mappings": () => read({ mappings: s.mappings }),
     "POST /user-groups/{group}/idp-mappings": (req: Req) => {
       const claim_value = (req.body as { claim_value: string }).claim_value;
       if (s.mappings.some((m) => m.claim_value === claim_value)) return conflict("the group already maps that claim value from that issuer");
@@ -84,7 +95,7 @@ function fake(over: Partial<Store> = {}) {
       }
       return reply(m, 201);
     },
-    "/user-groups/{group}/grants": () => ({ grants: s.grants }),
+    "/user-groups/{group}/grants": () => read({ grants: s.grants }),
     "POST /user-groups/{group}/grants": addGrant,
     "DELETE /user-groups/{group}/grants/{grant}": dropGrant,
     "/users": () => read({ users: [alice()] }),
@@ -275,6 +286,84 @@ describe("a label typed back after a lost answer the page could not read past (#
       expect(s.label).toBe("Service Desk");
       s.down = false;
       type("Help Desk");
+      await press(server);
+      expect(s.label).toBe("Help Desk");
+    });
+  }
+});
+
+// A write with no answer leaves that thing unknown until a read made after it
+// works. A Save until then stops; it never closes as saved (#4184).
+describe.each(["groups", "users"] as const)("an undo after a lost answer on the %s page (#4184)", (page) => {
+  it("takes back the grant it added", async () => {
+    const { s, server } = await open(page, { loseGrant: true });
+    stage("viewer");
+    await press(server);
+    expect(s.grants.map((g) => g.role)).toEqual(["viewer"]);
+    fireEvent.click(screen.getByLabelText("Remove staged viewer @ all"));
+    await press(server);
+    expect(saved()).toBe(false);
+    expect(says()[0]).toMatch(/could not be reached/i);
+    s.down = false;
+    await press(server);
+    expect(s.grants).toEqual([]);
+    expect(saved()).toBe(true);
+  });
+
+  it("gives back the grant it took away", async () => {
+    const { s, server } = await open(page, { grants: [grant("viewer")], loseGrant: true });
+    fireEvent.click(screen.getByLabelText("Remove viewer @ all"));
+    await press(server);
+    expect(s.grants).toEqual([]);
+    fireEvent.click(screen.getByLabelText("Restore viewer @ all"));
+    await press(server);
+    expect(saved()).toBe(false);
+    s.down = false;
+    await press(server);
+    expect(s.grants.map((g) => g.role)).toEqual(["viewer"]);
+    expect(saved()).toBe(true);
+  });
+});
+
+it("takes back a provider group removed after its answer was lost (#4184)", async () => {
+  const { s, server } = await open("groups");
+  const stored = { id: uuidFor("m-av-support"), claim_value: "av-support", issuer: "https://idp.example.com" };
+  server.set("POST /user-groups/{group}/idp-mappings", () => {
+    s.mappings = [stored];
+    s.down = true;
+    return lost();
+  });
+  server.set("DELETE /user-groups/{group}/idp-mappings/{mapping}", () => {
+    s.mappings = [];
+    return reply(null, 204);
+  });
+  mapping("av-support");
+  await press(server);
+  fireEvent.click(within(blade()).getByRole("button", { name: "Remove" }));
+  await press(server);
+  expect(saved()).toBe(false);
+  s.down = false;
+  await press(server);
+  expect(s.mappings).toEqual([]);
+  expect(saved()).toBe(true);
+});
+
+describe("a label put back after two Saves that got nowhere (#4184)", () => {
+  for (const page of ["groups", "users"] as const) {
+    it(`is sent once the network returns (${page})`, async () => {
+      const { s, server } = await open(page, { loseLabel: true });
+      let typed = "Help Desk";
+      const type = (value: string) => {
+        const box = page === "groups" ? screen.getByPlaceholderText("Field Crew") : within(blade()).getByDisplayValue(typed);
+        fireEvent.input(box, { target: { value } });
+        typed = value;
+      };
+      type("Service Desk");
+      await press(server);
+      type("Help Desk");
+      await press(server);
+      expect(saved()).toBe(false);
+      s.down = false;
       await press(server);
       expect(s.label).toBe("Help Desk");
     });

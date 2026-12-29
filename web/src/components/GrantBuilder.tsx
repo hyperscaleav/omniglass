@@ -11,7 +11,8 @@ import {
   type GrantRef,
   type ScopeOp,
 } from "../lib/grantdraft";
-import { mergeStaged, nothingStaged, stageAdd, stageRemove, unstage } from "../lib/staged";
+import { mergeStaged, nothingStaged, resettle, stageAdd, stageRemove, unstage, type Mark } from "../lib/staged";
+import { createUnsure } from "../lib/changes";
 import type { ScopeKind } from "../lib/users";
 import { describeError } from "../lib/format";
 import { Save, X } from "./icons";
@@ -44,6 +45,9 @@ type Suggestion =
 const errMsg = (e: "role-required" | "entity-required" | "duplicate"): string =>
   e === "duplicate" ? "That role is already granted at that scope." : e === "entity-required" ? "Pick an entity for that scope." : "Pick a role.";
 
+// sent notes how one grant write ended: taken, refused or unanswered.
+export type SentGrant = (change: Mark<GrantRef, ExistingGrant>, write: Promise<unknown>) => Promise<void>;
+
 export default function GrantBuilder(props: {
   userId: string;
   current: ExistingGrant[];
@@ -52,8 +56,10 @@ export default function GrantBuilder(props: {
   scopeName: (id: string) => string | undefined;
   canGrant: boolean;
   canRevoke: boolean;
-  // Sends the changes in order, calling landed for each one the server took.
-  onSave: (diff: { adds: GrantRef[]; removes: ExistingGrant[] }, step: Step, landed: (g: GrantRef) => void) => Promise<void>;
+  // Sends the changes in order, each write through sent.
+  onSave: (diff: { adds: GrantRef[]; removes: ExistingGrant[] }, step: Step, sent: SentGrant) => Promise<void>;
+  // Reads the grants from the server, and fails when it cannot.
+  read: () => Promise<ExistingGrant[]>;
   // Reads the grants again, after a save and after a refused one.
   reread?: () => Promise<void>;
   // What to say when there are no grants: it differs for a user and a group.
@@ -93,7 +99,10 @@ export default function GrantBuilder(props: {
     setText("");
     setSel(-1);
   };
+  // Grant writes that got no answer (#4184).
+  const unsure = createUnsure<Mark<GrantRef, ExistingGrant>>();
   const resetAll = () => {
+    unsure.clear();
     setStaged(nothingStaged<GrantRef, ExistingGrant>());
     resetStaging();
     setErr(null);
@@ -243,8 +252,20 @@ export default function GrantBuilder(props: {
   // either way: someone else may have given or taken one since.
   const send = async (step: Step = justSend) => {
     const done: GrantRef[] = [];
+    // What got no answer is read again first; a read that fails stops here.
+    const got = unsure.any() ? await unsure.settle(() => props.read()) : undefined;
+    let changes = diff();
+    if (got) {
+      const roleId = (role: string) => props.roles.find((r) => r.name === role)?.id ?? role;
+      const next = resettle(staged(), got.marks, got.now, same(), (g) => ({ role: roleId(g.role), scope_kind: g.scope_kind, scope_id: g.scope_id, scope_op: g.scope_op }));
+      setStaged(next);
+      changes = mergeStaged(got.now, next, same());
+    }
     try {
-      await props.onSave(diff(), step, (g) => done.push(g));
+      await props.onSave(changes, step, async (change, write) => {
+        await unsure.sent(change, write);
+        done.push(change.item);
+      });
     } finally {
       // A read that fails must not keep what landed staged, or take the
       // place of the refusal.

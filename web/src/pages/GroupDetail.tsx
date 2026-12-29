@@ -1,15 +1,15 @@
 import { entityLabel } from "../lib/entities";
-import { hasChanges, landedOf, createUnsure } from "../lib/changes";
+import { hasChanges, changedFields, createUnsure } from "../lib/changes";
 import { createEffect, createMemo, createSignal, Show } from "solid-js";
 import { query, useSearchParams } from "@solidjs/router";
 import { revalidated, useRead } from "../lib/read";
-import GrantBuilder from "../components/GrantBuilder";
+import GrantBuilder, { type SentGrant } from "../components/GrantBuilder";
 import { RelatedList } from "../components/DetailShell";
 import KVStacked from "../components/KVStacked";
 import { useBlades, useBladeEdit } from "../lib/blades";
 import type { BladeDef } from "../lib/blades";
 import type { TreeNode } from "../lib/treeselect";
-import { mergeStaged, nothingStaged, stageAdd, stageRemove, unstage } from "../lib/staged";
+import { resettle, type Mark, mergeStaged, nothingStaged, stageAdd, stageRemove, unstage } from "../lib/staged";
 import type { ExistingGrant, GrantRef, ScopeOp } from "../lib/grantdraft";
 import {
   type GroupMapping, type GroupMember,
@@ -18,6 +18,7 @@ import {
   updateGroup, deleteGroup,
   addGroupMember, removeGroupMember,
   createGroupGrant, revokeGroupGrant,
+  getGroup, listGroupMembers, listGroupMappings, listGroupGrants,
 } from "../lib/groups";
 import { useEditParam } from "../lib/editurl";
 import { firstParam } from "../lib/drawer_address";
@@ -81,7 +82,12 @@ export function GroupDetail(props: { id: string }) {
   // group data, so a background refetch does not clobber in-progress edits).
   // The fields as the form opened, which a save compares with (#4182).
   let opened = { label: "", description: "" };
-  const unsure = createUnsure();
+  // A field, or a staged change, whose write got no answer (#4184).
+  type Unknown =
+    | string
+    | ({ list: "member" } & Mark<NewMember, MemberRow>)
+    | ({ list: "mapping" } & Mark<NewMapping, GroupMapping>);
+  const unsure = createUnsure<Unknown>();
   createEffect(() => edit.editing(), (isEditing) => {
     if (isEditing) {
       unsure.clear();
@@ -142,14 +148,28 @@ export function GroupDetail(props: { id: string }) {
       setErr(null);
       // An emptied field is sent empty, which clears it (#4183).
       const wire = (f: typeof opened) => ({ label: f.label.trim(), description: f.description.trim() });
-      const changed = unsure.changed(wire(opened), wire({ label: label(), description: description() }));
       // What the server has taken is unstaged, so the next Save sends the rest.
       const done: (() => void)[] = [];
       try {
+        // What got no answer is read again first; a read that fails stops here.
+        const got = !unsure.any() ? undefined : await unsure.settle(async () => ({
+          group: await getGroup(props.id), members: await listGroupMembers(props.id), mappings: await listGroupMappings(props.id),
+        }));
+        let [people, maps] = [memberMerge(), mappingMerge()];
+        if (got) {
+          for (const k of ["label", "description"] as const) if (got.marks.includes(k)) opened[k] = got.now.group[k] ?? "";
+          const rows = got.now.members.map((m) => ({ ...m, id: m.user_id }));
+          const marks = got.marks.filter((m) => typeof m !== "string");
+          const m = resettle(stagedMembers(), marks.filter((x) => x.list === "member"), rows, sameMember, (row) => ({ id: row.id }));
+          const p = resettle(stagedMappings(), marks.filter((x) => x.list === "mapping"), got.now.mappings, sameMapping, (row) => ({ claim_value: row.claim_value, issuer: row.issuer }));
+          setStagedMembers(m);
+          setStagedMappings(p);
+          [people, maps] = [mergeStaged(rows, m, sameMember), mergeStaged(got.now.mappings, p, sameMapping)];
+        }
+        const changed = changedFields(wire(opened), wire({ label: label(), description: description() }));
         if (hasChanges(changed)) await step(unsure.sent(Object.keys(changed), updateGroup(props.id, changed)), Object.keys(changed).map((k) => `the ${k}`));
         // What landed is what a retry compares with, should a later step fail.
         Object.assign(opened, changed);
-        const [people, maps] = [memberMerge(), mappingMerge()];
         const member = async (write: Promise<unknown>, m: NewMember) => {
           await step(write, "the members");
           done.push(() => setStagedMembers((s) => unstage(s, m, sameMember)));
@@ -158,19 +178,15 @@ export function GroupDetail(props: { id: string }) {
           await step(write, "the provider groups");
           done.push(() => setStagedMappings((s) => unstage(s, m, sameMapping)));
         };
-        for (const m of people.removes) await member(removeGroupMember(props.id, m.id), m);
-        for (const m of people.adds) await member(addGroupMember(props.id, m.id), m);
-        for (const m of maps.removes) await mapping(deleteGroupMapping(props.id, m.id), m);
-        for (const m of maps.adds) await mapping(createGroupMapping(props.id, m.claim_value), m);
+        for (const m of people.removes) await member(unsure.sent({ list: "member", op: "remove", item: m }, removeGroupMember(props.id, m.id)), m);
+        for (const m of people.adds) await member(unsure.sent({ list: "member", op: "add", item: m }, addGroupMember(props.id, m.id)), m);
+        for (const m of maps.removes) await mapping(unsure.sent({ list: "mapping", op: "remove", item: m }, deleteGroupMapping(props.id, m.id)), m);
+        for (const m of maps.adds) await mapping(unsure.sent({ list: "mapping", op: "add", item: m }, createGroupMapping(props.id, m.claim_value)), m);
         await grantCommit(step);
       } catch (e) {
         // Show what is stored now. The slot says why beside Save (SaveError).
         await revalidated(GROUPS_KEY);
         done.forEach((forget) => forget());
-        const now = { label: group.data?.label ?? "", description: group.data?.description ?? "" };
-        const landed = landedOf(changed, now);
-        unsure.read(landed);
-        Object.assign(opened, landed);
         throw e; // keep edit mode open so the operator can retry
       }
       await revalidated(GROUPS_KEY);
@@ -294,22 +310,20 @@ function GroupGrantEditor(props: { id: string; editing: boolean; canGrant: boole
     for (const e of components.data ?? []) m.set(e.id, e.name);
     return m;
   });
-  const current = createMemo<ExistingGrant[]>(() =>
-    (grants.data ?? []).filter((g) => g.id).map((g) => ({ id: g.id!, role: g.role, scope_kind: g.scope_kind as ScopeKind, scope_id: g.scope_id ?? undefined, scope_op: (g.scope_op as ScopeOp) || undefined })),
-  );
+  const asGrants = (list: Awaited<ReturnType<typeof listGroupGrants>>): ExistingGrant[] =>
+    list.filter((g) => g.id).map((g) => ({ id: g.id!, role: g.role, scope_kind: g.scope_kind as ScopeKind, scope_id: g.scope_id ?? undefined, scope_op: (g.scope_op as ScopeOp) || undefined }));
+  const current = createMemo<ExistingGrant[]>(() => asGrants(grants.data ?? []));
   const entities = (kind: "location" | "system" | "component"): TreeNode[] => {
     const list = kind === "location" ? locations.data ?? [] : kind === "system" ? systems.data ?? [] : components.data ?? [];
     return list.map((e) => ({ id: e.id, value: e.id, label: e.name, parentId: e.parent, rank: 0 }));
   };
 
-  async function onSave(diff: { adds: GrantRef[]; removes: ExistingGrant[] }, step: Step, landed: (g: GrantRef) => void) {
+  async function onSave(diff: { adds: GrantRef[]; removes: ExistingGrant[] }, step: Step, sent: SentGrant) {
     for (const a of diff.adds) {
-      await step(createGroupGrant(props.id, { role: a.role, scope_kind: a.scope_kind, scope_id: a.scope_kind === "all" ? undefined : a.scope_id, scope_op: a.scope_kind === "all" ? undefined : a.scope_op }), "the grants");
-      landed(a);
+      await step(sent({ op: "add", item: a }, createGroupGrant(props.id, { role: a.role, scope_kind: a.scope_kind, scope_id: a.scope_kind === "all" ? undefined : a.scope_id, scope_op: a.scope_kind === "all" ? undefined : a.scope_op })), "the grants");
     }
     for (const r of diff.removes) {
-      await step(revokeGroupGrant(props.id, r.id), "the grants");
-      landed(r);
+      await step(sent({ op: "remove", item: r }, revokeGroupGrant(props.id, r.id)), "the grants");
     }
   }
 
@@ -323,6 +337,7 @@ function GroupGrantEditor(props: { id: string; editing: boolean; canGrant: boole
       canGrant={props.editing && props.canGrant}
       canRevoke={props.editing && props.canRevoke}
       onSave={onSave}
+      read={async () => asGrants(await listGroupGrants(props.id))}
       reread={() => revalidated(groupGrantsQuery.keyFor(props.id))}
       emptyText="No grants yet. Members of this group inherit nothing from it."
       bind={props.onBind}
