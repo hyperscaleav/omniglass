@@ -19,6 +19,8 @@ refs: [3737, 2895, 3099, 3101, 3663, 3730, 3736, 3638, 3752, 3756]
      stops answering causes what it feeds by `signal` to have no signal (`signal-state`).
      **Amended (#3752):** only along the roles `media` and `audio`, since `control` carries commands
      ([ADR-3752](/developer/architecture/decisions/adr-3752/)). The server and the docs table read the same list.
+     **Amended (2026-12-29, #4165):** the list says `network`, `ac_power`, `host`, `video` and `audio`, where it said
+     `path`, `power`, `host` and `signal` ([ADR-4165](/developer/architecture/decisions/adr-4165/)).
   2. **Anything else stands alone.** It has its own line and people are told. This includes an alarm raised by
      hand, since no rule says what it is about. The key must be the shipped one: an operator's own key of the
      same name is not a cause.

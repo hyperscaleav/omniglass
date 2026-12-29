@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { joinRows, joinedSentence, joinedWords } from "./joined";
+import { joinRows, joinedBy, joinedSentence, joinedWords } from "./joined";
 import { CONNECTION_KINDS } from "./connections.gen";
 import type { Dependencies, Dependency } from "./dependencies";
 import type { Relationship } from "./relationships";
@@ -56,6 +58,28 @@ describe("joinRows", () => {
   it("has words for every kind in the catalog, and says a kind it does not know as it is", () => {
     for (const k of CONNECTION_KINDS) expect(joinRows("component", CODEC, [conn("a", "codec", k.name)], undefined)[0]).toMatchObject({ verb: k.downstreamVerb, cable: k.label });
     expect(joinRows("component", CODEC, [conn("a", "codec", "fibre-link", "x1", ["light"])], undefined)[0]).toMatchObject({ verb: "connected to", on: "port x1", cable: "fibre-link", carries: "light" });
+  });
+
+  // The hints are written by hand, so they are held to the lists the server goes by: what a
+  // command takes down and which polls wait (the catalog), and which alarms are explained.
+  it("says of an outage what the catalog and the defined causes say", () => {
+    const read = (f: string) => JSON.parse(readFileSync(resolve(process.cwd(), "../docs/src/generated", f), "utf8"));
+    const { kinds, protocols } = read("connections.json") as { kinds: { name: string; reached_through: boolean; carries: { protocol: string }[] }[]; protocols: { name: string; takes_down: string }[] };
+    const { causes } = read("causes.json") as { causes: { causes: string; on_port: boolean; along: string[] }[] };
+    const ways = [...kinds.map((k) => ({ name: k.name, waits: k.reached_through, carries: k.carries.map((c) => c.protocol) })), { name: "host", waits: false, carries: ["host"] }];
+    for (const way of ways) {
+      const along = causes.filter((c) => c.along.some((p) => way.carries.includes(p)));
+      const restarts = protocols.some((p) => way.carries.includes(p.name) && p.takes_down === "reboot");
+      for (const side of ["up", "down"] as const) {
+        const hint = joinedBy(way.name, side).hint ?? "";
+        const at = `${way.name}, ${side}`;
+        expect(/cause|explains|takes/.test(hint), `${at}: names a cause`).toBe(along.length > 0);
+        expect(/signal/.test(hint), `${at}: no signal`).toBe(along.some((c) => c.causes === "signal-state"));
+        expect(/port that is down/.test(hint), `${at}: a dark port`).toBe(along.some((c) => c.on_port));
+        expect(/reached through/.test(hint) && /waits/.test(hint), `${at}: polls wait`).toBe(way.waits);
+        expect(/restart/.test(hint), `${at}: a restart`).toBe(restarts);
+      }
+    }
   });
 
   it("names what feeds this one when the reader may not open it, with no id", () => {

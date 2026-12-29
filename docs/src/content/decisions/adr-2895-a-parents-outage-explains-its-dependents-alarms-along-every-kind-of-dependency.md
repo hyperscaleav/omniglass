@@ -96,7 +96,8 @@ refs: [2895, 3099, 3100, 3101, 3102, 3108, 2607, 1648, 1652, 2875, 1318, 2927, 3
       severity of a cause against that of its impact is designed next in #3108 (a root alarm ranks by the impact of its consequential alarms and names what it took down). The criteria environment
       gains `component.dependent_ports` (the component's ports a path dependency names), read in
       the statements that already read the component's name and type. A port with no dependent
-      raises nothing: an unused port going dark is not a fault. A rule on the port's link is
+      raises nothing: an unused port going dark is not a fault. **Amended (2026-12-29, #4165):** rules now read this list
+      as `component.connection_ports.network.source` ([ADR-4165](/developer/architecture/decisions/adr-4165/)). A rule on the port's link is
       judged again for the port when a path edge naming it is created, accepted from a proposal or
       deleted, after the write commits, since a port whose link holds sends no further reading.
       A planned disruption that darkens a device darkens its switch port too, so the port rule's

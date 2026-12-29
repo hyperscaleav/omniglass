@@ -12,6 +12,7 @@ import RuleLanguage from '../../../../components/RuleLanguage.astro';
 import LabelDataMap from '../../../../components/LabelDataMap.astro';
 import SeededSet from '../../../../components/SeededSet.astro';
 import ConnectionKinds from '../../../../components/ConnectionKinds.astro';
+import ConnectionOutages from '../../../../components/ConnectionOutages.astro';
 
 The **fleet** is everything an install manages: the locations, the systems in them, and the
 components that make them up, with the outposts that reach them. Each is a row with its own
@@ -342,13 +343,11 @@ in a chassis. It reads **hosted by** and **hosts**.
 
 What each one does when the upstream goes down:
 
-| What it carries | What happens |
-|---|---|
-| AC power | A power command on that outlet holds what the outlet feeds. When both stop answering, the upstream is the cause. |
-| Network | The component is reached through the switch, so its polls wait while the switch does not answer ([outposts](/concepts/collection/outposts/#implicit-reachability)). A port that is down explains why the component on it is dark. |
-| Video or audio | The component is still polled. When it has no signal, the upstream is named as the cause. |
-| RS-232 control | Nothing. It carries commands, not a picture, so a missing signal has some other cause. |
-| Host | A reboot of the upstream holds the component too. |
+<ConnectionOutages />
+
+A component on a switch is reached through it, so its polls wait while the switch does not answer
+([outposts](/concepts/collection/outposts/#implicit-reachability)). RS-232 control carries commands, not a picture, so a
+missing signal has some other cause.
 
 **PoE is read, not typed in.** A network link shows PoE while the switch says that its port is giving power. It does
 not matter whether you made the link before or after the switch first said so.
@@ -421,7 +420,8 @@ same two components onto the proposed port. Dismissing one turns it down, and th
 again. When the tables change (the camera moved to another port), the change is a new proposal, never a silent rewrite.
 An open proposal the tables no longer support is withdrawn. Making a connection by hand withdraws the open proposal of
 that same connection at once. A proposal is listed only to a caller who reads both its ends (`component:read`).
-Deciding it takes what making the connection takes: `component:update` and `command:issue` on both components.
+Accepting it takes what making the connection takes: `component:update` and `command:issue` on both components.
+Dismissing it takes `component:update` on the downstream.
 
 ```bash
 omniglass dependency-proposal list --state open
