@@ -70,7 +70,7 @@ var retiredIdentifiers = []BannedTerm{
 		// What a cable joins is a connection (#4165): a power, path or signal
 		// dependency was the API's word for it, and dependent_ports the rule
 		// language's word for the ports one leaves from.
-		Pattern:     regexp.MustCompile(`\bdependent_ports\b|(?i)\b(?:power|path|signal)`+"`?"+` (?:dependenc(?:y|ies)|edges?)\b`),
+		Pattern:     regexp.MustCompile(`\bdependent_ports\b|(?i)\b(?:power|path|signal)` + "`?" + ` (?:dependenc(?:y|ies)|edges?)\b`),
 		Replacement: "connection (a power cord, a network link, an HDMI cable), and component.connection_ports.network.source for the ports",
 		Origin:      "ADR-4165",
 	},
