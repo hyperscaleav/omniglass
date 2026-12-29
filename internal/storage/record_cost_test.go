@@ -495,6 +495,9 @@ func TestQueryCostOfDeletingAServiceWithRecords(t *testing.T) {
 	for _, c := range r.Large.Costs {
 		if strings.Contains(c.SQL, "insert into value_lost") {
 			t.Logf("noting the losses reads %d rows at %d and %d at %d, %d calls", r.Small.Costs[c.SQL].Read, r.Small.Items, c.Read, r.Large.Items, c.Calls)
+			if c.JIT > 0 {
+				t.Errorf("noting the losses spent %s compiling: it must not be compiled", c.JIT)
+			}
 		}
 	}
 }

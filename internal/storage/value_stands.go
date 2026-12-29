@@ -108,6 +108,11 @@ func (p *PG) noteLost(ctx context.Context, tx pgx.Tx, kind string, owners []stri
 	if err != nil {
 		return err
 	}
+	// Whether an endpoint still reads a key is priced far above what it costs, and
+	// Postgres would spend longer compiling the statement than running it.
+	if err := noJIT(ctx, tx); err != nil {
+		return err
+	}
 	without, others := "", "true"
 	if record == "" {
 		without, others = "$2::uuid", "s.upstream_component_id is distinct from $2::uuid"
