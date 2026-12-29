@@ -21,7 +21,7 @@ refs: [1829, 1826, 1830, 1834, 1837, 318, 2051]
 - **Not chosen:**
   - **Each person's own dashboards**, as a person's own action rules are. The epic is about building one and sharing it. A private one can be added later without changing the document.
   - **A dashboard owned at a location**, readable and writable inside that scope. It would let a site's operator build their own, and it needs a rule for a dashboard that points outside its owner. Nothing here prevents it later.
-  - **Any operator may write**, as a notification type allows today, whatever their grant covers. An operator of one site could change the dashboard every site opens.
+  - **Any operator may write**, whatever their grant covers. An operator of one site could change the dashboard every site opens.
   - **The server resolves a dashboard's data for the reader.** It would be a second read path beside `/views:run`, with its own scope checks to keep right.
   - **A revision on every write.** Moving one widget would then fail whenever somebody else moved another, which is the case the widget route exists for.
   - **An `If-Match` header.** Nothing else in the API uses one, and a field can be named in the 422 that asks for it and set from the CLI.

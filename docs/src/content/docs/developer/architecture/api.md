@@ -93,7 +93,7 @@ Rows without a name stay uuid-only: an alarm, an audit row, a grant, a session o
 
 Every catalog route that names a row (metric, property, event and command types, component, system
 and location types, severity levels, notification types, event, action and calc rules, vendors,
-products, drivers and standards; secret types and roles are listed whole and have no item route)
+products, drivers, standards and dashboards; secret types and roles are listed whole and have no item route)
 addresses it as exactly two path segments, `/<collection>/{namespace}/{key}`: `builtin` for
 the platform's shipped rows, `local` for the operator's. So `GET /metric-types/{namespace}/{name}`
 answers `builtin/rtt` and `local/rtt` each with its own row, even where the operator's `rtt` shadows the
