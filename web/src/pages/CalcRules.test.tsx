@@ -417,6 +417,16 @@ describe("Calc rules page", () => {
     expect(reqs.some((r) => r.method === "POST" && r.url.endsWith("/calc-rules"))).toBe(false);
   });
 
+  it("offers a new output only of a kind the person may create", async () => {
+    routes();
+    const held = ["*:read", "rule:create", "metric_type:create"];
+    await mount({ ...viewer, permissions: held, fleet_permissions: held });
+    fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
+    await screen.findByRole("button", { name: "New metric" });
+    expect(screen.queryByRole("button", { name: "New property" })).toBeNull();
+  });
+
   // The output is registered from the rule's own drawer (#1019): New metric
   // opens the fields inline, the create route's refusals show at them, and the
   // created metric is selected as what the rule writes.
@@ -577,5 +587,46 @@ describe("Calc rules page", () => {
     fireEvent.click(del);
     await waitFor(() => expect(reqs.some((r) => r.method === "DELETE")).toBe(true));
     expect(reqs.find((r) => r.method === "DELETE")!.url).toMatch(/\/system-calc-rules\/local\/room-mean$/);
+  });
+});
+
+describe("saving a calc rule (#4182)", () => {
+  it("sends nothing when nothing changed", async () => {
+    const reqs = routes();
+    await mount();
+    fireEvent.click(screen.getByText("Room mean"));
+    await blade();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await current.settle();
+    const submit = screen.getByText("Save rule").closest("button") as HTMLButtonElement;
+    await waitFor(() => expect(submit.disabled).toBe(false));
+    fireEvent.click(submit);
+    await current.settle();
+    expect(reqs.filter((r) => r.method === "PATCH")).toEqual([]);
+  });
+});
+
+describe("a calc rule save that lands in part (#4182)", () => {
+  // The patch lands, the rename is refused: putting the label back is a change again.
+  it("sends a label put back after a refused rename", async () => {
+    const reqs = routes();
+    await mount();
+    fireEvent.click(screen.getByText("Room mean"));
+    await blade();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await current.settle();
+    current.set("POST /system-calc-rules/{namespace}/{name}:rename", () => reply({ detail: "taken" }, 409));
+    const submit = () => screen.getByText("Save rule").closest("button") as HTMLButtonElement;
+    const save = async () => {
+      await waitFor(() => expect(submit().disabled).toBe(false));
+      fireEvent.click(submit());
+      await current.settle();
+    };
+    fireEvent.input(screen.getByLabelText("Name"), { target: { value: "room-avg" } });
+    fireEvent.input(screen.getByLabelText("Label"), { target: { value: "B" } });
+    await save();
+    fireEvent.input(screen.getByLabelText("Label"), { target: { value: "Room mean" } });
+    await save();
+    expect(reqs.filter((r) => r.method === "PATCH").map((r) => r.body)).toEqual([{ label: "B" }, { label: "Room mean" }]);
   });
 });

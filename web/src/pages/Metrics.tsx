@@ -1,4 +1,5 @@
 import { createIdentity, entityLabel } from "../lib/entities";
+import { changedFields, hasChanges } from "../lib/changes";
 import { For, Show, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { revalidated, useRead } from "../lib/read";
@@ -93,7 +94,7 @@ export default function Metrics(): JSX.Element {
 
 // metricBlade renders one metric type on the shared blade stack. The title is
 // what the list shows, the label, falling back to the name; official
-// metric types are read-only (the Edit / Delete pair greys).
+// metric types are read-only (the footer says so in place of Edit / Delete).
 export const metricBlade: BladeDef = {
   Title: (p) => <MetricBladeTitle name={p.id} />,
   Body: (p) => <MetricBladeBody name={p.id} />,
@@ -109,8 +110,7 @@ function useMetricRow(name: string): () => MetricRow | undefined {
   return () => findCatalogRow(metrics.data, name);
 }
 
-// parsePrecision maps the precision draft to what the PATCH carries: blank means
-// unchanged (undefined), digits mean that many decimal places, anything else is
+// parsePrecision reads the precision draft: blank means none, digits mean that many decimal places, anything else is
 // the caller's error to surface.
 function parsePrecision(draft: string): { ok: true; value?: number } | { ok: false } {
   const t = draft.trim();
@@ -132,12 +132,15 @@ function MetricBladeBody(p: { name: string }): JSX.Element {
 
   // Fill the drafts from the row as it stands; bound below, the slot runs this
   // on entering edit and again on reseed (#748).
+  const fieldsOf = (r?: MetricRow) => ({ label: r?.label ?? "", description: r?.description ?? "", unit: r?.unit ?? "", precision: r?.precision ?? null });
+  // The fields as the form opened, which a save compares with (#4182).
+  let opened = fieldsOf();
   const seedDrafts = () => {
-    const r = row();
-    setLabel(r?.label ?? "");
-    setDescription(r?.description ?? "");
-    setUnit(r?.unit ?? "");
-    setPrecision(r?.precision != null ? String(r.precision) : "");
+    opened = fieldsOf(row());
+    setLabel(opened.label);
+    setDescription(opened.description);
+    setUnit(opened.unit);
+    setPrecision(opened.precision != null ? String(opened.precision) : "");
     setErr(null);
   };
 
@@ -165,12 +168,18 @@ function MetricBladeBody(p: { name: string }): JSX.Element {
       throw new Error("invalid precision"); // keep the blade in edit mode
     }
     try {
-      await updateMetricType(r, {
+      const { precision: places, ...changed } = changedFields<ReturnType<typeof fieldsOf>>(opened, {
         label: label(),
         description: description(),
-        unit: unit().trim() || undefined,
-        precision: prec.value,
+        unit: unit().trim(),
+        precision: prec.value ?? null,
       });
+      // A number has no empty value on the wire: naming it in the update mask
+      // with no value is what clears it, and the mask then names every field
+      // this write changes.
+      if (places === null) await updateMetricType(r, { ...changed, update_mask: [...Object.keys(changed), "precision"] });
+      else if (places !== undefined) await updateMetricType(r, { ...changed, precision: places });
+      else if (hasChanges(changed)) await updateMetricType(r, changed);
       await revalidated(metricTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
@@ -186,7 +195,7 @@ function MetricBladeBody(p: { name: string }): JSX.Element {
       row() && !row()!.official && can(me.data, "metric_type", "delete")
         ? { label: "Delete", tone: "danger", onClick: removeMetric }
         : undefined,
-    locked: () => catalogLock(row(), me.data, "metric_type"),
+    locked: () => catalogLock(row()),
   });
 
   return (

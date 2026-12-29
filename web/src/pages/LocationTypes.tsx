@@ -1,4 +1,5 @@
 import { For, Show, createEffect, createSignal } from "solid-js";
+import { changedFields, hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { useRead, revalidated } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
@@ -16,7 +17,6 @@ import {
   type LocationType,
   type UpdateLocationType,
   locationTypesQuery,
-  LOCATION_TYPE_PATCH_FIELDS,
   ROOT_PLACEMENT,
   createLocationType,
   updateLocationType,
@@ -187,14 +187,22 @@ function LocationTypeBladeBody(p: { id: string }): JSX.Element {
   // into edit, and `restoreType` asks for it again with `reseed`, so the two
   // triggers of one concept are named in one place instead of being a local
   // effect here and a remembered call there.
+  const fieldsOf = (r?: LocationType) => ({
+    label: r?.label ?? "",
+    icon: r?.icon ?? "",
+    allowed_parent_types: r?.allowed_parent_types ?? [],
+    name_rule: r?.name_rule ? { stem: r.name_rule.stem ?? "", bare_first: !!r.name_rule.bare_first } : null,
+  });
+  // The fields as the form opened, which a save compares with (#4182).
+  let opened = fieldsOf();
   function seedDrafts() {
-    const r = row();
-    setLabel(r?.label ?? "");
-    setIcon(r?.icon ?? "");
-    setAllowedParents(r?.allowed_parent_types ?? []);
-    setNaming(!!r?.name_rule);
-    setRuleStem(r?.name_rule?.stem ?? "");
-    setBareFirst(!!r?.name_rule?.bare_first);
+    opened = fieldsOf(row());
+    setLabel(opened.label);
+    setIcon(opened.icon);
+    setAllowedParents(opened.allowed_parent_types);
+    setNaming(!!opened.name_rule);
+    setRuleStem(opened.name_rule?.stem ?? "");
+    setBareFirst(!!opened.name_rule?.bare_first);
     setErr(null);
   }
 
@@ -240,28 +248,27 @@ function LocationTypeBladeBody(p: { id: string }): JSX.Element {
     const r = row();
     if (!r) return;
     setErr(null);
-    const body: UpdateLocationType = {
+    // An empty stem is a real value (the positional type), not an omission,
+    // which is why the rule is an object rather than two loose fields.
+    const { name_rule, ...changed } = changedFields<ReturnType<typeof fieldsOf>>(opened, {
       label: label(),
       icon: icon(),
       allowed_parent_types: allowedParents(),
-    };
-    if (naming()) {
-      // Setting is the ordinary implied-mask write: a populated field is
-      // written. An empty stem is a real value here (the positional type), not
-      // an omission, which is why the rule is an object rather than two loose
-      // fields the body could half-carry.
-      body.name_rule = { stem: ruleStem().trim(), bare_first: bareFirst() };
-    } else if (r.name_rule) {
+      name_rule: naming() ? { stem: ruleStem().trim(), bare_first: bareFirst() } : null,
+    });
+    const body: UpdateLocationType = changed;
+    if (name_rule) body.name_rule = name_rule;
+    else if (name_rule === null) {
       // Clearing is the mask (#692, ADR-0106): an omitted key and an explicit
       // null are the same absent value once a body is decoded, so the mask is
       // what carries the intent for a nullable OBJECT. It names every field this
       // write changes rather than name_rule alone, because a mask governs the
       // WHOLE write and a narrower one would drop the label and icon
       // edited in the same pass.
-      body.update_mask = [...LOCATION_TYPE_PATCH_FIELDS];
+      body.update_mask = [...Object.keys(changed), "name_rule"];
     }
     try {
-      await updateLocationType(r, body);
+      if (hasChanges(body)) await updateLocationType(r, body);
       await revalidated(locationTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
@@ -294,7 +301,7 @@ function LocationTypeBladeBody(p: { id: string }): JSX.Element {
         ? { label: "Delete", tone: "danger" as const, onClick: removeType }
         : undefined;
     },
-    locked: () => catalogLock(row(), me.data, "location_type", { forkable: true }),
+    locked: () => catalogLock(row(), can(me.data, "location_type", "update")),
   });
 
   return (

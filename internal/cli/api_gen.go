@@ -34,7 +34,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create an action rule",
-					Long:    "Adds a rule that, on an alarm's raise or clear, when its predicate holds over the alarm facts, queues one notification per target in the transition's own transaction, which the server's tick then delivers. An unknown transition, type or target, or a predicate that does not compile, is a 422; a taken name a 409. Audited. Gated by rule:create, with an all-scope grant: a rule watches the whole fleet.",
+					Long:    "Adds a rule that, on an alarm's raise or clear, when its predicate holds over the alarm facts, queues one notification per target in the transition's own transaction, which the server's tick then delivers. An unknown transition, type or target, or a predicate that does not compile, is a 422; a taken name a 409. Audited. Gated by rule:create: a rule watches the whole fleet. rule:create counts only from a grant over the whole install.",
 					Example: "  omniglass action-rule create --name name --on <json> --targets <json>",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -95,7 +95,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <name>",
 					Short:   "Delete an action rule",
-					Long:    "Removes a rule; the notifications it queued keep its name. A shipped (official) rule is a 409: disable it instead. Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed.",
+					Long:    "Removes a rule; the notifications it queued keep its name. A shipped (official) rule is a 409: disable it instead. Audited. Gated by rule:delete. rule:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 					Example: "  omniglass action-rule delete <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -204,7 +204,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "update <name>",
 					Short:   "Update an action rule",
-					Long:    "Patches a rule (an absent field is unchanged; on and targets replace their sets). It acts on transitions from the next one; a notification already queued is not re-rendered. A shipped (official) rule takes only enabled, opt_out_allowed and targets that keep the shipped ones; anything else is a 409. Audited. Gated by rule:update, with an all-scope grant.",
+					Long:    "Patches a rule (an absent field is unchanged; on and targets replace their sets). It acts on transitions from the next one; a notification already queued is not re-rendered. A shipped (official) rule takes only enabled, opt_out_allowed and targets that keep the shipped ones; anything else is a 409. Audited. Gated by rule:update. rule:update counts only from a grant over the whole install.",
 					Example: "  omniglass action-rule update <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -1471,7 +1471,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "create <name>",
 						Short:   "Bind a calc rule",
-						Long:    "Binds a rule to exactly one point: a product (every component of it) or a component, with any overrides of its enabled and its reduce there. The rule must fit the point: every input key must be one the product reports (its contract declares it, its driver emits it, a component calc rule derives it, or a probe lands it on its components' endpoints: a key only some transports' probes land, such as tcp-connect-time, needs an endpoint on such a transport), as must a component's product or its own endpoints' drivers, else a 422 naming the key. An enabled rule may not share its output key with another enabled rule where their bindings could meet on one component: two rules writing one key split it by product or by component, never both (a 422 naming the other rule). A second binding of the rule to one point is a 409. Every component the binding reaches computes on the next tick over the values already stored; one reached through both its product and its own binding computes once. An overriding reduce compiles as the rule's own does (a 422 at body.reduce.expr), and one reading a variable takes variable:read over where it computes. Audited. Gated by rule:read plus product:update for a product or component:update (scoped to the component) for a component; a product binding also takes component:update on an all-scope grant.",
+						Long:    "Binds a rule to exactly one point: a product (every component of it) or a component, with any overrides of its enabled and its reduce there. The rule must fit the point: every input key must be one the product reports (its contract declares it, its driver emits it, a component calc rule derives it, or a probe lands it on its components' endpoints: a key only some transports' probes land, such as tcp-connect-time, needs an endpoint on such a transport), as must a component's product or its own endpoints' drivers, else a 422 naming the key. An enabled rule may not share its output key with another enabled rule where their bindings could meet on one component: two rules writing one key split it by product or by component, never both (a 422 naming the other rule). A second binding of the rule to one point is a 409. Every component the binding reaches computes on the next tick over the values already stored; one reached through both its product and its own binding computes once. An overriding reduce compiles as the rule's own does (a 422 at body.reduce.expr), and one reading a variable takes variable:read over where it computes. Audited. Gated by rule:read plus product:update for a product or component:update (scoped to the component) for a component; a product binding also takes component:update on an all-scope grant. product:update counts only from a grant over the whole install.",
 						Example: "  omniglass calc-rule binding create <name>",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -1517,7 +1517,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "delete <name> <binding>",
 						Short:   "Unbind a calc rule",
-						Long:    "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a component still reached through its other point computes again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: product:update with component:update on an all-scope grant for a product binding, component:update (scoped to the component) for a component binding. Hard delete: the row is removed.",
+						Long:    "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a component still reached through its other point computes again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: product:update with component:update on an all-scope grant for a product binding, component:update (scoped to the component) for a component binding. product:update counts only from a grant over the whole install. Hard delete: the row is removed.",
 						Example: "  omniglass calc-rule binding delete <name> product:generic-device",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -1561,7 +1561,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "update <name> <binding>",
 						Short:   "Override a calc rule where it is bound",
-						Long:    "Patches a binding's overrides: an absent field is unchanged, null (for the reduce, null or an empty object {}) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every component the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update with component:update on an all-scope grant for a product binding, component:update (scoped to the component) for a component binding.",
+						Long:    "Patches a binding's overrides: an absent field is unchanged, null (for the reduce, null or an empty object {}) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every component the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update with component:update on an all-scope grant for a product binding, component:update (scoped to the component) for a component binding. product:update counts only from a grant over the whole install.",
 						Example: "  omniglass calc-rule binding update <name> product:generic-device",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -1603,7 +1603,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create a calc rule",
-					Long:    "Authors a catalog rule that derives its output key on each component a binding of it reaches (bind it at /calc-rules/{namespace}/{name}/bindings: a new rule is bound nowhere and computes nothing) from its aliased inputs, reduced by an expression over the aliases, each bound as the list of its current values (one per instance). Every input key must be registered (by name or uuid; the rule holds it by uuid) and health may not be one; each alias is an identifier of at most 64, not a keyword, a builtin or list function's name, or a site binding (component, has, members, system, value, var), and unique; the reduce must compile and yield the output key's type (a 422 placed at body.reduce.expr with its line and column, and the name when it is one no alias binds); it may read the owner's cascaded number variables as var[\"<name>\"], each of which must resolve somewhere as a number (a 422 at its line and column), which takes variable:read over every owner (all-scope); the output must be a registered key that is not health and that no collection writes (a native probe's key, or one a driver declares among its emits); an enabled rule may not close a cycle in the graph from every enabled rule's input keys to its output key, across both tiers (a 422 naming the chain of keys). A list or get carries calc_error when a stored reduce no longer compiles. A name already taken in the catalog is a 409. A product or component in the body binds the new rule there in the same write, as every rule kind's create may: it takes what the bind takes (rule:read and the point's update permission, a product binding an all-scope grant), and a point the rule does not fit refuses the create with the bind's status and leaves no rule. Returns the rule with its uuid. Audited. Gated by rule:create, with an all-scope grant.",
+					Long:    "Authors a catalog rule that derives its output key on each component a binding of it reaches (bind it at /calc-rules/{namespace}/{name}/bindings: a new rule is bound nowhere and computes nothing) from its aliased inputs, reduced by an expression over the aliases, each bound as the list of its current values (one per instance). Every input key must be registered (by name or uuid; the rule holds it by uuid) and health may not be one; each alias is an identifier of at most 64, not a keyword, a builtin or list function's name, or a site binding (component, has, members, system, value, var), and unique; the reduce must compile and yield the output key's type (a 422 placed at body.reduce.expr with its line and column, and the name when it is one no alias binds); it may read the owner's cascaded number variables as var[\"<name>\"], each of which must resolve somewhere as a number (a 422 at its line and column), which takes variable:read over every owner (all-scope); the output must be a registered key that is not health and that no collection writes (a native probe's key, or one a driver declares among its emits); an enabled rule may not close a cycle in the graph from every enabled rule's input keys to its output key, across both tiers (a 422 naming the chain of keys). A list or get carries calc_error when a stored reduce no longer compiles. A name already taken in the catalog is a 409. A product or component in the body binds the new rule there in the same write, as every rule kind's create may: it takes what the bind takes (rule:read and the point's update permission, a product binding an all-scope grant), and a point the rule does not fit refuses the create with the bind's status and leaves no rule. Returns the rule with its uuid. Audited. Gated by rule:create. rule:create counts only from a grant over the whole install.",
 					Example: "  omniglass calc-rule create --inputs <json> --name name --output-key output_key --reduce <json>",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -1665,7 +1665,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <name>",
 					Short:   "Delete a calc rule",
-					Long:    "Removes an operator rule with its bindings and its pending work; the samples it wrote keep its name and version in their lineage. An official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed.",
+					Long:    "Removes an operator rule with its bindings and its pending work; the samples it wrote keep its name and version in their lineage. An official rule is read-only (409). Audited. Gated by rule:delete. rule:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 					Example: "  omniglass calc-rule delete <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -1773,7 +1773,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "rename <name>",
 					Short:   "Rename a calc rule",
-					Long:    "Moves an operator rule's name, the address an operator types. A separate act from an update, because it breaks bookmarks and integration config outside this system; inside it nothing breaks, since the audit rows and the bindings hold the rule's uuid and the key graph is of keys, not rule names. Not a material change: no version bump. An official rule keeps its name (409), a taken name is a 409, an illegal or uuid-shaped one a 422. Returns the rule with its uuid. Audited. Gated by rule:update, with an all-scope grant.",
+					Long:    "Moves an operator rule's name, the address an operator types. A separate act from an update, because it breaks bookmarks and integration config outside this system; inside it nothing breaks, since the audit rows and the bindings hold the rule's uuid and the key graph is of keys, not rule names. Not a material change: no version bump. An official rule keeps its name (409), a taken name is a 409, an illegal or uuid-shaped one a 422. Returns the rule with its uuid. Audited. Gated by rule:update. rule:update counts only from a grant over the whole install.",
 					Example: "  omniglass calc-rule rename <name> --name name",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -1843,7 +1843,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "update <name>",
 					Short:   "Update a calc rule",
-					Long:    "Patches a rule (an absent field is unchanged), bumping its version; a patch that changes nothing writes nothing. What changed is checked as on create: changed inputs, reduce or output recompile, a changed output must be one no collection writes, and an enabled rule may not close a cycle, nor share its output key with another enabled rule where their bindings could meet on one component (a 422 naming that rule). A changed rule must still fit every binding: changed inputs a binding's point does not report, or an override whose reduce no longer compiles, is a 422 naming the binding when the caller reads the component it is on, and no binding otherwise. Enabling a disabled rule recompiles it and checks both, so a rule carrying calc_error cannot be enabled (422). Every component its bindings reach computes again at the new version. Official rules are read-only (409). Audited. Gated by rule:update, with an all-scope grant.",
+					Long:    "Patches a rule (an absent field is unchanged), bumping its version; a patch that changes nothing writes nothing. What changed is checked as on create: changed inputs, reduce or output recompile, a changed output must be one no collection writes, and an enabled rule may not close a cycle, nor share its output key with another enabled rule where their bindings could meet on one component (a 422 naming that rule). A changed rule must still fit every binding: changed inputs a binding's point does not report, or an override whose reduce no longer compiles, is a 422 naming the binding when the caller reads the component it is on, and no binding otherwise. Enabling a disabled rule recompiles it and checks both, so a rule carrying calc_error cannot be enabled (422). Every component its bindings reach computes again at the new version. Official rules are read-only (409). Audited. Gated by rule:update. rule:update counts only from a grant over the whole install.",
 					Example: "  omniglass calc-rule update <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -1914,7 +1914,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create a command type",
-					Long:    "Registers a custom command type (official=false). The name must be a single kebab token; a target, when set, must be a registered property or metric type. Gated by command_type:create.",
+					Long:    "Registers a custom command type (official=false). The name must be a single kebab token; a target, when set, must be a registered property or metric type. Gated by command_type:create. command_type:create counts only from a grant over the whole install.",
 					Example: "  omniglass command-type create --name name",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -2005,7 +2005,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <name>",
 					Short:   "Delete a command type",
-					Long:    "Removes a custom command type by name. Official types are read-only. Gated by command_type:delete. Hard delete: the row is removed.",
+					Long:    "Removes a custom command type by name. Official types are read-only. Gated by command_type:delete. command_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 					Example: "  omniglass command-type delete <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -2081,7 +2081,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "update <name>",
 					Short:   "Update a command type",
-					Long:    "Patches a custom command type's label, description, params schema, settle window, disruption (disruptive, quiet_seconds, hold_seconds, power_outlet_param, disruptive_when, checked together on the merged row), instance_param (checked against params_schema on the merged row), value_param or intended_value (each checked against params_schema, the target and the other on the merged row), or target on either arm. Partial by default: the fields present in the body change and the rest are left alone (an empty target clears it; a non-empty arm clears the other). params_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; a mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official types are read-only. Gated by command_type:update.",
+					Long:    "Patches a custom command type's label, description, params schema, settle window, disruption (disruptive, quiet_seconds, hold_seconds, power_outlet_param, disruptive_when, checked together on the merged row), instance_param (checked against params_schema on the merged row), value_param or intended_value (each checked against params_schema, the target and the other on the merged row), or target on either arm. Partial by default: the fields present in the body change and the rest are left alone (an empty target clears it; a non-empty arm clears the other). params_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; a mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official types are read-only. Gated by command_type:update. command_type:update counts only from a grant over the whole install.",
 					Example: "  omniglass command-type update <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -3435,7 +3435,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "set <name>",
 						Short:   "Set a component's outpost",
-						Long:    "Sets the outpost that collects every unpinned endpoint on this component and on the components below it in the component tree, ahead of any location or platform binding. One binding per component: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by component:update; the read and update scopes drive the 404 versus 403 split.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Long:    "Sets the outpost that collects every unpinned endpoint on this component and on the components below it in the component tree, ahead of any location or platform binding. One binding per component: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. An outpost the caller may not choose answers as one that does not exist, a 422: without a fleet-wide outpost:read, choose one that already serves a location or component you can read. Gated by component:update; the read and update scopes drive the 404 versus 403 split.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass component outpost-binding set <name>",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -3450,7 +3450,7 @@ func generatedCommands() []*cobra.Command {
 							return runAPICommand(cmd, "PUT", path, body)
 						},
 					}
-					cmd.Flags().StringVar(&fOutpost, "outpost", "", "The outpost that collects every unpinned endpoint under this owner, by name. Give this or server_collects, not both")
+					cmd.Flags().StringVar(&fOutpost, "outpost", "", "The outpost that collects every unpinned endpoint under this owner, by name. Give this or server_collects, not both. Without a fleet-wide outpost:read it must be one that already serves a location or component you can read")
 					cmd.Flags().BoolVar(&fServerCollects, "server-collects", false, "true makes the server collect under this owner, whatever is bound above. Give this or outpost, not both")
 					return cmd
 				}()
@@ -3869,7 +3869,7 @@ func generatedCommands() []*cobra.Command {
 						cmd := &cobra.Command{
 							Use:     "list <name>",
 							Short:   "List the log lines a component reported on others",
-							Long:    "Returns the log lines the component reported on the components it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the managing component and is not here. Gated by component:read on the managing component; each component is held to component:read, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.\n\nArguments:\n  <name>  The managing component's name, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+							Long:    "Returns the log lines the component reported on the components and systems it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. Gated by component:read on the managing component; each owner is held to its own tier's view, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.\n\nArguments:\n  <name>  The managing component's name, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 							Example: "  omniglass component reported log list <name>",
 							Args:    pathArgs(1),
 							RunE: func(cmd *cobra.Command, args []string) error {
@@ -4149,7 +4149,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create a component type",
-					Long:    "Creates a custom (non-official) component_type, optionally under a parent. Gated by component_type:create.",
+					Long:    "Creates a custom (non-official) component_type, optionally under a parent. Gated by component_type:create. component_type:create counts only from a grant over the whole install.",
 					Example: "  omniglass component-type create --label label --name name",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -4205,7 +4205,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <id>",
 					Short:   "Delete a component type",
-					Long:    "Deletes a custom component_type, refused if official (422, forked or not: a fork is an overlay, not ownership) or still a parent of another component_type (409). `:restoreDefaults` is the only undo a shipped row admits, and it removes your fork, not the row. Gated by component_type:delete. Hard delete: the row is removed.",
+					Long:    "Deletes a custom component_type, refused if official (422, forked or not: a fork is an overlay, not ownership) or still a parent of another component_type (409). `:restoreDefaults` is the only undo a shipped row admits, and it removes your fork, not the row. Gated by component_type:delete. component_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 					Example: "  omniglass component-type delete display",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -4243,7 +4243,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "restore <id>",
 					Short:   "Restore a component type's shipped values",
-					Long:    "Discards your fork of a shipped component_type, so reads return the values this release ships and later releases can improve them again. 409 when the row carries no fork of yours. Gated by component_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. Deprecated: use POST /component-types/{namespace}/{id}:restoreDefaults, which does the same; this alias stays for released clients.",
+					Long:    "Discards your fork of a shipped component_type, so reads return the values this release ships and later releases can improve them again. 409 when the row carries no fork of yours. Gated by component_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. Deprecated: use POST /component-types/{namespace}/{id}:restoreDefaults, which does the same; this alias stays for released clients. component_type:update counts only from a grant over the whole install.",
 					Example: "  omniglass component-type restore display",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -4264,7 +4264,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "restoreDefaults <id>",
 					Short:   "Restore a component type's shipped values",
-					Long:    "Discards your fork of a shipped component_type, so reads return the values this release ships and later releases can improve them again. 409 when the row carries no fork of yours. Gated by component_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row.",
+					Long:    "Discards your fork of a shipped component_type, so reads return the values this release ships and later releases can improve them again. 409 when the row carries no fork of yours. Gated by component_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. component_type:update counts only from a grant over the whole install.",
 					Example: "  omniglass component-type restoreDefaults display",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -4291,7 +4291,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "update <id>",
 					Short:   "Update a component type",
-					Long:    "Patches a component_type's label, stem, icon, abbrev, label_rule, or default_tags. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restoreDefaults` discards the fork. Gated by component_type:update.",
+					Long:    "Patches a component_type's label, stem, icon, abbrev, label_rule, or default_tags. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restoreDefaults` discards the fork. Gated by component_type:update. component_type:update counts only from a grant over the whole install.",
 					Example: "  omniglass component-type update display",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -4421,7 +4421,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create a driver",
-					Long:    "Creates a custom (non-official) driver. Gated by driver:create.",
+					Long:    "Creates a custom (non-official) driver. Gated by driver:create. driver:create counts only from a grant over the whole install.",
 					Example: "  omniglass driver create --label label --name name",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -4461,7 +4461,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <id>",
 					Short:   "Delete a driver",
-					Long:    "Deletes a custom driver, refused if official (422). Gated by driver:delete. Hard delete: the row is removed.",
+					Long:    "Deletes a custom driver, refused if official (422). Gated by driver:delete. driver:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 					Example: "  omniglass driver delete snmp-generic",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -4570,7 +4570,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "rename <id>",
 					Short:   "Rename a driver",
-					Long:    "Moves a custom driver's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official driver keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by driver:rename.",
+					Long:    "Moves a custom driver's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official driver keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by driver:rename. driver:rename counts only from a grant over the whole install.",
 					Example: "  omniglass driver rename <id> --name name",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -4600,7 +4600,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "update <id>",
 					Short:   "Update a driver",
-					Long:    "Patches a custom driver's label, version or spec. Official drivers are read-only (422). A spec edit that changes the driver's collector moves its endpoints, and takes secret:bind on the secrets they carry (403 without it). Gated by driver:update.",
+					Long:    "Patches a custom driver's label, version or spec. Official drivers are read-only (422). A spec edit that changes the driver's collector moves its endpoints, and takes secret:bind on the secrets they carry (403 without it). Gated by driver:update. driver:update counts only from a grant over the whole install.",
 					Example: "  omniglass driver update snmp-generic",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -4715,7 +4715,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fInputs, "inputs", "", "The inputs the driver's spec declares (host, port, credentials as secret reference names); required ones must be supplied, defaults fill the rest (a JSON object)")
 				cmd.Flags().StringVar(&fLabel, "label", "", "What an operator reads in lists (Control processor). Settable here because the name is derived from the transport, so it says how the device is reached and never what the connection is for")
 				cmd.Flags().BoolVar(&fOutOfBand, "out-of-band", false, "Mark the endpoint a management path (a BMC, a management port) that answers through a reboot of its device, so a reboot's hold leaves its gate open")
-				cmd.Flags().StringVar(&fOutpost, "outpost", "", "Outpost placement, by name or id. Omit it to leave the endpoint to the outpost bound above it, or to the server when nothing is bound there")
+				cmd.Flags().StringVar(&fOutpost, "outpost", "", "Outpost placement, by name or id. Omit it to leave the endpoint to the outpost bound above it, or to the server when nothing is bound there. Without a fleet-wide outpost:read it must be one that already serves a location or component you can read")
 				cmd.Flags().StringVar(&fParams, "params", "", "Address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss); an attach derives them from the inputs instead")
 				cmd.Flags().BoolVar(&fPinnedToServer, "pinned-to-server", false, "Pin the endpoint to the server: it is collected there on purpose, whatever is placed later. Not with outpost, and not on a webhook")
 				cmd.Flags().StringVar(&fTransport, "transport", "", "A transport name from the built-in transports (GET /transports); the endpoint is named by it, unique within the component. Exactly one of transport (a bare probe endpoint) or driver (an attach) is set")
@@ -4897,7 +4897,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fInputs, "inputs", "", "A driver-attached endpoint's inputs, edited in place (#1061): the host, the port, an attached secret's reference name, any input the driver declares. Merged over the stored inputs and validated against the driver; a value it refuses is a 400 naming the input. Changing where a credential is sent needs the caller to hold secret:bind on it, a 403 naming secret:bind without it (a JSON object)")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A new label; an empty string clears it, and the surface falls back to the derived name. Omit to leave it alone")
 				cmd.Flags().BoolVar(&fOutOfBand, "out-of-band", false, "Mark the endpoint a management path that answers through a reboot of its device (true), or an ordinary one (false). Omit to leave it alone")
-				cmd.Flags().StringVar(&fOutpost, "outpost", "", "Pin the endpoint to an outpost, by name or id. An empty string clears the endpoint's own outpost pin, so it follows its location, component and platform bindings again. Not with pinned_to_server true")
+				cmd.Flags().StringVar(&fOutpost, "outpost", "", "Pin the endpoint to an outpost, by name or id. An empty string clears the endpoint's own outpost pin, so it follows its location, component and platform bindings again. Not with pinned_to_server true. Without a fleet-wide outpost:read it must be one that already serves a location or component you can read")
 				cmd.Flags().StringVar(&fParams, "params", "", "Replace the address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss). On a driver-attached endpoint only the timeout is set here: its address derives from its host and port inputs")
 				cmd.Flags().BoolVar(&fPinnedToServer, "pinned-to-server", false, "true pins the endpoint to the server; false takes the server pin off, so the endpoint follows its bindings again. Not true together with outpost")
 				cmd.Flags().StringVar(&fTransport, "transport", "", "The transport: a driver-attached endpoint takes only one its driver speaks")
@@ -4931,7 +4931,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "create <name>",
 						Short:   "Bind an event rule",
-						Long:    "Binds a rule to exactly one point: a product (every component of it), a component, or a transport (every endpoint on it), with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: a product must report the rule's key (its contract declares it, its driver emits it, a component calc rule derives it, or a probe lands it on its components' endpoints: a key only some transports' probes land, such as tcp-connect-time, needs an endpoint on such a transport), as must a component's product, and a transport's probe must land the key, else a 422 naming the key. A second binding of the rule to one point is a 409. Every component the binding reaches is evaluated at once, so a condition that already holds opens without waiting for a sample. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus product:update for a product, component:update (scoped to the component) for a component, or rule:update for a transport; a product or transport binding also takes component:update on an all-scope grant, since it reaches components past any one scope.",
+						Long:    "Binds a rule to exactly one point: a product (every component of it), a component, or a transport (every endpoint on it), with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: a product must report the rule's key (its contract declares it, its driver emits it, a component calc rule derives it, or a probe lands it on its components' endpoints: a key only some transports' probes land, such as tcp-connect-time, needs an endpoint on such a transport), as must a component's product, and a transport's probe must land the key, else a 422 naming the key. A second binding of the rule to one point is a 409. Every component the binding reaches is evaluated at once, so a condition that already holds opens without waiting for a sample. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus product:update for a product, component:update (scoped to the component) for a component, or rule:update for a transport; a product or transport binding also takes component:update on an all-scope grant, since it reaches components past any one scope. product:update counts only from a grant over the whole install. rule:update counts only from a grant over the whole install.",
 						Example: "  omniglass event-rule binding create <name>",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -4989,7 +4989,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "delete <name> <binding>",
 						Short:   "Unbind an event rule",
-						Long:    "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event and the alarm it resolves). A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport, a product or transport binding also with component:update on an all-scope grant. Hard delete: the row is removed.",
+						Long:    "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event and the alarm it resolves). A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport, a product or transport binding also with component:update on an all-scope grant. product:update counts only from a grant over the whole install. rule:update counts only from a grant over the whole install. Hard delete: the row is removed.",
 						Example: "  omniglass event-rule binding delete <name> product:generic-device",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -5037,7 +5037,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "update <name> <binding>",
 						Short:   "Override an event rule where it is bound",
-						Long:    "Patches a binding's overrides: an absent field is unchanged, null (an empty object {} for criteria) inherits the rule's value again, and a value overrides it. Criteria take {expr} or {op, value} and compile on the rule's key (a 422 names the criteria, line and column). Every component the binding reaches is evaluated again: an override changing the criteria, the severity or a sustain re-evaluates there, and one disabling the rule ends what it held. A shipped binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport, a product or transport binding also with component:update on an all-scope grant.",
+						Long:    "Patches a binding's overrides: an absent field is unchanged, null (an empty object {} for criteria) inherits the rule's value again, and a value overrides it. Criteria take {expr} or {op, value} and compile on the rule's key (a 422 names the criteria, line and column). Every component the binding reaches is evaluated again: an override changing the criteria, the severity or a sustain re-evaluates there, and one disabling the rule ends what it held. A shipped binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport, a product or transport binding also with component:update on an all-scope grant. product:update counts only from a grant over the whole install. rule:update counts only from a grant over the whole install.",
 						Example: "  omniglass event-rule binding update <name> product:generic-device",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -5103,7 +5103,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create an event rule",
-					Long:    "Authors a rule that fires on each component it is bound to (POST /event-rules/{namespace}/{name}/bindings; a new rule is bound nowhere) when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. A product, component or transport in the body binds the new rule there in the same write, as every rule kind's create may: it takes what the bind takes (rule:read and the point's write permission, a product or transport binding an all-scope grant), and a point the rule does not fit refuses the create with the bind's status and leaves no rule. Audited. Gated by rule:create, with an all-scope grant.",
+					Long:    "Authors a rule that fires on each component it is bound to (POST /event-rules/{namespace}/{name}/bindings; a new rule is bound nowhere) when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. A product, component or transport in the body binds the new rule there in the same write, as every rule kind's create may: it takes what the bind takes (rule:read and the point's write permission, a product or transport binding an all-scope grant), and a point the rule does not fit refuses the create with the bind's status and leaves no rule. Audited. Gated by rule:create. rule:create counts only from a grant over the whole install.",
 					Example: "  omniglass event-rule create --fire-criteria <json> --fire-event-type fire_event_type --name name --sample-key sample_key",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -5197,7 +5197,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <name>",
 					Short:   "Delete an event rule",
-					Long:    "Removes an operator rule; an official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed.",
+					Long:    "Removes an operator rule; an official rule is read-only (409). Audited. Gated by rule:delete. rule:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 					Example: "  omniglass event-rule delete <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -5315,7 +5315,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "rename <name>",
 					Short:   "Rename an event rule",
-					Long:    "Moves an operator rule's name, the address an operator types. A separate act from an update, because it breaks bookmarks and integration config outside this system; inside it nothing breaks, since every reference holds the rule's uuid (an alarm's raised_by_rule_id and dedup key, a firing, a streak, an event's derived_by_rule_id). Not a material change: no version bump, streaks keep running and firings stay. An event keeps the name it was written under (derived_by_rule); the rule's next events carry the new one. An official rule keeps its name (409), a taken name is a 409, an illegal or uuid-shaped one a 422. Returns the rule with its uuid. Audited. Gated by rule:update, with an all-scope grant.",
+					Long:    "Moves an operator rule's name, the address an operator types. A separate act from an update, because it breaks bookmarks and integration config outside this system; inside it nothing breaks, since every reference holds the rule's uuid (an alarm's raised_by_rule_id and dedup key, a firing, a streak, an event's derived_by_rule_id). Not a material change: no version bump, streaks keep running and firings stay. An event keeps the name it was written under (derived_by_rule); the rule's next events carry the new one. An official rule keeps its name (409), a taken name is a 409, an illegal or uuid-shaped one a 422. Returns the rule with its uuid. Audited. Gated by rule:update. rule:update counts only from a grant over the whole install.",
 					Example: "  omniglass event-rule rename <name> --name name",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -5384,7 +5384,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "update <name>",
 					Short:   "Update an event rule",
-					Long:    "Patches a rule (an absent field is unchanged), bumping its version; disabling it stops new opens. Criteria take {expr} or the short form {op, value}, compiled as on create (a 422 names the criteria, line and column). An empty severity makes the rule informational and an empty clear_event_type drops its clear event; the fire event type cannot be emptied (422). A changed key or criteria is held to every binding of the rule: a point that does not report a changed key, or an override whose criteria no longer compile beside the rule's, refuses the edit with a 422 naming the binding when the caller reads the component it is on, and no binding otherwise. Official rules are read-only (409). Audited. Gated by rule:update, with an all-scope grant.",
+					Long:    "Patches a rule (an absent field is unchanged), bumping its version; disabling it stops new opens. Criteria take {expr} or the short form {op, value}, compiled as on create (a 422 names the criteria, line and column). An empty severity makes the rule informational and an empty clear_event_type drops its clear event; the fire event type cannot be emptied (422). A changed key or criteria is held to every binding of the rule: a point that does not report a changed key, or an override whose criteria no longer compile beside the rule's, refuses the edit with a 422 naming the binding when the caller reads the component it is on, and no binding otherwise. Official rules are read-only (409). Audited. Gated by rule:update. rule:update counts only from a grant over the whole install.",
 					Example: "  omniglass event-rule update <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -5474,7 +5474,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create an event type",
-					Long:    "Registers a custom event type (official=false). The name must be a single kebab token, e.g. call-started. Gated by event_type:create.",
+					Long:    "Registers a custom event type (official=false). The name must be a single kebab token, e.g. call-started. Gated by event_type:create. event_type:create counts only from a grant over the whole install.",
 					Example: "  omniglass event-type create --name name",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -5513,7 +5513,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <name>",
 					Short:   "Delete an event type",
-					Long:    "Removes a custom event type by name. Official event types are read-only (409), and so is a type still in use: one that recorded events or an event rule's fire or clear event type names is a 409 until nothing names it. Gated by event_type:delete. Hard delete: the row is removed.",
+					Long:    "Removes a custom event type by name. Official event types are read-only (409), and so is a type still in use: one that recorded events or an event rule's fire or clear event type names is a 409 until nothing names it. Gated by event_type:delete. event_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 					Example: "  omniglass event-type delete <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -5576,7 +5576,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "update <name>",
 					Short:   "Update an event type",
-					Long:    "Patches a custom event type's label, description, or payload schema. Partial by default: the fields present in the body change and the rest are left alone. payload_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; label and description clear with an explicit empty string. A mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official event types are read-only. Gated by event_type:update.",
+					Long:    "Patches a custom event type's label, description, or payload schema. Partial by default: the fields present in the body change and the rest are left alone. payload_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; label and description clear with an explicit empty string. A mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official event types are read-only. Gated by event_type:update. event_type:update counts only from a grant over the whole install.",
 					Example: "  omniglass event-type update <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -6210,7 +6210,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "set <name>",
 						Short:   "Set a location's outpost",
-						Long:    "Sets the outpost that collects every unpinned endpoint on the components placed at this location and below it, unless a deeper location or a component binds another. One binding per location: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by location:update; the read and update scopes drive the 404 versus 403 split.\n\nArguments:\n  <name>  The location's name, or a dotted address (e.g. boi.17c.415a); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Long:    "Sets the outpost that collects every unpinned endpoint on the components placed at this location and below it, unless a deeper location or a component binds another. One binding per location: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. An outpost the caller may not choose answers as one that does not exist, a 422: without a fleet-wide outpost:read, choose one that already serves a location or component you can read. Gated by location:update; the read and update scopes drive the 404 versus 403 split.\n\nArguments:\n  <name>  The location's name, or a dotted address (e.g. boi.17c.415a); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass location outpost-binding set <name>",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -6225,7 +6225,7 @@ func generatedCommands() []*cobra.Command {
 							return runAPICommand(cmd, "PUT", path, body)
 						},
 					}
-					cmd.Flags().StringVar(&fOutpost, "outpost", "", "The outpost that collects every unpinned endpoint under this owner, by name. Give this or server_collects, not both")
+					cmd.Flags().StringVar(&fOutpost, "outpost", "", "The outpost that collects every unpinned endpoint under this owner, by name. Give this or server_collects, not both. Without a fleet-wide outpost:read it must be one that already serves a location or component you can read")
 					cmd.Flags().BoolVar(&fServerCollects, "server-collects", false, "true makes the server collect under this owner, whatever is bound above. Give this or outpost, not both")
 					return cmd
 				}()
@@ -6561,7 +6561,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create a location type",
-					Long:    "Creates a custom (non-official) location_type, optionally with the label_rule locations of that type get. An unparseable rule is a 422. Gated by location_type:create.",
+					Long:    "Creates a custom (non-official) location_type, optionally with the label_rule locations of that type get. An unparseable rule is a 422. Gated by location_type:create. location_type:create counts only from a grant over the whole install.",
 					Example: "  omniglass location-type create --label label --name name",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -6609,7 +6609,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <id>",
 					Short:   "Delete a location type",
-					Long:    "Deletes a custom location_type, refused if official (422) or still referenced by a location (409). Gated by location_type:delete. Hard delete: the row is removed.",
+					Long:    "Deletes a custom location_type, refused if official (422) or still referenced by a location (409). Gated by location_type:delete. location_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 					Example: "  omniglass location-type delete room",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -6652,7 +6652,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "delete <id> <metric>",
 						Short:   "Withdraw a metric from a location type",
-						Long:    "Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any samples the series already holds, now off-contract. A metric the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete. Hard delete: the row is removed.",
+						Long:    "Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any samples the series already holds, now off-contract. A metric the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete. location_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 						Example: "  omniglass location-type metric delete room <metric>",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -6700,7 +6700,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "update <id> <metric>",
 						Short:   "Declare a metric on a location type",
-						Long:    "Declares a catalog metric on a location type, or revises the declaration in place (the line is addressed by name, so the write is idempotent). A shipped (official) type's contract is writable too: a contract line is a row in its own table and nothing seeds one, so every line is an operator's. An unknown type is a 404 and a metric the catalog does not know is a 422. Gated by location_type:update.",
+						Long:    "Declares a catalog metric on a location type, or revises the declaration in place (the line is addressed by name, so the write is idempotent). A shipped (official) type's contract is writable too: a contract line is a row in its own table and nothing seeds one, so every line is an operator's. An unknown type is a 404 and a metric the catalog does not know is a 422. Gated by location_type:update. location_type:update counts only from a grant over the whole install.",
 						Example: "  omniglass location-type metric update room <metric>",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -6741,7 +6741,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "delete <id> <property>",
 						Short:   "Withdraw a property from a location type",
-						Long:    "Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any value they set for it, now off-contract. A property the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete. Hard delete: the row is removed.",
+						Long:    "Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any value they set for it, now off-contract. A property the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete. location_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 						Example: "  omniglass location-type property delete room <property>",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -6789,7 +6789,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "update <id> <property>",
 						Short:   "Declare a property on a location type",
-						Long:    "Declares a catalog property on a location type, or revises the declaration in place (the line is addressed by name, so the write is idempotent). A shipped (official) type's contract is writable too: a contract line is a row in its own table and nothing seeds one, so every line is an operator's. An unknown type is a 404 and a property the catalog does not know is a 422, as is a default its property type refuses. Gated by location_type:update.",
+						Long:    "Declares a catalog property on a location type, or revises the declaration in place (the line is addressed by name, so the write is idempotent). A shipped (official) type's contract is writable too: a contract line is a row in its own table and nothing seeds one, so every line is an operator's. An unknown type is a 404 and a property the catalog does not know is a 422, as is a default its property type refuses. Gated by location_type:update. location_type:update counts only from a grant over the whole install.",
 						Example: "  omniglass location-type property update room <property>",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -6826,7 +6826,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "rename <id>",
 					Short:   "Rename a location type",
-					Long:    "Moves a custom location type's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official location type keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by location_type:rename.",
+					Long:    "Moves a custom location type's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official location type keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by location_type:rename. location_type:rename counts only from a grant over the whole install.",
 					Example: "  omniglass location-type rename <id> --name name",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -6853,7 +6853,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "restore <id>",
 					Short:   "Restore a location type's shipped values",
-					Long:    "Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. Deprecated: use POST /location-types/{namespace}/{id}:restoreDefaults, which does the same; this alias stays for released clients.",
+					Long:    "Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. Deprecated: use POST /location-types/{namespace}/{id}:restoreDefaults, which does the same; this alias stays for released clients. location_type:update counts only from a grant over the whole install.",
 					Example: "  omniglass location-type restore room",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -6874,7 +6874,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "restoreDefaults <id>",
 					Short:   "Restore a location type's shipped values",
-					Long:    "Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row.",
+					Long:    "Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. location_type:update counts only from a grant over the whole install.",
 					Example: "  omniglass location-type restoreDefaults room",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -6901,7 +6901,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "update <id>",
 					Short:   "Update a location type",
-					Long:    "Patches a location_type's label, icon, allowed parents, label_rule or name_rule. An unparseable label_rule (or a name_rule that cannot mint a legal name) is a 422 at rule-edit time, never a broken row at create time, and setting a label rule restamps nothing on its own: apply it with /locations:recomputeLabels after seeing the blast radius with :previewLabels. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restoreDefaults` discards the fork. Gated by location_type:update.",
+					Long:    "Patches a location_type's label, icon, allowed parents, label_rule or name_rule. An unparseable label_rule (or a name_rule that cannot mint a legal name) is a 422 at rule-edit time, never a broken row at create time, and setting a label rule restamps nothing on its own: apply it with /locations:recomputeLabels after seeing the blast radius with :previewLabels. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restoreDefaults` discards the fork. Gated by location_type:update. location_type:update counts only from a grant over the whole install.",
 					Example: "  omniglass location-type update room",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -6961,7 +6961,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create a metric type",
-					Long:    "Registers a custom metric type (official=false). The name must be a valid metric key. Gated by metric_type:create.",
+					Long:    "Registers a custom metric type (official=false). The name must be a valid metric key. Gated by metric_type:create. metric_type:create counts only from a grant over the whole install.",
 					Example: "  omniglass metric-type create --data-type data_type --name name",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -7009,7 +7009,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <name>",
 					Short:   "Delete a metric type",
-					Long:    "Removes a custom metric type by name. Official metric types are read-only. A metric type a calc rule writes is a 409 naming the rule. Gated by metric_type:delete. Hard delete: the row is removed.",
+					Long:    "Removes a custom metric type by name. Official metric types are read-only. A metric type a calc rule writes is a 409 naming the rule. Gated by metric_type:delete. metric_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 					Example: "  omniglass metric-type delete <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -7069,7 +7069,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "setRetention <name>",
 					Short:   "Set a metric type's retention window",
-					Long:    "Sets how many days this type's samples are kept, overriding the metric lane's window (retention.metric_days), or with null returns it to the lane's. Works on an official type: a shipped type's definition is read-only, but how long an install keeps its samples is the install's, and the boot seed never resets it. A command's intended values are never removed; a series with no sample inside the window reads as no reading within retention (ADR-1275). 3 to 36,500 days (a metric day folds into blocks 48 hours after it starts, so a shorter window folds nothing). Audited as set_retention. Gated by metric_type:update and platform:update. platform:update counts only from a grant over the whole install.",
+					Long:    "Sets how many days this type's samples are kept, overriding the metric lane's window (retention.metric_days), or with null returns it to the lane's. Works on an official type: a shipped type's definition is read-only, but how long an install keeps its samples is the install's, and the boot seed never resets it. A command's intended values are never removed; a series with no sample inside the window reads as no reading within retention (ADR-1275). 3 to 36,500 days (a metric day folds into blocks 48 hours after it starts, so a shorter window folds nothing). Audited as set_retention. Gated by metric_type:update and platform:update. metric_type:update counts only from a grant over the whole install. platform:update counts only from a grant over the whole install.",
 					Example: "  omniglass metric-type setRetention <name> --days <json>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -7101,7 +7101,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "update <name>",
 					Short:   "Update a metric type",
-					Long:    "Patches a custom metric type's label, description, unit, or precision. Partial by default: the fields present in the body change and the rest are left alone. precision is a nullable integer with no empty value, so it clears by being named in update_mask with no value in the body; label, description and unit clear with an explicit empty string. A mask naming a field this resource does not patch is a 422. Data type is fixed at creation. Official metric types are read-only. Gated by metric_type:update.",
+					Long:    "Patches a custom metric type's label, description, unit, or precision. Partial by default: the fields present in the body change and the rest are left alone. precision is a nullable integer with no empty value, so it clears by being named in update_mask with no value in the body; label, description and unit clear with an explicit empty string. A mask naming a field this resource does not patch is a 422. Data type is fixed at creation. Official metric types are read-only. Gated by metric_type:update. metric_type:update counts only from a grant over the whole install.",
 					Example: "  omniglass metric-type update <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -7453,7 +7453,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create a notification type",
-					Long:    "Registers an operator notification type (official=false). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link, System, SystemLabel, Slots, Services; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422, and is never stored. A taken name is a 409. Audited. Gated by notification_type:create.",
+					Long:    "Registers an operator notification type (official=false). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link, System, SystemLabel, Slots, Services; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422, and is never stored. A taken name is a 409. Audited. Gated by notification_type:create. notification_type:create counts only from a grant over the whole install.",
 					Example: "  omniglass notification-type create --name name --subject subject --text text",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -7498,7 +7498,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <name>",
 					Short:   "Delete a notification type",
-					Long:    "Removes an operator notification type. An official type, or one an action rule still sends, is a 409. Audited. Gated by notification_type:delete. Hard delete: the row is removed.",
+					Long:    "Removes an operator notification type. An official type, or one an action rule still sends, is a 409. Audited. Gated by notification_type:delete. notification_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 					Example: "  omniglass notification-type delete <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -7606,7 +7606,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "rename <id>",
 					Short:   "Rename a notification type",
-					Long:    "Moves a custom notification type's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official notification type keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by notification_type:rename.",
+					Long:    "Moves a custom notification type's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official notification type keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by notification_type:rename. notification_type:rename counts only from a grant over the whole install.",
 					Example: "  omniglass notification-type rename <id> --name name",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -7637,7 +7637,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "update <name>",
 					Short:   "Update a notification type",
-					Long:    "Patches an operator type's label, description, subject or text (an absent field is unchanged). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link, System, SystemLabel, Slots, Services; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422. An official type is read-only (409). The name moves only through :rename. Audited. Gated by notification_type:update.",
+					Long:    "Patches an operator type's label, description, subject or text (an absent field is unchanged). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link, System, SystemLabel, Slots, Services; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422. An official type is read-only (409). The name moves only through :rename. Audited. Gated by notification_type:update. notification_type:update counts only from a grant over the whole install.",
 					Example: "  omniglass notification-type update <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -8156,7 +8156,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "set",
 						Short:   "Set the platform's outpost",
-						Long:    "Sets the outpost that collects every unpinned endpoint no location or component binds: the floor of placement. One binding for the platform: this creates it or changes it. server_collects true makes the server collect, which is also what an install with no binding does. Gated by platform:update, the install-wide authority; a fleet-wide scope does not stand in for it. platform:update counts only from a grant over the whole install.",
+						Long:    "Sets the outpost that collects every unpinned endpoint no location or component binds: the floor of placement. One binding for the platform: this creates it or changes it. server_collects true makes the server collect, which is also what an install with no binding does. An outpost the caller may not choose answers as one that does not exist, a 422: without a fleet-wide outpost:read, choose one that already serves a location or component you can read. Gated by platform:update, the install-wide authority; a fleet-wide scope does not stand in for it. platform:update counts only from a grant over the whole install.",
 						Example: "  omniglass platform outpost-binding set",
 						Args:    pathArgs(0),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -8171,7 +8171,7 @@ func generatedCommands() []*cobra.Command {
 							return runAPICommand(cmd, "PUT", path, body)
 						},
 					}
-					cmd.Flags().StringVar(&fOutpost, "outpost", "", "The outpost that collects every unpinned endpoint under this owner, by name. Give this or server_collects, not both")
+					cmd.Flags().StringVar(&fOutpost, "outpost", "", "The outpost that collects every unpinned endpoint under this owner, by name. Give this or server_collects, not both. Without a fleet-wide outpost:read it must be one that already serves a location or component you can read")
 					cmd.Flags().BoolVar(&fServerCollects, "server-collects", false, "true makes the server collect under this owner, whatever is bound above. Give this or outpost, not both")
 					return cmd
 				}()
@@ -8277,7 +8277,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create a product",
-					Long:    "Creates a custom (non-official) product, classified under a component_type. kind and component_type are both required; kind refuses vm (retired, folded into app). Gated by product:create.",
+					Long:    "Creates a custom (non-official) product, classified under a component_type. kind and component_type are both required; kind refuses vm (retired, folded into app). Gated by product:create. product:create counts only from a grant over the whole install.",
 					Example: "  omniglass product create --component-type component_type --kind kind --label label --name name",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -8339,7 +8339,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <id>",
 					Short:   "Delete a product",
-					Long:    "Deletes a custom product, refused if official (422) or still referenced by a component (409). Gated by product:delete. Hard delete: the row is removed.",
+					Long:    "Deletes a custom product, refused if official (422) or still referenced by a component (409). Gated by product:delete. product:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 					Example: "  omniglass product delete boreal-edge-55",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -8445,7 +8445,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "delete <id> <metric>",
 						Short:   "Withdraw a metric from a product",
-						Long:    "Removes one line from a custom product's contract; instances keep any samples the series already holds, now off-contract. A metric the product does not declare is a 404, and an official product is read-only (422). Gated by product:delete. Hard delete: the row is removed.",
+						Long:    "Removes one line from a custom product's contract; instances keep any samples the series already holds, now off-contract. A metric the product does not declare is a 404, and an official product is read-only (422). Gated by product:delete. product:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 						Example: "  omniglass product metric delete boreal-edge-55 <metric>",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -8493,7 +8493,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "update <id> <metric>",
 						Short:   "Declare a metric on a product",
-						Long:    "Declares a catalog metric on a custom product, or revises the declaration in place (the line is addressed by name, so the write is idempotent). Official products are read-only (422); an unknown product is a 404 and a metric the catalog does not know is a 422. Gated by product:update.",
+						Long:    "Declares a catalog metric on a custom product, or revises the declaration in place (the line is addressed by name, so the write is idempotent). Official products are read-only (422); an unknown product is a 404 and a metric the catalog does not know is a 422. Gated by product:update. product:update counts only from a grant over the whole install.",
 						Example: "  omniglass product metric update boreal-edge-55 <metric>",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -8534,7 +8534,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "delete <id> <property>",
 						Short:   "Withdraw a property from a product",
-						Long:    "Removes one line from a custom product's contract; instances keep any value they set for it, now off-contract. A property the product does not declare is a 404, and an official product is read-only (422). Gated by product:delete. Hard delete: the row is removed.",
+						Long:    "Removes one line from a custom product's contract; instances keep any value they set for it, now off-contract. A property the product does not declare is a 404, and an official product is read-only (422). Gated by product:delete. product:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 						Example: "  omniglass product property delete boreal-edge-55 <property>",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -8582,7 +8582,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "update <id> <property>",
 						Short:   "Declare a property on a product",
-						Long:    "Declares a catalog property on a custom product, or revises the declaration in place (the line is addressed by name, so the write is idempotent). Official products are read-only (422); an unknown product is a 404 and a property the catalog does not know is a 422, as is a default its property type refuses. Gated by product:update.",
+						Long:    "Declares a catalog property on a custom product, or revises the declaration in place (the line is addressed by name, so the write is idempotent). Official products are read-only (422); an unknown product is a 404 and a property the catalog does not know is a 422, as is a default its property type refuses. Gated by product:update. product:update counts only from a grant over the whole install.",
 						Example: "  omniglass product property update boreal-edge-55 <property>",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -8619,7 +8619,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "rename <id>",
 					Short:   "Rename a product",
-					Long:    "Moves a custom product's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official product keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by product:rename.",
+					Long:    "Moves a custom product's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official product keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by product:rename. product:rename counts only from a grant over the whole install.",
 					Example: "  omniglass product rename <id> --name name",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -8654,7 +8654,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "update <id>",
 					Short:   "Update a product",
-					Long:    "Patches a custom product's label, vendor, driver, kind, component_type, icon, label rule, or parent. Each optional field follows the three-state string: omitted is unchanged, an empty string clears it, a value sets it, so a vendor, driver, parent, icon or label rule can be unset as well as changed. component_type is required, so an empty string on it is a 422 (a reclassify names a real type; it never clears). Official products are read-only (422). Admission: setting a driver gives every component of the product its polls, so the update is checked as that many attaches; the response carries capacity_warnings naming each queue it takes to its scale threshold (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by product:update. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.",
+					Long:    "Patches a custom product's label, vendor, driver, kind, component_type, icon, label rule, or parent. Each optional field follows the three-state string: omitted is unchanged, an empty string clears it, a value sets it, so a vendor, driver, parent, icon or label rule can be unset as well as changed. component_type is required, so an empty string on it is a 422 (a reclassify names a real type; it never clears). Official products are read-only (422). Admission: setting a driver gives every component of the product its polls, so the update is checked as that many attaches; the response carries capacity_warnings naming each queue it takes to its scale threshold (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by product:update. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit. product:update counts only from a grant over the whole install.",
 					Example: "  omniglass product update boreal-edge-55",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -8721,7 +8721,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create a property",
-					Long:    "Registers a custom property (official=false). The name must be a valid property key. Gated by property_type:create.",
+					Long:    "Registers a custom property (official=false). The name must be a valid property key. Gated by property_type:create. property_type:create counts only from a grant over the whole install.",
 					Example: "  omniglass property-type create --data-type data_type --name name",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -8765,7 +8765,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <name>",
 					Short:   "Delete a property",
-					Long:    "Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one relationships use as their record's key is a 409 counting them. Gated by property_type:delete. Hard delete: the row is removed.",
+					Long:    "Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one relationships use as their record's key is a 409 counting them. Gated by property_type:delete. property_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 					Example: "  omniglass property-type delete <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -8825,7 +8825,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "setRetention <name>",
 					Short:   "Set a property type's retention window",
-					Long:    "Sets how many days this type's transitions are kept, overriding the property lane's window (retention.property_days), or with null returns it to the lane's. Works on an official type: a shipped type's definition is read-only, but how long an install keeps its samples is the install's, and the boot seed never resets it. The retention floor still holds: a declared value and a series' latest value are never removed. 1 to 36,500 days. Audited as set_retention. Gated by property_type:update and platform:update. platform:update counts only from a grant over the whole install.",
+					Long:    "Sets how many days this type's transitions are kept, overriding the property lane's window (retention.property_days), or with null returns it to the lane's. Works on an official type: a shipped type's definition is read-only, but how long an install keeps its samples is the install's, and the boot seed never resets it. The retention floor still holds: a declared value and a series' latest value are never removed. 1 to 36,500 days. Audited as set_retention. Gated by property_type:update and platform:update. property_type:update counts only from a grant over the whole install. platform:update counts only from a grant over the whole install.",
 					Example: "  omniglass property-type setRetention <name> --days <json>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -8856,7 +8856,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "update <name>",
 					Short:   "Update a property",
-					Long:    "Patches a custom property's label, description, or validation. Partial by default: the fields present in the body change and the rest are left alone. validation is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; label and description clear with an explicit empty string. A mask naming a field this resource does not patch is a 422. Data type is fixed at creation. Official properties are read-only. Gated by property_type:update.",
+					Long:    "Patches a custom property's label, description, or validation. Partial by default: the fields present in the body change and the rest are left alone. validation is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; label and description clear with an explicit empty string. A mask naming a field this resource does not patch is a 422. Data type is fixed at creation. Official properties are read-only. Gated by property_type:update. property_type:update counts only from a grant over the whole install.",
 					Example: "  omniglass property-type update <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -9106,7 +9106,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create a schedule",
-					Long:    "Adds an operator schedule: a time zone, the hours for each weekday (a set of hours is a from and a to, 24-hour HH:MM, with 24:00 the end of the day, and none on a day means no hours), and exceptions by date (a date with no hours has none all day). A name already taken is a 409; an unknown time zone or hours that do not make sense is a 422. Audited. Gated by schedule:create, with an all-scope grant: one schedule can serve many uses.",
+					Long:    "Adds an operator schedule: a time zone, the hours for each weekday (a set of hours is a from and a to, 24-hour HH:MM, with 24:00 the end of the day, and none on a day means no hours), and exceptions by date (a date with no hours has none all day). A name already taken is a 409; an unknown time zone or hours that do not make sense is a 422. Audited. Gated by schedule:create. schedule:create counts only from a grant over the whole install.",
 					Example: "  omniglass schedule create --name name --time-zone time_zone --weekly <json>",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -9151,7 +9151,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <name>",
 					Short:   "Delete a schedule",
-					Long:    "Removes an operator schedule nothing uses. The built-in, or one the platform's, a location's or a system's service hours use, is a 409. Audited. Gated by schedule:delete, with an all-scope grant. Hard delete: the row is removed.",
+					Long:    "Removes an operator schedule nothing uses. The built-in, or one the platform's, a location's or a system's service hours use, is a 409. Audited. Gated by schedule:delete. schedule:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 					Example: "  omniglass schedule delete campus-hours",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -9215,7 +9215,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "update <name>",
 					Short:   "Update a schedule",
-					Long:    "Patches an operator schedule's name, label, time zone, weekly hours or dates (an absent field is unchanged; weekly and dates replace the whole value). Everything that uses it follows at once. The built-in is read-only (409). Audited. Gated by schedule:update, with an all-scope grant.",
+					Long:    "Patches an operator schedule's name, label, time zone, weekly hours or dates (an absent field is unchanged; weekly and dates replace the whole value). Everything that uses it follows at once. The built-in is read-only (409). Audited. Gated by schedule:update. schedule:update counts only from a grant over the whole install.",
 					Example: "  omniglass schedule update campus-hours",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -9663,7 +9663,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create a severity level",
-					Long:    "Adds an operator severity level at a rank of its own, between two others without renumbering. A name or rank already taken is a 409; a color outside the palette is a 422. Audited. Gated by severity_level:create, with an all-scope grant: a level's rank moves health fleet-wide.",
+					Long:    "Adds an operator severity level at a rank of its own, between two others without renumbering. A name or rank already taken is a 409; a color outside the palette is a 422. Audited. Gated by severity_level:create: a level's rank moves health fleet-wide. severity_level:create counts only from a grant over the whole install.",
 					Example: "  omniglass severity-level create --color color --name name --rank <int>",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -9708,7 +9708,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <name>",
 					Short:   "Delete a severity level",
-					Long:    "Removes an operator level no alarm or event rule names; an official level or one in use is a 409. Audited. Gated by severity_level:delete, with an all-scope grant. Hard delete: the row is removed.",
+					Long:    "Removes an operator level no alarm or event rule names; an official level or one in use is a 409. Audited. Gated by severity_level:delete. severity_level:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 					Example: "  omniglass severity-level delete <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -9772,7 +9772,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "update <name>",
 					Short:   "Update a severity level",
-					Long:    "Patches an operator level's name, label, color, rank or health effect (an absent field is unchanged); a rename carries every alarm at the level with it. Official levels are read-only (409). Audited. Gated by severity_level:update, with an all-scope grant.",
+					Long:    "Patches an operator level's name, label, color, rank or health effect (an absent field is unchanged); a rename carries every alarm at the level with it. Official levels are read-only (409). Audited. Gated by severity_level:update. severity_level:update counts only from a grant over the whole install.",
 					Example: "  omniglass severity-level update <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -9985,7 +9985,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create a standard",
-					Long:    "Creates a custom (non-official) standard, optionally as a variant of another. Gated by standard:create.",
+					Long:    "Creates a custom (non-official) standard, optionally as a variant of another. Gated by standard:create. standard:create counts only from a grant over the whole install.",
 					Example: "  omniglass standard create --label label --name name",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -10025,7 +10025,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "createFromTemplate",
 					Short:   "Create a standard from a template",
-					Long:    "Writes one standard of your own (official false) from a standard template in the catalog: its slots, choices, property and metric contract lines and map, in one transaction, audited once as a create carrying the template it came from (from_template). In the same transaction it writes the template's system event rules into the system event rule catalog (a rule an earlier template already wrote, the same in every field, is reused; one that differs gets its own name, <standard>-<rule>) and binds each to the new standard, each write audited: what POST /system-event-rules and its bindings route would write, so a template that carries rules also takes what they take, rule:create on an all-scope grant and the standard binding's rule:read, standard:update and all-scope system:update (else a 403 and nothing is written); a template with none takes standard:create alone. Nothing points back at the template, so a later release can change the template without touching your standard, and your standard renames, edits and deletes like any you created. The name is the template's unless you give one; a taken name is a 409, so creating from the same template again needs a second name. A variant is created only once you hold the standard it hangs off (the parent you name, or yours named for the template's parent), else a 422 naming the template to create from first. An unknown template is a 404. Gated by standard:create, and by the rule writes when the template carries rules.",
+					Long:    "Writes one standard of your own (official false) from a standard template in the catalog: its slots, choices, property and metric contract lines and map, in one transaction, audited once as a create carrying the template it came from (from_template). In the same transaction it writes the template's system event rules into the system event rule catalog (a rule an earlier template already wrote, the same in every field, is reused; one that differs gets its own name, <standard>-<rule>) and binds each to the new standard, each write audited: what POST /system-event-rules and its bindings route would write, so a template that carries rules also takes what they take, rule:create on an all-scope grant and the standard binding's rule:read, standard:update and all-scope system:update (else a 403 and nothing is written); a template with none takes standard:create alone. Nothing points back at the template, so a later release can change the template without touching your standard, and your standard renames, edits and deletes like any you created. The name is the template's unless you give one; a taken name is a 409, so creating from the same template again needs a second name. A variant is created only once you hold the standard it hangs off (the parent you name, or yours named for the template's parent), else a 422 naming the template to create from first. An unknown template is a 404. Gated by standard:create, and by the rule writes when the template carries rules. standard:create counts only from a grant over the whole install.",
 					Example: "  omniglass standard createFromTemplate --template template",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -10060,7 +10060,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <id>",
 					Short:   "Delete a standard",
-					Long:    "Deletes a custom standard, refused if official (422) or still referenced by a system (409). Gated by standard:delete. Hard delete: the row is removed.",
+					Long:    "Deletes a custom standard, refused if official (422) or still referenced by a system (409). Gated by standard:delete. standard:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 					Example: "  omniglass standard delete meeting-room",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -10124,7 +10124,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "delete <id> <metric>",
 						Short:   "Withdraw a metric from a standard",
-						Long:    "Removes one line from a custom standard's contract; conforming systems keep any samples the series already holds, now off-contract. A metric the standard does not declare is a 404, and an official standard is read-only (422). Gated by standard:delete. Hard delete: the row is removed.",
+						Long:    "Removes one line from a custom standard's contract; conforming systems keep any samples the series already holds, now off-contract. A metric the standard does not declare is a 404, and an official standard is read-only (422). Gated by standard:delete. standard:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 						Example: "  omniglass standard metric delete meeting-room <metric>",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -10172,7 +10172,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "update <id> <metric>",
 						Short:   "Declare a metric on a standard",
-						Long:    "Declares a catalog metric on a custom standard, or revises the declaration in place (the line is addressed by name, so the write is idempotent). Official standards are read-only (422); an unknown standard is a 404 and a metric the catalog does not know is a 422. Gated by standard:update.",
+						Long:    "Declares a catalog metric on a custom standard, or revises the declaration in place (the line is addressed by name, so the write is idempotent). Official standards are read-only (422); an unknown standard is a 404 and a metric the catalog does not know is a 422. Gated by standard:update. standard:update counts only from a grant over the whole install.",
 						Example: "  omniglass standard metric update meeting-room <metric>",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -10213,7 +10213,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "delete <id> <property>",
 						Short:   "Withdraw a property from a standard",
-						Long:    "Removes one line from a custom standard's contract; conforming systems keep any value they set for it, now off-contract. A property the standard does not declare is a 404, and an official standard is read-only (422). Gated by standard:delete. Hard delete: the row is removed.",
+						Long:    "Removes one line from a custom standard's contract; conforming systems keep any value they set for it, now off-contract. A property the standard does not declare is a 404, and an official standard is read-only (422). Gated by standard:delete. standard:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 						Example: "  omniglass standard property delete meeting-room <property>",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -10261,7 +10261,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "update <id> <property>",
 						Short:   "Declare a property on a standard",
-						Long:    "Declares a catalog property on a custom standard, or revises the declaration in place (the line is addressed by name, so the write is idempotent). Official standards are read-only (422); an unknown standard is a 404 and a property the catalog does not know is a 422, as is a default its property type refuses. Gated by standard:update.",
+						Long:    "Declares a catalog property on a custom standard, or revises the declaration in place (the line is addressed by name, so the write is idempotent). Official standards are read-only (422); an unknown standard is a 404 and a property the catalog does not know is a 422, as is a default its property type refuses. Gated by standard:update. standard:update counts only from a grant over the whole install.",
 						Example: "  omniglass standard property update meeting-room <property>",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -10298,7 +10298,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "rename <id>",
 					Short:   "Rename a standard",
-					Long:    "Moves a custom standard's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official standard keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by standard:rename.",
+					Long:    "Moves a custom standard's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official standard keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by standard:rename. standard:rename counts only from a grant over the whole install.",
 					Example: "  omniglass standard rename <id> --name name",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -10330,7 +10330,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "delete <id> <slot>",
 						Short:   "Withdraw a slot from a standard",
-						Long:    "Removes the slot from the standard, and with it every assignment conforming systems made to it. A slot the standard does not declare is a 404. Gated by standard:delete. Hard delete: the row is removed.",
+						Long:    "Removes the slot from the standard, and with it every assignment conforming systems made to it. A slot the standard does not declare is a 404. Gated by standard:delete. standard:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 						Example: "  omniglass standard slot delete meeting-room <slot>",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -10383,7 +10383,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "update <id> <slot>",
 						Short:   "Declare a slot on a standard",
-						Long:    "Declares a slot every conforming system needs filled, or revises it in place (the slot is addressed by name, so the write is idempotent and declaring is this same route). Partial by default: the fields present in the body change and the rest of the declaration is left alone. update_mask overrides that, writing exactly the fields it names, which is how a field is cleared, and [\"*\"] replaces the whole declaration. An unknown standard, type, or product is a 422, as is a mask naming a field this resource does not patch. A name a conforming system already declares itself is a 409, since a slot name must mean one slot in a system, and so is a capacity below what a conforming system already holds; either names the conflicting system only if the caller may read it. Gated by standard:update.",
+						Long:    "Declares a slot every conforming system needs filled, or revises it in place (the slot is addressed by name, so the write is idempotent and declaring is this same route). Partial by default: the fields present in the body change and the rest of the declaration is left alone. update_mask overrides that, writing exactly the fields it names, which is how a field is cleared, and [\"*\"] replaces the whole declaration. An unknown standard, type, or product is a 422, as is a mask naming a field this resource does not patch. A name a conforming system already declares itself is a 409, since a slot name must mean one slot in a system, and so is a capacity below what a conforming system already holds; either names the conflicting system only if the caller may read it. Gated by standard:update. standard:update counts only from a grant over the whole install.",
 						Example: "  omniglass standard slot update meeting-room <slot>",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -10510,7 +10510,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "update <id>",
 					Short:   "Update a standard",
-					Long:    "Patches a custom standard's label, parent, label rule or map. The parent_standard_id field follows the three-state convention: an omitted field is unchanged, an explicit empty string clears it (a standalone standard), a handle or uuid sets it, and an unknown parent is a 422. Official standards are read-only (422). Gated by standard:update.",
+					Long:    "Patches a custom standard's label, parent, label rule or map. The parent_standard_id field follows the three-state convention: an omitted field is unchanged, an explicit empty string clears it (a standalone standard), a handle or uuid sets it, and an unknown parent is a 422. Official standards are read-only (422). Gated by standard:update. standard:update counts only from a grant over the whole install.",
 					Example: "  omniglass standard update meeting-room",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -10759,7 +10759,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fLabel, "label", "", "What an operator reads; the name is the address")
 				cmd.Flags().StringVar(&fLocation, "location", "", "Location name this system is placed at")
 				cmd.Flags().StringVar(&fName, "name", "", "Name, unique within its placement (the address; lowercase letters, digits, hyphens). Omit to have the platform generate one from the system_type's stem.")
-				cmd.Flags().StringVar(&fOutpost, "outpost", "", "The outpost the endpoints of the slots' components are placed on; needed when any slot attaches")
+				cmd.Flags().StringVar(&fOutpost, "outpost", "", "The outpost the endpoints of the slots' components are placed on; needed when any slot attaches. Without a fleet-wide outpost:read it must be one that already serves a location or component you can read")
 				cmd.Flags().StringVar(&fParent, "parent", "", "Parent system name; omit for a root system")
 				cmd.Flags().StringVar(&fSlots, "slots", "", "A product per slot of the standard the system is built to, by slot name: each slot named gets a component of its product, filled to the slot's quorum and assigned, in the same transaction; a slot left out lands empty and understaffed. The product must be one of the slot's pinned products when it pins any, else a product of a type it accepts (a 422 naming the slot otherwise). Needs standard_id naming a standard you hold, and beside system:create the permissions the create's own description lists (a JSON object)")
 				cmd.Flags().StringVar(&fStandardId, "standard-id", "", "The standard it conforms to, by handle or uuid; omit for a one-off system")
@@ -11013,8 +11013,8 @@ func generatedCommands() []*cobra.Command {
 					var qUntil string
 					cmd := &cobra.Command{
 						Use:     "list <name>",
-						Short:   "List a system's members' recent log lines",
-						Long:    "Returns the raw log lines of the members the caller's component:read admits, merged newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400) and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources those members' lines carry in the window. Gated by system:read; an out-of-scope system is a non-disclosing 404.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Short:   "List a system's recent log lines, members included",
+						Long:    "Returns the system's own log lines, those a service reported about it, and the raw log lines of the members the caller's component:read admits, merged newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400) and capped, each member's line naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources those lines carry in the window. Gated by system:read; an out-of-scope system is a non-disclosing 404.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass system log list <name>",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -11990,7 +11990,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "create <name>",
 						Short:   "Bind a system calc rule",
-						Long:    "Binds a rule to exactly one point: a standard (every system of it) or a system, with any overrides of its enabled and its reduce there. The rule must fit the point: a rule reading its members' keys needs slots for members to fill, declared by the standard (for a system, on it or its standard), else a 422 naming the key. An enabled rule may not share its output key with another enabled rule where their bindings could meet on one system: two rules writing one key split it by standard or by system, never both (a 422 naming the other rule). A second binding of the rule to one point is a 409. Every system the binding reaches computes on the next tick over the values already stored; one reached through both its standard and its own binding computes once. An overriding reduce compiles as the rule's own does (a 422 at body.reduce.expr), and one reading a variable takes variable:read over where it computes. An overriding reduce reads every member's keys, so it also takes component:read over the members it reads, else a 403: every member of the system on a system binding, an all-scope grant on a standard binding (every member of every system built to it, now and later). Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant.",
+						Long:    "Binds a rule to exactly one point: a standard (every system of it) or a system, with any overrides of its enabled and its reduce there. The rule must fit the point: a rule reading its members' keys needs slots for members to fill, declared by the standard (for a system, on it or its standard), else a 422 naming the key. An enabled rule may not share its output key with another enabled rule where their bindings could meet on one system: two rules writing one key split it by standard or by system, never both (a 422 naming the other rule). A second binding of the rule to one point is a 409. Every system the binding reaches computes on the next tick over the values already stored; one reached through both its standard and its own binding computes once. An overriding reduce compiles as the rule's own does (a 422 at body.reduce.expr), and one reading a variable takes variable:read over where it computes. An overriding reduce reads every member's keys, so it also takes component:read over the members it reads, else a 403: every member of the system on a system binding, an all-scope grant on a standard binding (every member of every system built to it, now and later). Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant. standard:update counts only from a grant over the whole install.",
 						Example: "  omniglass system-calc-rule binding create <name>",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -12036,7 +12036,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "delete <name> <binding>",
 						Short:   "Unbind a system calc rule",
-						Long:    "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a system still reached through its other point computes again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding. Hard delete: the row is removed.",
+						Long:    "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a system still reached through its other point computes again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding. standard:update counts only from a grant over the whole install. Hard delete: the row is removed.",
 						Example: "  omniglass system-calc-rule binding delete <name> product:generic-device",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -12080,7 +12080,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "update <name> <binding>",
 						Short:   "Override a system calc rule where it is bound",
-						Long:    "Patches a binding's overrides: an absent field is unchanged, null (for the reduce, null or an empty object {}) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every system the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An overriding reduce reads every member's keys, so it also takes component:read over the members it reads, else a 403: every member of the system on a system binding, an all-scope grant on a standard binding (every member of every system built to it, now and later). An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding.",
+						Long:    "Patches a binding's overrides: an absent field is unchanged, null (for the reduce, null or an empty object {}) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every system the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An overriding reduce reads every member's keys, so it also takes component:read over the members it reads, else a 403: every member of the system on a system binding, an all-scope grant on a standard binding (every member of every system built to it, now and later). An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding. standard:update counts only from a grant over the whole install.",
 						Example: "  omniglass system-calc-rule binding update <name> product:generic-device",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -12122,7 +12122,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create a system calc rule",
-					Long:    "Authors a catalog rule that derives its output key on each system a binding of it reaches (bind it at /system-calc-rules/{namespace}/{name}/bindings: a new rule is bound nowhere and computes nothing) from its aliased inputs, reduced by an expression over the aliases, each bound as every slot-bound member's current values, with members records beside them. Every input key must be registered (by name or uuid; the rule holds it by uuid) and health may not be one; each alias is an identifier of at most 64, not a keyword, a builtin or list function's name, or a site binding (component, has, members, system, value, var), and unique; the reduce must compile and yield the output key's type (a 422 placed at body.reduce.expr with its line and column, and the name when it is one no alias binds); it may read the owner's cascaded number variables as var[\"<name>\"], each of which must resolve somewhere as a number (a 422 at its line and column), which takes variable:read over every owner (all-scope); the output must be a registered key that is not health and that no collection writes (a native probe's key, or one a driver declares among its emits); an enabled rule may not close a cycle in the graph from every enabled rule's input keys to its output key, across both tiers (a 422 naming the chain of keys). A list or get carries calc_error when a stored reduce no longer compiles. A name already taken in the catalog is a 409. Its reduce reads the members of every system it is bound to, now and later, so writing its inputs or reduce also takes component:read on an all-scope grant (else a 403), as an overriding reduce on a standard binding does. A standard or system in the body binds the new rule there in the same write, as every rule kind's create may: it takes what the bind takes (rule:read and the point's update permission, a standard binding an all-scope grant), and a point the rule does not fit refuses the create with the bind's status and leaves no rule. Returns the rule with its uuid. Audited. Gated by rule:create, with an all-scope grant.",
+					Long:    "Authors a catalog rule that derives its output key on each system a binding of it reaches (bind it at /system-calc-rules/{namespace}/{name}/bindings: a new rule is bound nowhere and computes nothing) from its aliased inputs, reduced by an expression over the aliases, each bound as every slot-bound member's current values, with members records beside them. Every input key must be registered (by name or uuid; the rule holds it by uuid) and health may not be one; each alias is an identifier of at most 64, not a keyword, a builtin or list function's name, or a site binding (component, has, members, system, value, var), and unique; the reduce must compile and yield the output key's type (a 422 placed at body.reduce.expr with its line and column, and the name when it is one no alias binds); it may read the owner's cascaded number variables as var[\"<name>\"], each of which must resolve somewhere as a number (a 422 at its line and column), which takes variable:read over every owner (all-scope); the output must be a registered key that is not health and that no collection writes (a native probe's key, or one a driver declares among its emits); an enabled rule may not close a cycle in the graph from every enabled rule's input keys to its output key, across both tiers (a 422 naming the chain of keys). A list or get carries calc_error when a stored reduce no longer compiles. A name already taken in the catalog is a 409. Its reduce reads the members of every system it is bound to, now and later, so writing its inputs or reduce also takes component:read on an all-scope grant (else a 403), as an overriding reduce on a standard binding does. A standard or system in the body binds the new rule there in the same write, as every rule kind's create may: it takes what the bind takes (rule:read and the point's update permission, a standard binding an all-scope grant), and a point the rule does not fit refuses the create with the bind's status and leaves no rule. Returns the rule with its uuid. Audited. Gated by rule:create. rule:create counts only from a grant over the whole install.",
 					Example: "  omniglass system-calc-rule create --inputs <json> --name name --output-key output_key --reduce <json>",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -12184,7 +12184,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <name>",
 					Short:   "Delete a system calc rule",
-					Long:    "Removes an operator rule with its bindings and its pending work; the samples it wrote keep its name and version in their lineage. An official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed.",
+					Long:    "Removes an operator rule with its bindings and its pending work; the samples it wrote keep its name and version in their lineage. An official rule is read-only (409). Audited. Gated by rule:delete. rule:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 					Example: "  omniglass system-calc-rule delete <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -12292,7 +12292,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "rename <name>",
 					Short:   "Rename a system calc rule",
-					Long:    "Moves an operator rule's name, the address an operator types. A separate act from an update, because it breaks bookmarks and integration config outside this system; inside it nothing breaks, since the audit rows and the bindings hold the rule's uuid and the key graph is of keys, not rule names. Not a material change: no version bump. An official rule keeps its name (409), a taken name is a 409, an illegal or uuid-shaped one a 422. Returns the rule with its uuid. Audited. Gated by rule:update, with an all-scope grant.",
+					Long:    "Moves an operator rule's name, the address an operator types. A separate act from an update, because it breaks bookmarks and integration config outside this system; inside it nothing breaks, since the audit rows and the bindings hold the rule's uuid and the key graph is of keys, not rule names. Not a material change: no version bump. An official rule keeps its name (409), a taken name is a 409, an illegal or uuid-shaped one a 422. Returns the rule with its uuid. Audited. Gated by rule:update. rule:update counts only from a grant over the whole install.",
 					Example: "  omniglass system-calc-rule rename <name> --name name",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -12362,7 +12362,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "update <name>",
 					Short:   "Update a system calc rule",
-					Long:    "Patches a rule (an absent field is unchanged), bumping its version; a patch that changes nothing writes nothing. What changed is checked as on create: changed inputs, reduce or output recompile, a changed output must be one no collection writes, and an enabled rule may not close a cycle, nor share its output key with another enabled rule where their bindings could meet on one system (a 422 naming that rule). A changed rule must still fit every binding: changed inputs a binding's point does not report, or an override whose reduce no longer compiles, is a 422 naming the binding when the caller reads the system it is on, and no binding otherwise. Enabling a disabled rule recompiles it and checks both, so a rule carrying calc_error cannot be enabled (422). Every system its bindings reach computes again at the new version. Its reduce reads the members of every system it is bound to, now and later, so writing its inputs or reduce also takes component:read on an all-scope grant (else a 403), as an overriding reduce on a standard binding does. Official rules are read-only (409). Audited. Gated by rule:update, with an all-scope grant.",
+					Long:    "Patches a rule (an absent field is unchanged), bumping its version; a patch that changes nothing writes nothing. What changed is checked as on create: changed inputs, reduce or output recompile, a changed output must be one no collection writes, and an enabled rule may not close a cycle, nor share its output key with another enabled rule where their bindings could meet on one system (a 422 naming that rule). A changed rule must still fit every binding: changed inputs a binding's point does not report, or an override whose reduce no longer compiles, is a 422 naming the binding when the caller reads the system it is on, and no binding otherwise. Enabling a disabled rule recompiles it and checks both, so a rule carrying calc_error cannot be enabled (422). Every system its bindings reach computes again at the new version. Its reduce reads the members of every system it is bound to, now and later, so writing its inputs or reduce also takes component:read on an all-scope grant (else a 403), as an overriding reduce on a standard binding does. Official rules are read-only (409). Audited. Gated by rule:update. rule:update counts only from a grant over the whole install.",
 					Example: "  omniglass system-calc-rule update <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -12429,7 +12429,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "create <name>",
 						Short:   "Bind a system event rule",
-						Long:    "Binds a rule to exactly one point: the platform (every system, now and later), a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own slots, its standard's and its own) must declare every slot the criteria in force there read, else a 422 naming the slot; criteria in force at the platform may name no slot (they read each and system), else a 422. A platform binding takes system:update, system:read and component:read on all-scope grants. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next tick, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant, since it reaches systems past any one scope. An overriding criteria is an evaluation over the members it reads, so it also takes component:read over the components and system:read over the child systems among them, else a 403: on a system binding over every one filling a slot it reads, on a standard binding (every member of every system built to it, now and later) all-scope grants.",
+						Long:    "Binds a rule to exactly one point: the platform (every system, now and later), a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own slots, its standard's and its own) must declare every slot the criteria in force there read, else a 422 naming the slot; criteria in force at the platform may name no slot (they read each and system), else a 422. A platform binding takes system:update, system:read and component:read on all-scope grants. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next tick, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant, since it reaches systems past any one scope. An overriding criteria is an evaluation over the members it reads, so it also takes component:read over the components and system:read over the child systems among them, else a 403: on a system binding over every one filling a slot it reads, on a standard binding (every member of every system built to it, now and later) all-scope grants. standard:update counts only from a grant over the whole install.",
 						Example: "  omniglass system-event-rule binding create no-picture-main-display",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -12487,7 +12487,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "delete <name> <binding>",
 						Short:   "Unbind a system event rule",
-						Long:    "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system. Hard delete: the row is removed.",
+						Long:    "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system. standard:update counts only from a grant over the whole install. Hard delete: the row is removed.",
 						Example: "  omniglass system-event-rule binding delete no-picture-main-display standard:meeting-room",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -12535,7 +12535,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "update <name> <binding>",
 						Short:   "Override a system event rule where it is bound",
-						Long:    "Patches a binding's overrides: an absent field is unchanged, null inherits the rule's value again, and a value overrides it. Overriding criteria are held to the binding's standard, as at bind (a 422 names the slot, or the criteria, line and column). Every system the binding reaches is evaluated again in place, as the rule's own edit is: where an override disables the rule, what it held there ends (each firing with its clear event, each alarm with reason rule); otherwise a firing whose condition still holds keeps its open alarm, one that no longer holds clears as resolved, and a severity turned off or on carries to the firings without an event. An official rule's binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system; an overriding criteria also takes component:read over the components and system:read over the child systems it reads, else a 403: on a system binding every one filling a slot it reads, on a standard binding all-scope grants.",
+						Long:    "Patches a binding's overrides: an absent field is unchanged, null inherits the rule's value again, and a value overrides it. Overriding criteria are held to the binding's standard, as at bind (a 422 names the slot, or the criteria, line and column). Every system the binding reaches is evaluated again in place, as the rule's own edit is: where an override disables the rule, what it held there ends (each firing with its clear event, each alarm with reason rule); otherwise a firing whose condition still holds keeps its open alarm, one that no longer holds clears as resolved, and a severity turned off or on carries to the firings without an event. An official rule's binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system; an overriding criteria also takes component:read over the components and system:read over the child systems it reads, else a 403: on a system binding every one filling a slot it reads, on a standard binding all-scope grants. standard:update counts only from a grant over the whole install.",
 						Example: "  omniglass system-event-rule binding update no-picture-main-display standard:meeting-room",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -12600,7 +12600,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create a system event rule",
-					Long:    "Authors an evaluation over a standard's slots together, compiled at save against the slots it names and the catalog: slot.<name>[\"<key>\"] reads a member's current value of a property or metric by its exact name, slot.<name>[\"<key>\"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A key the catalog does not hold, or an expression that does not compile, is a 422 naming the field, line and column. It names the event type it writes on the system when it fires (required) and, optionally, when it clears; with a severity it also opens the system's alarm while it is fired, and without one it writes its events alone. A new rule is bound nowhere unless the body names a standard or a system to bind it to in the same write, as every rule kind's create may: bind it to a standard or a system (POST /system-event-rules/{namespace}/{name}/bindings) for it to evaluate. A name already taken is a 409. Its criteria evaluate over the members of every system it is bound to, now and later, so writing them also takes component:read and, for the child systems that fill slots, system:read, each on an all-scope grant (else a 403), as an override on a standard binding does; the same-write bind to a standard takes the bind's own system scopes. Audited. Gated by rule:create, with an all-scope grant.",
+					Long:    "Authors an evaluation over a standard's slots together, compiled at save against the slots it names and the catalog: slot.<name>[\"<key>\"] reads a member's current value of a property or metric by its exact name, slot.<name>[\"<key>\"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A key the catalog does not hold, or an expression that does not compile, is a 422 naming the field, line and column. It names the event type it writes on the system when it fires (required) and, optionally, when it clears; with a severity it also opens the system's alarm while it is fired, and without one it writes its events alone. A new rule is bound nowhere unless the body names a standard or a system to bind it to in the same write, as every rule kind's create may: bind it to a standard or a system (POST /system-event-rules/{namespace}/{name}/bindings) for it to evaluate. A name already taken is a 409. Its criteria evaluate over the members of every system it is bound to, now and later, so writing them also takes component:read and, for the child systems that fill slots, system:read, each on an all-scope grant (else a 403), as an override on a standard binding does; the same-write bind to a standard takes the bind's own system scopes. Audited. Gated by rule:create. rule:create counts only from a grant over the whole install.",
 					Example: "  omniglass system-event-rule create --name name",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -12687,7 +12687,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <name>",
 					Short:   "Delete a system event rule",
-					Long:    "Removes an operator's rule and its bindings, ending what it holds first (its firings and its open alarms, reason rule). An official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed.",
+					Long:    "Removes an operator's rule and its bindings, ending what it holds first (its firings and its open alarms, reason rule). An official rule is read-only (409). Audited. Gated by rule:delete. rule:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 					Example: "  omniglass system-event-rule delete no-picture-main-display",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -12795,7 +12795,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "rename <name>",
 					Short:   "Rename a system event rule",
-					Long:    "Moves an operator rule's name, the address an operator types, as every rule kind's rename does. A separate act from an update, because it breaks bookmarks and integration config outside this system; inside it nothing breaks, since every reference holds the rule's uuid (its bindings, firings, streaks and alarms), and another rule's explains, which names rules by name, follows the new one. Not an edit of what the rule evaluates: no version bump, streaks keep running and firings and alarms stay. An event keeps the name it was written under; the rule's next events carry the new one. An official rule keeps its name (409), a taken name is a 409, an illegal or uuid-shaped one a 422. Returns the rule with its uuid. Audited. Gated by rule:update, with an all-scope grant.",
+					Long:    "Moves an operator rule's name, the address an operator types, as every rule kind's rename does. A separate act from an update, because it breaks bookmarks and integration config outside this system; inside it nothing breaks, since every reference holds the rule's uuid (its bindings, firings, streaks and alarms), and another rule's explains, which names rules by name, follows the new one. Not an edit of what the rule evaluates: no version bump, streaks keep running and firings and alarms stay. An event keeps the name it was written under; the rule's next events carry the new one. An official rule keeps its name (409), a taken name is a 409, an illegal or uuid-shaped one a 422. Returns the rule with its uuid. Audited. Gated by rule:update. rule:update counts only from a grant over the whole install.",
 					Example: "  omniglass system-event-rule rename <name> --name name",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -12863,7 +12863,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "update <name>",
 					Short:   "Update a system event rule",
-					Long:    "Changes the fields the body carries. A changed criteria is held to every binding of the rule: a standard it is bound to (or a bound system's standard) that does not declare a slot the criteria read, or a binding whose overriding criteria no longer compile beside it, refuses the edit with a 422 naming the binding when the caller reads the system it is on (a standard's to any rule editor), and no binding otherwise. Every system the rule reaches or holds anything on is evaluated again in place, as a component event rule's edit is: a firing whose condition still holds under the edit keeps its open alarm, one that no longer holds clears as resolved on the next evaluation, a severity turned off resolves the open alarms and keeps the firings, one turned on opens an alarm for each firing (neither writes an event), and a change from one level to another leaves an open alarm at the level it was raised at. Disabling it ends what it holds (its firings, each with its clear event, and its open alarms, reason rule). A changed criteria also takes component:read and system:read on all-scope grants (else a 403), as on create. An official rule is read-only (409). Audited. Gated by rule:update, with an all-scope grant.",
+					Long:    "Changes the fields the body carries. A changed criteria is held to every binding of the rule: a standard it is bound to (or a bound system's standard) that does not declare a slot the criteria read, or a binding whose overriding criteria no longer compile beside it, refuses the edit with a 422 naming the binding when the caller reads the system it is on (a standard's to any rule editor), and no binding otherwise. Every system the rule reaches or holds anything on is evaluated again in place, as a component event rule's edit is: a firing whose condition still holds under the edit keeps its open alarm, one that no longer holds clears as resolved on the next evaluation, a severity turned off resolves the open alarms and keeps the firings, one turned on opens an alarm for each firing (neither writes an event), and a change from one level to another leaves an open alarm at the level it was raised at. Disabling it ends what it holds (its firings, each with its clear event, and its open alarms, reason rule). A changed criteria also takes component:read and system:read on all-scope grants (else a 403), as on create. An official rule is read-only (409). Audited. Gated by rule:update. rule:update counts only from a grant over the whole install.",
 					Example: "  omniglass system-event-rule update no-picture-main-display",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -12952,7 +12952,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create a system type",
-					Long:    "Creates a custom (non-official) system_type, optionally under a parent and optionally with the label_rule systems of that type get. A root type must carry a stem, since it has no ancestor to inherit one from. An unparseable label_rule is a 422. Gated by system_type:create.",
+					Long:    "Creates a custom (non-official) system_type, optionally under a parent and optionally with the label_rule systems of that type get. A root type must carry a stem, since it has no ancestor to inherit one from. An unparseable label_rule is a 422. Gated by system_type:create. system_type:create counts only from a grant over the whole install.",
 					Example: "  omniglass system-type create --label label --name name",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -13004,7 +13004,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <id>",
 					Short:   "Delete a system type",
-					Long:    "Deletes a custom system_type, refused if official (422), still a parent of another system_type (409), or still classifying a system (409). Gated by system_type:delete. Hard delete: the row is removed.",
+					Long:    "Deletes a custom system_type, refused if official (422), still a parent of another system_type (409), or still classifying a system (409). Gated by system_type:delete. system_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 					Example: "  omniglass system-type delete av",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -13047,7 +13047,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "update <id>",
 					Short:   "Update a system type",
-					Long:    "Patches a custom system_type's label, stem, icon, abbrev, or label_rule. An unparseable label_rule is a 422 at rule-edit time, never a broken row at create time, and setting one restamps nothing on its own: apply it with /systems:recomputeLabels after seeing the blast radius with :previewLabels. Official types are read-only (422). Gated by system_type:update.",
+					Long:    "Patches a custom system_type's label, stem, icon, abbrev, or label_rule. An unparseable label_rule is a 422 at rule-edit time, never a broken row at create time, and setting one restamps nothing on its own: apply it with /systems:recomputeLabels after seeing the blast radius with :previewLabels. Official types are read-only (422). Gated by system_type:update. system_type:update counts only from a grant over the whole install.",
 					Example: "  omniglass system-type update av",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -13096,7 +13096,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "clearPlatform <name>",
 					Short:   "Clear a platform tag value",
-					Long:    "Removes the platform-tier binding for a key. Gated by tag:update (all-scope) and platform:update. platform:update counts only from a grant over the whole install.",
+					Long:    "Removes the platform-tier binding for a key. Gated by tag:update and platform:update. tag:update counts only from a grant over the whole install. platform:update counts only from a grant over the whole install.",
 					Example: "  omniglass tag clearPlatform <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -13118,7 +13118,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Mint a tag key",
-					Long:    "Adds a key to the governed vocabulary. The name is normalized (a lowercase identifier); the optional label is what an operator reads instead. Gated by tag:create (all-scope, an admin action).",
+					Long:    "Adds a key to the governed vocabulary. The name is normalized (a lowercase identifier); the optional label is what an operator reads instead. Gated by tag:create. tag:create counts only from a grant over the whole install.",
 					Example: "  omniglass tag create --name name",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -13157,7 +13157,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <name>",
 					Short:   "Delete a tag key",
-					Long:    "Removes a key from the vocabulary, cascading its bindings. Gated by tag:delete (all-scope). Hard delete: the row is removed.",
+					Long:    "Removes a key from the vocabulary, cascading its bindings. Gated by tag:delete. tag:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 					Example: "  omniglass tag delete <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -13192,7 +13192,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "setPlatform <name>",
 					Short:   "Set a platform tag value",
-					Long:    "Binds an install-wide default value for a key at the platform tier. Gated by tag:update (all-scope) and platform:update. platform:update counts only from a grant over the whole install.",
+					Long:    "Binds an install-wide default value for a key at the platform tier. Gated by tag:update and platform:update. tag:update counts only from a grant over the whole install. platform:update counts only from a grant over the whole install.",
 					Example: "  omniglass tag setPlatform <name> --value value",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -13219,7 +13219,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "update <name>",
 					Short:   "Update a tag key",
-					Long:    "Replaces a key's governance fields (applies_to, propagates) and patches its label; the name is fixed. Gated by tag:update (all-scope).",
+					Long:    "Patches a key's label and governance fields; the name is fixed. The fields present in the body change and the rest are left alone; an empty list or string clears. Gated by tag:update. tag:update counts only from a grant over the whole install.",
 					Example: "  omniglass tag update <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -13240,10 +13240,10 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "PATCH", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fAllowedValues, "allowed-values", "", "The value enum a bound value must belong to; omit for free text (a JSON array)")
-				cmd.Flags().StringVar(&fAppliesTo, "applies-to", "", "Entity kinds this key may bind to; omit for universal (a JSON array)")
+				cmd.Flags().StringVar(&fAllowedValues, "allowed-values", "", "The value enum a bound value must belong to; an empty list makes it free text; omit to leave unchanged (a JSON array)")
+				cmd.Flags().StringVar(&fAppliesTo, "applies-to", "", "Entity kinds this key may bind to; an empty list makes it universal; omit to leave unchanged (a JSON array)")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A new label; an empty string clears it, and the surface falls back to the name. Omit to leave it alone")
-				cmd.Flags().BoolVar(&fPropagates, "propagates", false, "Whether bindings cascade to descendants; defaults true")
+				cmd.Flags().BoolVar(&fPropagates, "propagates", false, "Whether bindings cascade to descendants; omit to leave unchanged")
 				return cmd
 			}()
 			return cmd
@@ -14533,7 +14533,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create a vendor",
-					Long:    "Creates a custom (non-official) vendor. Gated by vendor:create.",
+					Long:    "Creates a custom (non-official) vendor. Gated by vendor:create. vendor:create counts only from a grant over the whole install.",
 					Example: "  omniglass vendor create --label label --name name",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -14581,7 +14581,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <id>",
 					Short:   "Delete a vendor",
-					Long:    "Deletes a custom vendor, refused if official (422). Gated by vendor:delete. Hard delete: the row is removed.",
+					Long:    "Deletes a custom vendor, refused if official (422). Gated by vendor:delete. vendor:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 					Example: "  omniglass vendor delete boreal",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -14641,7 +14641,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "rename <id>",
 					Short:   "Rename a vendor",
-					Long:    "Moves a custom vendor's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official vendor keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by vendor:rename.",
+					Long:    "Moves a custom vendor's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official vendor keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by vendor:rename. vendor:rename counts only from a grant over the whole install.",
 					Example: "  omniglass vendor rename <id> --name name",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -14673,7 +14673,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "update <id>",
 					Short:   "Update a vendor",
-					Long:    "Patches a custom vendor's label, kind, icon, support_phone, or website. Official vendors are read-only (422). Gated by vendor:update.",
+					Long:    "Patches a custom vendor's label, kind, icon, support_phone, or website. Official vendors are read-only (422). Gated by vendor:update. vendor:update counts only from a grant over the whole install.",
 					Example: "  omniglass vendor update boreal",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {

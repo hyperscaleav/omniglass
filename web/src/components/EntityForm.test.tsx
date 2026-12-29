@@ -1,3 +1,4 @@
+import { revalidate as refetch } from "@solidjs/router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within, flush } from "../testing/render";
 import { revalidate } from "@solidjs/router";
@@ -118,8 +119,8 @@ function formApi(me: Me, systemActions: string[], over: Table = {}): Table {
   };
 }
 
-async function mountHost(kind: "system" | "location", id: string, host: "page" | "blade", me: Me = owner, systemActions: string[] = ["create", "update", "delete"]) {
-  const server = serve(formApi(me, systemActions));
+async function mountHost(kind: "system" | "location", id: string, host: "page" | "blade", me: Me = owner, systemActions: string[] = ["create", "update", "delete"], over: Table = {}) {
+  const server = serve(formApi(me, systemActions, over));
   window.history.pushState({}, "", "/x");
   let slot!: BladeEdit;
   render(() => {
@@ -261,6 +262,8 @@ describe("the one form, editing", () => {
     await pickTree(par, "Headquarters");
     const name = within(form).getByDisplayValue("huddle-room");
     fireEvent.input(name, { target: { value: "huddle-2" } });
+    // Only a change is written (#4182), so the update needs one of its own.
+    fireEvent.input(within(form).getByLabelText("Label"), { target: { value: "Huddle 2" } });
     await slot().save();
     expect(calls).toEqual([
       `update:${uuidFor("ef-room")}`,
@@ -1078,5 +1081,65 @@ describe("the one form, when its list cannot be read", () => {
     expect(within(form).queryByRole("alert")).toBeNull();
     expect(within(form).getByText("Identity")).toBeTruthy();
     expect(slot.editable()).toBe(true);
+  });
+});
+
+describe("the one form saves only what was changed (#4182)", () => {
+  // Another editor renames the row's label after this one opened the form.
+  it("leaves a system's label someone else changed, sending only the new type", async () => {
+    const row = { id: uuidFor("ef-sys"), name: "huddle", label: "Huddle Room", standard: "huddle-room", system_type: "huddle", location: "huddle-room", location_id: uuidFor("ef-room"), actions: ["update"] };
+    const types = [{ id: uuidFor("st"), name: "huddle", label: "Huddle" }, { id: uuidFor("st2"), name: "lecture", label: "Lecture" }];
+    const { slot, server } = await mountHost("system", uuidFor("ef-sys"), "page", owner, ["update"], {
+      "/system-types": { system_types: types },
+      "PATCH /systems/{name}": {},
+    });
+    const form = await screen.findByTestId("entity-form");
+    slot().begin();
+    flush();
+    const type = (await within(form).findByRole("combobox", { name: /type/i })) as HTMLSelectElement;
+    await server.settle();
+    server.set("/systems", { systems: [{ ...row, label: "Theirs" }] });
+    refetch();
+    await server.settle();
+    fireEvent.change(type, { target: { value: "lecture" } });
+    await slot().save();
+    await server.settle();
+    expect(server.calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([{ system_type_id: "lecture" }]);
+  });
+
+  it.each(["system", "location"] as const)("sends nothing for a %s nobody changed", async (kind) => {
+    const { slot, server } = await mountHost(kind, uuidFor(kind === "system" ? "ef-sys" : "ef-room"), "page");
+    await screen.findByTestId("entity-form");
+    slot().begin();
+    flush();
+    await server.settle();
+    await slot().save();
+    await server.settle();
+    expect(server.calls.filter((c) => c.method === "PATCH")).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+});
+
+
+describe("a save that lands in part (#4182)", () => {
+  // The label is written, then the move is refused: putting the label back is a change again.
+  it("sends a label put back after a refused move", async () => {
+    const locations = await import("../lib/locations");
+    const bodies: unknown[] = [];
+    vi.mocked(locations.updateLocation).mockImplementation(async (_id, body) => { bodies.push(body); return {} as never; });
+    vi.mocked(locations.moveLocation).mockRejectedValueOnce(new Error("refused"));
+    const { slot } = await mount("location", uuidFor("ef-room"));
+    const form = await screen.findByTestId("entity-form");
+    slot().begin();
+    flush();
+    const par = await within(form).findByLabelText("Parent");
+    await waitFor(() => expect(treeValue(par)).toBe("West Building"));
+    await pickTree(par, "Headquarters");
+    const label = within(form).getByLabelText("Label");
+    fireEvent.input(label, { target: { value: "B" } });
+    await slot().save().catch(() => {});
+    fireEvent.input(label, { target: { value: "Huddle Room" } });
+    await slot().save();
+    expect(bodies).toEqual([{ label: "B" }, { label: "Huddle Room" }]);
   });
 });

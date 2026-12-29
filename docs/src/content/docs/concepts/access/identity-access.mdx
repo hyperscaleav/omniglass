@@ -360,6 +360,32 @@ grant would earn.
 
 The modify actions stay on their own tier, and the schema refuses a `group` scope.
 
+### Which outposts you may choose
+
+An outpost dials devices from where it stands, so naming one on a write is held to your scope too
+([ADR-4190](/developer/architecture/decisions/adr-4190/)). You may choose:
+
+- **Any outpost**, if your `outpost:read` is fleet-wide.
+- **An outpost that already serves a location or component you can read**, if it is not.
+
+An outpost serves a location or a component when that is where
+[placement](/concepts/collection/outposts/#where-an-endpoint-is-collected) sends it today: its own
+binding, the nearest one above it, or the platform's. It also serves a component that has an endpoint
+pinned to it. A binding that a nearer one covers does not count.
+
+Any other name gets the same answer as an outpost that does not exist: a 422, "outpost not found". The
+check runs before anything is saved, so choosing an outpost is never what makes it count.
+
+One check in the Storage Gateway (`chooseOutpost`) covers every write that takes an outpost this way:
+creating or editing an endpoint, creating one system or many with their components, and binding an outpost to a location,
+a component or the platform. Three changes need no check: saving an endpoint or a binding with the outpost it already
+has, taking a pin or a binding off, and choosing the server. A driver preview and adding a simulated component or system
+through an outpost ask for more, a fleet-wide `outpost:read`.
+
+**A new location may have no outpost yet.** If no outpost serves any location or component you can read, there is none you
+can choose. Ask someone whose role covers the whole fleet to bind the first one to your location. After that you can
+choose it for anything there.
+
 ### Install-wide authority is not fleet scope
 
 The [cascade](/concepts/values/cascade/)'s least-specific tier is `platform`, the value for the whole
@@ -387,6 +413,25 @@ authority. Only `admin` is seeded `platform:*`.
 Platform health page (`GET /views/platform`) and the capacity routes (`GET /platform/capacity`,
 `POST /platform/capacity:size`), each at the fleet-wide scope. `admin` holds it through `platform:*` and `owner`
 through `>`; `viewer`, `operator`, `deploy` and `guest` do not.
+
+### A shared list belongs to every location
+
+Vendors, products, drivers, standards, the types, tag keys, rules, severity levels and schedules are lists the whole
+install shares. A change to one shows everywhere, so the list's own permission (`product:update`,
+`tag:create`) counts only from a grant over everything
+([ADR-4229](/developer/architecture/decisions/adr-4229/)). It needs no `platform:<action>` permission, so an
+operator over everything still edits the types their role names.
+
+- **What is kept under a list follows it:** a product's properties and metrics, a standard's slots, and a rule's
+  binding to a product, a standard or a transport.
+- **A row of its own does not:** a rule bound to one component or system, and a tag's value on one, take that
+  row's own permission from a grant that covers it.
+- **Reading a list, a preview and a check that saves nothing** need no more than they did.
+- **Building from a list is not a change to it.** Someone who runs one location creates its systems, components
+  and endpoints from the shared standards and products.
+
+As with a platform change, two grants do not add up, and a refusal is a 403 that names the permission and the
+grant it needs. The console shows **New**, **Edit** and **Delete** only to someone who may use them.
 
 ### The owner invariant
 
@@ -562,7 +607,8 @@ scope by:
 - **Users, roles and grants**: the action must be in an all-scope grant.
 - **Catalogs** (the metric, property, event and command types, tags, products, standards): each its
   own resource with its own verbs (`property_type:create`, `standard:update`), so a curator role mints
-  entries without IAM. A shipped row is forked, never written
+  entries without IAM. A change takes the verb from
+  [a grant over everything](#a-shared-list-belongs-to-every-location). A shipped row is forked, never written
   ([storage](/developer/architecture/storage/#conventions)).
 - **Settings**: a read takes the permission alone. A write also needs `platform:update` from a grant over
   the whole install. The settings queries filter no rows by scope, a recorded carve-out

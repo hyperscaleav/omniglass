@@ -27,8 +27,8 @@ label is not an identifier: it has no uniqueness and nothing resolves through it
 
 ## Minting a key and setting a value are different permissions
 
-- Minting a key is governance: an all-scope `tag:create` (and `tag:update`, `tag:delete`), held by an
-  admin or curator ([identity and access](/concepts/access/identity-access/)).
+- Minting a key is governance: `tag:create` (and `tag:update`, `tag:delete`) from a grant over
+  everything, held by an admin or curator ([identity and access](/concepts/access/identity-access/)).
 - Setting a value is the ordinary entity write: binding `environment: prod` onto a component is
   `component:update`, and system and location likewise. A **platform** binding has no owning entity,
   so it takes `tag:update` plus `platform:update`, both from a grant over the whole install.
@@ -45,6 +45,9 @@ The vocabulary stays curated while tagging stays routine. Reading rides the view
 - **`allowed_values`** constrains the key to an enum. Empty is free text, which autocompletes the
   distinct values already in use (`GET /tags/{name}:values`); a non-empty set is enforced on the
   binding write and refused with a 422 otherwise.
+
+An update to a key changes only the fields it sends. Send an empty list to clear `applies_to` or
+`allowed_values`.
 
 ## Values resolve union-on-key, shadow-on-value
 

@@ -107,9 +107,9 @@ type FannedRows struct {
 	Metrics       []MetricSampleWrite
 	Properties    []PropertySampleWrite
 	Events        []EventWrite
-	// LogLines are the log lines placed on a component the managing component manages
-	// (#3739), each naming the managing component in UpstreamID. A line about a system
-	// is not here: a system keeps no log of its own, so it stays on the managing component.
+	// LogLines are the log lines placed on a component or a system the managing
+	// component manages (#3739, #3772), or on a record linked to neither, each
+	// naming the managing component in UpstreamID.
 	LogLines []LogLineWrite
 }
 

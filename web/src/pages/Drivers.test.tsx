@@ -16,7 +16,7 @@ const seed: Driver[] = [
   { id: uuidFor("drv-acme-driver"), name: "acme-driver", label: "Acme Driver", namespace: "local", official: false },
 ];
 
-const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
+const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 
 function mount(me: Me = admin, over: Record<string, unknown> = {}) {
   serve({

@@ -1,4 +1,5 @@
 import { createIdentity, entityLabel } from "../lib/entities";
+import { changedFields, hasChanges } from "../lib/changes";
 import { Show, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { revalidated, useRead } from "../lib/read";
@@ -79,7 +80,7 @@ export default function EventTypes(): JSX.Element {
 }
 
 // eventTypeBlade renders one event type on the shared blade stack. The title is the
-// mono key; official event types are read-only (the Edit / Delete pair greys).
+// mono key; official event types are read-only (the footer says so in place of Edit / Delete).
 export const eventTypeBlade: BladeDef = {
   Title: (p) => <EventTypeBladeTitle name={p.id} />,
   Body: (p) => <EventTypeBladeBody name={p.id} />,
@@ -109,10 +110,16 @@ function EventTypeBladeBody(p: { name: string }): JSX.Element {
 
   // Fill the drafts from the row as it stands; bound below, the slot runs this
   // on entering edit and again on reseed (#748).
+  const fieldsOf = (r?: EventTypeRow) => ({
+    label: r?.label ?? "",
+    description: r?.description ?? "",
+  });
+  // The fields as the form opened, which a save compares with (#4182).
+  let opened = fieldsOf();
   const seedDrafts = () => {
-    const r = row();
-    setLabel(r?.label ?? "");
-    setDescription(r?.description ?? "");
+    opened = fieldsOf(row());
+    setLabel(opened.label);
+    setDescription(opened.description);
     setErr(null);
   };
 
@@ -135,7 +142,8 @@ function EventTypeBladeBody(p: { name: string }): JSX.Element {
     if (!r) return;
     setErr(null);
     try {
-      await updateEventType(r, { label: label(), description: description() });
+      const changed = changedFields(opened, { label: label(), description: description() });
+      if (hasChanges(changed)) await updateEventType(r, changed);
       await revalidated(eventTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
@@ -151,7 +159,7 @@ function EventTypeBladeBody(p: { name: string }): JSX.Element {
       row() && !row()!.official && can(me.data, "event_type", "delete")
         ? { label: "Delete", tone: "danger", onClick: removeEventType }
         : undefined,
-    locked: () => catalogLock(row(), me.data, "event_type"),
+    locked: () => catalogLock(row()),
   });
 
   return (

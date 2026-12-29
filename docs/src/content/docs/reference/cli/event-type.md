@@ -19,7 +19,7 @@ Create an event type
 omniglass event-type create [flags]
 ```
 
-Registers a custom event type (official=false). The name must be a single kebab token, e.g. call-started. Gated by event_type:create.
+Registers a custom event type (official=false). The name must be a single kebab token, e.g. call-started. Gated by event_type:create. event_type:create counts only from a grant over the whole install.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -43,7 +43,7 @@ Delete an event type
 omniglass event-type delete <name>
 ```
 
-Removes a custom event type by name. Official event types are read-only (409), and so is a type still in use: one that recorded events or an event rule's fire or clear event type names is a 409 until nothing names it. Gated by event_type:delete. Hard delete: the row is removed.
+Removes a custom event type by name. Official event types are read-only (409), and so is a type still in use: one that recorded events or an event rule's fire or clear event type names is a 409 until nothing names it. Gated by event_type:delete. event_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.
 
 Example:
 
@@ -91,7 +91,7 @@ Update an event type
 omniglass event-type update <name> [flags]
 ```
 
-Patches a custom event type's label, description, or payload schema. Partial by default: the fields present in the body change and the rest are left alone. payload_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; label and description clear with an explicit empty string. A mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official event types are read-only. Gated by event_type:update.
+Patches a custom event type's label, description, or payload schema. Partial by default: the fields present in the body change and the rest are left alone. payload_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; label and description clear with an explicit empty string. A mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official event types are read-only. Gated by event_type:update. event_type:update counts only from a grant over the whole install.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|

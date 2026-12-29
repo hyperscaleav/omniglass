@@ -1,7 +1,7 @@
 ---
 title: "Every key has one writer class, held at the Storage Gateway"
 date: 2026-10-24
-status: "Accepted, amended (#1582, #1625)"
+status: "Accepted, amended (#1582, #1625, #4196)"
 summary: "Every metric, property and event type has exactly one **writer class** (`node-probe`, `platform`, `calc`, `collected`), resolved from code and the catalogs, never stored, and the Storage Gateway refuses any sample or event write whose writer the class does not admit: an invariant beside scope injection, not a per-route check. The reserved system family (`node-probe`, `platform`) is declared in code and closed to operator-created types by name; a node-probe key reads only as the node's observed series, its time capped at the database's clock, and health only as the rollup's; fusion reconciles sources within the `collected` class; no reserved prefix (#1094 decides one for its platform keys). **Amended (#1582):** the writer is per task group inside one batch. **Amended (#1625):** the platform keys take no prefix either; a platform key is reserved by its declaration in the code map, and a node lands its own platform keys on its platform component"
 ---
 
@@ -21,7 +21,10 @@ summary: "Every metric, property and event type has exactly one **writer class**
      `platform`, which takes its keys without restructuring. **Amended (#1100):** a third reserved
      class, `command-lifecycle` (`command-issued`, a command's alone), joins the family, and what
      was stored before this ruling is held to it
-     ([ADR-1100](/developer/architecture/decisions/adr-1100/)).
+     ([ADR-1100](/developer/architecture/decisions/adr-1100/)). **Amended (#4196):** a fourth
+     reserved class, `alarm-lifecycle` (`alarm-raised` and `alarm-cleared`), joins too. Only a
+     person raising or clearing an alarm writes it
+     ([ADR-4196](/developer/architecture/decisions/adr-4196/)).
   2. **Each class admits a fixed set of writers**, the entry point a write comes through, each
      fixing the provenance it writes. `node-probe` admits the node lane alone, bound to the
      endpoint whose task the node ran; `platform` the process alone; `calc` the rule that outputs

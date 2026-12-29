@@ -1,4 +1,5 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
+import { changedFields, hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { useRead, revalidated } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
@@ -121,12 +122,20 @@ function NotificationTypeBladeBody(p: { name: string }): JSX.Element {
   const [subject, setSubject] = createSignal("");
   const [text, setText] = createSignal("");
 
+  const fieldsOf = (r?: NotificationTypeRow) => ({
+    label: r?.label ?? "",
+    description: r?.description ?? "",
+    subject: r?.subject ?? "",
+    text: r?.text ?? "",
+  });
+  // The fields as the form opened, which a save compares with (#4182).
+  let opened = fieldsOf();
   const seedDrafts = () => {
-    const r = row();
-    setLabel(r?.label ?? "");
-    setDescription(r?.description ?? "");
-    setSubject(r?.subject ?? "");
-    setText(r?.text ?? "");
+    opened = fieldsOf(row());
+    setLabel(opened.label);
+    setDescription(opened.description);
+    setSubject(opened.subject);
+    setText(opened.text);
     setErr(null);
   };
 
@@ -149,7 +158,8 @@ function NotificationTypeBladeBody(p: { name: string }): JSX.Element {
     if (!r) return;
     setErr(null);
     try {
-      await updateNotificationType(r, { label: label(), description: description(), subject: subject(), text: text() });
+      const changed = changedFields(opened, { label: label(), description: description(), subject: subject(), text: text() });
+      if (hasChanges(changed)) await updateNotificationType(r, changed);
       await revalidated(notificationTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
@@ -165,7 +175,7 @@ function NotificationTypeBladeBody(p: { name: string }): JSX.Element {
       row() && !row()!.official && can(me.data, "notification_type", "delete")
         ? { label: "Delete", tone: "danger", onClick: remove }
         : undefined,
-    locked: () => catalogLock(row(), me.data, "notification_type"),
+    locked: () => catalogLock(row()),
   });
 
   // The preview renders the drafts while editing and the stored rules

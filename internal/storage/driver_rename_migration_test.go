@@ -74,7 +74,7 @@ func TestDriverRenameKeepsAttachedEndpointsCollecting(t *testing.T) {
 	}
 	comp, drv, outpost := "panel-up", "newtron-panel-nvp", "edge-up"
 	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-		Driver: &drv, Component: &comp, Outpost: &outpost,
+		Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": "10.20.4.61"}, SecretRead: all, SecretBind: all, CanAdmin: true,
 	}, all)
 	if err != nil {

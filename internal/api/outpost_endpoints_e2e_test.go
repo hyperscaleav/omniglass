@@ -42,7 +42,7 @@ func newOutpostRig(t *testing.T) *outpostRig {
 		target   string
 	}{{"codec-a", &r.codecA, &r.epA, &r.epAID, "10.0.0.1"}, {"codec-b", &r.codecB, &r.epB, &r.epBID, "10.0.0.2"}} {
 		comp, outpost := g.comp, "edge-1"
-		ep, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Transport: "icmp", Component: &comp, Outpost: &outpost,
+		ep, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Transport: "icmp", Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 			Params: []byte(`{"target":"` + g.target + `"}`)}, all)
 		if err != nil {
 			t.Fatalf("endpoint on %s: %v", comp, err)
@@ -247,7 +247,7 @@ func TestOutpostTopicNamesWhatChangesTheDetail(t *testing.T) {
 
 	// What the outpost collects changing, and the outpost itself.
 	comp, outpost := "codec-b", "edge-1"
-	if _, err := r.gw.CreateEndpoint(r.ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &comp, Outpost: &outpost,
+	if _, err := r.gw.CreateEndpoint(r.ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Params: []byte(`{"target":"10.0.0.2:80"}`)}, scope.Set{All: true}); err != nil {
 		t.Fatalf("endpoint: %v", err)
 	}

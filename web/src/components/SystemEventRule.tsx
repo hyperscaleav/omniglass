@@ -1,4 +1,5 @@
 import RuleSeverity from "./RuleSeverity";
+import { hasChanges } from "../lib/changes";
 import { RULE_FIELD_LABELS } from "../lib/rule_words";
 import SeverityOptions from "./SeverityOptions";
 import { For, Show, createMemo, createSignal, useContext } from "solid-js";
@@ -21,8 +22,8 @@ import { ErrorLine, draftOf, specOf, type RuleDraft } from "./SystemEventRuleDra
 import { entityLabel } from "../lib/entities";
 import { useFormActions } from "../lib/formactions";
 import { bindSelectValue } from "../lib/selectvalue";
-import { useMe, canFleet, fleetView } from "../lib/auth";
-import { OFFICIAL_LOCK, catalogLock } from "../lib/catalog";
+import { useMe, canFleet } from "../lib/auth";
+import { catalogLock } from "../lib/catalog";
 import { describeError, fmtTime, rel } from "../lib/format";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
 import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
@@ -187,12 +188,7 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
           : { label: "Enable", icon: <RotateCcw size={15} />, onClick: () => void toggleEnabled(r) },
       ];
     },
-    locked: () => {
-      const r = row();
-      if (!r) return null;
-      if (r.official) return OFFICIAL_LOCK;
-      return canUpdate() ? null : catalogLock(r, fleetView(me.data), "rule");
-    },
+    locked: () => catalogLock(row()),
   });
 
   return (
@@ -405,8 +401,10 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
   const refresh = useRefresh();
   const eventTypes = useRead(eventTypesQuery);
   const others = useRead(systemEventRulesQuery);
+  // The rule as the form opened on it, which a save compares with (#4182).
+  let opened = p.rule;
   const [name, setName] = createSignal(p.rule?.name ?? "");
-  const [draft, setDraft] = createSignal<RuleDraft>(draftOf(p.rule));
+  const [draft, setDraft] = createSignal<RuleDraft>(draftOf(opened));
   const [fireType, setFireType] = createSignal(p.rule?.fire_event_type ?? "rule-fired");
   const [clearType, setClearType] = createSignal(p.rule ? (p.rule.clear_event_type ?? "") : "rule-cleared");
   const [explains, setExplains] = createSignal<string[]>(p.rule?.explains ?? []);
@@ -442,11 +440,13 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
         await p.onSaved(saved);
         return;
       }
-      const was = p.rule!;
+      const was = opened!;
       const changed = changedFields(spec, was);
       let saved = was;
-      // A rename alone sends no PATCH: there is nothing else to write.
-      if (to === was.name || Object.keys(changed).length > 0) saved = await updateSystemEventRule(was, changed);
+      // A rename alone, or nothing at all, sends no PATCH.
+      if (hasChanges(changed)) saved = await updateSystemEventRule(was, changed);
+      // What landed is what a retry compares with, should the rename fail.
+      opened = saved;
       if (to !== was.name) saved = await renameSystemEventRule(was, to);
       await refresh();
       await p.onSaved(saved);

@@ -25,11 +25,11 @@ import {
   updateSchedule,
   validateScheduleDraft,
 } from "../lib/schedule";
-import { useMe, canFleet, fleetView } from "../lib/auth";
+import { can, useMe } from "../lib/auth";
 import { useFormActions } from "../lib/formactions";
 import { describeError } from "../lib/format";
 import { type BladeDef, createBladeController, useBlades, useBladeEdit } from "../lib/blades";
-import { OFFICIAL_LOCK, catalogLock } from "../lib/catalog";
+import { catalogLock } from "../lib/catalog";
 import { confirmDelete } from "../lib/confirm";
 import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
 import CatalogKey from "../components/CatalogKey";
@@ -39,9 +39,8 @@ import Button from "../components/Button";
 // hours of a week, in a time zone. Each row is a schedule's hours in a
 // line, its time zone and its origin. An operator schedule is created, edited and
 // deleted here in a Drawer; the shipped "Always" is read-only. Reads are
-// catalog-shaped, but a schedule's hours reach every use of it, so every
-// write is judged on the caller's all-scope permissions (fleetView), like the
-// other fleet catalogs. Which schedule a location or system is in service by is set on it (service hours).
+// catalog-shaped. A schedule is a shared list (#4229), so can() counts a change
+// only from a grant over everything. Which schedule a location or system is in service by is set on it (service hours).
 
 export const SCHEDULE_HINTS = {
   name: "A lowercase kebab name, e.g. campus-hours. Renaming it carries every use of it.",
@@ -68,7 +67,7 @@ export default function Schedules(): JSX.Element {
   const me = useMe();
   const schedules = useRead(schedulesQuery);
   const rows = () => [...(schedules.data ?? [])].sort((a, b) => entityLabel(a).localeCompare(entityLabel(b)));
-  const canCreate = () => canFleet(me.data, "schedule", "create");
+  const canCreate = () => can(me.data, "schedule", "create");
   const blades = createBladeController();
   const [editing, setEditing] = createSignal<string | null>(null);
   const editRow = () => findCatalogRow(schedules.data, editing() ?? "");
@@ -133,8 +132,8 @@ function ScheduleBladeBody(p: { name: string }): JSX.Element {
   const ui = useContext(SchedulesUiContext) ?? undefined;
   const row = useScheduleRow(p.name);
   const [err, setErr] = createSignal<string | null>(null);
-  const canUpdate = () => canFleet(me.data, "schedule", "update");
-  const canDelete = () => canFleet(me.data, "schedule", "delete");
+  const canUpdate = () => can(me.data, "schedule", "update");
+  const canDelete = () => can(me.data, "schedule", "delete");
 
   async function remove(s: Schedule) {
     if (!(await confirmDelete({ kind: "schedule", name: s.name, consequence: "The server refuses it while service hours use it." }))) return;
@@ -158,12 +157,7 @@ function ScheduleBladeBody(p: { name: string }): JSX.Element {
       if (!s || s.official || !canDelete()) return [];
       return [{ label: "Delete", icon: <Trash size={15} />, tone: "danger", onClick: () => void remove(s) }];
     },
-    locked: () => {
-      const s = row();
-      if (!s) return null;
-      if (s.official) return OFFICIAL_LOCK;
-      return canUpdate() ? null : catalogLock(s, fleetView(me.data), "schedule");
-    },
+    locked: () => catalogLock(row()),
   });
 
   return (

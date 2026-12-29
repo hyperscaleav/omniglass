@@ -1,4 +1,5 @@
 import { For, Show, createContext, createMemo, createSignal, useContext } from "solid-js";
+import { hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
@@ -16,7 +17,7 @@ import { Pencil, Plus, Save, Trash } from "../components/icons";
 import { createIdentity, entityLabel } from "../lib/entities";
 import { useFormActions } from "../lib/formactions";
 import { bindSelectValue } from "../lib/selectvalue";
-import { can, canFleet, fleetView, useMe } from "../lib/auth";
+import { can, canFleet, useMe } from "../lib/auth";
 import { OFFICIAL_LOCK, catalogLock } from "../lib/catalog";
 import { describeError } from "../lib/format";
 import { type BladeDef, createBladeController, useBlades, useBladeEdit } from "../lib/blades";
@@ -224,7 +225,8 @@ function ActionRuleBladeBody(p: { name: string }): JSX.Element {
   // A custom rule offers Edit (the Drawer), the Disable / Enable switch and a
   // kebab Delete, each on its own all-scope permission (the Rules page's
   // footer). An official rule (the shipped routing, #1987) offers only the
-  // switch, the one part of it the seed leaves to the operator; Edit greys.
+  // switch, the one part of it the seed leaves to the operator; Edit greys for
+  // someone who could edit any other rule.
   edit.bind({
     primary: () => {
       const r = row();
@@ -244,9 +246,7 @@ function ActionRuleBladeBody(p: { name: string }): JSX.Element {
     },
     locked: () => {
       const r = row();
-      if (!r) return null;
-      if (r.official) return canUpdate() ? { edit: OFFICIAL_LOCK, delete: null } : OFFICIAL_LOCK;
-      return canUpdate() ? null : catalogLock(r, fleetView(me.data), "rule");
+      return r?.official && canUpdate() ? { edit: OFFICIAL_LOCK, delete: null } : catalogLock(r);
     },
   });
 
@@ -314,7 +314,9 @@ function ActionRuleBladeBody(p: { name: string }): JSX.Element {
 export function ActionRuleForm(p: { mode: "create" | "edit"; rule?: ActionRule; onSaved: (r: ActionRule) => void }): JSX.Element {
   const me = useMe();
   const editing = p.mode === "edit";
-  const start: ActionRuleDraft = p.rule ? actionRuleDraftFrom(p.rule) : emptyActionRuleDraft();
+  // The rule as the drawer opened on it, which a save compares with (#4182).
+  const opened = p.rule;
+  const start: ActionRuleDraft = opened ? actionRuleDraftFrom(opened) : emptyActionRuleDraft();
   const ident = createIdentity({ display: start.label, name: p.rule?.name });
   const [description, setDescription] = createSignal(start.description);
   const [on, setOn] = createSignal<Transition[]>(start.on);
@@ -373,11 +375,13 @@ export function ActionRuleForm(p: { mode: "create" | "edit"; rule?: ActionRule; 
     setFormErr(null);
     setWhenRefused(null);
     try {
-      const saved = editing
-        ? await updateActionRule(p.rule!, updateActionRuleBody(draft(), p.rule!))
-        : await createActionRule(createActionRuleBody(draft()));
+      let saved = opened;
+      if (editing) {
+        const body = updateActionRuleBody(draft(), opened!);
+        if (hasChanges(body)) saved = await updateActionRule(opened!, body);
+      } else saved = await createActionRule(createActionRuleBody(draft()));
       await revalidated(actionRulesQuery.key);
-      p.onSaved(saved);
+      p.onSaved(saved!);
     } catch (e) {
       const w = whenError(e);
       if (w) setWhenRefused(w);

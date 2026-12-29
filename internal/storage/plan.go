@@ -84,7 +84,7 @@ type PlanScopes struct {
 	SystemCreate, SystemRead, SystemUpdate          scope.Set
 	ComponentCreate, ComponentRead, ComponentUpdate scope.Set
 	EndpointCreate, SecretRead, SecretBind          scope.Set
-	SimulationUpdate                                scope.Set
+	SimulationUpdate, OutpostRead                   scope.Set
 	CanAdmin                                        bool
 	// CoversOwnRows is set by NewPlanScopes alone. Left false, the plan needs
 	// both updates over the rows it makes too.

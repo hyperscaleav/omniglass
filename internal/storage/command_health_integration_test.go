@@ -59,7 +59,7 @@ func newCommandQueueFixture(t *testing.T, outposts ...string) commandQueueFixtur
 		f.switcher[n] = comp.ID
 		name, drv, outpost := comp.Name, "line-proto", n
 		if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-			Driver: &drv, Component: &name, Outpost: &outpost,
+			Driver: &drv, Component: &name, Outpost: &outpost, Choice: storage.AnyOutpost,
 			Inputs: map[string]string{"host": "10.20.5." + string(rune('1'+i))},
 		}, all); err != nil {
 			t.Fatalf("attach %s: %v", n, err)

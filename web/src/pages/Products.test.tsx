@@ -54,7 +54,7 @@ const propertyCatalog: PropertyRow[] = [
   { name: "port-count", data_type: "int", label: "Port count", namespace: "builtin", official: true },
 ];
 
-const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
+const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username: "viewer" }, permissions: ["*:read"], grants: [] };
 
 const asides = () => document.querySelectorAll("aside[data-blade]");
@@ -164,9 +164,9 @@ describe("Products page", () => {
     fireEvent.change(vendor, { target: { value: "" } });
     fireEvent.click(within(blade).getByText("Save"));
     await waitFor(() => expect(sent).toBeTruthy());
-    // Both pickers read None now (Acme Panel never had a driver), and both ride
-    // as the clear rather than being left out of the body.
-    expect(sent).toMatchObject({ vendor_id: "", driver_id: "" });
+    // The emptied vendor rides as the clear. The driver was never set, so it is
+    // not a change and does not ride (#4182).
+    expect(sent).toEqual({ vendor_id: "" });
   });
 
   it("sends a chosen vendor by its uuid, the one row it names", async () => {
@@ -237,19 +237,29 @@ describe("Products page", () => {
     expect(within(blade).getByLabelText("Withdraw serial-number")).toBeInTheDocument();
   });
 
-  // The permissionless arm of the same rule: a viewer's blade is locked, so
-  // the pencil renders greyed (naming the missing permission) and there is
-  // still no route into the controls.
-  it("gives a viewer a greyed pencil and no contract controls on a custom row", async () => {
+  // The permissionless arm of the same rule: a viewer has no pencil, so there is
+  // no route into the controls.
+  it("gives a viewer no pencil and no contract controls on a custom row", async () => {
     await mount(viewer);
     fireEvent.click(screen.getByText("Acme Panel"));
     const blade = await bladeOf();
     expect(within(blade).getByText("serial-number")).toBeInTheDocument();
-    const editBtn = within(blade).getByLabelText("Edit") as HTMLButtonElement;
-    expect(editBtn.disabled).toBe(true);
-    expect(editBtn.closest(".tooltip")?.getAttribute("data-tip")).toBe("Requires product:update");
+    expect(within(blade).queryByLabelText("Edit")).toBeNull();
+    expect(within(blade).queryByText("Delete")).toBeNull();
     expect(within(blade).queryByLabelText("Property to declare")).not.toBeInTheDocument();
     expect(within(blade).queryByLabelText("Withdraw serial-number")).not.toBeInTheDocument();
+  });
+
+  // The product's right held at one location reaches no shared list (#4229).
+  it("offers an admin of one location no New, Edit, Delete or contract control", async () => {
+    await mount({ ...admin, permissions: ["*:read", "product:*", "component:*"], fleet_permissions: ["*:read"] });
+    expect(screen.queryByText("New product")).toBeNull();
+    fireEvent.click(screen.getByText("Acme Panel"));
+    const blade = await bladeOf();
+    expect(within(blade).getByText("serial-number")).toBeInTheDocument();
+    expect(within(blade).queryByLabelText("Edit")).toBeNull();
+    expect(within(blade).queryByText("Delete")).toBeNull();
+    expect(within(blade).queryByLabelText("Property to declare")).not.toBeInTheDocument();
   });
 
   it("hides New product for a caller without product:create", async () => {

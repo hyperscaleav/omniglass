@@ -1,4 +1,5 @@
 import { For, Show, createContext, createEffect, createMemo, createSignal, useContext } from "solid-js";
+import { hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { createStore } from "solid-js";
 import { revalidated, useRead } from "../lib/read";
@@ -40,12 +41,12 @@ import { LOCATION_HEALTH_PREFIX, SYSTEM_HEALTH_PREFIX, componentHealthsQuery, sy
 import { COMPONENT_ALARMS_PREFIX } from "../lib/alarms";
 import { fleetViewQuery } from "../lib/fleet";
 import { componentsQuery } from "../lib/components";
-import { useMe, canFleet, fleetView } from "../lib/auth";
+import { useMe, canFleet } from "../lib/auth";
 import { useFormActions } from "../lib/formactions";
 import { bindSelectValue } from "../lib/selectvalue";
 import { describeError } from "../lib/format";
 import { type BladeDef, createBladeController, useBlades, useBladeEdit } from "../lib/blades";
-import { OFFICIAL_LOCK, catalogLock } from "../lib/catalog";
+import { catalogLock } from "../lib/catalog";
 import { confirmDelete } from "../lib/confirm";
 import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
 import CatalogKey from "../components/CatalogKey";
@@ -57,7 +58,7 @@ import CatalogKey from "../components/CatalogKey";
 // operator triages in. An operator level is created, renamed, relabelled,
 // recolored, re-ranked and deleted here in a Drawer (#930). Reads are
 // catalog-shaped (any grant), but a level's rank moves health fleet-wide, so
-// every write is judged on the caller's all-scope permissions (fleetView), like
+// every write is judged on the caller's all-scope permissions (canFleet), like
 // an event rule's; official levels are read-only. The form teaches the rank: where the typed
 // rank sits among the levels, and whether its alarms take a component out.
 
@@ -194,10 +195,9 @@ function SeverityLevelBladeBody(p: { name: string }): JSX.Element {
     }
   }
 
-  // An official level is read-only for everyone: the Edit / Delete pair greys
-  // with the official sentence. An operator level offers Edit (the Drawer) and a
-  // kebab Delete, each on its own permission; a caller holding neither sees the
-  // pair greyed with what it needs.
+  // An official level is read-only for everyone, and the footer says so. An
+  // operator level offers Edit (the Drawer) and a kebab Delete, each only for a
+  // caller who may use it.
   useBladeEdit().bind({
     primary: () => {
       const l = row();
@@ -208,12 +208,7 @@ function SeverityLevelBladeBody(p: { name: string }): JSX.Element {
       if (!l || l.official || !canDelete()) return [];
       return [{ label: "Delete", icon: <Trash size={15} />, tone: "danger", onClick: () => void remove(l) }];
     },
-    locked: () => {
-      const l = row();
-      if (!l) return null;
-      if (l.official) return OFFICIAL_LOCK;
-      return canUpdate() ? null : catalogLock(l, fleetView(me.data), "severity_level");
-    },
+    locked: () => catalogLock(row()),
   });
 
   return (
@@ -284,7 +279,9 @@ const LEVEL_DEPENDENTS: string[] = [
 function LevelForm(p: { mode: "create" | "edit"; level?: SeverityLevel; onSaved: (l: SeverityLevel) => void }): JSX.Element {
   const levels = useRead(severityLevelsQuery);
   const all = () => levels.data ?? [];
-  const [d, setD] = createStore<LevelDraft>(p.level ? draftFromLevel(p.level) : emptyLevelDraft());
+  // The level as the drawer opened on it, which a save compares with (#4182).
+  const opened = p.level;
+  const [d, setD] = createStore<LevelDraft>(opened ? draftFromLevel(opened) : emptyLevelDraft());
   const [touched, setTouched] = createStore<Record<string, boolean>>({});
   const [busy, setBusy] = createSignal(false);
   const [formErr, setFormErr] = createSignal<string | null>(null);
@@ -317,12 +314,17 @@ function LevelForm(p: { mode: "create" | "edit"; level?: SeverityLevel; onSaved:
     setBusy(true);
     setFormErr(null);
     try {
-      const saved = p.mode === "create" ? await createSeverityLevel(levelCreateBody(d)) : await updateSeverityLevel(p.level!, levelUpdateBody(d, p.level!));
+      let saved = opened;
+      if (p.mode === "create") saved = await createSeverityLevel(levelCreateBody(d));
+      else {
+        const body = levelUpdateBody(d, opened!);
+        if (hasChanges(body)) saved = await updateSeverityLevel(opened!, body);
+      }
       // A rename moves the name every alarm chip and rule reads, and a re-rank
       // can move a component across the outage line (the server recomputes
       // its health): every view that caches either is stale now.
       await revalidated(LEVEL_DEPENDENTS);
-      p.onSaved(saved);
+      p.onSaved(saved!);
     } catch (e) {
       setFormErr(describeError(e));
     } finally {

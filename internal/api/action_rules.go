@@ -127,7 +127,7 @@ func registerActionRuleRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		Path:          "/action-rules",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create an action rule",
-		Description:   "Adds a rule that, on an alarm's raise or clear, when its predicate holds over the alarm facts, queues one notification per target in the transition's own transaction, which the server's tick then delivers. An unknown transition, type or target, or a predicate that does not compile, is a 422; a taken name a 409. Audited. Gated by rule:create, with an all-scope grant: a rule watches the whole fleet.",
+		Description:   "Adds a rule that, on an alarm's raise or clear, when its predicate holds over the alarm facts, queues one notification per target in the transition's own transaction, which the server's tick then delivers. An unknown transition, type or target, or a predicate that does not compile, is a 422; a taken name a 409. Audited. Gated by rule:create: a rule watches the whole fleet.",
 	}, "rule", "create"), func(ctx context.Context, in *createActionRuleInput) (*actionRuleOutput, error) {
 		r, err := gw.CreateActionRule(ctx, actorID(ctx), storage.ActionRuleSpec{
 			Name: in.Body.Name, Label: in.Body.Label, Description: in.Body.Description, On: in.Body.On, When: in.Body.When,
@@ -144,7 +144,7 @@ func registerActionRuleRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		Method:      http.MethodPatch,
 		Path:        "/action-rules/{namespace}/{name}",
 		Summary:     "Update an action rule",
-		Description: "Patches a rule (an absent field is unchanged; on and targets replace their sets). It acts on transitions from the next one; a notification already queued is not re-rendered. A shipped (official) rule takes only enabled, opt_out_allowed and targets that keep the shipped ones; anything else is a 409. Audited. Gated by rule:update, with an all-scope grant.",
+		Description: "Patches a rule (an absent field is unchanged; on and targets replace their sets). It acts on transitions from the next one; a notification already queued is not re-rendered. A shipped (official) rule takes only enabled, opt_out_allowed and targets that keep the shipped ones; anything else is a 409. Audited. Gated by rule:update.",
 	}, "rule", "update"), func(ctx context.Context, in *updateActionRuleInput) (*actionRuleOutput, error) {
 		r, err := gw.UpdateActionRule(ctx, actorID(ctx), in.Name, storage.ActionRulePatch{
 			Label: in.Body.Label, Description: in.Body.Description, On: in.Body.On, When: in.Body.When,
@@ -162,7 +162,7 @@ func registerActionRuleRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		Path:          "/action-rules/{namespace}/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete an action rule",
-		Description:   "Removes a rule; the notifications it queued keep its name. A shipped (official) rule is a 409: disable it instead. Audited. Gated by rule:delete, with an all-scope grant.",
+		Description:   "Removes a rule; the notifications it queued keep its name. A shipped (official) rule is a 409: disable it instead. Audited. Gated by rule:delete.",
 	}), "rule", "delete"), func(ctx context.Context, in *actionRuleRefInput) (*struct{}, error) {
 		if err := gw.DeleteActionRule(ctx, actorID(ctx), in.Name, a.scopeFor(ctx, "rule", "delete")); err != nil {
 			return nil, mapActionRuleErr(err)

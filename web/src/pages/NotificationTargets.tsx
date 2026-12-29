@@ -1,4 +1,5 @@
 import { For, Match, Show, Switch, createContext, createMemo, createSignal, useContext } from "solid-js";
+import { hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
@@ -16,8 +17,7 @@ import { Eye, EyeOff, Pencil, Plus, Save, Trash, Zap } from "../components/icons
 import { createIdentity, entityLabel } from "../lib/entities";
 import { useFormActions } from "../lib/formactions";
 import { bindSelectValue } from "../lib/selectvalue";
-import { can, canFleet, fleetView, useMe } from "../lib/auth";
-import { catalogLock } from "../lib/catalog";
+import { can, canFleet, useMe } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { type BladeDef, createBladeController, useBlades, useBladeEdit } from "../lib/blades";
 import { toggled, PILL_NEUTRAL } from "../lib/subscriptions";
@@ -245,13 +245,6 @@ function TargetBladeBody(p: { name: string }): JSX.Element {
       if (!t || t.official || !canDelete()) return [];
       return [{ label: "Delete", icon: <Trash size={15} />, tone: "danger", onClick: () => void remove(t) }];
     },
-    locked: () => {
-      const t = row();
-      if (!t || canUpdate()) return null;
-      // Judged on the permission arm alone: an official target's enabled
-      // switch and label are the operator's, so official is no lock here.
-      return catalogLock({ official: false }, fleetView(me.data), "notification_target");
-    },
   });
 
   return (
@@ -438,7 +431,9 @@ function TestPanel(p: { target: NotificationTarget }): JSX.Element {
 // contract admits is the server's call, said as its refusal.
 export function TargetForm(p: { mode: "create" | "edit"; target?: NotificationTarget; onSaved: (t: NotificationTarget) => void }): JSX.Element {
   const me = useMe();
-  const start: TargetDraft = p.target ? targetDraftFrom(p.target) : emptyTargetDraft();
+  // The target as the drawer opened on it, which a save compares with (#4182).
+  const opened = p.target;
+  const start: TargetDraft = opened ? targetDraftFrom(opened) : emptyTargetDraft();
   const ident = createIdentity({ display: start.label, name: p.target?.name });
   const [kind, setKind] = createSignal<TargetKind>(start.kind);
   const [url, setUrl] = createSignal(start.url);
@@ -492,11 +487,13 @@ export function TargetForm(p: { mode: "create" | "edit"; target?: NotificationTa
     setBusy(true);
     setFormErr(null);
     try {
-      const saved = editing
-        ? await updateNotificationTarget(p.target!.name, updateTargetBody(draft(), p.target!))
-        : await createNotificationTarget(createTargetBody(draft()));
+      let saved = opened;
+      if (editing) {
+        const body = updateTargetBody(draft(), opened!);
+        if (hasChanges(body)) saved = await updateNotificationTarget(opened!.name, body);
+      } else saved = await createNotificationTarget(createTargetBody(draft()));
       await revalidated(notificationTargetsQuery.key);
-      p.onSaved(saved);
+      p.onSaved(saved!);
     } catch (e) {
       setFormErr(describeError(e));
     }

@@ -133,10 +133,8 @@ describe("Severity levels page", () => {
     expect(screen.queryByText("New severity level")).toBeNull();
     openLevel("major");
     const b = await blade();
-    expect(within(b).queryByText("Delete")?.closest("button")?.disabled ?? true).toBe(true);
-    const editBtn = within(b).getByLabelText("Edit") as HTMLButtonElement;
-    expect(editBtn.disabled).toBe(true);
-    expect(editBtn.closest(".tooltip")?.getAttribute("data-tip")).toBe("Requires severity_level:update");
+    expect(within(b).queryByLabelText("Edit")).toBeNull();
+    expect(within(b).queryByText("Delete")).toBeNull();
   });
 
   it("creates a level, teaching where its rank sits and what its alarms do", async () => {
@@ -249,13 +247,12 @@ describe("Severity levels page", () => {
     expect(within(b).queryByText("Delete")).toBeNull();
   });
 
-  it("greys an operator level's Edit for a reader with what it needs", async () => {
+  it("shows a reader no Edit or Delete on an operator level", async () => {
     await mount(viewer);
     openLevel("major");
     const b = await blade();
-    const editBtn = within(b).getByLabelText("Edit") as HTMLButtonElement;
-    expect(editBtn.disabled).toBe(true);
-    expect(editBtn.closest(".tooltip")?.getAttribute("data-tip")).toBe("Requires severity_level:update");
+    expect(within(b).queryByLabelText("Edit")).toBeNull();
+    expect(within(b).queryByText("Delete")).toBeNull();
   });
 
   it("deletes an operator level after a confirmation", async () => {
@@ -277,5 +274,17 @@ describe("Severity levels page", () => {
     const b = await blade();
     fireEvent.click(within(b).getByText("Delete"));
     expect(await within(b).findByText(/still names this severity level/)).toBeTruthy();
+  });
+});
+
+describe("saving a severity level (#4182)", () => {
+  it("sends nothing when nothing changed", async () => {
+    const { server } = await mount();
+    openLevel("major");
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByLabelText("Label"));
+    fireEvent.click(screen.getByText("Save level").closest("button")!);
+    await server.settle();
+    expect(writesOf(server)).toEqual([]);
   });
 });

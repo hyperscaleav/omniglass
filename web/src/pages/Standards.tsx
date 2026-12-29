@@ -1,4 +1,5 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
+import { changedFields, hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { revalidated, useRead } from "../lib/read";
 import { useNavigate } from "../lib/base";
@@ -42,7 +43,7 @@ import CatalogKey from "../components/CatalogKey";
 // types), it may be a VARIANT of another standard, and it declares the
 // property CONTRACT every conforming system exposes (the ContractEditor on the
 // detail). Official rows are read-only, same as the product catalog:
-// the Edit / Delete pair greys, and the contract is read-only.
+// the footer says so in place of Edit / Delete, and the contract is read-only.
 //
 // A standard lives here rather than as a Types tab because it is no longer a bare
 // classifier catalog row: it carries a contract and its own authorization
@@ -104,7 +105,7 @@ export default function Standards() {
 }
 
 // standardBlade renders an id on the shared blade stack. An official row is
-// read-only (the Edit / Delete pair greys); a custom row carries Edit + Delete
+// read-only (the footer says so in place of Edit / Delete); a custom row carries Edit + Delete
 // plus a writable contract.
 export const standardBlade: BladeDef = {
   Title: (p) => <StandardBladeTitle id={p.id} />,
@@ -132,10 +133,13 @@ function StandardBladeBody(p: { id: string }): JSX.Element {
 
   // Fill the drafts from the row as it stands; bound below, the slot runs this
   // on entering edit and again on reseed (#748).
+  const fieldsOf = (r?: Standard) => ({ label: r?.label ?? "", parent_standard_id: r?.parent_standard ?? "" });
+  // The fields as the form opened, which a save compares with (#4182).
+  let opened = fieldsOf();
   const seedDrafts = () => {
-    const r = row();
-    setLabel(r?.label ?? "");
-    setParentId(r?.parent_standard ?? "");
+    opened = fieldsOf(row());
+    setLabel(opened.label);
+    setParentId(opened.parent_standard_id);
     setErr(null);
   };
 
@@ -158,7 +162,9 @@ function StandardBladeBody(p: { id: string }): JSX.Element {
     if (!r) return;
     setErr(null);
     try {
-      await updateStandard(r, { label: label(), parent_standard_id: parentId() || undefined });
+      // "None" is "", which clears the variant on the server (#4183).
+      const changed = changedFields(opened, { label: label(), parent_standard_id: parentId() });
+      if (hasChanges(changed)) await updateStandard(r, changed);
       await revalidated(standardsQuery.key);
     } catch (e) {
       setErr(describeError(e));
@@ -174,7 +180,7 @@ function StandardBladeBody(p: { id: string }): JSX.Element {
       row() && !row()!.official && can(me.data, "standard", "delete")
         ? { label: "Delete", tone: "danger", onClick: removeStandard }
         : undefined,
-    locked: () => catalogLock(row(), me.data, "standard"),
+    locked: () => catalogLock(row()),
   });
 
   return (

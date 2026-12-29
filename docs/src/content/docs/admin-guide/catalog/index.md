@@ -32,6 +32,26 @@ itself; a link naming only the name opens the row the name reaches, yours before
 names a row the catalog no longer has reads as its handle and still links; the page it lands on says the
 row is not found.
 
+## Who may change a list
+
+Every location uses the same catalog. Renaming a standard renames it for every system built to it, wherever
+that system is. So a change to a catalog list counts only from a grant over **everything** (the scope
+**All**): the vendors, products, drivers, standards, types, tag keys, rules, severity levels and schedules, and what is
+kept under them, such as a product's properties or a standard's slots.
+
+Over everything, a person changes the lists their role names: each
+[role](/concepts/access/identity-access/#roles) says which. At one location, the same role reads the
+lists and changes none of them.
+
+Someone with a grant at one location still builds from the lists there: a system from a standard, a component
+from a product, an endpoint, and a tag's value. A rule bound to one component or one system is that row's own,
+so it takes a grant that covers the row. Bound to a product or a standard it reaches every location, so it takes
+a grant over everything.
+
+**New**, **Edit** and **Delete** show only to someone who may use them. The server refuses anyone else and
+names the permission and the grant it needs
+([identity and access](/concepts/access/identity-access/#a-shared-list-belongs-to-every-location)).
+
 ## Used by
 
 The **Used by** section lists, for each kind of user, a count and the first few rows as links. A longer

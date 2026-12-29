@@ -46,6 +46,8 @@ classifier is its own catalog rather than a use of a standard's own parent-varia
   conforms to it. **Delete** (with
   `standard:delete`) removes the row, behind
   a confirm.
+  **New**, **Edit** and **Delete** show only to someone whose grant covers
+  [everything](/admin-guide/catalog/#who-may-change-a-list).
 - **Delete is refused (409) while a system still conforms to it.** Repoint or remove those systems
   first.
 
@@ -451,8 +453,8 @@ standard disabled reads **disabled here**; any other disabled rule reads **disab
 (or **informational**: events only, no alarm), how many fields are overridden here, the keys it reads
 slot by slot and its fire criteria (when every rule is bound here, one line under the list says so); a rule that does not compile against this standard carries a
 warning saying why. Opening a rule shows each field as it applies here, those set here marked
-**overridden here** (one from the rule itself carries no mark), and the rule's bindings; with `rule:read`, `standard:update` and an all-scope
-`system:update` (a standard binding reaches every system built to it), **Override**, **Inherit**,
+**overridden here** (one from the rule itself carries no mark), and the rule's bindings; with `rule:read`, and
+`standard:update` and `system:update` each on an all-scope grant (a standard binding reaches every system built to it), **Override**, **Inherit**,
 **Disable here** and **Unbind here** write the standard's binding, and **Bind a rule** binds a catalog
 rule to the standard, each offered where the server says you may. A system's **Overview** lists the
 same rules as they apply to that system, and overrides them on the system alone with `system:update`
@@ -462,7 +464,9 @@ walks. Choose a conforming system in its **Preview** picker (only
 systems built to this standard are offered) and each rule shows each fill's outcome first, **would
 fire**, **would clear**, **would hold**, or **not applicable** with the reason, then the member in each
 slot it reads and the values read (an instanced key one value per instance). With `standard:update` and
-`rule:update`, on a standard of your own, the blade's edit mode adds the authoring: **Add a rule** (name
+`rule:update` from a grant over [everything](/admin-guide/catalog/#who-may-change-a-list), on a standard of
+your own, the blade's edit mode adds the authoring: **Add a rule** (with `rule:create` and `system:update`
+over everything too; name
 it, then its criteria, sustains, severity, or **Events only** for a rule that opens no alarm, and message;
 it is written into the catalog with the generic event pair and bound here in one write, so a standard
 that does not declare a slot it reads refuses it and nothing is left behind), an **Edit** pencil on each
@@ -513,7 +517,7 @@ the binding at `platform`, `standard` or `system`. Writing a catalog rule needs 
 `rule:delete` with an all-scope grant, as an event rule does, and writing its criteria also needs
 `component:read` and `system:read` with all-scope grants, since they evaluate every member of every
 system it is bound to, now and later, and a member can be a system that fills a slot. Binding to a standard needs `rule:read`,
-`standard:update` on any grant, and `system:update` on an all-scope grant, since it reaches every system
+`standard:update` and `system:update`, each on an all-scope grant, since it reaches every system
 built to the standard wherever it sits;
 binding to a system needs `rule:read` and `system:update` over that system, and an overriding criteria
 there also needs `component:read` over every component and service, and `system:read` over every system

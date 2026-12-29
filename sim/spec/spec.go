@@ -1,7 +1,7 @@
 // Package spec is how a simulated component is defined. A Go component family
-// (sim/component/*) presents one Definition, and a Catalog resolves a product to the
-// family that claims it (#2829, #2826; the YAML profiles it once sat beside are
-// gone, #2837).
+// (sim/component/*) returns a Spec and a simulation profile is read into one
+// (sim/profile, ADR-4178). Each presents one Definition, and a Catalog resolves a
+// product to the family that claims it (#2829).
 //
 // A family implements one wire API once, against a Spec, and its models are
 // rows of a typed table: the five sizes of one display are five Models, not

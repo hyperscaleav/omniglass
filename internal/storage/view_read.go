@@ -942,15 +942,16 @@ func (p *PG) viewEvents(ctx context.Context, q querier, b ViewBinding, ids []str
 	return nil
 }
 
-// viewLogs reads a log binding: the components' lines that arrived in range,
+// viewLogs reads a log binding: the entities' own lines that arrived in range,
 // newest arrival first, a page at a time, narrowed by the severity and
 // source filter.
 func (p *PG) viewLogs(ctx context.Context, q querier, b ViewBinding, ids []string, r *ViewResult) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	if b.Kind != "component" {
-		return fmt.Errorf("%w: log lines belong to components", ErrUnknownOwnerKind)
+	col, err := ownerColumn(b.Kind)
+	if err != nil {
+		return err
 	}
 	args := []any{ids, r.From, rawEnd(b, r)}
 	cond, args, err := b.Logs.where(args)
@@ -963,12 +964,12 @@ func (p *PG) viewLogs(ctx context.Context, q querier, b ViewBinding, ids []strin
 	}
 	args = append(args, limit+1)
 	rows, err := q.Query(ctx, fmt.Sprintf(`
-		select id, ts, component_id::text, instance, source,
+		select id, ts, %[5]s::text, instance, source,
 			coalesce(severity, ''), coalesce(facility, ''), message, attributes, labels, coalesce(correlation_id, ''), received_at, coalesce(upstream_component_id::text, '')
 		from log_line
-		where component_id = any($1::uuid[]) and %[1]s >= $2 and %[1]s < $3%[2]s%[3]s
+		where %[5]s = any($1::uuid[]) and %[1]s >= $2 and %[1]s < $3%[2]s%[3]s
 		order by %[1]s desc, id desc
-		limit $%[4]d`, logArrival, cond, page, len(args)), args...)
+		limit $%[4]d`, logArrival, cond, page, len(args), col), args...)
 	if err != nil {
 		return fmt.Errorf("storage: read view logs: %w", err)
 	}

@@ -195,7 +195,7 @@ addresses and nothing is sent; the qualified form needs only the write's own per
 
 ```sh
 omniglass metric-type get builtin/icmp-rtt-avg
-omniglass calc-rule rename local/temp-mean --name temp-peak   # needs rule:rename
+omniglass calc-rule rename local/temp-mean --name temp-peak   # needs rule:update
 ```
 
 ### A pushed sample may name its namespace

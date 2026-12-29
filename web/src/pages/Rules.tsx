@@ -1,4 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, useContext } from "solid-js";
+import { hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { RULE_FIELD_LABELS } from "../lib/rule_words";
 import SeverityOptions from "../components/SeverityOptions";
@@ -26,12 +27,12 @@ import { Ban, Pencil, Plus, RotateCcw, Save } from "../components/icons";
 import { entityLabel } from "../lib/entities";
 import { useFormActions } from "../lib/formactions";
 import { bindSelectValue } from "../lib/selectvalue";
-import { useMe, canFleet, fleetView } from "../lib/auth";
+import { useMe, canFleet } from "../lib/auth";
 import { productsQuery } from "../lib/products";
 import { bindBody, effectiveQuery } from "../lib/rule_bindings";
 import { invalidateRuleReads } from "../components/RuleBindings";
 import SegmentedControl from "../components/ui/SegmentedControl";
-import { OFFICIAL_LOCK, catalogLock } from "../lib/catalog";
+import { catalogLock } from "../lib/catalog";
 import { describeError, fmtTime, rel } from "../lib/format";
 import { type BladeDef, createBladeController, useBlades, useBladeEdit } from "../lib/blades";
 import { useSeverity } from "../lib/severity";
@@ -120,7 +121,7 @@ import { withBase } from "../lib/base";
 // catalog, so any rule:read lists them all (the live counts cover only the
 // components the caller may read); a rule's bindings may reach the whole
 // fleet, so every write is evaluated on the caller's all-scope permissions
-// (fleetView).
+// (canFleet).
 
 // The hints, written once: each is the (i) beside the field or fact it explains,
 // on the form and the detail alike.
@@ -618,12 +619,11 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
     }
   }
 
-  // An official row is read-only for everyone: the Edit / Delete pair greys with
-  // the official sentence and nothing else binds. A custom row offers Edit (the
+  // An official row is read-only for everyone: the footer says so and nothing else
+  // binds. A custom row offers Edit (the
   // Drawer), Delete in the rail's destructive slot (#2463, where every other
   // blade's Delete sits) and the Disable / Enable toggle under More actions,
-  // each on its own permission; a caller holding none sees the pair greyed with
-  // what it needs.
+  // each only for a caller who may use it.
   edit.bind({
     primary: () => {
       const r = row();
@@ -643,13 +643,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
           : { label: "Enable", icon: <RotateCcw size={15} />, onClick: () => void toggleEnabled(r) },
       ];
     },
-    locked: () => {
-      const r = row();
-      if (!r) return null;
-      if (r.official) return OFFICIAL_LOCK;
-      // Only when the primary Edit is not bound (BladeStack refuses the pair).
-      return canUpdate() ? null : catalogLock(r, fleetView(me.data), "rule");
-    },
+    locked: () => catalogLock(row()),
   });
 
   return (
@@ -910,8 +904,10 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   });
   const [applyTo, setApplyTo] = createSignal<ApplyTo | null>(null);
   const applied = (): ApplyTo => applyTo() ?? applyChoices()[0]?.value ?? "none";
+  // The rule as the drawer opened on it, which a save compares with (#4182).
+  let opened = p.rule;
   const [d, setD] = createStore<RuleDraft>(
-    p.rule ? draftFromRule(p.rule) : { ...emptyDraft(), previewAt: p.prefill?.component ? { kind: "component", id: p.prefill.component } : null },
+    opened ? draftFromRule(opened) : { ...emptyDraft(), previewAt: p.prefill?.component ? { kind: "component", id: p.prefill.component } : null },
   );
   const focus = createFieldFocus();
   let formEl: HTMLFormElement | undefined;
@@ -1093,12 +1089,14 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         p.onSaved(saved);
         return;
       }
-      const was = p.rule!;
+      const was = opened!;
       const to = d.name.trim();
       const body = updateBody(d, was, dataType());
       let saved = was;
-      // A rename alone sends no PATCH: there is nothing else to write.
-      if (to === was.name || Object.keys(body).length > 0) saved = await updateEventRule(was, body);
+      // A rename alone, or nothing at all, sends no PATCH.
+      if (hasChanges(body)) saved = await updateEventRule(was, body);
+      // What landed is what a retry compares with, should the rename fail.
+      opened = saved;
       if (to !== was.name) saved = await renameEventRule(was, to);
       await revalidated(EVENT_RULES_KEY);
       p.onSaved(saved);

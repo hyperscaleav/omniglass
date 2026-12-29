@@ -39,7 +39,7 @@ Add a date under **Exceptions** for a day that is not like its weekday. A form t
 cannot be saved says why under the field. A name is lowercase letters, digits and hyphens.
 
 A schedule is a catalog row, so it is created, edited and deleted with `schedule:create`,
-`schedule:update` and `schedule:delete`, and each of those needs an all-scope grant:
+`schedule:update` and `schedule:delete`, and each of those needs a grant over everything:
 one schedule can serve many uses. A schedule that service hours use cannot be deleted. Renaming
 one carries every use of it.
 

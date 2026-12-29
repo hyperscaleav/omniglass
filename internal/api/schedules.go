@@ -214,7 +214,7 @@ func registerScheduleRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Path:          "/schedules",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create a schedule",
-		Description:   "Adds an operator schedule: a time zone, the hours for each weekday (a set of hours is a from and a to, 24-hour HH:MM, with 24:00 the end of the day, and none on a day means no hours), and exceptions by date (a date with no hours has none all day). A name already taken is a 409; an unknown time zone or hours that do not make sense is a 422. Audited. Gated by schedule:create, with an all-scope grant: one schedule can serve many uses.",
+		Description:   "Adds an operator schedule: a time zone, the hours for each weekday (a set of hours is a from and a to, 24-hour HH:MM, with 24:00 the end of the day, and none on a day means no hours), and exceptions by date (a date with no hours has none all day). A name already taken is a 409; an unknown time zone or hours that do not make sense is a 422. Audited. Gated by schedule:create.",
 	}, "schedule", "create"), func(ctx context.Context, in *createScheduleInput) (*scheduleOutput, error) {
 		s, err := gw.CreateSchedule(ctx, actorID(ctx), storage.Schedule{
 			Name: in.Body.Name, Label: in.Body.Label,
@@ -231,7 +231,7 @@ func registerScheduleRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Method:      http.MethodPatch,
 		Path:        "/schedules/{namespace}/{name}",
 		Summary:     "Update a schedule",
-		Description: "Patches an operator schedule's name, label, time zone, weekly hours or dates (an absent field is unchanged; weekly and dates replace the whole value). Everything that uses it follows at once. The built-in is read-only (409). Audited. Gated by schedule:update, with an all-scope grant.",
+		Description: "Patches an operator schedule's name, label, time zone, weekly hours or dates (an absent field is unchanged; weekly and dates replace the whole value). Everything that uses it follows at once. The built-in is read-only (409). Audited. Gated by schedule:update.",
 	}, "schedule", "update"), func(ctx context.Context, in *updateScheduleInput) (*scheduleOutput, error) {
 		s, err := gw.UpdateSchedule(ctx, actorID(ctx), in.Name, storage.SchedulePatch{
 			Name: in.Body.Name, Label: in.Body.Label, TimeZone: in.Body.TimeZone, Weekly: in.Body.Weekly, Dates: in.Body.Dates,
@@ -248,7 +248,7 @@ func registerScheduleRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Path:          "/schedules/{namespace}/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a schedule",
-		Description:   "Removes an operator schedule nothing uses. The built-in, or one the platform's, a location's or a system's service hours use, is a 409. Audited. Gated by schedule:delete, with an all-scope grant.",
+		Description:   "Removes an operator schedule nothing uses. The built-in, or one the platform's, a location's or a system's service hours use, is a 409. Audited. Gated by schedule:delete.",
 	}), "schedule", "delete"), func(ctx context.Context, in *scheduleNameInput) (*struct{}, error) {
 		if err := gw.DeleteSchedule(ctx, actorID(ctx), in.Name, a.scopeFor(ctx, "schedule", "delete")); err != nil {
 			return nil, mapScheduleErr(err)

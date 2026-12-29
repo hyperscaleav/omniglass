@@ -120,7 +120,7 @@ func TestEndpointOutpostPinCanBeClearedFromTheCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	edgeB, dev := "edge-b", "dev-1"
-	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &dev, Outpost: &edgeB, Params: []byte(`{"target":"203.0.113.7:22"}`)}, all)
+	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &dev, Outpost: &edgeB, Choice: storage.AnyOutpost, Params: []byte(`{"target":"203.0.113.7:22"}`)}, all)
 	if err != nil {
 		t.Fatal(err)
 	}

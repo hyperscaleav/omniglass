@@ -1,4 +1,5 @@
 import { Show, createMemo, createSignal } from "solid-js";
+import { changedFields, hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
@@ -32,7 +33,7 @@ import CatalogKey from "../components/CatalogKey";
 // flat FlatList surface. A vendor is addressed by its kebab name (ADR-0062:
 // the uuid is identity, the name is what an operator reads and types);
 // official rows are read-only, same as the Types catalog's
-// official rows: the Edit / Delete pair greys. Each vendor carries a kind
+// official rows: the footer says so in place of Edit / Delete. Each vendor carries a kind
 // (manufacturer/integrator/developer).
 
 const VENDOR_KINDS: VendorKind[] = ["manufacturer", "integrator", "developer"];
@@ -104,7 +105,7 @@ export default function Vendors() {
 }
 
 // vendorBlade renders an id on the shared blade stack. An official row is
-// read-only (the Edit / Delete pair greys); a custom row carries Edit +
+// read-only (the footer says so in place of Edit / Delete); a custom row carries Edit +
 // Delete.
 export const vendorBlade: BladeDef = {
   Title: (p) => <VendorBladeTitle id={p.id} />,
@@ -135,13 +136,22 @@ function VendorBladeBody(p: { id: string }): JSX.Element {
 
   // Fill the drafts from the row as it stands; bound below, the slot runs this
   // on entering edit and again on reseed (#748).
+  const fieldsOf = (r?: Vendor) => ({
+    label: r?.label ?? "",
+    kind: r?.kind ?? ("manufacturer" as VendorKind),
+    icon: r?.icon ?? "",
+    support_phone: r?.support_phone ?? "",
+    website: r?.website ?? "",
+  });
+  // The fields as the form opened, which a save compares with (#4182).
+  let opened = fieldsOf();
   const seedDrafts = () => {
-    const r = row();
-    setLabel(r?.label ?? "");
-    setKind(r?.kind ?? "manufacturer");
-    setIcon(r?.icon ?? "");
-    setSupportPhone(r?.support_phone ?? "");
-    setWebsite(r?.website ?? "");
+    opened = fieldsOf(row());
+    setLabel(opened.label);
+    setKind(opened.kind);
+    setIcon(opened.icon);
+    setSupportPhone(opened.support_phone);
+    setWebsite(opened.website);
     setErr(null);
   };
 
@@ -164,13 +174,14 @@ function VendorBladeBody(p: { id: string }): JSX.Element {
     if (!r) return;
     setErr(null);
     try {
-      await updateVendor(r, {
+      const changed = changedFields(opened, {
         label: label(),
         kind: kind(),
         icon: icon(),
         support_phone: supportPhone(),
         website: website(),
       });
+      if (hasChanges(changed)) await updateVendor(r, changed);
       await revalidated(vendorsQuery.key);
     } catch (e) {
       setErr(describeError(e));
@@ -186,7 +197,7 @@ function VendorBladeBody(p: { id: string }): JSX.Element {
       row() && !row()!.official && can(me.data, "vendor", "delete")
         ? { label: "Delete", tone: "danger", onClick: removeVendor }
         : undefined,
-    locked: () => catalogLock(row(), me.data, "vendor"),
+    locked: () => catalogLock(row()),
   });
 
   return (

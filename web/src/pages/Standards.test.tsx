@@ -36,7 +36,7 @@ const slots: DeclaredSlot[] = [{ name: "table-mic", label: "Table microphone", q
 const componentTypes: ComponentType[] = [{ id: uuidFor("ct-video-bar"), name: "video-bar", label: "Video Bar", namespace: "builtin", official: true, forked: false, default_tags: [] }];
 const products: Product[] = [{ id: uuidFor("prod-cisco-room-bar"), name: "cisco-room-bar", label: "Cisco Room Bar", kind: "device", component_type: "video-bar", component_type_id: uuidFor("ct-video-bar"), namespace: "builtin", official: true }];
 
-const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
+const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username: "viewer" }, permissions: ["*:read"], grants: [] };
 
 let settleLast: () => Promise<void>;
@@ -178,16 +178,14 @@ describe("Standards page", () => {
     expect(within(blade).getByLabelText("Withdraw table-mic")).toBeInTheDocument();
   });
 
-  // The permissionless arm of the same rule: a viewer's blade is locked, so
-  // the pencil renders greyed (naming the missing permission) and there is
-  // still no route into the controls.
-  it("gives a viewer a greyed pencil and no contract or slot controls on a custom row", async () => {
+  // The permissionless arm of the same rule: a viewer has no pencil, so there is
+  // no route into the controls.
+  it("gives a viewer no pencil and no contract or slot controls on a custom row", async () => {
     await mount(viewer);
     const blade = await openBlade("Huddle space");
     expect(within(blade).getByText("seat_count")).toBeInTheDocument();
-    const editBtn = within(blade).getByLabelText("Edit") as HTMLButtonElement;
-    expect(editBtn.disabled).toBe(true);
-    expect(editBtn.closest(".tooltip")?.getAttribute("data-tip")).toBe("Requires standard:update");
+    expect(within(blade).queryByLabelText("Edit")).toBeNull();
+    expect(within(blade).queryByText("Delete")).toBeNull();
     expect(within(blade).queryByLabelText("Property to declare")).not.toBeInTheDocument();
     expect(within(blade).queryByLabelText("Slot name")).not.toBeInTheDocument();
     expect(within(blade).queryByLabelText("Withdraw seat_count")).not.toBeInTheDocument();
@@ -208,8 +206,8 @@ describe("Standards page", () => {
     fireEvent.click(within(blade).getByText("Save"));
 
     await waitFor(() => expect(sent).toBeTruthy());
-    // Clearing the picker drops the parent from the patch (a standalone standard).
-    expect(sent).toEqual({ label: "Huddle" });
+    // Clearing the picker sends the empty parent, which is what clears it (#4183).
+    expect(sent).toEqual({ label: "Huddle", parent_standard_id: "" });
   });
 
   // The other way to a standard (#1329): the New standard drawer offers a
@@ -242,7 +240,7 @@ describe("Standards page", () => {
   });
 
   it("hides the template choice from a caller who may not read templates", async () => {
-    await mount({ ...admin, permissions: ["standard:read", "standard:create"] });
+    await mount({ ...admin, permissions: ["standard:read", "standard:create"], fleet_permissions: ["standard:read", "standard:create"] });
     fireEvent.click(screen.getByRole("button", { name: /new standard/i }));
     expect(await screen.findByText("Create standard")).toBeInTheDocument();
     expect(screen.queryByRole("radio", { name: "From a template" })).toBeNull();

@@ -49,7 +49,7 @@ func identifiedLogs(ev *ogv1.TelemetryBatch) int {
 // fanned holds every identified metric, property, event and log line, nil
 // when the batch names no identity, so a batch that names none costs nothing
 // more than before. A log line that names a record rides in fanned too; the
-// log writes skip it (a line the fan-out cannot place comes back as its
+// log writes skip it (a line naming no valid record comes back as its
 // managing component's own, #3739).
 func splitIdentified(ev *ogv1.TelemetryBatch) (own, fanned *ogv1.TelemetryBatch) {
 	n := identifiedLogs(ev)
@@ -138,7 +138,7 @@ func identityKeys(fanned *ogv1.TelemetryBatch) []storage.IdentityKey {
 	return out
 }
 
-// fanStray is a log line that named a record and stays on its managing component: task
+// fanStray is a log line that named no valid record and stays on its managing component: task
 // says it rode the task lane (a collected line), else the push lane.
 type fanStray struct {
 	line *ogv1.LogLine
@@ -183,8 +183,8 @@ type fanPlan struct {
 	unmatched []storage.UnmatchedRecordWrite
 	records   []storage.ServiceRecordWrite
 	invalid   int
-	// strays are the log lines that named a record no relationship places on a
-	// component: they stay on the managing component (#3739).
+	// strays are the log lines that named no valid record: they stay on the
+	// managing component (#3739).
 	strays []fanStray
 }
 
@@ -328,12 +328,12 @@ func planFanOut(fanned *ogv1.TelemetryBatch, managedByID, managedByName, endpoin
 		}
 	}
 	// A log line names a record as a value does (#3739) and lands once. One
-	// whose record is linked to a component lands there, naming the managing
-	// component in upstream_component_id. One whose record is linked to nothing
-	// is kept under the record, and goes to the component once it is linked
-	// (#3820); its record is heard, so it shows among the unmatched records. A
-	// line about a system, or naming no valid record, is the managing
-	// component's own: a system keeps no log of its own.
+	// whose record is linked to a component or a system lands there, naming the
+	// managing component in upstream_component_id (#3772). One whose record is
+	// linked to nothing is kept under the record, and goes to what it is about
+	// once it is linked (#3820); its record is heard, so it shows among the
+	// unmatched records. A line naming no valid record is the managing
+	// component's own.
 	placeLine := func(l *ogv1.LogLine, task bool) {
 		k, ok := identityKey(l.GetIdentity())
 		if ok {
@@ -341,26 +341,24 @@ func planFanOut(fanned *ogv1.TelemetryBatch, managedByID, managedByName, endpoin
 			if !found {
 				hear(k, "", false)
 			}
-			if !found || o.Kind == "component" {
-				arc := arcOf(k)
-				if found && !used[o.RelationshipID] {
-					used[o.RelationshipID] = true
-					p.rows.Relationships = append(p.rows.Relationships, o.RelationshipID)
-				}
-				w := storage.LogLineWrite{OwnerKind: arc.Kind, OwnerID: arc.ID, UpstreamID: managedByID, Record: ref(k),
-					Severity: l.GetSeverity(), Facility: l.GetFacility(), Message: l.GetMessage(),
-					Attributes: l.GetAttributes(), Labels: l.GetLabels(), CorrelationID: l.GetCorrelationId(), TS: lineTime(fanned, l)}
-				// The managing component's endpoint is no endpoint of the component the line
-				// is about, so the line names none as its instance (ADR-1282
-				// point 6).
-				if task {
-					w.Source = cmp.Or(l.GetSource(), endpoint)
-				} else {
-					w.Source = lineSource(fanned, l)
-				}
-				p.rows.LogLines = append(p.rows.LogLines, w)
-				return
+			arc := arcOf(k)
+			if found && !used[o.RelationshipID] {
+				used[o.RelationshipID] = true
+				p.rows.Relationships = append(p.rows.Relationships, o.RelationshipID)
 			}
+			w := storage.LogLineWrite{OwnerKind: arc.Kind, OwnerID: arc.ID, UpstreamID: managedByID, Record: ref(k),
+				Severity: l.GetSeverity(), Facility: l.GetFacility(), Message: l.GetMessage(),
+				Attributes: l.GetAttributes(), Labels: l.GetLabels(), CorrelationID: l.GetCorrelationId(), TS: lineTime(fanned, l)}
+			// The managing component's endpoint is no endpoint of what the line
+			// is about, so the line names none as its instance (ADR-1282
+			// point 6).
+			if task {
+				w.Source = cmp.Or(l.GetSource(), endpoint)
+			} else {
+				w.Source = lineSource(fanned, l)
+			}
+			p.rows.LogLines = append(p.rows.LogLines, w)
+			return
 		}
 		p.strays = append(p.strays, fanStray{line: l, task: task})
 	}

@@ -17,7 +17,7 @@ const seed: PropertyRow[] = [
   { name: "rack-unit", written_by: { rule: "rack-unit-calc", rule_id: "11111111-1111-7111-8111-111111111111" }, data_type: "string", label: "Rack unit", namespace: "local", official: false },
 ];
 
-const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
+const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username: "viewer" }, permissions: ["*:read"], grants: [] };
 // A role-scoped user holding exactly what the API stamps (property_type),
 // no wildcard. This is the caller the "property" gate string broke for (#592):
@@ -26,7 +26,7 @@ const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username:
 const cataloger: Me = {
   user: { id: "u-cat", kind: "person" },
   person: { username: "cataloger" },
-  permissions: ["property_type:create", "property_type:update", "property_type:delete"],
+  permissions: ["property_type:create", "property_type:update", "property_type:delete"], fleet_permissions: ["property_type:create", "property_type:update", "property_type:delete"],
   grants: [],
 };
 

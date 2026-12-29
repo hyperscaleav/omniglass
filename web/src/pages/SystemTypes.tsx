@@ -1,4 +1,5 @@
 import { Show, createMemo, createSignal } from "solid-js";
+import { changedFields, hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { Dynamic } from "@solidjs/web";
 import { revalidated, useRead } from "../lib/read";
@@ -171,12 +172,16 @@ function SystemTypeBladeBody(p: { id: string }): JSX.Element {
 
   // Fill the drafts from the row as it stands; bound below, the slot runs this
   // on entering edit and again on reseed (#748).
+  const fieldsOf = (r?: SystemType) => ({ label: r?.label ?? "", stem: r?.stem ?? "", abbrev: r?.abbrev ?? "", icon: r?.icon ?? "" });
+  const trimmed = (f: ReturnType<typeof fieldsOf>) => ({ label: f.label, stem: f.stem.trim(), abbrev: f.abbrev.trim(), icon: f.icon.trim() });
+  // The fields as the form opened, which a save compares with (#4182).
+  let opened = fieldsOf();
   const seedDrafts = () => {
-    const r = row();
-    setLabel(r?.label ?? "");
-    setStem(r?.stem ?? "");
-    setAbbrev(r?.abbrev ?? "");
-    setIcon(r?.icon ?? "");
+    opened = fieldsOf(row());
+    setLabel(opened.label);
+    setStem(opened.stem);
+    setAbbrev(opened.abbrev);
+    setIcon(opened.icon);
     setErr(null);
   };
 
@@ -211,12 +216,8 @@ function SystemTypeBladeBody(p: { id: string }): JSX.Element {
       // nullable OBJECT fields, and ADR-0091 keeps the sentinel for strings.
       // Emptying a ROOT type's stem is refused (422), since a root has no
       // ancestor to inherit one from.
-      await updateSystemType(r, {
-        label: label(),
-        stem: stem().trim(),
-        abbrev: abbrev().trim(),
-        icon: icon().trim(),
-      });
+      const changed = changedFields(trimmed(opened), trimmed({ label: label(), stem: stem(), abbrev: abbrev(), icon: icon() }));
+      if (hasChanges(changed)) await updateSystemType(r, changed);
       await revalidated(systemTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
@@ -232,7 +233,7 @@ function SystemTypeBladeBody(p: { id: string }): JSX.Element {
       row() && !row()!.official && can(me.data, "system_type", "delete")
         ? { label: "Delete", tone: "danger", onClick: removeType }
         : undefined,
-    locked: () => catalogLock(row(), me.data, "system_type"),
+    locked: () => catalogLock(row()),
   });
 
   return (

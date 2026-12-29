@@ -1,4 +1,5 @@
 import { Show, createMemo, createSignal } from "solid-js";
+import { changedFields, hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
@@ -32,7 +33,7 @@ import CatalogKey from "../components/CatalogKey";
 // flat FlatList surface. A driver is addressed by its kebab name (ADR-0062:
 // the uuid is identity, the name is what an operator reads and types);
 // official rows are read-only, same as the Types catalog's
-// official rows: the Edit / Delete pair greys.
+// official rows: the footer says so in place of Edit / Delete.
 
 function officialBadge(official: boolean): JSX.Element {
   return official
@@ -80,7 +81,7 @@ export default function Drivers() {
 }
 
 // driverBlade renders an id on the shared blade stack. An official row is
-// read-only (the Edit / Delete pair greys); a custom row carries Edit +
+// read-only (the footer says so in place of Edit / Delete); a custom row carries Edit +
 // Delete.
 export const driverBlade: BladeDef = {
   Title: (p) => <DriverBladeTitle id={p.id} />,
@@ -108,10 +109,16 @@ function DriverBladeBody(p: { id: string }): JSX.Element {
 
   // Fill the drafts from the row as it stands; bound below, the slot runs this
   // on entering edit and again on reseed (#748).
+  const fieldsOf = (r?: Driver) => ({
+    label: r?.label ?? "",
+    version: r?.version ?? "",
+  });
+  // The fields as the form opened, which a save compares with (#4182).
+  let opened = fieldsOf();
   const seedDrafts = () => {
-    const r = row();
-    setLabel(r?.label ?? "");
-    setVersion(r?.version ?? "");
+    opened = fieldsOf(row());
+    setLabel(opened.label);
+    setVersion(opened.version);
     setErr(null);
   };
 
@@ -134,10 +141,8 @@ function DriverBladeBody(p: { id: string }): JSX.Element {
     if (!r) return;
     setErr(null);
     try {
-      await updateDriver(r, {
-        label: label(),
-        version: version(),
-      });
+      const changed = changedFields(opened, { label: label(), version: version() });
+      if (hasChanges(changed)) await updateDriver(r, changed);
       await revalidated(driversQuery.key);
     } catch (e) {
       setErr(describeError(e));
@@ -153,7 +158,7 @@ function DriverBladeBody(p: { id: string }): JSX.Element {
       row() && !row()!.official && can(me.data, "driver", "delete")
         ? { label: "Delete", tone: "danger", onClick: removeDriver }
         : undefined,
-    locked: () => catalogLock(row(), me.data, "driver"),
+    locked: () => catalogLock(row()),
   });
 
   return (

@@ -370,9 +370,8 @@ describe("Rules page", () => {
     fireEvent.click(screen.getByText("Too hot"));
     const b = await blade();
     expect(within(b).queryByText("Enable")).toBeNull();
-    const editBtn = within(b).getByLabelText("Edit") as HTMLButtonElement;
-    expect(editBtn.disabled).toBe(true);
-    expect(editBtn.closest(".tooltip")?.getAttribute("data-tip")).toBe("Requires rule:update");
+    expect(within(b).queryByLabelText("Edit")).toBeNull();
+    expect(within(b).queryByText("Delete")).toBeNull();
   });
 
   it("offers no rule write to a caller whose rule permissions stop at one location", async () => {
@@ -381,9 +380,8 @@ describe("Rules page", () => {
     fireEvent.click(screen.getByText("Too hot"));
     const b = await blade();
     expect(within(b).queryByText("Enable")).toBeNull();
-    expect(within(b).queryByText("Delete")?.closest("button")?.disabled ?? true).toBe(true);
-    const editBtn = within(b).getByLabelText("Edit") as HTMLButtonElement;
-    expect(editBtn.disabled).toBe(true);
+    expect(within(b).queryByLabelText("Edit")).toBeNull();
+    expect(within(b).queryByText("Delete")).toBeNull();
   });
 
   it("lists every rule to a caller scoped to one location, like a catalog, but offers it no write", async () => {
@@ -1182,5 +1180,18 @@ describe("the rule form, found and explained (#2432)", () => {
     const b = await blade();
     const link = await waitFor(() => within(b).getByRole("link", { name: /alarms/i }));
     expect(link.getAttribute("href")).toBe("/alarms?state=active&rule=reachability-lost");
+  });
+});
+
+describe("saving an event rule (#4182)", () => {
+  it("sends nothing when nothing changed", async () => {
+    const writes = catchWrites();
+    await mount();
+    fireEvent.click(screen.getByText("Too hot"));
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByLabelText("Clears"));
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    await blade();
+    expect(writes).toEqual([]);
   });
 });

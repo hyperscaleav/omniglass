@@ -1,4 +1,5 @@
 import { For, Show, createContext, createMemo, createSignal, createUniqueId, useContext } from "solid-js";
+import { hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { createStore } from "solid-js";
 
@@ -21,8 +22,8 @@ import { Ban, Pencil, Plus, RotateCcw, Save, X } from "../components/icons";
 import { entityLabel } from "../lib/entities";
 import { useFormActions } from "../lib/formactions";
 import { bindSelectValue } from "../lib/selectvalue";
-import { useMe, canFleet, fleetView } from "../lib/auth";
-import { OFFICIAL_LOCK, catalogLock } from "../lib/catalog";
+import { useMe, can, canFleet } from "../lib/auth";
+import { catalogLock } from "../lib/catalog";
 import { describeError, fmtTime, rel } from "../lib/format";
 import { type BladeDef, createBladeController, useBlades, useBladeEdit } from "../lib/blades";
 import { propertiesQuery, PROPERTY_DATA_TYPES, type PropertyDataType, createProperty } from "../lib/properties";
@@ -80,7 +81,7 @@ import { withBase } from "../lib/base";
 // with the state per owner, in the server's order; New and Edit open the one
 // form in a Drawer: the inputs (a key, its alias pre-filled), the expression
 // editor with starters, and a preview that computes the draft now
-// without saving. Writing a rule needs an all-scope grant (fleetView), as for
+// without saving. Writing a rule needs an all-scope grant (canFleet), as for
 // event rules.
 
 export const CALC_HINTS = {
@@ -463,12 +464,7 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
           : { label: "Enable", icon: <RotateCcw size={15} />, onClick: () => void toggleEnabled(r) },
       ];
     },
-    locked: () => {
-      const r = row();
-      if (!r) return null;
-      if (r.official) return OFFICIAL_LOCK;
-      return canUpdate() ? null : catalogLock(r, fleetView(me.data), "rule");
-    },
+    locked: () => catalogLock(row()),
   });
 
   return (
@@ -730,9 +726,12 @@ function OutputCreate(p: { lane: "metric" | "property"; onCreated: (name: string
 // (lib/calc_rules, the alias rules generated from the server's) and gates
 // the submit, with the expression's own verdict.
 export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSaved: (r: CalcRule) => void }): JSX.Element {
+  const me = useMe();
   const properties = useRead(propertiesQuery);
   const metrics = useRead(metricTypesQuery);
-  const [d, setD] = createStore<CalcDraft>(p.rule ? draftFromCalcRule(p.rule) : emptyCalcDraft());
+  // The rule as the drawer opened on it, which a save compares with (#4182).
+  let opened = p.rule;
+  const [d, setD] = createStore<CalcDraft>(opened ? draftFromCalcRule(opened) : emptyCalcDraft());
   const [touched, setTouched] = createSignal(false);
   // Leaving the name says what is wrong with the name alone: revealing every
   // field's fault then would move the form under the pointer.
@@ -777,11 +776,14 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
         p.onSaved(saved);
         return;
       }
-      const was = p.rule!;
+      const was = opened!;
       const to = d.name.trim();
       const body = updateCalcBody(d, was);
       let saved = was;
-      if (to === was.name || Object.keys(body).length > 0) saved = await updateCalcRule(was, body);
+      // A rename alone, or nothing at all, sends no PATCH.
+      if (hasChanges(body)) saved = await updateCalcRule(was, body);
+      // What landed is what a retry compares with, should the rename fail.
+      opened = saved;
       if (to !== was.name) saved = await renameCalcRule(was, to);
       await revalidated(calcRulesQuery.key);
       p.onSaved(saved);
@@ -926,8 +928,12 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
           when={creating()}
           fallback={
             <span class="flex flex-wrap gap-1.5">
-              <Button intent="quiet" size="xs" icon={Plus} onClick={() => setCreating("metric")}>New metric</Button>
-              <Button intent="quiet" size="xs" icon={Plus} onClick={() => setCreating("property")}>New property</Button>
+              <Show when={can(me.data, "metric_type", "create")}>
+                <Button intent="quiet" size="xs" icon={Plus} onClick={() => setCreating("metric")}>New metric</Button>
+              </Show>
+              <Show when={can(me.data, "property_type", "create")}>
+                <Button intent="quiet" size="xs" icon={Plus} onClick={() => setCreating("property")}>New property</Button>
+              </Show>
             </span>
           }
         >

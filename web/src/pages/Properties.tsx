@@ -1,4 +1,5 @@
 import { createIdentity, entityLabel } from "../lib/entities";
+import { changedFields, hasChanges } from "../lib/changes";
 import { For, Show, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { revalidated, useRead } from "../lib/read";
@@ -94,7 +95,7 @@ export default function Properties(): JSX.Element {
 
 // propertyBlade renders one property on the shared blade stack. The title is what the
 // list shows, the label, falling back to the name; official properties are
-// read-only (the Edit / Delete pair greys).
+// read-only (the footer says so in place of Edit / Delete).
 export const propertyBlade: BladeDef = {
   Title: (p) => <PropertyBladeTitle name={p.id} />,
   Body: (p) => <PropertyBladeBody name={p.id} />,
@@ -124,10 +125,16 @@ function PropertyBladeBody(p: { name: string }): JSX.Element {
 
   // Fill the drafts from the row as it stands; bound below, the slot runs this
   // on entering edit and again on reseed (#748).
+  const fieldsOf = (r?: PropertyRow) => ({
+    label: r?.label ?? "",
+    description: r?.description ?? "",
+  });
+  // The fields as the form opened, which a save compares with (#4182).
+  let opened = fieldsOf();
   const seedDrafts = () => {
-    const r = row();
-    setLabel(r?.label ?? "");
-    setDescription(r?.description ?? "");
+    opened = fieldsOf(row());
+    setLabel(opened.label);
+    setDescription(opened.description);
     setErr(null);
   };
 
@@ -150,7 +157,8 @@ function PropertyBladeBody(p: { name: string }): JSX.Element {
     if (!r) return;
     setErr(null);
     try {
-      await updateProperty(r, { label: label(), description: description() });
+      const changed = changedFields(opened, { label: label(), description: description() });
+      if (hasChanges(changed)) await updateProperty(r, changed);
       await revalidated(propertiesQuery.key);
     } catch (e) {
       setErr(describeError(e));
@@ -166,7 +174,7 @@ function PropertyBladeBody(p: { name: string }): JSX.Element {
       row() && !row()!.official && can(me.data, "property_type", "delete")
         ? { label: "Delete", tone: "danger", onClick: removeProperty }
         : undefined,
-    locked: () => catalogLock(row(), me.data, "property_type"),
+    locked: () => catalogLock(row()),
   });
 
   return (

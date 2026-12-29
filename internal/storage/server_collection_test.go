@@ -67,7 +67,7 @@ func newServerCollectionRig(t *testing.T) *serverCollectionRig {
 	edge := "edge-a"
 	r.unplaced = mk("rig-unplaced", storage.EndpointSpec{})
 	r.pinned = mk("rig-pinned", storage.EndpointSpec{Server: true})
-	r.placed = mk("rig-placed", storage.EndpointSpec{Outpost: &edge})
+	r.placed = mk("rig-placed", storage.EndpointSpec{Outpost: &edge, Choice: storage.AnyOutpost})
 	return r
 }
 
@@ -126,7 +126,7 @@ func TestAPinnedEndpointReadsAsTheServer(t *testing.T) {
 	// Moving the pin to an outpost, and back to the server.
 	ctx := context.Background()
 	edge, off := "edge-a", false
-	moved, err := r.gw.UpdateEndpoint(ctx, "", r.pinned.ID, storage.EndpointPatch{Outpost: &edge}, all, all)
+	moved, err := r.gw.UpdateEndpoint(ctx, "", r.pinned.ID, storage.EndpointPatch{Outpost: &edge, Choice: storage.AnyOutpost}, all, all)
 	if err != nil || moved.PinnedToServer || moved.Outpost == nil || *moved.Outpost != "edge-a" {
 		t.Fatalf("pinned endpoint moved to an outpost = %+v, %v", moved, err)
 	}
@@ -140,12 +140,12 @@ func TestAPinnedEndpointReadsAsTheServer(t *testing.T) {
 		t.Fatalf("endpoint with the pin cleared = %+v, %v", cleared, err)
 	}
 	// An outpost and the server together is a contradiction.
-	if _, err := r.gw.UpdateEndpoint(ctx, "", r.pinned.ID, storage.EndpointPatch{Outpost: &edge, Server: &on}, all, all); !errors.Is(err, storage.ErrEndpointPatchInvalid) {
+	if _, err := r.gw.UpdateEndpoint(ctx, "", r.pinned.ID, storage.EndpointPatch{Outpost: &edge, Choice: storage.AnyOutpost, Server: &on}, all, all); !errors.Is(err, storage.ErrEndpointPatchInvalid) {
 		t.Fatalf("outpost and server together = %v, want ErrEndpointPatchInvalid", err)
 	}
 	// The server token is no outpost an endpoint can be placed on.
 	name := storage.ServerToken
-	if _, err := r.gw.UpdateEndpoint(ctx, "", r.pinned.ID, storage.EndpointPatch{Outpost: &name}, all, all); !errors.Is(err, storage.ErrOutpostNotFound) {
+	if _, err := r.gw.UpdateEndpoint(ctx, "", r.pinned.ID, storage.EndpointPatch{Outpost: &name, Choice: storage.AnyOutpost}, all, all); !errors.Is(err, storage.ErrOutpostNotFound) {
 		t.Fatalf("placing an endpoint on the server name = %v, want ErrOutpostNotFound", err)
 	}
 }

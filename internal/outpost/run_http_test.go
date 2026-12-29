@@ -152,7 +152,7 @@ func (s *httpStack) secret(name, typ string, fields map[string]string) *storage.
 
 func (s *httpStack) attachHTTP(comp, drv, outpostName string, inputs map[string]string) *storage.Endpoint {
 	s.t.Helper()
-	ep, err := s.gw.CreateEndpoint(s.ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpostName, Inputs: inputs,
+	ep, err := s.gw.CreateEndpoint(s.ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpostName, Choice: storage.AnyOutpost, Inputs: inputs,
 		SecretRead: s.all, SecretBind: s.all, CanAdmin: true}, s.all)
 	if err != nil {
 		s.t.Fatalf("attach %s: %v", drv, err)

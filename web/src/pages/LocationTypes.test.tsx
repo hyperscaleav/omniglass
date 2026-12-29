@@ -36,7 +36,7 @@ const catalog: PropertyRow[] = [
 
 const asides = () => document.querySelectorAll("aside[data-blade]");
 
-const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
+const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username: "viewer" }, permissions: ["*:read"], grants: [] };
 
 let current: Server;
@@ -179,7 +179,7 @@ describe("LocationTypes page", async () => {
     expect(root.checked).toBe(false);
   });
 
-  it("edit blade pre-checks the existing allowed_parent_types and saving sends that set", async () => {
+  it("edit blade pre-checks the existing allowed_parent_types and saving sends the changed set", async () => {
     let sent: unknown;
     await mount(admin, {
       "PATCH /location-types/{namespace}/{id}": (req: Req) => {
@@ -202,11 +202,10 @@ describe("LocationTypes page", async () => {
     expect(root.checked).toBe(true);
     expect(campus.checked).toBe(true);
 
+    fireEvent.click(root);
     fireEvent.click(within(blade).getByText("Save"));
     await waitFor(() => expect(sent).toBeTruthy());
-    expect(sent).toHaveProperty("allowed_parent_types");
-    expect(sent).toMatchObject({ allowed_parent_types: expect.arrayContaining(["campus", "root"]) });
-    expect((sent as { allowed_parent_types: string[] }).allowed_parent_types).toHaveLength(2);
+    expect(sent).toEqual({ allowed_parent_types: ["campus"] });
   });
 
   it("read-only blade shows allowed parents by label, with the root sentinel labeled", async () => {
@@ -217,11 +216,10 @@ describe("LocationTypes page", async () => {
       if (!el) throw new Error("no blade yet");
       return el as HTMLElement;
     });
-    // Read-only (the Edit pair is greyed by the lock): wing's set is [campus,
+    // Read-only (a viewer has no Edit): wing's set is [campus,
     // root]. The chip resolves the type name to its label (Campus, not
     // the raw "campus"), and the sentinel renders as "Root", so the two read
     // consistently.
-    expect(((await within(blade).findByLabelText("Edit")) as HTMLButtonElement).disabled).toBe(true);
     expect(await within(blade).findByText("Campus")).toBeTruthy();
     expect(within(blade).getByText("Root")).toBeTruthy();
     expect(within(blade).queryByText("campus")).toBeNull();
@@ -230,10 +228,8 @@ describe("LocationTypes page", async () => {
     expect(within(blade).queryByLabelText("Withdraw floor_area_sqm")).toBeNull();
   });
 
-  // The permission arm of the lock: a custom row a viewer cannot write greys
-  // the Edit / Delete pair in place, each side naming the permission that
-  // would unlock THAT button, instead of hiding the affordances.
-  it("greys Edit and Delete for a viewer on a custom row, each naming its own missing permission", async () => {
+  // A button shows only to someone who can use it (#4229).
+  it("shows a viewer no Edit or Delete on a custom row", async () => {
     await mount(viewer);
     fireEvent.click(screen.getByText("wing"));
     const blade = await waitFor(() => {
@@ -241,12 +237,9 @@ describe("LocationTypes page", async () => {
       if (!el) throw new Error("no blade yet");
       return el as HTMLElement;
     });
-    const editBtn = (await within(blade).findByLabelText("Edit")) as HTMLButtonElement;
-    const deleteBtn = within(blade).getByText("Delete").closest("button") as HTMLButtonElement;
-    expect(editBtn.disabled).toBe(true);
-    expect(deleteBtn.disabled).toBe(true);
-    expect(editBtn.closest(".tooltip")?.getAttribute("data-tip")).toBe("Requires location_type:update");
-    expect(deleteBtn.closest(".tooltip")?.getAttribute("data-tip")).toBe("Requires location_type:delete");
+    expect(await within(blade).findByText("Campus")).toBeInTheDocument();
+    expect(within(blade).queryByLabelText("Edit")).toBeNull();
+    expect(within(blade).queryByText("Delete")).toBeNull();
   });
 
   // The location type is a classifier: its blade carries the declared-property
@@ -440,14 +433,11 @@ describe("LocationTypes page", async () => {
     expect(within(blade).getByText(/Named 1, then 2/)).toBeTruthy();
     fireEvent.click(within(blade).getByLabelText("Edit"));
     fireEvent.click(within(blade).getByLabelText("The platform names locations of this type"));
+    fireEvent.input(within(blade).getByLabelText("Label"), { target: { value: "Decks" } });
     fireEvent.click(within(blade).getByText("Save"));
     await waitFor(() => expect(sent).toBeTruthy());
-    expect(sent).toEqual({
-      label: "Deck",
-      icon: "map-pin",
-      allowed_parent_types: [],
-      update_mask: ["label", "icon", "allowed_parent_types", "name_rule"],
-    });
+    // The mask governs the whole write, so it names every changed field (#4182).
+    expect(sent).toEqual({ label: "Decks", update_mask: ["label", "name_rule"] });
   });
 
   // A rule the server refuses comes back as a 422 naming the reason, and the

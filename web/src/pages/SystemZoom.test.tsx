@@ -912,6 +912,7 @@ describe("the configure tab (#800)", () => {
     fireEvent.click(within(screen.getByTestId("tab-rail")).getByRole("button", { name: "Edit" }));
     const name = await within(face).findByDisplayValue("boardroom");
     fireEvent.input(name, { target: { value: "exec-boardroom" } });
+    fireEvent.input(within(face).getByPlaceholderText("Operator label"), { target: { value: "Exec boardroom" } });
     fireEvent.click(within(screen.getByTestId("tab-rail")).getByRole("button", { name: /save/i }));
     await waitFor(() => {
       expect(within(face).queryByRole("alert")?.textContent ?? "", "save error surfaced").toBe("");

@@ -971,7 +971,7 @@ type Gateway interface {
 	// an owner the reader cannot view is left out, with no count of it.
 	ReportedValues(ctx context.Context, managerID string, limit int, compRead, sysRead scope.Set, only ...ReportedOwner) (ReportedValues, error)
 	ReportedEvents(ctx context.Context, managerID string, window HistoryRange, limit int, compRead, sysRead scope.Set, only ...ReportedOwner) (ReportedEvents, error)
-	ReportedLogs(ctx context.Context, managerID string, window HistoryRange, limit int, filter LogFilter, compRead scope.Set, only ...ReportedOwner) (ReportedLogs, error)
+	ReportedLogs(ctx context.Context, managerID string, window HistoryRange, limit int, filter LogFilter, compRead, sysRead scope.Set, only ...ReportedOwner) (ReportedLogs, error)
 
 	// The outpost tier: the edge runtime's enrollment lifecycle and worklist. An outpost
 	// is fleet-wide (all-scope create/enroll/read, like a user). The claim,
@@ -1128,7 +1128,7 @@ type Gateway interface {
 	// system band). One binding per owner; a nil outpost means the server.
 	// ResolvePlacement is the per-component view down the cascade, the winner
 	// and the bindings it shadows.
-	SetOutpostBinding(ctx context.Context, actorID, kind, owner string, outpost *string, read, action scope.Set, canPlatform bool, use SecretUse) (*OutpostBinding, error)
+	SetOutpostBinding(ctx context.Context, actorID, kind, owner string, outpost *string, may OutpostChoice, read, action scope.Set, canPlatform bool, use SecretUse) (*OutpostBinding, error)
 	DeleteOutpostBinding(ctx context.Context, actorID, kind, owner string, read, action scope.Set, canPlatform bool, use SecretUse) error
 	// ResolveLocationPlacement is a location's effective placement from the
 	// same views routing uses (#3514).
