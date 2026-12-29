@@ -18,9 +18,17 @@
 //     consumed watts;
 //   - the rest of the Gantry arc: the chassis at .1 (cpu in percent, temperature, fan,
 //     PoE milliwatts delivered, the budget used in thousandths) and identity at .5;
+//   - each port's PoE setting (#4168), the arc's port column 3 (1 on, 2 off);
 //   - what the switch knows of its neighbors: LLDP-MIB's lldpRemTable (the peer's
 //     chassis MAC, port and system name per port) and Q-BRIDGE-MIB's dot1qTpFdbTable
 //     (each learned MAC and the port it was seen on).
+//
+// It also has a web API on port 80 behind a login (#4168), the way a managed switch
+// does beside its SNMP agent: a JSON document of the switch and its ports, and a
+// call that turns one port's power on, off or on again after a delay (a cycle). The
+// port's PoE setting is the input its power declaration (portsOf) reads, so
+// turning it off darkens what the port powers, and a component with its own power
+// keeps running.
 //
 // The ports are wired by a fixed rule, so a room's rack is the same every time: the
 // first ports carry the rack's peers in Peers order, each a room peer, the component
@@ -39,15 +47,20 @@
 package gantrypoe
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/sim/behave"
 	"github.com/hyperscaleav/omniglass/sim/component/internal/bind"
 	"github.com/hyperscaleav/omniglass/sim/spec"
 	"github.com/hyperscaleav/omniglass/sim/surface"
+	"github.com/hyperscaleav/omniglass/sim/surface/httpapi"
 	"github.com/hyperscaleav/omniglass/sim/surface/snmp"
 	"github.com/hyperscaleav/omniglass/sim/wire"
 )
@@ -171,8 +184,14 @@ const (
 	pathSerial    = "configuration.device.serial"
 	pathFirmware  = "configuration.firmware.version"
 	pathBudget    = "configuration.poe.budget_mw"
-	pathHostname  = "configuration.network.hostname"
+	// pathCycleDelay is how long a cycle holds a port's power off before it
+	// comes back on by itself, in seconds, as a real switch declares it.
+	pathCycleDelay = "configuration.poe.cycle_delay_s"
+	pathHostname   = "configuration.network.hostname"
 )
+
+// cycleDelay is the switch's declared cycle delay as it starts.
+const cycleDelay = 5
 
 // portPath is a field of the port at index i (port i+1).
 func portPath(i int, field string) string { return fmt.Sprintf("%s.%d.%s", pathPorts, i, field) }
@@ -218,10 +237,14 @@ func portsFor(r Row) []any {
 			// "pulled" while a cable fault holds the cable out of the port
 			// (#3807): the link drops and the peer goes dark.
 			"cable": "in",
-			// "off" while a PoE fault holds the port's power cut (#3807);
-			// poe_capable says whether the component on the port is powered by
+			// "off" while the port's power is cut: a PoE fault holds it (#3807),
+			// the control call sets it, and a cycle sets it until the cycle
+			// ends. poe_capable says whether the component on the port is powered by
 			// the switch at all, by the same rule portsOf declares its power by.
 			"poe": "on", "poe_capable": false,
+			// when a cycle brings the port's power back on (unix seconds), 0
+			// while none is under way.
+			"poe_back_at": 0,
 		}
 		if p, ok := peerAt(i); ok && host != "" {
 			ports[i].(map[string]any)["poe_mw"] = p.DrawMW
@@ -242,7 +265,7 @@ func stateFor(r Row) map[string]any {
 		"configuration": map[string]any{
 			"device":   map[string]any{"serial": "", "model": r.ModelName(), "manufacturer": "Gantry"},
 			"firmware": map[string]any{"version": firmware},
-			"poe":      map[string]any{"budget_mw": budgetMW},
+			"poe":      map[string]any{"budget_mw": budgetMW, "cycle_delay_s": cycleDelay},
 			"network":  map[string]any{"hostname": ""},
 		},
 	}
@@ -265,6 +288,11 @@ func Spec() spec.Spec {
 		}),
 		Interfaces: []wire.Interface{
 			{
+				Name: "http-api", Protocol: "http", Port: 80, APISurface: "gantry-poe",
+				Doc:  wire.Doc{Summary: "Gantry JSON status and port PoE control", Tags: []string{"management", "api"}},
+				Auth: wire.Auth{Type: "basic", DefaultUser: "gantry", DefaultPassword: "gantry", Realm: "Gantry PoE", Enforce: true},
+			},
+			{
 				Name: "snmp", Protocol: "snmp", Port: 161, APISurface: "gantry-poe",
 				Doc:  wire.Doc{Summary: "SNMP monitoring: ports, PoE, LLDP neighbors and the forwarding table", Tags: []string{"monitoring"}},
 				Auth: wire.Auth{Community: "public", RefusedCommunity: "revoked"},
@@ -273,6 +301,10 @@ func Spec() spec.Spec {
 		},
 		State: stateFor(Rows[0]), // the 8, the model the line began as
 		Ports: portsOf(Rows[0]),
+		HTTP: []spec.HTTPRoute{
+			{Match: "GET /switch.json", Summary: "Agent block and each port's PoE setting", Handle: statusRoute},
+			{Match: "POST /api/ports/poe", Summary: "Turn a port's PoE on, off or cycle it, by its name", Example: "{\"port\": \"ge2\", \"state\": \"off\"}\n", Handle: switchRoute},
+		},
 		// Uptime is read-derived: now minus the boot anchor, never a timer.
 		Elapsed: []spec.Elapsed{{Path: pathUptime, Since: pathBootEpoch}},
 		Ticks:   ticks(),
@@ -432,6 +464,8 @@ func ticks() []spec.Tick {
 	for i := range maxPorts() {
 		writes = append(writes, portPath(i, "in_errors"), portPath(i, "out_errors"))
 	}
+	out = append(out, bind.CycleBack("poe_cycle", maxPorts(), portCount,
+		func(i int) string { return portPath(i, "poe") }, func(i int) string { return portPath(i, "poe_back_at") }, nil, nil))
 	return append(out, spec.Tick{
 		Name: "port_errors", Interval: bind.Seconds(30), Writes: writes,
 		Run: func(d spec.Component, c spec.TickContext) []surface.Change {
@@ -551,6 +585,9 @@ func portTable(d spec.Component) surface.Subtree {
 			col(ifXColumn(15), surface.KindGauge32, at(d, "", func(p port) uint { return uint(p.speedMbps()) })),
 			col(arcColumn(1), surface.KindInteger, at(d, "", func(p port) int { return p.powerMW() })),
 			col(arcColumn(2), surface.KindCounter32, at(d, "", func(p port) uint { return uint(p.inErrors + p.outErrs) })),
+			// The port's PoE setting, 1 while it is set to give power and 2
+			// while it is not (#4168), whether or not anything is plugged in.
+			col(arcColumn(3), surface.KindInteger, at(d, "", func(p port) int { return status(spec.String(d, portPath(p.index, "poe")) == "on") })),
 		},
 	}.Subtree()
 }
@@ -601,4 +638,91 @@ func neighborOIDs(d spec.Component) []surface.OID {
 		}
 	}
 	return out
+}
+
+// document is the JSON a switch publishes: an agent block and each port with
+// whether its PoE is on. The keys are pinned by their tags.
+type document struct {
+	Agent struct {
+		Model        string `json:"Model"`
+		SerialNumber string `json:"SerialNumber"`
+		Version      string `json:"Version"`
+		Uptime       int64  `json:"Uptime"`
+	} `json:"Agent"`
+	Ports []documentPort `json:"Ports"`
+}
+
+type documentPort struct {
+	Name string `json:"Name"`
+	PoE  int    `json:"PoE"`
+}
+
+// statusRoute is the document the control face reads: the switch's identity
+// and each port by its name with whether its power is on (1) or off (0).
+func statusRoute(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
+	var doc document
+	doc.Agent.Model, doc.Agent.SerialNumber, doc.Agent.Version = spec.String(d, pathModel), spec.String(d, pathSerial), spec.String(d, pathFirmware)
+	doc.Agent.Uptime = spec.Int64(d, pathUptime)
+	doc.Ports = make([]documentPort, portCount(d))
+	for i := range doc.Ports {
+		on := 0
+		if spec.String(d, portPath(i, "poe")) == "on" {
+			on = 1
+		}
+		doc.Ports[i] = documentPort{Name: spec.String(d, portPath(i, "name")), PoE: on}
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(doc)
+	return spec.HTTPResponse{ContentType: "application/json", Body: buf.Bytes()}
+}
+
+// ack is the answer to a switch: the port and the state as the request
+// named them.
+type ack struct {
+	OK    bool   `json:"ok"`
+	Port  any    `json:"port"`
+	State string `json:"state"`
+}
+
+// cycleWord is the state that cuts a port and brings it back by itself.
+const cycleWord = "cycle"
+
+// states are what a request may ask a port's PoE for.
+var states = []string{"on", "off", cycleWord}
+
+// switchRoute turns a port's PoE on or off, or cycles it, by the port's name. A
+// name the switch does not have names no port and the write is refused, as is a
+// state outside the list. A refused request changes nothing, and a body that is
+// not a JSON object is refused as one. A cycle cuts the port now and marks when
+// it comes back (the poe_cycle tick); an on or off ends any cycle under way.
+func switchRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
+	if r.Body == nil && len(bytes.TrimSpace(r.Raw)) > 0 {
+		return httpapi.Unreadable()
+	}
+	index := ""
+	if want, named := r.Body["port"]; named {
+		for i := range portCount(d) {
+			if spec.String(d, portPath(i, "name")) == fmt.Sprint(want) {
+				index = strconv.Itoa(i)
+				break
+			}
+		}
+	}
+	path := fmt.Sprintf("%s.%s.poe", pathPorts, index)
+	state := httpapi.FieldText(r.Body["state"])
+	if !slices.Contains(states, state) {
+		return httpapi.Reject(httpapi.Invalid{Path: path, Value: state, Enum: states})
+	}
+	if index == "" {
+		return httpapi.MutationFailed(httpapi.FailedMutation{Path: path, Error: fmt.Sprintf("setting %q: segment 2 (\"\"): \"\" is not an integer index", path)})
+	}
+	next, until := bind.CycleNext(state, cycleWord, d.Now(), time.Duration(spec.Int64(d, pathCycleDelay))*time.Second)
+	field := func(f string) string { return fmt.Sprintf("%s.%s.%s", pathPorts, index, f) }
+	if err := d.WriteMany(surface.Change{Path: path, Value: next}, surface.Change{Path: field("poe_back_at"), Value: until}); err != nil {
+		return spec.Failure(500, err.Error())
+	}
+	return spec.HTTPResponse{ContentType: "application/json", Body: httpapi.Spaced(ack{true, r.Body["port"], state})}
 }

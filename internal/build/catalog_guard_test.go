@@ -77,6 +77,10 @@ func TestTestsDoNotBorrowTheSeedCatalog(t *testing.T) {
 		// ferrite-pdu-api driver's rendered requests, so naming the shipped
 		// product is what it tests (#1653).
 		"internal/seed/ferrite_pdu_driver_test.go": true,
+		// Turns a simulated Gantry switch's ports on and off with the shipped
+		// gantry-poe-api driver's rendered requests, so naming the shipped
+		// product is what it tests (#4168).
+		"internal/seed/gantry_poe_driver_test.go": true,
 		// Drives the shipped recording service driver against its simulated
 		// service; a driver is named for its product, so the product id is
 		// in the name it loads (#1363).

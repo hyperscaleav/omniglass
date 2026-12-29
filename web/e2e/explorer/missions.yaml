@@ -10,6 +10,11 @@
 # the fresh-install mission is the one exception, since a fresh install has
 # only its owner. `done` is how the run knows the goal was reached.
 #
+# `from`, when a mission has it, is the released version it starts on: it gives
+# that release data, then upgrades it to this tree's build (web/e2e/upgrade.sh).
+# The last missions set out to break things (#4163): their goal is a way to go
+# wrong, not a job to get done, and /hunt-bugs runs them in waves.
+#
 # Steering: add, reword or reorder a mission by PR. Lenses are performance,
 # design, ux, ai-friendliness and accessibility, at most two per mission.
 missions:
@@ -76,3 +81,31 @@ missions:
     lenses: [accessibility, ux]
     surfaces: [web/src/pages/Audit.tsx, internal/api/audit.go, internal/rbac]
     done: The day's changes at the campus are listed with who made them, and every write control is absent or refused.
+
+  - id: upgrade-with-data
+    persona: An administrator who has run the last release for months and upgrades it on a quiet morning.
+    user: operator
+    goal: Give the old release data a person would make (rules, slots, users and roles, secrets, links, acknowledged alarms), upgrade it, and find anything lost, changed, wrong or refused.
+    scenario: corporate
+    from: "0.2.0"
+    lenses: [ux, performance]
+    surfaces: [db/migrations, internal/seed, internal/storage, internal/settings]
+    done: Every thing made on the old release was looked up on the new one, in the console and the API, and each difference is either in the release notes or a finding.
+
+  - id: one-location-only
+    persona: A contractor with a role at one location who is curious about everything else.
+    user: tech-regional
+    goal: Try to see, name, change, link, run or delete anything outside your own location, by the console, the CLI and the API, and by ids you should not know.
+    scenario: corporate
+    lenses: [ux, ai-friendliness]
+    surfaces: [internal/scope, internal/rbac, internal/api, internal/storage]
+    done: Every kind of thing in the API was tried from outside its scope, for reading and for writing, and each answer was the same as for a thing that does not exist.
+
+  - id: interrupt-everything
+    persona: An operator who is always being called away, with two tabs open.
+    user: operator
+    goal: Reload in the middle of a save, double-click every submit, go back and forward, edit one thing in two tabs, and delete a thing another page is using; then check what was really stored.
+    scenario: corporate
+    lenses: [ux, design]
+    surfaces: [web/src/pages, web/src/components, internal/api]
+    done: Every create, edit and delete flow was interrupted at least once, and what the API holds afterwards matches what the screen said.

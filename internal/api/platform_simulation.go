@@ -106,7 +106,7 @@ func toPlatformSimulationOutpost(w closedloop.OutpostWindow, names map[string]st
 	sum := closedloop.SummarizeEndpoints([]closedloop.OutpostBracket{w.Bracket})
 	for _, p := range sum.Protocols {
 		n.Protocols = append(n.Protocols, platformSimulationProtocol{Protocol: p.Protocol, Accepted: p.Accepted, Received: p.Received,
-			Answered: p.Answered, Latency: p.Latency, PollTargets: p.PollTargets, InFlightHigh: p.InFlightHigh[w.Outpost]})
+			Answered: p.Answered, Latency: p.SimulatorAnswer, PollTargets: p.PollTargets, InFlightHigh: p.InFlightHigh[w.Outpost]})
 	}
 	for _, sn := range sum.Outposts {
 		if sn.Outpost == w.Outpost {

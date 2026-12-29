@@ -222,7 +222,7 @@ func (UnimplementedGateway) PlatformGuest(context.Context) (*User, error) {
 func (UnimplementedGateway) GuestEnabled(context.Context) (bool, error)      { return false, nil }
 func (UnimplementedGateway) TrimSessions(context.Context, string, int) error { return nil }
 func (UnimplementedGateway) ListRoles(context.Context) ([]Role, error)       { return nil, nil }
-func (UnimplementedGateway) ListAuditLog(context.Context, AuditFilter) ([]AuditEntry, error) {
+func (UnimplementedGateway) ListAuditLog(context.Context, AuditFilter, scope.Set) ([]AuditEntry, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) WriteAuthEventFor(context.Context, string, string, string, string) error {
@@ -1488,6 +1488,10 @@ func (UnimplementedGateway) ResolveRecordOwners(context.Context, map[string][]Id
 	return nil, nil
 }
 func (UnimplementedGateway) SettleRecordValues(context.Context) error { return nil }
+func (UnimplementedGateway) PruneUnmatchedRecords(context.Context, time.Time, int) (int64, error) {
+	return 0, nil
+}
+
 func (UnimplementedGateway) PruneRecords(context.Context, time.Time, int) (int64, error) {
 	return 0, nil
 }

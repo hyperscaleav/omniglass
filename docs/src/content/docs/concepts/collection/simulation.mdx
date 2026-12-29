@@ -400,6 +400,9 @@ loss.
 The outpost tallies http, snmp and tcp reachability requests. Its held sessions and streams are
 not tallied, so their side of the bracket is the simulator's alone.
 
+The same tally carries how long the outpost's poll runs took, per protocol, which the scale lab's
+[speed check](/developer/contributing/lab/measuring/#checking-against-the-baseline) reads.
+
 ### In the outpost's own process
 
 `omniglass outpost run --simulate` runs the same simulator inside the outpost's process, the two side
@@ -583,7 +586,10 @@ switched on. Every other product uses the defaults. So:
 - **A pulled cable** sets one port's `cable` input to `pulled`. The port loses its link, and the device on
   it stops answering. If the port powered that device, it loses power too.
 - **PoE off** sets one port's `poe` input to `off`. The port sends no power, the device on it goes dark,
-  and then the port loses its link.
+  and then the port loses its link. The Gantry switch's web API sets the same input (#4168): `POST
+  /api/ports/poe` with a port name and a state of `on`, `off` or `cycle`, behind the switch's login. A
+  cycle turns the port off and back on by itself after 5 s. A device with its own power, such as the
+  codec, keeps running through all of it.
 - **A component held off** has no power. An operator's unplug, a scripted problem and a lock-up all hold a
   component off. A switch held off stops powering its PoE devices. A PDU held off stops feeding everything
   on its outlets, and when it comes back each of them stays dark for its boot first. A device the switch

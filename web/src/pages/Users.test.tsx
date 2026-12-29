@@ -6,6 +6,7 @@ import { useMe, type Me } from "../lib/auth";
 import { Show } from "solid-js";
 import { uuidFor } from "../lib/testids";
 import { answerConfirms } from "../lib/confirm.testkit";
+import { comeBack } from "../testing/tab";
 import { serve, reply, type Server, type Table, type Req } from "../testing/server";
 
 // The Users page is a config over the shared FlatList: a directory row per
@@ -519,5 +520,127 @@ describe("edit as a URL fact", () => {
     const line = await screen.findByText("sso: sign-in refused");
     expect(line.tagName).toBe("CODE");
     expect(line.closest("p")?.textContent).not.toContain("`");
+  });
+});
+
+// Access an admin has staged is theirs until Save or Cancel (#4192): switching
+// browser tabs reads the user again, and Save then closed with nothing sent.
+describe("staged access and a tab switch", () => {
+  const alice = uuidFor("u-alice");
+  const adminGrant = seed[0].grants![0];
+  const roles = [{ id: uuidFor("r-viewer"), name: "viewer", label: "Viewer", permissions: [] }, { id: uuidFor("r-operator"), name: "operator", label: "Operator", permissions: [] }];
+
+  // The server keeps alice's grants, so a grant sent is a grant stored.
+  async function editAlice() {
+    window.history.pushState({}, "", `/?u=${alice}&edit=1`);
+    let grants: User["grants"] = [adminGrant];
+    const store = (g: User["grants"]) => { grants = g; };
+    const m = await mount({
+      over: {
+        "/roles": { roles, permission_universe: [] },
+        "/users/{id}": (req: Req) => ({ ...seed.find((u) => u.id === req.params.id)!, grants }),
+        "POST /users/{id}/grants": (req: Req) => {
+          const b = req.body as { role: string };
+          const g = { id: uuidFor(`g-${b.role}`), role: roles.find((r) => r.id === b.role)!.name, scope_kind: "all" };
+          store([...grants, g]);
+          return reply(g, 201);
+        },
+        "DELETE /users/{id}/grants/{grant}": (req: Req) => {
+          store(grants.filter((g) => g.id !== req.params.grant));
+          return reply(null, 204);
+        },
+      },
+    });
+    await waitFor(() => expect(screen.getByText("Save")).toBeTruthy());
+    return { ...m, store, held: () => grants.map((g) => g.role) };
+  }
+  const stage = (role: string) => {
+    const box = screen.getByRole("combobox", { name: "Add a grant" });
+    for (const v of [role, "all"]) {
+      fireEvent.input(box, { target: { value: v } });
+      fireEvent.keyDown(box, { key: "Enter" });
+    }
+  };
+  const save = async (server: Server) => {
+    fireEvent.click(screen.getByText("Save"));
+    await server.settle();
+    await waitFor(() => expect(screen.queryByText("Save")).toBeNull());
+  };
+
+  it("saves a staged grant after a tab switch, with nobody else changing anything", async () => {
+    const { server, held } = await editAlice();
+    stage("operator");
+    await comeBack(server);
+    expect(screen.getByLabelText("Remove staged operator @ all")).toBeTruthy();
+    await save(server);
+    expect(held()).toEqual(["admin", "operator"]);
+  });
+
+  it("takes a grant away after a tab switch, though someone else added one", async () => {
+    const { server, held, store } = await editAlice();
+    fireEvent.click(screen.getByLabelText("Remove admin @ all"));
+    store([adminGrant, { id: uuidFor("g-v"), role: "viewer", scope_kind: "all" }]);
+    await comeBack(server);
+    expect(screen.getByLabelText("Restore admin @ all")).toBeTruthy();
+    expect(screen.getByLabelText("Remove viewer @ all")).toBeTruthy();
+    await save(server);
+    expect(held()).toEqual(["viewer"]);
+  });
+
+  it("does not send a staged grant someone else has stored, and sends the rest", async () => {
+    const { server, held, store } = await editAlice();
+    stage("operator");
+    stage("viewer");
+    store([adminGrant, { id: uuidFor("g-o"), role: "operator", scope_kind: "all" }]);
+    await comeBack(server);
+    await save(server);
+    expect(server.callsTo("POST", `/users/${alice}/grants`).map((c) => c.body)).toEqual([{ role: uuidFor("r-viewer"), scope_kind: "all" }]);
+    expect(held()).toEqual(["admin", "operator", "viewer"]);
+  });
+
+  it("does not send the removal of a grant that is already gone, and closes as done", async () => {
+    const { server, held, store } = await editAlice();
+    fireEvent.click(screen.getByLabelText("Remove admin @ all"));
+    store([]);
+    await comeBack(server);
+    await save(server);
+    expect(server.callsTo("DELETE", `/users/${alice}/grants/${adminGrant.id}`)).toEqual([]);
+    expect(held()).toEqual([]);
+  });
+
+  it("stays open, says why and keeps what is staged when the server refuses", async () => {
+    const { server } = await editAlice();
+    server.set("POST /users/{id}/grants", reply({ status: 409, title: "Conflict", detail: "that grant already exists" }, 409));
+    stage("operator");
+    await comeBack(server);
+    fireEvent.click(screen.getByText("Save"));
+    await server.settle();
+    expect(screen.getAllByText(/that grant already exists/).length).toBeGreaterThan(0);
+    expect(screen.getByText("Save")).toBeTruthy();
+    expect(screen.getByLabelText("Remove staged operator @ all")).toBeTruthy();
+  });
+
+  it("Cancel drops what is staged, and it does not come back on the next edit", async () => {
+    const { server } = await editAlice();
+    stage("operator");
+    await comeBack(server);
+    fireEvent.click(screen.getByText("Cancel"));
+    expect(screen.queryByText(/operator @ all/)).toBeNull();
+    fireEvent.click(screen.getByLabelText("Edit"));
+    expect(screen.queryByLabelText("Remove staged operator @ all")).toBeNull();
+  });
+
+  // What was picked while the save was on its way would close with the form.
+  it("holds the form still while it saves", async () => {
+    const { server } = await editAlice();
+    stage("operator");
+    let answer = (_: Response) => {};
+    server.set("POST /users/{id}/grants", () => new Promise<Response>((r) => { answer = r; }));
+    fireEvent.click(screen.getByText("Save"));
+    await waitFor(() => expect(server.callsTo("POST", `/users/${alice}/grants`)).toHaveLength(1));
+    expect(screen.getByRole("combobox", { name: "Add a grant", hidden: true }).closest("[inert]")).toBeTruthy();
+    answer(reply({ id: uuidFor("g-x"), role: "operator", scope_kind: "all" }, 201));
+    await waitFor(() => expect(screen.queryByText("Save")).toBeNull());
+    expect(document.querySelector("aside[data-blade] [inert]")).toBeNull();
   });
 });

@@ -76,6 +76,7 @@ type retentionStore interface {
 	PruneAssistantConversations(ctx context.Context, before time.Time, limit int) (int64, error)
 	PruneEndedInstances(ctx context.Context, before time.Time, limit int) (int64, error)
 	PruneRecords(ctx context.Context, before time.Time, limit int) (int64, error)
+	PruneUnmatchedRecords(ctx context.Context, before time.Time, limit int) (int64, error)
 }
 
 // retentionLane is one thing a pass prunes to one window: a sample lane, or a
@@ -136,6 +137,9 @@ func retentionLanes(store retentionStore, w settings.RetentionSettings, override
 			}})
 		}
 	}
+	// The unmatched records not heard for their time to live (#3773). Ahead of
+	// the record lane, whose window is longer.
+	lanes = append(lanes, retentionLane{"unmatched_record", w.UnmatchedRecordDays, store.PruneUnmatchedRecords})
 	// The records no link ever named, not heard for as long as their values
 	// are kept, with all they sent.
 	lanes = append(lanes, retentionLane{"record", max(w.MetricDays, w.PropertyDays), store.PruneRecords})

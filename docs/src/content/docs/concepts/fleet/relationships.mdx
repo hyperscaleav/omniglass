@@ -382,7 +382,14 @@ each key and value, with how many times it was heard, when it was first and last
 values it carried. Each row also says which type would match it, in `relationship_type`: `manages`, or
 `schedules` for a booking service's records. That is the type its driver gives for the record's key, and
 the type to make with `POST /relationships`. A service keeps at most 1,024 of them, dropping the one
-heard least recently first, and one not heard for seven days goes.
+heard least recently first.
+
+A record also leaves the list once it has not been heard for seven days (the
+[`retention.unmatched_record_days` setting](/admin-guide/values/settings/#how-long-data-is-kept)). The server
+checks this every hour, so it happens even when the whole service has gone quiet. A record that sent nothing
+that is stored is then gone entirely. What a record did send is kept
+[as any history is](#who-reported-a-value-and-what-it-is-about), and if the record is heard again it is back
+on the list.
 
 `GET /components/{name}/unmatched` lists them (`omniglass component unmatched list`). Only someone who
 may update the service sees the list, so it needs `component:update` on the service. Making a
@@ -506,7 +513,8 @@ clear. Alarms already closed stay in the history as they were
 **Two records can be about one component.** Each is a source of its own. End one relationship, and the other
 record's value is the current one.
 
-**A record nobody ever linked** goes, with everything it sent, once the service has not reported it for as long
+**A record nobody ever linked** leaves the [unmatched list](#unmatched-records) after seven quiet days, but
+its history stays. It goes, with everything it sent, once the service has not reported it for as long
 as metrics or properties are kept, whichever is longer
 ([how long data is kept](/admin-guide/values/settings/#how-long-data-is-kept)). Anything that is linked, or once was, keeps what any
 component keeps.
@@ -676,7 +684,8 @@ down. **Remove** is at the foot, on the page of the component that relies on the
 
 An unmatched row is a record the managing component reports that is linked to nothing. It reads by what the service
 says the thing is, such as its model, or by the record's ID when the service says nothing. It is here because the
-record is all Omniglass knows about the thing. It is kept for seven days after it was last heard. Unmatched records
+record is all Omniglass knows about the thing. It is listed for seven days after it was last heard, unless you change
+[that setting](#unmatched-records). Unmatched records
 show only to someone who may update the managing component (`component:update`), in the console, the API and the CLI.
 
 Its side panel has the record, how many times it was heard, when it was first and last heard,
@@ -970,8 +979,6 @@ generated from them.
   that name.
 - **Both sides must write a value the same way.** The match does not turn `01-23-45` into `01:23:45`. The MAC
   address property only takes lowercase pairs with colons.
-- **How long an unmatched record is kept is not a setting of its own.** It follows the metric and property
-  retention ([#3773](https://github.com/hyperscaleav/omniglass/issues/3773)).
 - **Values stored before version 0.3.0 may not name their record.** Metrics do where the service only ever had
   one relationship to the component. Properties, events and log lines do not. Purging a wrong relationship
   leaves those older ones on the component.

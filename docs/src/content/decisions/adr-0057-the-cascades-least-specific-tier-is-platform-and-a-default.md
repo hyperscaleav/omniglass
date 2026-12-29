@@ -64,6 +64,8 @@ summary: "The cascade's least-specific **binding** tier is renamed `global` to *
   (freezing the AAD at the legacy string, a Go-side re-seal backfill, or a reveal-time fallback) buys
   compatibility nothing currently needs at the price of a permanent legacy branch. Recorded here rather than
   discovered later by a reader.
+- **Amended (#4209):** `platform:create`, `platform:update` and `platform:delete` count only from a grant over the
+  whole install ([ADR-4209](/developer/architecture/decisions/adr-4209/)).
 - **Amends:** [ADR-0033](/developer/architecture/decisions/adr-0033/),
   [ADR-0034](/developer/architecture/decisions/adr-0034/),
   [ADR-0035](/developer/architecture/decisions/adr-0035/), and

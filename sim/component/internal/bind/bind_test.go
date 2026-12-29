@@ -9,6 +9,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/component/internal/bind"
 	"github.com/hyperscaleav/omniglass/sim/spec"
 	"github.com/hyperscaleav/omniglass/sim/spec/spectest"
+	"github.com/hyperscaleav/omniglass/sim/surface"
 )
 
 const input = "status.display.input"
@@ -150,5 +151,72 @@ func TestNVPRoomReadsTheComponentsStateAndReportsItsChanges(t *testing.T) {
 	}
 	if len(f.Writes) != 0 || spec.String(f, "status.video.input") != "dp1" {
 		t.Fatalf("the surface wrote to the device itself: %+v", f.Writes)
+	}
+}
+
+// A cycle cuts a thing now and marks when it comes back (CycleNext): on and
+// off write that state and no mark, and the cycle word writes off with the
+// mark the delay ahead.
+func TestCycleNextCutsNowAndMarksTheReturn(t *testing.T) {
+	now := time.Unix(1000, 0)
+	for _, tc := range []struct {
+		state string
+		next  string
+		until int64
+	}{
+		{"on", "on", 0}, {"off", "off", 0}, {"cycle", "off", 1005},
+	} {
+		next, until := bind.CycleNext(tc.state, "cycle", now, 5*time.Second)
+		if next != tc.next || until != tc.until {
+			t.Errorf("CycleNext(%q) = %q, %d; want %q, %d", tc.state, next, until, tc.next, tc.until)
+		}
+	}
+	if next, until := bind.CycleNext("reboot", "reboot", now, 5*time.Second); next != "off" || until != 1005 {
+		t.Errorf("CycleNext with the word reboot = %q, %d, want off, 1005", next, until)
+	}
+}
+
+// CycleBack brings back only the thing whose mark has passed, ends its mark,
+// leaves the others alone, and a thing switched off by hand after the cycle
+// (its mark ended) stays off.
+func TestCycleBackReturnsOnlyWhatsMarkHasPassed(t *testing.T) {
+	state := func(i int) string { return "status.items." + string(rune('0'+i)) + ".state" }
+	until := func(i int) string { return "status.items." + string(rune('0'+i)) + ".until" }
+	count := func(spec.Component) int { return 3 }
+	tick := bind.CycleBack("cycle_back", 3, count, state, until, []string{"status.extra"},
+		func(_ spec.Component, _ spec.TickContext, i int) []surface.Change {
+			return []surface.Change{{Path: "status.extra", Value: i}}
+		})
+	if tick.Interval != time.Second || tick.Name != "cycle_back" {
+		t.Fatalf("tick = %+v, want every second", tick)
+	}
+	want := map[string]bool{"status.extra": true}
+	for i := range 3 {
+		want[state(i)], want[until(i)] = true, true
+	}
+	if len(tick.Writes) != len(want) {
+		t.Fatalf("writes = %v, want %v", tick.Writes, want)
+	}
+	for _, w := range tick.Writes {
+		if !want[w] {
+			t.Errorf("writes name %q, want only the state, mark and extra paths", w)
+		}
+	}
+	items := make([]any, 3)
+	for i := range items {
+		items[i] = map[string]any{"state": "off", "until": 0}
+	}
+	items[1].(map[string]any)["until"] = 1005
+	f := spectest.NewFake(spec.Spec{Name: "bound", State: map[string]any{"status": map[string]any{"items": items}}}, "")
+	if got := tick.Run(f, spec.TickContext{Now: time.Unix(1004, 0)}); len(got) != 0 {
+		t.Fatalf("before the mark the tick wrote %+v, want nothing", got)
+	}
+	got := tick.Run(f, spec.TickContext{Now: time.Unix(1005, 0)})
+	wrote := map[string]any{}
+	for _, ch := range got {
+		wrote[ch.Path] = ch.Value
+	}
+	if wrote[state(1)] != "on" || wrote[until(1)] != int64(0) || wrote["status.extra"] != 1 || len(wrote) != 3 {
+		t.Errorf("at the mark the tick wrote %v, want item 1 on with its mark ended and its extra change, and nothing else", wrote)
 	}
 }
