@@ -17,4 +17,4 @@ refs: [4253, 2877, 1630]
   hide a command that worked. Holding a refused command until its window closed was rejected: nothing
   that could arrive would change the answer. A command on an outlet the reads no longer find, which
   the component refuses, now fails where it used to time out
-  ([ADR-2877](/architecture/decisions/adr-2877/) point 9).
+  ([ADR-2877](/developer/architecture/decisions/adr-2877/) point 9).
