@@ -33,4 +33,4 @@ refs: [4178, 3520, 2829]
   extender document changed their spacing and kept their values. One note no interface serves was renamed
   (`status.sim.net_event` is now `status.sim.uplink_event`).
 - **Web pages:** the VRoom's page is unchanged. It is still a Go template, in `sim/profile/page/kestrelvroom`,
-  and its profile names it. Where a profile's own page would live is not decided here (#3520).
+  and its profile names it. A later step puts a page's HTML and CSS in the profile itself, with no script of its own (#3520).
