@@ -89,6 +89,7 @@ func TestARuleSavedWithTheOldPortListRaisesTheSameAlarms(t *testing.T) {
 		`instance in component?.dependent_ports`:                                   `instance in component.connection_ports.network.source`,
 		`instance in component . dependent_ports && value != "x"`:                  `instance in component.connection_ports.network.source && value != "x"`,
 		`instance in component["dependent_ports"]`:                                 `instance in component.connection_ports.network.source`,
+		"instance in component[`dependent_ports`]":                                 `instance in component.connection_ports.network.source`,
 		`len(component.dependent_ports) > 0 || "ge1" in component.dependent_ports`: `len(component.connection_ports.network.source) > 0 || "ge1" in component.connection_ports.network.source`,
 		`value == "dependent_ports"`:                                               `value == "dependent_ports"`,
 	}

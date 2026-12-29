@@ -263,6 +263,10 @@ func TestALinkShowsPoEOnceThePortSaysItGivesPower(t *testing.T) {
 	same(t, "to a reader who cannot open the switch", carries(scope.Set{IDs: []string{r.ids["cam-r"]}}), "network both from")
 	power(0)
 	same(t, "once it stops", carries(all), "network both from")
+	power(4.5)
+	same(t, "once it gives power again", carries(all), "network both from", "poe forward from")
+	r.exec(t, `delete from endpoint where component = $1::uuid`, r.ids["sw-r"])
+	same(t, "once nothing reads the switch", carries(all), "network both from")
 	same(t, "what is stored", textRows(t, connectDSN(t, r.dsn), `select protocol from connection_relationship_protocol`), "network")
 }
 

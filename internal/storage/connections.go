@@ -512,6 +512,7 @@ func (p *PG) fillConnections(ctx context.Context, q querier, rels []*Relationshi
 			coalesce((select n.value from metric_series s cross join lateral (`+metricNewestSQL("s.id", lane)+`) n
 				where s.owner_id = a.component and s.owner_kind = 'component' and s.instance = a.port and s.provenance = 'observed'
 				  and s.metric_type_id = (select t.id from metric_type_in_effect() t where t.name = $4)
+				  and `+observerLiveSQL("s.instance", "s.source", "s.upstream_component_id", "s.record_id", "n.ts", "'component'", "a.component", "$5", "$4", "$6")+`
 				order by n.ts desc, n.id desc limit 1), 0) > 0
 		from unnest($1::uuid[], $2::text[]) with ordinality a(component, port, ord)`,
 		comps, ports, PortLinkKey, poe.FactKey, transportNames(), nativeKeys())
