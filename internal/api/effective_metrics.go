@@ -19,27 +19,29 @@ import (
 // a non-disclosing 404.
 
 type effectiveMetricBody struct {
-	MetricTypeName string               `json:"metric_type_name" doc:"The catalog metric name"`
-	MetricTypeID   string               `json:"metric_type_id" doc:"The catalog metric's uuid, the stable form of metric_type_name"`
-	Label          string               `json:"label,omitempty" doc:"The metric's human label; omitted when unset"`
-	DataType       string               `json:"data_type" doc:"The numeric value type, from the metric catalog"`
-	Unit           *string              `json:"unit,omitempty" doc:"The display unit of the series (ms, dB, percent), from the metric catalog; omitted when the type names none"`
-	Required       bool                 `json:"required" doc:"Whether the contract requires the metric; always false off-contract"`
-	IsSampled      bool                 `json:"is_sampled" doc:"True when the series holds an observed or calculated sample"`
-	FromContract   bool                 `json:"from_contract" doc:"True when the owner's classifier declares the metric; false for a series landing directly on the owner"`
-	DefaultValue   json.RawMessage      `json:"default_value,omitempty" doc:"The contract default; omitted when the contract sets none"`
-	SampleValue    json.RawMessage      `json:"sample_value,omitempty" doc:"The series' latest sample; omitted when none has arrived"`
-	Value          json.RawMessage      `json:"value,omitempty" doc:"The effective value: the latest sample, or the contract default until one arrives"`
-	SourceRule     string               `json:"source_rule,omitempty" required:"false" doc:"The calc rule the latest sample was derived by, by the name it was written under; absent for any other sample"`
-	SourceRuleID   string               `json:"source_rule_id,omitempty" required:"false" doc:"That calc rule's uuid, the stable form of source_rule"`
-	Instance       string               `json:"instance" doc:"The instance the shown sample came from: which value of the metric it is (a port, a channel), empty for the owner's own value and when nothing is sampled"`
-	Source         string               `json:"source" doc:"Who observed the shown sample (ADR-2877): the endpoint whose task collected it, the sender a push named, or <component>/<endpoint> for a fanned value; empty for a calculated sample and when nothing is sampled"`
-	InstanceCount  int                  `json:"instance_count" doc:"How many live instances of the metric hold a sample on this owner (a deleted endpoint's frozen reading, a missing or ended table row are not counted); the shown sample is the newest of them. 0 when nothing live is sampled"`
-	MissingCount   int                  `json:"missing_count" doc:"How many of the metric's table rows on this owner are missing: a complete read of their table no longer saw them, and they have not yet ended (ADR-2877). Not counted in instance_count, and never the shown sample"`
-	ValueOrigin    *valueOriginBody     `json:"value_origin,omitempty" required:"false" doc:"Where the shown value came from (#2864): the calc rule that derived it, the driver, poll and endpoint that read it, the managing component it was fanned out through, or the contract default standing in; absent when the metric has no value"`
-	Instances      []metricInstanceBody `json:"instances,omitempty" required:"false" doc:"Each instance's latest sample with its presence: the live ones newest first, then the missing, then the ended; present when there is more than one or any is not live, so a metric with one live instance carries none"`
-	Observers      []observerBody       `json:"observers,omitempty" required:"false" doc:"Each live observer's latest sample of each live instance, newest first (ADR-2877: two endpoints reading one value are two observers of one instance, and the shown sample is the newest of them); present only when some instance has more than one live observer"`
-	ObservedAt     *time.Time           `json:"observed_at,omitempty" required:"false" doc:"When the shown value was last observed: the time of the shown sample, since a metric stores every reading. Absent when nothing is sampled, so a contract default standing in carries none"`
+	MetricTypeName     string               `json:"metric_type_name" doc:"The catalog metric name"`
+	MetricTypeID       string               `json:"metric_type_id" doc:"The catalog metric's uuid, the stable form of metric_type_name"`
+	Label              string               `json:"label,omitempty" doc:"The metric's human label; omitted when unset"`
+	DataType           string               `json:"data_type" doc:"The numeric value type, from the metric catalog"`
+	Unit               *string              `json:"unit,omitempty" doc:"The display unit of the series (ms, dB, percent), from the metric catalog; omitted when the type names none"`
+	Required           bool                 `json:"required" doc:"Whether the contract requires the metric; always false off-contract"`
+	IsSampled          bool                 `json:"is_sampled" doc:"True when the series holds an observed or calculated sample"`
+	FromContract       bool                 `json:"from_contract" doc:"True when the owner's classifier declares the metric; false for a series landing directly on the owner"`
+	DefaultValue       json.RawMessage      `json:"default_value,omitempty" doc:"The contract default; omitted when the contract sets none"`
+	SampleValue        json.RawMessage      `json:"sample_value,omitempty" doc:"The series' latest sample; omitted when none has arrived"`
+	Value              json.RawMessage      `json:"value,omitempty" doc:"The effective value: the latest sample, or the contract default until one arrives"`
+	SourceRule         string               `json:"source_rule,omitempty" required:"false" doc:"The calc rule the latest sample was derived by, by the name it was written under; absent for any other sample"`
+	SourceRuleID       string               `json:"source_rule_id,omitempty" required:"false" doc:"That calc rule's uuid, the stable form of source_rule"`
+	CalculatedAt       *time.Time           `json:"calculated_at,omitempty" required:"false" doc:"When the calc rule last worked out the shown value (#4268). A calculated value is stored only when it moves, so this advances while the value stands still, about every 25 minutes or sooner; a rule over a closed window (previous month) runs again only when the window rolls over. Absent when no calc rule gives the shown value, and when the rule's last run gave no value"`
+	CalculationProblem string               `json:"calculation_problem,omitempty" required:"false" enum:"failing,no_members,stale_input,missing_input,overdue,not_running" doc:"Why the calculated shown value may no longer be true (#4268): its rule's last run failed (failing), the system has no member to read (no_members), an input was not seen for an hour and was left out (stale_input), an input has no value (missing_input), the rule has not run for an hour though it was due (overdue), or the rule is off, unbound or deleted (not_running). Absent when nothing is wrong. The rule's state says which input"`
+	Instance           string               `json:"instance" doc:"The instance the shown sample came from: which value of the metric it is (a port, a channel), empty for the owner's own value and when nothing is sampled"`
+	Source             string               `json:"source" doc:"Who observed the shown sample (ADR-2877): the endpoint whose task collected it, the sender a push named, or <component>/<endpoint> for a fanned value; empty for a calculated sample and when nothing is sampled"`
+	InstanceCount      int                  `json:"instance_count" doc:"How many live instances of the metric hold a sample on this owner (a deleted endpoint's frozen reading, a missing or ended table row are not counted); the shown sample is the newest of them. 0 when nothing live is sampled"`
+	MissingCount       int                  `json:"missing_count" doc:"How many of the metric's table rows on this owner are missing: a complete read of their table no longer saw them, and they have not yet ended (ADR-2877). Not counted in instance_count, and never the shown sample"`
+	ValueOrigin        *valueOriginBody     `json:"value_origin,omitempty" required:"false" doc:"Where the shown value came from (#2864): the calc rule that derived it, the driver, poll and endpoint that read it, the managing component it was fanned out through, or the contract default standing in; absent when the metric has no value"`
+	Instances          []metricInstanceBody `json:"instances,omitempty" required:"false" doc:"Each instance's latest sample with its presence: the live ones newest first, then the missing, then the ended; present when there is more than one or any is not live, so a metric with one live instance carries none"`
+	Observers          []observerBody       `json:"observers,omitempty" required:"false" doc:"Each live observer's latest sample of each live instance, newest first (ADR-2877: two endpoints reading one value are two observers of one instance, and the shown sample is the newest of them); present only when some instance has more than one live observer"`
+	ObservedAt         *time.Time           `json:"observed_at,omitempty" required:"false" doc:"When the shown value was last observed: the time of the shown sample, since a metric stores every reading. Absent when nothing is sampled, so a contract default standing in carries none"`
 }
 
 // observerBody is one live observer's latest reading of one instance of a
@@ -79,27 +81,29 @@ type metricInstanceBody struct {
 
 func toEffectiveMetricBody(e *storage.EffectiveMetric) effectiveMetricBody {
 	return effectiveMetricBody{
-		MetricTypeName: e.MetricTypeName,
-		MetricTypeID:   e.MetricTypeID,
-		Label:          e.Label,
-		DataType:       e.DataType,
-		Unit:           ptrOrNil(e.Unit),
-		Required:       e.Required,
-		IsSampled:      e.IsSampled,
-		FromContract:   e.FromContract,
-		DefaultValue:   json.RawMessage(e.DefaultValue),
-		SampleValue:    json.RawMessage(e.SampleValue),
-		Value:          json.RawMessage(e.Value),
-		SourceRule:     e.SourceRule,
-		SourceRuleID:   e.SourceRuleID,
-		Instance:       e.Instance,
-		Source:         e.Source,
-		InstanceCount:  e.InstanceCount,
-		MissingCount:   e.MissingCount,
-		Instances:      toMetricInstanceBodies(e.Instances),
-		Observers:      toObserverBodies(e.Observers),
-		ValueOrigin:    toValueOriginBody(e.ValueOrigin),
-		ObservedAt:     e.ObservedAt,
+		MetricTypeName:     e.MetricTypeName,
+		MetricTypeID:       e.MetricTypeID,
+		Label:              e.Label,
+		DataType:           e.DataType,
+		Unit:               ptrOrNil(e.Unit),
+		Required:           e.Required,
+		IsSampled:          e.IsSampled,
+		FromContract:       e.FromContract,
+		DefaultValue:       json.RawMessage(e.DefaultValue),
+		SampleValue:        json.RawMessage(e.SampleValue),
+		Value:              json.RawMessage(e.Value),
+		SourceRule:         e.SourceRule,
+		SourceRuleID:       e.SourceRuleID,
+		Instance:           e.Instance,
+		Source:             e.Source,
+		InstanceCount:      e.InstanceCount,
+		MissingCount:       e.MissingCount,
+		Instances:          toMetricInstanceBodies(e.Instances),
+		Observers:          toObserverBodies(e.Observers),
+		ValueOrigin:        toValueOriginBody(e.ValueOrigin),
+		ObservedAt:         e.ObservedAt,
+		CalculatedAt:       e.Calc.At,
+		CalculationProblem: e.Calc.Problem,
 	}
 }
 

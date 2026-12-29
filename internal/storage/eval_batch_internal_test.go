@@ -26,6 +26,19 @@ func TestFingerprintsAreRememberedAndForgotten(t *testing.T) {
 	}
 }
 
+// The skip never outlasts the bound a landing marks a steady owner again by, and
+// that bound leaves room for one more read inside the staleness bound, so a
+// running rule's last computation is never old enough to read as stale (#4268).
+func TestASteadyRulesLastRunStaysInsideTheStalenessBound(t *testing.T) {
+	t.Parallel()
+	if longest := calcPrintTTL * 5 / 4; longest >= calcMarkRecheck {
+		t.Errorf("a fingerprint can stand %s, past the %s a steady owner is marked again after", longest, calcMarkRecheck)
+	}
+	if 2*calcMarkRecheck >= CalcStaleAfter {
+		t.Errorf("a steady owner is marked again after %s, more than half of %s", calcMarkRecheck, CalcStaleAfter)
+	}
+}
+
 // An owner's calc fingerprint moves with an input's value, its staleness and
 // a system's members, and with the rule's version, and with nothing else.
 func TestCalcPrintFollowsTheInputs(t *testing.T) {
@@ -36,7 +49,7 @@ func TestCalcPrintFollowsTheInputs(t *testing.T) {
 		p := &calcPrefetch{members: map[string][]calcMember{}, inputs: map[calcInputKey][]calcInputRow{}}
 		for _, m := range members {
 			p.members["sys"] = append(p.members["sys"], calcMember{id: m})
-			p.inputs[calcInputKey{owner: m, keyID: "kid"}] = []calcInputRow{{instance: "", raw: raw, ts: ts}}
+			p.inputs[calcInputKey{owner: m, keyID: "kid"}] = []calcInputRow{{instance: "", raw: raw, ts: now, seen: ts}}
 		}
 		return p
 	}
@@ -132,11 +145,10 @@ func TestHeldStreakWritesReadAsWritten(t *testing.T) {
 	}
 }
 
-// A remembered fingerprint expires about an hour on, jittered per owner, so
-// a skipped owner is evaluated again and its calc output refresh can run
-// (calcOutputRefresh is twelve hours): never sooner than three quarters of an
-// hour, always by an hour and a quarter, and not the same moment for every
-// owner.
+// A calc owner's remembered fingerprint expires about a quarter of an hour on,
+// jittered per owner, so a skipped owner is worked out again: never sooner than
+// 12 minutes, always by 20, under the 25 a landing marks a steady owner again
+// after (calcMarkRecheck), and not the same moment for every owner.
 func TestFingerprintsExpire(t *testing.T) {
 	t.Parallel()
 	clock := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
@@ -151,13 +163,13 @@ func TestFingerprintsExpire(t *testing.T) {
 			t.Fatalf("owner %s's fingerprint was forgotten at once", o)
 		}
 	}
-	clock = clock.Add(44 * time.Minute)
+	clock = clock.Add(11 * time.Minute)
 	for o := range owners {
 		if !e.unchanged("calc", "r", o, "fp") {
-			t.Fatalf("owner %s's fingerprint expired after 44 minutes, want at least 45", o)
+			t.Fatalf("owner %s's fingerprint expired after 11 minutes, want at least 12", o)
 		}
 	}
-	clock = clock.Add(11 * time.Minute) // 55 minutes in: some expired, some not
+	clock = clock.Add(5 * time.Minute) // 16 minutes in: some expired, some not
 	held := 0
 	for o := range owners {
 		if e.unchanged("calc", "r", o, "fp") {
@@ -165,12 +177,12 @@ func TestFingerprintsExpire(t *testing.T) {
 		}
 	}
 	if held == 0 || held == len(owners) {
-		t.Fatalf("%d of %d fingerprints held at 55 minutes, want the expiry jittered per owner", held, len(owners))
+		t.Fatalf("%d of %d fingerprints held at 16 minutes, want the expiry jittered per owner", held, len(owners))
 	}
-	clock = clock.Add(20 * time.Minute) // 75 minutes in
+	clock = clock.Add(4 * time.Minute) // 20 minutes in
 	for o := range owners {
 		if e.unchanged("calc", "r", o, "fp") {
-			t.Fatalf("owner %s's fingerprint still held after 75 minutes", o)
+			t.Fatalf("owner %s's fingerprint still held after 20 minutes", o)
 		}
 	}
 }

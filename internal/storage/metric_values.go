@@ -68,6 +68,9 @@ type EffectiveMetric struct {
 	// their reduction, and the list is what each one saw, so a surface can
 	// show its own endpoint's reading when it is not the newest.
 	Observers []ObserverSample
+	// Calc is when the rule last worked the value out and what is wrong with it
+	// (#4268); the zero standing for a value no calc rule gives.
+	Calc CalcStanding
 	// ObservedAt is when the shown sample was taken (#3091): a metric keeps
 	// every reading, so its newest stored sample's time is when it was last
 	// observed. Nil when nothing is sampled, a contract default standing in.

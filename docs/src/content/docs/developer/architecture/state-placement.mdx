@@ -138,7 +138,7 @@ size and hit rate; and the subjects are server-only, out of reach of outpost and
   so a system handed off after the tick read it is left to its new holder. The calc tick asks the same
   holder and claims only the marks of the keys it holds, resolving a component's key from a map in memory
   that the writes moving a component keep current; it also remembers, per rule and owner (the system or component it applies to), the inputs
-  it last computed, for about an hour, a hint only: a restart or a lost entry costs one recompute
+  it last computed, for about a quarter of an hour, a hint only: a restart or a lost entry costs one recompute
   ([ADR-0148](/developer/architecture/decisions/adr-0148/)). Today one server holds every key,
   with an epoch fixed at start.
 - **The notifier's sends: Postgres, the outbox.** An alarm transition writes its notification rows
