@@ -126,8 +126,26 @@ upgrade keeps its place and stays a member of that system. When it goes down, th
 **Values a platform reported before the upgrade may not name their record.** From this release a value names the
 [record it came from](/concepts/fleet/relationships/#who-reported-a-value-and-what-it-is-about), so purging a wrong
 link takes its values back. The upgrade moves no stored value and changes none. It names the record of a metric
-where the platform only ever had one link to that component or system. Older properties, events and log lines do not
-name theirs, so purging a wrong link leaves those on the component.
+where the platform only ever had one link to that component or system. The audit log says whether there was
+another one, such as an ID you deleted or moved to another component. Where there was, or where the audit log does
+not go back far enough to say, the older metrics name no record. Older properties, events and log lines do not
+name theirs either. Purging a wrong link leaves all of those on the component.
+
+**Some links may say they have never reported, until they next do.** Where a platform had more than one link to a
+component or system, the upgrade cannot tell which one its last value came from, so none of them claims it. A
+[command](/concepts/telemetry/commands/#sent-through-another-component) through such a link is refused until the platform reports it again.
+
+**Some older values stop being the current one, until the platform next reports.** A value that names no record is
+the current one only through a link that was already there when the value was reported. So where an ID was replaced by
+another one on 0.2.0 that has not reported yet, the component shows no current value, and an alarm on the old value
+closes. The old value stays in the history. The next report sets the current value, and opens the alarm again if it
+should.
+
+**If you already run 0.3.0,** it named a record on some metrics that an earlier link had sent. Do not purge a
+link before you upgrade: the purge would take those older metrics off the component. This upgrade
+takes the wrong names off, and moves nothing. What a platform sent since you took 0.3.0 is stored together with the older
+metrics there, so purging that link later leaves both on the component. Metrics that a purge on 0.3.0 already took
+do not come back to the component. They are still stored, under the record.
 
 **This upgrade reads your largest tables.** It checks and indexes the property, event and log line tables, one
 after the other. Reads go on meanwhile, and nothing can be written to a table while its indexes are built. On a

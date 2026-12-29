@@ -603,7 +603,7 @@ func (p *PG) PropertyTransitions(ctx context.Context, componentRef, key, instanc
 // source is not judged.
 func liveObserverOfSQL(table, arc, key, transports, native string) string {
 	return "(" + key + " = any(" + native + "::text[]) or " +
-		observerLiveSQL(table+".instance", table+".source", table+".upstream_component_id", table+".record_id", "'component'", arc, transports, key, native) + ")"
+		observerLiveSQL(table+".instance", table+".source", table+".upstream_component_id", table+".record_id", table+".ts", "'component'", arc, transports, key, native) + ")"
 }
 
 // ListPropertySeries returns one property series' change history newest
