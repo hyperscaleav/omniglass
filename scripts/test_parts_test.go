@@ -2,6 +2,7 @@ package scripts
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -59,5 +60,23 @@ func TestEverySplitJobRunsEveryPart(t *testing.T) {
 	}
 	if split == 0 {
 		t.Fatal("no job in test.yml splits a package; the check is looking in the wrong place")
+	}
+}
+
+// The rest shard is split by whole packages, so the shards check has to add up
+// the parts, not the unsplit list: a dealing that drops packages must fail it
+// (#4245).
+func TestShardsCheckCoversTheRestParts(t *testing.T) {
+	run := func(args ...string) (string, error) {
+		cmd := exec.Command("make", append([]string{"-s", "test-go-shards-check", "GO_TEST_PARTS=3"}, args...)...)
+		cmd.Dir = ".."
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	if out, err := run(); err != nil {
+		t.Fatalf("the real dealing fails the check: %v\n%s", err, out)
+	}
+	if out, err := run("go_pkgs_part=$(firstword $(1))"); err == nil {
+		t.Errorf("a dealing that drops packages passes the check:\n%s", out)
 	}
 }
