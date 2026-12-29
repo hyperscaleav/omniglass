@@ -3,7 +3,7 @@ import { api, throughGate } from "../api/client";
 import { NOT_REACHED, useGuestLogin, useLogin, useTokenLogin, type SignInResult } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { useAuthStatus } from "../lib/authStatus";
-import { NOBODY, loadFresh, share } from "../lib/session_gate";
+import { leavingToSignIn, loadFresh } from "../lib/session_gate";
 import Button from "./Button";
 
 // SignInForm is every way to sign in: a username + password (the default,
@@ -77,7 +77,7 @@ export default function SignInForm(props: {
       return void setError(NOT_REACHED);
     }
     // The other tabs wait until the page it comes back to has read who that was.
-    share(NOBODY);
+    leavingToSignIn();
     void loadFresh(`/auth/oidc/start/${encodeURIComponent(provider)}`);
   }
   function onSubmit(e: SubmitEvent) {

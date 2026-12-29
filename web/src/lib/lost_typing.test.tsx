@@ -7,6 +7,8 @@ import { clearToasts, toasts } from "../components/ui/Toast";
 
 // What a tab says when another tab's View as or Act as took its typing (#4254).
 const actingAs = vi.hoisted(() => ({ as: null as null | { target: string; mode: string }, by: "u-ann" }));
+const out = vi.hoisted(() => ({ writes: [] as unknown[] }));
+vi.mock("../api/client", async (original) => ({ ...(await original<object>()), writesOut: () => out.writes }));
 vi.mock("./impersonation", () => ({ actingAs: () => actingAs.as, startedBy: () => actingAs.by }));
 
 let stop = () => {};
@@ -78,6 +80,18 @@ describe("after another tab started Act as", () => {
   ])("says nothing when %s", (_n, act) => {
     act();
     expect(reload()).toEqual([]);
+  });
+
+  it("does not say it was not saved while a save was still out", () => {
+    type(field(), "Acme");
+    out.writes = [{}];
+    noteTyping();
+    // The page that loads next has no writes of its own.
+    out.writes = [];
+    actingAs.as = { target: "bob", mode: "act_as" };
+    sayLostTyping();
+    flush();
+    expect(toasts().map((t) => t.title)).toEqual(["Another tab started Act as, so what you typed here may not have been saved."]);
   });
 
   it("says nothing when the load was not for Act as", () => {

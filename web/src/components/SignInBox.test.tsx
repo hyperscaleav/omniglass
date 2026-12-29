@@ -800,6 +800,69 @@ describe("a sign-in in another tab that does not finish", () => {
     expect(localStorage.getItem("og-impersonating")).toBeNull();
   });
 
+  // Two tabs trying tokens at once: neither token was ever taken, so neither may
+  // be left as this page's.
+  it("puts back the token from before the first of two token sign-ins", async () => {
+    const server = await work();
+    server.set("/auth/me/sessions", { sessions: [] });
+    localStorage.setItem("og-token", "ogp_mine");
+    const fail: (() => void)[] = [];
+    server.set("/auth/me", () => new Promise((_r, no) => fail.push(() => no(new TypeError("Failed to fetch")))));
+    await inOtherTab(async () => {
+      const first = b.useTokenLogin()("ogp_one").catch(() => {});
+      await waitFor(() => expect(fail).toHaveLength(1));
+      const second = b.useTokenLogin()("ogp_two").catch(() => {});
+      await waitFor(() => expect(fail).toHaveLength(2));
+      fail[0]();
+      await first;
+      fail[1]();
+      await second;
+    });
+    expect(localStorage.getItem("og-token")).toBe("ogp_mine");
+    expect(localStorage.getItem("og-user")).toBe("u-ann");
+  });
+
+  // A guest's cookie comes with the answer's head: losing the rest loses nothing.
+  it("stays stopped when a guest sign-in's answer breaks off after it started", async () => {
+    const server = await work();
+    server.set("POST /auth/guest", () => new Response(new ReadableStream({ start: (c) => c.error(new TypeError("reset")) }), { headers: { "Content-Type": "application/json" } }));
+    server.set("/auth/me", lost);
+    await inOtherTab(() => b.useGuestLogin()());
+    expect(localStorage.getItem("og-user")).toBe("");
+  });
+
+  it("does not take away a token another tab stored while the password was out", async () => {
+    const server = await work();
+    let answer!: () => void;
+    server.set("POST /auth/login", () => new Promise((r) => (answer = () => r(reply(null, 204)))));
+    server.set("/auth/me/sessions", { sessions: [] });
+    await inOtherTab(async () => {
+      const out = password(b);
+      await waitFor(() => expect(answer).toBeDefined());
+      localStorage.setItem("og-token", "ogp_newer");
+      answer();
+      // It reads who it is with that token, is not sure of them, and loads fresh,
+      // which never ends.
+      await waitFor(() => expect(fresh).toHaveBeenCalled());
+      void out;
+    });
+    expect(localStorage.getItem("og-token")).toBe("ogp_newer");
+  });
+
+  it("does not come back on an old sign-in's silence once a tab has left for single sign-on", async () => {
+    const server = await work();
+    let fail!: () => void;
+    server.set("POST /auth/login", () => new Promise((_r, no) => (fail = () => no(new TypeError("Failed to fetch")))));
+    await inOtherTab(async () => {
+      const out = password(b).catch(() => {});
+      await waitFor(() => expect(fail).toBeDefined());
+      bGate.leavingToSignIn();
+      fail();
+      await out;
+    });
+    expect(localStorage.getItem("og-user")).toBe("");
+  });
+
   it("leaves a stored token as it was", async () => {
     const server = await work();
     server.set("/auth/me/sessions", { sessions: [] });

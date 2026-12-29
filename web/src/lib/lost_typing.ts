@@ -66,19 +66,21 @@ export function watchTyping(): () => void {
 // noteTyping is called just before the page loads fresh for somebody else.
 export function noteTyping(): void {
   const who = pagePerson()?.id;
-  if (who && (fieldTyped() || anyUnsaved() || [...kept].some((h) => h()))) sessionStorage.setItem(KEY, who);
+  if (!who || !(fieldTyped() || anyUnsaved() || [...kept].some((h) => h()))) return;
+  // A save still out may land, and the next page cannot tell.
+  sessionStorage.setItem(KEY, JSON.stringify({ who, unsure: writesOut().length > 0 }));
 }
 
 // sayLostTyping says it on the page that loaded, if the load was for a View as
 // or Act as that the same person started.
 export function sayLostTyping(): void {
-  const who = sessionStorage.getItem(KEY);
-  if (!who) return;
+  const note = sessionStorage.getItem(KEY);
+  if (!note) return;
+  const { who, unsure } = JSON.parse(note) as { who: string; unsure: boolean };
   sessionStorage.removeItem(KEY);
   const as = actingAs();
   if (!as || startedBy() !== who) return;
   const what = as.mode === "view_as" ? "View as" : "Act as";
-  // A save still out may have landed.
-  const gone = writesOut().length ? "may not have been saved" : "was not saved";
+  const gone = unsure ? "may not have been saved" : "was not saved";
   toast({ tone: "warning", title: `Another tab started ${what}, so what you typed here ${gone}.`, ttlMs: 0 });
 }

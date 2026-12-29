@@ -1,9 +1,9 @@
 import { query } from "@solidjs/router";
-import { api, getToken, setToken, clearToken, throughGate, orMessage } from "../api/client";
+import { api, sendRaw, getToken, setToken, clearToken, throughGate, orMessage } from "../api/client";
 import { actingAs, dismissEnded, forgetImpersonation } from "./impersonation";
 import { noteTyping } from "./lost_typing";
 import { noteReadOnly } from "./read_only";
-import { NOBODY, gateTurn, loadFresh, meet, onHold, pageHeld, pagePerson, reopen, sharedUser, signOut, signedOut, startSignIn, welcome } from "./session_gate";
+import { gateTurn, loadFresh, meet, onHold, pageHeld, pagePerson, reopen, sharedUser, signOut, signedOut, startSignIn, welcome } from "./session_gate";
 import { listOf } from "./format";
 import { revalidated, setRead, useRead } from "./read";
 import { SHARED_LISTS, SHARED_LIST_READS } from "./shared_lists.gen";
@@ -139,7 +139,7 @@ async function settle(me: Me, proven: boolean, next?: string): Promise<void> {
 // server has set a new cookie (accepted) and who it is cannot be read, they stay
 // stopped.
 async function signingIn(attempt: (accepted: () => void) => Promise<SignInResult>): Promise<SignInResult> {
-  const others = startSignIn();
+  const others = startSignIn({ read: getToken, write: (t) => (t ? setToken(t) : clearToken()) });
   dismissEnded();
   let cookie = false;
   const accepted = () => {
@@ -148,8 +148,9 @@ async function signingIn(attempt: (accepted: () => void) => Promise<SignInResult
   };
   try {
     const r = await attempt(accepted);
-    if (!r.ok && r.refused) others.refused();
-    else if (!r.ok && !cookie) others.unanswered();
+    if (r.ok) others.accepted();
+    else if (r.refused) others.refused();
+    else if (!cookie) others.unanswered();
     return r;
   } catch (e) {
     if (!cookie) others.unanswered();
@@ -173,7 +174,10 @@ async function comeBack(): Promise<void> {
   await settle(me, proven);
 }
 
-function dropToken() {
+// Only the token that was there as the sign-in went out: one stored since is
+// another tab's.
+function dropToken(stale: string) {
+  if (getToken() !== stale) return;
   clearToken();
   forgetImpersonation();
 }
@@ -182,6 +186,7 @@ function dropToken() {
 // sets the session cookie; arrive then settles who that is.
 export function useLogin() {
   return (username: string, password: string, next?: string): Promise<SignInResult> => signingIn(async (accepted) => {
+    const stale = getToken();
     const { error, response } = await throughGate(() => api.POST("/auth/login", { body: { username, password } }));
     if (response.status === 403) {
       // The password was correct but the account is disabled (a distinct 403).
@@ -197,7 +202,7 @@ export function useLogin() {
     // A stale bearer token would shadow the new session cookie. Only now: a
     // sign-in that failed leaves the other tabs' token where it was. A View as
     // or Act as ends with its token.
-    dropToken();
+    dropToken(stale);
     return arrive(next);
   });
 }
@@ -207,35 +212,33 @@ export function useLogin() {
 // as a password sign-in does.
 export function useGuestLogin() {
   return (next?: string): Promise<SignInResult> => signingIn(async (accepted) => {
-    const { error, response } = await throughGate(() => api.POST("/auth/guest", {}));
+    const stale = getToken();
+    // Only the answer's head is read: the cookie comes with it, so a sign-in
+    // that gets no head has changed nothing.
+    const response = await throughGate(() => sendRaw("/auth/guest", { method: "POST" }));
     if (response.status === 404) {
       return { ok: false, message: "Guest sign-in is off.", refused: true };
     }
-    if (error) {
+    if (!response.ok) {
       return { ok: false, message: NOT_REACHED };
     }
     accepted();
-    dropToken();
+    dropToken(stale);
     return arrive(next);
   });
 }
 
 // useTokenLogin stores a pasted bearer token (the optional token path) and
 // validates it by reading /auth/me; a token that did not get in is not left behind.
-// With no answer, the one that was stored before is put back.
 export function useTokenLogin() {
   return (token: string, next?: string): Promise<SignInResult> => signingIn(async () => {
-    const was = getToken();
     setToken(token.trim());
-    // Once somebody has been welcomed, the old token is not theirs.
-    const undo = () => (was && sharedUser() === NOBODY ? setToken(was) : clearToken());
     try {
       const r = await arrive(next);
-      if (!r.ok && r.refused) clearToken();
-      else if (!r.ok) undo();
+      if (!r.ok) clearToken();
       return r;
     } catch (e) {
-      undo();
+      clearToken();
       throw e;
     }
   });
