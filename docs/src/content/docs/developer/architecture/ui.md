@@ -358,4 +358,5 @@ lacks), never a dash.
 - **No page draws the widgets.** They are built and tested, and nothing in the console places one. Tracked in [#1833](https://github.com/hyperscaleav/omniglass/issues/1833).
 - **`event-list` names a system rule but does not link it.** A system rule's event carries no rule id. Tracked in [#4370](https://github.com/hyperscaleav/omniglass/issues/4370).
 - **The fleet counts in `health-timeline` do not update on their own.** They are read when the widget opens. Tracked in [#4373](https://github.com/hyperscaleav/omniglass/issues/4373).
+- **A new row in `event-list` is short for a moment.** The live stream carries no source, rule or alarm, so they appear when the list reads again. Tracked in [#4371](https://github.com/hyperscaleav/omniglass/issues/4371).
 - **The list widgets cannot filter by message text, and `event-list` cannot filter by severity or source.** A view binding does not read by them. Tracked in [#4372](https://github.com/hyperscaleav/omniglass/issues/4372).

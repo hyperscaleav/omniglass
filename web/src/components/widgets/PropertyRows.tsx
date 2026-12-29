@@ -105,7 +105,7 @@ function RowMenu(props: { facts?: ValueFacts; row: PropertyRow; kind: "component
     return rowMenuGroups(target, {
       canAlarm: props.kind === "component" && canFleet(me.data, "rule", "create"),
       canRemove: false,
-      onHistory: () => navigate(`/${props.kind}s/${encodeURIComponent(props.row.name)}?tab=telemetry&value=${encodeURIComponent(valueAddress(address!))}`),
+      onHistory: () => navigate(`/${props.kind}s/${props.row.entity}?tab=telemetry&value=${encodeURIComponent(valueAddress(address!))}`),
       onAlarm: () => navigate(alarmOnThisHref(props.row.key, props.row.entity)),
       onRule: (href) => navigate(href),
       onRemove: () => {},
