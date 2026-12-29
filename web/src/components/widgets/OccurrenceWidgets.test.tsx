@@ -132,3 +132,21 @@ describe("EventList", () => {
     expect(s.runs).toEqual([]);
   });
 });
+
+describe("a live event row", () => {
+  it("is read again soon, so it shows what the stream does not carry", async () => {
+    let read = 0;
+    const s = widgetServer(() => result({ metric: undefined, entities: [{ id: AMP, name: "amp", kind: "component" }], events: read++ === 0 ? [] : [{ ...event(1, -10), source: "xapi", derived_by_rule: "loud" }] }));
+    const r = render(() => <EventList binding={events} options={{}} hub={s.hub} />);
+    await waitFor(() => expect(s.opened).toHaveLength(1));
+    s.push({ events: [event(1, -10)] });
+    await waitFor(() => expect(r.getByTestId("occurrence-row").textContent).toContain("loud"), { timeout: 4000 });
+    expect(read).toBe(2);
+  });
+
+  it("says the key filter is empty", async () => {
+    const s = widgetServer(() => result({ metric: undefined, events: [] }));
+    const r = render(() => <EventList binding={events} options={{}} hub={s.hub} />);
+    await waitFor(() => expect(r.getByLabelText("Key").getAttribute("placeholder")).toBe("any key"));
+  });
+});

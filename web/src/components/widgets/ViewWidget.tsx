@@ -8,7 +8,6 @@ import Button from "../Button";
 import { createViewBinding, viewRunQuery, type ViewBinding, type ViewHub, type ViewResult, type ViewTail } from "../../lib/binding";
 import { createClock } from "../../lib/clock";
 import { CursorProvider } from "../../lib/cursor";
-import { describeError } from "../../lib/format";
 
 export type WidgetProps<O> = {
   binding: ViewBinding;
@@ -74,10 +73,7 @@ export default function ViewWidget<S extends { entities: unknown[] }, V>(props: 
             when={view()}
             fallback={
               <Show when={error()} fallback={<div data-testid="widget-pending" class="skeleton min-h-16 w-full flex-1" />}>
-                <div role="alert" class="alert alert-error alert-soft text-sm">
-                  <span class="flex-1">{describeError(error())}</span>
-                  <Button reads size="xs" onClick={() => void revalidate(viewRunQuery.keyFor(props.binding))}>Retry</Button>
-                </div>
+                <LoadError error={error()} onRetry={() => void revalidate(viewRunQuery.keyFor(props.binding))} />
               </Show>
             }
           >
@@ -86,6 +82,20 @@ export default function ViewWidget<S extends { entities: unknown[] }, V>(props: 
             </Show>
           </Show>
         </Show>
+      </Show>
+    </div>
+  );
+}
+
+// A failed read in an operator's words. A widget set up wrong reads the same
+// however often it is tried, so only the other failures offer Retry.
+export function LoadError(props: { error: unknown; onRetry?: () => void }): JSX.Element {
+  const wrong = () => [400, 422].includes((props.error as { status?: number } | undefined)?.status ?? 0);
+  return (
+    <div role="alert" class="alert alert-error alert-soft text-sm">
+      <span class="flex-1">{wrong() ? "This widget's settings are not valid." : "Couldn't load this."}</span>
+      <Show when={!wrong() && props.onRetry}>
+        <Button reads size="xs" onClick={() => props.onRetry!()}>Retry</Button>
       </Show>
     </div>
   );

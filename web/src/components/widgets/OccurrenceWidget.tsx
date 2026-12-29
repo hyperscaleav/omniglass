@@ -2,15 +2,18 @@
 // widget shell, the console's one filter bar, and its one occurrence row. A
 // filter is added to the binding, so the server narrows the read, and it only
 // ever narrows what the binding already asks for.
-import { For, Show, createMemo, createSignal } from "solid-js";
+import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
+import { revalidate } from "@solidjs/router";
 import type { JSX } from "@solidjs/web";
 import OccurrenceFilters from "../OccurrenceFilters";
 import OccurrenceRow from "../OccurrenceRow";
-import type { ViewBinding, ViewHub } from "../../lib/binding";
+import { viewRunQuery, type ViewBinding, type ViewHub, type ViewTail } from "../../lib/binding";
 import { LOG_SEVERITIES } from "../../lib/logs";
 import { keepRows, type Occurrence, type OccurrenceFilter } from "../../lib/occurrence";
 import { feedView, foldFeed, initFeed, type FeedState, type FeedViewModel } from "../../lib/occurrence_feed";
 import ViewWidget from "./ViewWidget";
+
+const REREAD_MS = 1500;
 
 export default function OccurrenceWidget(props: { primitive: "event" | "log"; binding: ViewBinding; hub?: ViewHub }): JSX.Element {
   const [filter, setFilter] = createSignal<OccurrenceFilter>({});
@@ -20,6 +23,18 @@ export default function OccurrenceWidget(props: { primitive: "event" | "log"; bi
     if (props.primitive === "event") return f.key ? { ...b, keys: [f.key] } : b;
     return { ...b, ...(f.severity ? { severity: f.severity } : {}), ...(f.source ? { source: f.source } : {}) };
   });
+  // The stream carries no source, rule or alarm for an event, so the list
+  // reads again soon after one lands: once for however many land meanwhile.
+  let reread: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(reread));
+  const landed = (t: ViewTail) => {
+    if (props.primitive !== "event" || !t.events?.length || reread) return;
+    const read = binding();
+    reread = setTimeout(() => {
+      reread = undefined;
+      void revalidate(viewRunQuery.keyFor(read));
+    }, REREAD_MS);
+  };
   // Only the levels at or above the binding's own.
   const levels = () => {
     const floor = props.binding.severity;
@@ -32,7 +47,10 @@ export default function OccurrenceWidget(props: { primitive: "event" | "log"; bi
       binding={binding()}
       hub={props.hub}
       init={(r, at) => initFeed(binding(), r, at)}
-      fold={(s, t, now) => foldFeed(binding(), s, t, now)}
+      fold={(s, t, now) => {
+        landed(t);
+        return foldFeed(binding(), s, t, now);
+      }}
       view={(s, now) => feedView(binding(), s, now)}
       head={(state) => (
         <OccurrenceFilters

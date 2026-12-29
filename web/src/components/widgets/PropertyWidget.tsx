@@ -14,6 +14,8 @@ import ViewWidget from "./ViewWidget";
 export type PropertyWords = {
   // A row's name, with its key's label when the binding reads several.
   name: (row: { label: string; key: string }) => string;
+  // A key's catalog label, else the key.
+  label: (key: string) => string;
   // A value's place in the palette, the same in every row.
   color: (key: string, value: string) => number;
 };
@@ -46,11 +48,12 @@ export default function PropertyWidget(props: {
       }
       return index;
     });
+    const label = (key: string) => entityLabel({ name: key, label: types.data?.find((t) => t.name === key)?.label });
     return {
+      label,
       name: (row) => {
         if ((binding().keys?.length ?? 0) <= 1) return row.label;
-        const type = types.data?.find((t) => t.name === row.key);
-        return `${row.label} · ${entityLabel({ name: row.key, label: type?.label })}`;
+        return `${row.label} · ${label(row.key)}`;
       },
       color: (key, value) => palette().get(`${key}\u0000${value}`) ?? 0,
     };

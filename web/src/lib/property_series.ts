@@ -19,6 +19,8 @@ export type PropertyRow = {
   key: string;
   // The entity's name, and its instance when it has one.
   label: string;
+  name: string;
+  instance: string;
   // Oldest first, clipped to the window.
   spans: ValueSpan[];
   // The value in force at the window's end; unset when none is known.
@@ -87,14 +89,14 @@ export function propertyView(b: ViewBinding, s: PropertyState, clock: number): P
       for (const h of own.length ? own : [{ entity: e.id, key, instance: "", points: [] } as Held]) {
         const spans = propertyBands(h.points, h.carried, range, range.to);
         const name = names.get(e.id)!;
-        rows.push({ id: seriesId(e.id, key, h.instance), entity: e.id, key, label: h.instance ? `${name} · ${h.instance}` : name, spans, last: spans.at(-1)?.value });
+        rows.push({ id: seriesId(e.id, key, h.instance), entity: e.id, key, label: h.instance ? `${name} · ${h.instance}` : name, name, instance: h.instance, spans, last: spans.at(-1)?.value });
       }
     }
   }
   return { now, until, windowMs, rows };
 }
 
-export type Share = { value: string; ms: number; share: number; times: number };
+export type Share = { value: string; ms: number; share: number; times: number; last: number };
 
 // distribution is each value's share of the time a value was known, and how
 // many stretches it held, largest first.
@@ -102,7 +104,8 @@ export function distribution(spans: readonly ValueSpan[]): Share[] {
   const by = new Map<string, Share>();
   let total = 0;
   for (const s of spans) {
-    const e = by.get(s.value) ?? { value: s.value, ms: 0, share: 0, times: 0 };
+    const e = by.get(s.value) ?? { value: s.value, ms: 0, share: 0, times: 0, last: 0 };
+    e.last = Math.max(e.last, s.to);
     e.ms += s.to - s.from;
     e.times += 1;
     total += s.to - s.from;

@@ -3,13 +3,13 @@
 // narrow box the bands go under the other two. The rows share one time axis.
 import { Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import KeyedFor from "../KeyedFor";
 import StateStrip from "../StateStrip";
 import { fmtTime } from "../../lib/format";
 import type { NoOptions } from "../../lib/widget_options";
 import type { PropertyRow, PropertyViewModel } from "../../lib/property_series";
 import { STEADY_TONE, stateTone } from "../../lib/state_palette";
 import { valueSpanTip } from "../../lib/timeline_lanes";
+import PropertyRows, { type RowExtras } from "./PropertyRows";
 import PropertyWidget, { type PropertyWords } from "./PropertyWidget";
 import type { WidgetProps } from "./ViewWidget";
 
@@ -18,11 +18,14 @@ export default function PropertyTimeline(props: WidgetProps<NoOptions>): JSX.Ele
     <PropertyWidget binding={props.binding} hub={props.hub}>
       {(view, words) => (
         <div class="flex min-w-0 flex-col gap-1">
-          <ul class="flex min-w-0 flex-col divide-y divide-base-content/10">
-            <KeyedFor each={view().rows} by={(r) => r.id}>
-              {(row) => <Row row={row()} view={view()} words={words} />}
-            </KeyedFor>
-          </ul>
+          <PropertyRows
+            rows={view().rows}
+            kind={props.binding.kind as "component" | "system"}
+            words={words}
+            now={view().until}
+            class="flex min-w-0 flex-col gap-1"
+            row={(row, extras) => <Row row={row()} view={view()} words={words} extras={extras} />}
+          />
           <div class="flex justify-between text-[10px] text-faint">
             <span>{fmtTime(new Date(view().now - view().windowMs).toISOString())}</span>
             <span>{props.binding.to ? fmtTime(new Date(view().now).toISOString()) : "now"}</span>
@@ -33,7 +36,7 @@ export default function PropertyTimeline(props: WidgetProps<NoOptions>): JSX.Ele
   );
 }
 
-function Row(props: { row: PropertyRow; view: PropertyViewModel; words: PropertyWords }): JSX.Element {
+function Row(props: { row: PropertyRow; view: PropertyViewModel; words: PropertyWords; extras: RowExtras }): JSX.Element {
   const from = () => props.view.now - props.view.windowMs;
   // A value that held the whole window is quiet grey, whatever it is.
   const steady = () => props.row.spans.length === 1 && props.row.spans[0].from <= from();
@@ -54,9 +57,9 @@ function Row(props: { row: PropertyRow; view: PropertyViewModel; words: Property
     ];
   };
   return (
-    <li data-testid="property-row" class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-1.5 text-sm @md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_minmax(4rem,auto)]">
-      <span class="min-w-0 [overflow-wrap:anywhere]">{props.words.name(props.row)}</span>
-      <div class="order-last col-span-2 min-w-0 @md:order-none @md:col-span-1">
+    <li data-testid="property-row" class="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 py-1.5 text-sm @lg:grid-cols-[minmax(3rem,1fr)_minmax(0,4fr)_minmax(4rem,auto)_6.5rem_auto]">
+      {props.extras.name}
+      <div class="order-last col-span-3 min-w-0 @lg:order-none @lg:col-span-1">
         <Show when={props.row.spans.length} fallback={<span class="text-xs text-faint">No values</span>}>
           <StateStrip
             segments={segments()}
@@ -67,6 +70,8 @@ function Row(props: { row: PropertyRow; view: PropertyViewModel; words: Property
         </Show>
       </div>
       <span class="max-w-40 text-right font-data [overflow-wrap:anywhere]">{props.row.last ?? "-"}</span>
+      <span class="order-last col-span-2 text-left @lg:order-none @lg:col-span-1 @lg:text-right">{props.extras.seen}</span>
+      {props.extras.menu}
     </li>
   );
 }

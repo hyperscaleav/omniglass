@@ -213,7 +213,7 @@ Three draw metrics:
 
 Units and labels come from the metric catalog. A window with no samples says so and never shows a zero.
 
-A line's look is one of the three validated colors of the console's value palette, then the same three
+A line's look is one of the three colors of the console's value palette (teal, violet, berry), then the same three
 dashed, then dotted. The name is always beside it, so color is never the only clue. Past nine lines on one
 chart the looks repeat; a sparkline row names each line on its own row instead.
 
@@ -223,9 +223,15 @@ carried into it, so a binding's `step_seconds` is left off.
 | Type | What it draws | Options |
 |---|---|---|
 | `property-timeline` | A row per entity, key and instance: its value bands over the window and its latest value. All rows share one time axis. A value that held the whole window is grey | none |
-| `property-distribution` | For each row, every value it held, its share of the time and how many times it took that value. Time before the first known value is not counted | none |
+| `property-distribution` | For each row, one bar stacked by each value's share of the time, and under it each value's share, how many times it took that value and when it last held. Values under 1% are counted together. Time before the first known value is not counted | none |
 
-A value's color is its position in the property type's declared values, so it is the same in every row.
+Rows are grouped under their device, so a key read once per endpoint names just the endpoint on each row.
+Each row also says when its value was last seen, and has the menu a value has in the Telemetry list:
+Source, History (which opens the value on its page) and "Alarm on this".
+
+On, true and yes are drawn in the platform teal, and off, false and no in grey. Other values take a color
+from their position in the property type's declared values, so each is the same in every row. A session
+state takes the color of its pill on the Endpoints list.
 
 Two list rows, newest first. Each row is the console's one occurrence row: time, kind, owner when the
 binding spans several entities, and a message on one line that opens into the full detail.
@@ -238,7 +244,10 @@ binding spans several entities, and a message on one line that opens into the fu
 A filter is added to the binding, so the server narrows the read, and it never widens what the binding
 already asks for. A list holds the binding's `limit` rows, 100 when it has none, and says "Newest" with
 the count when older ones are left out. The source picker offers the sources of the rows on screen. In a
-narrow box the message goes on its own line.
+narrow box the message goes on its own line. The live stream carries no source, rule or alarm for an
+event, so the list reads again a moment after one lands.
+
+A read that fails says so in plain words, with Retry when trying again could help.
 
 ## Live data: one stream per tab
 
@@ -332,6 +341,5 @@ lacks), never a dash.
 - **No page draws the widgets.** They are built and tested, and nothing in the console places one. Tracked in [#1833](https://github.com/hyperscaleav/omniglass/issues/1833).
 - **`event-list` names an event's rule but does not link it.** The view's row carries the rule's name and no id. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).
 - **`event-list` has no alarm timeline on a system.** The view's row does not say which component the alarm is on. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).
-- **A live event row in `event-list` shows less than one read from history.** The stream carries no source, provenance, rule or alarm for an event, so those appear after the list reads again. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).
 - **No timeline or health widget.** A page's Timeline draws one component or system, and no widget does. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).
 - **The list widgets cannot filter by message text, and `event-list` cannot filter by severity or source.** A view binding does not read by them. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).
