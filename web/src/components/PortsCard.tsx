@@ -16,7 +16,7 @@ import { endText, keyLabel, middleText, portColumns, rowsOf, rowsText, stateTone
 // what is plugged in. A column empty for every port is not drawn, and the
 // card is not drawn at all on a component with no ports.
 const HINT =
-  "Each port of this component, as its driver reads them: a row of the port table is a port, named by the instance its data is reported under. Its type is the connector (RJ45, IEC outlet) and the tip on it names what it carries (network, PoE, AC power). Every value reported under the port is a column, the rows the driver finds for it (the LLDP neighbor seen on it) are another, and what is plugged in comes from its dependencies.";
+  "Each port of this component, as its driver reads them: a row of the port table is a port, named by the instance its data is reported under. Its type is the connector (RJ45, IEC outlet) and the tip on it names what it carries (network, PoE, AC power). Every value reported under the port is a column, the rows the driver finds for it (the LLDP neighbor seen on it) are another, and what is plugged in comes from its connections.";
 
 // A neighbor's name fits in this many characters, cut in the middle so its
 // end (what tells it apart) shows.

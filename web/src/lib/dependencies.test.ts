@@ -48,7 +48,7 @@ describe("upstreamHolds", () => {
     const reach = { component: "x", endpoints: [hold("core-1", "Core Switch"), hold("core-1", "Core Switch"), hold("pdu-1", "Rack PDU"), hold()] } as unknown as Reachability;
     const want = [["", "Core Switch"], ["", "Rack PDU"], ["", ""]];
     expect(pairs(upstreamHolds(reach))).toEqual(want);
-    expect(pairs(distantHolders(upstreamHolds(reach), [{ upstream_id: uuidFor("sw") }]))).toEqual(want);
+    expect(pairs(distantHolders(upstreamHolds(reach), [{ id: uuidFor("sw"), name: "switch-1" }]))).toEqual(want);
   });
 });
 
@@ -57,8 +57,15 @@ describe("distantHolders", () => {
     const core = uuidFor("core");
     const sw = uuidFor("sw");
     const holds = [{ id: core, name: "core-switch" }, { id: sw, name: "switch-1" }];
-    expect(distantHolders(holds, [{ upstream_id: sw }])).toEqual([{ id: core, name: "core-switch" }]);
+    expect(distantHolders(holds, [{ id: sw, name: "switch-1" }])).toEqual([{ id: core, name: "core-switch" }]);
     expect(distantHolders([], [])).toEqual([]);
+  });
+
+  it("knows a holder the reader cannot open by its name, never by an empty id", () => {
+    const unopened = (name: string, label?: string) => ({ id: "", name, label });
+    const holds = [unopened("Rack PDU"), unopened("Core Switch"), unopened("")];
+    expect(distantHolders(holds, [unopened("pdu-1", "Rack PDU")])).toEqual(holds.slice(1));
+    expect(distantHolders(holds, [{ id: uuidFor("pdu"), name: "pdu-1", label: "Rack PDU" }])).toEqual(holds);
   });
 });
 
@@ -84,17 +91,17 @@ describe("evidenceWords", () => {
 });
 
 describe("disagreeing", () => {
-  const p = { port: "ge1", evidence: [{ table: "lldpRemTable", row: "0.1.1", field: "lldpRemSysName", value: "b", port: "ge1" }, { table: "dot1qTpFdbTable", row: "r", field: "dot1qTpFdbAddress", value: "m", port: "ge3" }] } as unknown as Proposal;
+  const p = { upstream_port: "ge1", evidence: [{ table: "lldpRemTable", row: "0.1.1", field: "lldpRemSysName", value: "b", port: "ge1" }, { table: "dot1qTpFdbTable", row: "r", field: "dot1qTpFdbAddress", value: "m", port: "ge3" }] } as unknown as Proposal;
   it("names the entries that put the component on another port", () => {
     expect(disagreeing(p).map((e) => e.port)).toEqual(["ge3"]);
   });
 });
 
 describe("portDown", () => {
-  it("is true only for an edge whose port the upstream reports down", () => {
-    expect(portDown({ port: "ge2", port_state: "down" })).toBe(true);
-    expect(portDown({ port: "ge2", port_state: "up" })).toBe(false);
-    expect(portDown({ port: "ge2", port_state: "unknown" })).toBe(false);
+  it("is true only for a connection whose port the switch reports down", () => {
+    expect(portDown({ upstream_port: "ge2", port_state: "down" })).toBe(true);
+    expect(portDown({ upstream_port: "ge2", port_state: "up" })).toBe(false);
+    expect(portDown({ upstream_port: "ge2", port_state: "unknown" })).toBe(false);
     expect(portDown({})).toBe(false);
   });
 });

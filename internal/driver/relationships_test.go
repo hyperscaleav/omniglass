@@ -87,6 +87,8 @@ func TestProvidesAndUsesAreHeldToTheCatalog(t *testing.T) {
 		"a redundancy rule, no quorum":   {func(s *driver.Spec) { s.Uses[0].RedundancyRule = "psu-lost" }, "no quorum"},
 		"a downstream instance it lacks": {func(s *driver.Spec) { s.Uses[0].DownstreamInstances = "supplies" }, "downstream_instances"},
 		"a use key in no catalog":        {func(s *driver.Spec) { s.Uses[0].State = "no-such" }, "in no catalog"},
+		"a connection it provides":       {func(s *driver.Spec) { s.Provides[0].Type = "connection" }, "declare the ports on their poll"},
+		"a connection it uses":           {func(s *driver.Spec) { s.Uses[0].Type = "connection" }, "declare the ports on their poll"},
 		"the same use twice":             {func(s *driver.Spec) { s.Uses = append(s.Uses, s.Uses[0]) }, "declared twice"},
 	} {
 		s := good()

@@ -1,0 +1,167 @@
+{
+  "kinds": [
+    {
+      "name": "hdmi-cable",
+      "label": "HDMI cable",
+      "upstream_verb": "connected to",
+      "downstream_verb": "connected to",
+      "port_word": "port",
+      "port_required": false,
+      "medium": "hdmi",
+      "reached_through": false,
+      "carries": [
+        {
+          "protocol": "audio",
+          "direction": "forward",
+          "provider": "from"
+        },
+        {
+          "protocol": "video",
+          "direction": "forward",
+          "provider": "from"
+        }
+      ]
+    },
+    {
+      "name": "network-link",
+      "label": "Network link",
+      "upstream_verb": "connected to",
+      "downstream_verb": "connected to",
+      "port_word": "port",
+      "port_required": false,
+      "medium": "cat6",
+      "reached_through": true,
+      "carries": [
+        {
+          "protocol": "network",
+          "direction": "both",
+          "provider": "from"
+        }
+      ]
+    },
+    {
+      "name": "power-cord",
+      "label": "Power cord",
+      "upstream_verb": "powers",
+      "downstream_verb": "powered by",
+      "port_word": "outlet",
+      "port_required": true,
+      "medium": "power-cord",
+      "reached_through": false,
+      "carries": [
+        {
+          "protocol": "ac_power",
+          "direction": "forward",
+          "provider": "from"
+        }
+      ]
+    },
+    {
+      "name": "rs232-control",
+      "label": "RS-232 control",
+      "upstream_verb": "connected to",
+      "downstream_verb": "connected to",
+      "port_word": "port",
+      "port_required": false,
+      "medium": "rs232",
+      "reached_through": false,
+      "carries": [
+        {
+          "protocol": "rs232_control",
+          "direction": "both",
+          "provider": "from"
+        }
+      ]
+    },
+    {
+      "name": "speaker-wire",
+      "label": "Speaker wire",
+      "upstream_verb": "connected to",
+      "downstream_verb": "connected to",
+      "port_word": "port",
+      "port_required": false,
+      "medium": "speaker-wire",
+      "reached_through": false,
+      "carries": [
+        {
+          "protocol": "audio",
+          "direction": "forward",
+          "provider": "from"
+        }
+      ]
+    }
+  ],
+  "protocols": [
+    {
+      "name": "ac_power",
+      "label": "AC power",
+      "fact": "power",
+      "fact_key": "outlet-state",
+      "takes_down": "power"
+    },
+    {
+      "name": "audio",
+      "label": "Audio",
+      "fact": "",
+      "fact_key": "",
+      "takes_down": ""
+    },
+    {
+      "name": "host",
+      "label": "Host",
+      "fact": "",
+      "fact_key": "",
+      "takes_down": "reboot"
+    },
+    {
+      "name": "network",
+      "label": "Network",
+      "fact": "link",
+      "fact_key": "link-state",
+      "takes_down": ""
+    },
+    {
+      "name": "poe",
+      "label": "PoE",
+      "fact": "power",
+      "fact_key": "port-poe-power",
+      "takes_down": ""
+    },
+    {
+      "name": "rs232_control",
+      "label": "RS-232 control",
+      "fact": "",
+      "fact_key": "",
+      "takes_down": ""
+    },
+    {
+      "name": "video",
+      "label": "Video",
+      "fact": "",
+      "fact_key": "",
+      "takes_down": ""
+    }
+  ],
+  "media": [
+    {
+      "name": "cat6",
+      "label": "Cat6"
+    },
+    {
+      "name": "hdmi",
+      "label": "HDMI"
+    },
+    {
+      "name": "power-cord",
+      "label": "Power cord"
+    },
+    {
+      "name": "rs232",
+      "label": "RS-232"
+    },
+    {
+      "name": "speaker-wire",
+      "label": "Speaker wire"
+    }
+  ]
+}

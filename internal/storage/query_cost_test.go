@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/auth"
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
@@ -48,7 +49,7 @@ func TestQueryCostOfCheckingAlarmsBelowARemovedRelationship(t *testing.T) {
 			db.Exec(t, unreachableSQL, `leaf-%`)
 			db.Exec(t, `update alarm set root_alarm_id = (select a.id from alarm a join component c on c.id = a.component_id where c.name = 'core')
 				where component_id in (select id from component where name like 'leaf-%')`)
-			if err := gw.DeleteComponentDependency(ctx, "", "access", "path", "core", all, all); err != nil {
+			if err := storagetest.Disconnect(ctx, gw, "", "access", connection.KindNetworkLink, "core", all); err != nil {
 				t.Fatal(err)
 			}
 			return func() error { return gw.ExportRecheckRoots(ctx) }
@@ -69,8 +70,8 @@ func TestQueryCostOfCheckingAlarmsBelowARemovedRelationship(t *testing.T) {
 // each pair ends (a FROM clause) gives, as the write rule stores such a link.
 func networkLinksSQL(ends string) string {
 	return `with made as (
-		insert into connection_relationship (from_component_id, to_component_id, kind, medium, reached_through)
-		select u.id, c.id, 'network-link', 'cat6', true ` + ends + ` returning id, from_component_id, to_component_id
+		insert into connection_relationship (from_component_id, to_component_id, kind, medium, reached_through, by)
+		select u.id, c.id, 'network-link', 'cat6', true, 'hand' ` + ends + ` returning id, from_component_id, to_component_id
 	), carried as (
 		insert into connection_relationship_protocol (connection_id, protocol, direction, provider) select id, 'network', 'both', 'from' from made
 	), claimed as (
@@ -226,6 +227,50 @@ func TestQueryCostOfOneAlarmAmongManyConnections(t *testing.T) {
 	for sql, large := range r.Large.Costs {
 		if small := r.Small.Costs[sql]; large.Pages > 2*small.Pages+20 {
 			t.Errorf("it read %d pages among %d connections and %d among %d, want no growth: %s", small.Pages, r.Small.Items, large.Pages, r.Large.Items, sql)
+		}
+	}
+}
+
+// A switch's Relationships tab, open on a screen, is read again every few
+// seconds. It reads that switch's own connections and how their ports stand, and
+// nothing of the rest of the fleet's (#4165).
+func TestQueryCostOfListingOneSwitchsConnections(t *testing.T) {
+	t.Parallel()
+	const plugged = 48
+	r := querycost.Check(t, querycost.Path{
+		Name: "list what one switch connects, among a fleet's connections",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select n, (select id from product limit 1) from unnest(array['core', 'access']) n`)
+			db.Exec(t, `insert into component (name, product_id) select 'near-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, plugged)
+			db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+			db.Exec(t, networkLinksSQL(`from component c join component u on u.name = 'access' where c.name like 'near-%'`))
+			db.Exec(t, networkLinksSQL(`from component c join component u on u.name = 'core' where c.name like 'leaf-%'`))
+			db.Exec(t, `update connection_edge e set provider_port = 'ge' || n from (select ctid, row_number() over (partition by provider_component_id) n from connection_edge) x where x.ctid = e.ctid`)
+			db.Exec(t, `analyze`)
+			all := scope.Set{All: true}
+			sc := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all, ComponentCommand: all}
+			return func() error {
+				l, err := gw.ListRelationships(ctx, storage.RelationshipFilter{Type: "connection", Upstream: "access", UpstreamKind: "component"}, sc)
+				if err != nil {
+					return err
+				}
+				if len(l.Relationships) != plugged {
+					return fmt.Errorf("listed %d connections, want %d", len(l.Relationships), plugged)
+				}
+				return nil
+			}
+		},
+	})
+	// Looking each one up by index reads up to 4 pages. Postgres may read the
+	// whole component table instead while that is cheaper, never when it is not.
+	for sql, large := range r.Large.Costs {
+		if limit := int64(4*plugged + 20); int64(large.Pages) > limit {
+			t.Errorf("it read %d pages among %d connections, want at most %d however many there are: %s", int64(large.Pages), r.Large.Items, limit, sql)
 		}
 	}
 }

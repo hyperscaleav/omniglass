@@ -1,0 +1,37 @@
+---
+// The kinds of connection and what each carries, rendered from the code's own list
+// (docs/src/generated/connections.json, written by make gen via cmd/connectiongen from
+// internal/connection, #4165).
+//
+// Usage: <ConnectionKinds />
+import facts from '../generated/connections.json';
+
+if (!facts.kinds.length) {
+  throw new Error('ConnectionKinds: connections.json has no kinds; run make gen');
+}
+const label = (name) => facts.protocols.find((p) => p.name === name)?.label ?? name;
+const capital = (s) => s[0].toUpperCase() + s.slice(1);
+---
+
+<table>
+  <thead>
+    <tr>
+      <th>Connection</th>
+      <th>Carries</th>
+      <th>Reads as, from the end that needs it</th>
+      <th>Reads as, from the other end</th>
+      <th>Port</th>
+    </tr>
+  </thead>
+  <tbody>
+    {facts.kinds.map((k) => (
+      <tr>
+        <td>{k.label} (<code>{k.name}</code>)</td>
+        <td>{k.carries.map((c) => label(c.protocol)).join(', ')}</td>
+        <td>{k.downstream_verb}</td>
+        <td>{k.upstream_verb}</td>
+        <td>{capital(k.port_word)}, {k.port_required ? 'required' : 'optional'}</td>
+      </tr>
+    ))}
+  </tbody>
+</table>
