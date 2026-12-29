@@ -549,14 +549,20 @@ export default function TimelineOverlay(props: {
   });
 
   const loading = () => healthQ.isLoading || alarmsQ.isLoading;
-  const failed = () => [healthQ, alarmsQ, eventsQ, logsQ].some((q) => q.isError) || commandsQ().some((q) => q.isError);
+  // A lane whose read failed with nothing loaded says no "none" line and
+  // counts nothing (#4398).
+  const lost = (...qs: { isError: boolean; data: unknown }[]) => qs.some((q) => q.isError && q.data === undefined);
+  const commandsLost = () => lost(...commandsQ());
+  const propsLost = () => lost(propsListQ, propsQ);
+  const metricsLost = () => lost(isComponent() ? componentMetricsQ : systemMetricsQ);
+  const failed = () => [healthQ, alarmsQ, eventsQ, logsQ, propsListQ, propsQ, componentMetricsQ, systemMetricsQ].some((q) => q.isError) || [...commandsQ(), ...metricQ()].some((q) => q.isError);
 
   return (
     <section data-testid="timeline-overlay" class="@container flex flex-col gap-1">
       <Show when={failed()}>
         <div role="alert" class="alert alert-warning alert-soft py-1 text-xs">
           <span>Some lanes could not be read.</span>
-          <Button reads size="xs" intent="quiet" onClick={() => void Promise.all([healthQ.refetch(), alarmsQ.refetch(), eventsQ.refetch(), logsQ.refetch(), ...commandsQ().map((q) => q.refetch())])}>
+          <Button reads size="xs" intent="quiet" onClick={() => void Promise.all([healthQ.refetch(), alarmsQ.refetch(), eventsQ.refetch(), logsQ.refetch(), ...[propsListQ, propsQ, componentMetricsQ, systemMetricsQ, ...commandsQ(), ...metricQ()].map((q) => q.refetch())])}>
             Retry
           </Button>
         </div>
@@ -594,7 +600,7 @@ export default function TimelineOverlay(props: {
           <Row label={<span class="font-medium text-base-content/80">{isComponent() ? "This component" : "This system"}</span>} height={16} testid="timeline-health-row">
             <Spans spans={health()} height={16} fill={healthFill} labels />
           </Row>
-          <Show when={!loading() && health().length === 0}>
+          <Show when={!loading() && !lost(healthQ) && health().length === 0}>
             <p class="pl-24 @lg:pl-36 text-[11px] text-faint">No health recorded in this range.</p>
           </Show>
         </Show>
@@ -615,7 +621,7 @@ export default function TimelineOverlay(props: {
         <Header
           group="alarms"
           label="Alarms"
-          count={alarmsCounted() ? alarms().length : undefined}
+          count={alarmsCounted() && !lost(alarmsQ) ? alarms().length : undefined}
           hint="Each alarm raised during the range, its own row, from raise to clear (or to now while still raised), in its severity's color."
           right={
             <Show when={alarms().length > ALARM_ROWS_SHOWN}>
@@ -626,7 +632,7 @@ export default function TimelineOverlay(props: {
           }
         />
         <Show when={isOpen("alarms")}>
-          <Show when={alarms().length > 0} fallback={<p class="pl-24 @lg:pl-36 text-[11px] text-faint">{loading() ? "Reading…" : "No alarm raised in this range."}</p>}>
+          <Show when={alarms().length > 0} fallback={<p class="pl-24 @lg:pl-36 text-[11px] text-faint">{loading() ? "Reading…" : lost(alarmsQ) ? "" : "No alarm raised in this range."}</p>}>
             <For each={shownAlarms()}>
               {(a) => {
                 const tip = () => alarmTip(a, fmt);
@@ -678,12 +684,12 @@ export default function TimelineOverlay(props: {
         <Header
           group="properties"
           label="Properties"
-          count={propertyRows().length}
+          count={propsLost() ? undefined : propertyRows().length}
           hint="The value each picked property held over the range, a band per value. By default: the ones the driver stars. Pick offers the ones that changed in range."
           right={<KeyPicker label="Properties" labelOf={labelOf} all={propertyKeys()} shown={shownProps()} onChange={picks.setProperties} suggest={{ keys: changedProps(), heading: (n) => `${n} changed in this range`, addAll: "Add all changed" }} />}
         />
         <Show when={isOpen("properties")}>
-          <For each={propertyRows()} fallback={<p class="pl-24 @lg:pl-36 text-[11px] text-faint">No property picked; pick one to show it.</p>}>
+          <For each={propertyRows()} fallback={<Show when={!propsLost()}><p class="pl-24 @lg:pl-36 text-[11px] text-faint">No property picked; pick one to show it.</p></Show>}>
             {(r) => (
               <Row label={<span class="truncate">{labelOf(r.key)}{r.instance ? ` [${r.instance}]` : ""}</span>} title={r.label} height={16} testid="timeline-property-row">
                 <Spans
@@ -708,17 +714,17 @@ export default function TimelineOverlay(props: {
         <Header
           group="metrics"
           label="Metrics"
-          count={metricLines().length}
+          count={metricsLost() ? undefined : metricLines().length}
           hint="Each picked metric as its line over the range (the band is each bucket's low to high). By default: the ones the driver stars. Pick offers the ones an alarming rule watches."
           right={<KeyPicker label="Metrics" labelOf={labelOf} all={metricNames()} shown={shownMetrics()} onChange={picks.setMetrics} suggest={{ keys: alarmedMetrics(), heading: (n) => `${n} behind an alarm in this range`, addAll: "Add all" }} />}
         />
         <Show when={isOpen("metrics")}>
-          <For each={metricLines()} fallback={<p class="pl-24 @lg:pl-36 text-[11px] text-faint">No metric picked; pick one to lay it on the timeline.</p>}>
+          <For each={metricLines()} fallback={<Show when={!metricsLost()}><p class="pl-24 @lg:pl-36 text-[11px] text-faint">No metric picked; pick one to lay it on the timeline.</p></Show>}>
             {(m) => (
               <Row label={<span class="truncate">{labelOf(m.name)}{displayUnit(m.unit) ? ` (${displayUnit(m.unit)})` : ""}</span>} title={m.name} height={METRIC_H} testid="timeline-metric-row">
                 <path d={m.layout.bandPath} class="fill-primary/20" />
                 <path d={m.layout.linePath} class="stroke-primary" stroke-width="1.5" fill="none" stroke-linejoin="round" />
-                <Show when={m.layout.linePath === ""}>
+                <Show when={m.layout.linePath === "" && !metricQ().some((q) => q.isError && q.data === undefined)}>
                   <text x={4} y={METRIC_H / 2 + 3} font-size="10" class="fill-base-content/45">No data in range</text>
                 </Show>
               </Row>
@@ -726,9 +732,9 @@ export default function TimelineOverlay(props: {
           </For>
         </Show>
 
-        <Header group="events" label="Events" count={count(eventClusters())} hint="Each event recorded in range; a crowd of them is one marker with its count." />
+        <Header group="events" label="Events" count={lost(eventsQ) ? undefined : count(eventClusters())} hint="Each event recorded in range; a crowd of them is one marker with its count." />
         <Show when={isOpen("events")}>
-          <Show when={count(eventClusters()) === 0 && views() && !eventsQ.isLoading}>
+          <Show when={count(eventClusters()) === 0 && views() && !eventsQ.isLoading && !lost(eventsQ)}>
             <p class="pl-24 @lg:pl-36 text-[11px] text-faint">No event recorded in this range.</p>
           </Show>
           <Row label={<span class="text-faint">{!views() ? "needs view:read" : eventsQ.isLoading ? "Reading…" : eventsQ.data?.more ? "newest 3000" : ""}</span>} height={20} testid="timeline-events-row">
@@ -746,7 +752,7 @@ export default function TimelineOverlay(props: {
         <Header
           group="logs"
           label="Logs"
-          count={count(logClusters())}
+          count={lost(logsQ) ? undefined : count(logClusters())}
           hint="Each log line at or above the severity picked here, colored by its severity."
           right={
             <select
@@ -760,7 +766,7 @@ export default function TimelineOverlay(props: {
           }
         />
         <Show when={isOpen("logs")}>
-          <Show when={count(logClusters()) === 0 && views() && !logsQ.isLoading}>
+          <Show when={count(logClusters()) === 0 && views() && !logsQ.isLoading && !lost(logsQ)}>
             <p class="pl-24 @lg:pl-36 text-[11px] text-faint">No log line in this range.</p>
           </Show>
           <Row label={<span class="text-faint">{!views() ? "needs view:read" : logsQ.isLoading ? "Reading…" : logsQ.data?.more ? "newest 3000" : ""}</span>} height={20} testid="timeline-logs-row">
@@ -778,7 +784,7 @@ export default function TimelineOverlay(props: {
         <Header
           group="commands"
           label="Commands"
-          count={count(commandClusters())}
+          count={commandsLost() ? undefined : count(commandClusters())}
           hint="Each command issued in range; open one to follow its arc from issue to settle."
           right={
             <Show when={isComponent() && props.commands}>
@@ -792,7 +798,7 @@ export default function TimelineOverlay(props: {
               <NoReach gap={reach.gap()} onAdd={props.commands?.onAddEndpoint} />
             </div>
           </Show>
-          <Show when={cmdRead() && count(commandClusters()) === 0 && !reach.unreachable() && !commandsQ().some((q) => q.isLoading)}>
+          <Show when={cmdRead() && count(commandClusters()) === 0 && !reach.unreachable() && !commandsQ().some((q) => q.isLoading) && !commandsLost()}>
             <p class="pl-24 @lg:pl-36 text-[11px] text-faint">No command issued in this range.</p>
           </Show>
           <Row label={<span class="text-faint">{!cmdRead() ? "needs command:read" : commandsMore() ? "newest 500 each" : ""}</span>} height={20} testid="timeline-commands-row">

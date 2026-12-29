@@ -89,6 +89,7 @@ export default function ComponentLeaf() {
         }
         pending={view.isPending || components.isPending}
         error={failure() ? describeError(failure()) : null}
+        loaded={!!view.data && !!components.data}
         retrying={view.isFetching || components.isFetching}
         onRetry={() => { void view.refetch(); void components.refetch(); }}
       >

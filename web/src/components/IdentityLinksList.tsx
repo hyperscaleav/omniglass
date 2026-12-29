@@ -4,6 +4,7 @@ import { Trash } from "./icons";
 import { rel } from "../lib/format";
 import type { IdentityLink } from "../lib/identityLinks";
 import Tooltip from "./ui/Tooltip";
+import { unread } from "../lib/unread";
 
 // The row's secondary line: who made the link, when, and when it last signed
 // someone in, joined by dots, skipping any part that is absent.
@@ -28,10 +29,13 @@ export default function IdentityLinksList(props: {
   unlinking?: string | null;
   onUnlink?: (l: IdentityLink) => void;
   emptyLabel: string;
+  // The read's error. The caller says it; with no rows loaded there is no
+  // emptyLabel (#4398).
+  failed?: unknown;
 }) {
   return (
     <ul class="flex flex-col divide-y divide-base-300">
-      <For each={props.links} fallback={<li class="py-2 text-xs text-faint">{props.emptyLabel}</li>}>
+      <For each={props.links} fallback={<Show when={!unread(props.failed, props.links.length)}><li class="py-2 text-xs text-faint">{props.emptyLabel}</li></Show>}>
         {(l) => (
           <li class="flex items-center gap-3 py-2.5">
             <span class="badge badge-soft badge-primary badge-sm">oidc</span>

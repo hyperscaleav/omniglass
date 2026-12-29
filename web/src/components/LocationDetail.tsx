@@ -89,7 +89,8 @@ export default function LocationDetail(props: { id: string; host: DetailHost }) 
       noun="location"
       missing={!!view.data && !view.isFetching && !location()}
       pending={view.isPending}
-      error={view.error && !location() ? describeError(view.error) : null}
+      error={view.error ? describeError(view.error) : null}
+      loaded={!!location()}
       retrying={view.isFetching}
       onRetry={() => void view.refetch()}
     >

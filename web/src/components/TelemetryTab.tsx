@@ -57,6 +57,7 @@ import {
 import { displayUnit, formatValue, valueWords } from "../lib/value_format";
 import { addressOf, parseValueAddress, resolveAddress, valueAddress, type DrawerTarget, type ValueAddress } from "../lib/value_drawer";
 import { createSizeWatch } from "../lib/size_watch";
+import LoadFailed from "./LoadFailed";
 
 // TelemetryTab (#3093, the #3061 design): every value a component holds in
 // one quiet list on FlatTable, grouped by key (the default), instance, kind or
@@ -190,6 +191,9 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
   // row's ⋯ menu then acts on, until the menu closes.
   const [active, setActive] = createSignal<Record<string, TelemetryItem | undefined>>({});
   const setActiveFor = (key: string, x: TelemetryItem | undefined) => setActive((a) => ({ ...a, [key]: x }));
+  // The first of the value reads that failed with nothing to show. What did
+  // load is listed, but a count of it would be short (#4398).
+  const failed = () => (props.glance ? undefined : [propsQ(), metricsQ(), ...(ofSystem() ? [] : [instancesQ])].find((q) => q.error && q.data === undefined)?.error);
   const pending = () => !props.glance && (propsQ().isPending || metricsQ().isPending || (!ofSystem() && instancesQ.isPending));
 
   // The trends (#3094): every key the list holds over the page's range, in
@@ -358,7 +362,7 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
         fallback={
           <tr>
             <td colspan={columns().length + 1} class="py-6 text-center text-faint">
-              {pending() ? "Loading…" : "No value matches the filter."}
+              {pending() ? "Loading…" : failed() ? "" : "No value matches the filter."}
             </td>
           </tr>
         }
@@ -452,10 +456,15 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
             onInput={(e) => state.setText(e.currentTarget.value)}
           />
         </label>
-        <span data-testid="telemetry-count" class="text-xs text-faint">{shown().length} of {items().length} values</span>
+        <Show when={!failed()}>
+          <span data-testid="telemetry-count" class="text-xs text-faint">{shown().length} of {items().length} values</span>
+        </Show>
       </div>
+      <Show when={failed()}>
+        <LoadFailed what="every value" error={failed()} />
+      </Show>
       <Show
-        when={!pending() && items().length === 0}
+        when={!pending() && !failed() && items().length === 0}
         fallback={
           tableView()
         }

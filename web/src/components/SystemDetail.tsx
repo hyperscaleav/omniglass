@@ -337,6 +337,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
       missing={!!view.data && !view.isFetching && !system()}
       pending={pending()}
       error={health.error ? describeError(health.error) : null}
+      loaded={!!system()}
       retrying={health.isFetching}
       onRetry={() => { void health.refetch(); void declared.refetch(); }}
     >

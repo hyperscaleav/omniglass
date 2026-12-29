@@ -522,7 +522,7 @@ export default function Profile() {
             <Show when={sessions.error}>
               <div role="alert" class="alert alert-error alert-soft text-sm"><span>Could not load your sessions.</span></div>
             </Show>
-            <SessionsList sessions={sessionRows()} revoking={revoking()} onRevoke={revoke} emptyLabel="No active sessions." />
+            <SessionsList sessions={sessionRows()} revoking={revoking()} onRevoke={revoke} failed={sessions.error} emptyLabel="No active sessions." />
           </div>
         </div>
 
@@ -546,7 +546,7 @@ export default function Profile() {
             <Show when={sessions.error}>
               <div role="alert" class="alert alert-error alert-soft text-sm"><span>Could not load your tokens.</span></div>
             </Show>
-            <SessionsList sessions={tokenRows()} revoking={revoking()} onRevoke={revoke} emptyLabel="No API tokens." />
+            <SessionsList sessions={tokenRows()} revoking={revoking()} onRevoke={revoke} failed={sessions.error} emptyLabel="No API tokens." />
           </div>
         </div>
       </div>

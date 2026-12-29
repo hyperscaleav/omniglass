@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal } from "solid-js";
+import { For, Show, createMemo, createSignal, untrack } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useSearchParams } from "@solidjs/router";
 import AlarmDetail, { alarmTitle } from "../components/AlarmDetail";
@@ -127,6 +127,11 @@ export default function Alarms() {
   // A new filter or page keeps the rows in view until the new ones land.
   const queue = useRead(fleetAlarmsQuery, () => [queryFromChips(chips(), state()), pages()], { refetchInterval: LEAF_POLL_MS, keepPrevious: true });
   const folds = createFolds();
+  // The filter the rows on screen answer. A new filter keeps the old rows until
+  // its own land; if they never do, the old ones are not its rows (#4398).
+  const filter = () => JSON.stringify(queryFromChips(chips(), state()));
+  const answered = createMemo<string | undefined>((prev) => (queue.data && !queue.error && !queue.isFetching ? untrack(filter) : prev));
+  const alarms = () => (queue.error && answered() !== filter() ? [] : (queue.data?.alarms ?? []));
   // Reading the data ties the ages to each poll; the value is the current time.
   const now = () => {
     void queue.data;
@@ -144,7 +149,7 @@ export default function Alarms() {
       <FlatList<Alarm>
         config={{
           entity: { name: "alarm", plural: "alarms" },
-          rows: () => queue.data?.alarms ?? [],
+          rows: alarms,
           loading: () => queue.isLoading,
           loadingRows: 8,
           fill: true,

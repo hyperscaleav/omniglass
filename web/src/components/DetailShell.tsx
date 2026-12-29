@@ -4,6 +4,7 @@ import { For, Show, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { ChevronRight, Plus, Trash } from "./icons";
 import Button from "./Button";
+import LoadFailed from "./LoadFailed";
 
 // DetailShell: the shared body chrome every entity detail wears, so a user, a
 // group, a role, and a location all read the same. One piece here:
@@ -23,6 +24,8 @@ export function RelatedList(props: {
   label: string;
   items: RelatedItem[];
   empty: string;
+  // The read's error: with no rows loaded it shows in their place (#4398).
+  failed?: unknown;
   // Present -> the row is a button that drills (opens item.kind's blade).
   onOpen?: (item: RelatedItem) => void;
   // Present -> each row carries a remove (Trash) button.
@@ -63,7 +66,7 @@ export function RelatedList(props: {
     <div class="flex flex-col gap-1.5">
       <div class="eyebrow">{props.label}</div>
       <div class="flex flex-col gap-1.5">
-        <For each={props.items} fallback={<p class="text-sm text-faint">{props.empty}</p>}>
+        <For each={props.items} fallback={<Show when={props.failed} fallback={<p class="text-sm text-faint">{props.empty}</p>}><LoadFailed what="the list" error={props.failed} /></Show>}>
           {(item) => (
             <Show
               when={props.onOpen}

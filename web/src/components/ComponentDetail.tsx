@@ -356,7 +356,8 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
       noun="component"
       missing={!pending() && !component() && !components.isFetching && !components.error}
       pending={pending()}
-      error={components.error && !component() ? describeError(components.error) : null}
+      error={components.error ? describeError(components.error) : null}
+      loaded={!!component()}
       retrying={components.isFetching}
       onRetry={() => { void components.refetch(); }}
     >

@@ -196,7 +196,7 @@ export function GroupDetail(props: { id: string }) {
 
       <div class="grid grid-cols-2 gap-3">
         <KVStacked bind="name" value={<span class="font-data">{group.data?.name}</span>} />
-        <KVStacked label="Members" value={<span class="tnum text-sm">{memberItems().length}</span>} />
+        <KVStacked label="Members" value={<span class="tnum text-sm">{members.error && !members.data ? "—" : memberItems().length}</span>} />
       </div>
 
       <Show
@@ -223,6 +223,7 @@ export function GroupDetail(props: { id: string }) {
         label="Members"
         items={memberItems()}
         empty="No members yet."
+        failed={members.data ? undefined : members.error}
         onOpen={!editing() && canDrillMembers() ? (item) => blades.push({ kind: "user", id: item.id }) : undefined}
         onRemove={editing() ? (item) => removeMember(item.id) : undefined}
         add={editing() ? { placeholder: "Add a member...", options: addable().map((p) => ({ id: p.id, label: userName(p) })), onAdd: addMember, canAdd: true } : undefined}
@@ -233,6 +234,7 @@ export function GroupDetail(props: { id: string }) {
           label="Identity provider groups"
           items={mappingItems()}
           empty="No identity provider group maps here."
+          failed={mappings.data ? undefined : mappings.error}
           onRemove={editing() ? (item) => removeMapping(item) : undefined}
           add={editing() ? { placeholder: "A groups claim value, e.g. av-support", onAdd: addMapping, canAdd: true } : undefined}
         />

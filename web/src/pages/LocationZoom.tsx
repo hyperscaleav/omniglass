@@ -69,6 +69,7 @@ export default function LocationZoom() {
           ambiguous={ambiguous()}
           pending={view.isPending}
           error={view.isError ? describeError(view.error) : null}
+          loaded={!!view.data}
           retrying={view.isFetching}
           onRetry={() => void view.refetch()}
         >

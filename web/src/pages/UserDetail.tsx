@@ -517,7 +517,7 @@ function SessionsSection(props: { id: string; revocable: boolean }) {
           Where this account is signed in. Revoke a <span class="font-data text-base-content/70">session</span> to sign
           it out at once. The credential secret is never shown, only its <span class="font-data text-base-content/70">ogp_</span> locator.
         </p>
-        <SessionsList sessions={sessionRows()} revoking={revoking()} onRevoke={props.revocable ? revoke : undefined} emptyLabel="No active sessions." />
+        <SessionsList sessions={sessionRows()} revoking={revoking()} onRevoke={props.revocable ? revoke : undefined} failed={sessions.error} emptyLabel="No active sessions." />
       </div>
       <div class="flex flex-col gap-2">
         <div class="eyebrow">API tokens</div>
@@ -525,7 +525,7 @@ function SessionsSection(props: { id: string; revocable: boolean }) {
           Tokens this account minted for the CLI or API. Revoke any that should no longer work. The token secret is never
           shown, only its <span class="font-data text-base-content/70">ogp_</span> locator.
         </p>
-        <SessionsList sessions={tokenRows()} revoking={revoking()} onRevoke={props.revocable ? revoke : undefined} emptyLabel="No API tokens." />
+        <SessionsList sessions={tokenRows()} revoking={revoking()} onRevoke={props.revocable ? revoke : undefined} failed={sessions.error} emptyLabel="No API tokens." />
       </div>
     </div>
   );
@@ -574,7 +574,7 @@ function IdentityLinksSection(props: { id: string; linkable: boolean }) {
       <Show when={err()}>
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
       </Show>
-      <IdentityLinksList links={links.data ?? []} unlinking={unlinking()} onUnlink={props.linkable ? onUnlink : undefined} emptyLabel="Not linked: this person signs in with a password only." />
+      <IdentityLinksList links={links.data ?? []} unlinking={unlinking()} onUnlink={props.linkable ? onUnlink : undefined} failed={links.error} emptyLabel="Not linked: this person signs in with a password only." />
       <Show
         when={props.linkable}
         fallback={<p class="text-xs text-faint">An owner, and you yourself, link an identity from your own profile, which confirms your password.</p>}

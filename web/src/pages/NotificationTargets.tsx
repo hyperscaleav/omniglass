@@ -52,6 +52,7 @@ import {
 import { confirmDelete } from "../lib/confirm";
 import Tooltip from "../components/ui/Tooltip";
 import { whenGone } from "../lib/leave_guard";
+import LoadFailed from "../components/LoadFailed";
 
 // Notification targets (Catalog > Actions > Targets, #1346): where a message
 // about an alarm goes. A webhook (its URL masked on every read, revealed whole
@@ -324,7 +325,11 @@ function TargetBladeBody(p: { name: string }): JSX.Element {
           <Show when={can(me.data, "rule", "read")}>
             <section class="flex flex-col gap-2" aria-label="Used by">
               <Eyebrow label={`Used by${rules.data ? ` (${senders().length})` : ""}`} hint={TARGET_HINTS.usedBy} />
-              <Show when={senders().length > 0} fallback={<span class="text-[12px] text-faint">No action rule sends here.</span>}>
+              <Show when={senders().length > 0} fallback={
+                <Show when={!rules.error} fallback={<LoadFailed what="action rules" error={rules.error} />}>
+                  <span class="text-[12px] text-faint">No action rule sends here.</span>
+                </Show>
+              }>
                 <span class="flex flex-wrap gap-1.5" data-testid="target-used-by">
                   <For each={senders()} keyed={(r) => r.id}>{(r) => <Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-sm" content={r().name}><EntityLink kind="action_rule" entity={r()} /></Tooltip>}</For>
                 </span>
