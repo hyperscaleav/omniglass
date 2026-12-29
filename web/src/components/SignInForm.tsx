@@ -1,5 +1,6 @@
 import { Show, createSignal } from "solid-js";
-import { useGuestLogin, useLogin, useTokenLogin, type SignInResult } from "../lib/auth";
+import { api, throughGate } from "../api/client";
+import { NOT_REACHED, useGuestLogin, useLogin, useTokenLogin, type SignInResult } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { useAuthStatus } from "../lib/authStatus";
 import { NOBODY, loadFresh, share } from "../lib/session_gate";
@@ -65,7 +66,16 @@ export default function SignInForm(props: {
   }
 
   const onGuest = () => run(guestLogin);
-  function onSso(provider: string) {
+  async function onSso(provider: string) {
+    // Leaving for a server that does not answer would leave the other tabs
+    // stopped, with nothing to say the sign-in never happened.
+    setError(null);
+    try {
+      const { response } = await throughGate(() => api.GET("/auth/status"));
+      if (!response.ok) return void setError(NOT_REACHED);
+    } catch {
+      return void setError(NOT_REACHED);
+    }
     // The other tabs wait until the page it comes back to has read who that was.
     share(NOBODY);
     void loadFresh(`/auth/oidc/start/${encodeURIComponent(provider)}`);
@@ -106,7 +116,7 @@ export default function SignInForm(props: {
         <Show when={ssoProvider()}>
           {(provider) => (
             <>
-              <Button reads type="button" intent="action" size="md" class="w-full" describedBy={props.over ? "sso-leaves" : undefined} onClick={() => onSso(provider())}>
+              <Button reads type="button" intent="action" size="md" class="w-full" describedBy={props.over ? "sso-leaves" : undefined} onClick={() => void onSso(provider())}>
                 Sign in with SSO
               </Button>
               <Show when={props.over}>

@@ -517,7 +517,7 @@ describe("the sign-in page and the box", () => {
     const sso = await within(await box()).findByRole("button", { name: "Sign in with SSO" });
     expect(sso).toHaveAccessibleDescription(words);
     fireEvent.click(sso);
-    expect(fresh).toHaveBeenCalledWith("/auth/oidc/start/default");
+    await waitFor(() => expect(fresh).toHaveBeenCalledWith("/auth/oidc/start/default"));
   });
 
   it("offers single sign-on in the box though the page could not read that it is there", async () => {
@@ -529,6 +529,22 @@ describe("the sign-in page and the box", () => {
     const b = within(await box());
     expect(await b.findByRole("button", { name: "Sign in with SSO" })).toBeInTheDocument();
     await waitFor(() => expect(b.getByLabelText("Username")).toHaveFocus());
+  });
+
+  it.each([
+    ["gets no answer", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["answers a server error", () => reply({ status: 503 }, 503)],
+  ])("does not leave for single sign-on, or stop the other tabs, when the server %s", async (_n, answer) => {
+    const status = { bootstrapped: true, lab: false, sso_providers: ["default"] };
+    const server = await work({ "/auth/status": status });
+    session = null;
+    const b = within(await box());
+    const sso = await b.findByRole("button", { name: "Sign in with SSO" });
+    server.set("/auth/status", answer);
+    fireEvent.click(sso);
+    expect(await b.findByRole("alert")).toHaveTextContent("Could not reach the server.");
+    expect(localStorage.getItem("og-user")).toBe("u-ann");
+    expect(fresh).not.toHaveBeenCalled();
   });
 
   it("gives the sign-in page no such warning", async () => {

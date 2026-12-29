@@ -105,7 +105,7 @@ export function useMe() {
 
 // refused: the server said no, so whoever was signed in before still is.
 export type SignInResult = { ok: true } | { ok: false; message: string; refused?: boolean };
-const NOT_REACHED = "Could not reach the server.";
+export const NOT_REACHED = "Could not reach the server.";
 
 // arrive settles a sign-in the server accepted: it reads who that was, and only
 // then lets the page go on. The page the first person left (or is still open
