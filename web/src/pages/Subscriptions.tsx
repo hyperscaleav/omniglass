@@ -145,7 +145,7 @@ export default function Subscriptions(): JSX.Element {
         <Show when={subs.error && !subs.data}>
           <div role="alert" class="alert alert-error alert-soft flex items-center justify-between" data-testid="subs-error">
             <span>Could not read your subscriptions: {describeError(subs.error)}</span>
-            <Button icon={RotateCcw} loading={subs.isFetching} onClick={() => void subs.refetch()}>Retry</Button>
+            <Button reads icon={RotateCcw} loading={subs.isFetching} onClick={() => void subs.refetch()}>Retry</Button>
           </div>
         </Show>
 

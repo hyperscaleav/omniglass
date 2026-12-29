@@ -1,6 +1,7 @@
 import { Show, For, createSignal, createEffect } from "solid-js";
 import Button from "../components/Button";
 import PageGate from "../components/PageGate";
+import PlatformServiceHours from "../components/PlatformServiceHours";
 import KVRow from "../components/KVRow";
 import { toast } from "../components/ui/Toast";
 import { RotateCcw, Save, Pencil, Check } from "../components/icons";
@@ -118,6 +119,7 @@ export default function Settings() {
         <Show when={canEdit()}>
           <div class="flex flex-none items-center gap-2">
             <Button
+              reads={editing()}
               intent={editing() ? "action" : "quiet"}
               icon={editing() ? Check : Pencil}
               onClick={() => setEditing((v) => !v)}
@@ -140,6 +142,9 @@ export default function Settings() {
       <Show when={pageErr()}>
         <div class="alert alert-error text-sm" role="alert">{pageErr()}</div>
       </Show>
+
+      {/* The schedule the install is on (#4172): an install-wide choice. */}
+      <PlatformServiceHours editing={editing()} />
 
       <PageGate query={settings} section="Settings" needs={["settings:read"]} loading="Loading settings.">
       <Show when={settings.data}>

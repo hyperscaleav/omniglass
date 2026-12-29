@@ -12,7 +12,9 @@ import (
 )
 
 // The sample lanes retention prunes, with each lane's type column, and the
-// type catalog a type's own window (retention_days) lives on.
+// type catalog a type's own window (retention_days) lives on. health_transition
+// is on no lane: a health change is kept for as long as its owner exists
+// (#4170), and TestNothingDeletesAHealthTransition holds every statement to it.
 var sampleLanes = map[string]string{"metric": "metric_type_id", "property": "property_type_id"}
 
 var sampleLaneTypes = map[string]string{"metric": "metric_type", "property": "property_type"}

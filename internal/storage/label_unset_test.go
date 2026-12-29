@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/schedule"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/seed"
@@ -229,6 +230,12 @@ func TestEveryWritePathStoresNullForAnUnsetLabel(t *testing.T) {
 				t.Fatalf("create severity_level: %v", err)
 			}
 			return "name", "lbl-severity"
+		},
+		"schedule": func(t *testing.T) (string, string) {
+			if _, err := gw.CreateSchedule(ctx, "", storage.Schedule{Name: "lbl-hours", Label: blank, Definition: schedule.Always()}, all); err != nil {
+				t.Fatalf("create schedule: %v", err)
+			}
+			return "name", "lbl-hours"
 		},
 		"event_type": func(t *testing.T) (string, string) {
 			if _, err := gw.CreateEventType(ctx, "", storage.EventTypeSpec{Name: "lbl-event", Label: blank}); err != nil {

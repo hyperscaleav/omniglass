@@ -110,7 +110,7 @@ export default function IssueCommandForm(props: { component: string; name: strin
         tone: "info",
         title: `${cmd.command_type} issued to ${props.name}`,
         body: () => <CommandToastBody component={props.component} id={cmd.id} />,
-        action: { label: "Open", onClick: () => navigate(`/components/${encodeURIComponent(where)}?tab=timeline&command=${cmd.id}`) },
+        action: { label: "Open", reads: true, onClick: () => navigate(`/components/${encodeURIComponent(where)}?tab=timeline&command=${cmd.id}`) },
         ttlMs: 20_000,
       });
       if (!gone()) props.close();

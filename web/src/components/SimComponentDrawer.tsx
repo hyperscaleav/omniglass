@@ -1,3 +1,4 @@
+import { changing, readOnly, readOnlyReason } from "../lib/read_only";
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useNavigate } from "../lib/base";
@@ -87,7 +88,7 @@ export default function SimComponentDrawer(props: {
       title={title()}
       headerExtra={
         <Show when={props.showOpen !== false && props.id}>
-          <Button
+          <Button reads
             square
             icon={ArrowUpRight}
             label="Open the component's page"
@@ -256,7 +257,7 @@ function ComponentBody(props: { id: string; onRemoved: () => void }): JSX.Elemen
       <Show when={sim.error && !sim.data}>
         <div role="alert" class="alert alert-error alert-soft flex items-center justify-between text-sm">
           <span>{describeError(sim.error)}</span>
-          <Button icon={RotateCcw} onClick={() => void sim.refetch()}>Retry</Button>
+          <Button reads icon={RotateCcw} onClick={() => void sim.refetch()}>Retry</Button>
         </div>
       </Show>
       <Show when={sim.error && sim.data}>
@@ -366,8 +367,8 @@ function StateSection(props: { sim: ComponentSim; canSet: boolean; id: string })
             {(path) => (
               <Show when={fieldOf(path)}>
                 {(f) => (
-                  <FieldRow label={f().name} eyebrow hint={f().current !== undefined && f().default !== undefined && f().current !== f().default ? `default ${f().default}` : undefined}>
-                    <select class="select select-bordered w-full font-data" disabled={!props.canSet} value={f().current ?? ""} onChange={(e) => void set(path, e.currentTarget.value)}>
+                  <FieldRow label={f().name} eyebrow hint={props.canSet && readOnlyReason() ? readOnlyReason() : f().current !== undefined && f().default !== undefined && f().current !== f().default ? `default ${f().default}` : undefined}>
+                    <select class="select select-bordered w-full font-data" disabled={!props.canSet || readOnly()} value={f().current ?? ""} onChange={changing((e) => void set(path, e.currentTarget.value))}>
                       <Show when={f().current === undefined}><option value="" disabled>unknown</option></Show>
                       <For each={f().values}>{(v) => <option value={v}>{v}</option>}</For>
                     </select>

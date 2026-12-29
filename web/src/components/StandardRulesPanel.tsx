@@ -92,7 +92,7 @@ function RuleEditForm(p: { std: { namespace: string; id: string }; rule: Standar
             actions={
               <>
                 <Button square size="xs" intent="action" icon={Check} label={`Save ${p.rule.name}`} title="Save" disabled={busy()} onClick={() => void save()} />
-                <Button square size="xs" icon={X} label="Cancel rule edit" title="Cancel" onClick={p.onClose} />
+                <Button reads square size="xs" icon={X} label="Cancel rule edit" title="Cancel" onClick={p.onClose} />
               </>
             }
           />
@@ -137,7 +137,7 @@ function RuleAddRow(p: { std: { namespace: string; id: string }; onWritten: () =
           actions={
             <>
               <Button square size="xs" intent="action" icon={Plus} label="Add rule" title="Add" disabled={busy()} onClick={() => void add()} />
-              <Button square size="xs" icon={X} label="Cancel new rule" title="Cancel" onClick={reset} />
+              <Button reads square size="xs" icon={X} label="Cancel new rule" title="Cancel" onClick={reset} />
             </>
           }
         />

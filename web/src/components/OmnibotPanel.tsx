@@ -1,3 +1,4 @@
+import { changing } from "../lib/read_only";
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { revalidate } from "@solidjs/router";
 import { useRead } from "../lib/read";
@@ -242,7 +243,7 @@ export default function OmnibotPanel(props: { open: boolean; onClose: () => void
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
-            send();
+            changing(send)();
           }
         }}
       />
@@ -271,7 +272,7 @@ export default function OmnibotPanel(props: { open: boolean; onClose: () => void
         }
         headerExtra={
           <Show when={state().items.length > 0}>
-            <Button intent="quiet" size="sm" icon={Plus} disabled={busy()} onClick={restart}>
+            <Button reads intent="quiet" size="sm" icon={Plus} disabled={busy()} onClick={restart}>
               New conversation
             </Button>
           </Show>

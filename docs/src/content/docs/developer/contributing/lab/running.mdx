@@ -378,8 +378,8 @@ measured; a throwaway scale lab takes it too (#2932).
 `--health-history` is its scale lab counterpart, for the marketing captures: it seeds the scenario's
 health storyline (the `health_history` block of its manifest), so every system reads healthy for
 the 30 days before the lab started and the showcase rooms carry the stretches the storyline names,
-each with the alarm that explained it, raised and cleared at the time. Every row it lands is labelled
-`devseed`, and the seeded past ends before the lab's own record begins, which follows it
+each with the alarm that explained it, raised and cleared at the time. Its health values and alarms are
+labelled `devseed`; the rows in the health history table (`health_transition`) have no label. The seeded past ends before the lab's own record begins, which follows it
 ([ADR-2726](/developer/architecture/decisions/adr-2726/)).
 It needs a throwaway scale lab (a kept one refuses it, as the empty install's lab does), so the perf
 labs, which never pass it, measure a fleet with no made-up past. The seed checks the storyline against

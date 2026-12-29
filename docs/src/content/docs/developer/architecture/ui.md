@@ -140,7 +140,8 @@ to Explore rather than guess.
 editing, behind the same `<resource>:update` permission as the Edit button
 ([ADR-0132](/developer/architecture/decisions/adr-0132/)). Leaving the edit
 strips the parameter with a history replace, so a refresh keeps the mode and Back never re-enters an
-edit someone left (`web/src/lib/editurl.ts`). Every state a URL reaches is one the
+edit someone left (`web/src/lib/editurl.ts`). On a list page `edit` belongs to the open panel, so
+opening or closing a panel drops it too (`web/src/lib/drawer_address.ts`). Every state a URL reaches is one the
 [docs screenshot pipeline](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/docs-with-everything.md) can capture.
 
 One edit slot per host knows an editor is open, and four rules hang off it: a delete invalidates every

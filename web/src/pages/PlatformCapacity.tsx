@@ -129,7 +129,7 @@ function CapacityView(props: { body: Capacity; whatIf?: boolean; onWhatIf?: () =
         <SystemsPerServer body={b()} />
       </div>
       <Show when={(b().queues ?? []).length > 0}>
-        <Card testid="queues" label="Queues" action={props.onWhatIf && <Button icon={Sliders} size="sm" onClick={props.onWhatIf}>Sizing</Button>} hint="100% is the most a queue can keep up with: past it, its backlog grows without end. Its target is where its work starts to land late: the busiest the bench ran it while it still met its deadline.">
+        <Card testid="queues" label="Queues" action={props.onWhatIf && <Button reads icon={Sliders} size="sm" onClick={props.onWhatIf}>Sizing</Button>} hint="100% is the most a queue can keep up with: past it, its backlog grows without end. Its target is where its work starts to land late: the busiest the bench ran it while it still met its deadline.">
           <ul class="flex flex-col divide-y divide-base-300">
             <For each={b().queues ?? []} keyed={(q) => q.queue}>{(q) => <QueueRow queue={q()} />}</For>
           </ul>
@@ -483,6 +483,7 @@ function WhatIfForm(props: { close: () => void }) {
     submitLabel: "Size it",
     submitIcon: Sliders,
     submit: () => void submit(),
+    reads: true,
     busy,
     problems: () => whatIfProblems(draft()),
     problemsAction: "size the deployment",
@@ -492,7 +493,7 @@ function WhatIfForm(props: { close: () => void }) {
   });
 
   return (
-    <form class="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+    <form data-reads class="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <Show when={err()}>
         <div role="alert" class="alert alert-error alert-soft text-sm" data-testid="whatif-error">{err()}</div>
       </Show>
@@ -509,13 +510,13 @@ function WhatIfForm(props: { close: () => void }) {
                 </select>
                 <input class="input input-bordered w-24 font-data" inputmode="numeric" autocomplete="off" aria-label="Count" placeholder="count" value={r().count} onInput={(e) => patch(i, { count: e.currentTarget.value })} disabled={busy()} />
                 <Show when={rows().length > 1}>
-                  <Button square size="sm" icon={Trash} label="Remove this type" onClick={() => setRows(rows().filter((_, j) => j !== i))} />
+                  <Button reads square size="sm" icon={Trash} label="Remove this type" onClick={() => setRows(rows().filter((_, j) => j !== i))} />
                 </Show>
               </div>
             )}
           </For>
           <div>
-            <Button size="sm" icon={Plus} onClick={() => setRows([...rows(), { type: "", count: "" }])}>Add a type</Button>
+            <Button reads size="sm" icon={Plus} onClick={() => setRows([...rows(), { type: "", count: "" }])}>Add a type</Button>
           </div>
         </div>
       </FieldRow>

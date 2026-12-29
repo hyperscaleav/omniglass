@@ -178,16 +178,29 @@ Health history has to be accurate to the transition: exactly when a system went 
 readable weeks later. So health is computed at the **write** that changed it and recorded only when it
 changes.
 
-The carrier already exists. Each component, system and location owns a `health` series on the
-[property lane](/concepts/telemetry/properties/), which is transition-only by construction, written with
-`provenance='calculated'` and `source_rule='health-rollup'` and read back along the
-[owner arc](/concepts/fleet/core-entities/#ownership-the-exclusive-arc). There is no `health_history`
-table: it would be a second, worse copy. An owner's first value is always recorded, even `healthy`, so
-"healthy since we started watching" differs from "never evaluated".
+Each change is one row: the time, the new health, and its [cause](#health-carries-its-cause). An owner's first
+health is recorded too, even `healthy`, so "healthy since we started watching" differs from "never evaluated".
+
+**Health history is kept for as long as its owner exists.** How a system did last year is a fair question, so no
+retention window applies. The rows live in a table of their own, `health_transition`
+([ADR-4170](/developer/architecture/decisions/adr-4170/)):
+
+- **Who has rows.** Components and systems. A location has only the changes from before that table
+  existed: nothing new is written for it.
+- **The order never depends on a clock.** The database numbers the rows as they happen.
+- **A stored time is never changed.** It is what the server's clock said, even if the clock was wrong. When the history
+  is read, a row's time is the earliest one stored on it or on any later row of the same owner, so no stretch of time
+  comes out negative. A change stored with a time in the future reads as happening when the next change did. A
+  change stored too early pulls the ones before it back to its own time, until its time is corrected.
+- **Deleting an owner deletes its history.**
+
+The same write puts the same row on the [property lane](/concepts/telemetry/properties/), as a `health` series with
+`provenance='calculated'` and `source_rule='health-rollup'`, in one transaction. A location's changes go only there.
+The console, the API and the rules read that copy.
 
 One instance writes health history it did not derive: a throwaway lab seeded with `--health-history`
 lands 30 days of past transitions (and the alarms that explain them) so it reads like a fleet that had been
-running. Those rows carry `source='devseed'`, go before each owner's own record (never after or
+running. On the property lane those rows carry `source='devseed'`. In both places they go before each owner's own record (never after or
 over it, so the newest row is still the platform's own), and exist on no other instance
 ([ADR-2726](/developer/architecture/decisions/adr-2726/)).
 
@@ -230,8 +243,7 @@ component's name and label alone, with no id
 ([ADR-3869](/developer/architecture/decisions/adr-3869/)). The console's header states the health only. **Alarms** names the root on each alarm's row, **caused
 by switch-1**, as plain text, and the alarm's side panel links switch-1 when the reader can open it.
 
-The stored shape is what service levels read ([#2607](#where-health-goes-next)), with no second
-record: **experienced availability** is the share of a window an owner read `healthy`; **attributable
+The stored shape is what service levels read ([#2607](#where-health-goes-next)): **experienced availability** is the share of a window an owner read `healthy`; **attributable
 availability** is the share it read `healthy` or was `impacted` (what the owner's own team answers for);
 **minutes lost by root** groups the non-healthy stretches by `root_alarm_id`, so one switch's outage is
 charged once across every system it took down. Rows recorded before causes existed read `own`.
@@ -393,6 +405,7 @@ reads as the grey of an unknown health
 
 ## Limits today
 
+- **Pages and the API show 90 days of history.** They read the copy on the property lane, which keeps changes for `retention.property_days`, 90 days by default. The older changes are kept, but nothing shows them. Tracked in [#4171](https://github.com/hyperscaleav/omniglass/issues/4171).
 - **A half-built system reads healthy.** A system with empty slots reads `healthy` while the Warning from `system-incomplete` is open, and the Warning can notify anyone who asked to hear about Warnings. A "not in service" state will stop that. Tracked in [#3648](https://github.com/hyperscaleav/omniglass/issues/3648).
 - **Stale and unmeasured members.** A stale or never-measured member does not show in its system's health: `unknown` is a reading on the component's own reads and never enters the rollup. Tracked in [#2608](https://github.com/hyperscaleav/omniglass/issues/2608).
 - **A location counts only the systems placed in it.** A system inside another, with no location of its own, shows at the outer system's location but is not in that location's health. Tracked in [#4061](https://github.com/hyperscaleav/omniglass/issues/4061).

@@ -96,7 +96,7 @@ export default function TimeRangePicker(props: { range: TimeRange; onChange: (r:
             </For>
           </div>
           <Show when={props.allowCustom}>
-            <form
+            <form data-reads
               class="flex flex-col gap-1.5 border-t border-base-300 px-2 pt-2 pb-1"
               onSubmit={(e) => {
                 e.preventDefault();
@@ -113,7 +113,7 @@ export default function TimeRangePicker(props: { range: TimeRange; onChange: (r:
               <Show when={from() && to() && !customOk()}>
                 <p class="text-xs text-warning">{customProblem()}</p>
               </Show>
-              <Button type="submit" intent="action" size="xs" class="self-end" disabled={!customOk()}>Apply</Button>
+              <Button reads type="submit" intent="action" size="xs" class="self-end" disabled={!customOk()}>Apply</Button>
             </form>
           </Show>
         </div>

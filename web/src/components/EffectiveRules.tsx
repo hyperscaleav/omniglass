@@ -170,7 +170,7 @@ function RuleGroup(
       <Show when={q.error}>
         <div role="alert" class="alert alert-error alert-soft flex items-center py-1.5 text-xs">
           <span>The {KINDS[p.kind].noun}s here did not load: {describeError(q.error)}</span>
-          <Button size="xs" intent="quiet" icon={RefreshCw} class="ml-auto" onClick={() => void q.refetch()}>Retry</Button>
+          <Button reads size="xs" intent="quiet" icon={RefreshCw} class="ml-auto" onClick={() => void q.refetch()}>Retry</Button>
         </div>
       </Show>
       <Show when={q.isSuccess && rows().length === 0}>
@@ -213,7 +213,7 @@ function RuleGroup(
             emptyText={`Every ${KINDS[p.kind].noun} you can read already applies here.`}
           />
           <div class="flex items-center justify-end gap-1.5">
-            <Button size="xs" icon={X} onClick={() => { setAdding(false); setErr(null); }}>Cancel</Button>
+            <Button reads size="xs" icon={X} onClick={() => { setAdding(false); setErr(null); }}>Cancel</Button>
             <Button size="xs" intent="action" icon={Plus} loading={busy()} onClick={() => void bind()}>Bind here</Button>
           </div>
         </div>
@@ -313,7 +313,7 @@ function RuleRow(
             </Tooltip>
           </Show>
           {p.rowActions?.(p.rule)}
-          <Button
+          <Button reads
             square
             size="xs"
             icon={ChevronDown}

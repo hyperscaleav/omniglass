@@ -19,6 +19,9 @@ var Subsystems = []Cluster{
 	{Name: "fleet", Tables: []string{
 		"location", "location_type", "location_type_property", "location_type_metric",
 		"system",
+		// The hours a place is in service (#4172): the catalog and where each
+		// entry is assigned.
+		"schedule", "service_hours",
 		"component", "component_dependency", "dependency_proposal",
 		// Connections (#3752): one cable or link between two components, what it
 		// carries, who relies on it, and the derived table the alarm and polling
@@ -46,6 +49,9 @@ var Subsystems = []Cluster{
 		// The property time-in-state rollup (#3169), the trend tier's twin.
 		"property_state_trend", "property_state_trend_dirty", "property_state_trend_end", "property_state_trend_mark",
 		"event_type", "event", "log_line", "alarm", "alarm_snooze", "severity_level", "component_event_rule", "component_event_rule_state", "component_event_rule_live", "component_event_due", "evaluation_partition_pass", "health_recompute_due", "alarm_root_recheck_due",
+		// Each change to an owner's health, kept for as long as the owner exists
+		// (#4170).
+		"health_transition",
 		// The switch to health from alarms alone (#3656): one row, kept only on
 		// an install upgraded from health worked out from slots.
 		"system_health_switch",

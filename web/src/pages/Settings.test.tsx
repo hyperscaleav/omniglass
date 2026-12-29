@@ -7,6 +7,8 @@ import { settingKeys } from "../lib/settingsValidation";
 import { clearToasts, toasts } from "../components/ui/Toast";
 import { serve } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
+import { SCHEDULE_ROUTES } from "../testing/schedule";
+import { uuidFor } from "../lib/testids";
 
 // The Settings page renders the settings-engine read through the shared KVRow
 // primitive: one card per namespace, one KVRow per key. Read mode is a value scan
@@ -22,6 +24,8 @@ async function mount(read: SettingsRead, user: Me = me) {
     "/auth/me": user,
     "/settings": read,
     "PATCH /settings/{namespace}": read,
+    "/platform/service-hours": { id: uuidFor("a-platform"), owner_kind: "platform", schedule: { id: uuidFor("st-always"), name: "always", label: "Always" } },
+    "/schedules": SCHEDULE_ROUTES["/schedules"],
   });
   render(() => <SignedIn><Settings /></SignedIn>);
   await server.settle();
@@ -72,7 +76,7 @@ describe("Settings page", () => {
   it("reveals the theme select in edit mode and patches the namespace on Save", async () => {
     const server = await mount(defaultRead);
     enterEdit();
-    const select = (await screen.findByRole("combobox")) as HTMLSelectElement;
+    const select = (await screen.findByRole("combobox", { name: /theme/i })) as HTMLSelectElement;
     expect(select.value).toBe("omniglass-dark");
     expect(Array.from(select.options).map((o) => o.value)).toEqual(["omniglass-dark", "omniglass-light"]);
     fireEvent.change(select, { target: { value: "omniglass-light" } });
@@ -86,7 +90,7 @@ describe("Settings page", () => {
   it("sources the theme select options from the generated schema", async () => {
     await mount(defaultRead);
     enterEdit();
-    const select = (await screen.findByRole("combobox")) as HTMLSelectElement;
+    const select = (await screen.findByRole("combobox", { name: /theme/i })) as HTMLSelectElement;
     // The options come from settings.schema.gen.ts (the reflected enum), not a
     // hand-kept list, so a struct-tag change reflows the control.
     expect(Array.from(select.options).map((o) => o.value)).toEqual(["omniglass-dark", "omniglass-light"]);
@@ -95,7 +99,7 @@ describe("Settings page", () => {
   it("shows an inline error and blocks Save for an out-of-enum value", async () => {
     await mount(defaultRead);
     enterEdit();
-    const select = (await screen.findByRole("combobox")) as HTMLSelectElement;
+    const select = (await screen.findByRole("combobox", { name: /theme/i })) as HTMLSelectElement;
     // Drive the draft off the enum: an out-of-schema value must surface an inline
     // error and remove the Save affordance so the invalid write cannot be submitted.
     fireEvent.change(select, { target: { value: "purple" } });
@@ -108,7 +112,7 @@ describe("Settings page", () => {
     expect(await screen.findByText("Locked")).toBeTruthy();
     enterEdit();
     // The locked row stays in read mode, so no editable control appears for it.
-    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByRole("combobox", { name: /theme/i })).toBeNull();
   });
 
   it("drills in to the layer stack from a read row", async () => {

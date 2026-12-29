@@ -416,7 +416,7 @@ through `>`; `viewer`, `operator`, `deploy` and `guest` do not.
 
 ### A shared list belongs to every location
 
-Vendors, products, drivers, standards, the types, tag keys, rules, severity levels and dashboards are lists the whole
+Vendors, products, drivers, standards, the types, tag keys, rules, severity levels, dashboards and schedules are lists the whole
 install shares. A change to one shows everywhere, so the list's own permission (`product:update`,
 `tag:create`) counts only from a grant over everything
 ([ADR-4229](/developer/architecture/decisions/adr-4229/)). It needs no `platform:<action>` permission, so an
@@ -786,6 +786,21 @@ The console uses the patterns only to hide or explain (a button the caller could
 they cannot read, which renders a denied face naming the permission); the server's check on every
 route is the control.
 
+### Read-only sessions
+
+Two kinds of session can change nothing, whoever's permissions they carry: a guest's, and a view-as
+session. `GET /auth/me` reports both as `read_only`, and the console treats them the same way:
+
+- **Permissions decide which buttons show.** Under view-as, those are the viewed person's
+  permissions, so you see the buttons that person sees.
+- **A read-only session greys the ones that would change something.** Point at a grey button, or move
+  to it with the keyboard, and it says why. A screen reader reads the same reason.
+- **Buttons that only read stay on**, such as a preview or a download. So does the **Stop** button that ends view-as.
+- **A form already open keeps what you typed.** Its save button turns grey, and **Cancel** still works.
+
+Act-as is not read-only, and neither is a person with the `viewer` role: they can still change their
+own profile. The grey is only a hint. The server refuses the write itself, whatever the console shows.
+
 The `/auth/me` family acts only on the caller: editing their profile, changing their password,
 listing and revoking their own sessions and tokens (keeping the one making the request), and minting
 a token. The admin counterparts act on another user and carry permissions:
@@ -796,8 +811,8 @@ their own.
 **A guest changes nothing, its own account included.** A user whose every grant is the
 `guest` role is read-only on every route, enforced in authentication beside the view-as rule, so the
 self-service lanes no permission gates are refused too: its profile, password, avatar, tokens,
-sessions and identity links belong to a login every visitor shares. The session says so itself: `GET /auth/me`
-reports `read_only`, and the profile page offers none of those writes while it is true. A request reads when it is a
+sessions and identity links belong to a login every visitor shares. The profile page
+shows them [grey](#read-only-sessions). A request reads when it is a
 `GET` or `HEAD`, or a `POST` gated by a `<resource>:read` permission whose query rides in the body
 (`/views:run`, a preview, a validate) outside the caller's own `/auth/me` state; every other request
 is a 403. One grant of any other role makes the user an ordinary one again, whose permissions

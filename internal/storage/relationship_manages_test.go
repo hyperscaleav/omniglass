@@ -19,7 +19,7 @@ func manage(upstream, value, downstream string) storage.RelationshipSpec {
 		Key: "ucc-room-id", Value: value}
 }
 
-func schedule(upstream, value, system string) storage.RelationshipSpec {
+func schedulesRel(upstream, value, system string) storage.RelationshipSpec {
 	return storage.RelationshipSpec{Type: "schedules", Upstream: upstream, DownstreamKind: "system", Downstream: system,
 		Key: "ucc-room-id", Value: value}
 }
@@ -84,7 +84,7 @@ func TestAManagesRelationshipToAComponentIsOnARecord(t *testing.T) {
 	if _, err := f.gw.CreateRelationship(f.ctx, f.actor, manageRoom("D-1", "room-a"), allRelScopes()); !errors.Is(err, storage.ErrRelationshipRecordTaken) {
 		t.Errorf("the same record to a system = %v, want ErrRelationshipRecordTaken", err)
 	}
-	if _, err := f.gw.CreateRelationship(f.ctx, f.actor, schedule("ucc-cloud", "D-1", "room-a"), allRelScopes()); !errors.Is(err, storage.ErrRelationshipRecordTaken) {
+	if _, err := f.gw.CreateRelationship(f.ctx, f.actor, schedulesRel("ucc-cloud", "D-1", "room-a"), allRelScopes()); !errors.Is(err, storage.ErrRelationshipRecordTaken) {
 		t.Errorf("the same record scheduled = %v, want ErrRelationshipRecordTaken", err)
 	}
 	if _, err := f.gw.CreateRelationship(f.ctx, f.actor, manageRoom("R-1", "room-a"), allRelScopes()); err != nil {
@@ -199,7 +199,7 @@ func TestAManagesRelationshipRefusesLoops(t *testing.T) {
 func TestASchedulesRelationshipPlacesARecordOnARoom(t *testing.T) {
 	t.Parallel()
 	f := managedFixture(t)
-	r, err := f.gw.CreateRelationship(f.ctx, f.actor, schedule("ucc-cloud", "CAL-415A", "room-a"), allRelScopes())
+	r, err := f.gw.CreateRelationship(f.ctx, f.actor, schedulesRel("ucc-cloud", "CAL-415A", "room-a"), allRelScopes())
 	if err != nil {
 		t.Fatal(err)
 	}

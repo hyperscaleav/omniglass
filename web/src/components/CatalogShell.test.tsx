@@ -41,6 +41,7 @@ const COUNTS: [string, string, number][] = [
   ["/action-rules", "action_rules", 4],
   ["/notification-targets", "notification_targets", 3],
   ["/severity-levels", "severity_levels", 5],
+  ["/schedules", "schedules", 3],
   ["/tags", "tags", 9],
 ];
 
@@ -126,6 +127,7 @@ describe("CatalogShell", () => {
       "/vendors", "/products", "/drivers", "/component-types",
       "/standards", "/system-types", "/templates",
       "/location-types",
+      "/schedules",
       "/tags",
     ]);
     // The location-type entry reads "Types" (the Locations header says where it lives).
@@ -189,7 +191,7 @@ describe("CatalogShell", () => {
 
   it("keeps every entry for a *:read floor viewer but Targets, the one slot off the read floor (#1346)", async () => {
     await mount(viewer);
-    expect(hrefs()).toHaveLength(19);
+    expect(hrefs()).toHaveLength(20);
     expect(hrefs()).toContain("/action-rules");
     // notification_target is a sensitive resource: *:read does not reach it.
     expect(hrefs()).not.toContain("/notification-targets");

@@ -69,7 +69,16 @@ export function Observed(p: { item?: TelemetryItem; now: number }): JSX.Element 
     return r && Date.parse(r) > p.now ? new Date(p.now).toISOString() : r;
   };
   return (
-    <Show when={iso()} fallback={<span data-testid="observed-none" class="text-faint">-</span>}>
+    <Show when={iso()} fallback={
+      <Show when={st()} fallback={<span data-testid="observed-none" class="text-faint">-</span>}>
+        {(s) => (
+          <Tooltip as="span" tabIndex={0} data-testid="stale-marker" class="inline-flex items-center gap-1 text-warning" aria-label={`Stale. ${s().why}`} content={s().why}>
+            stale
+            <Clock size={12} />
+          </Tooltip>
+        )}
+      </Show>
+    }>
       {(at) => (
         <span class="inline-flex items-center gap-1.5">
           <Show

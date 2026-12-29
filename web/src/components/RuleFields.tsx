@@ -160,7 +160,7 @@ export default function RuleFields(p: {
                 <span onKeyDown={onKey(f.key)} class="order-3 col-span-2 flex min-w-0 flex-wrap items-center gap-1.5 @2xl:order-2 @2xl:col-span-1">
                   <Control f={f} />
                   <Button square size="xs" intent="action" icon={Check} label={`Save ${f.label} for ${p.rule.rule}`} title="Save the override" loading={busy()} onClick={() => save(f)} />
-                  <Button square size="xs" icon={X} label={`Cancel ${f.label} for ${p.rule.rule}`} title="Cancel" onClick={() => close(f.key)} />
+                  <Button reads square size="xs" icon={X} label={`Cancel ${f.label} for ${p.rule.rule}`} title="Cancel" onClick={() => close(f.key)} />
                 </span>
               </Show>
               <span class="order-2 flex items-center justify-end gap-1 @2xl:order-3">

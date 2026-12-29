@@ -145,7 +145,8 @@ location" handoff is one link, not a link plus instructions. The same permission
 link lands reading, quietly. Leaving edit (Cancel or Save) strips the param, so refreshing
 mid-edit keeps your place, while Back and a re-shared URL never reopen an edit you already
 left. A location is configured on its own view, however many systems it holds. The console uses these links for its handoffs, for example a user's
-`?open=<id>&edit=1` deep link on the identity pages (the older `?u=<id>` still opens). Creating a
+`?open=<id>&edit=1` deep link on the identity pages (the older `?u=<id>` still opens). There the
+edit belongs to the panel the link opened: once you close it, the next one you open is read only. Creating a
 location, system or component does not: it lands on the new row's **Overview** with a "created" notice
 (#2465), since what you want next is to see it. The **back** link above a create form names the location
 you pressed **+** on (`← Tower`) and goes there; opened from nowhere in particular it is

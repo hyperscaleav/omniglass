@@ -198,7 +198,7 @@ export default function Alarms() {
                 <Show when={queue.data?.more}>, more below</Show>
               </span>
               <Show when={queue.data?.more}>
-                <Button class="min-w-28 text-xs" disabled={queue.isFetching} onClick={() => setPages(pages() + 1)}>
+                <Button reads class="min-w-28 text-xs" disabled={queue.isFetching} onClick={() => setPages(pages() + 1)}>
                   {queue.isFetching ? "Loading…" : `Load ${FLEET_ALARMS_PAGE} more`}
                 </Button>
               </Show>
