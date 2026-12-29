@@ -15,6 +15,8 @@ test.describe("a read-only session", { tag: "@simulator" }, () => {
 
   test("View as greys a changing button and says why, until it is stopped", async ({ page }) => {
     const writes: string[] = [];
+    // The open hint: the last one may still be fading out.
+    const tip = page.locator("[role=tooltip][data-expanded]");
     await signIn(page);
     await gotoSettled(page, "/web/users");
     await page.getByRole("row").filter({ hasText: "operator" }).first().click();
@@ -37,16 +39,16 @@ test.describe("a read-only session", { tag: "@simulator" }, () => {
     const at = (await ack.boundingBox())!;
     const before = page.url();
     await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2, { steps: 3 });
-    await expect(page.getByRole("tooltip")).toContainText(reason);
+    await expect(tip).toContainText(reason);
     await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
     expect(page.url()).toBe(before);
     await page.mouse.move(0, 0);
-    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    await expect(tip).toHaveCount(0);
     // Away and back by the keyboard: it is still a tab stop.
     await page.keyboard.press("Tab");
     await page.keyboard.press("Shift+Tab");
     await expect(ack).toBeFocused();
-    await expect(page.getByRole("tooltip")).toContainText(reason);
+    await expect(tip).toContainText(reason);
     await page.keyboard.press("Enter");
     expect(writes).toEqual([]);
 
@@ -54,7 +56,7 @@ test.describe("a read-only session", { tag: "@simulator" }, () => {
     const stop = page.getByRole("button", { name: "Stop", exact: true });
     const [bell, end] = [(await page.getByRole("link", { name: /^Inbox/ }).boundingBox())!, (await stop.boundingBox())!];
     await page.mouse.move(bell.x + bell.width / 2, bell.y + bell.height / 2, { steps: 3 });
-    await expect(page.getByRole("tooltip")).toContainText("Inbox");
+    await expect(tip).toContainText("Inbox");
     await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, { steps: 12 });
     await Promise.all([home(), page.mouse.click(end.x + end.width / 2, end.y + end.height / 2)]);
     await expect(page.getByTestId("impersonation-banner")).toHaveCount(0);
