@@ -412,7 +412,7 @@ func linkRefusal(e *storage.LinkRightsError) error {
 	if n := len(lacks); n > 1 {
 		list = strings.Join(lacks[:n-1], ", ") + " and " + lacks[n-1]
 	}
-	return huma.Error403Forbidden("a link needs rights on both ends. You are missing " + list + ". Ask for a grant that covers it.")
+	return huma.Error403Forbidden("a relationship needs rights on both ends. You are missing " + list + ". Ask for a grant that covers it.")
 }
 
 func mapRelationshipErr(err error) error {

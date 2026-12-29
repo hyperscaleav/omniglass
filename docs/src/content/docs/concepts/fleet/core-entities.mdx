@@ -11,6 +11,7 @@ import UnlabelledTables from '../../../../components/UnlabelledTables.astro';
 import RuleLanguage from '../../../../components/RuleLanguage.astro';
 import LabelDataMap from '../../../../components/LabelDataMap.astro';
 import SeededSet from '../../../../components/SeededSet.astro';
+import ConnectionKinds from '../../../../components/ConnectionKinds.astro';
 
 The **fleet** is everything an install manages: the locations, the systems in them, and the
 components that make them up, with the outposts that reach them. Each is a row with its own
@@ -325,88 +326,87 @@ Nesting is same-kind: a chassis over its line cards, a hall over its member syst
 the system tree ([health](/concepts/health-and-alarms/health/)). Containment implies nothing about power or
 reach: a parent's reboot holds none of its children for being its children.
 
-### Dependency edges: what a component needs, apart from where it sits
+### Connections and hosts: what a component needs
 
-What a component **needs** is a separate fact from where it sits: an edge from the dependent to its
-upstream, of one kind.
+A display that has gone dark is often fine. The outlet that feeds it is off, or the switch it is plugged into is down.
+So Omniglass keeps what each component needs, apart from where it sits. It can then name the real cause, and it knows
+what a reboot will take down.
 
-| Kind | Reads as | What it widens |
-|---|---|---|
-| `power` | fed from the named `outlet` of the upstream | a power command on that outlet holds the dependent |
-| `host` | hosted by the upstream (a panel paired to a codec, a card in a chassis) | a reboot of the upstream holds the dependent too |
-| `path` | reached through the upstream (a peripheral behind a gateway, a device plugged into a network switch, optionally at a named `port`) | while the upstream's gates are closed, the dependent's in-band endpoints hold too ([outposts](/concepts/collection/outposts/#implicit-reachability)); a `port` the upstream reports down explains the dependent being dark |
-| `signal` | its function depends on the upstream, with a `role` saying what flows: `media` (a decoder on a video server or encoder), `audio` (a speaker on an amplifier and a DSP) or `control` (a touch panel on a control processor) | nothing: the dependent stays reachable and polled, and its "no signal" is worth seeing |
+A **connection** is one cable or link between two components. It goes from the one that feeds (the upstream) to the
+one that is fed (the downstream). Each kind of connection carries something:
 
-On a component's **Relationships** tab an edge is a row like any other relationship, in words from each end:
-**power from** and **power to**, **hosted by** and **hosts**, **path through** and **path for**, **signal from** and
-**signal to** ([the Relationships tab](/concepts/fleet/relationships/#the-relationships-tab)).
+<ConnectionKinds />
 
-A `power` edge names its outlet and no other kind does; a `path` edge may name the upstream's
-`port` (#2875) and no other kind does; a `signal` edge names its `role` and no other kind does
-(#3099); one pair may carry several kinds (a decoder's switch is both its management path and its
-stream's transport); a component never depends on itself; an edge that would close
-a cycle within its kind is refused; deleting either component deletes the edge.
-Recording one costs `component:update` on the dependent and `component:read` on the upstream. The
-edges feed a disruptive command's [hold set](/concepts/telemetry/commands/#the-hold-set-follows-dependency-edges).
+A **host** link is not a cable. It says that a component runs on another, such as a panel paired to a codec or a card
+in a chassis. It reads **hosted by** and **hosts**.
+
+What each one does when the upstream goes down:
+
+| What it carries | What happens |
+|---|---|
+| AC power | A power command on that outlet holds what the outlet feeds. When both stop answering, the upstream is the cause. |
+| Network | The component is reached through the switch, so its polls wait while the switch does not answer ([outposts](/concepts/collection/outposts/#implicit-reachability)). A port that is down explains why the component on it is dark. |
+| Video or audio | The component is still polled. When it has no signal, the upstream is named as the cause. |
+| RS-232 control | Nothing. It carries commands, not a picture, so a missing signal has some other cause. |
+| Host | A reboot of the upstream holds the component too. |
+
+**PoE is read, not typed in.** A network link shows PoE while the switch says that its port is giving power. It does
+not matter whether you made the link before or after the switch first said so.
+
+One pair of components can have several connections, such as a network link and an HDMI cable. Two connections that
+carry the same thing between the same pair are refused, and so is one that would close a loop. A component never
+connects to itself. Deleting either component removes the connection.
+
+Connections are relationships, so you make, list and end them as you do any other
+([making and ending a relationship](/concepts/fleet/relationships/#making-and-ending-a-relationship)). A host link still
+has commands of its own.
 
 ```bash
-omniglass component dependency create codec-1 --upstream pdu-1 --kind power --outlet 3
-omniglass component dependency create camera-1 --upstream switch-1 --kind path --port ge2
-omniglass component dependency create decoder-1 --upstream video-server-1 --kind signal --role media
-omniglass component dependency list codec-1
-omniglass component dependency delete codec-1 power pdu-1
+omniglass relationship create --type connection --kind power-cord --upstream pdu-1 --upstream-port 3 --downstream-kind component --downstream codec-1
+omniglass relationship create --type connection --kind network-link --upstream switch-1 --upstream-port ge2 --downstream-kind component --downstream camera-1
+omniglass component relationship list codec-1
+omniglass component dependency create card-1 --upstream frame-1 --kind host
 ```
 
-A switch port is named the way the switch's port table names it (its ifName, `ge2`), the same word
-its `link-state[ge2]` instance carries ([instances](/concepts/telemetry/properties/)). So a port is to a
-switch what an outlet is to a PDU: the list of a component's dependencies reads each named port's
-link as the switch last reported it (`port_state`: `up`, `down`, or `unknown` while the switch
-reports none), and a port that is down explains the component plugged into it being dark, the way an
-outlet switched off does. It holds nothing on its own: a down port is an explanation, and the path
-edge's hold still follows the switch's own gate.
+Name a switch port the way the switch does (`ge2`), the same word its `link-state[ge2]` value carries
+([instances](/concepts/telemetry/properties/)). The list then gives that port's link as the switch last reported it
+(`port_state`): `up`, `down`, or `unknown` while the switch reports none. A port that is down holds nothing on its own.
 
-Every kind also says which alarm caused which. When a component stops answering, what depends on it by
-`power`, `host` or `path` stops answering because of it, and what it feeds by `signal` has no signal
-because of it. Any other alarm on the dependent stands alone
-([the causes Omniglass knows](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).
-A `signal` edge exists for that alone. Its role says what flows. An edge with the role `control` explains no
-alarm: a control processor sends a display commands, not a picture, so when the processor goes down the
-display's missing signal has some other cause.
+These links also say which alarm caused which
+([the causes Omniglass knows](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)),
+and what a reboot or a power command holds
+([the hold set](/concepts/telemetry/commands/#the-hold-set-follows-connections-and-hosts)).
 
-#### How an edge is stored
-
-A `power`, `path` or `signal` edge is stored as a **connection**: one cable or link, from an output on one component to
-an input on another ([ADR-3752](/developer/architecture/decisions/adr-3752/)). Each kind of connection
-says what it is made of and which protocols it carries. For example, a `power` edge is a power cord, which carries AC
-power. A `signal` edge with the role `media` is an HDMI cable, which carries video and audio.
+#### How a connection is stored
 
 **Carrying is not depending.** Data flows both ways on a network cable, yet only one end needs the other. So each
 protocol on a connection says two things: which way it flows, and which end provides it. The other end depends on
-the one that provides it. A protocol that neither end provides joins nothing.
+the one that provides it. A protocol that neither end provides joins nothing
+([ADR-3752](/developer/architecture/decisions/adr-3752/)).
 
 An input port takes one connection at a time. When you accept a proposal that puts a component on another port of
 the same switch, the old connection ends and a new one is made. The ended one keeps its row, so what was plugged in
 before is not lost.
 
-<SchemaTable table="connection_relationship" notes={{ from_component_id: 'What feeds, or leads to, the other end', from_port: 'The outlet or switch port it leaves from; empty when nobody named it', to_component_id: 'The dependent, in every edge above', to_port: 'The input it goes into; no edge names one today, so it is empty', reached_through: 'Whether the far end is polled through the near one, so its polls wait while that one does not answer', ended_at: 'When it was removed or moved; empty while it is live' }} />
+<SchemaTable table="connection_relationship" notes={{ from_component_id: 'What feeds, or leads to, the other end', from_port: 'The outlet or switch port it leaves from; empty when nobody named it', to_component_id: 'What is fed', to_port: 'The input it goes into; nothing names one today, so it is empty', reached_through: 'Whether the far end is polled through the near one, so its polls wait while that one does not answer', ended_at: 'When it was ended or moved; empty while it is live' }} />
 
-A `host` edge is no cable, so it stays in a table of its own:
+A host link is no cable, so it stays in a table of its own:
 
-<SchemaTable table="component_dependency" notes={{ component_id: 'The dependent', upstream_id: 'What it runs on', kind: 'Always host' }} />
+<SchemaTable table="component_dependency" notes={{ component_id: 'The component that runs on the other', upstream_id: 'What it runs on', kind: 'Always host' }} />
 
 Alarms, holds and polling all read one more table, `connection_edge`. It holds one row for each protocol one component
 depends on another for, worked out from both tables above and written with them. An HDMI cable has two rows there,
 one for the picture and one for the sound.
 
-### Proposed dependencies: discovery proposes, an operator decides
+### Proposed connections: discovery proposes, an operator decides
 
 A switch already knows what is plugged into each of its ports, so Omniglass reads that and proposes
-the edges rather than asking an operator to type them ([ADR-2875](/developer/architecture/decisions/adr-2875/)).
+the network links rather than asking an operator to type them ([ADR-2875](/developer/architecture/decisions/adr-2875/)).
 The switch's driver reads two tables as instance tables: LLDP-MIB's `lldpRemTable` (each port's
 neighbor in its own words: its system name and its chassis ID, usually its MAC address) and
 Q-BRIDGE-MIB's `dot1qTpFdbTable` (each MAC address the switch learned, and the port it learned it on).
 Once a minute the server pairs their live rows with the components they name, by a component's name,
-the `hostname` it reports or the `mac-address` it reports, and proposes "this component depends on
+the `hostname` it reports or the `mac-address` it reports, and proposes "this component is connected to
 this switch, at this port" with the entries that say so as its evidence.
 
 The two tables prove different things. An LLDP row is the neighbor itself, one hop away. A learned
@@ -416,15 +416,12 @@ neighbor, if it names a known component, is that component. Where LLDP and the f
 the port and the other entry stays in the evidence with its own port, for the operator to see. A
 component found on two ports, or a neighbor that names two components, is not proposed.
 
-A proposal is never applied on its own. Accepting one records its edge, or moves the declared edge of
-that kind between the same two components onto the proposed port; dismissing one turns it down, and
-that exact edge is not proposed again. When the tables change (the camera moved to another port), the
-change is a new proposal, never a silent rewrite of the declared edge, and an open proposal the
-tables no longer support is withdrawn. Declaring an edge by hand withdraws the open proposal of
-exactly that edge at once, in the same transaction. A proposal is listed only to a caller who reads both its ends
-(`component:read`), and deciding it costs `component:update` on the dependent, as recording its edge
-does. The shape is the edge's own, so another source (routing data proposing a signal edge, #2895)
-proposes through the same table.
+A proposal is never applied on its own. Accepting one makes the connection, or moves the one already there between the
+same two components onto the proposed port. Dismissing one turns it down, and that same connection is not proposed
+again. When the tables change (the camera moved to another port), the change is a new proposal, never a silent rewrite.
+An open proposal the tables no longer support is withdrawn. Making a connection by hand withdraws the open proposal of
+that same connection at once. A proposal is listed only to a caller who reads both its ends (`component:read`).
+Deciding it takes what making the connection takes: `component:update` and `command:issue` on both components.
 
 ```bash
 omniglass dependency-proposal list --state open
@@ -432,7 +429,7 @@ omniglass dependency-proposal accept <id>
 omniglass dependency-proposal dismiss <id>
 ```
 
-<SchemaTable table="dependency_proposal" notes={{ component_id: 'The dependent it would record', upstream_id: 'The upstream it would depend on (the switch)', source: 'What proposed it: switch-tables', evidence: 'The table entries behind it, each with the port it names', state: 'open, accepted or dismissed' }} />
+<SchemaTable table="dependency_proposal" notes={{ component_id: 'The component that is plugged in', upstream_id: 'The switch it is plugged into', source: 'What proposed it: switch-tables', evidence: 'The table entries behind it, each with the port it names', state: 'open, accepted or dismissed' }} />
 
 ## Ownership: the exclusive-arc
 

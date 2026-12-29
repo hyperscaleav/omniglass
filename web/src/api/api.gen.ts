@@ -86,7 +86,7 @@ export const DependencyProposalBodyState = {
 } as const;
 
 /**
- * A dependency between two components that discovery found evidence for, such as a component plugged into a switch port, waiting for an operator to accept or dismiss it.
+ * A connection between two components that discovery found evidence for, such as a component plugged into a switch port, waiting for an operator to accept or dismiss it.
  */
 export type DependencyProposalBody = {
   /** A URL to the JSON Schema for this object. */

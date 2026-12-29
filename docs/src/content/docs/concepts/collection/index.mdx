@@ -46,7 +46,7 @@ that outpost falls back to the next setting above it. A component that still own
 refusal (409) names how many, rather than stranding them.
 An endpoint marked **`out_of_band`** (a BMC, a management port) answers through a reboot of its own
 device, so a reboot command leaves its gate open
-([the hold set](/concepts/telemetry/commands/#the-hold-set-follows-dependency-edges)).
+([the hold set](/concepts/telemetry/commands/#the-hold-set-follows-connections-and-hosts)).
 
 Reachability is the bottom of a ladder every endpoint climbs: reached, responsive, authenticated, then
 collecting. Only the first rungs need the transport alone; the ladder and the gate that guards it are

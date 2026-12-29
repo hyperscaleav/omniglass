@@ -76,7 +76,7 @@ function gridStyle(k: Cols): JSX.CSSProperties {
   const tracks = (...xs: (string | false)[]) => xs.filter(Boolean).join(" ");
   return {
     "--wide": tracks("minmax(0,1fr)", k.location && (k.relationship ? "17rem" : "15rem"), k.relationship && "12rem", k.connection && "13rem", k.record && "12.5rem", "7rem"),
-    "--panel": tracks("minmax(0,1fr)", k.location && "11rem", k.relationship && "10rem", "7rem"),
+    "--panel": tracks("minmax(0,1fr)", k.location && "10rem", k.relationship && "12rem", "7rem"),
     "--phone": "minmax(0,1fr) 6rem",
   } as JSX.CSSProperties;
 }

@@ -6,7 +6,7 @@ summary: "One alarm caused another only by a defined cause: what its rule reads,
 refs: [3737, 2895, 3099, 3101, 3663, 3730, 3736, 3638, 3752, 3756]
 ---
 
-- **Date:** 2026-12-17 | **Status:** Accepted, amended | **Pages:** [alarms and actions](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms), [alarms](/user-guide/daily-work/alarms/#one-outage-not-a-storm), [core entities](/concepts/fleet/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits), [health](/concepts/health-and-alarms/health/#health-carries-its-cause)
+- **Date:** 2026-12-17 | **Status:** Accepted, amended | **Pages:** [alarms and actions](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms), [alarms](/user-guide/daily-work/alarms/#one-outage-not-a-storm), [core entities](/concepts/fleet/core-entities/#connections-and-hosts-what-a-component-needs), [health](/concepts/health-and-alarms/health/#health-carries-its-cause)
 - **Context:** points 2 and 3 of [ADR-2895](/developer/architecture/decisions/adr-2895/) let any outage on an
   upstream explain every alarm below it, whatever either was about. So a worn lamp on a display behind a dead
   switch read as caused by the switch, and nobody was told about the lamp. A switch that ran hot hid the
