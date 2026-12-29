@@ -28,7 +28,7 @@ import { AuthGuard } from "./AuthGuard";
 const fresh = vi.hoisted(() => vi.fn((_to?: string) => new Promise<never>(() => {})));
 vi.mock("../lib/session_gate", async (original) => ({ ...(await original<object>()), loadFresh: fresh }));
 
-const ann: Me = { user: { id: "u-ann", kind: "person" }, person: { username: "ann" }, permissions: ["*:*"], grants: [] };
+const ann: Me = { user: { id: "u-ann", kind: "person" }, person: { username: "ann" }, permissions: ["*:*"], fleet_permissions: ["*:*"], grants: [] };
 const bob: Me = { ...ann, user: { id: "u-bob", kind: "person" }, person: { username: "ann" } };
 const refusal = () => reply({ status: 401, title: "Unauthorized", detail: "unauthenticated" }, 401);
 
@@ -312,7 +312,7 @@ describe("a session that ends while somebody is working", () => {
   };
   it.each([
     ["nothing about them changed", ann],
-    ["their access changed meanwhile", { ...ann, permissions: ["vendor:*", "*:read"] }],
+    ["their access changed meanwhile", { ...ann, permissions: ["vendor:*", "*:read"], fleet_permissions: ["vendor:*", "*:read"] }],
   ])("keeps an open drawer and what is typed in it when %s", async (_, after) => {
     const server = open({
       "POST /auth/login": () => {
