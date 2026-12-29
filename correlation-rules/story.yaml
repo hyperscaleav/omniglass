@@ -1,0 +1,28 @@
+# What caused what is a rule people can see (#4174). A power strip and a
+# display it feeds go dark off camera, and the display's alarm is up before
+# the camera rolls.
+title: See which rule grouped an alarm
+description: A power strip dies and takes a display with it. See the rule that linked them, then switch it off.
+setup:
+  - put: /components/hq-divisible-conference-1-power-1/impairment
+    body: { unplugged: true, latency_ms: 0, jitter_ms: 0, loss_pct: 0, rate_kbit: 0 }
+  - put: /components/hq-divisible-conference-1-main-display-1/impairment
+    body: { unplugged: true, latency_ms: 0, jitter_ms: 0, loss_pct: 0, rate_kbit: 0 }
+  - until: { get: /components/hq-divisible-conference-1-main-display-1/alarms, contains: upstream-down, timeout: 180000 }
+steps:
+  - goto: /components/hq-divisible-conference-1-main-display-1
+    caption: This display went dark when its power strip did.
+  - cli:
+      run: omniglass correlation-rule list | grep -E '"(name|description|enabled)"'
+      shows: upstream-down
+    caption: Three shipped rules say what can cause what.
+  - cli:
+      run: omniglass component alarm list hq-divisible-conference-1-main-display-1 | grep -m1 -A15 '"cause"'
+      shows: upstream-down
+      lines: 18
+    caption: The alarm names its cause, the rule and the power link.
+    poster: true
+  - cli:
+      run: omniglass correlation-rule update builtin/upstream-down --enabled=false | grep -E '"(name|enabled|time_limit)"'
+      shows: '"enabled": false'
+    caption: You can switch a rule off, and a restart keeps it off.
