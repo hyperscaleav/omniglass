@@ -188,7 +188,7 @@ func TestEnvSecretFeedsAnEndpointsSecretInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	spec := storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost,
+	spec := storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": "10.20.4.40", "community": "fleet-community"}, SecretRead: all, CanAdmin: true}
 	if _, err := gw.CreateEndpoint(ctx, "", spec, all); !errors.Is(err, storage.ErrSecretForbidden) {
 		t.Fatalf("attach without secret:bind = %v, want forbidden", err)

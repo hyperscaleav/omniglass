@@ -49,7 +49,7 @@ func (s *gateStack) attachTLS(comp, outpostName string, port int, extra map[stri
 	for k, v := range extra {
 		inputs[k] = v
 	}
-	ep, err := s.gw.CreateEndpoint(s.ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpostName, Inputs: inputs, SecretRead: s.all, SecretBind: s.all}, s.all)
+	ep, err := s.gw.CreateEndpoint(s.ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpostName, Choice: storage.AnyOutpost, Inputs: inputs, SecretRead: s.all, SecretBind: s.all}, s.all)
 	if err != nil {
 		s.t.Fatalf("attach %s: %v", drv, err)
 	}

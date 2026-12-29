@@ -60,7 +60,7 @@ func TestCreateSimSystem(t *testing.T) {
 		return storage.SimSystemComponent{Slot: slot, Product: product,
 			Endpoints: []storage.EndpointSpec{{Transport: "tcp", Params: []byte(`{"target":"` + target + `"}`)}}}
 	}
-	sc := storage.SimSystemScopes{SystemCreate: all, LocationRead: all, ComponentCreate: all,
+	sc := storage.SimSystemScopes{SystemCreate: all, OutpostRead: all, LocationRead: all, ComponentCreate: all,
 		SystemRead: all, SystemUpdate: all, EndpointCreate: all, SecretRead: all, SecretBind: all, CanAdmin: true,
 		ComponentRead: all, ComponentUpdate: all}
 	spec := storage.SimSystemSpec{

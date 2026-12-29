@@ -61,7 +61,7 @@ func TestComponentSimulationReportsItsProductsOwnIdentity(t *testing.T) {
 		}
 		comp, outpost := name, "site-a"
 		target := []string{`{"target":"127.60.0.1:80"}`, `{"target":"127.60.0.2:80"}`}[i]
-		if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &comp, Outpost: &outpost, Params: []byte(target)}, all); err != nil {
+		if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost, Params: []byte(target)}, all); err != nil {
 			t.Fatal(err)
 		}
 		var id string

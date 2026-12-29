@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	healthTransitionVersion  = "20261228182956"
-	healthTransitionCopyFile = "migrations/20261228182959_health_transition_copy.sql"
+	healthTransitionVersion  = "20261229014610"
+	healthTransitionCopyFile = "migrations/20261229014612_health_transition_copy.sql"
 )
 
 // The upgrade copies every recorded health row to the record that is kept for

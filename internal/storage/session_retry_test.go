@@ -88,7 +88,7 @@ func TestWorklistCarriesTheSessionBlockAndRetryMovesTheRevision(t *testing.T) {
 	}
 	comp, drv, outpost := "panel-1", "panel-login", "edge-1"
 	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-		Driver: &drv, Component: &comp, Outpost: &outpost,
+		Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Inputs:     map[string]string{"host": "10.20.4.41", "login": "panel-login"},
 		SecretRead: all, SecretBind: all, CanAdmin: true,
 	}, all)
@@ -230,7 +230,7 @@ func TestATrustedOnFirstUseKeyLeavesTheFingerprint(t *testing.T) {
 	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: outpost}, all, all); err != nil {
 		t.Fatal(err)
 	}
-	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "ssh", Component: &comp, Outpost: &outpost,
+	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "ssh", Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Params: []byte(`{"target":"10.0.0.9:22"}`)}, all)
 	if err != nil {
 		t.Fatal(err)
@@ -304,7 +304,7 @@ func TestTrustingAKeyChecksTheOfferedKeyAndAuditsBoth(t *testing.T) {
 	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: outpost}, all, all); err != nil {
 		t.Fatal(err)
 	}
-	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "ssh", Component: &comp, Outpost: &outpost,
+	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "ssh", Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Params: []byte(`{"target":"10.0.0.10:22"}`)}, all)
 	if err != nil {
 		t.Fatal(err)

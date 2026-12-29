@@ -55,15 +55,14 @@ export async function createMetricType(body: CreateMetricType): Promise<MetricRo
   return data as MetricRow;
 }
 
-// A PATCH field left undefined is unchanged server-side (a nil field is
-// unchanged), so a blank unit or precision in the console means "leave it";
-// clearing a set value is an API operation for now, like a property's
-// validation schema.
+// A PATCH field left out is unchanged, an empty string clears a text field, and
+// precision clears by being named in update_mask with no value (ADR-0091).
 export type UpdateMetricType = {
   label?: string;
   description?: string;
   unit?: string;
   precision?: number;
+  update_mask?: string[];
 };
 
 export async function updateMetricType(ref: CatalogNameRef, body: UpdateMetricType): Promise<void> {

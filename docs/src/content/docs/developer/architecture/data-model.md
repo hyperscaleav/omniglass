@@ -466,6 +466,7 @@ telemetry: {
     shape: sql_table
     id: bigint {constraint: primary_key}
     component_id: uuid {constraint: foreign_key}
+    system_id: uuid {constraint: foreign_key}
   }
   metric: {
     shape: sql_table
@@ -1231,6 +1232,7 @@ telemetry.health_transition.component_id -> fleet.component.id
 telemetry.health_transition.location_id -> fleet.location.id
 telemetry.health_transition.system_id -> fleet.system.id
 telemetry.log_line.component_id -> fleet.component.id
+telemetry.log_line.system_id -> fleet.system.id
 telemetry.metric_block.series_id -> telemetry.metric_series.id
 telemetry.metric_declared.command_id -> telemetry.command.id
 telemetry.metric_declared.event_id -> telemetry.event.id

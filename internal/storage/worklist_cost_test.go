@@ -58,12 +58,12 @@ func worklistProbe(t *testing.T, endpoints int) (int, storage.Worklist, map[stri
 			Fields: map[string]string{"community": community(i)}}, all, true); err != nil {
 			t.Fatal(err)
 		}
-		tlsEp, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tls", Component: &comp, Outpost: &outpost,
+		tlsEp, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tls", Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 			Params: []byte(fmt.Sprintf(`{"target":"10.0.%d.%d:51326","tls-mode":"pin"}`, i/250, i%250+1))}, all)
 		if err != nil {
 			t.Fatal(err)
 		}
-		snmpEp, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost,
+		snmpEp, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 			Inputs: map[string]string{"host": fmt.Sprintf("10.1.%d.%d", i/250, i%250+1), "community": cred}, SecretRead: all, SecretBind: all, CanAdmin: true}, all)
 		if err != nil {
 			t.Fatal(err)

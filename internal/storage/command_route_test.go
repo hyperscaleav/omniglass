@@ -82,7 +82,7 @@ func (r *routeRig) attach(t *testing.T, component, outpost, name, spec string) s
 	if _, err := r.gw.CreateDriver(r.ctx, "", storage.Driver{Name: name, Label: name, Version: "1.0.0", Spec: []byte(spec)}); err != nil {
 		t.Fatalf("create driver %s: %v", name, err)
 	}
-	e, err := r.gw.CreateEndpoint(r.ctx, "", storage.EndpointSpec{Driver: &name, Component: &component, Outpost: &outpost, Inputs: map[string]string{"host": "10.20.9.60"}}, scope.Set{All: true})
+	e, err := r.gw.CreateEndpoint(r.ctx, "", storage.EndpointSpec{Driver: &name, Component: &component, Outpost: &outpost, Choice: storage.AnyOutpost, Inputs: map[string]string{"host": "10.20.9.60"}}, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("attach %s to %s: %v", name, component, err)
 	}

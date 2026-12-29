@@ -360,6 +360,19 @@ describe("Outposts page", () => {
   });
 });
 
+describe("saving an outpost (#4182)", () => {
+  it("sends nothing when nothing changed", async () => {
+    const { server } = await mount(owner, false, { "PATCH /outposts/edge-hq": {} });
+    fireEvent.click(screen.getByText("HQ Edge Outpost"));
+    const blade = await screen.findByRole("dialog");
+    fireEvent.click(await within(blade).findByLabelText("Edit"));
+    await server.settle();
+    fireEvent.click(within(blade).getByText("Save"));
+    await server.settle();
+    expect(server.calls.filter((c) => c.method === "PATCH")).toEqual([]);
+  });
+});
+
 // What is typed into an outpost is the operator's until Save or Cancel (#4192):
 // the page reads the outposts again on every tab switch.
 describe("an outpost's edit and a tab switch", () => {
