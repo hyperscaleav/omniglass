@@ -169,6 +169,55 @@ func TestQueryCostOfLinkingARecordWithALongHistory(t *testing.T) {
 	})
 }
 
+// Purging a link keeps on the record when its properties were last reported
+// (#4257). It reads a row or two of the history to know the record said each
+// one, not all of it.
+func TestQueryCostOfPurgingARecordsLink(t *testing.T) {
+	t.Parallel()
+	r := querycost.Check(t, querycost.Path{
+		Name:         "purge a record's link, its history 25 changes an item",
+		LogEveryPlan: true,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw, id := serviceOfRecords(t, db, 1, 1)
+			db.Exec(t, `insert into property (ts, owner_kind, component_id, record_id, property_type_id, instance, value, provenance, source, upstream_component_id)
+				select now() - n * interval '1 minute', 'component', (select id from component where name = 'codec-1'), r.id, (select id from property_type where name = 'call-state'), '', to_jsonb(n::text), 'observed', 'ucc/http', $2::uuid
+				from service_record r, generate_series(1, $1::int) n`, items*25, id)
+			db.Exec(t, `update manages_relationship set ended_at = now(), created_at = now() - interval '30 days'`)
+			db.Exec(t, `analyze`)
+			release := storage.ExportHoldRecordValues(gw)
+			t.Cleanup(release)
+			var link string
+			if err := db.Conn.QueryRow(ctx, `select id::text from manages_relationship`).Scan(&link); err != nil {
+				t.Fatal(err)
+			}
+			return func() error { return gw.PurgeRelationship(ctx, "", link, allRelScopes()) }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var n int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from property_observed where record_id is not null`).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n != 1 {
+				t.Errorf("the record holds %d last reported times after the purge, want 1", n)
+			}
+		},
+	})
+	checked := false
+	for sql, c := range r.Large.Costs {
+		if !strings.Contains(sql, "insert into property_observed (record_id") {
+			continue
+		}
+		checked = true
+		if c.Read < 0 || c.Read > 500 {
+			t.Errorf("keeping the times read %d rows beside a history of %d, want under 500\n%s", c.Read, r.Large.Items*25, c.Plan)
+		}
+	}
+	if !checked {
+		t.Fatal("the purge kept no times: the test proves nothing")
+	}
+}
+
 // The count shown before a service's delete asks for one row of each thing it
 // linked, never for its history.
 func TestQueryCostOfPreviewingAServiceDelete(t *testing.T) {
