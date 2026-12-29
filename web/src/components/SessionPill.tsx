@@ -8,9 +8,9 @@ import Tooltip from "./ui/Tooltip";
 
 // SessionPill is an endpoint's held session (#1059), on HealthBadge's recipe:
 // every word wears its own glyph AND the word AND a soft hue, so the state
-// survives a colour-blind reader. Establishing takes the incomplete look (a
-// dashed ring: not yet, not broken), up the success green, recovering blue
-// (the outpost is working on it), down red (gone, and the outpost keeps redialing on
+// survives a colour-blind reader. Establishing and recovering take the neutral
+// blue (the outpost is working on it; a dashed ring is not yet, not broken), up
+// the platform teal (green is for healthy), down red (gone, and the outpost keeps redialing on
 // its own), and rejected amber with a refusal glyph: it is the one state the
 // outpost will not leave without someone acting, so it reads apart from down.
 //
@@ -20,12 +20,12 @@ import Tooltip from "./ui/Tooltip";
 // outpost stopped reporting may no longer be true.
 export const SESSION_LOOK: Record<SessionWord, { badge: string; icon: Component<{ size?: number }>; hint: string }> = {
   establishing: {
-    badge: "badge-incomplete",
+    badge: "badge-soft badge-info",
     icon: CircleDashed,
     hint: "The outpost is making the first connection: dialing, then logging in, then arming its listeners.",
   },
   up: {
-    badge: "badge-soft badge-success",
+    badge: "badge-up",
     icon: CircleCheck,
     hint: "The connection is held and logged in; polls and commands borrow it rather than dialing their own.",
   },

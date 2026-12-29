@@ -229,9 +229,10 @@ Rows are grouped under their device, so a key read once per endpoint names just 
 Each row also says when its value was last seen, and has the menu a value has in the Telemetry list:
 Source, History (which opens the value on its page) and "Alarm on this".
 
-On, true and yes are drawn in the platform teal, and off, false and no in grey. Other values take a color
+On, true and yes are drawn in the platform teal, and off, false, no and idle in grey. Other values take a color
 from their position in the property type's declared values, so each is the same in every row. A session
-state takes the color of its pill on the Endpoints list.
+state takes the color of its pill on the Endpoints list: up in teal, establishing and recovering in blue,
+down in red and rejected in amber.
 
 Two list rows, newest first. Each row is the console's one occurrence row: time, kind, owner when the
 binding spans several entities, and a message on one line that opens into the full detail.

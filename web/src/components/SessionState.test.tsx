@@ -69,6 +69,9 @@ describe("SessionPill", () => {
     expect(SESSION_LOOK.rejected.badge).not.toBe(SESSION_LOOK.down.badge);
     expect(SESSION_LOOK.rejected.icon).not.toBe(SESSION_LOOK.down.icon);
     for (const look of Object.values(SESSION_LOOK)) expect(look.badge).not.toMatch(/badge-neutral/);
+    // Up is the platform teal, as in the property widgets; green is for healthy.
+    expect(SESSION_LOOK.up.badge).toBe("badge-up");
+    expect(SESSION_LOOK.establishing.badge).toBe("badge-soft badge-info");
     const { getByTestId } = render(() => <SessionPill iface={rejected()} now={now} />);
     const pill = getByTestId("session-pill");
     expect(pill.dataset.state).toBe("rejected");

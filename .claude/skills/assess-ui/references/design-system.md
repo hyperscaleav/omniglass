@@ -454,8 +454,8 @@ from a high. The chip shows the level's label; whether it takes a component out 
 `outage` flag, never a comparison against a level name.
 
 A held **session** wears `SessionPill` (#1059), on `HealthBadge`'s recipe of glyph, word and hue:
-establishing a dashed ring (not yet, not broken), up `badge-success`,
-recovering `badge-info` (the outpost is working on it), down `badge-error`, and rejected
+establishing `badge-info` with a dashed ring (not yet, not broken), up `badge-up` (the platform
+teal: green is for healthy), recovering `badge-info` (the outpost is working on it), down `badge-error`, and rejected
 `badge-warning` with a refusal glyph, because it is the one state that waits on an operator and must
 not read as down. Beside it sits its age, and a state whose endpoint has delivered nothing for the
 staleness window takes the grey `badge-ghost` chip, its tooltip saying what it last read. The
@@ -525,7 +525,7 @@ values. The rules for each are under [Rows with actions](#rows-with-actions); th
 | `FlatTable` | `components/FlatTable.tsx` | aligned columns under one header, sortable headers, heading rows for a grouping, a fixed 40px trailing actions cell, `rowKey` with `cellAt` / `trailingAt` for a polled list, `onRowClick` for a row that opens something, a column's own `head`. `FlatList` draws it; a tab with a toolbar of its own consumes it directly |
 | `Menu` | `components/ui/Menu.tsx` | a row's **⋯** actions, grouped under eyebrow headings, with a detail swapped into the same panel (Back); the one wrapper over Kobalte's dropdown |
 | `TelemetryTrend` | `components/TelemetryTrend.tsx` | the Trend cell: a sparkline, a state strip, an envelope or a share over time in one 16px box, all on one shared cursor with a readout tooltip |
-| `lib/state_palette` | `lib/state_palette.ts` | a property value's colour: on, true and yes are the platform teal (`--og-up`), off, false and no are grey; other values take their position in the catalog's declared values (teal, violet, berry, then the same at a quieter step); a session state takes its pill's tone; a steady value grey in the list, the same colour in the drawer and the Timeline's Properties lane. No orange among values that only differ |
+| `lib/state_palette` | `lib/state_palette.ts` | a property value's colour: on, true and yes are the platform teal (`--og-up`), off, false, no and idle are grey; other values take their position in the catalog's declared values (teal, violet, berry, then the same at a quieter step); a session state takes its pill's tone; a steady value grey in the list, the same colour in the drawer and the Timeline's Properties lane. No orange among values that only differ |
 | Metric widgets | `components/widgets/` (`widget_types.ts`) | `metric-chart`, `sparkline-row` and `metric-card`: a view binding in, one series per entity out, filling its box. Loading, no access, a failed read and no entities are one shared face (`ViewWidget`) |
 | Property and list widgets | `components/widgets/` | `property-timeline`, `property-distribution`, `event-list` and `log-list`, on the same shell as the metric ones (`ViewWidget`). The lists are `OccurrenceRow` and `OccurrenceFilters`, never a second row or filter bar |
 | `DrawerPlot` | `components/DrawerPlot.tsx` | the one chart of the value drawer: lines, a strip or swimlanes on a time axis (and a nice-step value axis for a metric), with a cursor that snaps to samples and named transitions |
