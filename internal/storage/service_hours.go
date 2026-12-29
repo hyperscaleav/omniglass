@@ -340,9 +340,14 @@ owners(owner_kind, owner_id, band, depth) as (
 select a.id::text, o.owner_kind, o.owner_id::text, coalesce(l.name, s.name, ''),
        coalesce(nullif(btrim(l.label), ''), nullif(btrim(s.label), ''), l.name, s.name, ''), o.band, o.depth,
        sc.id::text, sc.name, coalesce(sc.label, '')
-from service_hours a
-join owners o on o.owner_kind = a.owner_kind
- and o.owner_id is not distinct from coalesce(a.location_id, a.system_id)
+from owners o
+cross join lateral (
+    select id, schedule_id from service_hours where o.owner_kind = 'platform' and owner_kind = 'platform'
+    union all
+    select id, schedule_id from service_hours where o.owner_kind = 'location' and location_id = o.owner_id
+    union all
+    select id, schedule_id from service_hours where o.owner_kind = 'system' and system_id = o.owner_id
+) a
 join schedule sc on sc.id = a.schedule_id
 left join location l on o.owner_kind = 'location' and l.id = o.owner_id
 left join system   s on o.owner_kind = 'system'   and s.id = o.owner_id

@@ -56,6 +56,14 @@ function mount(opts: { answer?: unknown; canEdit?: boolean; kind?: "location" | 
 }
 
 describe("ServiceHoursPanel", () => {
+  it("says in its hint which service hours win, and that nothing set means the platform's", async () => {
+    const { server } = mount();
+    await server.settle();
+    const hint = await tipOf(screen.getByRole("button", { name: "More about Service hours" }));
+    expect(hint).toContain("A system's own beats its location's");
+    expect(hint).toContain("Nothing set means the platform's.");
+  });
+
   it("names the schedule, its hours and its zone, and where it was set as the tip", async () => {
     const { server } = mount({ answer: fromCampus });
     await server.settle();
@@ -139,14 +147,5 @@ describe("ServiceHoursLine", () => {
     await server.settle();
     await waitFor(() => expect(screen.getByTestId("service-hours-unread").textContent).toBe("Could not be read"));
     expect(screen.queryByText("Reading…")).toBeNull();
-  });
-
-  it("does not say Always for a platform with another schedule, in its hint", async () => {
-    const { server } = mount();
-    await server.settle();
-    const hint = document.body.innerHTML;
-    expect(hint).not.toContain("Nothing assigned means Always");
-    expect(hint).not.toMatch(/service schedule/i);
-    expect(hint).not.toMatch(/stretch/i);
   });
 });

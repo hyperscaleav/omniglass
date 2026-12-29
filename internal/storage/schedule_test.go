@@ -465,7 +465,23 @@ func TestScheduleAssignedWhileDeleted(t *testing.T) {
 		_, err := r.gw.SetServiceHours(r.ctx, "", "location", "other", "gone", all, all, true)
 		res <- err
 	}()
-	time.Sleep(500 * time.Millisecond)
+	probe, err := pgx.ConnectConfig(r.ctx, r.conn.Config().Copy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer probe.Close(r.ctx)
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		var waiting int
+		if err := probe.QueryRow(r.ctx, `select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the assignment never waited for the delete")
+		}
+	}
 	if err := tx.Commit(r.ctx); err != nil {
 		t.Fatal(err)
 	}
