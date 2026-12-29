@@ -314,3 +314,28 @@ function getByText_(label: string, queryByText: (t: string) => HTMLElement | nul
   if (!el) throw new Error(`no element with text ${label}`);
   return el;
 }
+
+// Part of a save landed and the read that follows fails (#4184): what landed is
+// still unstaged, and the save's own refusal is the one told.
+describe("GrantBuilder when the read after a refused save fails", () => {
+  it("unstages what landed and passes on the refusal", async () => {
+    const refusal = new Error("refused");
+    const onSave = vi.fn(async (d: { adds: unknown[] }, _step: unknown, landed: (g: never) => void) => {
+      landed(d.adds[0] as never);
+      throw refusal;
+    });
+    let commit!: () => Promise<void>;
+    const { getByRole, queryByLabelText } = render(() => (
+      <GrantBuilder emptyText="none" userId="p1" current={[]} roles={roles} entities={entities} scopeName={scopeName} canGrant canRevoke
+        onSave={onSave} reread={() => Promise.reject(new Error("no network"))} bind={(api) => (commit = () => api.commit())} />
+    ));
+    for (const role of ["admin", "viewer"]) {
+      typeEnter(getByRole("combobox"), role);
+      typeEnter(getByRole("combobox"), "all");
+    }
+    await expect(commit()).rejects.toBe(refusal);
+    flush();
+    expect(queryByLabelText("Remove staged admin @ all")).toBeNull();
+    expect(queryByLabelText("Remove staged viewer @ all")).toBeTruthy();
+  });
+});

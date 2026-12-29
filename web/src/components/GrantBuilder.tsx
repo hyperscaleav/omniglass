@@ -246,7 +246,13 @@ export default function GrantBuilder(props: {
     try {
       await props.onSave(diff(), step, (g) => done.push(g));
     } finally {
-      await props.reread?.();
+      // A read that fails must not keep what landed staged, or take the
+      // place of the refusal.
+      try {
+        await props.reread?.();
+      } catch {
+        // The save's own end is what is told.
+      }
       setStaged((s) => done.reduce((rest, g) => unstage(rest, g, same()), s));
     }
     resetAll();
