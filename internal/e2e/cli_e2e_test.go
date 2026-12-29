@@ -177,13 +177,13 @@ func TestCLIEndToEnd(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &made); err != nil {
 		t.Fatalf("decode %s: %v", out, err)
 	}
-	if out, code := cli("component", "relationships", "codec-1"); code != 0 || !strings.Contains(out, `"upstream": "pdu-1"`) {
+	if out, code := cli("component", "relationship", "list", "codec-1"); code != 0 || !strings.Contains(out, `"upstream": "pdu-1"`) {
 		t.Fatalf("component relationships exit %d:\n%s", code, out)
 	}
 	if out, code := cli("relationship", "delete", made.ID); code != 0 {
 		t.Fatalf("relationship delete exit %d:\n%s", code, out)
 	}
-	if out, code := cli("component", "relationships", "codec-1"); code != 0 || strings.Contains(out, `"upstream": "pdu-1"`) {
+	if out, code := cli("component", "relationship", "list", "codec-1"); code != 0 || strings.Contains(out, `"upstream": "pdu-1"`) {
 		t.Fatalf("component relationships after the end exit %d:\n%s", code, out)
 	}
 
