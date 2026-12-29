@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Console, refusedWrite } from "./testing/writes";
@@ -72,7 +72,7 @@ const READS_SOMETIMES = [
   "pages/Settings.tsx", // Done, on the button that was Edit
 ];
 
-function skipping(extra: Record<string, string> = {}): string[] {
+function skipping(extra: Record<string, string>): string[] {
   const console_ = new Console(SRC, SPEC, extra);
   const out: string[] = [];
   const say = (at: { file: string; line: number }, what: string) => {
@@ -106,10 +106,6 @@ function skipping(extra: Record<string, string> = {}): string[] {
 }
 
 describe("a read-only session's controls", () => {
-  it("every control that changes something goes through the shared rule", () => {
-    expect(skipping()).toEqual([]);
-  });
-
   // Controls planted in new pages, read together with the console.
   const page = (jsx: string, imports = "") => `import { api } from "../api/client";
 import Button from "../components/Button";
@@ -140,8 +136,15 @@ export default function Planted() { return <div>${jsx}</div>; }`;
   };
   const cases = [...Object.entries(SKIPS), ...Object.entries(FINE)];
   const fileOf = (name: string) => `pages/Planted${cases.findIndex(([n]) => n === name)}.tsx`;
-  let said: string[] | undefined;
-  const saidOf = (name: string) => (said ??= skipping(Object.fromEntries(cases.map(([n, src]) => [fileOf(n), src])))).filter((l) => l.startsWith(`${fileOf(name)}:`));
+  // Apart from the console on its own: a planted Switch shows in ui/Switch too.
+  let own: string[];
+  let said: string[];
+  beforeAll(() => { own = skipping({}); said = skipping(Object.fromEntries(cases.map(([n, src]) => [fileOf(n), src]))); }, 60_000);
+  const saidOf = (name: string) => said.filter((l) => l.startsWith(`${fileOf(name)}:`));
+
+  it("every control that changes something goes through the shared rule", () => {
+    expect(own).toEqual([]);
+  });
 
   it.each(Object.keys(SKIPS))("catches %s that skips it", (name) => expect(saidOf(name)).toHaveLength(1));
   it.each(Object.keys(FINE))("lets %s through", (name) => expect(saidOf(name)).toEqual([]));

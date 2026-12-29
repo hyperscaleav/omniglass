@@ -38,8 +38,15 @@ function sources(dir: string, out: string[] = []): string[] {
 }
 
 const isFn = (n: Node) => /^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/.test(n?.type);
-const children = (n: Node): Node[] =>
-  Object.entries(n).flatMap(([k, v]) => (k === "parent" || !v || typeof v !== "object" ? [] : Array.isArray(v) ? v : [v])).filter((c) => c && typeof c.type === "string");
+const childrenOf = new WeakMap<Node, Node[]>();
+const children = (n: Node): Node[] => {
+  let found = childrenOf.get(n);
+  if (!found) {
+    found = Object.entries(n).flatMap(([k, v]) => (k === "parent" || !v || typeof v !== "object" ? [] : Array.isArray(v) ? v : [v])).filter((c) => c && typeof c.type === "string");
+    childrenOf.set(n, found);
+  }
+  return found;
+};
 const unwrap = (n: Node): Node => {
   while (n && /^(ParenthesizedExpression|TSAsExpression|TSNonNullExpression|TSSatisfiesExpression|ChainExpression|AwaitExpression|JSXExpressionContainer)$/.test(n.type)) n = n.expression ?? n.argument;
   return n;
@@ -138,8 +145,18 @@ export class Console {
     return this.declared(file.program).get(name);
   }
 
-  // values follows an expression to the functions and objects it can be.
-  private values(n: Node, seen: Set<Node> = new Set()): Node[] {
+  // values follows an expression to the functions and objects it can be. An
+  // answer reached part way round a loop is not the whole one, so only a fresh
+  // question is remembered.
+  private found = new Map<Node, Node[]>();
+  private values(n: Node, seen?: Set<Node>): Node[] {
+    if (seen) return this.follow(n, seen);
+    let known = this.found.get(n);
+    if (!known) this.found.set(n, (known = this.follow(n, new Set())));
+    return known;
+  }
+
+  private follow(n: Node, seen: Set<Node>): Node[] {
     n = unwrap(n);
     if (!n || seen.has(n)) return [];
     seen = new Set(seen).add(n);
@@ -262,7 +279,7 @@ export class Console {
     const out: { file: string; line: number; tag: string; element: Node }[] = [];
     for (const f of this.files.values())
       this.walk(f.program, (n) => {
-        if (n.type === "JSXElement" && tag.test(this.at(f, n).tag)) out.push({ ...this.at(f, n), element: n });
+        if (n.type === "JSXElement" && tag.test(this.tagOf(f, n))) out.push({ ...this.at(f, n), element: n });
       });
     return out;
   }
@@ -306,6 +323,10 @@ export class Console {
   }
 
   private at(f: File, n: Node) {
-    return { file: relative(this.root, f.path), line: f.src.slice(0, n.start).split("\n").length, tag: f.src.slice(n.openingElement.name.start, n.openingElement.name.end) };
+    return { file: relative(this.root, f.path), line: f.src.slice(0, n.start).split("\n").length, tag: this.tagOf(f, n) };
+  }
+
+  private tagOf(f: File, n: Node): string {
+    return f.src.slice(n.openingElement.name.start, n.openingElement.name.end);
   }
 }
