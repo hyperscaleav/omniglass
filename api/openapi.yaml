@@ -7530,11 +7530,12 @@ components:
         payload_schema:
           description: A JSON Schema fragment for the occurrence payload
         writer_class:
-          description: "Who may write this key (ADR-0161): outpost-probe (an outpost's own probe or session machine, under the endpoint it probed), platform (the Omniglass process itself: the health rollup), command-lifecycle (a command's own issue: command-issued), calc (the calc rule that outputs it), or collected (a driver's emits or a push, and a command's or an operator's value). The Storage Gateway refuses any write whose writer the class does not admit"
+          description: "Who may write this key (ADR-0161): outpost-probe (an outpost's own probe or session machine, under the endpoint it probed), platform (the Omniglass process itself: the health rollup), command-lifecycle (a command's own issue: command-issued), alarm-lifecycle (a person's own raise or clear of an alarm: alarm-raised, alarm-cleared), calc (the calc rule that outputs it), or collected (a driver's emits or a push, and a command's or an operator's value). The Storage Gateway refuses any write whose writer the class does not admit"
           enum:
             - outpost-probe
             - platform
             - command-lifecycle
+            - alarm-lifecycle
             - calc
             - collected
           type: string
@@ -21229,7 +21230,7 @@ components:
           description: "The endpoint that observed it: the owner's own, or the managing component's when fanned"
           type: string
         kind:
-          description: "How the value came to be: declared (an operator set it), default (the contract's default stands in), calculated (a calc rule), polled (a driver's poll read it), listened (a driver's listener heard it), collected (an endpoint observed it but no function of its driver declares the key), pushed (a sender wrote it to the push API), probed (an outpost's own probe), platform (Omniglass itself), derived (an event rule), commanded (a command caused it), scheduled or seeded (a demo scene wrote it)"
+          description: "How the value came to be: declared (an operator set it), default (the contract's default stands in), calculated (a calc rule), polled (a driver's poll read it), listened (a driver's listener heard it), collected (an endpoint observed it but no function of its driver declares the key), pushed (a sender wrote it to the push API), probed (an outpost's own probe), platform (Omniglass itself), derived (an event rule), commanded (a command caused it), by-hand (a person did it), scheduled or seeded (a demo scene wrote it)"
           enum:
             - declared
             - default
@@ -21242,6 +21243,7 @@ components:
             - platform
             - derived
             - commanded
+            - by-hand
             - scheduled
             - seeded
           type: string

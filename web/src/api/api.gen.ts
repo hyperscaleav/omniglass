@@ -3086,7 +3086,7 @@ export const IdentityValueBodyLane = {
 } as const;
 
 /**
- * How the value came to be: declared (an operator set it), default (the contract's default stands in), calculated (a calc rule), polled (a driver's poll read it), listened (a driver's listener heard it), collected (an endpoint observed it but no function of its driver declares the key), pushed (a sender wrote it to the push API), probed (an outpost's own probe), platform (Omniglass itself), derived (an event rule), commanded (a command caused it), scheduled or seeded (a demo scene wrote it)
+ * How the value came to be: declared (an operator set it), default (the contract's default stands in), calculated (a calc rule), polled (a driver's poll read it), listened (a driver's listener heard it), collected (an endpoint observed it but no function of its driver declares the key), pushed (a sender wrote it to the push API), probed (an outpost's own probe), platform (Omniglass itself), derived (an event rule), commanded (a command caused it), by-hand (a person did it), scheduled or seeded (a demo scene wrote it)
  */
 export type ValueOriginBodyKind = typeof ValueOriginBodyKind[keyof typeof ValueOriginBodyKind];
 
@@ -3103,6 +3103,7 @@ export const ValueOriginBodyKind = {
   platform: 'platform',
   derived: 'derived',
   commanded: 'commanded',
+  'by-hand': 'by-hand',
   scheduled: 'scheduled',
   seeded: 'seeded',
 } as const;
@@ -3112,7 +3113,7 @@ export type ValueOriginBody = {
   driver?: string;
   /** The endpoint that observed it: the owner's own, or the managing component's when fanned */
   endpoint?: string;
-  /** How the value came to be: declared (an operator set it), default (the contract's default stands in), calculated (a calc rule), polled (a driver's poll read it), listened (a driver's listener heard it), collected (an endpoint observed it but no function of its driver declares the key), pushed (a sender wrote it to the push API), probed (an outpost's own probe), platform (Omniglass itself), derived (an event rule), commanded (a command caused it), scheduled or seeded (a demo scene wrote it) */
+  /** How the value came to be: declared (an operator set it), default (the contract's default stands in), calculated (a calc rule), polled (a driver's poll read it), listened (a driver's listener heard it), collected (an endpoint observed it but no function of its driver declares the key), pushed (a sender wrote it to the push API), probed (an outpost's own probe), platform (Omniglass itself), derived (an event rule), commanded (a command caused it), by-hand (a person did it), scheduled or seeded (a demo scene wrote it) */
   kind: ValueOriginBodyKind;
   /** The compact line the console shows beside the value, such as: ucc-rooms, poll rooms, managed by Meeting Platform */
   label: string;
@@ -6412,7 +6413,7 @@ export type EventRuleStateOutputBody = {
 };
 
 /**
- * Who may write this key (ADR-0161): outpost-probe (an outpost's own probe or session machine, under the endpoint it probed), platform (the Omniglass process itself: the health rollup), command-lifecycle (a command's own issue: command-issued), calc (the calc rule that outputs it), or collected (a driver's emits or a push, and a command's or an operator's value). The Storage Gateway refuses any write whose writer the class does not admit
+ * Who may write this key (ADR-0161): outpost-probe (an outpost's own probe or session machine, under the endpoint it probed), platform (the Omniglass process itself: the health rollup), command-lifecycle (a command's own issue: command-issued), alarm-lifecycle (a person's own raise or clear of an alarm: alarm-raised, alarm-cleared), calc (the calc rule that outputs it), or collected (a driver's emits or a push, and a command's or an operator's value). The Storage Gateway refuses any write whose writer the class does not admit
  */
 export type EventTypeBodyWriterClass = typeof EventTypeBodyWriterClass[keyof typeof EventTypeBodyWriterClass];
 
@@ -6421,6 +6422,7 @@ export const EventTypeBodyWriterClass = {
   'outpost-probe': 'outpost-probe',
   platform: 'platform',
   'command-lifecycle': 'command-lifecycle',
+  'alarm-lifecycle': 'alarm-lifecycle',
   calc: 'calc',
   collected: 'collected',
 } as const;
@@ -6441,7 +6443,7 @@ export type EventTypeBody = {
   official: boolean;
   /** A JSON Schema fragment for the occurrence payload */
   payload_schema?: unknown;
-  /** Who may write this key (ADR-0161): outpost-probe (an outpost's own probe or session machine, under the endpoint it probed), platform (the Omniglass process itself: the health rollup), command-lifecycle (a command's own issue: command-issued), calc (the calc rule that outputs it), or collected (a driver's emits or a push, and a command's or an operator's value). The Storage Gateway refuses any write whose writer the class does not admit */
+  /** Who may write this key (ADR-0161): outpost-probe (an outpost's own probe or session machine, under the endpoint it probed), platform (the Omniglass process itself: the health rollup), command-lifecycle (a command's own issue: command-issued), alarm-lifecycle (a person's own raise or clear of an alarm: alarm-raised, alarm-cleared), calc (the calc rule that outputs it), or collected (a driver's emits or a push, and a command's or an operator's value). The Storage Gateway refuses any write whose writer the class does not admit */
   writer_class: EventTypeBodyWriterClass;
 };
 

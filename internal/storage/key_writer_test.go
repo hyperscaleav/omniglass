@@ -436,6 +436,19 @@ func TestWriterMismatchRefused(t *testing.T) {
 				return f.gw.WriteSystemRuleEvents(f.ctx, "collection-failed", "00000000-0000-7000-8000-000000000001")
 			}},
 		},
+		"writeHandAlarmEvent": {
+			{"a push raising an alarm by hand", func() error { return f.gw.InsertEvents(f.ctx, storage.PushWriter(), event("alarm-raised", "")) }},
+			{"an outpost clearing one", func() error {
+				return f.gw.InsertEvents(f.ctx, storage.OutpostWriter(comp.ID, "ssh"), event("alarm-cleared", "ssh"))
+			}},
+			{"a rule's fire read as a person's", func() error { return f.gw.WriteRuleEvent(f.ctx, ruleID, "alarm-raised", comp.ID, "") }},
+			{"a command's", func() error { return f.gw.AdmitWrite(f.ctx, "event", writerclass.Command, "alarm-raised", "") }},
+			{"a person's raise on a rule's type", func() error { return f.gw.AdmitWrite(f.ctx, "event", writerclass.HandAlarm, "rule-fired", "") }},
+		},
+		// The lab seed writes a rule's events as the rule does, held to the same class.
+		"LandSeededAlarms": {
+			{"a seed as a rule writing a command's event", func() error { return f.gw.AdmitWrite(f.ctx, "event", writerclass.EventRule, "command-issued", "") }},
+		},
 		"writeSystemRuleEvent": {
 			{"a system rule firing collection-failed", func() error {
 				return f.gw.WriteSystemRuleEvent(f.ctx, "collection-failed", "00000000-0000-7000-8000-000000000001")
@@ -480,6 +493,7 @@ func TestWriterMismatchRefused(t *testing.T) {
 		"a rule firing its event": func() error { return f.gw.WriteRuleEvent(f.ctx, ruleID, "rule-fired", comp.ID, "ssh") },
 		"the process on health":   func() error { return f.gw.AdmitWrite(f.ctx, "property", writerclass.Process, "health", "") },
 		"a command's own outcome": func() error { return f.gw.AdmitWrite(f.ctx, "event", writerclass.Command, "command-timed-out", "") },
+		"a person's raise":        func() error { return f.gw.AdmitWrite(f.ctx, "event", writerclass.HandAlarm, "alarm-raised", "") },
 		"the pin on the host key": func() error {
 			_, err := f.gw.RetryEndpoint(f.ctx, f.actor, epID, storage.RetryPin{HostKey: "SHA256:" + strings.Repeat("c", 43)}, all, all)
 			return err
