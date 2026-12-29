@@ -38,8 +38,9 @@ two consecutive sample rows):
    ([an emit lands on any lane](/concepts/collection/#an-emit-lands-on-any-lane)). Built: it is
    validated against `event_type` and landed under the same owner confinement and reject-not-project
    as a metric.
-2. **caused**: we issued a [command](/concepts/telemetry/commands/), recorded as a `command-issued` event.
-   Built.
+2. **caused**: we issued a [command](/concepts/telemetry/commands/), recorded as a `command-issued` event,
+   or a person raised or cleared an [alarm](/concepts/health-and-alarms/alarms-actions/), recorded as
+   `alarm-raised` or `alarm-cleared`. Built.
 3. **derived**: an event rule fuses signals into an operator-meaningful fact. Built for event rules:
    a rule writes its fire event when it fires and its clear event when it clears, once per transition, in
    the same transaction as the alarm transition ([alarms and actions](/concepts/health-and-alarms/alarms-actions/#the-component_event_rule)).
@@ -55,7 +56,9 @@ component-only `log_line` table and the outpost-owned `outpost_log` self-log tab
 The `event` row is the semantic-occurrence log and `event_type` its key catalog. An event carries the
 lineage columns that name what produced it (`source_event_id`, `source_log_line_id`,
 `derived_by_rule_id`), a flat `correlation_id` that threads a causal chain, and a nullable `alarm_id`:
-a rule's fire event names the alarm it opened and its clear event the alarm it resolved. The component
+a rule's fire event names the alarm it opened and its clear event the alarm it resolved, as
+`alarm-raised` and `alarm-cleared` name the alarm a person raised and cleared. The alarm names its
+opening event back. The component
 and system event reads return the rule and the alarm on each such row. Layout and partitioning live on
 [storage](/developer/architecture/storage/).
 
@@ -70,7 +73,7 @@ An event is born in a Postgres transaction on the record lane ([messaging](/deve
     source_event_id: 'Lineage: the parent event, when one event caused another',
     source_log_line_id: 'Lineage: the raw log line a derivation rule promoted',
     derived_by_rule_id: 'Lineage: the rule that did the deriving; NULL when the rule is deleted or the event was caught',
-    alarm_id: 'The alarm a rule\'s fire event opened or its clear event resolved; NULL for most events',
+    alarm_id: 'The alarm the event opened or resolved, a rule\'s or a person\'s; NULL for most events',
     correlation_id: 'Threads the causal chain flat, across lineage hops',
   }}
 />

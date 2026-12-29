@@ -418,6 +418,16 @@ describe("Calc rules page", () => {
     expect(reqs.some((r) => r.method === "POST" && r.url.endsWith("/calc-rules"))).toBe(false);
   });
 
+  it("offers a new output only of a kind the person may create", async () => {
+    routes();
+    const held = ["*:read", "rule:create", "metric_type:create"];
+    await mount({ ...viewer, permissions: held, fleet_permissions: held });
+    fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
+    await screen.findByRole("button", { name: "New metric" });
+    expect(screen.queryByRole("button", { name: "New property" })).toBeNull();
+  });
+
   // The output is registered from the rule's own drawer (#1019): New metric
   // opens the fields inline, the create route's refusals show at them, and the
   // created metric is selected as what the rule writes.

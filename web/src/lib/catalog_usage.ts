@@ -71,6 +71,7 @@ const WRITER_WORDS: Record<string, { text: string; title: string }> = {
   "outpost-probe": { text: "outpost probe", title: "Written by an outpost's own probe or session machine, under the endpoint it probed" },
   platform: { text: "platform", title: "Written by the Omniglass process itself" },
   "command-lifecycle": { text: "command", title: "Written by a command's own lifecycle" },
+  "alarm-lifecycle": { text: "person", title: "Written when a person raises or clears an alarm" },
   calc: { text: "calc rule", title: "Written by a calc rule's output" },
 };
 

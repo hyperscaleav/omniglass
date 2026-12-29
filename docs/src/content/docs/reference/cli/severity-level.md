@@ -19,7 +19,7 @@ Create a severity level
 omniglass severity-level create [flags]
 ```
 
-Adds an operator severity level at a rank of its own, between two others without renumbering. A name or rank already taken is a 409; a color outside the palette is a 422. Audited. Gated by severity_level:create, with an all-scope grant: a level's rank moves health fleet-wide.
+Adds an operator severity level at a rank of its own, between two others without renumbering. A name or rank already taken is a 409; a color outside the palette is a 422. Audited. Gated by severity_level:create: a level's rank moves health fleet-wide. severity_level:create counts only from a grant over the whole install.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -44,7 +44,7 @@ Delete a severity level
 omniglass severity-level delete <name>
 ```
 
-Removes an operator level no alarm or event rule names; an official level or one in use is a 409. Audited. Gated by severity_level:delete, with an all-scope grant. Hard delete: the row is removed.
+Removes an operator level no alarm or event rule names; an official level or one in use is a 409. Audited. Gated by severity_level:delete. severity_level:delete counts only from a grant over the whole install. Hard delete: the row is removed.
 
 Example:
 
@@ -92,7 +92,7 @@ Update a severity level
 omniglass severity-level update <name> [flags]
 ```
 
-Patches an operator level's name, label, color, rank or health effect (an absent field is unchanged); a rename carries every alarm at the level with it. Official levels are read-only (409). Audited. Gated by severity_level:update, with an all-scope grant.
+Patches an operator level's name, label, color, rank or health effect (an absent field is unchanged); a rename carries every alarm at the level with it. Official levels are read-only (409). Audited. Gated by severity_level:update. severity_level:update counts only from a grant over the whole install.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|

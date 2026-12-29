@@ -120,7 +120,8 @@ did to the alarm (raised by hand, acknowledged, cleared, snoozed, unsnoozed, or 
 name, or what the platform did on its own (a hold or resume of an instance that went missing). A **notify** line is a notification the alarm's raise or clear queued, read as a
 status row: its target, how its delivery stands (**on its way**, **sent**, **failed** with the
 receiver's answer and a **Retry**, or **snoozed** with the snooze's reason), and the **action rule**
-that queued it. A hand-raised alarm's timeline is its audit lines alone.
+that queued it. A hand-raised alarm's timeline shows the raise and the
+clear as audit lines. The component's own Timeline shows them as events.
 
 The alarms panel on a component's **Configure** tab, and each open alarm in a rule's blade on the Event
 rules page, have a **clock** button instead. It opens the same timeline under the alarm. Click it again

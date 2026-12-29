@@ -22,8 +22,8 @@ import { ErrorLine, draftOf, specOf, type RuleDraft } from "./SystemEventRuleDra
 import { entityLabel } from "../lib/entities";
 import { useFormActions } from "../lib/formactions";
 import { bindSelectValue } from "../lib/selectvalue";
-import { useMe, canFleet, fleetView } from "../lib/auth";
-import { OFFICIAL_LOCK, catalogLock } from "../lib/catalog";
+import { useMe, canFleet } from "../lib/auth";
+import { catalogLock } from "../lib/catalog";
 import { describeError, fmtTime, rel } from "../lib/format";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
 import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
@@ -189,12 +189,7 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
           : { label: "Enable", icon: <RotateCcw size={15} />, onClick: () => void toggleEnabled(r) },
       ];
     },
-    locked: () => {
-      const r = row();
-      if (!r) return null;
-      if (r.official) return OFFICIAL_LOCK;
-      return canUpdate() ? null : catalogLock(r, fleetView(me.data), "rule");
-    },
+    locked: () => catalogLock(row()),
   });
 
   return (

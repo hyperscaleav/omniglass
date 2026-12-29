@@ -33,7 +33,7 @@ import CatalogKey from "../components/CatalogKey";
 // flat FlatList surface. A vendor is addressed by its kebab name (ADR-0062:
 // the uuid is identity, the name is what an operator reads and types);
 // official rows are read-only, same as the Types catalog's
-// official rows: the Edit / Delete pair greys. Each vendor carries a kind
+// official rows: the footer says so in place of Edit / Delete. Each vendor carries a kind
 // (manufacturer/integrator/developer).
 
 const VENDOR_KINDS: VendorKind[] = ["manufacturer", "integrator", "developer"];
@@ -105,7 +105,7 @@ export default function Vendors() {
 }
 
 // vendorBlade renders an id on the shared blade stack. An official row is
-// read-only (the Edit / Delete pair greys); a custom row carries Edit +
+// read-only (the footer says so in place of Edit / Delete); a custom row carries Edit +
 // Delete.
 export const vendorBlade: BladeDef = {
   Title: (p) => <VendorBladeTitle id={p.id} />,
@@ -197,7 +197,7 @@ function VendorBladeBody(p: { id: string }): JSX.Element {
       row() && !row()!.official && can(me.data, "vendor", "delete")
         ? { label: "Delete", tone: "danger", onClick: removeVendor }
         : undefined,
-    locked: () => catalogLock(row(), me.data, "vendor"),
+    locked: () => catalogLock(row()),
   });
 
   return (

@@ -41,12 +41,12 @@ import { LOCATION_HEALTH_PREFIX, SYSTEM_HEALTH_PREFIX, componentHealthsQuery, sy
 import { COMPONENT_ALARMS_PREFIX } from "../lib/alarms";
 import { fleetViewQuery } from "../lib/fleet";
 import { componentsQuery } from "../lib/components";
-import { useMe, canFleet, fleetView } from "../lib/auth";
+import { useMe, canFleet } from "../lib/auth";
 import { useFormActions } from "../lib/formactions";
 import { bindSelectValue } from "../lib/selectvalue";
 import { describeError } from "../lib/format";
 import { type BladeDef, createBladeController, useBlades, useBladeEdit } from "../lib/blades";
-import { OFFICIAL_LOCK, catalogLock } from "../lib/catalog";
+import { catalogLock } from "../lib/catalog";
 import { confirmDelete } from "../lib/confirm";
 import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
 import CatalogKey from "../components/CatalogKey";
@@ -59,7 +59,7 @@ import { whenGone } from "../lib/leave_guard";
 // operator triages in. An operator level is created, renamed, relabelled,
 // recolored, re-ranked and deleted here in a Drawer (#930). Reads are
 // catalog-shaped (any grant), but a level's rank moves health fleet-wide, so
-// every write is judged on the caller's all-scope permissions (fleetView), like
+// every write is judged on the caller's all-scope permissions (canFleet), like
 // an event rule's; official levels are read-only. The form teaches the rank: where the typed
 // rank sits among the levels, and whether its alarms take a component out.
 
@@ -200,10 +200,9 @@ function SeverityLevelBladeBody(p: { name: string }): JSX.Element {
     }
   }
 
-  // An official level is read-only for everyone: the Edit / Delete pair greys
-  // with the official sentence. An operator level offers Edit (the Drawer) and a
-  // kebab Delete, each on its own permission; a caller holding neither sees the
-  // pair greyed with what it needs.
+  // An official level is read-only for everyone, and the footer says so. An
+  // operator level offers Edit (the Drawer) and a kebab Delete, each only for a
+  // caller who may use it.
   useBladeEdit().bind({
     primary: () => {
       const l = row();
@@ -214,12 +213,7 @@ function SeverityLevelBladeBody(p: { name: string }): JSX.Element {
       if (!l || l.official || !canDelete()) return [];
       return [{ label: "Delete", icon: <Trash size={15} />, tone: "danger", onClick: () => void remove(l) }];
     },
-    locked: () => {
-      const l = row();
-      if (!l) return null;
-      if (l.official) return OFFICIAL_LOCK;
-      return canUpdate() ? null : catalogLock(l, fleetView(me.data), "severity_level");
-    },
+    locked: () => catalogLock(row()),
   });
 
   return (

@@ -33,7 +33,7 @@ const catalog: PropertyRow[] = [
   { name: "has_camera", data_type: "bool", label: "Has camera", namespace: "builtin", official: true },
 ];
 
-const owner: Me = { user: { id: "p", kind: "person" }, permissions: [">"], grants: [] };
+const owner: Me = { user: { id: "p", kind: "person" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 // A reader of everything: it can see a contract but never write one.
 const reader: Me = { user: { id: "r", kind: "person" }, permissions: ["*:read"], grants: [] };
 
@@ -184,8 +184,8 @@ describe("ContractEditor on a location type", () => {
   // server gates it on location_type:update, not location:update. A user
   // holding only location writes must not see the write controls.
   it("gates its write controls on location_type:update, not location:update", async () => {
-    const locationWriter: Me = { user: { id: "l", kind: "person" }, permissions: ["*:read", "location:update", "location:delete"], grants: [] };
-    const typeWriter: Me = { user: { id: "t", kind: "person" }, permissions: ["*:read", "location_type:update", "location_type:delete"], grants: [] };
+    const locationWriter: Me = { user: { id: "l", kind: "person" }, permissions: ["*:read", "location:update", "location:delete"], fleet_permissions: ["*:read", "location:update", "location:delete"], grants: [] };
+    const typeWriter: Me = { user: { id: "t", kind: "person" }, permissions: ["*:read", "location_type:update", "location_type:delete"], fleet_permissions: ["*:read", "location_type:update", "location_type:delete"], grants: [] };
     expect((await mount("location-type", { me: locationWriter })).queryByLabelText("Property to declare")).toBeNull();
     // Each person is a fresh page: the router keeps the first person's reads for a moment.
     cleanup();

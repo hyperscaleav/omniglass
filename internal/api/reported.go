@@ -93,8 +93,8 @@ type reportedLogBody struct {
 	Attributes    json.RawMessage `json:"attributes,omitempty" doc:"Structured fields parsed from the line, when present"`
 	Labels        json.RawMessage `json:"labels,omitempty" doc:"Freeform classification labels, when present"`
 	CorrelationID string          `json:"correlation_id,omitempty" doc:"Threads related lines and their derived events"`
-	OwnerKind     string          `json:"owner_kind" enum:"component" doc:"What the line landed on: always a component, since a system keeps no log of its own"`
-	Owner         string          `json:"owner" doc:"The component it landed on, by its current name"`
+	OwnerKind     string          `json:"owner_kind" enum:"component,system" doc:"What the line landed on"`
+	Owner         string          `json:"owner" doc:"The component or system it landed on, by its current name"`
 	OwnerLabel    string          `json:"owner_label,omitempty" doc:"What an operator reads for it; absent when it has no label, and owner stands in"`
 	OwnerID       string          `json:"owner_id" doc:"Its uuid, the stable form of owner"`
 }
@@ -112,7 +112,7 @@ type reportedLogsInput struct {
 type reportedLogsOutput struct {
 	Body struct {
 		Component string            `json:"component" doc:"The managing component"`
-		Logs      []reportedLogBody `json:"logs" doc:"The lines the managing component reported on components the caller may view, newest first, the newest 200"`
+		Logs      []reportedLogBody `json:"logs" doc:"The lines the managing component reported on components and systems the caller may view, newest first, the newest 200"`
 		More      bool              `json:"more" doc:"True when the caller may view more matching lines in the range than logs holds; narrow the range or the filter to see them"`
 	}
 }
@@ -240,7 +240,7 @@ func registerReportedRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/reported/logs",
 		Summary:     "List the log lines a component reported on others",
-		Description: "Returns the log lines the component reported on the components it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the managing component and is not here. Gated by component:read on the managing component; each component is held to component:read, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.",
+		Description: "Returns the log lines the component reported on the components and systems it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. Gated by component:read on the managing component; each owner is held to its own tier's view, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.",
 	}, "component", "read"), func(ctx context.Context, in *reportedLogsInput) (*reportedLogsOutput, error) {
 		rng, err := historyRange(in.Since, in.Until, logHistoryWindow)
 		if err != nil {
@@ -254,7 +254,7 @@ func registerReportedRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		if err != nil {
 			return nil, err
 		}
-		res, err := gw.ReportedLogs(ctx, v.id, rng, logReadLimit, storage.LogFilter{Severity: in.Severity, Text: in.Q}, v.comp, one...)
+		res, err := gw.ReportedLogs(ctx, v.id, rng, logReadLimit, storage.LogFilter{Severity: in.Severity, Text: in.Q}, v.comp, v.sys, one...)
 		if err != nil {
 			if errors.Is(err, storage.ErrUnknownSeverity) {
 				return nil, huma.Error422UnprocessableEntity(err.Error())
@@ -265,9 +265,13 @@ func registerReportedRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		out.Body.Component, out.Body.More = v.name, res.More
 		out.Body.Logs = make([]reportedLogBody, 0, len(res.Rows))
 		for _, l := range res.Rows {
+			kind, id := "component", l.ComponentID
+			if l.SystemID != "" {
+				kind, id = "system", l.SystemID
+			}
 			out.Body.Logs = append(out.Body.Logs, reportedLogBody{TS: l.TS, ReceivedAt: l.ReceivedAt, Source: l.Source, Severity: l.Severity, Facility: l.Facility,
 				Message: l.Message, Attributes: json.RawMessage(l.Attributes), Labels: json.RawMessage(l.Labels), CorrelationID: l.CorrelationID,
-				OwnerKind: "component", Owner: l.Component, OwnerID: l.ComponentID})
+				OwnerKind: kind, Owner: l.Component, OwnerID: id})
 		}
 		labels, err := gw.EntityLabels(ctx, logOwnerIDs(out.Body.Logs))
 		if err != nil {

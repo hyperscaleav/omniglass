@@ -69,13 +69,11 @@ commits them together, **Cancel** discards them. The **destructive** action sits
 available, with no need to enter edit mode: a red **Delete** for a group (a user instead has the escalating
 [lifecycle](/admin-guide/access/users/) of **Disable**, then **Archive**, then **Purge**, so its left slot is
 **Disable / Enable** and the stronger steps sit in the kebab), each behind a confirm. Secondary actions like **Impersonate** fold into a
-**⋯** menu. A blade you may not write keeps its buttons in place, **greyed**, with the
-reason on hover (or on keyboard focus), except an **official** catalog row, whose footer shows one "Official, read-only"
+**⋯** menu. A button shows only to someone who may use it, so a blade you may only read has none. An **official**
+catalog row's footer shows one "Official, read-only"
 note ("Official: ships with Omniglass and updates with it." on hover) in place of both buttons. Component types and
-location types are different: Edit stays live on an official row and saves your own version, and the note reads
-"Official, edits save as your own version". A missing permission greys **just that
-button** and names the permission that would unlock it (`Requires <resource>:update` on Edit,
-`Requires <resource>:delete` on Delete), so a verb you do hold stays live beside the one you lack.
+location types are different: someone who may edit them keeps Edit on an official row, which saves your own version, and
+the note reads "Official, edits save as your own version".
 A blade with no actions at all (a role) shows no bar.
 
 The same bar carries **create**. A form that opens in a slide-over (New user, New tag, Upload
@@ -559,7 +557,8 @@ A system's and a component's **Timeline** both list their **events** and **log l
 list them the same way, so what you learn on one carries to the other. A row is the **time** (relative,
 with the exact time on hover), a **badge** (an event's key, or a log's severity in its level's color), the
 **member** that wrote it when the list spans several (a system's), and the **message** on one line, however
-long. Click a row to open its detail in place: the whole message wrapped, its source, correlation id, structured
+long. A system's lists also hold the system's own events and log lines, such as a line a service sent about the
+system itself. Click a row to open its detail in place: the whole message wrapped, its source, correlation id, structured
 attributes, the rule that derived it and the alarm it moved (the clock opens that alarm's timeline). An
 internal id in a message (a task's 64-character id) shows as a short labelled reference such as
 `task 9f2c4e7a`; hover it for the full id.

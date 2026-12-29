@@ -27,12 +27,12 @@ import { Ban, Pencil, Plus, RotateCcw, Save } from "../components/icons";
 import { entityLabel } from "../lib/entities";
 import { useFormActions } from "../lib/formactions";
 import { bindSelectValue } from "../lib/selectvalue";
-import { useMe, canFleet, fleetView } from "../lib/auth";
+import { useMe, canFleet } from "../lib/auth";
 import { productsQuery } from "../lib/products";
 import { bindBody, effectiveQuery } from "../lib/rule_bindings";
 import { invalidateRuleReads } from "../components/RuleBindings";
 import SegmentedControl from "../components/ui/SegmentedControl";
-import { OFFICIAL_LOCK, catalogLock } from "../lib/catalog";
+import { catalogLock } from "../lib/catalog";
 import { describeError, fmtTime, rel } from "../lib/format";
 import { type BladeDef, createBladeController, useBlades, useBladeEdit } from "../lib/blades";
 import { useSeverity } from "../lib/severity";
@@ -122,7 +122,7 @@ import { createFormSave, whenGone } from "../lib/leave_guard";
 // catalog, so any rule:read lists them all (the live counts cover only the
 // components the caller may read); a rule's bindings may reach the whole
 // fleet, so every write is evaluated on the caller's all-scope permissions
-// (fleetView).
+// (canFleet).
 
 // The hints, written once: each is the (i) beside the field or fact it explains,
 // on the form and the detail alike.
@@ -624,12 +624,11 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
     }
   }
 
-  // An official row is read-only for everyone: the Edit / Delete pair greys with
-  // the official sentence and nothing else binds. A custom row offers Edit (the
+  // An official row is read-only for everyone: the footer says so and nothing else
+  // binds. A custom row offers Edit (the
   // Drawer), Delete in the rail's destructive slot (#2463, where every other
   // blade's Delete sits) and the Disable / Enable toggle under More actions,
-  // each on its own permission; a caller holding none sees the pair greyed with
-  // what it needs.
+  // each only for a caller who may use it.
   edit.bind({
     primary: () => {
       const r = row();
@@ -649,13 +648,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
           : { label: "Enable", icon: <RotateCcw size={15} />, onClick: () => void toggleEnabled(r) },
       ];
     },
-    locked: () => {
-      const r = row();
-      if (!r) return null;
-      if (r.official) return OFFICIAL_LOCK;
-      // Only when the primary Edit is not bound (BladeStack refuses the pair).
-      return canUpdate() ? null : catalogLock(r, fleetView(me.data), "rule");
-    },
+    locked: () => catalogLock(row()),
   });
 
   return (

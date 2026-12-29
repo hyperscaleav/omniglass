@@ -72,6 +72,9 @@ import (
 // and the new verdicts are recorded in one. So the L term is gone: a raise or
 // a clear costs 23 statements however many rooms, buildings and campuses sit
 // above the systems it moves, and the pin below holds that constant.
+//
+// Amended (#4196): 24. A person's raise and clear each write their event
+// (alarm-raised, alarm-cleared), one insert.
 
 // alarmProbe is a fleet whose two growth dimensions are set independently:
 // `staffs` systems, spread across `roomsN` rooms under one building under one
@@ -197,7 +200,8 @@ func TestAlarmRecomputeCostIsFlatInAlarmCount(t *testing.T) {
 	// members' alarms, two fewer (#3697).
 	// The ancestor locations are one batch of statements (#3366), so the
 	// ceiling is the cost at every shape, not the cost at the smallest one.
-	const ceiling = 23
+	// A person's raise and clear each write their event, one insert (#4196).
+	const ceiling = 24
 	const correlation = 0
 
 	quiet, qc := alarmProbe(t, 1, 1)
@@ -256,10 +260,11 @@ func TestAlarmRecomputeCostIsFlatInTheOwnersItTouches(t *testing.T) {
 			// The ancestor locations add four statements in all, whatever their
 			// number (#3366): their locks, their children's recorded health,
 			// the records' own lock (taken again, free since it is held) and
-			// the records.
-			const want = 19 + 4
+			// the records. A person's raise and clear each write their event
+			// (#4196).
+			const want = 19 + 4 + 1
 			if raise != want || clear != want {
-				t.Errorf("the alarm recompute cost %d statements to raise and %d to clear with %d slots filled over %d ancestor locations, want %d to raise and %d to clear whatever the slots and locations (19, #674, #3447's batched systems, #3204's system alarm read, #618's savepointed action rule read and #1987's platform flag, and the four #3366's batched locations cost; a raise's root choosing nets zero, #3632).\n"+
+				t.Errorf("the alarm recompute cost %d statements to raise and %d to clear with %d slots filled over %d ancestor locations, want %d to raise and %d to clear whatever the slots and locations (19, #674, #3447's batched systems, #3204's system alarm read, #618's savepointed action rule read and #1987's platform flag, the four #3366's batched locations cost, and #4196's event; a raise's root choosing nets zero, #3632).\n"+
 					"If a term grew with the owners, the write path got worse in a dimension nothing else measures: a lock, a read or a record is being made one owner at a time again.",
 					raise, clear, tc.staffs, tc.rooms+2, want, want)
 			}

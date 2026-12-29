@@ -203,8 +203,8 @@ export default function BladeStack(props: {
                         secondary actions fold into a kebab; Edit / Save / Cancel is the
                         right cluster. Rendered only when the body registers an action, so
                         a read-only blade (a role) has no bar. Each side honors its own
-                        lock: a side with a lock reason (an official row, a missing
-                        permission) renders its button greyed in its usual spot with the
+                        lock: a side with a lock reason (an official row)
+                        renders its button greyed in its usual spot with the
                         reason riding a tooltip, while the other side keeps its live
                         binding; a string lock reasons both sides at once and overrides
                         the kebab and primary slots too. The tooltip sits on a focusable

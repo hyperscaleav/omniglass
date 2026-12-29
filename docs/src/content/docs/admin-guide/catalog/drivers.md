@@ -38,9 +38,9 @@ and the shipped generic device product binds the generic SNMP driver this way. S
   `omniglass driver rename <name> --name <new>` (`driver:rename`), which keeps every product and
   endpoint that uses it and re-derives the endpoints' tasks under the new name, as a version change
   does. **Delete**
-  (with `driver:delete`) removes the row, behind a confirm. A verb you lack greys just that
-  button, its hover reason naming the permission (`Requires driver:update`, `Requires driver:delete`);
-  the pair never disappears.
+  (with `driver:delete`) removes the row, behind a confirm.
+  **New**, **Edit** and **Delete** show only to someone whose grant covers
+  [everything](/admin-guide/catalog/#who-may-change-a-list).
 - An **official** row is always read-only: the blade footer shows one note, "Official, read-only", with the reason on hover: "Official: ships with Omniglass and updates with it."
   Omniglass ships one official driver, the generic SNMP driver every unclassified device reads
   through (rendered under [the declarative menu](/concepts/collection/#drivers-the-declarative-menu)),

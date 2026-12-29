@@ -23,7 +23,7 @@ What a client may assume of each tool, and its agent class, are explained on the
 | [`unsnooze-system-alarm`](#unsnooze-system-alarm) | End a system alarm's snooze | `alarm:snooze` | adds |
 | [`list-system-events`](#list-system-events) | List a system's recent events, members included | `system:read` | read-only, idempotent |
 | [`get-system-health`](#get-system-health) | Read a system's health | `system:read` | read-only, idempotent |
-| [`list-system-logs`](#list-system-logs) | List a system's members' recent log lines | `system:read` | read-only, idempotent |
+| [`list-system-logs`](#list-system-logs) | List a system's recent log lines, members included | `system:read` | read-only, idempotent |
 | [`list-system-members`](#list-system-members) | List the components in a system | `system:read` | read-only, idempotent |
 | [`add-system-member`](#add-system-member) | Put a component in a system | `system:update` | destructive, idempotent |
 | [`list-system-metrics`](#list-system-metrics) | List a system's effective metrics | `system:read` | read-only, idempotent |
@@ -212,9 +212,9 @@ The system's current health and why. The health is the last one recorded: the wo
 
 ## `list-system-logs`
 
-List a system's members' recent log lines
+List a system's recent log lines, members included
 
-Returns the raw log lines of the members the caller's component:read admits, merged newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400) and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources those members' lines carry in the window. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+Returns the system's own log lines, those a service reported about it, and the raw log lines of the members the caller's component:read admits, merged newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400) and capped, each member's line naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources those lines carry in the window. Gated by system:read; an out-of-scope system is a non-disclosing 404.
 
 - Route: `GET /api/v1/systems/{name}/logs`
 - Gate: `system:read`
