@@ -16388,7 +16388,7 @@ export const getLogoutUrl = () => {
 }
 
 /**
- * Revokes the session token and clears the cookie. Public.
+ * Revokes the session token and clears the cookie, and ends every View as or Act as session the person started. Public.
  * @summary Log out the current session
  */
 export const logout = async ( options?: Parameters<typeof ogFetch>[1]): Promise<logoutResponse> => {

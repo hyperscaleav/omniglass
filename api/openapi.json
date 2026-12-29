@@ -30759,7 +30759,7 @@
     },
     "/auth/logout": {
       "post": {
-        "description": "Revokes the session token and clears the cookie. Public.",
+        "description": "Revokes the session token and clears the cookie, and ends every View as or Act as session the person started. Public.",
         "operationId": "logout",
         "parameters": [
           {

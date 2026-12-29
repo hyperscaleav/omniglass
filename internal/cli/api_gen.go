@@ -840,7 +840,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "logout",
 					Short:   "Log out the current session",
-					Long:    "Revokes the session token and clears the cookie. Public.",
+					Long:    "Revokes the session token and clears the cookie, and ends every View as or Act as session the person started. Public.",
 					Example: "  omniglass auth logout",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
