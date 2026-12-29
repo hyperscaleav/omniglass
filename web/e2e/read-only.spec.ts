@@ -20,7 +20,9 @@ test.describe("a read-only session", { tag: "@simulator" }, () => {
     await page.getByRole("row").filter({ hasText: "operator" }).first().click();
     await settle(page);
     await page.getByRole("button", { name: "More actions" }).last().click();
-    await page.getByRole("button", { name: "View as", exact: true }).click();
+    // It loads the console fresh at Home, as Stop does: be there before going on.
+    const home = () => page.waitForURL((u) => /^\/web\/?$/.test(u.pathname), { waitUntil: "load" });
+    await Promise.all([home(), page.getByRole("button", { name: "View as", exact: true }).click()]);
     await expect(page.getByTestId("impersonation-banner")).toBeVisible();
 
     await gotoSettled(page, "/web/alarms");
@@ -54,7 +56,7 @@ test.describe("a read-only session", { tag: "@simulator" }, () => {
     await page.mouse.move(bell.x + bell.width / 2, bell.y + bell.height / 2, { steps: 3 });
     await expect(page.getByRole("tooltip")).toContainText("Inbox");
     await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, { steps: 12 });
-    await page.mouse.click(end.x + end.width / 2, end.y + end.height / 2);
+    await Promise.all([home(), page.mouse.click(end.x + end.width / 2, end.y + end.height / 2)]);
     await expect(page.getByTestId("impersonation-banner")).toHaveCount(0);
     await gotoSettled(page, "/web/alarms");
     await expect(ack).not.toHaveAttribute("aria-disabled");
