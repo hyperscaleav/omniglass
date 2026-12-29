@@ -406,6 +406,16 @@ GO_TEST_PART ?= 1
 # GO_TEST_PART, so test-go-shards-check can add them all up (#4245).
 go_pkgs_part = $(if $(filter 1,$(GO_TEST_PARTS)),$(1),$(shell printf '%s\n' $(1) | awk -v n=$(GO_TEST_PARTS) -v k=$(or $(2),$(GO_TEST_PART)) '(NR-1)%n==k-1'))
 
+# The rest shard's slow packages, placed by name (#4245), because dealing in
+# turn can put three of them in one part. The first, far the slowest, goes to
+# part 1, and the others to part 2. The last part gets none: it cross-builds
+# first. Every other package is dealt as above, so a new one still joins a part
+# on its own. The shards check fails on a name here that is not in the shard.
+GO_PKGS_SLOW = $(addprefix github.com/hyperscaleav/omniglass/,internal/api internal/cli sim internal/outpost internal/e2e)
+
+# $(call go_rest_part,<part>): the rest shard's packages for one part.
+go_rest_part = $(if $(filter 1,$(GO_TEST_PARTS)),$(GO_PKGS_REST),$(if $(filter 1,$(1)),$(firstword $(GO_PKGS_SLOW))) $(if $(filter 2,$(1)),$(wordlist 2,99,$(GO_PKGS_SLOW))) $(call go_pkgs_part,$(filter-out $(GO_PKGS_SLOW),$(GO_PKGS_REST)),$(1)))
+
 # $(call go_test_parts,<env>,<split package>,<every package of the shard>)
 define go_test_parts
 $(if $(filter 1,$(GO_TEST_PARTS)),$(1) $(GO_TEST_SHARD) $(3),run=$$(go test -list '.*' $(2) | go run ./cmd/testpart $(GO_TEST_PART) $(GO_TEST_PARTS)) && $(1) $(GO_TEST_SHARD) -run "$$run" $(2)$(if $(and $(filter 1,$(GO_TEST_PART)),$(filter-out $(2),$(3))), && $(1) $(GO_TEST_SHARD) $(filter-out $(2),$(3))))
@@ -424,12 +434,12 @@ test-go-evalbench: test-go-shards-check
 	$(call go_test_parts,TESTCONTAINERS_RYUK_DISABLED=true,github.com/hyperscaleav/omniglass/internal/evalbench,$(GO_PKGS_EVALBENCH))
 
 test-go-rest: test-go-shards-check $(if $(filter $(GO_TEST_PARTS),$(GO_TEST_PART)),cross-build)
-	TESTCONTAINERS_RYUK_DISABLED=true $(GO_TEST_SHARD) $(call go_pkgs_part,$(GO_PKGS_REST))
+	TESTCONTAINERS_RYUK_DISABLED=true $(GO_TEST_SHARD) $(call go_rest_part,$(GO_TEST_PART))
 
 # The release builds the binary for Windows and macOS too (.goreleaser.yaml),
 # which the tests, run on Linux, never compile (#4060). This compiles ./cmd/...
 # for each, without cgo as the release does. The last part of test-go-rest runs
-# it, so CI and make test both do: part 1 holds some of the slowest packages.
+# it, so CI and make test both do, and that part gets no slow package.
 CROSS_PLATFORMS ?= windows/amd64 windows/arm64 darwin/amd64 darwin/arm64
 cross-build:
 	@set -e; for p in $(CROSS_PLATFORMS); do \
@@ -444,7 +454,9 @@ cross-build:
 test-go-shards-check:
 	@d=$$(mktemp -d); trap 'rm -rf $$d' EXIT; \
 	go list ./... | sort > $$d/all; \
-	printf '%s\n' $(GO_PKGS_STORAGE) $(GO_PKGS_DEVSEED) $(GO_PKGS_BUS) $(GO_PKGS_EVALBENCH) $(foreach k,$(shell seq $(GO_TEST_PARTS)),$(call go_pkgs_part,$(GO_PKGS_REST),$(k))) | sort > $$d/sharded; \
+	printf '%s\n' $(GO_PKGS_STORAGE) $(GO_PKGS_DEVSEED) $(GO_PKGS_BUS) $(GO_PKGS_EVALBENCH) $(foreach k,$(shell seq $(GO_TEST_PARTS)),$(call go_rest_part,$(k))) | sort > $$d/sharded; \
+	gone='$(filter-out $(GO_PKGS_REST),$(GO_PKGS_SLOW))'; \
+	[ -z "$$gone" ] || { echo "in GO_PKGS_SLOW but not in the rest shard: $$gone"; exit 1; }; \
 	uniq -d $$d/sharded > $$d/twice; comm -23 $$d/all $$d/sharded > $$d/none; \
 	if [ -s $$d/twice ] || [ -s $$d/none ]; then \
 		[ ! -s $$d/twice ] || { echo "in more than one Go test shard:"; sed 's/^/  /' $$d/twice; }; \
