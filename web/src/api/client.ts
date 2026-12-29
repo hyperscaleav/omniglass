@@ -160,10 +160,11 @@ async function send(url: string, init: RequestInit): Promise<{ request: Request;
   const token = getToken();
   if (token) request.headers.set("Authorization", `Bearer ${token}`);
   const response = await answered(globalThis.fetch(request), url, init);
-  if (response.status === 401 && token && url !== "/auth/me:stopImpersonation" && (await impersonationEnded(response))) {
-    return onPurpose ? new Promise(() => {}) : pageOver(token);
+  // Stop reads its own 401: the session had ended already, not the person's sign-in.
+  if (response.status === 401 && url !== "/auth/me:stopImpersonation") {
+    if (token && (await impersonationEnded(response))) return onPurpose ? new Promise(() => {}) : pageOver(token);
+    if (!isAuthEndpoint(request.url)) onUnauthorized?.();
   }
-  if (response.status === 401 && !isAuthEndpoint(request.url)) onUnauthorized?.();
   return { request, response };
 }
 

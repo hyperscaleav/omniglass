@@ -18,7 +18,11 @@ async function page() {
   vi.resetModules();
   const client = await import("../api/client");
   const imp = await import("./impersonation");
-  const unauthorized = vi.fn();
+  // What index.tsx does when the person's own sign-in is over.
+  const unauthorized = vi.fn(() => {
+    client.clearToken();
+    imp.forgetImpersonation();
+  });
   client.setUnauthorizedHandler(unauthorized);
   client.setPageOverHandler(imp.pageOver);
   return { ...client, ...imp, unauthorized };
@@ -139,6 +143,7 @@ describe("Stop", () => {
     answer = stop;
     const p = await page();
     expect(await p.stopImpersonating()).toEqual({ ok: true });
+    expect(p.unauthorized).not.toHaveBeenCalled();
     expect(localStorage.getItem("og-token")).toBe("own");
     expect(went).toHaveBeenCalledExactlyOnceWith("/web");
     expect((await page()).endedAs()).toBeNull();
