@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -29,6 +30,10 @@ type FieldError struct {
 	// Plain says the same with no value in it, for the server's start: a value
 	// in the settings file or the environment may be a secret.
 	Plain string
+	// When Plain is about a typed name, it is pre, "a name here", say: a
+	// reader of the file puts the line of the name at at in the middle.
+	at       []string
+	pre, say string
 }
 
 func (e *FieldError) Error() string {
@@ -66,12 +71,16 @@ func problems(namespace string, patch map[string]any) []*FieldError {
 			continue // null = delete
 		}
 		val = withoutNulls(val)
-		fail := func(message, plain string) {
-			out = append(out, &FieldError{Namespace: namespace, Key: key, Message: message, Plain: plain})
+		fail := func(p problem) {
+			e := &FieldError{Namespace: namespace, Key: key, Message: p.message, Plain: p.pre + p.say, at: p.at, pre: p.pre, say: p.say}
+			if p.at != nil {
+				e.Plain = p.pre + place(0) + p.say
+			}
+			out = append(out, e)
 		}
 		prop, ok := schema.Properties[key]
 		if !ok {
-			fail("unknown setting", "there is no setting with this name")
+			fail(problem{message: "unknown setting", say: "there is no setting with this name"})
 			continue
 		}
 		res := &huma.ValidateResult{}
@@ -79,31 +88,67 @@ func problems(namespace string, patch map[string]any) []*FieldError {
 		huma.Validate(reg, prop, huma.NewPathBuffer([]byte(path), 0), huma.ModeWriteToServer, val, res)
 		for _, err := range res.Errors {
 			field, _ := childType(namespaceType[namespace], key)
-			fail(err.Error(), schemaPlain(path, err, val, field))
+			fail(schemaProblem(path, err, field))
 		}
 		if check, ok := valueChecks[path]; ok {
 			for _, p := range check(val) {
-				fail(p.message, p.plain)
+				fail(p)
 			}
 		}
 	}
 	return out
 }
 
-// schemaPlain is a schema failure without the value huma appends to it, led by
-// where inside the setting it is when that is deeper than the setting itself.
-// val is the setting's value and t its type.
-func schemaPlain(path string, err error, val any, t reflect.Type) string {
+// schemaProblem is a schema failure without the value huma appends to it, led
+// by where inside the setting it is when that is deeper than the setting
+// itself. t is the setting's type.
+func schemaProblem(path string, err error, t reflect.Type) problem {
 	var d *huma.ErrorDetail
 	if !errors.As(err, &d) {
-		return "is not a value this setting accepts"
+		return problem{message: err.Error(), say: "is not a value this setting accepts"}
 	}
+	p := problem{message: err.Error(), say: d.Message}
 	inner := strings.TrimPrefix(strings.TrimPrefix(d.Location, path), ".")
 	if inner == "" {
-		return d.Message
+		return p
 	}
-	return shownPath(inner, val, t) + ": " + d.Message
+	segments := strings.Split(inner, ".")
+	var own []string
+	for i, segment := range segments {
+		name, index, indexed := strings.Cut(segment, "[")
+		if name == "" && t != nil && t.Kind() == reflect.Slice && listIndex.MatchString(index) {
+			own = append(own, segment)
+			t = t.Elem()
+			continue
+		}
+		child, field := childType(t, name)
+		if field == "" || indexed {
+			// A typed name: walk on to the type that holds the failing one.
+			for _, under := range segments[i : len(segments)-1] {
+				t, _ = childType(t, under)
+			}
+			p.at = segments[i:]
+			p.say = ": " + d.Message
+			if d.Message == "unexpected property" {
+				p.say = " is not a setting here" + didYouMean(segments[len(segments)-1], fieldNames(t))
+			}
+			break
+		}
+		own = append(own, field)
+		t = child
+	}
+	if len(own) > 0 {
+		p.pre = strings.Join(own, ".") + ": "
+		// The line lookup takes the path from the setting down.
+		if p.at != nil {
+			p.at = segments
+		}
+	}
+	return p
 }
+
+// listIndex is what follows the [ of a list entry's place.
+var listIndex = regexp.MustCompile(`^\d+\]$`)
 
 // withoutNulls is a patch value with every nested null dropped: a merge
 // patch deletes the key a null names at any depth, so there is nothing of it
@@ -122,13 +167,18 @@ func withoutNulls(v any) any {
 	return out
 }
 
-// problem is one failure of a value check, in FieldError's two wordings.
-type problem struct{ message, plain string }
+// problem is one failure of a value, in FieldError's two wordings: the
+// caller's message, and the start-up one as pre and say around at.
+type problem struct {
+	message  string
+	at       []string
+	pre, say string
+}
 
-// said is a problem whose message holds no secret, so both wordings are one.
+// said is a problem whose message holds no typed text, so both wordings are one.
 func said(format string, args ...any) problem {
 	m := fmt.Sprintf(format, args...)
-	return problem{m, m}
+	return problem{message: m, say: m}
 }
 
 // valueChecks are the settings whose values mean more than their schema type
@@ -154,7 +204,7 @@ var valueChecks = map[string]func(any) []problem{
 		for i, e := range list {
 			s, _ := e.(string)
 			if _, err := egress.ParsePolicy([]string{s}); err != nil {
-				out = append(out, problem{err.Error(), fmt.Sprintf("entry %d is not a CIDR, an address or a host name", i+1)})
+				out = append(out, problem{message: err.Error(), say: fmt.Sprintf("entry %d is not a CIDR, an address or a host name", i+1)})
 			}
 		}
 		return out
@@ -179,9 +229,24 @@ var valueChecks = map[string]func(any) []problem{
 			}
 			switch n, ok := ceilings[name].(float64); {
 			case !known:
+				var queues []string
+				for _, q := range capacity.Measured() {
+					queues = append(queues, string(q))
+				}
+				// As the operator spelled the field, for the line.
+				field := "max_utilization"
+				if m, ok := v.(map[string]any); ok {
+					for k := range m {
+						if strings.EqualFold(k, field) {
+							field = k
+						}
+					}
+				}
 				out = append(out, problem{
-					fmt.Sprintf("max_utilization names %q, which is not a measured queue", name),
-					fmt.Sprintf("max_utilization names %q, which is not a measured queue", shownName(name, ceilings[name])),
+					message: fmt.Sprintf("max_utilization names %q, which is not a measured queue", name),
+					at:      []string{field, name},
+					pre:     "max_utilization: ",
+					say:     " is not a measured queue" + didYouMean(name, queues),
 				})
 			// The outbox is measured but not forecast yet (#3411): a
 			// ceiling on it could never refuse a write.
@@ -202,8 +267,9 @@ var valueChecks = map[string]func(any) []problem{
 			case string:
 				if p != AgentAlways && p != AgentAsk && p != AgentNever {
 					out = append(out, problem{
-						fmt.Sprintf("tool %s: policy must be always, ask or never", tool),
-						fmt.Sprintf("tool %s: policy must be always, ask or never", printableName(tool)),
+						message: fmt.Sprintf("tool %s: policy must be always, ask or never", tool),
+						at:      []string{tool},
+						say:     ": a tool's policy must be always, ask or never",
 					})
 				}
 			}

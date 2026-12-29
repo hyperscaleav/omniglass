@@ -1,6 +1,8 @@
 package settings
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -58,16 +60,13 @@ func parseFile(b []byte) (Doc, []string) {
 	}
 	var bad []string
 	for _, ns := range slices.Sorted(maps.Keys(sections)) {
-		if _, known := namespaceType[ns]; !known {
-			if sections[ns] == nil {
-				bad = append(bad, "a name with no value is not a settings section (name not shown)"+line(ns))
-				continue
-			}
-			bad = append(bad, shownName(ns, sections[ns])+": there is no settings section with this name")
+		t, known := namespaceType[ns]
+		if !known {
+			bad = append(bad, place(line(ns))+" is not a settings section"+didYouMean(ns, slices.Collect(maps.Keys(namespaceType))))
 			continue
 		}
 		if sections[ns] == nil {
-			continue // a section with every line commented out
+			continue
 		}
 		keys, ok := asMap(sections[ns])
 		if !ok {
@@ -77,24 +76,19 @@ func parseFile(b []byte) (Doc, []string) {
 		doc[ns] = keys
 		patch := map[string]any{}
 		for _, key := range slices.Sorted(maps.Keys(keys)) {
-			// A name with no value that is no setting's may be the value
-			// itself, typed after a comma where the colon goes.
-			field, known := childType(namespaceType[ns], key)
-			if !known && keys[key] == nil {
-				bad = append(bad, ns+": a name with no value is not a setting here (name not shown)"+line(ns, key))
+			field, own := childType(t, key)
+			if own != key {
+				bad = append(bad, ns+": "+place(line(ns, key))+" is not a setting here"+didYouMean(key, fieldNames(t)))
 				continue
 			}
-			name := ns + "." + shownName(key, keys[key])
-			if known {
-				name = ns + "." + key
-				if found, text := dateAt(keys[key], field); found {
-					say := "is read as a date, which this setting does not take"
-					if text {
-						say = "is read as a date: put it in quotes to keep it as text"
-					}
-					bad = append(bad, name+": "+say)
-					continue
+			name := ns + "." + own
+			if found, text := dateAt(keys[key], field); found {
+				say := "is read as a date, which this setting does not take"
+				if text {
+					say = "is read as a date: put it in quotes to keep it as text"
 				}
+				bad = append(bad, name+": "+say)
+				continue
 			}
 			v, err := jsonShape(keys[key])
 			if err != nil {
@@ -103,15 +97,17 @@ func parseFile(b []byte) (Doc, []string) {
 			}
 			// A null is a delete to a console save; in a file it is a line
 			// left unfinished, and would shadow the default with nothing.
-			bad = append(bad, nulls(ns, map[string]any{key: v}, namespaceType[ns], line, ns)...)
+			bad = append(bad, nulls(ns, map[string]any{key: v}, t, line, ns)...)
 			patch[key] = v
 		}
 		for _, p := range problems(ns, patch) {
-			name := p.Key
-			if _, known := childType(namespaceType[ns], name); !known {
-				name = shownName(name, keys[name])
+			said := p.Plain
+			if p.at != nil {
+				if n := line(append([]string{ns, p.Key}, p.at...)...); n > 0 {
+					said = p.pre + place(n) + p.say
+				}
 			}
-			bad = append(bad, ns+"."+name+": "+p.Plain)
+			bad = append(bad, ns+"."+p.Key+": "+said)
 		}
 	}
 	return doc, bad
@@ -132,23 +128,27 @@ func asMap(v any) (map[string]any, bool) {
 	return nil, false
 }
 
-// nulls reports every null under v, a value of type t at path. The message's
-// name stops at the last setting's or field's own name, so a name the operator
-// typed beside no value is not shown.
-func nulls(name string, v any, t reflect.Type, line func(...string) string, path ...string) []string {
+// nulls reports every null under v, a value of type t at path. name is the
+// own names down to here: past a typed name a message points at the line.
+func nulls(name string, v any, t reflect.Type, line func(...string) int, path ...string) []string {
+	const fix = " has no value: give it one, or remove the line"
 	m, _ := v.(map[string]any)
 	var out []string
 	for _, k := range slices.Sorted(maps.Keys(m)) {
-		child, known := childType(t, k)
+		child, own := childType(t, k)
 		at := append(slices.Clip(path), k)
 		switch {
-		case known && m[k] == nil:
-			out = append(out, name+"."+k+": has no value: give it one, or remove the line"+line(at...))
-		case known:
-			out = append(out, nulls(name+"."+k, m[k], child, line, at...)...)
+		case own != "" && m[k] == nil:
+			said := name + "." + own + ":" + fix
+			if n := line(at...); n > 0 {
+				said += fmt.Sprintf(" (line %d)", n)
+			}
+			out = append(out, said)
+		case own != "":
+			out = append(out, nulls(name+"."+own, m[k], child, line, at...)...)
 		default:
 			for _, under := range nullPaths(m[k], at) {
-				out = append(out, name+": a name under it has no value (name not shown)"+line(under...))
+				out = append(out, name+": "+place(line(under...))+fix)
 			}
 		}
 	}
@@ -198,14 +198,37 @@ func dateAt(v any, t reflect.Type) (found, text bool) {
 var yamlLine = regexp.MustCompile(`line (\d+)`)
 
 // yamlProblem is a parse failure as its line number alone: the parser's own
-// text can quote the file (an alias name, a value under an explicit tag).
-func yamlProblem(err error) string {
-	said := "is not valid YAML or JSON"
+// text can quote the file (an alias name, a value under an explicit tag). Its
+// line can be one out on a file it cannot read, so that one is "near".
+func yamlProblem(b []byte, err error) string {
 	if strings.Contains(err.Error(), "already defined") {
-		said = "the same name is written twice"
+		said := "the same name is written twice"
+		if m := yamlLine.FindStringSubmatch(err.Error()); m != nil {
+			said += " (line " + m[1] + ")"
+		}
+		return said
+	}
+	said := "is not valid YAML or JSON"
+	if n := jsonErrorLine(b); n > 0 {
+		return said + fmt.Sprintf(" (near line %d)", n)
 	}
 	if m := yamlLine.FindStringSubmatch(err.Error()); m != nil {
-		said += " (line " + m[1] + ")"
+		said += " (near line " + m[1] + ")"
 	}
 	return said
+}
+
+// jsonErrorLine is where a file written as JSON stops being JSON, which the
+// YAML parser places badly; 0 for a file not written as JSON.
+func jsonErrorLine(b []byte) int {
+	body, ok := bytes.CutPrefix(bytes.TrimSpace(bytes.TrimPrefix(b, []byte("\ufeff"))), []byte("{"))
+	if !ok || !bytes.HasPrefix(bytes.TrimSpace(body), []byte(`"`)) {
+		return 0
+	}
+	var syntax *json.SyntaxError
+	var v any
+	if !errors.As(json.Unmarshal(b, &v), &syntax) || syntax.Offset < 1 {
+		return 0
+	}
+	return 1 + bytes.Count(b[:syntax.Offset-1], []byte("\n"))
 }

@@ -42,6 +42,9 @@ error: server: load settings file:
 /etc/omniglass/settings.yaml: ui.theme: expected value to be one of "omniglass-dark, omniglass-light"
 ```
 
+For a name it does not know, the message gives the line number instead, and the real name when one
+is close: `ui: line 4 is not a setting here, did you mean theme?`
+
 Fix each line, or remove it to use the default, and start the server again.
 
 In the console, **Settings** shows every namespace; **Edit** opens each key for change, its save

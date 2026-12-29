@@ -38,15 +38,15 @@ func TestLoadFileRefusesABadValue(t *testing.T) {
 		{"fraction for a whole number", "collection: {report_seconds: 30.5}", "collection.report_seconds: expected integer"},
 		{"not in the list", "ui: {theme: purple}", `ui.theme: expected value to be one of "omniglass-dark, omniglass-light"`},
 		{"outbox plan limit", "capacity: {plan_limit: {max_utilization: {outbox: 0.5}}}", "capacity.plan_limit: max_utilization cannot name outbox"},
-		{"unknown queue", "capacity: {plan_limit: {max_utilization: {nope: 0.5}}}", `capacity.plan_limit: max_utilization names "nope", which is not a measured queue`},
+		{"unknown queue", "capacity: {plan_limit: {max_utilization: {nope: 0.5}}}", "capacity.plan_limit: max_utilization: line 1 is not a measured queue"},
 		{"wrong type inside a setting", "capacity: {plan_limit: {max_systems: many}}", "capacity.plan_limit: max_systems: expected integer"},
-		{"unknown key", "ui: {thme: omniglass-light}", "ui.thme: there is no setting with this name"},
+		{"unknown key", "ui: {thme: omniglass-light}", "ui: line 1 is not a setting here, did you mean theme?"},
 		{"capitals in a nested key", "capacity: {plan_limit: {Max_Utilization: {outbox: 0.5}}}", "capacity.plan_limit: max_utilization cannot name outbox"},
 		{"document after a document end", "ui: {theme: omniglass-light}\n---\n---\nui: {theme: purple}", "holds more than one YAML document"},
-		{"unknown section", "retension: {metric_days: 5}", "retension: there is no settings section with this name"},
-		{"misspelled section with a value", "retension: 5", "retension: there is no settings section with this name"},
+		{"unknown section", "retension: {metric_days: 5}", "line 1 is not a settings section, did you mean retention?"},
+		{"misspelled section with a value", "retension: 5", "line 1 is not a settings section, did you mean retention?"},
 		{"no value", "retention:\n  metric_days:", "retention.metric_days: has no value"},
-		{"no value inside a setting", "agent: {roles: {viewer: {read: null}}}", "agent.roles: a name under it has no value"},
+		{"no value inside a setting", "agent: {roles: {viewer: {read: null}}}", "agent.roles: line 1 has no value"},
 		{"section that is not a set", "retention: 5", "retention: must be a set of settings"},
 		{"file that is not a set", "- retention", "the file must be a set of sections"},
 		{"not finite", "database: {slow_query_ms: .nan}", "database.slow_query_ms: is not a value a setting can hold"},
@@ -76,8 +76,8 @@ nosuch: {a: 1}
 `)
 	want := []string{
 		"retention.metric_days:", "retention.log_info_days:", "collection.report_seconds:",
-		"ui.theme:", "ui.thme:", "max_utilization cannot name outbox", `names "nope"`, "max_systems: expected number >= 1",
-		"notification.egress_allow: entry 1 ", "notification.egress_allow: entry 3 ", "nosuch:",
+		"ui.theme:", "ui: line 4 is not a setting here", "max_utilization cannot name outbox", "max_utilization: line 5 is not a measured queue", "max_systems: expected number >= 1",
+		"notification.egress_allow: entry 1 ", "notification.egress_allow: entry 3 ", "line 7 is not a settings section",
 	}
 	var lines []string
 	for _, l := range strings.Split(msg, "\n") {
@@ -180,11 +180,11 @@ func TestShippedEnvExamplePasses(t *testing.T) {
 func TestLoadFileNeverShowsANameWithNoValue(t *testing.T) {
 	const typed = "hunter2-my-key"
 	for name, tc := range map[string]struct{ body, want string }{
-		"under a setting":       {"sso: {client_secret: {" + typed + "}}", "sso.client_secret: a name under it has no value (name not shown)"},
-		"under a typed setting": {"capacity: {plan_limit: {" + typed + "}}", "capacity.plan_limit: a name under it has no value (name not shown)"},
-		"under a map":           {"agent: {tools: {" + typed + ": }}", "agent.tools: a name under it has no value (name not shown)"},
-		"at the top, braces":    {"{" + typed + "}", "a name with no value is not a settings section (name not shown)"},
-		"at the top, a colon":   {typed + ":", "a name with no value is not a settings section (name not shown)"},
+		"under a setting":       {"sso: {client_secret: {" + typed + "}}", "sso.client_secret: line 1 has no value"},
+		"under a typed setting": {"capacity: {plan_limit: {" + typed + "}}", "capacity.plan_limit: line 1 has no value"},
+		"under a map":           {"agent: {tools: {" + typed + ": }}", "agent.tools: line 1 has no value"},
+		"at the top, braces":    {"{" + typed + "}", "line 1 is not a settings section"},
+		"at the top, a colon":   {typed + ":", "line 1 is not a settings section"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			msg, path := refusal(t, tc.body)
@@ -258,19 +258,6 @@ func TestLoadFileNeverShowsANameWithNoValueAtAnyDepth(t *testing.T) {
 				t.Errorf("message shows the name: %q", msg)
 			}
 		})
-	}
-}
-
-func TestLoadFileGivesTheLineOfAMissingValue(t *testing.T) {
-	for body, want := range map[string]string{
-		"retention:\n  log_info_days: 5\n  metric_day:\n":               "is not a setting here (name not shown) (line 3)",
-		"retention:\n  metric_days:\n":                                  "retention.metric_days: has no value: give it one, or remove the line (line 2)",
-		"ui: {}\nretension:\n":                                          "is not a settings section (name not shown) (line 2)",
-		"capacity:\n  plan_limit:\n    max_utilization:\n      nope:\n": "a name under it has no value (name not shown) (line 4)",
-	} {
-		if msg, _ := refusal(t, body); !strings.Contains(msg, want) {
-			t.Errorf("%q: message = %q, want %q", body, msg, want)
-		}
 	}
 }
 

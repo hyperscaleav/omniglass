@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -22,7 +23,7 @@ func readDocument(b []byte) (any, string) {
 	dec := yaml.NewDecoder(bytes.NewReader(b))
 	var top any
 	if err := dec.Decode(&top); err != nil && !errors.Is(err, io.EOF) {
-		return nil, yamlProblem(err)
+		return nil, yamlProblem(b, err)
 	}
 	// An empty document after a closing --- is nothing; anything in a later
 	// one would be silently left out.
@@ -33,7 +34,7 @@ func readDocument(b []byte) (any, string) {
 			return top, ""
 		}
 		if err != nil {
-			return nil, yamlProblem(err)
+			return nil, yamlProblem(b, err)
 		}
 		if more != nil {
 			return nil, "the file holds more than one YAML document, and only the first would be read: remove the --- line"
@@ -104,14 +105,20 @@ func jsonNumber(s string) any {
 	return f
 }
 
-// keyLines gives " (line N)" for the name at a path, or "" when the YAML
-// parser cannot say: a JSON file it does not read, or a name an alias brought.
-func keyLines(b []byte) func(...string) string {
+// jsonOnly are the escapes the YAML parser refuses in a JSON file.
+var jsonOnly = regexp.MustCompile(`\\/|\\u[dD][89a-fA-F][0-9a-fA-F]{2}`)
+
+// keyLines gives the line of the name at a path, or 0 when the YAML parser
+// cannot say: a name an alias brought, or one written with such an escape.
+func keyLines(b []byte) func(...string) int {
 	var doc yaml.Node
-	if err := yaml.Unmarshal(b, &doc); err != nil || len(doc.Content) == 0 {
-		return func(...string) string { return "" }
+	if json.Valid(b) {
+		b = jsonOnly.ReplaceAll(b, []byte("_"))
 	}
-	return func(path ...string) string {
+	if err := yaml.Unmarshal(b, &doc); err != nil || len(doc.Content) == 0 {
+		return func(...string) int { return 0 }
+	}
+	return func(path ...string) int {
 		node, line := doc.Content[0], 0
 		for _, name := range path {
 			var next *yaml.Node
@@ -122,10 +129,10 @@ func keyLines(b []byte) func(...string) string {
 				}
 			}
 			if next == nil {
-				return ""
+				return 0
 			}
 			node = next
 		}
-		return fmt.Sprintf(" (line %d)", line)
+		return line
 	}
 }

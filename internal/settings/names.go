@@ -1,89 +1,84 @@
 package settings
 
 import (
+	"fmt"
 	"reflect"
-	"regexp"
+	"slices"
 	"strings"
 )
 
-// The names a start-up message may show. A name with no value is never shown,
-// at any depth, unless it is a setting's or a field's own.
-
-var plainName = regexp.MustCompile(`^[A-Za-z0-9_.\[\]-]{1,64}$`)
-
-const hiddenName = "(a name not shown)"
-
-// printableName is a name the operator typed, cut at the first colon
-// (key_secret:abc with no space is one name to YAML), or left out when it is
-// not shaped like a name.
-func printableName(s string) string {
-	s, _, _ = strings.Cut(s, ":")
-	if !plainName.MatchString(s) {
-		return hiddenName
-	}
-	return s
-}
-
-// shownName is a typed name that is not known to be a setting's: hidden when
-// nothing is beside it.
-func shownName(name string, value any) string {
-	if holdsNothing(value) {
-		return hiddenName
-	}
-	return printableName(name)
-}
-
-// holdsNothing reports whether v is no value: a null, or a mapping with no
-// value anywhere under it.
-func holdsNothing(v any) bool {
-	if v == nil {
-		return true
-	}
-	m, ok := asMap(v)
-	if !ok {
-		return false
-	}
-	for _, e := range m {
-		if !holdsNothing(e) {
-			return false
-		}
-	}
-	return true
-}
+// A start-up message never shows a name the operator typed: it may be a value
+// written in the wrong place, and so a secret. It shows a section's, a
+// setting's or a field's own name, and points at anything else by its line.
 
 // childType is the type under key in a value of type t (nil when unknown), and
-// whether key is a field's own name, matched in any capitals as the decoder
-// matches it. A map's keys are whatever the operator typed, so none is known.
-func childType(t reflect.Type, key string) (reflect.Type, bool) {
+// the field's own name when key is one, matched in any capitals as the decoder
+// matches it. A map's keys are whatever the operator typed, so none is own.
+func childType(t reflect.Type, key string) (reflect.Type, string) {
 	switch {
 	case t == nil:
 	case t.Kind() == reflect.Map:
-		return t.Elem(), false
+		return t.Elem(), ""
 	case t.Kind() == reflect.Struct:
 		for i := range t.NumField() {
 			if f := t.Field(i); strings.EqualFold(jsonName(f), key) {
-				return f.Type, true
+				return f.Type, jsonName(f)
 			}
 		}
 	}
-	return nil, false
+	return nil, ""
 }
 
-// shownPath is a dotted path inside v, a value of type t, as far as it may be
-// shown: it stops at a name that is not a field's own and has nothing beside it.
-func shownPath(path string, v any, t reflect.Type) string {
-	var shown []string
-	for _, seg := range strings.Split(path, ".") {
-		name, _, _ := strings.Cut(seg, "[")
-		if name != "" {
-			child, known := childType(t, name)
-			m, _ := asMap(v)
-			v, t = m[name], child
-			if !known && holdsNothing(v) {
-				return strings.Join(append(shown, "a name under it"), ".")
-			}
+// fieldNames are the own names of a struct type's fields.
+func fieldNames(t reflect.Type) []string {
+	var out []string
+	if t != nil && t.Kind() == reflect.Struct {
+		for i := range t.NumField() {
+			out = append(out, jsonName(t.Field(i)))
 		}
-		shown = append(shown, seg)
 	}
-	return printableName(strings.Join(shown, "."))
+	return out
+}
+
+// place is how a message points at a typed name: its line, when it is known.
+func place(line int) string {
+	if line == 0 {
+		return "a name here"
+	}
+	return fmt.Sprintf("line %d", line)
+}
+
+// didYouMean offers the real name a typed one is a near miss of, or nothing.
+func didYouMean(typed string, names []string) string {
+	best, at := "", 3
+	for _, name := range slices.Sorted(slices.Values(names)) {
+		// Under half the name, so a short one is not offered for any word.
+		if d := distance(strings.ToLower(typed), name); d < at && 2*d < len(name) {
+			best, at = name, d
+		}
+	}
+	if best == "" {
+		return ""
+	}
+	return ", did you mean " + best + "?"
+}
+
+// distance is the number of single-letter edits between two names.
+func distance(a, b string) int {
+	row := make([]int, len(b)+1)
+	for j := range row {
+		row[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		corner := row[0]
+		row[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			corner, row[j] = row[j], min(row[j]+1, row[j-1]+1, corner+cost)
+		}
+	}
+	return row[len(b)]
 }
