@@ -50,7 +50,7 @@ func registerStandardFromTemplate(api huma.API, a *authenticator, gw storage.Gat
 			return nil, huma.Error404NotFound(fmt.Sprintf("standard template %s is not in the catalog", in.Body.Template))
 		}
 		if t.Standard != nil && len(t.Standard.Rules) > 0 {
-			if !a.scopeFor(ctx, "rule", "create").All {
+			if !a.allows(ctx, "rule", "create") {
 				return nil, huma.Error403Forbidden(fmt.Sprintf("template %s carries system event rules, so creating from it takes rule:create on an all-scope grant", t.Name))
 			}
 			if err := a.systemBindingGate(ctx, "standard"); err != nil {

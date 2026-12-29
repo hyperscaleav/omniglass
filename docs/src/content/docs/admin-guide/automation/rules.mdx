@@ -302,7 +302,7 @@ It opens **New rule** with **Reads** and **Preview at** already filled in, so on
 condition is left to write, and with **Applies to** set to **This component**: saving creates the rule
 and [binds](#bind-a-rule) it there in the same write. **Every** with the component's product binds it to
 the product instead, and **Bind later** saves it bound nowhere; each choice is offered only where the
-server says you may bind (a product binding takes `product:update` and an all-scope `component:update`). A
+server says you may bind (a product binding takes `product:update` and `component:update`, each all-scope). A
 bind the server refuses leaves no rule behind, and the drawer says why. The same form opens from any address of the shape
 `/event-rules?new=1&reads=<key>&component=<id>`; the intent is read once and then removed from the
 address, so a reload does not reopen it. A key with [instances](/user-guide/fleet-setup/entities/#a-keys-instances)
@@ -380,7 +380,9 @@ Two behaviors follow from acting on transitions:
   severity raises alarms for the firings it already holds; setting a rule to None resolves its open
   alarms and keeps it firing. Neither writes a fire or clear event, since the rule did
   not move; the alarm's own audit rows (on its timeline) record the raise or resolve and who edited the
-  rule. One consequence: turning a severity off and back on raises an alarm again for every firing still
+  rule, and the alarm names the event from when the rule fired. The one exception is a firing from
+  before an upgrade that never had an event: its event is written when its alarm opens, dated when the
+  rule fired. One consequence: turning a severity off and back on raises an alarm again for every firing still
   held, including one whose alarm was cleared by hand.
 
 ## Bind a rule
@@ -402,9 +404,9 @@ A component also fits a key it gets from a component that manages it, while that
 driver says it sends the key to components (a product binding does not count these keys yet; see Limits today).
 A transport's probe must land the key; one that does not is refused, naming the key. The console's **Bind** picker lists only the products,
 components and transports the rule fits, by that same check, and only where you may bind. Every binding write takes `rule:read`. Binding to a component
-takes `component:update` over that component. Binding to a product takes `product:update`, on any grant,
-and `component:update` on an all-scope grant, since a product binding reaches every component of it
-wherever it sits; binding to a transport takes `rule:update` and the same all-scope `component:update`.
+takes `component:update` over that component. Binding to a product takes `product:update`
+and `component:update`, each on an all-scope grant, since a product binding reaches every component of it
+wherever it sits; binding to a transport takes `rule:update` and `component:update`, each on an all-scope grant too.
 The same holds for overriding or removing one. Every binding write is audited.
 
 A [system event rule](/admin-guide/catalog/standards/#system-event-rules) binds to a standard, to one system, or
@@ -545,7 +547,7 @@ behind a confirm) is refused while an alarm or a rule still names the level, and
 An official level is read-only: its blade footer shows the same "Official, read-only" note. Reading the levels
 takes the permission on any grant, but writing one takes it on an **all-scope grant**, like a rule: a
 level's health effect moves the health of every component with an alarm at it, wherever it sits. A caller whose
-`severity_level` permissions stop at one location sees no New severity level, and Edit and Delete greyed.
+`severity_level` permissions stop at one location sees no New severity level, Edit or Delete.
 
 The same writes from a terminal:
 

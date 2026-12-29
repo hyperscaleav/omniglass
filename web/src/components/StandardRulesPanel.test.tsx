@@ -135,6 +135,17 @@ describe("a standard's rules (#3211)", () => {
     expect(screen.queryByLabelText("New rule name")).toBeNull();
   });
 
+  it.each([
+    ["no right to create a rule", ["system:update"], false],
+    ["no right to bind it everywhere", ["rule:create"], false],
+    ["both", ["rule:create", "system:update"], true],
+  ] as const)("offers a new rule to someone who edits rules, with %s: %s", async (_, more, offered) => {
+    const held = ["*:read", "standard:update", "rule:update", ...more];
+    await mount({ me: { ...reader, permissions: held, fleet_permissions: held }, editing: true });
+    expect(await screen.findByRole("button", { name: /Edit no-picture/ })).toBeInTheDocument();
+    expect(screen.queryByLabelText("New rule name") !== null).toBe(offered);
+  });
+
   // The overrides are the read's own answer: a reader's read says nothing
   // may be done, and the opened rule offers nothing; the same rule with the
   // read saying bind offers each (the control that the first is not vacuous).

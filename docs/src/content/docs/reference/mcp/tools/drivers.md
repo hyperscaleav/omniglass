@@ -36,7 +36,7 @@ Lists the driver catalog, ordered alphabetically by label. Populates the driver 
 
 Create a driver
 
-Creates a custom (non-official) driver. Gated by driver:create.
+Creates a custom (non-official) driver. Gated by driver:create. driver:create counts only from a grant over the whole install.
 
 - Route: `POST /api/v1/drivers`
 - Gate: `driver:create`
@@ -71,7 +71,7 @@ Fetches a driver by id. Gated by driver:read.
 
 Update a driver
 
-Patches a custom driver's label, version or spec. Official drivers are read-only (422). A spec edit that changes the driver's collector moves its endpoints, and takes secret:bind on the secrets they carry (403 without it). Gated by driver:update.
+Patches a custom driver's label, version or spec. Official drivers are read-only (422). A spec edit that changes the driver's collector moves its endpoints, and takes secret:bind on the secrets they carry (403 without it). Gated by driver:update. driver:update counts only from a grant over the whole install.
 
 - Route: `PATCH /api/v1/drivers/{namespace}/{id}`
 - Gate: `driver:update`

@@ -3086,7 +3086,7 @@ export const IdentityValueBodyLane = {
 } as const;
 
 /**
- * How the value came to be: declared (an operator set it), default (the contract's default stands in), calculated (a calc rule), polled (a driver's poll read it), listened (a driver's listener heard it), collected (an endpoint observed it but no function of its driver declares the key), pushed (a sender wrote it to the push API), probed (an outpost's own probe), platform (Omniglass itself), derived (an event rule), commanded (a command caused it), scheduled or seeded (a demo scene wrote it)
+ * How the value came to be: declared (an operator set it), default (the contract's default stands in), calculated (a calc rule), polled (a driver's poll read it), listened (a driver's listener heard it), collected (an endpoint observed it but no function of its driver declares the key), pushed (a sender wrote it to the push API), probed (an outpost's own probe), platform (Omniglass itself), derived (an event rule), commanded (a command caused it), by-hand (a person did it), scheduled or seeded (a demo scene wrote it)
  */
 export type ValueOriginBodyKind = typeof ValueOriginBodyKind[keyof typeof ValueOriginBodyKind];
 
@@ -3103,6 +3103,7 @@ export const ValueOriginBodyKind = {
   platform: 'platform',
   derived: 'derived',
   commanded: 'commanded',
+  'by-hand': 'by-hand',
   scheduled: 'scheduled',
   seeded: 'seeded',
 } as const;
@@ -3112,7 +3113,7 @@ export type ValueOriginBody = {
   driver?: string;
   /** The endpoint that observed it: the owner's own, or the managing component's when fanned */
   endpoint?: string;
-  /** How the value came to be: declared (an operator set it), default (the contract's default stands in), calculated (a calc rule), polled (a driver's poll read it), listened (a driver's listener heard it), collected (an endpoint observed it but no function of its driver declares the key), pushed (a sender wrote it to the push API), probed (an outpost's own probe), platform (Omniglass itself), derived (an event rule), commanded (a command caused it), scheduled or seeded (a demo scene wrote it) */
+  /** How the value came to be: declared (an operator set it), default (the contract's default stands in), calculated (a calc rule), polled (a driver's poll read it), listened (a driver's listener heard it), collected (an endpoint observed it but no function of its driver declares the key), pushed (a sender wrote it to the push API), probed (an outpost's own probe), platform (Omniglass itself), derived (an event rule), commanded (a command caused it), by-hand (a person did it), scheduled or seeded (a demo scene wrote it) */
   kind: ValueOriginBodyKind;
   /** The compact line the console shows beside the value, such as: ucc-rooms, poll rooms, managed by Meeting Platform */
   label: string;
@@ -6412,7 +6413,7 @@ export type EventRuleStateOutputBody = {
 };
 
 /**
- * Who may write this key (ADR-0161): outpost-probe (an outpost's own probe or session machine, under the endpoint it probed), platform (the Omniglass process itself: the health rollup), command-lifecycle (a command's own issue: command-issued), calc (the calc rule that outputs it), or collected (a driver's emits or a push, and a command's or an operator's value). The Storage Gateway refuses any write whose writer the class does not admit
+ * Who may write this key (ADR-0161): outpost-probe (an outpost's own probe or session machine, under the endpoint it probed), platform (the Omniglass process itself: the health rollup), command-lifecycle (a command's own issue: command-issued), alarm-lifecycle (a person's own raise or clear of an alarm: alarm-raised, alarm-cleared), calc (the calc rule that outputs it), or collected (a driver's emits or a push, and a command's or an operator's value). The Storage Gateway refuses any write whose writer the class does not admit
  */
 export type EventTypeBodyWriterClass = typeof EventTypeBodyWriterClass[keyof typeof EventTypeBodyWriterClass];
 
@@ -6421,6 +6422,7 @@ export const EventTypeBodyWriterClass = {
   'outpost-probe': 'outpost-probe',
   platform: 'platform',
   'command-lifecycle': 'command-lifecycle',
+  'alarm-lifecycle': 'alarm-lifecycle',
   calc: 'calc',
   collected: 'collected',
 } as const;
@@ -6441,7 +6443,7 @@ export type EventTypeBody = {
   official: boolean;
   /** A JSON Schema fragment for the occurrence payload */
   payload_schema?: unknown;
-  /** Who may write this key (ADR-0161): outpost-probe (an outpost's own probe or session machine, under the endpoint it probed), platform (the Omniglass process itself: the health rollup), command-lifecycle (a command's own issue: command-issued), calc (the calc rule that outputs it), or collected (a driver's emits or a push, and a command's or an operator's value). The Storage Gateway refuses any write whose writer the class does not admit */
+  /** Who may write this key (ADR-0161): outpost-probe (an outpost's own probe or session machine, under the endpoint it probed), platform (the Omniglass process itself: the health rollup), command-lifecycle (a command's own issue: command-issued), alarm-lifecycle (a person's own raise or clear of an alarm: alarm-raised, alarm-cleared), calc (the calc rule that outputs it), or collected (a driver's emits or a push, and a command's or an operator's value). The Storage Gateway refuses any write whose writer the class does not admit */
   writer_class: EventTypeBodyWriterClass;
 };
 
@@ -15507,7 +15509,7 @@ export const getCreateActionRuleUrl = () => {
 }
 
 /**
- * Adds a rule that, on an alarm's raise or clear, when its predicate holds over the alarm facts, queues one notification per target in the transition's own transaction, which the server's tick then delivers. An unknown transition, type or target, or a predicate that does not compile, is a 422; a taken name a 409. Audited. Gated by rule:create, with an all-scope grant: a rule watches the whole fleet.
+ * Adds a rule that, on an alarm's raise or clear, when its predicate holds over the alarm facts, queues one notification per target in the transition's own transaction, which the server's tick then delivers. An unknown transition, type or target, or a predicate that does not compile, is a 422; a taken name a 409. Audited. Gated by rule:create: a rule watches the whole fleet. rule:create counts only from a grant over the whole install.
  * @summary Create an action rule
  */
 export const createActionRule = async (createActionRuleInputBody: NonReadonly<CreateActionRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createActionRuleResponse> => {
@@ -15550,7 +15552,7 @@ export const getDeleteActionRuleUrl = (namespace: string,
 }
 
 /**
- * Removes a rule; the notifications it queued keep its name. A shipped (official) rule is a 409: disable it instead. Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed.
+ * Removes a rule; the notifications it queued keep its name. A shipped (official) rule is a 409: disable it instead. Audited. Gated by rule:delete. rule:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Delete an action rule
  */
 export const deleteActionRule = async (namespace: string,
@@ -15642,7 +15644,7 @@ export const getUpdateActionRuleUrl = (namespace: string,
 }
 
 /**
- * Patches a rule (an absent field is unchanged; on and targets replace their sets). It acts on transitions from the next one; a notification already queued is not re-rendered. A shipped (official) rule takes only enabled, opt_out_allowed and targets that keep the shipped ones; anything else is a 409. Audited. Gated by rule:update, with an all-scope grant.
+ * Patches a rule (an absent field is unchanged; on and targets replace their sets). It acts on transitions from the next one; a notification already queued is not re-rendered. A shipped (official) rule takes only enabled, opt_out_allowed and targets that keep the shipped ones; anything else is a 409. Audited. Gated by rule:update. rule:update counts only from a grant over the whole install.
  * @summary Update an action rule
  */
 export const updateActionRule = async (namespace: string,
@@ -17773,7 +17775,7 @@ export const getCreateCalcRuleUrl = () => {
 }
 
 /**
- * Authors a catalog rule that derives its output key on each component a binding of it reaches (bind it at /calc-rules/{namespace}/{name}/bindings: a new rule is bound nowhere and computes nothing) from its aliased inputs, reduced by an expression over the aliases, each bound as the list of its current values (one per instance). Every input key must be registered (by name or uuid; the rule holds it by uuid) and health may not be one; each alias is an identifier of at most 64, not a keyword, a builtin or list function's name, or a site binding (component, has, members, system, value, var), and unique; the reduce must compile and yield the output key's type (a 422 placed at body.reduce.expr with its line and column, and the name when it is one no alias binds); it may read the owner's cascaded number variables as var["<name>"], each of which must resolve somewhere as a number (a 422 at its line and column), which takes variable:read over every owner (all-scope); the output must be a registered key that is not health and that no collection writes (a native probe's key, or one a driver declares among its emits); an enabled rule may not close a cycle in the graph from every enabled rule's input keys to its output key, across both tiers (a 422 naming the chain of keys). A list or get carries calc_error when a stored reduce no longer compiles. A name already taken in the catalog is a 409. A product or component in the body binds the new rule there in the same write, as every rule kind's create may: it takes what the bind takes (rule:read and the point's update permission, a product binding an all-scope grant), and a point the rule does not fit refuses the create with the bind's status and leaves no rule. Returns the rule with its uuid. Audited. Gated by rule:create, with an all-scope grant.
+ * Authors a catalog rule that derives its output key on each component a binding of it reaches (bind it at /calc-rules/{namespace}/{name}/bindings: a new rule is bound nowhere and computes nothing) from its aliased inputs, reduced by an expression over the aliases, each bound as the list of its current values (one per instance). Every input key must be registered (by name or uuid; the rule holds it by uuid) and health may not be one; each alias is an identifier of at most 64, not a keyword, a builtin or list function's name, or a site binding (component, has, members, system, value, var), and unique; the reduce must compile and yield the output key's type (a 422 placed at body.reduce.expr with its line and column, and the name when it is one no alias binds); it may read the owner's cascaded number variables as var["<name>"], each of which must resolve somewhere as a number (a 422 at its line and column), which takes variable:read over every owner (all-scope); the output must be a registered key that is not health and that no collection writes (a native probe's key, or one a driver declares among its emits); an enabled rule may not close a cycle in the graph from every enabled rule's input keys to its output key, across both tiers (a 422 naming the chain of keys). A list or get carries calc_error when a stored reduce no longer compiles. A name already taken in the catalog is a 409. A product or component in the body binds the new rule there in the same write, as every rule kind's create may: it takes what the bind takes (rule:read and the point's update permission, a product binding an all-scope grant), and a point the rule does not fit refuses the create with the bind's status and leaves no rule. Returns the rule with its uuid. Audited. Gated by rule:create. rule:create counts only from a grant over the whole install.
  * @summary Create a calc rule
  */
 export const createCalcRule = async (createCalcRuleInputBody: NonReadonly<CreateCalcRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createCalcRuleResponse> => {
@@ -17816,7 +17818,7 @@ export const getDeleteCalcRuleUrl = (namespace: string,
 }
 
 /**
- * Removes an operator rule with its bindings and its pending work; the samples it wrote keep its name and version in their lineage. An official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed.
+ * Removes an operator rule with its bindings and its pending work; the samples it wrote keep its name and version in their lineage. An official rule is read-only (409). Audited. Gated by rule:delete. rule:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Delete a calc rule
  */
 export const deleteCalcRule = async (namespace: string,
@@ -17908,7 +17910,7 @@ export const getUpdateCalcRuleUrl = (namespace: string,
 }
 
 /**
- * Patches a rule (an absent field is unchanged), bumping its version; a patch that changes nothing writes nothing. What changed is checked as on create: changed inputs, reduce or output recompile, a changed output must be one no collection writes, and an enabled rule may not close a cycle, nor share its output key with another enabled rule where their bindings could meet on one component (a 422 naming that rule). A changed rule must still fit every binding: changed inputs a binding's point does not report, or an override whose reduce no longer compiles, is a 422 naming the binding when the caller reads the component it is on, and no binding otherwise. Enabling a disabled rule recompiles it and checks both, so a rule carrying calc_error cannot be enabled (422). Every component its bindings reach computes again at the new version. Official rules are read-only (409). Audited. Gated by rule:update, with an all-scope grant.
+ * Patches a rule (an absent field is unchanged), bumping its version; a patch that changes nothing writes nothing. What changed is checked as on create: changed inputs, reduce or output recompile, a changed output must be one no collection writes, and an enabled rule may not close a cycle, nor share its output key with another enabled rule where their bindings could meet on one component (a 422 naming that rule). A changed rule must still fit every binding: changed inputs a binding's point does not report, or an override whose reduce no longer compiles, is a 422 naming the binding when the caller reads the component it is on, and no binding otherwise. Enabling a disabled rule recompiles it and checks both, so a rule carrying calc_error cannot be enabled (422). Every component its bindings reach computes again at the new version. Official rules are read-only (409). Audited. Gated by rule:update. rule:update counts only from a grant over the whole install.
  * @summary Update a calc rule
  */
 export const updateCalcRule = async (namespace: string,
@@ -17999,7 +18001,7 @@ export const getCreateCalcRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Binds a rule to exactly one point: a product (every component of it) or a component, with any overrides of its enabled and its reduce there. The rule must fit the point: every input key must be one the product reports (its contract declares it, its driver emits it, a component calc rule derives it, or a probe lands it on its components' endpoints: a key only some transports' probes land, such as tcp-connect-time, needs an endpoint on such a transport), as must a component's product or its own endpoints' drivers, else a 422 naming the key. An enabled rule may not share its output key with another enabled rule where their bindings could meet on one component: two rules writing one key split it by product or by component, never both (a 422 naming the other rule). A second binding of the rule to one point is a 409. Every component the binding reaches computes on the next tick over the values already stored; one reached through both its product and its own binding computes once. An overriding reduce compiles as the rule's own does (a 422 at body.reduce.expr), and one reading a variable takes variable:read over where it computes. Audited. Gated by rule:read plus product:update for a product or component:update (scoped to the component) for a component; a product binding also takes component:update on an all-scope grant.
+ * Binds a rule to exactly one point: a product (every component of it) or a component, with any overrides of its enabled and its reduce there. The rule must fit the point: every input key must be one the product reports (its contract declares it, its driver emits it, a component calc rule derives it, or a probe lands it on its components' endpoints: a key only some transports' probes land, such as tcp-connect-time, needs an endpoint on such a transport), as must a component's product or its own endpoints' drivers, else a 422 naming the key. An enabled rule may not share its output key with another enabled rule where their bindings could meet on one component: two rules writing one key split it by product or by component, never both (a 422 naming the other rule). A second binding of the rule to one point is a 409. Every component the binding reaches computes on the next tick over the values already stored; one reached through both its product and its own binding computes once. An overriding reduce compiles as the rule's own does (a 422 at body.reduce.expr), and one reading a variable takes variable:read over where it computes. Audited. Gated by rule:read plus product:update for a product or component:update (scoped to the component) for a component; a product binding also takes component:update on an all-scope grant. product:update counts only from a grant over the whole install.
  * @summary Bind a calc rule
  */
 export const createCalcRuleBinding = async (namespace: string,
@@ -18045,7 +18047,7 @@ export const getDeleteCalcRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a component still reached through its other point computes again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: product:update with component:update on an all-scope grant for a product binding, component:update (scoped to the component) for a component binding. Hard delete: the row is removed.
+ * Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a component still reached through its other point computes again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: product:update with component:update on an all-scope grant for a product binding, component:update (scoped to the component) for a component binding. product:update counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Unbind a calc rule
  */
 export const deleteCalcRuleBinding = async (namespace: string,
@@ -18093,7 +18095,7 @@ export const getUpdateCalcRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Patches a binding's overrides: an absent field is unchanged, null (for the reduce, null or an empty object {}) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every component the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update with component:update on an all-scope grant for a product binding, component:update (scoped to the component) for a component binding.
+ * Patches a binding's overrides: an absent field is unchanged, null (for the reduce, null or an empty object {}) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every component the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update with component:update on an all-scope grant for a product binding, component:update (scoped to the component) for a component binding. product:update counts only from a grant over the whole install.
  * @summary Override a calc rule where it is bound
  */
 export const updateCalcRuleBinding = async (namespace: string,
@@ -18194,7 +18196,7 @@ export const getRenameCalcRuleUrl = (namespace: string,
 }
 
 /**
- * Moves an operator rule's name, the address an operator types. A separate act from an update, because it breaks bookmarks and integration config outside this system; inside it nothing breaks, since the audit rows and the bindings hold the rule's uuid and the key graph is of keys, not rule names. Not a material change: no version bump. An official rule keeps its name (409), a taken name is a 409, an illegal or uuid-shaped one a 422. Returns the rule with its uuid. Audited. Gated by rule:update, with an all-scope grant.
+ * Moves an operator rule's name, the address an operator types. A separate act from an update, because it breaks bookmarks and integration config outside this system; inside it nothing breaks, since the audit rows and the bindings hold the rule's uuid and the key graph is of keys, not rule names. Not a material change: no version bump. An official rule keeps its name (409), a taken name is a 409, an illegal or uuid-shaped one a 422. Returns the rule with its uuid. Audited. Gated by rule:update. rule:update counts only from a grant over the whole install.
  * @summary Rename a calc rule
  */
 export const renameCalcRule = async (namespace: string,
@@ -18324,7 +18326,7 @@ export const getCreateCommandTypeUrl = () => {
 }
 
 /**
- * Registers a custom command type (official=false). The name must be a single kebab token; a target, when set, must be a registered property or metric type. Gated by command_type:create.
+ * Registers a custom command type (official=false). The name must be a single kebab token; a target, when set, must be a registered property or metric type. Gated by command_type:create. command_type:create counts only from a grant over the whole install.
  * @summary Create a command type
  */
 export const createCommandType = async (createCommandTypeInputBody: NonReadonly<CreateCommandTypeInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createCommandTypeResponse> => {
@@ -18367,7 +18369,7 @@ export const getDeleteCommandTypeUrl = (namespace: string,
 }
 
 /**
- * Removes a custom command type by name. Official types are read-only. Gated by command_type:delete. Hard delete: the row is removed.
+ * Removes a custom command type by name. Official types are read-only. Gated by command_type:delete. command_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Delete a command type
  */
 export const deleteCommandType = async (namespace: string,
@@ -18459,7 +18461,7 @@ export const getUpdateCommandTypeUrl = (namespace: string,
 }
 
 /**
- * Patches a custom command type's label, description, params schema, settle window, disruption (disruptive, quiet_seconds, hold_seconds, power_outlet_param, disruptive_when, checked together on the merged row), instance_param (checked against params_schema on the merged row), value_param or intended_value (each checked against params_schema, the target and the other on the merged row), or target on either arm. Partial by default: the fields present in the body change and the rest are left alone (an empty target clears it; a non-empty arm clears the other). params_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; a mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official types are read-only. Gated by command_type:update.
+ * Patches a custom command type's label, description, params schema, settle window, disruption (disruptive, quiet_seconds, hold_seconds, power_outlet_param, disruptive_when, checked together on the merged row), instance_param (checked against params_schema on the merged row), value_param or intended_value (each checked against params_schema, the target and the other on the merged row), or target on either arm. Partial by default: the fields present in the body change and the rest are left alone (an empty target clears it; a non-empty arm clears the other). params_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; a mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official types are read-only. Gated by command_type:update. command_type:update counts only from a grant over the whole install.
  * @summary Update a command type
  */
 export const updateCommandType = async (namespace: string,
@@ -18547,7 +18549,7 @@ export const getCreateComponentTypeUrl = () => {
 }
 
 /**
- * Creates a custom (non-official) component_type, optionally under a parent. Gated by component_type:create.
+ * Creates a custom (non-official) component_type, optionally under a parent. Gated by component_type:create. component_type:create counts only from a grant over the whole install.
  * @summary Create a component type
  */
 export const createComponentType = async (createComponentTypeInputBody: NonReadonly<CreateComponentTypeInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createComponentTypeResponse> => {
@@ -18590,7 +18592,7 @@ export const getDeleteComponentTypeUrl = (namespace: string,
 }
 
 /**
- * Deletes a custom component_type, refused if official (422, forked or not: a fork is an overlay, not ownership) or still a parent of another component_type (409). `:restoreDefaults` is the only undo a shipped row admits, and it removes your fork, not the row. Gated by component_type:delete. Hard delete: the row is removed.
+ * Deletes a custom component_type, refused if official (422, forked or not: a fork is an overlay, not ownership) or still a parent of another component_type (409). `:restoreDefaults` is the only undo a shipped row admits, and it removes your fork, not the row. Gated by component_type:delete. component_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Delete a component type
  */
 export const deleteComponentType = async (namespace: string,
@@ -18636,7 +18638,7 @@ export const getUpdateComponentTypeUrl = (namespace: string,
 }
 
 /**
- * Patches a component_type's label, stem, icon, abbrev, label_rule, or default_tags. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restoreDefaults` discards the fork. Gated by component_type:update.
+ * Patches a component_type's label, stem, icon, abbrev, label_rule, or default_tags. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restoreDefaults` discards the fork. Gated by component_type:update. component_type:update counts only from a grant over the whole install.
  * @summary Update a component type
  */
 export const updateComponentType = async (namespace: string,
@@ -18681,7 +18683,7 @@ export const getRestoreComponentTypeUrl = (namespace: string,
 }
 
 /**
- * Discards your fork of a shipped component_type, so reads return the values this release ships and later releases can improve them again. 409 when the row carries no fork of yours. Gated by component_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. Deprecated: use POST /component-types/{namespace}/{id}:restoreDefaults, which does the same; this alias stays for released clients.
+ * Discards your fork of a shipped component_type, so reads return the values this release ships and later releases can improve them again. 409 when the row carries no fork of yours. Gated by component_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. Deprecated: use POST /component-types/{namespace}/{id}:restoreDefaults, which does the same; this alias stays for released clients. component_type:update counts only from a grant over the whole install.
  * @deprecated
  * @summary Restore a component type's shipped values
  */
@@ -18728,7 +18730,7 @@ export const getRestoreComponentTypeDefaultsUrl = (namespace: string,
 }
 
 /**
- * Discards your fork of a shipped component_type, so reads return the values this release ships and later releases can improve them again. 409 when the row carries no fork of yours. Gated by component_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row.
+ * Discards your fork of a shipped component_type, so reads return the values this release ships and later releases can improve them again. 409 when the row carries no fork of yours. Gated by component_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. component_type:update counts only from a grant over the whole install.
  * @summary Restore a component type's shipped values
  */
 export const restoreComponentTypeDefaults = async (namespace: string,
@@ -21848,7 +21850,7 @@ export const getCreateDriverUrl = () => {
 }
 
 /**
- * Creates a custom (non-official) driver. Gated by driver:create.
+ * Creates a custom (non-official) driver. Gated by driver:create. driver:create counts only from a grant over the whole install.
  * @summary Create a driver
  */
 export const createDriver = async (createDriverInputBody: NonReadonly<CreateDriverInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createDriverResponse> => {
@@ -21891,7 +21893,7 @@ export const getDeleteDriverUrl = (namespace: string,
 }
 
 /**
- * Deletes a custom driver, refused if official (422). Gated by driver:delete. Hard delete: the row is removed.
+ * Deletes a custom driver, refused if official (422). Gated by driver:delete. driver:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Delete a driver
  */
 export const deleteDriver = async (namespace: string,
@@ -21983,7 +21985,7 @@ export const getUpdateDriverUrl = (namespace: string,
 }
 
 /**
- * Patches a custom driver's label, version or spec. Official drivers are read-only (422). A spec edit that changes the driver's collector moves its endpoints, and takes secret:bind on the secrets they carry (403 without it). Gated by driver:update.
+ * Patches a custom driver's label, version or spec. Official drivers are read-only (422). A spec edit that changes the driver's collector moves its endpoints, and takes secret:bind on the secrets they carry (403 without it). Gated by driver:update. driver:update counts only from a grant over the whole install.
  * @summary Update a driver
  */
 export const updateDriver = async (namespace: string,
@@ -22028,7 +22030,7 @@ export const getRenameDriverUrl = (namespace: string,
 }
 
 /**
- * Moves a custom driver's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official driver keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by driver:rename.
+ * Moves a custom driver's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official driver keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by driver:rename. driver:rename counts only from a grant over the whole install.
  * @summary Rename a driver
  */
 export const renameDriver = async (namespace: string,
@@ -22564,7 +22566,7 @@ export const getCreateEventRuleUrl = () => {
 }
 
 /**
- * Authors a rule that fires on each component it is bound to (POST /event-rules/{namespace}/{name}/bindings; a new rule is bound nowhere) when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. A product, component or transport in the body binds the new rule there in the same write, as every rule kind's create may: it takes what the bind takes (rule:read and the point's write permission, a product or transport binding an all-scope grant), and a point the rule does not fit refuses the create with the bind's status and leaves no rule. Audited. Gated by rule:create, with an all-scope grant.
+ * Authors a rule that fires on each component it is bound to (POST /event-rules/{namespace}/{name}/bindings; a new rule is bound nowhere) when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. A product, component or transport in the body binds the new rule there in the same write, as every rule kind's create may: it takes what the bind takes (rule:read and the point's write permission, a product or transport binding an all-scope grant), and a point the rule does not fit refuses the create with the bind's status and leaves no rule. Audited. Gated by rule:create. rule:create counts only from a grant over the whole install.
  * @summary Create an event rule
  */
 export const createEventRule = async (createEventRuleInputBody: NonReadonly<CreateEventRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createEventRuleResponse> => {
@@ -22607,7 +22609,7 @@ export const getDeleteEventRuleUrl = (namespace: string,
 }
 
 /**
- * Removes an operator rule; an official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed.
+ * Removes an operator rule; an official rule is read-only (409). Audited. Gated by rule:delete. rule:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Delete an event rule
  */
 export const deleteEventRule = async (namespace: string,
@@ -22699,7 +22701,7 @@ export const getUpdateEventRuleUrl = (namespace: string,
 }
 
 /**
- * Patches a rule (an absent field is unchanged), bumping its version; disabling it stops new opens. Criteria take {expr} or the short form {op, value}, compiled as on create (a 422 names the criteria, line and column). An empty severity makes the rule informational and an empty clear_event_type drops its clear event; the fire event type cannot be emptied (422). A changed key or criteria is held to every binding of the rule: a point that does not report a changed key, or an override whose criteria no longer compile beside the rule's, refuses the edit with a 422 naming the binding when the caller reads the component it is on, and no binding otherwise. Official rules are read-only (409). Audited. Gated by rule:update, with an all-scope grant.
+ * Patches a rule (an absent field is unchanged), bumping its version; disabling it stops new opens. Criteria take {expr} or the short form {op, value}, compiled as on create (a 422 names the criteria, line and column). An empty severity makes the rule informational and an empty clear_event_type drops its clear event; the fire event type cannot be emptied (422). A changed key or criteria is held to every binding of the rule: a point that does not report a changed key, or an override whose criteria no longer compile beside the rule's, refuses the edit with a 422 naming the binding when the caller reads the component it is on, and no binding otherwise. Official rules are read-only (409). Audited. Gated by rule:update. rule:update counts only from a grant over the whole install.
  * @summary Update an event rule
  */
 export const updateEventRule = async (namespace: string,
@@ -22790,7 +22792,7 @@ export const getCreateEventRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Binds a rule to exactly one point: a product (every component of it), a component, or a transport (every endpoint on it), with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: a product must report the rule's key (its contract declares it, its driver emits it, a component calc rule derives it, or a probe lands it on its components' endpoints: a key only some transports' probes land, such as tcp-connect-time, needs an endpoint on such a transport), as must a component's product, and a transport's probe must land the key, else a 422 naming the key. A second binding of the rule to one point is a 409. Every component the binding reaches is evaluated at once, so a condition that already holds opens without waiting for a sample. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus product:update for a product, component:update (scoped to the component) for a component, or rule:update for a transport; a product or transport binding also takes component:update on an all-scope grant, since it reaches components past any one scope.
+ * Binds a rule to exactly one point: a product (every component of it), a component, or a transport (every endpoint on it), with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: a product must report the rule's key (its contract declares it, its driver emits it, a component calc rule derives it, or a probe lands it on its components' endpoints: a key only some transports' probes land, such as tcp-connect-time, needs an endpoint on such a transport), as must a component's product, and a transport's probe must land the key, else a 422 naming the key. A second binding of the rule to one point is a 409. Every component the binding reaches is evaluated at once, so a condition that already holds opens without waiting for a sample. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus product:update for a product, component:update (scoped to the component) for a component, or rule:update for a transport; a product or transport binding also takes component:update on an all-scope grant, since it reaches components past any one scope. product:update counts only from a grant over the whole install. rule:update counts only from a grant over the whole install.
  * @summary Bind an event rule
  */
 export const createEventRuleBinding = async (namespace: string,
@@ -22836,7 +22838,7 @@ export const getDeleteEventRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event and the alarm it resolves). A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport, a product or transport binding also with component:update on an all-scope grant. Hard delete: the row is removed.
+ * Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event and the alarm it resolves). A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport, a product or transport binding also with component:update on an all-scope grant. product:update counts only from a grant over the whole install. rule:update counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Unbind an event rule
  */
 export const deleteEventRuleBinding = async (namespace: string,
@@ -22884,7 +22886,7 @@ export const getUpdateEventRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Patches a binding's overrides: an absent field is unchanged, null (an empty object {} for criteria) inherits the rule's value again, and a value overrides it. Criteria take {expr} or {op, value} and compile on the rule's key (a 422 names the criteria, line and column). Every component the binding reaches is evaluated again: an override changing the criteria, the severity or a sustain re-evaluates there, and one disabling the rule ends what it held. A shipped binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport, a product or transport binding also with component:update on an all-scope grant.
+ * Patches a binding's overrides: an absent field is unchanged, null (an empty object {} for criteria) inherits the rule's value again, and a value overrides it. Criteria take {expr} or {op, value} and compile on the rule's key (a 422 names the criteria, line and column). Every component the binding reaches is evaluated again: an override changing the criteria, the severity or a sustain re-evaluates there, and one disabling the rule ends what it held. A shipped binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport, a product or transport binding also with component:update on an all-scope grant. product:update counts only from a grant over the whole install. rule:update counts only from a grant over the whole install.
  * @summary Override an event rule where it is bound
  */
 export const updateEventRuleBinding = async (namespace: string,
@@ -22976,7 +22978,7 @@ export const getRenameEventRuleUrl = (namespace: string,
 }
 
 /**
- * Moves an operator rule's name, the address an operator types. A separate act from an update, because it breaks bookmarks and integration config outside this system; inside it nothing breaks, since every reference holds the rule's uuid (an alarm's raised_by_rule_id and dedup key, a firing, a streak, an event's derived_by_rule_id). Not a material change: no version bump, streaks keep running and firings stay. An event keeps the name it was written under (derived_by_rule); the rule's next events carry the new one. An official rule keeps its name (409), a taken name is a 409, an illegal or uuid-shaped one a 422. Returns the rule with its uuid. Audited. Gated by rule:update, with an all-scope grant.
+ * Moves an operator rule's name, the address an operator types. A separate act from an update, because it breaks bookmarks and integration config outside this system; inside it nothing breaks, since every reference holds the rule's uuid (an alarm's raised_by_rule_id and dedup key, a firing, a streak, an event's derived_by_rule_id). Not a material change: no version bump, streaks keep running and firings stay. An event keeps the name it was written under (derived_by_rule); the rule's next events carry the new one. An official rule keeps its name (409), a taken name is a 409, an illegal or uuid-shaped one a 422. Returns the rule with its uuid. Audited. Gated by rule:update. rule:update counts only from a grant over the whole install.
  * @summary Rename an event rule
  */
 export const renameEventRule = async (namespace: string,
@@ -23106,7 +23108,7 @@ export const getCreateEventTypeUrl = () => {
 }
 
 /**
- * Registers a custom event type (official=false). The name must be a single kebab token, e.g. call-started. Gated by event_type:create.
+ * Registers a custom event type (official=false). The name must be a single kebab token, e.g. call-started. Gated by event_type:create. event_type:create counts only from a grant over the whole install.
  * @summary Create an event type
  */
 export const createEventType = async (createEventTypeInputBody: NonReadonly<CreateEventTypeInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createEventTypeResponse> => {
@@ -23149,7 +23151,7 @@ export const getDeleteEventTypeUrl = (namespace: string,
 }
 
 /**
- * Removes a custom event type by name. Official event types are read-only (409), and so is a type still in use: one that recorded events or an event rule's fire or clear event type names is a 409 until nothing names it. Gated by event_type:delete. Hard delete: the row is removed.
+ * Removes a custom event type by name. Official event types are read-only (409), and so is a type still in use: one that recorded events or an event rule's fire or clear event type names is a 409 until nothing names it. Gated by event_type:delete. event_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Delete an event type
  */
 export const deleteEventType = async (namespace: string,
@@ -23241,7 +23243,7 @@ export const getUpdateEventTypeUrl = (namespace: string,
 }
 
 /**
- * Patches a custom event type's label, description, or payload schema. Partial by default: the fields present in the body change and the rest are left alone. payload_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; label and description clear with an explicit empty string. A mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official event types are read-only. Gated by event_type:update.
+ * Patches a custom event type's label, description, or payload schema. Partial by default: the fields present in the body change and the rest are left alone. payload_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; label and description clear with an explicit empty string. A mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official event types are read-only. Gated by event_type:update. event_type:update counts only from a grant over the whole install.
  * @summary Update an event type
  */
 export const updateEventType = async (namespace: string,
@@ -23684,7 +23686,7 @@ export const getCreateLocationTypeUrl = () => {
 }
 
 /**
- * Creates a custom (non-official) location_type, optionally with the label_rule locations of that type get. An unparseable rule is a 422. Gated by location_type:create.
+ * Creates a custom (non-official) location_type, optionally with the label_rule locations of that type get. An unparseable rule is a 422. Gated by location_type:create. location_type:create counts only from a grant over the whole install.
  * @summary Create a location type
  */
 export const createLocationType = async (createLocationTypeInputBody: NonReadonly<CreateLocationTypeInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createLocationTypeResponse> => {
@@ -23727,7 +23729,7 @@ export const getDeleteLocationTypeUrl = (namespace: string,
 }
 
 /**
- * Deletes a custom location_type, refused if official (422) or still referenced by a location (409). Gated by location_type:delete. Hard delete: the row is removed.
+ * Deletes a custom location_type, refused if official (422) or still referenced by a location (409). Gated by location_type:delete. location_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Delete a location type
  */
 export const deleteLocationType = async (namespace: string,
@@ -23773,7 +23775,7 @@ export const getUpdateLocationTypeUrl = (namespace: string,
 }
 
 /**
- * Patches a location_type's label, icon, allowed parents, label_rule or name_rule. An unparseable label_rule (or a name_rule that cannot mint a legal name) is a 422 at rule-edit time, never a broken row at create time, and setting a label rule restamps nothing on its own: apply it with /locations:recomputeLabels after seeing the blast radius with :previewLabels. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restoreDefaults` discards the fork. Gated by location_type:update.
+ * Patches a location_type's label, icon, allowed parents, label_rule or name_rule. An unparseable label_rule (or a name_rule that cannot mint a legal name) is a 422 at rule-edit time, never a broken row at create time, and setting a label rule restamps nothing on its own: apply it with /locations:recomputeLabels after seeing the blast radius with :previewLabels. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restoreDefaults` discards the fork. Gated by location_type:update. location_type:update counts only from a grant over the whole install.
  * @summary Update a location type
  */
 export const updateLocationType = async (namespace: string,
@@ -23866,7 +23868,7 @@ export const getDeleteLocationTypeMetricUrl = (namespace: string,
 }
 
 /**
- * Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any samples the series already holds, now off-contract. A metric the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete. Hard delete: the row is removed.
+ * Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any samples the series already holds, now off-contract. A metric the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete. location_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Withdraw a metric from a location type
  */
 export const deleteLocationTypeMetric = async (namespace: string,
@@ -23916,7 +23918,7 @@ export const getSetLocationTypeMetricUrl = (namespace: string,
 }
 
 /**
- * Declares a catalog metric on a location type, or revises the declaration in place (the line is addressed by name, so the write is idempotent). A shipped (official) type's contract is writable too: a contract line is a row in its own table and nothing seeds one, so every line is an operator's. An unknown type is a 404 and a metric the catalog does not know is a 422. Gated by location_type:update.
+ * Declares a catalog metric on a location type, or revises the declaration in place (the line is addressed by name, so the write is idempotent). A shipped (official) type's contract is writable too: a contract line is a row in its own table and nothing seeds one, so every line is an operator's. An unknown type is a 404 and a metric the catalog does not know is a 422. Gated by location_type:update. location_type:update counts only from a grant over the whole install.
  * @summary Declare a metric on a location type
  */
 export const setLocationTypeMetric = async (namespace: string,
@@ -24011,7 +24013,7 @@ export const getDeleteLocationTypePropertyUrl = (namespace: string,
 }
 
 /**
- * Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any value they set for it, now off-contract. A property the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete. Hard delete: the row is removed.
+ * Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any value they set for it, now off-contract. A property the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete. location_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Withdraw a property from a location type
  */
 export const deleteLocationTypeProperty = async (namespace: string,
@@ -24061,7 +24063,7 @@ export const getSetLocationTypePropertyUrl = (namespace: string,
 }
 
 /**
- * Declares a catalog property on a location type, or revises the declaration in place (the line is addressed by name, so the write is idempotent). A shipped (official) type's contract is writable too: a contract line is a row in its own table and nothing seeds one, so every line is an operator's. An unknown type is a 404 and a property the catalog does not know is a 422, as is a default its property type refuses. Gated by location_type:update.
+ * Declares a catalog property on a location type, or revises the declaration in place (the line is addressed by name, so the write is idempotent). A shipped (official) type's contract is writable too: a contract line is a row in its own table and nothing seeds one, so every line is an operator's. An unknown type is a 404 and a property the catalog does not know is a 422, as is a default its property type refuses. Gated by location_type:update. location_type:update counts only from a grant over the whole install.
  * @summary Declare a property on a location type
  */
 export const setLocationTypeProperty = async (namespace: string,
@@ -24108,7 +24110,7 @@ export const getRenameLocationTypeUrl = (namespace: string,
 }
 
 /**
- * Moves a custom location type's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official location type keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by location_type:rename.
+ * Moves a custom location type's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official location type keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by location_type:rename. location_type:rename counts only from a grant over the whole install.
  * @summary Rename a location type
  */
 export const renameLocationType = async (namespace: string,
@@ -24153,7 +24155,7 @@ export const getRestoreLocationTypeUrl = (namespace: string,
 }
 
 /**
- * Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. Deprecated: use POST /location-types/{namespace}/{id}:restoreDefaults, which does the same; this alias stays for released clients.
+ * Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. Deprecated: use POST /location-types/{namespace}/{id}:restoreDefaults, which does the same; this alias stays for released clients. location_type:update counts only from a grant over the whole install.
  * @deprecated
  * @summary Restore a location type's shipped values
  */
@@ -24200,7 +24202,7 @@ export const getRestoreLocationTypeDefaultsUrl = (namespace: string,
 }
 
 /**
- * Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row.
+ * Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. location_type:update counts only from a grant over the whole install.
  * @summary Restore a location type's shipped values
  */
 export const restoreLocationTypeDefaults = async (namespace: string,
@@ -25353,7 +25355,7 @@ export const getCreateMetricTypeUrl = () => {
 }
 
 /**
- * Registers a custom metric type (official=false). The name must be a valid metric key. Gated by metric_type:create.
+ * Registers a custom metric type (official=false). The name must be a valid metric key. Gated by metric_type:create. metric_type:create counts only from a grant over the whole install.
  * @summary Create a metric type
  */
 export const createMetricType = async (createMetricTypeInputBody: NonReadonly<CreateMetricTypeInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createMetricTypeResponse> => {
@@ -25396,7 +25398,7 @@ export const getDeleteMetricTypeUrl = (namespace: string,
 }
 
 /**
- * Removes a custom metric type by name. Official metric types are read-only. A metric type a calc rule writes is a 409 naming the rule. Gated by metric_type:delete. Hard delete: the row is removed.
+ * Removes a custom metric type by name. Official metric types are read-only. A metric type a calc rule writes is a 409 naming the rule. Gated by metric_type:delete. metric_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Delete a metric type
  */
 export const deleteMetricType = async (namespace: string,
@@ -25488,7 +25490,7 @@ export const getUpdateMetricTypeUrl = (namespace: string,
 }
 
 /**
- * Patches a custom metric type's label, description, unit, or precision. Partial by default: the fields present in the body change and the rest are left alone. precision is a nullable integer with no empty value, so it clears by being named in update_mask with no value in the body; label, description and unit clear with an explicit empty string. A mask naming a field this resource does not patch is a 422. Data type is fixed at creation. Official metric types are read-only. Gated by metric_type:update.
+ * Patches a custom metric type's label, description, unit, or precision. Partial by default: the fields present in the body change and the rest are left alone. precision is a nullable integer with no empty value, so it clears by being named in update_mask with no value in the body; label, description and unit clear with an explicit empty string. A mask naming a field this resource does not patch is a 422. Data type is fixed at creation. Official metric types are read-only. Gated by metric_type:update. metric_type:update counts only from a grant over the whole install.
  * @summary Update a metric type
  */
 export const updateMetricType = async (namespace: string,
@@ -25533,7 +25535,7 @@ export const getSetMetricTypeRetentionUrl = (namespace: string,
 }
 
 /**
- * Sets how many days this type's samples are kept, overriding the metric lane's window (retention.metric_days), or with null returns it to the lane's. Works on an official type: a shipped type's definition is read-only, but how long an install keeps its samples is the install's, and the boot seed never resets it. A command's intended values are never removed; a series with no sample inside the window reads as no reading within retention (ADR-1275). 3 to 36,500 days (a metric day folds into blocks 48 hours after it starts, so a shorter window folds nothing). Audited as set_retention. Gated by metric_type:update and platform:update. platform:update counts only from a grant over the whole install.
+ * Sets how many days this type's samples are kept, overriding the metric lane's window (retention.metric_days), or with null returns it to the lane's. Works on an official type: a shipped type's definition is read-only, but how long an install keeps its samples is the install's, and the boot seed never resets it. A command's intended values are never removed; a series with no sample inside the window reads as no reading within retention (ADR-1275). 3 to 36,500 days (a metric day folds into blocks 48 hours after it starts, so a shorter window folds nothing). Audited as set_retention. Gated by metric_type:update and platform:update. metric_type:update counts only from a grant over the whole install. platform:update counts only from a grant over the whole install.
  * @summary Set a metric type's retention window
  */
 export const setMetricTypeRetention = async (namespace: string,
@@ -25926,7 +25928,7 @@ export const getCreateNotificationTypeUrl = () => {
 }
 
 /**
- * Registers an operator notification type (official=false). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link, System, SystemLabel, Slots, Services; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422, and is never stored. A taken name is a 409. Audited. Gated by notification_type:create.
+ * Registers an operator notification type (official=false). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link, System, SystemLabel, Slots, Services; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422, and is never stored. A taken name is a 409. Audited. Gated by notification_type:create. notification_type:create counts only from a grant over the whole install.
  * @summary Create a notification type
  */
 export const createNotificationType = async (createNotificationTypeInputBody: NonReadonly<CreateNotificationTypeInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createNotificationTypeResponse> => {
@@ -25969,7 +25971,7 @@ export const getRenameNotificationTypeUrl = (namespace: string,
 }
 
 /**
- * Moves a custom notification type's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official notification type keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by notification_type:rename.
+ * Moves a custom notification type's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official notification type keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by notification_type:rename. notification_type:rename counts only from a grant over the whole install.
  * @summary Rename a notification type
  */
 export const renameNotificationType = async (namespace: string,
@@ -26014,7 +26016,7 @@ export const getDeleteNotificationTypeUrl = (namespace: string,
 }
 
 /**
- * Removes an operator notification type. An official type, or one an action rule still sends, is a 409. Audited. Gated by notification_type:delete. Hard delete: the row is removed.
+ * Removes an operator notification type. An official type, or one an action rule still sends, is a 409. Audited. Gated by notification_type:delete. notification_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Delete a notification type
  */
 export const deleteNotificationType = async (namespace: string,
@@ -26106,7 +26108,7 @@ export const getUpdateNotificationTypeUrl = (namespace: string,
 }
 
 /**
- * Patches an operator type's label, description, subject or text (an absent field is unchanged). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link, System, SystemLabel, Slots, Services; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422. An official type is read-only (409). The name moves only through :rename. Audited. Gated by notification_type:update.
+ * Patches an operator type's label, description, subject or text (an absent field is unchanged). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link, System, SystemLabel, Slots, Services; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422. An official type is read-only (409). The name moves only through :rename. Audited. Gated by notification_type:update. notification_type:update counts only from a grant over the whole install.
  * @summary Update a notification type
  */
 export const updateNotificationType = async (namespace: string,
@@ -27408,7 +27410,7 @@ export const getCreateProductUrl = () => {
 }
 
 /**
- * Creates a custom (non-official) product, classified under a component_type. kind and component_type are both required; kind refuses vm (retired, folded into app). Gated by product:create.
+ * Creates a custom (non-official) product, classified under a component_type. kind and component_type are both required; kind refuses vm (retired, folded into app). Gated by product:create. product:create counts only from a grant over the whole install.
  * @summary Create a product
  */
 export const createProduct = async (createProductInputBody: NonReadonly<CreateProductInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createProductResponse> => {
@@ -27451,7 +27453,7 @@ export const getDeleteProductUrl = (namespace: string,
 }
 
 /**
- * Deletes a custom product, refused if official (422) or still referenced by a component (409). Gated by product:delete. Hard delete: the row is removed.
+ * Deletes a custom product, refused if official (422) or still referenced by a component (409). Gated by product:delete. product:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Delete a product
  */
 export const deleteProduct = async (namespace: string,
@@ -27548,7 +27550,7 @@ export const getUpdateProductUrl = (namespace: string,
 }
 
 /**
- * Patches a custom product's label, vendor, driver, kind, component_type, icon, label rule, or parent. Each optional field follows the three-state string: omitted is unchanged, an empty string clears it, a value sets it, so a vendor, driver, parent, icon or label rule can be unset as well as changed. component_type is required, so an empty string on it is a 422 (a reclassify names a real type; it never clears). Official products are read-only (422). Admission: setting a driver gives every component of the product its polls, so the update is checked as that many attaches; the response carries capacity_warnings naming each queue it takes to its scale threshold (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by product:update. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.
+ * Patches a custom product's label, vendor, driver, kind, component_type, icon, label rule, or parent. Each optional field follows the three-state string: omitted is unchanged, an empty string clears it, a value sets it, so a vendor, driver, parent, icon or label rule can be unset as well as changed. component_type is required, so an empty string on it is a 422 (a reclassify names a real type; it never clears). Official products are read-only (422). Admission: setting a driver gives every component of the product its polls, so the update is checked as that many attaches; the response carries capacity_warnings naming each queue it takes to its scale threshold (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by product:update. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit. product:update counts only from a grant over the whole install.
  * @summary Update a product
  */
 export const updateProduct = async (namespace: string,
@@ -27733,7 +27735,7 @@ export const getDeleteProductMetricUrl = (namespace: string,
 }
 
 /**
- * Removes one line from a custom product's contract; instances keep any samples the series already holds, now off-contract. A metric the product does not declare is a 404, and an official product is read-only (422). Gated by product:delete. Hard delete: the row is removed.
+ * Removes one line from a custom product's contract; instances keep any samples the series already holds, now off-contract. A metric the product does not declare is a 404, and an official product is read-only (422). Gated by product:delete. product:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Withdraw a metric from a product
  */
 export const deleteProductMetric = async (namespace: string,
@@ -27783,7 +27785,7 @@ export const getSetProductMetricUrl = (namespace: string,
 }
 
 /**
- * Declares a catalog metric on a custom product, or revises the declaration in place (the line is addressed by name, so the write is idempotent). Official products are read-only (422); an unknown product is a 404 and a metric the catalog does not know is a 422. Gated by product:update.
+ * Declares a catalog metric on a custom product, or revises the declaration in place (the line is addressed by name, so the write is idempotent). Official products are read-only (422); an unknown product is a 404 and a metric the catalog does not know is a 422. Gated by product:update. product:update counts only from a grant over the whole install.
  * @summary Declare a metric on a product
  */
 export const setProductMetric = async (namespace: string,
@@ -27878,7 +27880,7 @@ export const getDeleteProductPropertyUrl = (namespace: string,
 }
 
 /**
- * Removes one line from a custom product's contract; instances keep any value they set for it, now off-contract. A property the product does not declare is a 404, and an official product is read-only (422). Gated by product:delete. Hard delete: the row is removed.
+ * Removes one line from a custom product's contract; instances keep any value they set for it, now off-contract. A property the product does not declare is a 404, and an official product is read-only (422). Gated by product:delete. product:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Withdraw a property from a product
  */
 export const deleteProductProperty = async (namespace: string,
@@ -27928,7 +27930,7 @@ export const getSetProductPropertyUrl = (namespace: string,
 }
 
 /**
- * Declares a catalog property on a custom product, or revises the declaration in place (the line is addressed by name, so the write is idempotent). Official products are read-only (422); an unknown product is a 404 and a property the catalog does not know is a 422, as is a default its property type refuses. Gated by product:update.
+ * Declares a catalog property on a custom product, or revises the declaration in place (the line is addressed by name, so the write is idempotent). Official products are read-only (422); an unknown product is a 404 and a property the catalog does not know is a 422, as is a default its property type refuses. Gated by product:update. product:update counts only from a grant over the whole install.
  * @summary Declare a property on a product
  */
 export const setProductProperty = async (namespace: string,
@@ -27975,7 +27977,7 @@ export const getRenameProductUrl = (namespace: string,
 }
 
 /**
- * Moves a custom product's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official product keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by product:rename.
+ * Moves a custom product's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official product keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by product:rename. product:rename counts only from a grant over the whole install.
  * @summary Rename a product
  */
 export const renameProduct = async (namespace: string,
@@ -28063,7 +28065,7 @@ export const getCreatePropertyTypeUrl = () => {
 }
 
 /**
- * Registers a custom property (official=false). The name must be a valid property key. Gated by property_type:create.
+ * Registers a custom property (official=false). The name must be a valid property key. Gated by property_type:create. property_type:create counts only from a grant over the whole install.
  * @summary Create a property
  */
 export const createPropertyType = async (createPropertyInputBody: NonReadonly<CreatePropertyInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createPropertyTypeResponse> => {
@@ -28106,7 +28108,7 @@ export const getDeletePropertyTypeUrl = (namespace: string,
 }
 
 /**
- * Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one relationships use as their record's key is a 409 counting them. Gated by property_type:delete. Hard delete: the row is removed.
+ * Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one relationships use as their record's key is a 409 counting them. Gated by property_type:delete. property_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Delete a property
  */
 export const deletePropertyType = async (namespace: string,
@@ -28198,7 +28200,7 @@ export const getUpdatePropertyTypeUrl = (namespace: string,
 }
 
 /**
- * Patches a custom property's label, description, or validation. Partial by default: the fields present in the body change and the rest are left alone. validation is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; label and description clear with an explicit empty string. A mask naming a field this resource does not patch is a 422. Data type is fixed at creation. Official properties are read-only. Gated by property_type:update.
+ * Patches a custom property's label, description, or validation. Partial by default: the fields present in the body change and the rest are left alone. validation is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; label and description clear with an explicit empty string. A mask naming a field this resource does not patch is a 422. Data type is fixed at creation. Official properties are read-only. Gated by property_type:update. property_type:update counts only from a grant over the whole install.
  * @summary Update a property
  */
 export const updatePropertyType = async (namespace: string,
@@ -28243,7 +28245,7 @@ export const getSetPropertyTypeRetentionUrl = (namespace: string,
 }
 
 /**
- * Sets how many days this type's transitions are kept, overriding the property lane's window (retention.property_days), or with null returns it to the lane's. Works on an official type: a shipped type's definition is read-only, but how long an install keeps its samples is the install's, and the boot seed never resets it. The retention floor still holds: a declared value and a series' latest value are never removed. 1 to 36,500 days. Audited as set_retention. Gated by property_type:update and platform:update. platform:update counts only from a grant over the whole install.
+ * Sets how many days this type's transitions are kept, overriding the property lane's window (retention.property_days), or with null returns it to the lane's. Works on an official type: a shipped type's definition is read-only, but how long an install keeps its samples is the install's, and the boot seed never resets it. The retention floor still holds: a declared value and a series' latest value are never removed. 1 to 36,500 days. Audited as set_retention. Gated by property_type:update and platform:update. property_type:update counts only from a grant over the whole install. platform:update counts only from a grant over the whole install.
  * @summary Set a property type's retention window
  */
 export const setPropertyTypeRetention = async (namespace: string,
@@ -29175,7 +29177,7 @@ export const getCreateSeverityLevelUrl = () => {
 }
 
 /**
- * Adds an operator severity level at a rank of its own, between two others without renumbering. A name or rank already taken is a 409; a color outside the palette is a 422. Audited. Gated by severity_level:create, with an all-scope grant: a level's rank moves health fleet-wide.
+ * Adds an operator severity level at a rank of its own, between two others without renumbering. A name or rank already taken is a 409; a color outside the palette is a 422. Audited. Gated by severity_level:create: a level's rank moves health fleet-wide. severity_level:create counts only from a grant over the whole install.
  * @summary Create a severity level
  */
 export const createSeverityLevel = async (createSeverityLevelInputBody: NonReadonly<CreateSeverityLevelInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createSeverityLevelResponse> => {
@@ -29218,7 +29220,7 @@ export const getDeleteSeverityLevelUrl = (namespace: string,
 }
 
 /**
- * Removes an operator level no alarm or event rule names; an official level or one in use is a 409. Audited. Gated by severity_level:delete, with an all-scope grant. Hard delete: the row is removed.
+ * Removes an operator level no alarm or event rule names; an official level or one in use is a 409. Audited. Gated by severity_level:delete. severity_level:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Delete a severity level
  */
 export const deleteSeverityLevel = async (namespace: string,
@@ -29310,7 +29312,7 @@ export const getUpdateSeverityLevelUrl = (namespace: string,
 }
 
 /**
- * Patches an operator level's name, label, color, rank or health effect (an absent field is unchanged); a rename carries every alarm at the level with it. Official levels are read-only (409). Audited. Gated by severity_level:update, with an all-scope grant.
+ * Patches an operator level's name, label, color, rank or health effect (an absent field is unchanged); a rename carries every alarm at the level with it. Official levels are read-only (409). Audited. Gated by severity_level:update. severity_level:update counts only from a grant over the whole install.
  * @summary Update a severity level
  */
 export const updateSeverityLevel = async (namespace: string,
@@ -29530,7 +29532,7 @@ export const getCreateStandardUrl = () => {
 }
 
 /**
- * Creates a custom (non-official) standard, optionally as a variant of another. Gated by standard:create.
+ * Creates a custom (non-official) standard, optionally as a variant of another. Gated by standard:create. standard:create counts only from a grant over the whole install.
  * @summary Create a standard
  */
 export const createStandard = async (createStandardInputBody: NonReadonly<CreateStandardInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createStandardResponse> => {
@@ -29573,7 +29575,7 @@ export const getDeleteStandardUrl = (namespace: string,
 }
 
 /**
- * Deletes a custom standard, refused if official (422) or still referenced by a system (409). Gated by standard:delete. Hard delete: the row is removed.
+ * Deletes a custom standard, refused if official (422) or still referenced by a system (409). Gated by standard:delete. standard:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Delete a standard
  */
 export const deleteStandard = async (namespace: string,
@@ -29665,7 +29667,7 @@ export const getUpdateStandardUrl = (namespace: string,
 }
 
 /**
- * Patches a custom standard's label, parent, label rule or map. The parent_standard_id field follows the three-state convention: an omitted field is unchanged, an explicit empty string clears it (a standalone standard), a handle or uuid sets it, and an unknown parent is a 422. Official standards are read-only (422). Gated by standard:update.
+ * Patches a custom standard's label, parent, label rule or map. The parent_standard_id field follows the three-state convention: an omitted field is unchanged, an explicit empty string clears it (a standalone standard), a handle or uuid sets it, and an unknown parent is a 422. Official standards are read-only (422). Gated by standard:update. standard:update counts only from a grant over the whole install.
  * @summary Update a standard
  */
 export const updateStandard = async (namespace: string,
@@ -29758,7 +29760,7 @@ export const getDeleteStandardMetricUrl = (namespace: string,
 }
 
 /**
- * Removes one line from a custom standard's contract; conforming systems keep any samples the series already holds, now off-contract. A metric the standard does not declare is a 404, and an official standard is read-only (422). Gated by standard:delete. Hard delete: the row is removed.
+ * Removes one line from a custom standard's contract; conforming systems keep any samples the series already holds, now off-contract. A metric the standard does not declare is a 404, and an official standard is read-only (422). Gated by standard:delete. standard:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Withdraw a metric from a standard
  */
 export const deleteStandardMetric = async (namespace: string,
@@ -29808,7 +29810,7 @@ export const getSetStandardMetricUrl = (namespace: string,
 }
 
 /**
- * Declares a catalog metric on a custom standard, or revises the declaration in place (the line is addressed by name, so the write is idempotent). Official standards are read-only (422); an unknown standard is a 404 and a metric the catalog does not know is a 422. Gated by standard:update.
+ * Declares a catalog metric on a custom standard, or revises the declaration in place (the line is addressed by name, so the write is idempotent). Official standards are read-only (422); an unknown standard is a 404 and a metric the catalog does not know is a 422. Gated by standard:update. standard:update counts only from a grant over the whole install.
  * @summary Declare a metric on a standard
  */
 export const setStandardMetric = async (namespace: string,
@@ -29903,7 +29905,7 @@ export const getDeleteStandardPropertyUrl = (namespace: string,
 }
 
 /**
- * Removes one line from a custom standard's contract; conforming systems keep any value they set for it, now off-contract. A property the standard does not declare is a 404, and an official standard is read-only (422). Gated by standard:delete. Hard delete: the row is removed.
+ * Removes one line from a custom standard's contract; conforming systems keep any value they set for it, now off-contract. A property the standard does not declare is a 404, and an official standard is read-only (422). Gated by standard:delete. standard:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Withdraw a property from a standard
  */
 export const deleteStandardProperty = async (namespace: string,
@@ -29953,7 +29955,7 @@ export const getSetStandardPropertyUrl = (namespace: string,
 }
 
 /**
- * Declares a catalog property on a custom standard, or revises the declaration in place (the line is addressed by name, so the write is idempotent). Official standards are read-only (422); an unknown standard is a 404 and a property the catalog does not know is a 422, as is a default its property type refuses. Gated by standard:update.
+ * Declares a catalog property on a custom standard, or revises the declaration in place (the line is addressed by name, so the write is idempotent). Official standards are read-only (422); an unknown standard is a 404 and a property the catalog does not know is a 422, as is a default its property type refuses. Gated by standard:update. standard:update counts only from a grant over the whole install.
  * @summary Declare a property on a standard
  */
 export const setStandardProperty = async (namespace: string,
@@ -30047,7 +30049,7 @@ export const getDeleteStandardSlotUrl = (namespace: string,
 }
 
 /**
- * Removes the slot from the standard, and with it every assignment conforming systems made to it. A slot the standard does not declare is a 404. Gated by standard:delete. Hard delete: the row is removed.
+ * Removes the slot from the standard, and with it every assignment conforming systems made to it. A slot the standard does not declare is a 404. Gated by standard:delete. standard:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Withdraw a slot from a standard
  */
 export const deleteStandardSlot = async (namespace: string,
@@ -30095,7 +30097,7 @@ export const getSetStandardSlotUrl = (namespace: string,
 }
 
 /**
- * Declares a slot every conforming system needs filled, or revises it in place (the slot is addressed by name, so the write is idempotent and declaring is this same route). Partial by default: the fields present in the body change and the rest of the declaration is left alone. update_mask overrides that, writing exactly the fields it names, which is how a field is cleared, and ["*"] replaces the whole declaration. An unknown standard, type, or product is a 422, as is a mask naming a field this resource does not patch. A name a conforming system already declares itself is a 409, since a slot name must mean one slot in a system, and so is a capacity below what a conforming system already holds; either names the conflicting system only if the caller may read it. Gated by standard:update.
+ * Declares a slot every conforming system needs filled, or revises it in place (the slot is addressed by name, so the write is idempotent and declaring is this same route). Partial by default: the fields present in the body change and the rest of the declaration is left alone. update_mask overrides that, writing exactly the fields it names, which is how a field is cleared, and ["*"] replaces the whole declaration. An unknown standard, type, or product is a 422, as is a mask naming a field this resource does not patch. A name a conforming system already declares itself is a 409, since a slot name must mean one slot in a system, and so is a capacity below what a conforming system already holds; either names the conflicting system only if the caller may read it. Gated by standard:update. standard:update counts only from a grant over the whole install.
  * @summary Declare a slot on a standard
  */
 export const setStandardSlot = async (namespace: string,
@@ -30233,7 +30235,7 @@ export const getRenameStandardUrl = (namespace: string,
 }
 
 /**
- * Moves a custom standard's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official standard keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by standard:rename.
+ * Moves a custom standard's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official standard keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by standard:rename. standard:rename counts only from a grant over the whole install.
  * @summary Rename a standard
  */
 export const renameStandard = async (namespace: string,
@@ -30277,7 +30279,7 @@ export const getCreateStandardFromTemplateUrl = () => {
 }
 
 /**
- * Writes one standard of your own (official false) from a standard template in the catalog: its slots, choices, property and metric contract lines and map, in one transaction, audited once as a create carrying the template it came from (from_template). In the same transaction it writes the template's system event rules into the system event rule catalog (a rule an earlier template already wrote, the same in every field, is reused; one that differs gets its own name, <standard>-<rule>) and binds each to the new standard, each write audited: what POST /system-event-rules and its bindings route would write, so a template that carries rules also takes what they take, rule:create on an all-scope grant and the standard binding's rule:read, standard:update and all-scope system:update (else a 403 and nothing is written); a template with none takes standard:create alone. Nothing points back at the template, so a later release can change the template without touching your standard, and your standard renames, edits and deletes like any you created. The name is the template's unless you give one; a taken name is a 409, so creating from the same template again needs a second name. A variant is created only once you hold the standard it hangs off (the parent you name, or yours named for the template's parent), else a 422 naming the template to create from first. An unknown template is a 404. Gated by standard:create, and by the rule writes when the template carries rules.
+ * Writes one standard of your own (official false) from a standard template in the catalog: its slots, choices, property and metric contract lines and map, in one transaction, audited once as a create carrying the template it came from (from_template). In the same transaction it writes the template's system event rules into the system event rule catalog (a rule an earlier template already wrote, the same in every field, is reused; one that differs gets its own name, <standard>-<rule>) and binds each to the new standard, each write audited: what POST /system-event-rules and its bindings route would write, so a template that carries rules also takes what they take, rule:create on an all-scope grant and the standard binding's rule:read, standard:update and all-scope system:update (else a 403 and nothing is written); a template with none takes standard:create alone. Nothing points back at the template, so a later release can change the template without touching your standard, and your standard renames, edits and deletes like any you created. The name is the template's unless you give one; a taken name is a 409, so creating from the same template again needs a second name. A variant is created only once you hold the standard it hangs off (the parent you name, or yours named for the template's parent), else a 422 naming the template to create from first. An unknown template is a 404. Gated by standard:create, and by the rule writes when the template carries rules. standard:create counts only from a grant over the whole install.
  * @summary Create a standard from a template
  */
 export const createStandardFromTemplate = async (createStandardFromTemplateInputBody: NonReadonly<CreateStandardFromTemplateInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createStandardFromTemplateResponse> => {
@@ -30363,7 +30365,7 @@ export const getCreateSystemCalcRuleUrl = () => {
 }
 
 /**
- * Authors a catalog rule that derives its output key on each system a binding of it reaches (bind it at /system-calc-rules/{namespace}/{name}/bindings: a new rule is bound nowhere and computes nothing) from its aliased inputs, reduced by an expression over the aliases, each bound as every slot-bound member's current values, with members records beside them. Every input key must be registered (by name or uuid; the rule holds it by uuid) and health may not be one; each alias is an identifier of at most 64, not a keyword, a builtin or list function's name, or a site binding (component, has, members, system, value, var), and unique; the reduce must compile and yield the output key's type (a 422 placed at body.reduce.expr with its line and column, and the name when it is one no alias binds); it may read the owner's cascaded number variables as var["<name>"], each of which must resolve somewhere as a number (a 422 at its line and column), which takes variable:read over every owner (all-scope); the output must be a registered key that is not health and that no collection writes (a native probe's key, or one a driver declares among its emits); an enabled rule may not close a cycle in the graph from every enabled rule's input keys to its output key, across both tiers (a 422 naming the chain of keys). A list or get carries calc_error when a stored reduce no longer compiles. A name already taken in the catalog is a 409. Its reduce reads the members of every system it is bound to, now and later, so writing its inputs or reduce also takes component:read on an all-scope grant (else a 403), as an overriding reduce on a standard binding does. A standard or system in the body binds the new rule there in the same write, as every rule kind's create may: it takes what the bind takes (rule:read and the point's update permission, a standard binding an all-scope grant), and a point the rule does not fit refuses the create with the bind's status and leaves no rule. Returns the rule with its uuid. Audited. Gated by rule:create, with an all-scope grant.
+ * Authors a catalog rule that derives its output key on each system a binding of it reaches (bind it at /system-calc-rules/{namespace}/{name}/bindings: a new rule is bound nowhere and computes nothing) from its aliased inputs, reduced by an expression over the aliases, each bound as every slot-bound member's current values, with members records beside them. Every input key must be registered (by name or uuid; the rule holds it by uuid) and health may not be one; each alias is an identifier of at most 64, not a keyword, a builtin or list function's name, or a site binding (component, has, members, system, value, var), and unique; the reduce must compile and yield the output key's type (a 422 placed at body.reduce.expr with its line and column, and the name when it is one no alias binds); it may read the owner's cascaded number variables as var["<name>"], each of which must resolve somewhere as a number (a 422 at its line and column), which takes variable:read over every owner (all-scope); the output must be a registered key that is not health and that no collection writes (a native probe's key, or one a driver declares among its emits); an enabled rule may not close a cycle in the graph from every enabled rule's input keys to its output key, across both tiers (a 422 naming the chain of keys). A list or get carries calc_error when a stored reduce no longer compiles. A name already taken in the catalog is a 409. Its reduce reads the members of every system it is bound to, now and later, so writing its inputs or reduce also takes component:read on an all-scope grant (else a 403), as an overriding reduce on a standard binding does. A standard or system in the body binds the new rule there in the same write, as every rule kind's create may: it takes what the bind takes (rule:read and the point's update permission, a standard binding an all-scope grant), and a point the rule does not fit refuses the create with the bind's status and leaves no rule. Returns the rule with its uuid. Audited. Gated by rule:create. rule:create counts only from a grant over the whole install.
  * @summary Create a system calc rule
  */
 export const createSystemCalcRule = async (createSystemCalcRuleInputBody: NonReadonly<CreateSystemCalcRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createSystemCalcRuleResponse> => {
@@ -30406,7 +30408,7 @@ export const getDeleteSystemCalcRuleUrl = (namespace: string,
 }
 
 /**
- * Removes an operator rule with its bindings and its pending work; the samples it wrote keep its name and version in their lineage. An official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed.
+ * Removes an operator rule with its bindings and its pending work; the samples it wrote keep its name and version in their lineage. An official rule is read-only (409). Audited. Gated by rule:delete. rule:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Delete a system calc rule
  */
 export const deleteSystemCalcRule = async (namespace: string,
@@ -30498,7 +30500,7 @@ export const getUpdateSystemCalcRuleUrl = (namespace: string,
 }
 
 /**
- * Patches a rule (an absent field is unchanged), bumping its version; a patch that changes nothing writes nothing. What changed is checked as on create: changed inputs, reduce or output recompile, a changed output must be one no collection writes, and an enabled rule may not close a cycle, nor share its output key with another enabled rule where their bindings could meet on one system (a 422 naming that rule). A changed rule must still fit every binding: changed inputs a binding's point does not report, or an override whose reduce no longer compiles, is a 422 naming the binding when the caller reads the system it is on, and no binding otherwise. Enabling a disabled rule recompiles it and checks both, so a rule carrying calc_error cannot be enabled (422). Every system its bindings reach computes again at the new version. Its reduce reads the members of every system it is bound to, now and later, so writing its inputs or reduce also takes component:read on an all-scope grant (else a 403), as an overriding reduce on a standard binding does. Official rules are read-only (409). Audited. Gated by rule:update, with an all-scope grant.
+ * Patches a rule (an absent field is unchanged), bumping its version; a patch that changes nothing writes nothing. What changed is checked as on create: changed inputs, reduce or output recompile, a changed output must be one no collection writes, and an enabled rule may not close a cycle, nor share its output key with another enabled rule where their bindings could meet on one system (a 422 naming that rule). A changed rule must still fit every binding: changed inputs a binding's point does not report, or an override whose reduce no longer compiles, is a 422 naming the binding when the caller reads the system it is on, and no binding otherwise. Enabling a disabled rule recompiles it and checks both, so a rule carrying calc_error cannot be enabled (422). Every system its bindings reach computes again at the new version. Its reduce reads the members of every system it is bound to, now and later, so writing its inputs or reduce also takes component:read on an all-scope grant (else a 403), as an overriding reduce on a standard binding does. Official rules are read-only (409). Audited. Gated by rule:update. rule:update counts only from a grant over the whole install.
  * @summary Update a system calc rule
  */
 export const updateSystemCalcRule = async (namespace: string,
@@ -30589,7 +30591,7 @@ export const getCreateSystemCalcRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Binds a rule to exactly one point: a standard (every system of it) or a system, with any overrides of its enabled and its reduce there. The rule must fit the point: a rule reading its members' keys needs slots for members to fill, declared by the standard (for a system, on it or its standard), else a 422 naming the key. An enabled rule may not share its output key with another enabled rule where their bindings could meet on one system: two rules writing one key split it by standard or by system, never both (a 422 naming the other rule). A second binding of the rule to one point is a 409. Every system the binding reaches computes on the next tick over the values already stored; one reached through both its standard and its own binding computes once. An overriding reduce compiles as the rule's own does (a 422 at body.reduce.expr), and one reading a variable takes variable:read over where it computes. An overriding reduce reads every member's keys, so it also takes component:read over the members it reads, else a 403: every member of the system on a system binding, an all-scope grant on a standard binding (every member of every system built to it, now and later). Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant.
+ * Binds a rule to exactly one point: a standard (every system of it) or a system, with any overrides of its enabled and its reduce there. The rule must fit the point: a rule reading its members' keys needs slots for members to fill, declared by the standard (for a system, on it or its standard), else a 422 naming the key. An enabled rule may not share its output key with another enabled rule where their bindings could meet on one system: two rules writing one key split it by standard or by system, never both (a 422 naming the other rule). A second binding of the rule to one point is a 409. Every system the binding reaches computes on the next tick over the values already stored; one reached through both its standard and its own binding computes once. An overriding reduce compiles as the rule's own does (a 422 at body.reduce.expr), and one reading a variable takes variable:read over where it computes. An overriding reduce reads every member's keys, so it also takes component:read over the members it reads, else a 403: every member of the system on a system binding, an all-scope grant on a standard binding (every member of every system built to it, now and later). Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant. standard:update counts only from a grant over the whole install.
  * @summary Bind a system calc rule
  */
 export const createSystemCalcRuleBinding = async (namespace: string,
@@ -30635,7 +30637,7 @@ export const getDeleteSystemCalcRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a system still reached through its other point computes again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding. Hard delete: the row is removed.
+ * Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a system still reached through its other point computes again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding. standard:update counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Unbind a system calc rule
  */
 export const deleteSystemCalcRuleBinding = async (namespace: string,
@@ -30683,7 +30685,7 @@ export const getUpdateSystemCalcRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Patches a binding's overrides: an absent field is unchanged, null (for the reduce, null or an empty object {}) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every system the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An overriding reduce reads every member's keys, so it also takes component:read over the members it reads, else a 403: every member of the system on a system binding, an all-scope grant on a standard binding (every member of every system built to it, now and later). An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding.
+ * Patches a binding's overrides: an absent field is unchanged, null (for the reduce, null or an empty object {}) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every system the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An overriding reduce reads every member's keys, so it also takes component:read over the members it reads, else a 403: every member of the system on a system binding, an all-scope grant on a standard binding (every member of every system built to it, now and later). An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding. standard:update counts only from a grant over the whole install.
  * @summary Override a system calc rule where it is bound
  */
 export const updateSystemCalcRuleBinding = async (namespace: string,
@@ -30784,7 +30786,7 @@ export const getRenameSystemCalcRuleUrl = (namespace: string,
 }
 
 /**
- * Moves an operator rule's name, the address an operator types. A separate act from an update, because it breaks bookmarks and integration config outside this system; inside it nothing breaks, since the audit rows and the bindings hold the rule's uuid and the key graph is of keys, not rule names. Not a material change: no version bump. An official rule keeps its name (409), a taken name is a 409, an illegal or uuid-shaped one a 422. Returns the rule with its uuid. Audited. Gated by rule:update, with an all-scope grant.
+ * Moves an operator rule's name, the address an operator types. A separate act from an update, because it breaks bookmarks and integration config outside this system; inside it nothing breaks, since the audit rows and the bindings hold the rule's uuid and the key graph is of keys, not rule names. Not a material change: no version bump. An official rule keeps its name (409), a taken name is a 409, an illegal or uuid-shaped one a 422. Returns the rule with its uuid. Audited. Gated by rule:update. rule:update counts only from a grant over the whole install.
  * @summary Rename a system calc rule
  */
 export const renameSystemCalcRule = async (namespace: string,
@@ -30914,7 +30916,7 @@ export const getCreateSystemEventRuleUrl = () => {
 }
 
 /**
- * Authors an evaluation over a standard's slots together, compiled at save against the slots it names and the catalog: slot.<name>["<key>"] reads a member's current value of a property or metric by its exact name, slot.<name>["<key>"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A key the catalog does not hold, or an expression that does not compile, is a 422 naming the field, line and column. It names the event type it writes on the system when it fires (required) and, optionally, when it clears; with a severity it also opens the system's alarm while it is fired, and without one it writes its events alone. A new rule is bound nowhere unless the body names a standard or a system to bind it to in the same write, as every rule kind's create may: bind it to a standard or a system (POST /system-event-rules/{namespace}/{name}/bindings) for it to evaluate. A name already taken is a 409. Its criteria evaluate over the members of every system it is bound to, now and later, so writing them also takes component:read and, for the child systems that fill slots, system:read, each on an all-scope grant (else a 403), as an override on a standard binding does; the same-write bind takes what the bind takes (at the platform, rule:update and system:update on all-scope grants). Audited. Gated by rule:create, with an all-scope grant.
+ * Authors an evaluation over a standard's slots together, compiled at save against the slots it names and the catalog: slot.<name>["<key>"] reads a member's current value of a property or metric by its exact name, slot.<name>["<key>"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A key the catalog does not hold, or an expression that does not compile, is a 422 naming the field, line and column. It names the event type it writes on the system when it fires (required) and, optionally, when it clears; with a severity it also opens the system's alarm while it is fired, and without one it writes its events alone. A new rule is bound nowhere unless the body names a standard or a system to bind it to in the same write, as every rule kind's create may: bind it to a standard or a system (POST /system-event-rules/{namespace}/{name}/bindings) for it to evaluate. A name already taken is a 409. Its criteria evaluate over the members of every system it is bound to, now and later, so writing them also takes component:read and, for the child systems that fill slots, system:read, each on an all-scope grant (else a 403), as an override on a standard binding does; the same-write bind takes what the bind takes (at the platform, rule:update and system:update on all-scope grants). Audited. Gated by rule:create. rule:create counts only from a grant over the whole install.
  * @summary Create a system event rule
  */
 export const createSystemEventRule = async (createSystemEventRuleInputBody: NonReadonly<CreateSystemEventRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createSystemEventRuleResponse> => {
@@ -30957,7 +30959,7 @@ export const getDeleteSystemEventRuleUrl = (namespace: string,
 }
 
 /**
- * Removes an operator's rule and its bindings, ending what it holds first (its firings and its open alarms, reason rule). An official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed.
+ * Removes an operator's rule and its bindings, ending what it holds first (its firings and its open alarms, reason rule). An official rule is read-only (409). Audited. Gated by rule:delete. rule:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Delete a system event rule
  */
 export const deleteSystemEventRule = async (namespace: string,
@@ -31049,7 +31051,7 @@ export const getUpdateSystemEventRuleUrl = (namespace: string,
 }
 
 /**
- * Changes the fields the body carries. A changed criteria is held to every binding of the rule: a standard it is bound to (or a bound system's standard) that does not declare a slot the criteria read, or a binding whose overriding criteria no longer compile beside it, refuses the edit with a 422 naming the binding when the caller reads the system it is on (a standard's to any rule editor), and no binding otherwise. Every system the rule reaches or holds anything on is evaluated again in place, as a component event rule's edit is: a firing whose condition still holds under the edit keeps its open alarm, one that no longer holds clears as resolved on the next evaluation, a severity turned off resolves the open alarms and keeps the firings, one turned on opens an alarm for each firing (neither writes an event), and a change from one level to another leaves an open alarm at the level it was raised at. Disabling it ends what it holds (its firings, each with its clear event, and its open alarms, reason rule). A changed criteria also takes component:read and system:read on all-scope grants (else a 403), as on create. An official rule is read-only (409). Audited. Gated by rule:update, with an all-scope grant.
+ * Changes the fields the body carries. A changed criteria is held to every binding of the rule: a standard it is bound to (or a bound system's standard) that does not declare a slot the criteria read, or a binding whose overriding criteria no longer compile beside it, refuses the edit with a 422 naming the binding when the caller reads the system it is on (a standard's to any rule editor), and no binding otherwise. Every system the rule reaches or holds anything on is evaluated again in place, as a component event rule's edit is: a firing whose condition still holds under the edit keeps its open alarm, one that no longer holds clears as resolved on the next evaluation, a severity turned off resolves the open alarms and keeps the firings, one turned on opens an alarm for each firing (neither writes an event), and a change from one level to another leaves an open alarm at the level it was raised at. Disabling it ends what it holds (its firings, each with its clear event, and its open alarms, reason rule). A changed criteria also takes component:read and system:read on all-scope grants (else a 403), as on create. An official rule is read-only (409). Audited. Gated by rule:update. rule:update counts only from a grant over the whole install.
  * @summary Update a system event rule
  */
 export const updateSystemEventRule = async (namespace: string,
@@ -31140,7 +31142,7 @@ export const getCreateSystemEventRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Binds a rule to exactly one point: the platform (every system, now and later), a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own slots, its standard's and its own) must declare every slot the criteria in force there read, else a 422 naming the slot; criteria in force at the platform may name no slot (they read each and system), else a 422. A platform binding takes rule:update, system:update, system:read and component:read on all-scope grants. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next tick, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant, since it reaches systems past any one scope. An overriding criteria is an evaluation over the members it reads, so it also takes component:read over the components and system:read over the child systems among them, else a 403: on a system binding over every one filling a slot it reads, on a standard binding (every member of every system built to it, now and later) all-scope grants.
+ * Binds a rule to exactly one point: the platform (every system, now and later), a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own slots, its standard's and its own) must declare every slot the criteria in force there read, else a 422 naming the slot; criteria in force at the platform may name no slot (they read each and system), else a 422. A platform binding takes rule:update, system:update, system:read and component:read on all-scope grants. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next tick, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant, since it reaches systems past any one scope. An overriding criteria is an evaluation over the members it reads, so it also takes component:read over the components and system:read over the child systems among them, else a 403: on a system binding over every one filling a slot it reads, on a standard binding (every member of every system built to it, now and later) all-scope grants. standard:update counts only from a grant over the whole install. rule:update counts only from a grant over the whole install.
  * @summary Bind a system event rule
  */
 export const createSystemEventRuleBinding = async (namespace: string,
@@ -31186,7 +31188,7 @@ export const getDeleteSystemEventRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, system:update scoped to the system, or, for the platform binding, rule:update and system:update on all-scope grants. Hard delete: the row is removed.
+ * Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, system:update scoped to the system, or, for the platform binding, rule:update and system:update on all-scope grants. standard:update counts only from a grant over the whole install. rule:update counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Unbind a system event rule
  */
 export const deleteSystemEventRuleBinding = async (namespace: string,
@@ -31234,7 +31236,7 @@ export const getUpdateSystemEventRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Patches a binding's overrides: an absent field is unchanged, null inherits the rule's value again, and a value overrides it. Overriding criteria are held to the binding's standard, as at bind (a 422 names the slot, or the criteria, line and column). Every system the binding reaches is evaluated again in place, as the rule's own edit is: where an override disables the rule, what it held there ends (each firing with its clear event, each alarm with reason rule); otherwise a firing whose condition still holds keeps its open alarm, one that no longer holds clears as resolved, and a severity turned off or on carries to the firings without an event. An official rule's binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, system:update scoped to the system, or, for the platform binding, rule:update and system:update on all-scope grants; an overriding criteria also takes component:read over the components and system:read over the child systems it reads, else a 403: on a system binding every one filling a slot it reads, on a standard binding all-scope grants.
+ * Patches a binding's overrides: an absent field is unchanged, null inherits the rule's value again, and a value overrides it. Overriding criteria are held to the binding's standard, as at bind (a 422 names the slot, or the criteria, line and column). Every system the binding reaches is evaluated again in place, as the rule's own edit is: where an override disables the rule, what it held there ends (each firing with its clear event, each alarm with reason rule); otherwise a firing whose condition still holds keeps its open alarm, one that no longer holds clears as resolved, and a severity turned off or on carries to the firings without an event. An official rule's binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, system:update scoped to the system, or, for the platform binding, rule:update and system:update on all-scope grants; an overriding criteria also takes component:read over the components and system:read over the child systems it reads, else a 403: on a system binding every one filling a slot it reads, on a standard binding all-scope grants. standard:update counts only from a grant over the whole install. rule:update counts only from a grant over the whole install.
  * @summary Override a system event rule where it is bound
  */
 export const updateSystemEventRuleBinding = async (namespace: string,
@@ -31326,7 +31328,7 @@ export const getRenameSystemEventRuleUrl = (namespace: string,
 }
 
 /**
- * Moves an operator rule's name, the address an operator types, as every rule kind's rename does. A separate act from an update, because it breaks bookmarks and integration config outside this system; inside it nothing breaks, since every reference holds the rule's uuid (its bindings, firings, streaks and alarms), and another rule's explains, which names rules by name, follows the new one. Not an edit of what the rule evaluates: no version bump, streaks keep running and firings and alarms stay. An event keeps the name it was written under; the rule's next events carry the new one. An official rule keeps its name (409), a taken name is a 409, an illegal or uuid-shaped one a 422. Returns the rule with its uuid. Audited. Gated by rule:update, with an all-scope grant.
+ * Moves an operator rule's name, the address an operator types, as every rule kind's rename does. A separate act from an update, because it breaks bookmarks and integration config outside this system; inside it nothing breaks, since every reference holds the rule's uuid (its bindings, firings, streaks and alarms), and another rule's explains, which names rules by name, follows the new one. Not an edit of what the rule evaluates: no version bump, streaks keep running and firings and alarms stay. An event keeps the name it was written under; the rule's next events carry the new one. An official rule keeps its name (409), a taken name is a 409, an illegal or uuid-shaped one a 422. Returns the rule with its uuid. Audited. Gated by rule:update. rule:update counts only from a grant over the whole install.
  * @summary Rename a system event rule
  */
 export const renameSystemEventRule = async (namespace: string,
@@ -31456,7 +31458,7 @@ export const getCreateSystemTypeUrl = () => {
 }
 
 /**
- * Creates a custom (non-official) system_type, optionally under a parent and optionally with the label_rule systems of that type get. A root type must carry a stem, since it has no ancestor to inherit one from. An unparseable label_rule is a 422. Gated by system_type:create.
+ * Creates a custom (non-official) system_type, optionally under a parent and optionally with the label_rule systems of that type get. A root type must carry a stem, since it has no ancestor to inherit one from. An unparseable label_rule is a 422. Gated by system_type:create. system_type:create counts only from a grant over the whole install.
  * @summary Create a system type
  */
 export const createSystemType = async (createSystemTypeInputBody: NonReadonly<CreateSystemTypeInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createSystemTypeResponse> => {
@@ -31499,7 +31501,7 @@ export const getDeleteSystemTypeUrl = (namespace: string,
 }
 
 /**
- * Deletes a custom system_type, refused if official (422), still a parent of another system_type (409), or still classifying a system (409). Gated by system_type:delete. Hard delete: the row is removed.
+ * Deletes a custom system_type, refused if official (422), still a parent of another system_type (409), or still classifying a system (409). Gated by system_type:delete. system_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Delete a system type
  */
 export const deleteSystemType = async (namespace: string,
@@ -31545,7 +31547,7 @@ export const getUpdateSystemTypeUrl = (namespace: string,
 }
 
 /**
- * Patches a custom system_type's label, stem, icon, abbrev, or label_rule. An unparseable label_rule is a 422 at rule-edit time, never a broken row at create time, and setting one restamps nothing on its own: apply it with /systems:recomputeLabels after seeing the blast radius with :previewLabels. Official types are read-only (422). Gated by system_type:update.
+ * Patches a custom system_type's label, stem, icon, abbrev, or label_rule. An unparseable label_rule is a 422 at rule-edit time, never a broken row at create time, and setting one restamps nothing on its own: apply it with /systems:recomputeLabels after seeing the blast radius with :previewLabels. Official types are read-only (422). Gated by system_type:update. system_type:update counts only from a grant over the whole install.
  * @summary Update a system type
  */
 export const updateSystemType = async (namespace: string,
@@ -33816,7 +33818,7 @@ export const getCreateTagUrl = () => {
 }
 
 /**
- * Adds a key to the governed vocabulary. The name is normalized (a lowercase identifier); the optional label is what an operator reads instead. Gated by tag:create (all-scope, an admin action).
+ * Adds a key to the governed vocabulary. The name is normalized (a lowercase identifier); the optional label is what an operator reads instead. Gated by tag:create. tag:create counts only from a grant over the whole install.
  * @summary Mint a tag key
  */
 export const createTag = async (createTagInputBody: NonReadonly<CreateTagInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createTagResponse> => {
@@ -33858,7 +33860,7 @@ export const getDeleteTagUrl = (name: string,) => {
 }
 
 /**
- * Removes a key from the vocabulary, cascading its bindings. Gated by tag:delete (all-scope). Hard delete: the row is removed.
+ * Removes a key from the vocabulary, cascading its bindings. Gated by tag:delete. tag:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Delete a tag key
  */
 export const deleteTag = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteTagResponse> => {
@@ -33902,7 +33904,7 @@ export const getUpdateTagUrl = (name: string,) => {
 }
 
 /**
- * Patches a key's label and governance fields; the name is fixed. The fields present in the body change and the rest are left alone; an empty list or string clears. Gated by tag:update (all-scope).
+ * Patches a key's label and governance fields; the name is fixed. The fields present in the body change and the rest are left alone; an empty list or string clears. Gated by tag:update. tag:update counts only from a grant over the whole install.
  * @summary Update a tag key
  */
 export const updateTag = async (name: string,
@@ -33945,7 +33947,7 @@ export const getClearPlatformTagUrl = (name: string,) => {
 }
 
 /**
- * Removes the platform-tier binding for a key. Gated by tag:update (all-scope) and platform:update. platform:update counts only from a grant over the whole install.
+ * Removes the platform-tier binding for a key. Gated by tag:update and platform:update. tag:update counts only from a grant over the whole install. platform:update counts only from a grant over the whole install.
  * @summary Clear a platform tag value
  */
 export const clearPlatformTag = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<clearPlatformTagResponse> => {
@@ -33989,7 +33991,7 @@ export const getSetPlatformTagUrl = (name: string,) => {
 }
 
 /**
- * Binds an install-wide default value for a key at the platform tier. Gated by tag:update (all-scope) and platform:update. platform:update counts only from a grant over the whole install.
+ * Binds an install-wide default value for a key at the platform tier. Gated by tag:update and platform:update. tag:update counts only from a grant over the whole install. platform:update counts only from a grant over the whole install.
  * @summary Set a platform tag value
  */
 export const setPlatformTag = async (name: string,
@@ -36417,7 +36419,7 @@ export const getCreateVendorUrl = () => {
 }
 
 /**
- * Creates a custom (non-official) vendor. Gated by vendor:create.
+ * Creates a custom (non-official) vendor. Gated by vendor:create. vendor:create counts only from a grant over the whole install.
  * @summary Create a vendor
  */
 export const createVendor = async (createVendorInputBody: NonReadonly<CreateVendorInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createVendorResponse> => {
@@ -36460,7 +36462,7 @@ export const getDeleteVendorUrl = (namespace: string,
 }
 
 /**
- * Deletes a custom vendor, refused if official (422). Gated by vendor:delete. Hard delete: the row is removed.
+ * Deletes a custom vendor, refused if official (422). Gated by vendor:delete. vendor:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Delete a vendor
  */
 export const deleteVendor = async (namespace: string,
@@ -36552,7 +36554,7 @@ export const getUpdateVendorUrl = (namespace: string,
 }
 
 /**
- * Patches a custom vendor's label, kind, icon, support_phone, or website. Official vendors are read-only (422). Gated by vendor:update.
+ * Patches a custom vendor's label, kind, icon, support_phone, or website. Official vendors are read-only (422). Gated by vendor:update. vendor:update counts only from a grant over the whole install.
  * @summary Update a vendor
  */
 export const updateVendor = async (namespace: string,
@@ -36597,7 +36599,7 @@ export const getRenameVendorUrl = (namespace: string,
 }
 
 /**
- * Moves a custom vendor's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official vendor keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by vendor:rename.
+ * Moves a custom vendor's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official vendor keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by vendor:rename. vendor:rename counts only from a grant over the whole install.
  * @summary Rename a vendor
  */
 export const renameVendor = async (namespace: string,

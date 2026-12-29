@@ -96,6 +96,7 @@ func TestWriterClassOnTheWire(t *testing.T) {
 		"/metric-types/builtin/uptime":               "collected",
 		"/event-types/builtin/call-started":          "collected",
 		"/event-types/builtin/command-issued":        "command-lifecycle",
+		"/event-types/builtin/alarm-raised":          "alarm-lifecycle",
 		"/property-types/builtin/endpoint-rejection": "outpost-probe",
 	} {
 		var body struct {

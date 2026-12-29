@@ -18,18 +18,24 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// platformWrite is one route that changes something for the whole install, read
-// from the generated spec, so a new one is tested without a list to keep.
-type platformWrite struct {
+// specRoute is one route as the generated spec publishes it, so a test over
+// routes covers a new one without a list to keep.
+type specRoute struct {
 	id, method, path string
-	perm             string // the platform permission it asks for
 	params           []string
 	body             map[string]any // a body sampled from its schema, nil when it takes none
+	// The four permission stamps, empty where the route has none.
+	own, platform, conditional, alternate string
 }
 
-// platformWrites lists every route whose stamps ask for a platform right that is
-// not a read: as its second permission, or as the route's own.
-func platformWrites(t *testing.T, gw storage.Gateway) []platformWrite {
+// platformWrite is one route that changes something for the whole install.
+type platformWrite struct {
+	specRoute
+	perm string // the platform permission it asks for
+}
+
+// specRoutes reads every route from the generated spec, in name order.
+func specRoutes(t *testing.T, gw storage.Gateway) []specRoute {
 	t.Helper()
 	raw, err := api.OpenAPIJSON(gw)
 	if err != nil {
@@ -47,10 +53,8 @@ func platformWrites(t *testing.T, gw storage.Gateway) []platformWrite {
 					Schema map[string]any `json:"schema"`
 				} `json:"content"`
 			} `json:"requestBody"`
-			Permission         string `json:"x-omniglass-permission"`
-			PlatformPermission string `json:"x-omniglass-platform-permission"`
-			// The two stamps a platform write must not use: neither runs the
-			// whole-install rule.
+			Permission            string `json:"x-omniglass-permission"`
+			PlatformPermission    string `json:"x-omniglass-platform-permission"`
 			ConditionalPermission string `json:"x-omniglass-conditional-permission"`
 			AlternatePermission   string `json:"x-omniglass-alternate-permission"`
 		} `json:"paths"`
@@ -61,38 +65,51 @@ func platformWrites(t *testing.T, gw storage.Gateway) []platformWrite {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatalf("parse openapi: %v", err)
 	}
-	var out []platformWrite
-	isWrite := func(perm string) bool {
-		return strings.HasPrefix(perm, "platform:") && perm != "platform:read"
-	}
+	var out []specRoute
 	for path, methods := range doc.Paths {
 		for method, op := range methods {
-			if isWrite(op.ConditionalPermission) || isWrite(op.AlternatePermission) || (op.AlternatePermission != "" && isWrite(op.Permission)) {
-				t.Errorf("%s asks for a platform write with conditionalGated or gatedEither: declare it with platformGated, or as the route's own permission with gated", op.OperationID)
-			}
-			perm := op.PlatformPermission
-			if perm == "" {
-				perm = op.Permission
-			}
-			if !isWrite(perm) {
-				continue
-			}
-			w := platformWrite{id: op.OperationID, method: strings.ToUpper(method), path: path, perm: perm}
+			r := specRoute{id: op.OperationID, method: strings.ToUpper(method), path: path,
+				own: op.Permission, platform: op.PlatformPermission, conditional: op.ConditionalPermission, alternate: op.AlternatePermission}
 			for _, p := range op.Parameters {
 				if p.In == "path" {
-					w.params = append(w.params, p.Name)
+					r.params = append(r.params, p.Name)
 				}
 			}
 			for _, c := range op.RequestBody.Content {
-				w.body, _ = sampleValue(doc.Components.Schemas, c.Schema).(map[string]any)
-				if w.body == nil {
-					w.body = map[string]any{}
+				r.body, _ = sampleValue(doc.Components.Schemas, c.Schema).(map[string]any)
+				if r.body == nil {
+					r.body = map[string]any{}
 				}
 			}
-			out = append(out, w)
+			out = append(out, r)
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].id < out[j].id })
+	return out
+}
+
+// platformWrites lists every route whose stamps ask for a platform right that is
+// not a read: as its second permission, or as the route's own.
+func platformWrites(t *testing.T, gw storage.Gateway) []platformWrite {
+	t.Helper()
+	isWrite := func(perm string) bool {
+		return strings.HasPrefix(perm, "platform:") && perm != "platform:read"
+	}
+	var out []platformWrite
+	for _, r := range specRoutes(t, gw) {
+		// The two stamps a platform write must not use: neither runs the
+		// whole-install rule for a platform right.
+		if isWrite(r.conditional) || isWrite(r.alternate) || (r.alternate != "" && isWrite(r.own)) {
+			t.Errorf("%s asks for a platform write with conditionalGated or gatedEither: declare it with platformGated, or as the route's own permission with gated", r.id)
+		}
+		perm := r.platform
+		if perm == "" {
+			perm = r.own
+		}
+		if isWrite(perm) {
+			out = append(out, platformWrite{specRoute: r, perm: perm})
+		}
+	}
 	return out
 }
 
@@ -307,7 +324,9 @@ func TestPlatformWriteNeedsAWholeInstallGrant(t *testing.T) {
 				case rowHidden && code == http.StatusNotFound:
 				case code != http.StatusForbidden:
 					t.Errorf("%s %s = %d, want 403: %s counts only from a grant over the whole install (body %s)", w.method, path, code, w.perm, out)
-				case !strings.Contains(string(out), "a grant over the whole install") || !strings.Contains(string(out), w.perm):
+				// A route on a shared list refuses its own permission first, by
+				// the same rule (shared_list_scope_e2e_test.go).
+				case !strings.Contains(string(out), "a grant over the whole install") || !(strings.Contains(string(out), w.perm) || strings.Contains(string(out), w.own)):
 					t.Errorf("%s %s refusal = %s, want it to name %s and a grant over the whole install", w.method, path, out, w.perm)
 				}
 				for table, sum := range tableDigests(t, ctx, dsn) {

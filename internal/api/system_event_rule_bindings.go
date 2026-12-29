@@ -226,15 +226,13 @@ func (a *authenticator) systemBindingGate(ctx context.Context, point string) err
 	// all-scope grant (the Gateway also holds it to an all-scope
 	// component:read).
 	if point == "platform" {
-		for _, resource := range []string{"system", "rule"} {
-			if !a.scopeFor(ctx, resource, "update").All {
-				return huma.Error403Forbidden("binding a system event rule at the platform reaches every system, so it takes " + resource + ":update on an all-scope grant")
-			}
+		if !a.scopeFor(ctx, "system", "update").All {
+			return huma.Error403Forbidden("binding a system event rule at the platform reaches every system, so it takes system:update on an all-scope grant")
 		}
-		return nil
+		return a.requireAt(ctx, "binding a system event rule at the platform takes rule:update", "rule", "update")
 	}
-	if !a.allows(ctx, point, "update") {
-		return huma.Error403Forbidden("binding a system event rule to a " + point + " takes " + point + ":update")
+	if err := a.requireAt(ctx, "binding a system event rule to a "+point+" takes "+point+":update", point, "update"); err != nil {
+		return err
 	}
 	// A standard binding reaches every system built to it, wherever it
 	// sits, so it takes an all-scope grant (the Gateway holds the same line).

@@ -661,7 +661,7 @@ var catalog = []tooldef.Def{
 	{
 		Name:        "create-driver",
 		Title:       "Create a driver",
-		Description: "Creates a custom (non-official) driver. Gated by driver:create.",
+		Description: "Creates a custom (non-official) driver. Gated by driver:create. driver:create counts only from a grant over the whole install.",
 		Method:      "POST",
 		Path:        "/drivers",
 		Permission:  "driver:create",
@@ -685,7 +685,7 @@ var catalog = []tooldef.Def{
 	{
 		Name:        "update-driver",
 		Title:       "Update a driver",
-		Description: "Patches a custom driver's label, version or spec. Official drivers are read-only (422). A spec edit that changes the driver's collector moves its endpoints, and takes secret:bind on the secrets they carry (403 without it). Gated by driver:update.",
+		Description: "Patches a custom driver's label, version or spec. Official drivers are read-only (422). A spec edit that changes the driver's collector moves its endpoints, and takes secret:bind on the secrets they carry (403 without it). Gated by driver:update. driver:update counts only from a grant over the whole install.",
 		Method:      "PATCH",
 		Path:        "/drivers/{namespace}/{id}",
 		Permission:  "driver:update",
@@ -1212,7 +1212,7 @@ var catalog = []tooldef.Def{
 	{
 		Name:        "create-standard-from-template",
 		Title:       "Create a standard from a template",
-		Description: "Writes one standard of your own (official false) from a standard template in the catalog: its slots, choices, property and metric contract lines and map, in one transaction, audited once as a create carrying the template it came from (from_template). In the same transaction it writes the template's system event rules into the system event rule catalog (a rule an earlier template already wrote, the same in every field, is reused; one that differs gets its own name, <standard>-<rule>) and binds each to the new standard, each write audited: what POST /system-event-rules and its bindings route would write, so a template that carries rules also takes what they take, rule:create on an all-scope grant and the standard binding's rule:read, standard:update and all-scope system:update (else a 403 and nothing is written); a template with none takes standard:create alone. Nothing points back at the template, so a later release can change the template without touching your standard, and your standard renames, edits and deletes like any you created. The name is the template's unless you give one; a taken name is a 409, so creating from the same template again needs a second name. A variant is created only once you hold the standard it hangs off (the parent you name, or yours named for the template's parent), else a 422 naming the template to create from first. An unknown template is a 404. Gated by standard:create, and by the rule writes when the template carries rules.",
+		Description: "Writes one standard of your own (official false) from a standard template in the catalog: its slots, choices, property and metric contract lines and map, in one transaction, audited once as a create carrying the template it came from (from_template). In the same transaction it writes the template's system event rules into the system event rule catalog (a rule an earlier template already wrote, the same in every field, is reused; one that differs gets its own name, <standard>-<rule>) and binds each to the new standard, each write audited: what POST /system-event-rules and its bindings route would write, so a template that carries rules also takes what they take, rule:create on an all-scope grant and the standard binding's rule:read, standard:update and all-scope system:update (else a 403 and nothing is written); a template with none takes standard:create alone. Nothing points back at the template, so a later release can change the template without touching your standard, and your standard renames, edits and deletes like any you created. The name is the template's unless you give one; a taken name is a 409, so creating from the same template again needs a second name. A variant is created only once you hold the standard it hangs off (the parent you name, or yours named for the template's parent), else a 422 naming the template to create from first. An unknown template is a 404. Gated by standard:create, and by the rule writes when the template carries rules. standard:create counts only from a grant over the whole install.",
 		Method:      "POST",
 		Path:        "/standards:createFromTemplate",
 		Permission:  "standard:create",
