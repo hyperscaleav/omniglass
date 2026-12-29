@@ -1,3 +1,4 @@
+import { followServer } from "../lib/follow_server";
 import { For, Show, createEffect, createMemo, createSignal, useContext } from "solid-js";
 import { hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
@@ -51,22 +52,17 @@ function RuleEditForm(p: { std: { namespace: string; id: string }; rule: Standar
   // binding overrides here, and sends only what the author changed.
   const catalog = useRead(catalogRuleQuery, () => [p.rule.rule_namespace, p.rule.name] as const);
   const [draft, setDraft] = createSignal<RuleDraft | null>(null);
-  // The catalog rule the draft was made from, which a save compares with (#4182).
-  let opened: typeof catalog.data;
-  createEffect(
-    () => (draft() === null ? catalog.data : undefined),
-    (c) => {
-      if (c) {
-        opened = c;
-        setDraft(draftOf(c));
-      }
-    },
-  );
+  const form = followServer({
+    row: () => catalog.data,
+    draftOf,
+    draft: () => draft() ?? undefined,
+    load: setDraft,
+  });
   const [err, setErr] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
   async function save() {
     const d = draft();
-    const c = opened;
+    const c = form.base;
     if (!d || !c) return;
     const spec = specOf(d);
     if (typeof spec === "string") { setErr(spec); return; }

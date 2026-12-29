@@ -1,5 +1,5 @@
 import RuleSeverity from "./RuleSeverity";
-import { For, Show, createMemo, createSignal, createUniqueId } from "solid-js";
+import { For, Show, createMemo, createSignal, createUniqueId, untrack } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
@@ -331,7 +331,9 @@ function RuleRow(
       <Show when={p.rule.problem}>
         {(m) => <div role="alert" class="alert alert-warning alert-soft py-1 text-xs"><span>Does not compile here, so it evaluates nothing: {m()}</span></div>}
       </Show>
-      {p.rowExtra?.(p.rule)}
+      {/* Built once for the row: a form opened here holds what was typed, and
+          every read of the rules hands back a new row object (#4239). */}
+      {untrack(() => p.rowExtra?.(p.rule))}
       <Show when={open()}>
         <div id={panelId} class="flex flex-col gap-3 rounded-box bg-base-200/60 p-2.5">
           <Eyebrow

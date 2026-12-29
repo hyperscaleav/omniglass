@@ -1,8 +1,9 @@
 import RuleSeverity from "./RuleSeverity";
 import { hasChanges } from "../lib/changes";
+import { followServer } from "../lib/follow_server";
 import { RULE_FIELD_LABELS } from "../lib/rule_words";
 import SeverityOptions from "./SeverityOptions";
-import { For, Show, createMemo, createSignal, useContext } from "solid-js";
+import { For, Show, createMemo, createSignal, untrack, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
 import { revalidated, useRead } from "../lib/read";
@@ -402,16 +403,34 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
   const refresh = useRefresh();
   const eventTypes = useRead(eventTypesQuery);
   const others = useRead(systemEventRulesQuery);
-  // The rule as the form opened on it, which a save compares with (#4182).
-  let opened = p.rule;
-  const [name, setName] = createSignal(p.rule?.name ?? "");
-  const [draft, setDraft] = createSignal<RuleDraft>(draftOf(opened));
-  const [fireType, setFireType] = createSignal(p.rule?.fire_event_type ?? "rule-fired");
-  const [clearType, setClearType] = createSignal(p.rule ? (p.rule.clear_event_type ?? "") : "rule-cleared");
-  const [explains, setExplains] = createSignal<string[]>(p.rule?.explains ?? []);
+  const fieldsOf = (r?: SystemEventRule) => ({
+    name: r?.name ?? "",
+    draft: draftOf(r),
+    fireType: r?.fire_event_type ?? "rule-fired",
+    clearType: r ? (r.clear_event_type ?? "") : "rule-cleared",
+    explains: r?.explains ?? [],
+  });
+  const first = untrack(() => fieldsOf(p.rule));
+  const [name, setName] = createSignal(first.name);
+  const [draft, setDraft] = createSignal<RuleDraft>(first.draft);
+  const [fireType, setFireType] = createSignal(first.fireType);
+  const [clearType, setClearType] = createSignal(first.clearType);
+  const [explains, setExplains] = createSignal<string[]>(first.explains);
+  const form = followServer({
+    row: () => p.rule,
+    draftOf: fieldsOf,
+    draft: () => ({ name: name(), draft: draft(), fireType: fireType(), clearType: clearType(), explains: explains() }),
+    load: (next) => {
+      setName(next.name);
+      setDraft(next.draft);
+      setFireType(next.fireType);
+      setClearType(next.clearType);
+      setExplains(next.explains);
+    },
+  });
   const [err, setErr] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
-  const nameErr = () => (name().trim() !== p.rule?.name ? entityNameError(name().trim()) : undefined);
+  const nameErr = () => (name().trim() !== form.base?.name ? entityNameError(name().trim()) : undefined);
   // The rules this one may explain: every other system event rule.
   // The ones it explains lead, so what is chosen shows without a scroll.
   const chosenAtOpen = new Set(p.rule?.explains ?? []);
@@ -443,14 +462,14 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
         await p.onSaved(saved);
         return;
       }
-      const was = opened!;
+      const was = form.base!;
       const changed = changedFields(spec, was);
       let saved = was;
       // A rename alone, or nothing at all, sends no PATCH.
       await saves.run(async (step) => {
         if (hasChanges(changed)) saved = await step(updateSystemEventRule(was, changed));
         // What landed is what a retry compares with, should the rename fail.
-        opened = saved;
+        form.base = saved;
         if (to !== was.name) saved = await step(renameSystemEventRule(was, to));
       });
       await refresh();

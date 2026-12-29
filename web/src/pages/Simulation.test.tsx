@@ -1616,3 +1616,30 @@ describe("where a simulated component is (#4029)", () => {
     }
   });
 });
+
+// The product picked and not yet saved stays while the component is read again
+// (#4203).
+describe("the simulated component's product pick (#4203)", () => {
+  const three = { ...componentSim, variants: ["boreal-edge-86", "boreal-edge-55", "boreal-edge-75"] };
+  async function open() {
+    stubFetch({ [`GET /components/${DISPLAY}/simulation`]: three });
+    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
+    const status = await screen.findByTestId("sim-status");
+    const select = () => within(status).getByRole("combobox") as HTMLSelectElement;
+    return { select };
+  }
+
+  it("keeps the pick when someone else changes the product", async () => {
+    const { select } = await open();
+    fireEvent.change(select(), { target: { value: "boreal-edge-86" } });
+    await simSays({ ...three, product: "boreal-edge-75" });
+    expect(select().value).toBe("boreal-edge-86");
+    expect((screen.getByRole("button", { name: "Change" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("follows the stored product when nothing was picked", async () => {
+    const { select } = await open();
+    await simSays({ ...three, product: "boreal-edge-75" });
+    await waitFor(() => expect(select().value).toBe("boreal-edge-75"));
+  });
+});

@@ -143,7 +143,31 @@ export default function PropertiesPanel(
   // calculated value: nothing here to show or edit, so it stands in the
   // Reconciliation panel, which reads these same rows, and not in this one.
   const resolves = (p: EffectiveProperty) => p.from_contract || p.is_set || !!p.source_rule_id;
-  const rows = createMemo<EffectiveProperty[]>(() => (q.data ?? []).filter(resolves));
+  const live = createMemo<EffectiveProperty[]>(() => (q.data ?? []).filter(resolves));
+  // Each row as it stood when the person first changed it, and the ones kept on
+  // screen after someone else cleared them (#4203). Both go with edit mode.
+  const seen = new Map<string, EffectiveProperty>();
+  const kept = new Set<string>();
+  const rows = createMemo<EffectiveProperty[]>(() => {
+    const now = live();
+    if (!props.edit?.editing()) return now;
+    const here = new Set(now.map((p) => p.property_type_name));
+    const gone = [...Object.keys(drafts), ...Object.keys(overriding)].filter((name, i, all) => {
+      const was = seen.get(name);
+      if (here.has(name) || !was || all.indexOf(name) !== i) return false;
+      const on = overriding[name] ?? was.is_set;
+      if (kept.has(name) || (on && (on !== was.is_set || (drafts[name] ?? resolvedStr(was)) !== resolvedStr(was)))) {
+        kept.add(name);
+        return true;
+      }
+      return false;
+    });
+    // Nothing declares or holds it now, so it reads as the owner's own.
+    return [...now, ...gone.map((name) => ({ ...seen.get(name)!, from_contract: false, is_set: false, required: false, set_value: undefined, default_value: undefined, source_rule: undefined, source_rule_id: undefined, value_origin: undefined, reconciliation: undefined }))];
+  });
+  const remember = (p: EffectiveProperty) => {
+    if (!seen.has(p.property_type_name)) seen.set(p.property_type_name, { ...p });
+  };
   const contract = createMemo(() => rows().filter((p) => p.from_contract));
   // A property a calc rule writes that nothing declares (#999, #1018): the
   // owner's value as the rule derived it, not one it set, so it is shown
@@ -189,6 +213,8 @@ export default function PropertiesPanel(
   // staged state so the rows re-seed from the effective values.
   createEffect(editing, (isEditing) => {
     if (!isEditing) {
+      seen.clear();
+      kept.clear();
       setOverriding(() => ({}));
       setDrafts(() => ({}));
       setErrs(() => ({}));
@@ -263,8 +289,9 @@ export default function PropertiesPanel(
         invalid={invalid[p().property_type_name]}
         canToggle={canWrite()}
         canRevert={canWrite()}
-        onToggle={(on) => setOverriding((s) => { s[p().property_type_name] = on; })}
-        onInput={(v) => setDrafts((s) => { s[p().property_type_name] = v; })}
+        onToggle={(on) => { remember(p()); setOverriding((s) => { s[p().property_type_name] = on; }); }}
+        // Typing pins the switch on, so a row someone else clears keeps its input.
+        onInput={(v) => { remember(p()); setOverriding((s) => { s[p().property_type_name] = true; }); setDrafts((s) => { s[p().property_type_name] = v; }); }}
         onDrillIn={props.onOpen ? () => props.onOpen?.(p().property_type_name) : undefined}
         first={first()}
         aside={hasValue(p()) ? <ValueOrigin quiet noRule origin={p().value_origin} /> : undefined}

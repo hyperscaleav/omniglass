@@ -1,3 +1,5 @@
+import { EVENT_RULES_KEY } from "../lib/event_rules";
+import { revalidated } from "../lib/read";
 import { describe, it, expect, afterEach, beforeAll } from "vitest";
 import { readFileSync } from "node:fs";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
@@ -477,7 +479,7 @@ describe("Rules page", () => {
 
   it("opens a rule whose criteria do not compile on the broken side as an expression, and saves it repaired", async () => {
     const reqs = exprRoutes();
-    const door: EventRule = { ...reach, official: false, name: "door-ajar", label: "Door ajar", sample_key: "door-state",
+    const door: EventRule = { ...reach, id: uuidFor("rule-door-ajar"), official: false, name: "door-ajar", label: "Door ajar", sample_key: "door-state",
       fire_criteria: { expr: 'value == "open"' }, clear_criteria: undefined,
       criteria_error: { field: "fire_criteria", line: 1, column: 7, message: "invalid operation: == (mismatched types bool and string)" } };
     await mount(admin, [reach, door]);
@@ -1227,4 +1229,56 @@ describe("an event rule closed while its save is out", () => {
       await waitFor(() => expect(toastTitles()).toEqual([PARTLY]));
     });
   }
+});
+
+// What a person types in the edit drawer stays while the page reads the rules
+// again (#4239): each read hands back new rows, and the form must not be built
+// again from them.
+describe("an event rule's edit drawer while the rules are read again (#4239)", () => {
+  afterEach(() => {
+    extra = {};
+  });
+
+  async function openEdit() {
+    const writes = catchWrites();
+    const { server } = await mount(admin, [reach, hot, stale]);
+    fireEvent.click(screen.getByText("Stale watch"));
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByText("Save rule"));
+    const reread = async (next: EventRule) => {
+      server.set("/event-rules", { event_rules: [reach, hot, next] });
+      await revalidated(EVENT_RULES_KEY);
+      await server.settle();
+    };
+    return { writes, server, reread };
+  }
+  const label = () => screen.getByLabelText("Label") as HTMLInputElement;
+
+  it("keeps what was typed, and Save sends it alone", async () => {
+    const { writes, reread } = await openEdit();
+    const input = label();
+    fireEvent.input(input, { target: { value: "Still watching" } });
+    await reread({ ...stale, open_alarms: 3, description: "changed elsewhere" });
+    expect(label().value).toBe("Still watching");
+    expect(label()).toBe(input);
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0].body).toEqual({ label: "Still watching" });
+  });
+
+  it("shows new server data when nothing was typed", async () => {
+    const { writes, reread } = await openEdit();
+    await reread({ ...stale, label: "Renamed elsewhere" });
+    await waitFor(() => expect(label().value).toBe("Renamed elsewhere"));
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    await blade();
+    expect(writes).toEqual([]);
+  });
+
+  it("keeps the drawer and the typing when someone else renames the rule", async () => {
+    const { reread } = await openEdit();
+    fireEvent.input(label(), { target: { value: "Still watching" } });
+    await reread({ ...stale, name: "stale-watch-2" });
+    expect(label().value).toBe("Still watching");
+  });
 });

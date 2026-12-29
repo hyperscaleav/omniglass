@@ -1,3 +1,5 @@
+import { SYSTEM_EVENT_RULES_KEY } from "../lib/system_event_rules";
+import { revalidated } from "../lib/read";
 import { describe, it, expect } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import Rules from "./Rules";
@@ -345,3 +347,36 @@ describe("saving a system event rule (#4182)", () => {
   });
 });
 
+
+describe("a system event rule's edit drawer while the rules are read again (#4239)", () => {
+  async function openEdit() {
+    await mount(admin, "/event-rules?open=system%3Alocal%2Fno-picture");
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByText("Save rule"));
+  }
+  const label = () => screen.getByPlaceholderText("No picture on the display") as HTMLInputElement;
+  const reread = async (next: SystemEventRule) => {
+    current.set("/system-event-rules", { system_event_rules: [next, ...rules.slice(1)] });
+    await revalidated(SYSTEM_EVENT_RULES_KEY);
+    await current.settle();
+  };
+
+  it("keeps what was typed, and Save sends it alone", async () => {
+    await openEdit();
+    const input = label();
+    fireEvent.input(input, { target: { value: "Blank screen" } });
+    await reread(rule({ firing: 7, description: "changed elsewhere" }));
+    expect(label().value).toBe("Blank screen");
+    expect(label()).toBe(input);
+    calls = [];
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
+    expect(calls.find((c) => c.method === "PATCH")!.body).toEqual({ label: "Blank screen" });
+  });
+
+  it("shows new server data when nothing was typed", async () => {
+    await openEdit();
+    await reread(rule({ label: "Renamed elsewhere" }));
+    await waitFor(() => expect(label().value).toBe("Renamed elsewhere"));
+  });
+});

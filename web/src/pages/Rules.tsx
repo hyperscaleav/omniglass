@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, useContext } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, untrack, useContext } from "solid-js";
 import { hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { RULE_FIELD_LABELS } from "../lib/rule_words";
@@ -103,6 +103,7 @@ import TierFilter from "../components/TierFilter";
 import type { Chip } from "../lib/predicate";
 import { withBase } from "../lib/base";
 import { createFormSave, whenGone } from "../lib/leave_guard";
+import { followServer } from "../lib/follow_server";
 
 // Event rules (Catalog > Event rules, #921): both event rule catalogs on one
 // page (#3329, architect ruling), as Calc rules serves both calc tiers. A row's
@@ -370,7 +371,8 @@ export default function Rules(): JSX.Element {
   ];
 
   return (
-    <RulesUiContext value={{ openEdit: (id) => { blades.close(); setEditing(id); } }}>
+    // Held by uuid, so a rename by someone else does not close the drawer.
+    <RulesUiContext value={{ openEdit: (id) => { blades.close(); setEditing(findRow(all(), id)?.id ?? id); } }}>
       <div class="flex min-h-full flex-col gap-4">
         {/* The list decides once, at its first render, whether a link opens the create form, so it waits for who is signed in. */}
         <Show when={!me.isPending}>
@@ -434,30 +436,30 @@ export default function Rules(): JSX.Element {
           const gone = whenGone();
           return (
             <Drawer open={true} onClose={() => backToBlade(r())} title={<span>Edit {entityLabel(r())}</span>}>
-              {(() => {
-                const row = r();
-                return row.tier === "system"
-                  ? (
-                    <SystemEventRuleForm
-                      mode="edit"
-                      rule={row}
-                      onSaved={async (saved) => {
-                        await revalidated(SYSTEM_EVENT_RULES_KEY);
-                        if (!gone()) backToBlade({ ...saved, tier: "system" });
-                      }}
-                    />
-                  )
-                  : (
-                    <RuleForm
-                      mode="edit"
-                      rule={row}
-                      onSaved={async (saved) => {
-                        await revalidated(EVENT_RULES_KEY);
-                        if (!gone()) backToBlade({ ...saved, tier: "component" });
-                      }}
-                    />
-                  );
-              })()}
+              {/* The form is built once and fed the live row: built from the
+                  row, each read of the rules would empty it (#4239). */}
+              <Show
+                when={r().tier === "system"}
+                fallback={
+                  <RuleForm
+                    mode="edit"
+                    rule={r() as EventRule}
+                    onSaved={async (saved) => {
+                      await revalidated(EVENT_RULES_KEY);
+                      if (!gone()) backToBlade({ ...saved, tier: "component" });
+                    }}
+                  />
+                }
+              >
+                <SystemEventRuleForm
+                  mode="edit"
+                  rule={r() as SystemEventRule}
+                  onSaved={async (saved) => {
+                    await revalidated(SYSTEM_EVENT_RULES_KEY);
+                    if (!gone()) backToBlade({ ...saved, tier: "system" });
+                  }}
+                />
+              </Show>
             </Drawer>
           );
         }}
@@ -909,11 +911,17 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   });
   const [applyTo, setApplyTo] = createSignal<ApplyTo | null>(null);
   const applied = (): ApplyTo => applyTo() ?? applyChoices()[0]?.value ?? "none";
-  // The rule as the drawer opened on it, which a save compares with (#4182).
-  let opened = p.rule;
   const [d, setD] = createStore<RuleDraft>(
-    opened ? draftFromRule(opened) : { ...emptyDraft(), previewAt: p.prefill?.component ? { kind: "component", id: p.prefill.component } : null },
+    untrack<RuleDraft>(() => (p.rule ? draftFromRule(p.rule) : { ...emptyDraft(), previewAt: p.prefill?.component ? { kind: "component", id: p.prefill.component } : null })),
   );
+  // The preview's point is where to look, not part of the rule, so picking one
+  // neither counts as typing nor is lost when the rule is read again.
+  const form = followServer({
+    row: () => p.rule,
+    draftOf: (r) => ({ ...draftFromRule(r), previewAt: null }),
+    draft: () => ({ ...d, previewAt: null }),
+    load: (next) => setD((s) => { Object.assign(s, { ...next, previewAt: s.previewAt }); }),
+  });
   const focus = createFieldFocus();
   let formEl: HTMLFormElement | undefined;
   // The expression editors render a fragment, so no ref reaches them: each is found
@@ -945,7 +953,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
     },
   );
 
-  const draftErrors = createMemo<DraftErrors>(() => validateDraft(d, p.rule?.name));
+  const draftErrors = createMemo<DraftErrors>(() => validateDraft(d, form.base?.name));
   // The server's check of each criterion written as an expression (undefined
   // until a check answers): a source that does not compile refuses the submit.
   const [exprOk, setExprOk] = createStore<{ fire?: boolean; clear?: boolean }>({});
@@ -1096,7 +1104,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         p.onSaved(saved);
         return;
       }
-      const was = opened!;
+      const was = form.base!;
       const to = d.name.trim();
       const body = updateBody(d, was, dataType());
       let saved = was;
@@ -1104,7 +1112,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
       await saves.run(async (step) => {
         if (hasChanges(body)) saved = await step(updateEventRule(was, body));
         // What landed is what a retry compares with, should the rename fail.
-        opened = saved;
+        form.base = saved;
         if (to !== was.name) saved = await step(renameEventRule(was, to));
       });
       await revalidated(EVENT_RULES_KEY);

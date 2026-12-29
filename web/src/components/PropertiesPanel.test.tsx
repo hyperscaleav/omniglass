@@ -1,3 +1,5 @@
+import { ownerPropertiesKeys } from "../lib/component_properties";
+import { revalidated } from "../lib/read";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, fireEvent, within, flush } from "../testing/render";
 import type { JSX } from "@solidjs/web";
@@ -326,5 +328,51 @@ describe("PropertiesPanel on a polled property", () => {
     const row = chainRow(getByText("reported"));
     expect(getByText("reported").className).toContain("badge-primary");
     expect(row.textContent).toContain("SW-8");
+  });
+});
+
+// A value typed for a property nothing declares is still sent when someone
+// else clears the row before Save (#4203).
+describe("PropertiesPanel while the properties are read again (#4203)", () => {
+  async function editing() {
+    const edit = createEditSlot();
+    const m = await mount(seed, edit);
+    edit.begin();
+    flush();
+    const cleared = async () => {
+      m.server.set("/components/{name}/properties", { component: "disp-1", properties: seed.filter((p) => p.property_type_name !== "mount.height_cm") });
+      await revalidated(ownerPropertiesKeys("component", "disp-1"));
+      await m.server.settle();
+    };
+    return { ...m, edit, cleared };
+  }
+
+  it("keeps a typed value whose row someone else cleared, and Save sends it", async () => {
+    const { getByDisplayValue, server, edit, cleared } = await editing();
+    fireEvent.input(getByDisplayValue("210"), { target: { value: "250" } });
+    await cleared();
+    expect(getByDisplayValue("250")).toBeTruthy();
+    await edit.save();
+    const put = writes(server, "PUT").filter((c) => c.path.includes("mount.height_cm"));
+    expect(put.map((c) => c.body)).toEqual([{ value: 250 }]);
+  });
+
+  it("drops a row nothing was typed in, and does not set it again", async () => {
+    const { queryByDisplayValue, server, edit, cleared } = await editing();
+    await cleared();
+    expect(queryByDisplayValue("210")).toBeNull();
+    await edit.save();
+    expect(writes(server, "PUT").filter((c) => c.path.includes("mount.height_cm"))).toEqual([]);
+  });
+
+  it("does not set again a value typed and then put back", async () => {
+    const { getByDisplayValue, queryByDisplayValue, server, edit, cleared } = await editing();
+    const input = getByDisplayValue("210");
+    fireEvent.input(input, { target: { value: "250" } });
+    fireEvent.input(input, { target: { value: "210" } });
+    await cleared();
+    expect(queryByDisplayValue("210")).toBeNull();
+    await edit.save();
+    expect(writes(server, "PUT").filter((c) => c.path.includes("mount.height_cm"))).toEqual([]);
   });
 });
