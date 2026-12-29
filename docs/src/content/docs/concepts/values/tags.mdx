@@ -27,8 +27,8 @@ label is not an identifier: it has no uniqueness and nothing resolves through it
 
 ## Minting a key and setting a value are different permissions
 
-- Minting a key is governance: an all-scope `tag:create` (and `tag:update`, `tag:delete`), held by an
-  admin or curator ([identity and access](/concepts/access/identity-access/)).
+- Minting a key is governance: `tag:create` (and `tag:update`, `tag:delete`) from a grant over
+  everything, held by an admin or curator ([identity and access](/concepts/access/identity-access/)).
 - Setting a value is the ordinary entity write: binding `environment: prod` onto a component is
   `component:update`, and system and location likewise. A **platform** binding has no owning entity,
   so it takes `tag:update` plus `platform:update`, both from a grant over the whole install.

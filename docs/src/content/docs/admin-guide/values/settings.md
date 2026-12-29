@@ -101,8 +101,8 @@ omniglass property-type setRetention endpoint-reachable --days 365
 omniglass metric-type setRetention tcp-connect-time --days null    # back to metric_days
 ```
 
-Setting one takes the type's own update permission (`metric_type:update` or `property_type:update`), plus
-`platform:update` from a grant over the whole install, since the window applies to every location.
+Setting one takes the type's own update permission (`metric_type:update` or `property_type:update`) and
+`platform:update`, both from a grant over the whole install, since the window applies to every location.
 
 The type's window shows as `retention_days` on `omniglass metric-type get`. A property type keeps the
 floor above (its latest value per series is never removed); a metric type keeps every reading inside

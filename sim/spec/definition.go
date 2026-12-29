@@ -10,9 +10,10 @@ import (
 
 // Definition is what every consumer of the simulator catalog reads: the
 // engine, the simulated fleet's planner, the dev seed, the lab scenario's
-// catalog, the footprint sweep and the simulation routes. A Go family is the
-// one thing that satisfies it, and a consumer reads the interface so a test
-// can stand a definition of its own beside the shipped ones.
+// catalog, the footprint sweep and the simulation routes. A Spec satisfies it,
+// whether a Go family returned it or a profile was read into it, and a consumer
+// reads the interface so a test can stand a definition of its own beside the
+// shipped ones.
 type Definition interface {
 	// ID names the definition: the family name a fleet snapshot carries.
 	ID() string

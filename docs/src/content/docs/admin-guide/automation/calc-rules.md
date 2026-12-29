@@ -183,9 +183,9 @@ omniglass calc-rule binding delete rtt-worst product:generic-device
   split the key by product (or standard) or by component (or system), never both. Otherwise a 422 names
   the other rule. To compute one owner differently, override the rule's reduce there.
 - **Unbinding** drops the rule's state and pending work on owners no other binding reaches.
-- **Permissions.** Binding takes `rule:read` plus the point's own write permission (`product:update`,
-  `component:update`, `standard:update` or `system:update`, the last two scoped to the owner); a product
-  binding also takes `component:update`, and a standard binding `system:update`, on an all-scope grant. An overriding reduce on a system binding also takes
+- **Permissions.** Binding takes `rule:read` plus the write permission of what it binds to. On one
+  component or system that is `component:update` or `system:update` over it. On a product it is `product:update`
+  and `component:update`, and on a standard `standard:update` and `system:update`, each on an all-scope grant. An overriding reduce on a system binding also takes
   `component:read` over every member. Every binding write is audited.
 
 A product's, component's, standard's or system's calc rules read back as their bindings make them, each

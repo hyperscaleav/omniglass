@@ -278,7 +278,8 @@ func keepSeededHealth(ctx context.Context, tx pgx.Tx, source, col string, o seed
 // one transaction, and returns how many landed. Like LandSeededHealth the
 // source is its own sentinel. A rule that does not exist, or a clear that does
 // not follow its raise, is refused; the severity must name a level, as any
-// alarm's must.
+// alarm's must. Each writes the events its rule would have, at the times it
+// opened and cleared (#4196), labelled source as the alarm is.
 func (p *PG) LandSeededAlarms(ctx context.Context, source string, alarms []SeededAlarm) (int, error) {
 	if source == "" {
 		return 0, errSeedSource
@@ -303,26 +304,49 @@ func (p *PG) LandSeededAlarms(ctx context.Context, source string, alarms []Seede
 	if landed || len(alarms) == 0 {
 		return 0, nil
 	}
-	rules := map[string]string{}
+	type seedRule struct{ id, name, key, fire, clear string }
+	rules := map[string]seedRule{}
 	for _, a := range alarms {
 		if _, ok := rules[a.Rule]; ok {
 			continue
 		}
-		var id string
-		if err := tx.QueryRow(ctx, `select r.id::text from component_event_rule_in_effect() r where r.name = $1`, a.Rule).Scan(&id); err != nil {
+		var r seedRule
+		if err := tx.QueryRow(ctx, `select r.id::text, r.name, r.sample_key, (select name from event_type where id = r.fire_event_type_id),
+				coalesce((select name from event_type where id = r.clear_event_type_id), '')
+			from component_event_rule_in_effect() r where r.name = $1`, a.Rule).Scan(&r.id, &r.name, &r.key, &r.fire, &r.clear); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return 0, fmt.Errorf("storage: seeded alarm: no event rule %q", a.Rule)
 			}
 			return 0, fmt.Errorf("storage: seeded alarm rule %q: %w", a.Rule, err)
 		}
-		rules[a.Rule] = id
+		types := []string{r.fire}
+		if r.clear != "" {
+			types = append(types, r.clear)
+		}
+		if err := admitWrites(ctx, tx, writeEvent, gatewayWriter(writerclass.EventRule), admitEventTypes(types)); err != nil {
+			return 0, fmt.Errorf("storage: seeded alarm rule %q: %w", a.Rule, err)
+		}
+		rules[a.Rule] = r
 	}
 	batch := &pgx.Batch{}
 	for _, a := range alarms {
 		rule := rules[a.Rule]
-		batch.Queue(`insert into alarm (component_id, severity, message, dedup_key, raised_by_rule_id, raised_at, cleared_at, source)
-			values ($1::uuid, $2, $3, $4, $5::uuid, $6, $7, $8)`,
-			a.ComponentID, a.Severity, a.Message, ruleDedupKey(rule, a.Instance), rule, a.RaisedAt, a.ClearedAt, source)
+		attrs, err := ruleEventAttrs(rule.name, rule.key)
+		if err != nil {
+			return 0, err
+		}
+		batch.Queue(`with a as (
+				insert into alarm (component_id, severity, message, dedup_key, raised_by_rule_id, raised_at, cleared_at, source, opening_event_id)
+				values ($1::uuid, $2, $3, $4, $5::uuid, $6, $7, $8, `+nextEventIDSQL+`)
+				returning id, component_id, message, raised_by_rule_id, source, opening_event_id
+			)
+			insert into event (id, ts, owner_kind, component_id, event_type_id, instance, origin, message, attributes, provenance, source, source_rule, derived_by_rule_id, alarm_id)
+			overriding system value
+			select coalesce(e.id, `+nextEventIDSQL+`), e.ts, 'component', a.component_id, t.id, $9, 'derived', a.message, $10::jsonb, 'observed', a.source, $11, a.raised_by_rule_id, a.id
+			from a cross join lateral (values (a.opening_event_id, $6::timestamptz, $12::text), (null, $7::timestamptz, $13::text)) as e(id, ts, type)
+			join event_type_in_effect() t on t.name = e.type`,
+			a.ComponentID, a.Severity, a.Message, ruleDedupKey(rule.id, a.Instance), rule.id, a.RaisedAt, a.ClearedAt, source,
+			a.Instance, string(attrs), rule.name, rule.fire, rule.clear)
 	}
 	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 		return 0, fmt.Errorf("storage: land seeded alarms: %w", err)

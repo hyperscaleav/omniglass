@@ -19,7 +19,7 @@ Create a location type
 omniglass location-type create [flags]
 ```
 
-Creates a custom (non-official) location_type, optionally with the label_rule locations of that type get. An unparseable rule is a 422. Gated by location_type:create.
+Creates a custom (non-official) location_type, optionally with the label_rule locations of that type get. An unparseable rule is a 422. Gated by location_type:create. location_type:create counts only from a grant over the whole install.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -45,7 +45,7 @@ Delete a location type
 omniglass location-type delete <id>
 ```
 
-Deletes a custom location_type, refused if official (422) or still referenced by a location (409). Gated by location_type:delete. Hard delete: the row is removed.
+Deletes a custom location_type, refused if official (422) or still referenced by a location (409). Gated by location_type:delete. location_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.
 
 Example:
 
@@ -81,7 +81,7 @@ Withdraw a metric from a location type
 omniglass location-type metric delete <id> <metric>
 ```
 
-Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any samples the series already holds, now off-contract. A metric the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete. Hard delete: the row is removed.
+Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any samples the series already holds, now off-contract. A metric the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete. location_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.
 
 Example:
 
@@ -113,7 +113,7 @@ Declare a metric on a location type
 omniglass location-type metric update <id> <metric> [flags]
 ```
 
-Declares a catalog metric on a location type, or revises the declaration in place (the line is addressed by name, so the write is idempotent). A shipped (official) type's contract is writable too: a contract line is a row in its own table and nothing seeds one, so every line is an operator's. An unknown type is a 404 and a metric the catalog does not know is a 422. Gated by location_type:update.
+Declares a catalog metric on a location type, or revises the declaration in place (the line is addressed by name, so the write is idempotent). A shipped (official) type's contract is writable too: a contract line is a row in its own table and nothing seeds one, so every line is an operator's. An unknown type is a 404 and a metric the catalog does not know is a 422. Gated by location_type:update. location_type:update counts only from a grant over the whole install.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -138,7 +138,7 @@ Withdraw a property from a location type
 omniglass location-type property delete <id> <property>
 ```
 
-Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any value they set for it, now off-contract. A property the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete. Hard delete: the row is removed.
+Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any value they set for it, now off-contract. A property the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete. location_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.
 
 Example:
 
@@ -170,7 +170,7 @@ Declare a property on a location type
 omniglass location-type property update <id> <property> [flags]
 ```
 
-Declares a catalog property on a location type, or revises the declaration in place (the line is addressed by name, so the write is idempotent). A shipped (official) type's contract is writable too: a contract line is a row in its own table and nothing seeds one, so every line is an operator's. An unknown type is a 404 and a property the catalog does not know is a 422, as is a default its property type refuses. Gated by location_type:update.
+Declares a catalog property on a location type, or revises the declaration in place (the line is addressed by name, so the write is idempotent). A shipped (official) type's contract is writable too: a contract line is a row in its own table and nothing seeds one, so every line is an operator's. An unknown type is a 404 and a property the catalog does not know is a 422, as is a default its property type refuses. Gated by location_type:update. location_type:update counts only from a grant over the whole install.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -191,7 +191,7 @@ Rename a location type
 omniglass location-type rename <id> [flags]
 ```
 
-Moves a custom location type's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official location type keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by location_type:rename.
+Moves a custom location type's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official location type keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by location_type:rename. location_type:rename counts only from a grant over the whole install.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -211,7 +211,7 @@ Restore a location type's shipped values
 omniglass location-type restore <id>
 ```
 
-Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. Deprecated: use POST /location-types/{namespace}/{id}:restoreDefaults, which does the same; this alias stays for released clients.
+Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. Deprecated: use POST /location-types/{namespace}/{id}:restoreDefaults, which does the same; this alias stays for released clients. location_type:update counts only from a grant over the whole install.
 
 Example:
 
@@ -227,7 +227,7 @@ Restore a location type's shipped values
 omniglass location-type restoreDefaults <id>
 ```
 
-Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row.
+Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. location_type:update counts only from a grant over the whole install.
 
 Example:
 
@@ -243,7 +243,7 @@ Update a location type
 omniglass location-type update <id> [flags]
 ```
 
-Patches a location_type's label, icon, allowed parents, label_rule or name_rule. An unparseable label_rule (or a name_rule that cannot mint a legal name) is a 422 at rule-edit time, never a broken row at create time, and setting a label rule restamps nothing on its own: apply it with /locations:recomputeLabels after seeing the blast radius with :previewLabels. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restoreDefaults` discards the fork. Gated by location_type:update.
+Patches a location_type's label, icon, allowed parents, label_rule or name_rule. An unparseable label_rule (or a name_rule that cannot mint a legal name) is a 422 at rule-edit time, never a broken row at create time, and setting a label rule restamps nothing on its own: apply it with /locations:recomputeLabels after seeing the blast radius with :previewLabels. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restoreDefaults` discards the fork. Gated by location_type:update. location_type:update counts only from a grant over the whole install.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|

@@ -306,7 +306,7 @@ function CommandTypeBladeBody(p: { name: string }): JSX.Element {
       row() && !row()!.official && can(me.data, "command_type", "delete")
         ? { label: "Delete", tone: "danger", onClick: removeCommandType }
         : undefined,
-    locked: () => catalogLock(row(), me.data, "command_type"),
+    locked: () => catalogLock(row()),
   });
 
   return (

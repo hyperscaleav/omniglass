@@ -5,8 +5,11 @@ description: "Use when asked to simulate a product (\"simulate X\", \"add a sim 
 
 # Add a simulated component
 
-A simulated component is a **Go family**: a package `sim/component/<family>` exporting
-`func Spec() spec.Spec`. The authority is the
+A simulated component is a **Go family**, a package `sim/component/<family>` exporting
+`func Spec() spec.Spec`, or a **profile**, one YAML file in `internal/labcatalog/profiles/` that picks Go
+blocks for its behavior (ADR-4178). Use a profile when HTTP, SNMP values, a WebSocket and ping cover what it serves and
+`sim/profile`'s blocks cover what it does; [sim/README.md](../../../sim/README.md) has how. This skill walks the
+Go family; sections 1, 2 and 5 hold for a profile too. The authority is the
 [simulation page](../../../docs/src/content/docs/concepts/collection/simulation.mdx) ("What a family is made of",
 "Adding a component") and [sim/README.md](../../../sim/README.md); this skill is the order of work and the
 traps. Read `sim/component/borealedge` (SNMP, HTTP, a web page, ticks) and one family of one
@@ -187,7 +190,7 @@ Write each test before the code it needs; watch it fail for the right reason.
 - A path built with `filepath.Join("sim", "profiles")` has no `sim/profiles` for grep: search both forms
   before declaring a path or name gone.
 - A **retired-YAML guard** (`internal/build/retired_yaml_guard_test.go`) fails any `.yaml`, `.gotmpl` or
-  YAML decoder under `sim/`; a web page's markup is `.html.tmpl`.
+  YAML decoder under `sim/` (the one loader, `sim/profile`, may decode; profiles live in `internal/labcatalog/profiles/`); a web page's markup is `.html.tmpl`.
 - `Spec().Name` and each model's `Product` are unique across families; two families may not claim one
   product.
 - Never say device: guards cover Go identifiers and comments under `sim/`; the seed's `kind: device` and a

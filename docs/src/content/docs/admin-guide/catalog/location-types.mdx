@@ -39,9 +39,9 @@ uuid minted by the database, the internal address the handle resolves to
   `omniglass location-type rename <name> --name <new>` (`location_type:rename`), which keeps every
   location of that type and rewrites the type's name wherever another type allows it as a parent.
   **Delete** (with `location_type:delete`) removes
-  the row, behind a confirm. A verb you lack greys just that button, its hover reason naming
-  the permission (`Requires location_type:update`, `Requires location_type:delete`); the pair
-  never disappears.
+  the row, behind a confirm.
+  **New**, **Edit** and **Delete** show only to someone whose grant covers
+  [everything](/admin-guide/catalog/#who-may-change-a-list).
 - **The shipped location types are yours to change, and the platform still owns the rows.**
   Relabel them, give them a different icon, or re-parent them: your version is stored **over** the
   shipped row rather than replacing it, the row's origin reads **overridden**, and **Restore
@@ -173,7 +173,7 @@ A location type's blade carries a **Declared properties** panel, its **contract*
 defaults to. It is the same editor as a [product](/admin-guide/catalog/products/)'s or a
 [standard](/admin-guide/catalog/standards/)'s, and it keeps this page's permission story: the read
 rides `location_type:read`, declaring a line needs `location_type:update`, and withdrawing one
-needs `location_type:delete`. Every contract control lives in the blade's edit mode, so the
+needs `location_type:delete`, each from a grant over everything. Every contract control lives in the blade's edit mode, so the
 pencil's `location_type:update` is in the path either way.
 
 - **Declare a property** picks a name from the property catalog, optionally types a **default**,

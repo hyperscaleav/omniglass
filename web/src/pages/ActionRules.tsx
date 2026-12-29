@@ -17,7 +17,7 @@ import { Pencil, Plus, Save, Trash } from "../components/icons";
 import { createIdentity, entityLabel } from "../lib/entities";
 import { useFormActions } from "../lib/formactions";
 import { bindSelectValue } from "../lib/selectvalue";
-import { can, canFleet, fleetView, useMe } from "../lib/auth";
+import { can, canFleet, useMe } from "../lib/auth";
 import { OFFICIAL_LOCK, catalogLock } from "../lib/catalog";
 import { describeError } from "../lib/format";
 import { type BladeDef, createBladeController, useBlades, useBladeEdit } from "../lib/blades";
@@ -225,7 +225,8 @@ function ActionRuleBladeBody(p: { name: string }): JSX.Element {
   // A custom rule offers Edit (the Drawer), the Disable / Enable switch and a
   // kebab Delete, each on its own all-scope permission (the Rules page's
   // footer). An official rule (the shipped routing, #1987) offers only the
-  // switch, the one part of it the seed leaves to the operator; Edit greys.
+  // switch, the one part of it the seed leaves to the operator; Edit greys for
+  // someone who could edit any other rule.
   edit.bind({
     primary: () => {
       const r = row();
@@ -245,9 +246,7 @@ function ActionRuleBladeBody(p: { name: string }): JSX.Element {
     },
     locked: () => {
       const r = row();
-      if (!r) return null;
-      if (r.official) return canUpdate() ? { edit: OFFICIAL_LOCK, delete: null } : OFFICIAL_LOCK;
-      return canUpdate() ? null : catalogLock(r, fleetView(me.data), "rule");
+      return r?.official && canUpdate() ? { edit: OFFICIAL_LOCK, delete: null } : catalogLock(r);
     },
   });
 

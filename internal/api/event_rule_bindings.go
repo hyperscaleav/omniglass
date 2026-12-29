@@ -195,8 +195,8 @@ func (a *authenticator) bindingGate(ctx context.Context, point string) error {
 	if point == "transport" {
 		resource = "rule"
 	}
-	if !a.allows(ctx, resource, action) {
-		return huma.Error403Forbidden("binding an event rule to a " + point + " takes " + resource + ":" + action)
+	if err := a.requireAt(ctx, "binding an event rule to a "+point+" takes "+resource+":"+action, resource, action); err != nil {
+		return err
 	}
 	// A product or transport binding reaches components past any one scope,
 	// so it takes an all-scope grant, as a rule write does (the Gateway holds
