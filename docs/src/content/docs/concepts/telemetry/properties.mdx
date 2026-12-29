@@ -330,13 +330,10 @@ does not admit. Type reads carry it as `writer_class`:
 
 <WriterClasses />
 
-Four classes are reserved and internal: `outpost-probe` (an outpost's own account of an endpoint),
-`platform` (what only Omniglass writes: the health rollup, and each outpost's and the server's
-account of itself, listed on
-[collection](/developer/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself)),
-`command-lifecycle` (the events a command's issue and terminal status write) and `alarm-lifecycle`
-(the events a person's raise and clear of an alarm write). Their names are closed
-to an admin's catalog row and to every contract. A **writer** is the entry point a write comes
+A class marked reserved is Omniglass's own: its names are closed to an admin's catalog row and to every
+contract. What an outpost and the server report about themselves is listed on
+[collection](/developer/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself).
+A **writer** is the entry point a write comes
 through, and it fixes the provenance: the outpost and push lanes write observed, a calc rule
 calculated, a command intended, an operator declared.
 
