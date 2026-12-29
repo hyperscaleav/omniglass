@@ -17,6 +17,7 @@ import { tipOf } from "../test-tip";
 import { ago, freezeClock } from "../testing/clock";
 import { reply, serve, type Req, type Server, type Table } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
+import { held, PARTLY, shortSaveWait, toastTitles } from "../testing/slow_save";
 
 // The Rules page (#921): a FlatList over /event-rules, each row reading its
 // criteria in words and its live state (open alarms, pending streaks); a row
@@ -1196,4 +1197,36 @@ describe("saving an event rule (#4182)", () => {
     await blade();
     expect(writes).toEqual([]);
   });
+});
+
+// A save of two requests reports what landed, however late (#4180).
+describe("an event rule closed while its save is out", () => {
+  shortSaveWait();
+  afterEach(() => {
+    extra = {};
+  });
+  const refused = () => reply({ title: "Conflict", status: 409, detail: "an event rule already has that name" }, 409);
+
+  for (const slowOne of ["PATCH", "rename"] as const) {
+    it(`says part was saved when the ${slowOne} is the slow one`, async () => {
+      const h = held();
+      const writes: Write[] = [];
+      extra = {
+        "PATCH /event-rules/{namespace}/{name}": slowOne === "PATCH" ? h.route : record(writes, () => ({ ...hot, label: "Too warm" })),
+        "POST /event-rules/{namespace}/{name}:rename": slowOne === "rename" ? h.route : record(writes, refused),
+      };
+      await mount();
+      fireEvent.click(screen.getByText("Too hot"));
+      fireEvent.click(within(await blade()).getByText("Edit"));
+      fireEvent.input(await waitFor(() => screen.getByLabelText("Label")), { target: { value: "Too warm" } });
+      fireEvent.input(screen.getByLabelText("Name"), { target: { value: "reachability-lost" } });
+      fireEvent.click(screen.getByText("Save rule").closest("button")!);
+      await screen.findByText(/Still saving/);
+      const drawer = screen.getByText("Save rule").closest<HTMLElement>("[role=dialog]")!;
+      fireEvent.click(within(drawer).getByRole("button", { name: "Close" }));
+      expect(toastTitles()).toEqual([]);
+      h.answer(slowOne === "PATCH" ? reply({ ...hot, label: "Too warm" }, 200) : refused());
+      await waitFor(() => expect(toastTitles()).toEqual([PARTLY]));
+    });
+  }
 });

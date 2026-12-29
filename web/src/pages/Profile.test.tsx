@@ -6,6 +6,8 @@ import { answerConfirms } from "../lib/confirm.testkit";
 import { serve, type Table } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
 import { uuidFor } from "../lib/testids";
+import { held, shortSaveWait, toastTitles } from "../testing/slow_save";
+import { reply } from "../testing/server";
 
 // The Profile page is the signed-in operator's own account surface. Its avatar
 // section renders the current picture (fetched as base64 and wrapped in a data
@@ -290,5 +292,27 @@ describe("saving the profile (#4182)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
     await server.settle();
     expect(server.calls.filter((c) => c.method === "PATCH")).toEqual([]);
+  });
+});
+
+// A token's value is shown once: closing before the answer loses it (#4180).
+describe("a Create token closed while it is out", () => {
+  shortSaveWait();
+
+  it("says the value will be lost, then that the token was made and to revoke it", async () => {
+    const h = held();
+    await mount(false, undefined, { "POST /auth/me/tokens": h.route });
+    fireEvent.click((await screen.findAllByRole("button", { name: /create token/i }))[0]);
+    fireEvent.input(await waitFor(() => document.querySelector("#tok-desc") as HTMLInputElement), { target: { value: "ci" } });
+    fireEvent.click(screen.getAllByRole("button", { name: /create token/i }).at(-1)!);
+    await screen.findByText(/you will never see the token's value/i);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    h.answer(reply({ token: "secret-value", prefix: "og_1", expires_at: "2027-01-01T00:00:00Z" }, 201));
+    await waitFor(() => expect(toastTitles()).toEqual(["The token was made. Its value cannot be shown, so revoke it."]));
+    // Nor does the next drawer show it.
+    fireEvent.click(screen.getAllByRole("button", { name: /create token/i })[0]);
+    expect(screen.queryByDisplayValue("secret-value")).toBeNull();
+    expect(screen.queryByText("secret-value")).toBeNull();
   });
 });

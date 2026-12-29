@@ -321,7 +321,7 @@ export default function EntityForm(props: {
       flush();
       seeded = draftState();
     },
-    save: async () => {
+    save: async (step) => {
       setErr(null);
       const r = raw();
       if (!r) return;
@@ -335,34 +335,34 @@ export default function EntityForm(props: {
             { label: opened.label, standard_id: opened.standard_id, system_type_id: opened.system_type_id },
             { label: pen.value(), standard_id: standard(), system_type_id: systemType() },
           );
-          if (hasChanges(changed)) await updateSystem(r.id, changed);
+          if (hasChanges(changed)) await step(updateSystem(r.id, changed));
           // What landed is what a retry compares with, should a later step fail.
           Object.assign(opened, changed);
         } else if (props.kind === "location") {
           const changed = changedFields({ label: opened.label, location_type: opened.location_type }, { label: pen.value(), location_type: locationType() });
-          if (hasChanges(changed)) await updateLocation(r.id, changed);
+          if (hasChanges(changed)) await step(updateLocation(r.id, changed));
           Object.assign(opened, changed);
           // The move posts the parent's uuid (#627): the API dual-accepts, and
           // a name would 409 on the legal duplicate.
           if (moved) {
-            await moveLocation(r.id, parentName());
+            await step(moveLocation(r.id, parentName()));
             setInitialParent(parentName());
           }
         } else {
           const changed = changedFields({ label: opened.label }, { label: pen.value() });
-          if (hasChanges(changed)) await updateComponent(r.id, changed);
+          if (hasChanges(changed)) await step(updateComponent(r.id, changed));
           Object.assign(opened, changed);
           // Membership is its own verb, not a field on the patch. After the
           // update, before the rename: addressed by uuid, so the rename moving
           // the name changes nothing here, and a refusal keeps the face open.
           if (mayWriteMembership()) {
-            await applyMembershipSteps(r.id, planMembershipChanges(memberList(), primaryDraft(), removedMembers(), addedMembers()));
+            await applyMembershipSteps(r.id, planMembershipChanges(memberList(), primaryDraft(), removedMembers(), addedMembers()), step);
           }
         }
         if (renamed) {
-          if (props.kind === "system") await renameSystem(r.id, name().trim());
-          else if (props.kind === "location") await renameLocation(r.id, name().trim());
-          else await renameComponent(r.id, name().trim());
+          if (props.kind === "system") await step(renameSystem(r.id, name().trim()));
+          else if (props.kind === "location") await step(renameLocation(r.id, name().trim()));
+          else await step(renameComponent(r.id, name().trim()));
         }
       } catch (e) {
         // The slot records the reason and the host shows it beside Save

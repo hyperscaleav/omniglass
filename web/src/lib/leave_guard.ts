@@ -62,9 +62,53 @@ export function createSlow(saving: () => boolean): () => boolean {
 // How a save that outlived its form ended. A lost answer is not a refusal
 // (#4185), so it keeps its own words.
 export const savedLate = () => void toast.success("Your save went through.");
-export function notSaved(title: string, e: unknown) {
-  if (e instanceof NoAnswerError) toast.error(e.detail);
+// landed counts the requests of this save that did get through.
+export function notSaved(title: string, e: unknown, landed = 0) {
+  if (landed) toast.error("Part of your change was saved.", { body: () => describeError(e) });
+  else if (e instanceof NoAnswerError) toast.error(e.detail);
   else toast.error(title, { body: () => describeError(e) });
+}
+
+// A save made of several requests cannot be judged from any one of them
+// (#4180): each goes through the run's step, which counts what landed.
+export type Step = <T>(write: Promise<T>) => Promise<T>;
+export const justSend: Step = (write) => write;
+
+export function createSaveRun(): { step: Step; landed: () => number } {
+  let landed = 0;
+  const step: Step = async (write) => {
+    const done = await write;
+    landed++;
+    return done;
+  };
+  return { step, landed: () => landed };
+}
+
+// The same for a form in a panel: run the save through it and bind its tell, so
+// a closed panel reports the save's own end. said replaces the word on success,
+// for a form whose own save already says it.
+export function createFormSave(said: () => void = savedLate) {
+  let out: { ended: Promise<void>; landed: () => number; told?: boolean } | undefined;
+  return {
+    run: (save: (step: Step) => Promise<void>): Promise<void> => {
+      const run = createSaveRun();
+      const mine = { ended: save(run.step), landed: run.landed };
+      out = mine;
+      const over = () => {
+        if (out === mine) out = undefined;
+      };
+      mine.ended.then(over, over);
+      return mine.ended;
+    },
+    // False when no save of this form is out.
+    tell: (): boolean => {
+      const mine = out;
+      if (!mine) return false;
+      if (!mine.told) mine.ended.then(said, (e) => notSaved("Your change was not saved.", e, mine.landed()));
+      mine.told = true;
+      return true;
+    },
+  };
 }
 
 // For a form that cannot report its own answer: watch the writes it has out.

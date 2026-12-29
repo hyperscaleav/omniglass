@@ -21,6 +21,7 @@ import { describeError } from "../lib/format";
 import FieldControl from "./FieldControl";
 import BladeTitle from "./BladeTitle";
 import { Check } from "./icons";
+import type { Step } from "../lib/leave_guard";
 
 // PropertiesPanel lists an owner's effective properties. A property comes from the
 // owner's CLASSIFIER: the product a component is an instance of, the standard a
@@ -200,7 +201,7 @@ export default function PropertiesPanel(
   // override switched on sets its value (idempotent, so a retry is safe), an
   // override switched off (or left blank) clears back to the contract default. A
   // write error aborts and keeps the blade in edit.
-  const flush = async () => {
+  const flush = async (step: Step) => {
     setInvalid(() => ({}));
     let anyInvalid = false;
     for (const p of rows()) {
@@ -219,12 +220,12 @@ export default function PropertiesPanel(
       try {
         if (!on || draft.trim() === "") {
           // Inherit: clear a declared value. An unset property is a no-op.
-          if (p.is_set) await clearOwnerProperty(kind, name, p.property_type_name);
+          if (p.is_set) await step(clearOwnerProperty(kind, name, p.property_type_name));
         } else {
           // Override: set when new or the value changed (the set is idempotent).
           const current = p.is_set ? displayValue(p.set_value) : null;
           if (current === null || draft !== current) {
-            await setOwnerProperty(kind, name, p.property_type_name, parseInput(p.data_type as ValueType, draft, p.property_type_name));
+            await step(setOwnerProperty(kind, name, p.property_type_name, parseInput(p.data_type as ValueType, draft, p.property_type_name)));
           }
         }
       } catch (e) {

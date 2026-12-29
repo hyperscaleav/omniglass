@@ -57,7 +57,9 @@ export default function Drawer(props: {
     }
   });
   const slow = createSlow(saving);
-  const left = () => slow() && writes.tell();
+  const left = () => {
+    if (slow() && !actions.binding()?.tell?.()) writes.tell();
+  };
   onCleanup(holdUnsaved({ dirty: () => props.open && draft.dirty(), saving, slow, left, modal: true }));
   const close = () => {
     // A save is out: Escape, the X and a click outside do nothing (#4180),
@@ -96,7 +98,7 @@ export default function Drawer(props: {
         <Show when={props.footer}>
           <div class="border-t border-base-300 p-3">{props.footer}</div>
         </Show>
-        <StillSaving when={slow()} class="border-t border-base-300 px-4 py-2" />
+        <StillSaving when={slow()} note={actions.binding()?.slowNote} class="border-t border-base-300 px-4 py-2" />
         <FormActionBar actions={actions} onLeaveSlow={slow() ? close : undefined} />
       </FormActionsContext>
       </DrawerDraftContext>

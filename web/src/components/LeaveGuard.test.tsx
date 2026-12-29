@@ -308,3 +308,40 @@ describe("a Configure save the server does not answer", () => {
     expect(titles()).not.toContain("Your change was not saved.");
   });
 });
+
+// Configure sends several requests for one Save: what landed is said (#4180).
+describe("a Configure save left before its end", () => {
+  afterEach(() => clearToasts());
+  const titles = () => toasts().map((t) => t.title);
+  const PARTLY = "Part of your change was saved.";
+
+  it("says part was saved when a later request is refused", async () => {
+    let answer!: (r: Response) => void;
+    const wait = new Promise<Response>((r) => (answer = r));
+    await mount({ "PATCH /systems/{name}": () => ({ id }), "POST /systems/{name}:rename": () => wait });
+    await edit();
+    typeLabel();
+    type(document.querySelector<HTMLInputElement>("input.font-data")!, "taken-name");
+    fireEvent.click(button("Save"));
+    await waitFor(() => expect(button("Cancel")).toBeDisabled());
+    toElsewhere();
+    await waitFor(() => expect(screen.getByTestId("elsewhere")).toBeTruthy());
+    answer(reply({ status: 409, detail: "name taken" }, 409));
+    await waitFor(() => expect(titles()).toEqual([PARTLY]));
+  });
+
+  it("says part was saved when a property is refused and a field was not", async () => {
+    let answer!: (r: Response) => void;
+    const wait = new Promise<Response>((r) => (answer = r));
+    await mount({ "PATCH /systems/{name}": () => wait, "PUT /systems/{name}/properties/{property}": () => ({}) });
+    await edit();
+    typeLabel();
+    await typeProperty();
+    fireEvent.click(button("Save"));
+    await waitFor(() => expect(button("Cancel")).toBeDisabled());
+    toElsewhere();
+    await waitFor(() => expect(screen.getByTestId("elsewhere")).toBeTruthy());
+    answer(reply({ status: 409, detail: "label taken" }, 409));
+    await waitFor(() => expect(titles()).toEqual([PARTLY]));
+  });
+});

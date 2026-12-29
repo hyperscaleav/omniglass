@@ -2,7 +2,7 @@ import { type Context, createContext, createSignal, useContext } from "solid-js"
 import type { JSX } from "@solidjs/web";
 import { describeError } from "./format";
 import { createDrawerDraft } from "./drawerdraft";
-import { blocking, confirmDiscard, createSlow, losing, modalSaving, notSaved, savedLate, saveWait, whenGone, type Unsaved } from "./leave_guard";
+import { blocking, confirmDiscard, createSaveRun, createSlow, losing, modalSaving, notSaved, savedLate, saveWait, whenGone, type Step, type Unsaved } from "./leave_guard";
 
 // The blade stack's shared state and cross-entity refs. A stack entry is a
 // { kind, id } ref (not a bare node id), so one stack can hold a user blade with
@@ -228,7 +228,7 @@ export type BladeEdit = {
   // bound primary save, so they target the entity's current name before a rename;
   // a contributor that throws aborts the save and keeps the blade in edit mode.
   // Returns an unregister function for onCleanup.
-  onSave: (saver: () => Promise<void>) => () => void;
+  onSave: (saver: (step: Step) => Promise<void>) => () => void;
   destructive: () => BladeDestructive | undefined;
   secondary: () => BladeSecondary[];
   primary: () => BladePrimary | undefined;
@@ -245,7 +245,8 @@ export type BladeEdit = {
     valid?: () => boolean;
     // Do the drafts differ from the row as it stands (see `dirty` above).
     dirty?: () => boolean;
-    save?: () => Promise<void>;
+    // Each request of a save goes through step, so a partial one is told as such.
+    save?: (step: Step) => Promise<void>;
     cancel?: () => void;
     // Fill this body's draft signals from the row as it stands. Bound, the slot
     // runs it on entering edit (so the body needs no effect of its own) and
@@ -265,7 +266,7 @@ export function createEditSlot(): BladeEdit {
   const [saveError, setSaveError] = createSignal<string | null>(null, { ownedWrite: true });
   // bind runs in a body's setup, an owned scope, so the write is owned.
   const [bound, setBound] = createSignal(false, { ownedWrite: true });
-  let handler: { save: () => Promise<void>; cancel: () => void } = { save: async () => {}, cancel: () => {} };
+  let handler: { save: (step: Step) => Promise<void>; cancel: () => void } = { save: async () => {}, cancel: () => {} };
   let editablePred: () => boolean = () => false;
   let validPred: () => boolean = () => true;
   let dirtyPred: () => boolean = () => false;
@@ -283,7 +284,7 @@ export function createEditSlot(): BladeEdit {
   let seedFn: () => void = () => {};
   // Extra savers panels contribute (the fields panel, etc.), flushed before the
   // primary save.
-  const contributors = new Set<() => Promise<void>>();
+  const contributors = new Set<(step: Step) => Promise<void>>();
   return {
     // Not while a save left behind is out: editing would change what it sends.
     editable: () => bound() && editablePred() && !(out() && !saving()),
@@ -321,9 +322,10 @@ export function createEditSlot(): BladeEdit {
       setSaving(true);
       setOut(true);
       setSaveError(null);
+      const run = createSaveRun();
       try {
-        for (const contribute of [...contributors]) await contribute();
-        await handler.save();
+        for (const contribute of [...contributors]) await contribute(run.step);
+        await handler.save(run.step);
         if (walkedAway() && Date.now() - sentAt >= saveWait.ms) savedLate();
         if (mine === attempt) {
           typed.clear();
@@ -331,7 +333,7 @@ export function createEditSlot(): BladeEdit {
         }
       } catch (e) {
         if (mine === attempt) setSaveError(describeError(e));
-        if (walkedAway()) notSaved("Your change was not saved.", e);
+        if (walkedAway()) notSaved("Your change was not saved.", e, run.landed());
         throw e;
       } finally {
         if (mine === attempt) setSaving(false);

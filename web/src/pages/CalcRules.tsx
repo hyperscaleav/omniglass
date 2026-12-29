@@ -68,7 +68,7 @@ import type { Chip } from "../lib/predicate";
 import RulePreview, { pointBody } from "../components/RulePreview";
 import { fromCalcPreview } from "../lib/rule_preview";
 import { withBase } from "../lib/base";
-import { whenGone } from "../lib/leave_guard";
+import { createFormSave, whenGone } from "../lib/leave_guard";
 
 // Calc rules (Catalog > Actions > Calc rules, #999, #1018; epic #525): the
 // calc rule catalog, a sibling of Rules and Severity in the catalog's Actions
@@ -765,7 +765,9 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
   };
   // The properties a calc rule may name: `health` is never a plain key.
   const plainProperties = createMemo(() => (properties.data ?? []).filter((x) => x.name !== "health"));
+  const saves = createFormSave();
   useFormActions().bind({
+    tell: saves.tell,
     submitLabel: p.mode === "create" ? "Create rule" : "Save rule",
     submitIcon: p.mode === "create" ? Plus : Save,
     submit: () => void submit(),
@@ -790,10 +792,12 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
       const body = updateCalcBody(d, was);
       let saved = was;
       // A rename alone, or nothing at all, sends no PATCH.
-      if (hasChanges(body)) saved = await updateCalcRule(was, body);
-      // What landed is what a retry compares with, should the rename fail.
-      opened = saved;
-      if (to !== was.name) saved = await renameCalcRule(was, to);
+      await saves.run(async (step) => {
+        if (hasChanges(body)) saved = await step(updateCalcRule(was, body));
+        // What landed is what a retry compares with, should the rename fail.
+        opened = saved;
+        if (to !== was.name) saved = await step(renameCalcRule(was, to));
+      });
       await revalidated(calcRulesQuery.key);
       p.onSaved(saved);
     } catch (e) {

@@ -15,6 +15,7 @@ import { comeBack } from "../testing/tab";
 import { SignedIn } from "../testing/signed_in";
 import { revalidated } from "../lib/read";
 import { ago, freezeClock } from "../testing/clock";
+import { held, shortSaveWait, toastTitles } from "../testing/slow_save";
 
 // The Outposts page is a config over the shared FlatList: a row per collection outpost,
 // each labelled by its label (the name/key is the subtitle), a row opening
@@ -422,5 +423,23 @@ describe("an outpost's edit and a tab switch", () => {
     fireEvent.click(within(blade).getByLabelText("Edit"));
     expect(label().value).toBe("HQ Edge Outpost");
     expect(patches).toEqual([]);
+  });
+});
+
+describe("a New outpost closed before its answer", () => {
+  shortSaveWait();
+
+  it("says one thing when it lands", async () => {
+    const h = held();
+    await mount(owner, false, { "POST /outposts": h.route });
+    fireEvent.click(screen.getByText("New outpost"));
+    fireEvent.input(await screen.findByLabelText("Name"), { target: { value: "edge-2" } });
+    fireEvent.click(screen.getByText("Create outpost"));
+    await screen.findByText(/Still saving/);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    h.answer(reply(wire({ ...seed[0], name: "edge-2" }), 201));
+    await waitFor(() => expect(toastTitles()).toContain("Outpost created. Enroll it when the device is ready."));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(toastTitles()).toHaveLength(1);
   });
 });

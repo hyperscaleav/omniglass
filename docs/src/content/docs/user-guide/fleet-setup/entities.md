@@ -101,7 +101,9 @@ and did not type counts too: a role grant, a member, a tag value, a checkbox or 
 is still going, **Cancel**, Escape, close and a click outside do nothing. After 10 seconds with no
 answer the form says it is still saving, and they work again. If you leave before the answer, a
 message tells you how a slow save ended, and always tells you when a create lands or a save was
-refused.
+refused. If only some of your changes got through, it says **Part of your change was saved**, with
+what was refused. A new API token shows its value once: leave before it arrives and you have to
+revoke that token and make another.
 
 The pages that add a component, system or location, your name on your profile and signing out do
 not ask.

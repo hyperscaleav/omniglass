@@ -134,6 +134,9 @@ A New drawer counts typed text only. The router, a page reload, the tab rail and
 - **A save that lands late**, after the person left, shows a toast. A refusal is always said, a
   lost answer says the save may or may not have happened, and nothing late moves them off the page
   they went to.
+- **A save of several requests** is judged as one: everything saved, nothing saved, or part of it.
+  A slot's `save` gets a `step` to send each request through; a form in a panel runs its save with
+  `createFormSave` and binds its `tell`. Without it each request is reported by itself.
 - **A redirect** (`/components` to Explore, a name to its uuid) is part of the move already
   answered for, so it goes through `pass()` and asks nothing.
 
