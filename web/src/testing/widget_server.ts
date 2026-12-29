@@ -1,5 +1,5 @@
-// What a widget test stands on: /views:run and the metric catalog answered
-// from a fake, and a hub whose stream the test writes the server's events to.
+// What a widget test stands on: /views:run and the metric and property
+// catalogs answered from a fake, and a hub whose stream the test writes the server's events to.
 import { vi } from "vitest";
 import { ViewHub, type ViewBinding, type ViewResult } from "../lib/binding";
 import { FakeStream } from "./view_stream";
@@ -36,6 +36,7 @@ export function widgetServer(answer: () => ViewResult | { status: number; detail
   const opened: FakeStream[] = [];
   vi.stubGlobal("fetch", async (req: Request) => {
     if (req.url.includes("/metric-types")) return json({ metric_types: [{ name: "temp", label: "Temperature", unit: "C", namespace: "builtin", data_type: "float", official: true }] });
+    if (req.url.includes("/property-types")) return json({ properties: [{ name: "input", label: "Input", namespace: "builtin", data_type: "string", validation: { enum: ["hdmi1", "usbc"] }, official: true }] });
     runs.push(await req.json());
     const a = answer();
     if ("status" in a) return json({ status: a.status, detail: a.detail }, a.status);
@@ -51,5 +52,7 @@ export function widgetServer(answer: () => ViewResult | { status: number; detail
   });
   const send = (entity: string, value: number, seconds: number) =>
     opened.at(-1)!.send("rows", { cursor: "boot.2", bindings: [{ binding: 0, metric: [{ entity, key: "temp", instance: "", ts: at(seconds), value }] }] });
-  return { hub, runs, opened, send };
+  // One rows event for the first binding, whatever its primitive.
+  const push = (rows: Record<string, unknown>) => opened.at(-1)!.send("rows", { cursor: "boot.2", bindings: [{ binding: 0, ...rows }] });
+  return { hub, runs, opened, send, push };
 }

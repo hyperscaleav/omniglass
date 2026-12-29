@@ -191,10 +191,19 @@ logs. `createViewBinding` (`web/src/lib/binding.ts`) reads the history through t
 folds in the live rows from the tab's one `/views:watch` stream, so a chart moves as the server
 records rather than on a poll. Platform health's sparklines are drawn this way.
 
-### Metric widgets
+### Widgets
 
-A widget is a piece of a page that is told what to read. Three draw metrics
-(`web/src/components/widgets/`), and each takes a view binding and its own `options`:
+A widget is a piece of a page that is told what to read. Each one
+(`web/src/components/widgets/`) takes a view binding and its own `options`.
+`web/src/components/widgets/widget_types.ts` maps each type name, written as a
+[dashboard document](/developer/architecture/dashboards/) writes a widget's `type`, to its component and
+the reader of its options. It is a fixed list in the console: nothing is loaded at run time. A dashboard's
+options are whatever its writer sent, so each reader keeps what it understands and leaves out the rest.
+
+All of them read through `createViewBinding`, so they stay live and share the tab's one stream. Each
+fills the box it is put in. An entity the reader may not see and one that does not exist read the same.
+
+Three draw metrics:
 
 | Type | What it draws | Options |
 |---|---|---|
@@ -202,18 +211,34 @@ A widget is a piece of a page that is told what to read. Three draw metrics
 | `sparkline-row` | A row per entity and key: the name, a small line, the latest value. The line moves under the other two in a narrow box | none |
 | `metric-card` | A card per entity and key with its current value and unit | `sparkline: true` adds the line. `thresholds` colors a value and marks it with a warning sign: a list of `{ value, tone, when }`, where `tone` is `warning` or `error` and `when` is `above` (the default) or `below` |
 
-`web/src/components/widgets/widget_types.ts` maps each type name, written as a
-[dashboard document](/developer/architecture/dashboards/) writes a widget's `type`, to its component and
-the reader of its options. It is a fixed list in the console: nothing is loaded at run time. A dashboard's
-options are whatever its writer sent, so each reader keeps what it understands and leaves out the rest.
-
-All three read through `createViewBinding`, so they stay live and share the tab's one stream. Units and
-labels come from the metric catalog. Each fills the box it is put in. A window with no samples says so and
-never shows a zero. An entity the reader may not see and one that does not exist read the same.
+Units and labels come from the metric catalog. A window with no samples says so and never shows a zero.
 
 A line's look is one of the three validated colors of the console's value palette, then the same three
 dashed, then dotted. The name is always beside it, so color is never the only clue. Past nine lines on one
 chart the looks repeat; a sparkline row names each line on its own row instead.
+
+Two draw properties. Both work out stretches of one value from the changes in the window and the value
+carried into it, so a binding's `step_seconds` is left off.
+
+| Type | What it draws | Options |
+|---|---|---|
+| `property-timeline` | A row per entity, key and instance: its value bands over the window and its latest value. All rows share one time axis. A value that held the whole window is grey | none |
+| `property-distribution` | For each row, every value it held, its share of the time and how many times it took that value. Time before the first known value is not counted | none |
+
+A value's color is its position in the property type's declared values, so it is the same in every row.
+
+Two list rows, newest first. Each row is the console's one occurrence row: time, kind, owner when the
+binding spans several entities, and a message on one line that opens into the full detail.
+
+| Type | What it draws | Filters |
+|---|---|---|
+| `event-list` | An event binding's events, live | key: a pick from the binding's keys, or typed when it names none |
+| `log-list` | A log binding's lines, live | severity at least, and source |
+
+A filter is added to the binding, so the server narrows the read, and it never widens what the binding
+already asks for. A list holds the binding's `limit` rows, 100 when it has none, and says "Newest" with
+the count when older ones are left out. The source picker offers the sources of the rows on screen. In a
+narrow box the message goes on its own line.
 
 ## Live data: one stream per tab
 
@@ -304,4 +329,6 @@ lacks), never a dash.
 ## Limits today
 
 - **No operator-built dashboards.** Pages are coded in the console; there is no canvas where an operator composes widgets from a binding, a renderer and a field mapping. Tracked in [#1826](https://github.com/hyperscaleav/omniglass/issues/1826).
-- **No page draws the metric widgets.** They are built and tested, and nothing in the console places one. Tracked in [#1833](https://github.com/hyperscaleav/omniglass/issues/1833).
+- **No page draws the widgets.** They are built and tested, and nothing in the console places one. Tracked in [#1833](https://github.com/hyperscaleav/omniglass/issues/1833).
+- **No timeline or health widget.** A page's Timeline draws one component or system, and no widget does. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).
+- **The list widgets cannot filter by message text, and `event-list` cannot filter by severity or source.** A view binding does not read by them. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).
