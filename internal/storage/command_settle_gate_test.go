@@ -203,6 +203,9 @@ func TestARebootSettlesOnlyAfterItsOffThenOn(t *testing.T) {
 	// (the architect's ruling of 2026-11-30 on #2910).
 	for _, o := range []string{"1", "2", "3", "4"} {
 		r.confirm(t, o, time.Now().Add(-2*time.Hour))
+		// Each row has a reading, as a real walk gives it: a row with none
+		// takes no command (#4177).
+		r.observe(t, o, "on", time.Now().Add(-2*time.Hour))
 	}
 
 	// Outlet 2 reads on before the reboot, and the walk never sees it off.
