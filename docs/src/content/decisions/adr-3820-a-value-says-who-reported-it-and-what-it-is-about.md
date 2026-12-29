@@ -41,6 +41,13 @@ refs: [3820, 3624, 3739, 3760, 3778, 3889, 3773, 3840, 3879, 3987, 1282, 2865]
      were ([#3987](https://github.com/hyperscaleav/omniglass/issues/3987)).
   8. **A value counts as current while its own record's link stands.** Two records of one service on one
      component are two sources, and one ending leaves the other's value standing.
+     **Amended (#4369):** a calc rule and a system rule read by this too. Before, they went on with the ended
+     record's value. The change that ends a link, or deletes a service, now writes down in `value_lost` each
+     type the owner has no value of any more. Point 6 then holds for a calculated value and a system rule: what
+     they held from before the loss is let go of once none of the values they read counts. Working the loss out
+     later, from the rows of ended links, was turned down. A purge or a delete takes those rows away, and an old
+     ended link would be blamed for a value that is missing for another reason. A calculated value stays stored,
+     and `ended_through` says up to when it is over.
   9. **Deleting a service deletes everything it reported,** and the console, the API and the CLI say first how
      many components and systems lose history. It is a count with no names, since some may be outside what the
      person may read. That a person learns how many there are outside their access is accepted: leaving them out

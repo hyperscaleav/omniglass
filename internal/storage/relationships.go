@@ -610,6 +610,9 @@ func insertRecordRelationship(ctx context.Context, tx pgx.Tx, t relationship.Typ
 	if err := giveSubject(ctx, tx, subjectWindow{record: record, kind: spec.DownstreamKind, id: downID, start: start, until: endOfTime}); err != nil {
 		return "", err
 	}
+	if err := foundAgain(ctx, tx, downID, upID, record); err != nil {
+		return "", err
+	}
 	return id, nil
 }
 
@@ -741,6 +744,9 @@ func (p *PG) endLockedRelationship(ctx context.Context, tx pgx.Tx, actorID strin
 		return err
 	}
 	if err := endMoves(ctx, tx, record, *after.EndedAt); err != nil {
+		return err
+	}
+	if err := p.noteLost(ctx, tx, before.DownstreamKind, []string{before.DownstreamID}, before.UpstreamID, record); err != nil {
 		return err
 	}
 	if err := noteRules(ctx, tx, record, before.DownstreamKind, before.DownstreamID); err != nil {

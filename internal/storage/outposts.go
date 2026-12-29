@@ -367,7 +367,7 @@ func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, acti
 	// Its platform component goes with it (#1625), once the outpost row that
 	// names it is gone.
 	if componentID != nil {
-		if err := noteServiceGone(ctx, tx, *componentID); err != nil {
+		if err := p.noteServiceGone(ctx, tx, *componentID); err != nil {
 			return err
 		}
 		c, err := scanComponent(tx.QueryRow(ctx, `delete from component where id = $1 returning `+componentCols, *componentID))

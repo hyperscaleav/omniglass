@@ -743,6 +743,9 @@ type calcOutcome struct {
 	missing []string
 	stale   []staleInstance
 	skipped []skippedMember
+	// held is whether any input still had a value, a stale one too, though
+	// another had none.
+	held bool
 	// noMembers is a system with no slot-bound member.
 	noMembers bool
 	err       string
@@ -847,6 +850,13 @@ func (p *PG) computeCalc(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcO
 	reached, err := recordCalcState(ctx, tx, r, owner, out)
 	if err != nil || !reached {
 		return err
+	}
+	if out.lostInput() {
+		days, err := p.metricLane(ctx, tx)
+		if err != nil {
+			return err
+		}
+		return p.endCalcValues(ctx, tx, r, []string{owner.id}, days)
 	}
 	if out.value != nil && out.err == "" && len(out.missing) == 0 {
 		err := p.writeCalcOutput(ctx, tx, r, owner, out.value)
@@ -988,7 +998,7 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 				out.missing = append(out.missing, in.Name())
 				continue
 			}
-			values[i], own[i] = []any{fold.value}, fold.value
+			values[i], own[i], out.held = []any{fold.value}, fold.value, true
 			continue
 		}
 		if in.Window > 0 {
@@ -1009,6 +1019,7 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 			if len(vs) == 0 {
 				out.missing = append(out.missing, in.Name())
 			}
+			out.held = out.held || len(vs) > 0
 			continue
 		}
 		for j, m := range members {
@@ -1021,6 +1032,7 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 				return calcOutcome{}, err
 			}
 			out.stale = append(out.stale, stale...)
+			out.held = out.held || len(vs)+len(stale) > 0
 			if len(vs) == 0 && owner.kind == rules.OwnerSystem {
 				out.skipped = append(out.skipped, skippedMember{Key: in.Name(), Component: m.id})
 			}
@@ -1227,7 +1239,8 @@ func readCalcWindows(ctx context.Context, tx pgx.Tx, col string, owners []string
 	return out, rows.Err()
 }
 
-// readCalcInput is one key's current values on an owner, held by its key's
+// readCalcInput is one key's current values on an owner, each the newest whose
+// link still stands (rowStandsSQL and seriesStandsSQL, #4369), held by its key's
 // id on its lane, ignoring intended values (calc reads observed and
 // calculated as truth, never intended): each instance's newest value, the
 // per-instance values only, the aggregate instance ” joining only when the
@@ -1245,7 +1258,7 @@ func readCalcWindows(ctx context.Context, tx pgx.Tx, col string, owners []string
 // alone, its newest value the list's one value (left out as stale like any
 // other) and own. days is the metric lane's days (metricLane).
 func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.TypedInput, aggregateOnly bool, days string) (values []any, own any, stale []staleInstance, err error) {
-	table, typeCol, value := calcSeries(in.Lane)
+	table, typeCol, _ := calcSeries(in.Lane)
 	col := owner.col()
 	one := ""
 	switch {
@@ -1266,14 +1279,10 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 				union all
 				select (select x.instance from %[1]s x where x.%[4]s = $1::uuid and x.%[2]s = $2::uuid and x.instance > inst.instance
 					order by x.instance limit 1) from inst where inst.instance is not null)
-			select i.instance, n.v, n.ts from inst i,
-				lateral (select %[3]s as v, ts from %[1]s where %[4]s = $1::uuid and %[2]s = $2::uuid and instance = i.instance
-					and provenance in ('observed', 'calculated') order by ts desc, id desc limit 1) n
-			where i.instance is not null`, table, typeCol, value, col)
+			select i.instance, n.value #>> '{}', n.ts from inst i cross join lateral (%[3]s) n
+			where i.instance is not null`, table, typeCol, newestStandingSQL(owner.kind, newestPropertySQL(col, "$1::uuid", "$2::uuid", "i.instance")), col)
 	} else {
-		sql = fmt.Sprintf(`select %[5]s::text, n.v, n.ts from
-				lateral (select %[3]s as v, ts from %[1]s where %[4]s = $1::uuid and %[2]s = $2::uuid and instance = %[5]s
-					and provenance in ('observed', 'calculated') order by ts desc, id desc limit 1) n`, table, typeCol, value, col, one)
+		sql = `select n.instance, n.value #>> '{}', n.ts from (` + newestStandingSQL(owner.kind, newestPropertySQL(col, "$1::uuid", "$2::uuid", one)) + `) n`
 	}
 	if in.Lane == rules.LaneMetric {
 		// Each instance's newest observed or calculated sample, across the
@@ -1286,6 +1295,7 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 				select distinct on (s.instance) s.instance, n.value::text as v, n.ts
 				from metric_series s cross join lateral (` + metricNewestSQL("s.id", days) + `) n
 				where s.owner_id = $1::uuid and s.metric_type_id = $2::uuid and s.provenance in ('observed', 'calculated') ` + only + `
+					and ` + seriesStandsSQL("s", "n.ts") + `
 				order by s.instance, n.ts desc, n.id desc) x
 			order by x.instance`
 	}

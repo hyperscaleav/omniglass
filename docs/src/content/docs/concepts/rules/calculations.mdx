@@ -224,8 +224,12 @@ A rule runs where samples are written, on a durable pending set and a server tic
 - **Reducing.** The rule reads each input's current values on the owner, never intended values (a rule
   reads observed and calculated values as truth): each instance's newest value, the aggregate instance
   `''` only when the key has no other instance there, and an instance whose newest sample is over an hour
-  old left out and named as stale. A missing input (an empty list) is not guessed at: the rule writes
-  nothing and its state names the missing inputs.
+  old left out and named as stale. A value a service reported counts while its
+  [relationship](/concepts/fleet/relationships/#who-reported-a-value-and-what-it-is-about) stands. A missing
+  input (an empty list) is not guessed at: the rule writes nothing and its state names the missing inputs.
+- **Losing its inputs.** When a relationship ends, or its service is deleted, and no input has a value any
+  more, the last calculated value is over too. It stays in the history and still shows, but no rule reads it, and an alarm on it clears
+  with the reason `link_ended`. The next value the rule works out counts again.
 - **Writing.** The result is written on the aggregate instance through the same sample-write path, as a
   **calculated** sample naming the rule and its version (`source_rule`, `source_rule_version`), so event
   rules judge it and downstream calc rules are marked in turn. An unchanged result writes no row, except
@@ -601,6 +605,17 @@ pins a rule version is a later additive widening.
     hour: 'The hour a late sample landed in, or a trend recompute took; -infinity for a series deleted whole',
     gen: 'The newest change\'s generation, from calc_fold_dirty_gen',
     dirtied_at: 'When; the retention pass drops it an hour on, once no kept row of its owner, key and hour is left',
+  }}
+/>
+
+<SchemaTable
+  table="value_lost"
+  notes={{
+    owner_id: 'The component or system that lost its last value of the type',
+    type_id: 'The metric or property type',
+    said_at: 'The time of the last value it had',
+    lost_at: 'When it was lost; infinity until the rules look again',
+    ended_through: 'For a calculated value: up to when the values are over; one worked out later counts',
   }}
 />
 

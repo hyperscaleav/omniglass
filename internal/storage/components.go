@@ -323,7 +323,7 @@ func (p *PG) beforeComponentDelete(ctx context.Context, tx pgx.Tx, actorID strin
 	if err != nil {
 		return err
 	}
-	if err := noteServiceGone(ctx, tx, before.ID); err != nil {
+	if err := p.noteServiceGone(ctx, tx, before.ID); err != nil {
 		return err
 	}
 	return p.markSystemsChanged(ctx, tx, systems...)

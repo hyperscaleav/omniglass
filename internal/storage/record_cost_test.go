@@ -476,3 +476,25 @@ func TestQueryCostOfPreviewingADeleteBesideALongHistory(t *testing.T) {
 	})
 	readsNoMore(t, r, "array_agg(distinct l.c")
 }
+
+// Deleting a service writes down what each component it reported on loses with
+// it (#4369), in one statement however many there are.
+func TestQueryCostOfDeletingAServiceWithRecords(t *testing.T) {
+	t.Parallel()
+	r := querycost.Check(t, querycost.Path{
+		Name:         "delete a service whose records are linked",
+		Items:        500,
+		LogEveryPlan: true,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw, _ := serviceOfRecords(t, db, items, items)
+			return func() error {
+				return gw.DeleteComponent(context.Background(), "", "ucc", all, all, storage.Edits{Components: all, Systems: all})
+			}
+		},
+	})
+	for _, c := range r.Large.Costs {
+		if strings.Contains(c.SQL, "insert into value_lost") {
+			t.Logf("noting the losses reads %d rows at %d and %d at %d, %d calls", r.Small.Costs[c.SQL].Read, r.Small.Items, c.Read, r.Large.Items, c.Calls)
+		}
+	}
+}

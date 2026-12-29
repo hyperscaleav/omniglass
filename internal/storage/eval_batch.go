@@ -225,7 +225,7 @@ func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []series
 				join metric_series s on s.owner_id = k.c and s.owner_kind = 'component' and s.metric_type_id = t.id and s.instance = k.inst and s.source = k.src
 					and s.provenance in ('observed', 'calculated')
 				cross join lateral (` + metricNewestSQL("s.id", days) + `) n
-				where ` + linkStandsSQL("s.upstream_component_id", "s.record_id", "n.ts", "'component'", "s.owner_id") + `
+				where ` + seriesStandsSQL("s", "n.ts") + `
 				order by s.owner_id, t.name, s.instance, s.source, n.ts desc`
 		} else {
 			sql = `select k.c::text, t.name, k.inst, k.src, s.ts, s.value #>> '{}', coalesce(s.upstream_component_id::text, '')
@@ -233,7 +233,7 @@ func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []series
 				join property_type_in_effect() t on t.name = k.key
 				cross join lateral (select p.ts, p.value, p.upstream_component_id from property p
 					where p.component_id = k.c and p.property_type_id = t.id and p.instance = k.inst and p.source = k.src
-						and p.provenance in ('observed', 'calculated') and ` + linkStandsSQL("p.upstream_component_id", "p.record_id", "p.ts", "'component'", "p.component_id") + `
+						and p.provenance in ('observed', 'calculated') and ` + rowStandsSQL("p", rules.OwnerComponent) + `
 					order by p.ts desc, p.id desc limit 1) s`
 		}
 		rows, err := tx.Query(ctx, sql, comps, keys, insts, srcs)
@@ -1430,8 +1430,13 @@ func (p *PG) writeCalcOutputs(ctx context.Context, tx pgx.Tx, t calcTier, states
 	}
 	writes := map[lineage][]MetricSampleWrite{}
 	var order []lineage
+	var rule CalcRule
+	var lost []string
 	for _, s := range states {
 		out := s.out
+		if reached[s.owner] && out.lostInput() {
+			rule, lost = s.e, append(lost, s.owner)
+		}
 		if !reached[s.owner] || out.value == nil || out.err != "" || len(out.missing) > 0 {
 			continue
 		}
@@ -1469,9 +1474,11 @@ func (p *PG) writeCalcOutputs(ctx context.Context, tx pgx.Tx, t calcTier, states
 		}
 	}
 	if t.kind == rules.OwnerSystem {
-		return p.markSystemValueReaders(ctx, tx, owners, keys)
+		if err := p.markSystemValueReaders(ctx, tx, owners, keys); err != nil {
+			return err
+		}
 	}
-	return nil
+	return p.endCalcValues(ctx, tx, rule, lost, days)
 }
 
 // markSystemValueReaders marks due, durably, each system given whose bound
@@ -1683,6 +1690,7 @@ func prefetchInput(ctx context.Context, tx pgx.Tx, pf *calcPrefetch, t calcTier,
 				select distinct on (s.owner_id, s.instance) s.owner_id::text as owner, s.instance, n.value::text as v, n.ts
 				from metric_series s cross join lateral (` + metricNewestSQL("s.id", days) + `) n
 				where s.owner_id = any($1::uuid[]) and s.metric_type_id = $2::uuid and s.provenance in ('observed', 'calculated') ` + only + `
+					and ` + seriesStandsSQL("s", "n.ts") + `
 				order by s.owner_id, s.instance, n.ts desc, n.id desc) x
 			order by x.owner, x.instance`
 	} else {
@@ -1690,9 +1698,11 @@ func prefetchInput(ctx context.Context, tx pgx.Tx, pf *calcPrefetch, t calcTier,
 		if one {
 			only = `and p.instance = $3`
 		}
-		sql = `select distinct on (p.` + col + `, p.instance) p.` + col + `::text, p.instance, p.value #>> '{}', p.ts from property p
-			where p.` + col + ` = any($1::uuid[]) and p.property_type_id = $2::uuid and p.provenance in ('observed', 'calculated') ` + only + `
-			order by p.` + col + `, p.instance, p.ts desc, p.id desc`
+		sql = `select n.owner_id::text, n.instance, n.value #>> '{}', n.ts from (` + newestStandingSQL(t.kind, `
+			select distinct on (p.`+col+`, p.instance) p.`+col+` as owner_id, `+propertyColumns+` from property p
+			where p.`+col+` = any($1::uuid[]) and p.property_type_id = $2::uuid and p.provenance in ('observed', 'calculated') `+only+`
+			order by p.`+col+`, p.instance, p.ts desc, p.id desc`) + `) n
+			order by n.owner_id, n.instance`
 	}
 	for _, o := range owners {
 		pf.inputs[calcInputKey{owner: o, keyID: keyID, instance: instance, one: one}] = nil

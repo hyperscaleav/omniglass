@@ -502,7 +502,9 @@ window or on a value's age, and a calc rule over a window. Half a history would 
 on the current value does not wait.
 
 **When you end a relationship**, the past stays where it is and new values have no subject again. An alarm
-that stood on the record's value alone clears, and says `link_ended` as its reason.
+that stood on the record's value alone clears, and says `link_ended` as its reason. That holds for an alarm on
+the component's own value, on a [value worked out](/concepts/rules/calculations/) from it, and on the system.
+An alarm that reads another value too, one that is still there, did not stand on the record alone. It stays.
 
 **When you purge an ended relationship**, you say it was never true. The values that came through it leave the
 component and go back to the record, with their history. Link the record to the right component, and that one
@@ -511,7 +513,7 @@ clear. Alarms already closed stay in the history as they were
 ([#3987](https://github.com/hyperscaleav/omniglass/issues/3987)).
 
 **Two records can be about one component.** Each is a source of its own. End one relationship, and the other
-record's value is the current one.
+record's value is the current one, for the component and for every rule that reads it.
 
 **A record nobody ever linked** leaves the [unmatched list](#unmatched-records) after seven quiet days, but
 its history stays. It goes, with everything it sent, once the service has not reported it for as long

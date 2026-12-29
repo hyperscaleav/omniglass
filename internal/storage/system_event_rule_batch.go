@@ -561,6 +561,9 @@ func (p *PG) evaluateOneOfBatch(ctx context.Context, tx pgx.Tx, systemID string,
 				if err := p.stepStandardRule(ctx, tx, sys, r, f, identity, held[key], action, vars, now); err != nil {
 					return nil, err
 				}
+				if err := p.endOnLostLink(ctx, tx, sys, r, f, identity, held[key]); err != nil {
+					return nil, err
+				}
 			}
 		}
 	}

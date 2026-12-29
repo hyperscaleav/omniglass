@@ -924,6 +924,9 @@ func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID stri
 				if err := p.stepStandardRule(ctx, tx, sys, r, b, identity, held[key], action, vars, now); err != nil {
 					return false, err
 				}
+				if err := p.endOnLostLink(ctx, tx, sys, r, b, identity, held[key]); err != nil {
+					return false, err
+				}
 			}
 		}
 	}
