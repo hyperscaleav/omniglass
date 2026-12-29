@@ -133,17 +133,17 @@ func issueSession(t *testing.T, gw *storage.PG, user string) []byte {
 }
 
 // A lab first run with the well-known login and later given a password (#4375)
-// locks the earlier login out whole: a session the owner or a scene person
-// opened with it ends too, even where wrong guesses had locked the account.
-// Started again with none set, it is the well-known login again, as ever.
-func TestSettingAnOwnerPasswordEndsTheSharedLoginsSessions(t *testing.T) {
+// locks everyone from before out whole. Anyone could have been its owner, so a
+// token still ends where the intruder changed the password to hide it, and
+// where the account is locked; guest sign-in goes off. Started again with none
+// set it is the well-known login again, and setting one locks it out again.
+func TestSettingAnOwnerPasswordEndsEverythingFromBefore(t *testing.T) {
 	ctx := context.Background()
 	t.Setenv("OMNIGLASS_DSN", storagetest.NewDSN(t))
 	t.Setenv("OMNIGLASS_DATA_DIR", t.TempDir())
 	seed := func() {
 		t.Helper()
-		if err := runLabScaleSeed(ctx, io.Discard, "university", lab.DefaultSystems, lab.LoginUser, lab.LoginPassword, "", nil,
-			scaleSeedFlags{noOutpost: true, scene: "campus", keep: true}); err != nil {
+		if err := runLabSeed(ctx, io.Discard, lab.OutpostName, lab.LoginUser, lab.LoginPassword, "", true, 0, false, false, false, false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -153,29 +153,45 @@ func TestSettingAnOwnerPasswordEndsTheSharedLoginsSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer gw.Close()
-	if ok, _ := signsIn(t, gw, lab.LoginUser, lab.LoginPassword); !ok {
-		t.Fatal("with no password set the well-known login does not sign in")
+	hash, err := auth.HashPassword(lab.LoginPassword)
+	if err != nil {
+		t.Fatal(err)
 	}
-	owner, operator := issueSession(t, gw, lab.LoginUser), issueSession(t, gw, "operator")
-	for range 10 {
-		_, _ = gw.AuthenticatePassword(ctx, "operator", "a wrong guess")
+	if _, err := gw.CreatePerson(ctx, "", storage.PersonSpec{Username: "operator", PasswordHash: hash}, scope.Set{All: true}); err != nil {
+		t.Fatal(err)
 	}
-
-	setOwnerPassword(t, testOwnerPassword)
-	seed()
-	for who, hash := range map[string][]byte{"the owner": owner, "the operator": operator} {
-		if _, err := gw.AuthenticateBearer(ctx, hash); err == nil {
-			t.Errorf("%s's session from the shared login outlived the new password", who)
+	for _, round := range []string{"the first time", "after a start without it"} {
+		if ok, _ := signsIn(t, gw, lab.LoginUser, lab.LoginPassword); !ok {
+			t.Fatalf("%s: with no password set the well-known login does not sign in", round)
 		}
-	}
-	if ok, _ := signsIn(t, gw, "operator", lab.LoginPassword); ok {
-		t.Error("the operator, locked by wrong guesses, still has the shared password")
-	}
+		token := issueSession(t, gw, lab.LoginUser)
+		if hash, err = auth.HashPassword("an-intruders-own-pw-1"); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := gw.SetPassword(ctx, lab.LoginUser, hash); err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		if _, err := gw.MergePatchSettingBinding(ctx, "", "platform", "auth", map[string]any{"guest_enabled": true}); err != nil {
+			t.Fatal(err)
+		}
+		for range 10 {
+			_, _ = gw.AuthenticatePassword(ctx, "operator", "a wrong guess")
+		}
 
-	t.Setenv(lab.OwnerPasswordHashEnv, "")
-	seed()
-	if ok, _ := signsIn(t, gw, lab.LoginUser, lab.LoginPassword); !ok {
-		t.Error("with no password set again the well-known login does not sign in")
+		setOwnerPassword(t, testOwnerPassword)
+		seed()
+		if _, err := gw.AuthenticateBearer(ctx, token); err == nil {
+			t.Errorf("%s: a token from the shared login outlived the new password", round)
+		}
+		if on, err := gw.GuestEnabled(ctx); err != nil || on {
+			t.Errorf("%s: guest sign-in is still on: %v %v", round, on, err)
+		}
+		if people, err := gw.PeopleWithPassword(ctx, lab.LoginPassword); err != nil || len(people) > 0 {
+			t.Errorf("%s: %v still have the shared password (%v)", round, people, err)
+		}
+
+		t.Setenv(lab.OwnerPasswordHashEnv, "")
+		seed()
 	}
 }
 

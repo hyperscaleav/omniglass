@@ -981,30 +981,46 @@ func ownerPasswordHash(public bool, password string) (string, error) {
 	return hash, nil
 }
 
-// endSharedLogins ends, on a kept lab whose owner now has a password of their
-// own (#4375), every earlier session and token when anyone still had the
-// shared password: whoever used it could have been the owner, and so have made
-// a token for anyone. Like revokeKeptPublicBearers it runs before the seed
-// enrolls the outposts and pushers. With nobody on the shared password, a
-// restart ends nothing.
+// ownerPasswordMark is the file on the lab's data volume that says its last
+// start gave the owner a password of their own (#4375). It is a file and not a
+// row so that nobody signed in to the lab, its owner included, can write it.
+func ownerPasswordMark() string { return filepath.Join(cfg().DataDir, "lab-owner-password-set") }
+
+// endSharedLogins ends, on a kept lab given its owner's password for the first
+// time (#4375), every earlier session and token, and turns guest sign-in off:
+// until now anyone who could reach the lab could have been its owner, made a
+// token for anyone and covered it by changing the password, so who has the
+// shared password now does not tell. A start that finds the last one's mark
+// ends nothing. Like revokeKeptPublicBearers it runs before the seed enrolls
+// the outposts and pushers. A start with no password set clears the mark.
 func endSharedLogins(ctx context.Context, gw *storage.PG, holdsData bool) error {
-	if config.Get(lab.OwnerPasswordHashEnv) == "" || !holdsData {
+	if config.Get(lab.OwnerPasswordHashEnv) == "" {
+		if err := os.Remove(ownerPasswordMark()); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("lab seed: %w", err)
+		}
 		return nil
 	}
-	people, err := gw.PeopleWithPassword(ctx, lab.LoginPassword)
-	if err != nil || len(people) == 0 {
-		return err
+	if !holdsData {
+		return nil
+	}
+	if _, err := os.Stat(ownerPasswordMark()); err == nil {
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("lab seed: %w", err)
 	}
 	if _, err := gw.RevokeAllBearers(ctx, ""); err != nil {
 		return fmt.Errorf("lab seed: revoke the earlier sessions and tokens: %w", err)
+	}
+	if _, err := gw.MergePatchSettingBinding(ctx, "", "platform", "auth", map[string]any{"guest_enabled": false}); err != nil {
+		return fmt.Errorf("lab seed: turn guest sign-in off: %w", err)
 	}
 	return nil
 }
 
 // replaceSharedPasswords gives everyone who still has the shared password a
 // random one nobody is shown, on a lab whose owner has a password of their own
-// (#4375). Someone given a password of their own keeps it. Run last, after the
-// seed has made the scene's people.
+// (#4375), and leaves the mark that says so. Someone given a password of their
+// own keeps it. Run last, after the seed has made the scene's people.
 func replaceSharedPasswords(ctx context.Context, gw *storage.PG) error {
 	if config.Get(lab.OwnerPasswordHashEnv) == "" {
 		return nil
@@ -1017,6 +1033,9 @@ func replaceSharedPasswords(ctx context.Context, gw *storage.PG) error {
 		if err := setRandomPassword(ctx, gw, username); err != nil {
 			return err
 		}
+	}
+	if err := os.WriteFile(ownerPasswordMark(), nil, 0o600); err != nil {
+		return fmt.Errorf("lab seed: %w", err)
 	}
 	return nil
 }
