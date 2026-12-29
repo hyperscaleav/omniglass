@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
+	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/valueorigin"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
@@ -209,18 +210,18 @@ func (p *PG) fillMetricOrigins(ctx context.Context, ownerKind, arc string, ms []
 			m.Observers[j].ValueOrigin = observed(m.Observers[j].Source, m.Observers[j].Instance)
 		}
 	}
-	var ruleIDs []string
+	var refs []calcValueRef
 	for _, x := range ms {
 		if x.SourceRuleID != "" {
-			ruleIDs = append(ruleIDs, x.SourceRuleID)
+			refs = append(refs, calcValueRef{x.SourceRuleID, x.MetricTypeID})
 		}
 	}
-	standing, err := p.calcStandings(ctx, ownerKind, arc, ruleIDs)
+	standing, err := p.calcStandings(ctx, ownerKind, arc, rules.LaneMetric, refs)
 	if err != nil {
 		return err
 	}
 	for i := range ms {
-		ms[i].Calc = standing[ms[i].SourceRuleID]
+		ms[i].Calc = standing[calcValueRef{ms[i].SourceRuleID, ms[i].MetricTypeID}]
 	}
 	return nil
 }
@@ -281,18 +282,18 @@ func (p *PG) fillPropertyOrigins(ctx context.Context, ownerKind, arc string, es 
 			e.ValueOrigin = valueorigin.Default()
 		}
 	}
-	var ruleIDs []string
+	var refs []calcValueRef
 	for _, x := range es {
 		if x.SourceRuleID != "" {
-			ruleIDs = append(ruleIDs, x.SourceRuleID)
+			refs = append(refs, calcValueRef{x.SourceRuleID, x.PropertyTypeID})
 		}
 	}
-	standing, err := p.calcStandings(ctx, ownerKind, arc, ruleIDs)
+	standing, err := p.calcStandings(ctx, ownerKind, arc, rules.LaneProperty, refs)
 	if err != nil {
 		return err
 	}
 	for i := range es {
-		es[i].Calc = standing[es[i].SourceRuleID]
+		es[i].Calc = standing[calcValueRef{es[i].SourceRuleID, es[i].PropertyTypeID}]
 	}
 	return nil
 }

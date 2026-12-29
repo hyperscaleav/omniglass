@@ -1318,7 +1318,7 @@ func (e *batchEvaluator) computeRule(ctx context.Context, tx pgx.Tx, t calcTier,
 			}
 			fp := pf.print(t, o, er) + "|" + varPrint[o]
 			fp = ownerPrint(fp)
-			if e.unchanged("calc", r.ID, o, fp) {
+			if pf.stated[o] && e.unchanged("calc", r.ID, o, fp) {
 				evalSkipped(ctx)
 				done = append(done, o)
 				delete(prints, o)
@@ -1336,6 +1336,11 @@ func (e *batchEvaluator) computeRule(ctx context.Context, tx pgx.Tx, t calcTier,
 				prints[o] = ""
 				continue
 			}
+		}
+		if len(out.stale) > 0 && out.windowDue != nil {
+			// It is due again before a print would expire (calcStaleRecheck),
+			// and a mark passed over leaves it due, so it is not passed over.
+			prints[o] = ""
 		}
 		states = append(states, calcState{owner: o, e: er, out: out})
 		done = append(done, o)
@@ -1439,29 +1444,25 @@ func (p *PG) writeCalcOutputs(ctx context.Context, tx pgx.Tx, t calcTier, states
 	}
 	writes := map[lineage][]MetricSampleWrite{}
 	var order []lineage
-	// steady is the owners whose output did not move; a batch's states are
-	// one rule's, so they share its output.
-	var steady []string
 	for _, s := range states {
 		out := s.out
 		if !reached[s.owner] || out.value == nil || out.err != "" || len(out.missing) > 0 {
 			continue
 		}
 		owner := calcOwner{kind: t.kind, id: s.owner}
-		current, err := currentOutput(ctx, tx, s.e, owner, days)
+		current, mine, err := currentOutput(ctx, tx, s.e, owner, days)
 		if err != nil {
 			return err
 		}
-		if current != nil && current == out.value {
+		if current != nil && current == out.value && mine {
 			fresh, err := metricOutputFresh(ctx, tx, s.e, owner, days)
 			if err != nil {
 				return err
 			}
 			if fresh {
-				steady = append(steady, s.owner)
 				continue
 			}
-		} else {
+		} else if current != out.value {
 			evalTransitioned(ctx)
 		}
 		l := lineage{s.e.ID, s.e.Name, s.e.Version}
@@ -1470,11 +1471,6 @@ func (p *PG) writeCalcOutputs(ctx context.Context, tx pgx.Tx, t calcTier, states
 		}
 		writes[l] = append(writes[l], MetricSampleWrite{OwnerKind: owner.kind, OwnerID: owner.id, Key: s.e.OutputKey,
 			Value: out.value.(float64), Source: calcSource, TS: time.Now().UTC()})
-	}
-	if len(steady) > 0 {
-		if err := markSteadyReaders(ctx, tx, states[0].e, steady); err != nil {
-			return err
-		}
 	}
 	var owners, keys []string
 	for _, l := range order {
@@ -1538,6 +1534,8 @@ type calcPrefetchKey struct{}
 type calcInputRow struct {
 	instance, raw string
 	ts, seen      time.Time
+	// writer is the calc rule that wrote it, "" for a collected one.
+	writer string
 }
 
 // calcInputKey names one readCalcInput read: an owner's key, all its
@@ -1551,6 +1549,9 @@ type calcInputKey struct {
 // each owner's input rows, which systemMembers and readCalcInput answer
 // from rather than reading again.
 type calcPrefetch struct {
+	// stated is the owners the rule has a state on: one without (its binding
+	// was taken away and given back) is computed whatever its fingerprint.
+	stated  map[string]bool
 	members map[string][]calcMember
 	inputs  map[calcInputKey][]calcInputRow
 	// windows are each owner's windowed input's samples, newest first, as
@@ -1623,7 +1624,18 @@ func (pf *calcPrefetch) print(t calcTier, owner string, e CalcRule) string {
 // systems' members, each input's rows on every owner or member, and the
 // output's current value on every owner.
 func (p *PG) prefetchCalc(ctx context.Context, tx pgx.Tx, t calcTier, owners []string, plan calcPlan, r CalcRule) (*calcPrefetch, error) {
-	pf := &calcPrefetch{members: map[string][]calcMember{}, inputs: map[calcInputKey][]calcInputRow{}, windows: map[calcInputKey][]calcInputRow{}}
+	pf := &calcPrefetch{stated: map[string]bool{}, members: map[string][]calcMember{}, inputs: map[calcInputKey][]calcInputRow{}, windows: map[calcInputKey][]calcInputRow{}}
+	have, err := tx.Query(ctx, `select `+t.ownerCol+`::text from `+t.state+` where rule_id = $1::uuid and `+t.ownerCol+` = any($2::uuid[])`, r.ID, owners)
+	if err != nil {
+		return nil, fmt.Errorf("storage: prefetch calc states: %w", err)
+	}
+	ids, err := pgx.CollectRows(have, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("storage: prefetch calc states: %w", err)
+	}
+	for _, o := range ids {
+		pf.stated[o] = true
+	}
 	comps := owners
 	if t.kind == rules.OwnerSystem {
 		rows, err := tx.Query(ctx, `select distinct s.id::text, c.id::text, c.name from system s
@@ -1699,8 +1711,8 @@ func prefetchInput(ctx context.Context, tx pgx.Tx, pf *calcPrefetch, t calcTier,
 		if one {
 			only = `and s.instance = $3`
 		}
-		sql = `select x.owner, x.instance, x.v, x.ts, x.seen from (
-				select distinct on (s.owner_id, s.instance) s.owner_id::text as owner, s.instance, n.value::text as v, n.ts, ` + metricSeenSQL(t) + ` as seen
+		sql = `select x.owner, x.instance, x.v, x.ts, x.seen, x.writer from (
+				select distinct on (s.owner_id, s.instance) s.owner_id::text as owner, s.instance, n.value::text as v, n.ts, ` + metricSeenSQL(t) + ` as seen, ` + calcMetricWriterSQL + ` as writer
 				from metric_series s cross join lateral (` + metricNewestSQL("s.id", days) + `) n
 				where s.owner_id = any($1::uuid[]) and s.metric_type_id = $2::uuid and s.provenance in ('observed', 'calculated') ` + only + `
 				order by s.owner_id, s.instance, n.ts desc, n.id desc) x
@@ -1712,7 +1724,7 @@ func prefetchInput(ctx context.Context, tx pgx.Tx, pf *calcPrefetch, t calcTier,
 		}
 		// The newest row of each instance first, then when its value was last
 		// seen, so the stamp is read once an instance and not once a row.
-		sql = `select p.` + col + `::text, p.instance, p.value #>> '{}', p.ts, ` + propertySeenSQL(t, "p", "p."+col) + ` from (
+		sql = `select p.` + col + `::text, p.instance, p.value #>> '{}', p.ts, ` + propertySeenSQL(t, "p", "p."+col) + `, ` + calcWriterSQL("p") + ` from (
 				select distinct on (p.` + col + `, p.instance) p.* from property p
 				where p.` + col + ` = any($1::uuid[]) and p.property_type_id = $2::uuid and p.provenance in ('observed', 'calculated') ` + only + `
 				order by p.` + col + `, p.instance, p.ts desc, p.id desc) p
@@ -1729,7 +1741,7 @@ func prefetchInput(ctx context.Context, tx pgx.Tx, pf *calcPrefetch, t calcTier,
 	for rows.Next() {
 		var o string
 		var x calcInputRow
-		if err := rows.Scan(&o, &x.instance, &x.raw, &x.ts, &x.seen); err != nil {
+		if err := rows.Scan(&o, &x.instance, &x.raw, &x.ts, &x.seen, &x.writer); err != nil {
 			return err
 		}
 		k := calcInputKey{owner: o, keyID: keyID, instance: instance, one: one}

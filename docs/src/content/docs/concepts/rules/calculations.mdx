@@ -197,7 +197,7 @@ A rule runs where samples are written, on a durable pending set and a server tic
   mark already present keeps its time, so a burst is one computation. A metric sample marks only when its value
   differs from the series' previous one, and a property sample marks every time (a series with no earlier sample, or an earlier one older than
   an hour, counts as different), so a steady reading writes no mark, except that an owner the rule has not
-  computed on for 25 minutes is marked again so a steady output is refreshed, as is a rule that reads such an output; a rule over a window of samples or a
+  computed on for 25 minutes is marked again so a steady output is refreshed; a rule over a window of samples or a
   fold is marked by every sample, since each one changes what it reads. Creating a binding, and enabling or editing
   a rule, marks every owner it reaches that already holds one of its inputs, so a rule over stable values
   computes at once. A product edit or reclassification that moves a component's type marks the rules it
@@ -226,11 +226,13 @@ A rule runs where samples are written, on a durable pending set and a server tic
   `''` only when the key has no other instance there, and an instance last seen over an hour ago left out
   and named as stale. Last seen is not last changed: a property is stored only when it changes, so the
   limit is judged on when collection last observed it, and for another rule's output on when that rule
-  last worked it out. A value that holds steady all day is still used while something keeps reading it. A missing input (an empty list) is not guessed at: the rule writes
+  last worked it out. A value that holds steady all day is still used while something keeps reading it.
+  A steady output lands nothing on the rules that read it, so such a rule is due again by the clock
+  (`window_due_at`) 25 minutes after it last ran, or 5 when it left an input out as stale. A missing input (an empty list) is not guessed at: the rule writes
   nothing and its state names the missing inputs.
 - **Writing.** The result is written on the aggregate instance through the same sample-write path, as a
   **calculated** sample naming the rule and its version (`source_rule`, `source_rule_version`), so event
-  rules judge it and downstream calc rules are marked in turn. An unchanged result writes no row, except
+  rules judge it and downstream calc rules are marked in turn. An unchanged result the rule wrote itself writes no row (one another rule left is written once under this rule's name), except
   that a metric output whose newest row is over 12 hours old is written again, so a steady value always
   has a row inside the metric lane's retention: the time an owner's inputs may go unevaluated ends well
   before that, so the rewrite is reached however steady the inputs.
@@ -621,7 +623,7 @@ pins a rule version is a later additive widening.
     missing: 'The inputs with no value on this owner at the last computation',
     skipped: 'A system rule\'s members with no value of an input',
     no_members_since: 'Since when a system has had no slot-bound members',
-    window_due_at: 'When the oldest kept sample of a windowed input leaves its window, or a fold is next due',
+    window_due_at: 'When the oldest kept sample of a windowed input leaves its window, a fold is next due, or a rule reading another calc rule\'s output runs again',
     window_start: 'The span the first fold input resolved its window to, from',
     window_end: 'The span the first fold input resolved its window to, until',
     covered_from: 'Where recorded data began covering that span',

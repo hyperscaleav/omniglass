@@ -136,6 +136,14 @@ func TestCalcLeavesOutAPropertyNothingObservesAnyMore(t *testing.T) {
 	}
 }
 
+// age moves every rule's last run, and when it is next due, back in time.
+func (r *evalRig) age(by string) {
+	r.t.Helper()
+	for _, tier := range []string{"component", "system"} {
+		r.exec(`update ` + tier + `_calc_rule_state set computed_at = computed_at - interval '` + by + `', window_due_at = window_due_at - interval '` + by + `'`)
+	}
+}
+
 // chain is a component rule "first" over room-temperature, with a rule that
 // reads its output on the component and one on the system it staffs.
 func chain(t *testing.T, output, firstExpr, nextExpr string) *systemRig {
@@ -183,8 +191,7 @@ func TestCalcChainKeepsWorkingOnASteadyOutput(t *testing.T) {
 				// rule last ran 40 minutes ago.
 				r.exec(`update metric set ts = ts - interval '2 hours' where source_rule is not null`)
 				r.exec(`update property set ts = ts - interval '2 hours' where source_rule is not null`)
-				r.exec(`update component_calc_rule_state set computed_at = now() - interval '40 minutes'`)
-				r.exec(`update system_calc_rule_state set computed_at = now() - interval '40 minutes'`)
+				r.age("40 minutes")
 				r.temp("m1", "", 20)
 				// A new pipeline each time remembers no fingerprint, as one
 				// whose fingerprints have expired.
@@ -239,7 +246,14 @@ func TestCalcChainLeavesOutAnOutputNoLongerWorkedOut(t *testing.T) {
 			}
 			r.temp("m1", "", 20)
 			r.drain()
-			r.drain()
+			// The rule's answer is the one it had, so nothing lands on the
+			// readers: they look again by the clock, soon.
+			if n := count(t, r.conn, `select (select count(*) from component_calc_rule_state where stale <> '[]' and window_due_at < now() + interval '6 minutes')
+				+ (select count(*) from system_calc_rule_state where stale <> '[]' and window_due_at < now() + interval '6 minutes')`); n != 2 {
+				t.Fatalf("%d of 2 readers are due again within minutes", n)
+			}
+			r.age("6 minutes")
+			drains(r.evalRig)["in batches"]()
 			want = "20 missing [] stale 0"
 			if got := r.componentState("next"); got != want {
 				t.Errorf("component reader once the rule ran again: %s, want %s", got, want)
@@ -362,4 +376,144 @@ func TestACalculatedValueSaysWhereItStands(t *testing.T) {
 			check("not running", storage.CalcProblemNotRunning, false)
 		})
 	}
+}
+
+// A rule over a closed window (yesterday's, last month's) runs again only when
+// the window rolls over. What reads it keeps running by the clock meanwhile, so
+// neither its value nor one read from that goes stale.
+func TestCalcChainOverAClosedWindowKeepsWorking(t *testing.T) {
+	t.Parallel()
+	r := chain(t, "avg-temp", "max(t)", "max(x)")
+	r.temp("m1", "", 20)
+	r.drain()
+	r.drain()
+	// The first rule now stands for one over a closed window, as its state
+	// would after the boundary: due next at the coming one.
+	r.exec(`update component_calc_rule_input set fold = 'max', "window" = 'previous(month)' where rule_id = (select id from component_calc_rule where name = 'first')`)
+	r.exec(`update metric set ts = ts - interval '2 hours'`)
+	r.age("30 minutes")
+	r.exec(`update component_calc_rule_state set computed_at = now() - interval '9 days', window_due_at = now() + interval '9 days'
+		where rule_id = (select id from component_calc_rule where name = 'first')`)
+	drains(r.evalRig)["in batches"]()
+	want := "20 missing [] stale 0"
+	if got := r.componentState("next"); got != want {
+		t.Errorf("component reader: %s, want %s", got, want)
+	}
+	if got := r.systemState("sys-next"); got != want {
+		t.Errorf("system reader: %s, want %s", got, want)
+	}
+	if n := count(t, r.conn, `select (select count(*) from component_calc_rule_state where rule_id = (select id from component_calc_rule where name = 'next') and computed_at < now() - interval '5 minutes')
+		+ (select count(*) from system_calc_rule_state where computed_at < now() - interval '5 minutes')`); n != 0 {
+		t.Errorf("%d readers were not worked out again", n)
+	}
+}
+
+// A rule that takes over a key at the value it already held writes it once under
+// its own name: the row says which rule stands behind it.
+func TestCalcOutputTakenOverByAnotherRuleIsItsOwn(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{"one mark at a time", "in batches"} {
+		for output, expr := range map[string]string{"avg-temp": "max(t)", "busy-flag": "max(t) > 10"} {
+			t.Run(path+"/"+output, func(t *testing.T) {
+				t.Parallel()
+				r := newEvalRig(t)
+				drain := drains(r)[path]
+				spec := storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "old", OwnerKind: rules.OwnerComponent,
+					Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: expr}, OutputKey: output}
+				if _, err := r.create(spec); err != nil {
+					t.Fatal(err)
+				}
+				r.metric("room-temperature", "", 20)
+				drain()
+				off := false
+				if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "old", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Enabled: &off}, r.all); err != nil {
+					t.Fatal(err)
+				}
+				spec.Name = "new"
+				if _, err := r.create(spec); err != nil {
+					t.Fatal(err)
+				}
+				drain()
+				rule, calc := r.valueOf(output)
+				if rule != "new" || calc.Problem != "" || calc.At == nil {
+					t.Errorf("the value is by %q, %+v, want by new with no problem", rule, calc)
+				}
+			})
+		}
+	}
+}
+
+// A rule moved to another output key stands behind that one alone: what it left
+// on the old key is no longer worked out by anything.
+func TestCalcOutputLeftBehindIsNotKeptFresh(t *testing.T) {
+	t.Parallel()
+	r := chain(t, "avg-temp", "max(t)", "max(x)")
+	r.temp("m1", "", 20)
+	r.drain()
+	r.drain()
+	moved := "busy-level"
+	r.exec(`insert into metric_type (name, data_type, namespace) select 'busy-level', data_type, namespace from metric_type where name = 'avg-temp'`)
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "first", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, OutputKey: &moved}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	r.drain()
+	r.exec(`update metric set ts = ts - interval '2 hours' where series_id in (select id from metric_series where metric_type_id = (select id from metric_type where name = 'avg-temp'))`)
+	r.age("30 minutes")
+	r.drain()
+	if got, want := r.componentState("next"), `none missing ["avg-temp"] stale 1`; got != want {
+		t.Errorf("a reader of the old key: %s, want %s", got, want)
+	}
+	r.comp = r.ids["m1"]
+	if _, calc := r.valueOf("avg-temp"); calc.Problem != storage.CalcProblemNotRunning {
+		t.Errorf("the old key's value: %+v, want not running", calc)
+	}
+}
+
+// A binding taken away and given back within a fingerprint's life is worked out
+// again, though its inputs read as they did.
+func TestCalcRuleBoundAgainIsWorkedOut(t *testing.T) {
+	t.Parallel()
+	r := newEvalRig(t)
+	r.avgRule("rule", "room-temperature", "avg-temp")
+	r.metric("room-temperature", "", 20)
+	pl := storage.NewPipeline(r.gw, storage.PipelineOptions{})
+	tick := func() {
+		t.Helper()
+		if _, err := pl.CalcTick(r.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tick()
+	r.exec(`delete from component_calc_rule_state`)
+	r.exec(`insert into component_calc_rule_pending (rule_id, component_id, eval_key) select id, '` + r.comp + `', '' from component_calc_rule`)
+	tick()
+	if got := r.componentState("rule"); got != "20 missing [] stale 0" {
+		t.Errorf("state after the rule came back: %s", got)
+	}
+}
+
+// valueOf is the rule a calculated value on the component names, and where it stands.
+func (r *evalRig) valueOf(key string) (string, storage.CalcStanding) {
+	r.t.Helper()
+	all := scope.Set{All: true}
+	ps, err := r.gw.EffectiveProperties(r.ctx, "component", r.comp, all)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	for _, p := range ps {
+		if p.PropertyTypeName == key {
+			return p.SourceRule, p.Calc
+		}
+	}
+	ms, err := r.gw.EffectiveMetrics(r.ctx, "component", r.comp, all)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	for _, m := range ms {
+		if m.MetricTypeName == key {
+			return m.SourceRule, m.Calc
+		}
+	}
+	r.t.Fatalf("no %s on the component", key)
+	return "", storage.CalcStanding{}
 }
