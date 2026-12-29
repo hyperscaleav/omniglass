@@ -2,6 +2,8 @@ import { useSearchParams } from "@solidjs/router";
 import { createEffect, createSignal } from "solid-js";
 import type { BladeEdit } from "./blades";
 
+export const EDIT_PARAM = "edit";
+
 // The edit face is a URL fact (#759): ?edit=1 beside a detail route (or a blade's
 // id param, `?u=<id>&edit=1`) requests edit mode, and leaving edit strips the param
 // again. One hook owns both directions so every consumer gets the same contract:

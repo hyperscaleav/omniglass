@@ -329,6 +329,22 @@ describe("edit as a URL fact", () => {
     // The blade footer's edit pair is the witness: Save renders only in edit mode.
     await waitFor(() => expect(screen.getByText("Save")).toBeTruthy());
   });
+
+  // The edit request belongs to the panel it was made for (#4241).
+  it("opens a group to read after one opened from a ?edit=1 link was closed", async () => {
+    window.history.pushState({}, "", `/?open=${uuidFor("g-hd")}&edit=1`);
+    const { server } = await mount();
+    await waitFor(() => expect(screen.getByText("Save")).toBeTruthy());
+    fireEvent.click(within(asides()[0] as HTMLElement).getByRole("button", { name: "Close" }));
+    await server.settle();
+    await waitFor(() => expect(asides().length).toBe(0));
+    expect(window.location.search).toBe("");
+    fireEvent.click(screen.getByText("Help Desk"));
+    await server.settle();
+    await waitFor(() => expect(asides().length).toBe(1));
+    await server.settle();
+    expect(within(asides()[0] as HTMLElement).queryByRole("button", { name: "Save" })).toBeNull();
+  });
 });
 
 // The page wears the nav header, and an empty directory teaches what a group is for

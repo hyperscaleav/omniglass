@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal } from "solid-js";
 import { useSearchParams } from "@solidjs/router";
 import type { BladeController } from "./blades";
+import { EDIT_PARAM } from "./editurl";
 
 // An open drawer has an address (#2429). Opening a row on a list page holds the
 // row in the URL as `?open=<row address>`, the same address the row's API route
@@ -9,6 +10,9 @@ import type { BladeController } from "./blades";
 // closes it. Only the ROOT drawer is addressed; a blade drilled over it keeps its
 // own stack and is not in the URL. The param composes with a page's filter, sort
 // and edit params (it is one key among them, and writes leave the rest alone).
+// The one exception is `?edit=1` (lib/editurl): it asks for the panel that is
+// open, so opening or closing a panel drops it and the next one opens to read
+// (#4241). A link that carries both still opens in edit.
 //
 // LINKING TO A DRAWER FROM ANOTHER SURFACE: use `drawerHref(kind, address)`.
 //
@@ -132,7 +136,7 @@ export function useDrawerAddress(opts: {
 }): DrawerAddress {
   const [params, setParams] = useParamsOrLocal();
   const address = createMemo(() => firstParam(params[DRAWER_PARAM]) ?? (opts.legacy ? firstParam(params[opts.legacy]) : undefined));
-  const sweep = (): Record<string, string | undefined> => (opts.legacy ? { [opts.legacy]: undefined } : {});
+  const sweep = (): Record<string, string | undefined> => ({ [EDIT_PARAM]: undefined, ...(opts.legacy ? { [opts.legacy]: undefined } : {}) });
 
   const open = (id: string) => setParams({ [DRAWER_PARAM]: id, ...sweep() });
   const close = () => setParams({ [DRAWER_PARAM]: undefined, ...sweep() }, { replace: true });
