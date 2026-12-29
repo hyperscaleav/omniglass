@@ -610,7 +610,7 @@ func insertRecordRelationship(ctx context.Context, tx pgx.Tx, t relationship.Typ
 	if err := giveSubject(ctx, tx, subjectWindow{record: record, kind: spec.DownstreamKind, id: downID, start: start, until: endOfTime}); err != nil {
 		return "", err
 	}
-	if err := foundAgain(ctx, tx, downID, upID, record); err != nil {
+	if err := foundAgain(ctx, tx, downID, record); err != nil {
 		return "", err
 	}
 	return id, nil

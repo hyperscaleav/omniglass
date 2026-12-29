@@ -436,3 +436,38 @@ func TestTheUpgradeEndsWhatAnOldEndedLinkHeldUp(t *testing.T) {
 		}
 	}
 }
+
+// The wrong record's link is ended and the right one linked before any rule has
+// looked. The right one has said nothing of the value the alarm stood on, so the
+// alarm ends all the same.
+func TestAnAlarmEndsWhenAQuietRecordOfTheServiceIsLinkedAtOnce(t *testing.T) {
+	t.Parallel()
+	for _, c := range endedCases {
+		for _, system := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/system=%v", c.name, system), func(t *testing.T) {
+				t.Parallel()
+				r := newEndedRig(t)
+				if system {
+					r.systemAlarm("room", c.system)
+				} else {
+					r.calcAlarm(c)
+				}
+				r.link(system, troubled("a"))
+				r.wantAlarm("linked", true)
+				release := storage.ExportHoldRecordValues(r.gw)
+				var id string
+				r.must(r.conn.QueryRow(r.ctx, `select id::text from manages_relationship where value = 'a' and ended_at is null`).Scan(&id))
+				r.must(r.gw.EndRelationship(r.ctx, "", id, allRelScopes()))
+				if system {
+					r.onRoom("quiet")
+				} else {
+					r.hand("quiet", "codec-1")
+				}
+				release()
+				r.must(r.gw.SettleRecordValues(r.ctx))
+				r.settled()
+				r.wantEnded("a quiet record is linked instead")
+			})
+		}
+	}
+}

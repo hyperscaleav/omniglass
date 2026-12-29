@@ -147,11 +147,11 @@ func settleLost(ctx context.Context, tx pgx.Tx, owners []string) error {
 
 // foundAgain takes back what noteLost wrote of the types a record gives its
 // owner a value of, as it is linked. A calculated value that is over stays over.
-func foundAgain(ctx context.Context, tx pgx.Tx, owner, service, record string) error {
+func foundAgain(ctx context.Context, tx pgx.Tx, owner, record string) error {
 	if _, err := tx.Exec(ctx, `delete from value_lost v where v.owner_id = $1::uuid and v.ended_through is null
-		and (exists (select 1 from metric_series s where s.owner_id = v.owner_id and s.metric_type_id = v.metric_type_id and s.record_id = $3::uuid)
-			or exists (select 1 from property_observed o where o.owner_id = v.owner_id and o.property_type_id = v.property_type_id
-				and o.observer like $2::text || '/%'))`, owner, service, record); err != nil {
+		and (exists (select 1 from metric_series s where s.owner_id = v.owner_id and s.metric_type_id = v.metric_type_id and s.record_id = $2::uuid)
+			or exists (select 1 from property p where p.record_id = $2::uuid and p.property_type_id = v.property_type_id
+				and coalesce(p.component_id, p.system_id) = v.owner_id))`, owner, record); err != nil {
 		return fmt.Errorf("storage: take back what a link gives again: %w", err)
 	}
 	return nil
