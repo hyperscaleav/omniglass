@@ -1366,12 +1366,12 @@ telemetry.system_event_rule_variable_read.rule_id -> telemetry.system_event_rule
 - **fleet**: what is monitored: locations and their types' contracts, systems and membership,
   components and the connections and host links between them, and the endpoints a component is reached through.
 - **catalog**: what the fleet is typed by: vendors, products, drivers, component types, system types
-  and standards, their contracts, the port types and kinds of connection, and the shadow rows an admin's fork of a shipped row lives in.
+  and standards, their contracts, and the shadow rows an admin's fork of a shipped row lives in.
 - **telemetry**: the five lanes ([metrics and properties](/concepts/telemetry/properties/),
   [events](/concepts/telemetry/events/), [commands](/concepts/telemetry/commands/), log lines), their catalogs,
   the rules and alarms raised off them, and the notification lane.
 - **collection**: where telemetry is gathered: outposts, their tasks and self-logs, webhook tokens,
-  [relationships](/concepts/fleet/relationships/) and their history, unmatched records, and the inboxes of
+  [relationships](/concepts/fleet/relationships/) and their history, the port types and kinds of connection, unmatched records, and the inboxes of
   unclaimed sources.
 - **config**: what parameterizes everything above: settings, [variables and
   secrets](/concepts/values/variables/), label rules, credentials and OAuth clients.

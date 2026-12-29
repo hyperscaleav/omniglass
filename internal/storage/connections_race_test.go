@@ -94,10 +94,16 @@ func TestAcceptingAMoveWhileItsComponentIsDeletedRunsAgain(t *testing.T) {
 		accepted <- err
 	}()
 	waitForLock(t, r.conn, 1, accepted)
+	if t.Failed() {
+		return
+	}
 	go func() {
 		deleted <- r.gw.DeleteComponent(r.ctx, r.actor, "cam", r.all, r.all, storage.Edits{Components: r.all, Systems: r.all})
 	}()
 	waitForLock(t, r.conn, 2, deleted)
+	if t.Failed() {
+		return
+	}
 	// Postgres looks for a deadlock once, a second after a wait starts. Past
 	// that, the accept is the one that finds it, unless the host is slow.
 	time.Sleep(1200 * time.Millisecond)
