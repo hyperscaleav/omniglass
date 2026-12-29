@@ -158,12 +158,10 @@ function VariableBladeBody(p: { id: string }): JSX.Element {
     const body: { value?: unknown; label?: string } = {};
     if (changed.label !== undefined) body.label = changed.label;
     if (changed.value !== undefined) {
-      try {
-        body.value = parseInput(v.value_type as ValueType, changed.value);
-      } catch (e) {
-        setErr(describeError(e));
-        throw e;
-      }
+      // Thrown with the words as its detail, which the footer shows (#4240).
+      const bad = valueError(v.value_type as ValueType, changed.value);
+      if (bad) throw Object.assign(new Error(bad), { detail: bad });
+      body.value = parseInput(v.value_type as ValueType, changed.value);
     }
     try {
       if (hasChanges(body)) await updateVariable(v.id, body);

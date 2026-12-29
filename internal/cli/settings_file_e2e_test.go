@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
@@ -66,16 +67,20 @@ func TestServerBinaryRefusesABadSettingsFile(t *testing.T) {
 
 func TestServerBinaryStartsWithAGoodSettingsFile(t *testing.T) {
 	bin := buildBinary(t)
-	dsn := storagetest.NewDSN(t)
-	migrate := exec.Command(bin, "migrate")
-	migrate.Env = []string{"OMNIGLASS_DSN=" + dsn}
-	migrate.Dir = t.TempDir()
-	if out, err := migrate.CombinedOutput(); err != nil {
-		t.Fatalf("migrate: %v\n%s", err, out)
+	dsn := migratedDSN(t, bin)
+	// A role this install holds that no release ships counts too.
+	gw, err := storage.NewPG(t.Context(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	if err := gw.EnsureRole(t.Context(), "", storage.Role{Name: "night-shift"}); err != nil {
+		t.Fatal(err)
 	}
 	ready := filepath.Join(t.TempDir(), "ready.json")
 	ctx, cancel := context.WithCancel(t.Context())
-	cmd, _ := serverCmd(ctx, t, bin, dsn, "127.0.0.1:0", "retention: {metric_days: 30}\nui: {theme: omniglass-light}\n")
+	cmd, _ := serverCmd(ctx, t, bin, dsn, "127.0.0.1:0", "retention: {metric_days: 30}\nui: {theme: omniglass-light}\n"+
+		"agent: {tools: {list-roles: never}, roles: {viewer: {write: never}, night-shift: {write: ask}}}\n")
 	cmd.Env = append(cmd.Env, "OMNIGLASS_READY_FILE="+ready)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
@@ -120,6 +125,56 @@ func TestServerBinaryStartsWithAGoodSettingsFile(t *testing.T) {
 			stopped = true
 			t.Fatalf("the server did not answer:\n%s", out.String())
 		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
+
+// migratedDSN is a fresh database the built binary has migrated.
+func migratedDSN(t *testing.T, bin string) string {
+	t.Helper()
+	dsn := storagetest.NewDSN(t)
+	migrate := exec.Command(bin, "migrate")
+	migrate.Env = []string{"OMNIGLASS_DSN=" + dsn}
+	migrate.Dir = t.TempDir()
+	if out, err := migrate.CombinedOutput(); err != nil {
+		t.Fatalf("migrate: %v\n%s", err, out)
+	}
+	return dsn
+}
+
+// A role or tool the install does not have stops the server, which names every
+// one with its line, as the console refuses the same names on a save (#4200).
+func TestServerBinaryRefusesUnknownAgentNames(t *testing.T) {
+	bin := buildBinary(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	cmd, path := serverCmd(ctx, t, bin, migratedDSN(t, bin), "127.0.0.1:0", `agent:
+  tools:
+    no-such-tool: never
+    get-auth-me: never
+    list-roles: never
+  roles:
+    viewer: {write: never}
+    no-such-role: {write: never}
+    nobody: {read: ask}
+`)
+	out, err := cmd.CombinedOutput()
+	if err == nil || ctx.Err() != nil {
+		t.Fatalf("the server did not stop on its own:\n%s", out)
+	}
+	for _, want := range []string{
+		path + ": agent.roles: line 8: unknown role no-such-role",
+		path + ": agent.roles: line 9: unknown role nobody",
+		path + ": agent.tools: line 3: unknown tool no-such-tool",
+		path + ": agent.tools: line 4: get-auth-me answers every agent, so it takes no override",
+	} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	for _, not := range []string{"viewer", "list-roles"} {
+		if strings.Contains(string(out), "unknown role "+not) || strings.Contains(string(out), "unknown tool "+not) {
+			t.Errorf("output refuses %q, which the install has:\n%s", not, out)
 		}
 	}
 }

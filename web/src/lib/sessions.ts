@@ -1,5 +1,5 @@
 import { query } from "@solidjs/router";
-import { api, throughGate } from "../api/client";
+import { api, throughGate, orMessage } from "../api/client";
 import { leave } from "./auth";
 import { signOut } from "./session_gate";
 import { keyPrefix, revalidated, useRead } from "./read";
@@ -55,7 +55,7 @@ export function useSessions() {
 // sign-in page; revoking another leaves the current user untouched. A 404 means
 // the row was already gone (revoked elsewhere), which is not an error to the user.
 export function useRevokeSession() {
-  return async (s: Pick<Session, "id" | "current">): Promise<{ ok: true } | { ok: false; message: string }> => {
+  return orMessage(async (s: Pick<Session, "id" | "current">): Promise<{ ok: true } | { ok: false; message: string }> => {
     const revoke = async () => {
       const { error, response } = await api.POST("/auth/me/sessions/{id}:revoke", { params: { path: { id: s.id } } });
       return !error || response.status === 404 || (s.current && response.status === 401);
@@ -65,7 +65,7 @@ export function useRevokeSession() {
     if (s.current) await leave();
     else await revalidated(sessionsQuery.key);
     return { ok: true };
-  };
+  });
 }
 
 // useRevokeAllSelfSessions bulk-revokes all of the caller's own sessions OR all its
@@ -73,14 +73,14 @@ export function useRevokeSession() {
 // making the request, so this never signs the caller out; the two purposes never cross.
 // Returns the count ended so the caller can report it.
 export function useRevokeAllSelfSessions() {
-  return async (purpose: "session" | "token"): Promise<{ ok: true; revoked: number } | { ok: false; message: string }> => {
+  return orMessage(async (purpose: "session" | "token"): Promise<{ ok: true; revoked: number } | { ok: false; message: string }> => {
     const { data, error } = await api.POST("/auth/me/sessions:revokeAll", { body: { purpose } });
     if (error) {
       return { ok: false, message: purpose === "session" ? "Could not revoke your sessions." : "Could not revoke your tokens." };
     }
     await revalidated(sessionsQuery.key);
     return { ok: true, revoked: data?.revoked ?? 0 };
-  };
+  });
 }
 
 // The admin session surface (issue #172, slice 2): view and revoke ANOTHER
@@ -110,14 +110,14 @@ export function useUserSessions(id: string, enabled: () => boolean = () => true)
 // invalidates that user's session list. A 404 means the row was already gone
 // (revoked elsewhere), which is not an error to the operator.
 export function useRevokeUserSession(id: string) {
-  return async (sid: string): Promise<{ ok: true } | { ok: false; message: string }> => {
+  return orMessage(async (sid: string): Promise<{ ok: true } | { ok: false; message: string }> => {
     const { error, response } = await api.POST("/users/{id}/sessions/{sid}:revoke", { params: { path: { id, sid } } });
     if (error && response.status !== 404) {
       return { ok: false, message: "Could not revoke that session." };
     }
     await revalidated(keyPrefix(userSessionsQuery, id));
     return { ok: true };
-  };
+  });
 }
 
 // useRevokeAllUserSessions bulk-revokes every one of a target's sessions OR every
@@ -125,12 +125,12 @@ export function useRevokeUserSession(id: string) {
 // user's session list. Returns the count ended so the caller can report it. The
 // server bounds the revoke to the target and never crosses purpose.
 export function useRevokeAllUserSessions(id: string) {
-  return async (purpose: "session" | "token"): Promise<{ ok: true; revoked: number } | { ok: false; message: string }> => {
+  return orMessage(async (purpose: "session" | "token"): Promise<{ ok: true; revoked: number } | { ok: false; message: string }> => {
     const { data, error } = await api.POST("/users/{id}/sessions:revokeAll", { params: { path: { id } }, body: { purpose } });
     if (error) {
       return { ok: false, message: purpose === "session" ? "Could not revoke the sessions." : "Could not revoke the tokens." };
     }
     await revalidated(keyPrefix(userSessionsQuery, id));
     return { ok: true, revoked: data?.revoked ?? 0 };
-  };
+  });
 }

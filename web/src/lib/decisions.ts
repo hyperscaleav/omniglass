@@ -1,3 +1,4 @@
+import { mayHaveLanded } from "../api/client";
 import { createMemo, createSignal } from "solid-js";
 import { DECIDE_MOST, resultWords, type ApprovalResult } from "./approvals";
 import { describeError } from "./format";
@@ -58,6 +59,7 @@ export function createDecisions<T>(o: {
     setSaid(null);
     const results: ApprovalResult[] = [];
     let failed = "";
+    let lost = false;
     try {
       // A long list goes in calls of a few hundred, and the page says how far it
       // got: what went through before a failure stays through.
@@ -67,10 +69,11 @@ export function createDecisions<T>(o: {
       }
     } catch (err) {
       failed = describeError(err);
+      lost = mayHaveLanded(err);
     }
     const words = resultWords(results, approving ? "approved" : "rejected");
     const head = `${words.done} ${approving ? "approved" : "rejected"}`;
-    if (failed) setSaid({ tone: "error", text: results.length > 0 ? `${head} of ${batch.length}, then it stopped: ${failed}` : `Could not ${which}: ${failed}` });
+    if (failed) setSaid({ tone: "error", text: results.length > 0 ? `${head} of ${batch.length}, then it stopped: ${failed}` : lost ? failed : `Could not ${which}: ${failed}` });
     else setSaid(words.refused.length > 0 ? { tone: "warn", text: `${head}. Refused: ${words.refused.join("; ")}` } : { tone: "ok", text: `${head}.` });
     if (results.length > 0) {
       setIds(new Set<string>());

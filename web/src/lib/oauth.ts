@@ -1,5 +1,5 @@
 import { query } from "@solidjs/router";
-import { api } from "../api/client";
+import { api, orMessage } from "../api/client";
 
 // OAuth consent for MCP clients (#2048). The server's /oauth/authorize checks
 // the client's request and sends the person here with it in the query string;
@@ -61,11 +61,11 @@ export const oauthClientQuery = query(fetchOAuthClient, "oauth-client");
 
 // answerConsent sends the person's answer and returns where the browser goes
 // next: the client's redirect, carrying a code or access_denied.
-export async function answerConsent(
+export const answerConsent = orMessage(async (
   req: ConsentRequest,
   approved: boolean,
   roles: string[],
-): Promise<{ ok: true; redirect_to: string } | { ok: false; message: string }> {
+): Promise<{ ok: true; redirect_to: string } | { ok: false; message: string }> => {
   const { client_id, ...rest } = req;
   const { data, error } = await api.POST("/auth/oauth-clients/{id}:authorize", {
     params: { path: { id: client_id } },
@@ -76,4 +76,4 @@ export async function answerConsent(
     return { ok: false, message: detail ?? "Could not record your answer." };
   }
   return { ok: true, redirect_to: data.redirect_to };
-}
+});

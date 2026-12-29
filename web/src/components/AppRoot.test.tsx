@@ -3,6 +3,7 @@ import { cleanup, renderRoutes, waitFor } from "../testing/render";
 
 vi.mock("../api/client", () => ({
   api: { GET: vi.fn(async () => ({ data: { bootstrapped: true, lab: true } })) },
+  orMessage: <T,>(write: T) => write,
 }));
 
 import AppRoot from "./AppRoot";

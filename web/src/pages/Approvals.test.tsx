@@ -275,6 +275,14 @@ describe("Approvals", () => {
     await waitFor(() => expect(body).toEqual({ items: [{ id: first.id, choice: uuidFor("codec-6") }] }));
   });
 
+  it("does not say approving failed when it got no answer (#4212)", async () => {
+    await mount({ list: () => [first], routes: { ...places, "POST /approvals:approve": () => Promise.reject(new TypeError("Failed to fetch")) } });
+    fireEvent.click(within(await screen.findByTestId("approval-first_match-D-600")).getByRole("checkbox"));
+    fireEvent.click(await screen.findByRole("button", { name: /^Approve 1/ }));
+    const said = await screen.findByText(/The server could not be reached/);
+    expect(said.textContent).toBe("The server could not be reached. This may or may not have been saved. Check before you try again.");
+  });
+
   it("names the slot of the system approving fills, and of a choice once it is chosen (#3756)", async () => {
     const room = (n: string, slot?: { name: string; label: string }) => ({ kind: "system" as const, id: uuidFor(n), name: n, label: n.toUpperCase(), slot });
     const meetings = { name: "meetings", label: "Meeting service" };

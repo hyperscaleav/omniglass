@@ -456,7 +456,8 @@ omniglass setting update agent --body '{"roles":{"operator":null}}'             
 Resolution is **strictest wins** (`always`, then `ask`, then `never`) across the class, every role
 the person is granted (directly or through a group), and the tool. A role naming a looser value than
 the class changes nothing, and so does a tool set to `always` under an `ask` class. An unknown role,
-an unknown tool, or one of the two exempt reads is refused with a 422 when the override is written.
+an unknown tool, or one of the two exempt reads is refused with a 422 when the override is written,
+and in the [settings file](/admin-guide/values/settings/) it stops the server at start-up.
 The resolved policy names the layer that set each value: `omniglass auth agent-policy` answers each
 class with its `source` (`platform`, `role`, with the `role` it came from, or `tool`), plus a `tools`
 list for each overridden operation. The 403 a refused agent gets says the same: that this tool, an

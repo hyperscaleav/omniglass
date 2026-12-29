@@ -7,6 +7,7 @@ import { fleetViewQuery } from "../lib/fleet";
 import { SYSTEM_HEALTH_PREFIX, componentHealthsQuery } from "../lib/health";
 import { can, useMe } from "../lib/auth";
 import { describeError } from "../lib/format";
+import { mayHaveLanded } from "../api/client";
 import { revalidated } from "../lib/read";
 
 // AcknowledgeButton (#872): "I have seen this", wherever an alarm is read as
@@ -19,7 +20,7 @@ import { revalidated } from "../lib/read";
 export default function AcknowledgeButton(props: { componentId: string; owner?: AlarmOwner; alarm: { id: string; message?: string; acknowledged?: boolean }; allowed?: boolean; compact?: boolean }) {
   const me = useMe();
   const [busy, setBusy] = createSignal(false);
-  const [err, setErr] = createSignal<string | null>(null);
+  const [err, setErr] = createSignal<{ detail: string; lost: boolean } | null>(null);
   const ack = async () => {
     setBusy(true);
     setErr(null);
@@ -39,7 +40,7 @@ export default function AcknowledgeButton(props: { componentId: string; owner?: 
         SYSTEM_ALARMS_PREFIX,
       ]);
     } catch (e) {
-      setErr(describeError(e));
+      setErr({ detail: describeError(e), lost: mayHaveLanded(e) });
     } finally {
       setBusy(false);
     }
@@ -50,7 +51,7 @@ export default function AcknowledgeButton(props: { componentId: string; owner?: 
         label={props.compact && props.alarm.message ? `Acknowledge ${props.alarm.message}` : undefined}
         title={props.compact ? "Acknowledge: you have seen this" : "Record that you have seen this alarm"} tipThrough={props.compact}
         onClick={() => void ack()}>Acknowledge</Button>
-      <Show when={err()}>{(e) => <ActionFailure what="acknowledge" detail={e()} onRetry={() => void ack()} />}</Show>
+      <Show when={err()}>{(e) => <ActionFailure what="acknowledge" detail={e().detail} lost={e().lost} onRetry={() => void ack()} />}</Show>
     </Show>
   );
 }

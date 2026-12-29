@@ -209,6 +209,27 @@ describe("New variable refuses a bad value in plain words (#3903)", () => {
   });
 });
 
+// #4240: emptying a number or JSON value says what to type.
+describe("Variables page, emptying a value and pressing Save", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    ["int", 60, "Type a whole number, like 30."],
+    ["float", 1.5, "Type a number, like 1.5."],
+    ["json", { a: 1 }, 'That is not valid JSON. Type something like {"key": "value"}, [1, 2], 5 or "text".'],
+  ])("says what an emptied %s value must be, and sends nothing", async (type, value, words) => {
+    const { server } = await mount(owner, { variables: [{ id: uuidFor("v-empty"), name: "empty-me", value_type: type, owner_kind: "platform", value }] });
+    const blade = await openBlade("empty-me");
+    fireEvent.click(await within(blade).findByRole("button", { name: "Edit" }));
+    fireEvent.input(await within(blade).findByLabelText("Value"), { target: { value: "" } });
+    fireEvent.click(within(blade).getByRole("button", { name: "Save" }));
+    await server.settle();
+    expect(within(blade).getAllByRole("alert").map((a) => a.textContent)).toContain(words);
+    expect(blade.textContent).not.toContain("The operation failed.");
+    expect(server.callsTo("PATCH", `/variables/${uuidFor("v-empty")}`)).toHaveLength(0);
+  });
+});
+
 describe("Variables page row names", () => {
   it("names each open button by the variable's label or name, not its id", async () => {
     await mount(owner, { variables: [{ ...seed[0], label: "Poll Interval" }, seed[1]] });

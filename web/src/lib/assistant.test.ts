@@ -132,7 +132,7 @@ describe("running omnibot", () => {
   });
 
   it("hands over the prompt's context as AG-UI context entries", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(streamOf(fixture("step-limit.sse"))));
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(streamOf(fixture("step-limit.sse")), { headers: { "Content-Type": "text/event-stream" } }));
     const context = [{ description: "alarm", value: "hq.lobby.display-1/offline" }];
     await runOmnibot("lobby", { prompt: "why?", context }, () => {});
     const body = await (fetchMock.mock.calls[0][0] as Request).json();
@@ -141,7 +141,7 @@ describe("running omnibot", () => {
   });
 
   it("runs a skill by name in forwardedProps, with no message of its own", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(streamOf(fixture("step-limit.sse"))));
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(streamOf(fixture("step-limit.sse")), { headers: { "Content-Type": "text/event-stream" } }));
     const context = [{ description: "alarm", value: "mic-1/icmp-unreachable" }];
     const skill = { name: "triage-alarm", arguments: { component: "mic-1", alarm: "icmp-unreachable" } };
     await runOmnibot("lobby", { skill, context }, () => {});
@@ -152,7 +152,7 @@ describe("running omnibot", () => {
   });
 
   it("answers an interrupt by resume", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(streamOf(fixture("resume-declined.sse"))));
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(streamOf(fixture("resume-declined.sse")), { headers: { "Content-Type": "text/event-stream" } }));
     await runOmnibot("lobby", { resume: { id: "call-2", approved: false } }, () => {});
     const body = await (fetchMock.mock.calls[0][0] as Request).json();
     expect(body.resume).toEqual([{ interruptId: "call-2", status: "cancelled", payload: { approved: false } }]);
@@ -167,7 +167,7 @@ describe("running omnibot", () => {
   });
 
   it("names the server's reason for any other refusal to start", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ detail: "omnibot has no model on this server" }), { status: 503 }));
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ $schema: "http://localhost/api/v1/schemas/ErrorModel.json", title: "Service Unavailable", status: 503, detail: "omnibot has no model on this server" }), { status: 503, headers: { "Content-Type": "application/problem+json" } }));
     await expect(runOmnibot("lobby", { prompt: "x" }, () => {})).rejects.toThrow("omnibot has no model on this server");
   });
 });
@@ -197,7 +197,7 @@ describe("a recording that has no answer (#2443)", () => {
   });
 
   it("reads the mode and prompts the server reports, and never guesses a recording", async () => {
-    const reply = (body: unknown) => vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(body)));
+    const reply = (body: unknown) => vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(body));
     reply({ conversations: [], omnibot: { mode: "replay", prompts: ["Tag it"] } });
     expect(await omnibotFacts()).toEqual({ mode: "replay", prompts: ["Tag it"] });
     reply({ conversations: [], omnibot: { mode: "live", prompts: null } });
