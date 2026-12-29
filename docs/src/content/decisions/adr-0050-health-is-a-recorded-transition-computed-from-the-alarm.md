@@ -1,7 +1,7 @@
 ---
 title: "Health is a recorded transition, computed from the alarm-capability-role chain"
 date: 2026-07-21
-status: "Accepted, amended (#3697)"
+status: "Accepted, amended (#3697, #4170)"
 summary: "Health is **recorded as a transition** and **recomputed at the write**, never on read. An **`alarm`** is component-local and names the **capabilities** it degrades; a component satisfies a role only when it provides every required capability and none of them is degraded; a role below its **quorum** is impaired and contributes its **`impact`** (`outage` / `degraded` / `none`); a system takes the worst of its roles, a location the worst of its systems. The verdict domain is **`healthy` / `degraded` / `outage`** and the judgement is a **pure package** (`internal/health`), unit-tested with no database. The recorded carrier is **`state_datapoint`**, already transition-only, so the history is edges and only edges; **compute-on-read** (no history) and **write-through-on-read** (the edge timestamped when somebody looked) are both rejected. A **read never writes**, and it computes the verdict it serves from the same rows it shows, so a report cannot contradict its own evidence. PR8 of the estate-model shift, closing epic [#266](https://github.com/hyperscaleav/omniglass/issues/266)"
 ---
 
@@ -126,3 +126,7 @@ summary: "Health is **recorded as a transition** and **recomputed at the write**
   state. Rules raise alarms for a system as they do for a component, and a system's health is its worst
   open alarm. A slot's quorum decides when a fault reaches the system, so a spare covers it. Transition
   recording, the pure package and worst-wins stand ([ADR-3331](/developer/architecture/decisions/adr-3331/)).
+- **Amended (2026-12-28, #4170):** a component's and a system's health changes are also written to a table of
+  their own, kept for as long as the owner exists. That replaces the reason in item 3 for having no history
+  table: the property lane empties after 90 days. Recording only changes, at the write, stands
+  ([ADR-4170](/developer/architecture/decisions/adr-4170/)).

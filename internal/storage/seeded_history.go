@@ -18,10 +18,12 @@ import (
 // alarms that explained them, at past times. The platform derives both itself
 // (recordHealth on every change, raiseAlarmTx and the clears), stamping now;
 // these writes stamp the past instead, write no audit row, recompute nothing
-// and notify no one, and label every row with the seed's source so it stays
-// apart from what the platform recorded. They are a lab's, refused outside a
-// throwaway lab by the lab plan (lab --health-history needs --ephemeral), as
-// --platform-history is (#1790); epic #1796 is to replace them with history the
+// and notify no one. Every alarm and every health row on the property lane is
+// labelled with the seed's source, so it stays apart from what the platform
+// recorded; the same health rows in health_transition (#4170) carry no label, and
+// the check that a seed ran already reads property's. They are a lab's, refused
+// outside a throwaway lab by the lab plan (lab --health-history needs --ephemeral),
+// as --platform-history is (#1790); epic #1796 is to replace them with history the
 // real rules derive on a virtual clock.
 
 // SeededHealthTransition is one past health transition for an owner (a component, system or
@@ -239,7 +241,37 @@ func (p *PG) landOwnerHistory(ctx context.Context, tx pgx.Tx, source, cols strin
 	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 		return 0, fmt.Errorf("storage: land seeded health %s/%s: %w", o.kind, o.id, err)
 	}
+	if err := keepSeededHealth(ctx, tx, source, col, o); err != nil {
+		return 0, err
+	}
 	return n, nil
+}
+
+// keepSeededHealth puts the past just landed in property in front of the owner's
+// own rows in health_transition (#4170) too: the seeded rows, then its own with
+// new ids and their times kept, a row the same as the one before it dropped.
+func keepSeededHealth(ctx context.Context, tx pgx.Tx, source, col string, o seededOwner) error {
+	if !healthKept(o.kind) {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, fmt.Sprintf(`with own as (
+			delete from health_transition where %[1]s = $1::uuid returning id, ts, value, cause, root_alarm_id
+		), series as (
+			select false as is_own, id, ts, value #>> '{}' as value, cause, root_alarm_id from property
+			where %[1]s = $1::uuid and property_type_id = (select id from property_type_in_effect() property_type where name = $2)
+			  and instance = '' and provenance = 'calculated' and source = $3
+			union all
+			select true, id, ts, value, cause, root_alarm_id from own
+		), ordered as (
+			select *, (value, cause, root_alarm_id) is not distinct from (lag(value) over w, lag(cause) over w, lag(root_alarm_id) over w) as same
+			from series window w as (order by is_own, id)
+		)
+		insert into health_transition (ts, owner_kind, %[1]s, value, cause, root_alarm_id)
+		select ts, $4::text, $1::uuid, value, cause, root_alarm_id from ordered where not same order by is_own, id`, col),
+		o.id, healthKey, source, o.kind); err != nil {
+		return fmt.Errorf("storage: land seeded health %s/%s in the kept record: %w", o.kind, o.id, err)
+	}
+	return nil
 }
 
 // LandSeededAlarms lands alarms already raised and cleared, labelled source, in

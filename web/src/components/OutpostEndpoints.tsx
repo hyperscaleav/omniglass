@@ -169,12 +169,12 @@ export default function OutpostEndpoints(props: {
             <div class="flex flex-col gap-1.5">
               <span class="eyebrow">Endpoints</span>
               <div class="flex flex-wrap gap-1.5" role="group" aria-label="Filter endpoints by state" data-testid="endpoint-summary">
-                <Button size="xs" intent={only() === null ? "action" : "quiet"} pressed={only() === null} onClick={() => narrow(null)}>
+                <Button reads size="xs" intent={only() === null ? "action" : "quiet"} pressed={only() === null} onClick={() => narrow(null)}>
                   <span class="tnum font-semibold">{counts().total}</span> total
                 </Button>
                 <For each={ENDPOINT_STATES}>
                   {(s) => (
-                    <Button size="xs" intent={only() === s ? "action" : "quiet"} pressed={only() === s} title={STATE_HINT[s]} onClick={() => narrow(only() === s ? null : s)}>
+                    <Button reads size="xs" intent={only() === s ? "action" : "quiet"} pressed={only() === s} title={STATE_HINT[s]} onClick={() => narrow(only() === s ? null : s)}>
                       <span class={`badge badge-xs ${STATE_BADGE[s]}`}><span class="tnum">{counts()[s]}</span></span>
                       {STATE_LABEL[s]}
                     </Button>
@@ -308,7 +308,7 @@ function GroupBlock(props: {
           {(e) => <EndpointRow e={props.rowOf(e())} state={props.stateOf(e())} note={props.noteOf(e())} onOpen={props.onOpen} />}
         </For>
         <Show when={props.group.rows.length > props.limit}>
-          <Button size="xs" intent="quiet" class="m-1 self-start" onClick={() => props.onMore()}>
+          <Button reads size="xs" intent="quiet" class="m-1 self-start" onClick={() => props.onMore()}>
             Show more ({props.group.rows.length - props.limit} left)
           </Button>
         </Show>

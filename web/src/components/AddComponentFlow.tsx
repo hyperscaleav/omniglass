@@ -271,7 +271,7 @@ export default function AddComponentFlow(): JSX.Element {
   const gone = whenGone();
   const open = (component: string) => navigate(`/components/${encodeURIComponent(component)}?tab=telemetry`);
   const landedLate = (component: string) =>
-    pushToast({ tone: "success", title: "Component created.", action: { label: "Open", onClick: () => open(component) } });
+    pushToast({ tone: "success", title: "Component created.", action: { label: "Open", reads: true, onClick: () => open(component) } });
 
   async function commit() {
     setBusy(true);
@@ -331,7 +331,7 @@ export default function AddComponentFlow(): JSX.Element {
         if (!kept) return notSaved("The component was not saved.", e);
         toast.error("Component created, but not all of it was saved.", {
           body: () => why,
-          action: { label: "Open", onClick: () => open(e.made.component) },
+          action: { label: "Open", reads: true, onClick: () => open(e.made.component) },
         });
       } else if (e instanceof PartialSave) {
         // Saved, but part of it was refused: the component is kept (ADR-3881.2),
@@ -441,14 +441,14 @@ export default function AddComponentFlow(): JSX.Element {
     secondary: () => {
       const i = stepIndex();
       if (i === 0 || !editable(steps()[i - 1].key)) return undefined;
-      return { label: "Back", icon: ChevronLeft, onClick: () => back() };
+      return { label: "Back", icon: ChevronLeft, reads: true, onClick: () => back() };
     },
   });
 
   return (
     <section class="fade-in flex max-w-3xl flex-col gap-4" data-testid="add-component-flow">
       <div class="flex items-center justify-between gap-3">
-        <Button class="flex-none" onClick={() => navigate("/explore")}>{"←"} Explore</Button>
+        <Button reads class="flex-none" onClick={() => navigate("/explore")}>{"←"} Explore</Button>
         <a href={withBase(`/components/create${param("under") ? `?under=${encodeURIComponent(param("under"))}` : ""}`)} class="link link-hover text-xs text-muted">
           Use the plain form (advanced)
         </a>
@@ -656,7 +656,7 @@ export default function AddComponentFlow(): JSX.Element {
                       <span class="flex-1">
                         {failureStep(f()) === "credentials" ? "The device refused the credential." : "The device did not answer as set up."} The component stays saved: fix it, then save again.
                       </span>
-                      <Button size="sm" intent="quiet" icon={ChevronLeft} onClick={() => back(failureStep(f()))} disabled={busy()}>
+                      <Button reads size="sm" intent="quiet" icon={ChevronLeft} onClick={() => back(failureStep(f()))} disabled={busy()}>
                         {failureStep(f()) === "credentials" ? "Fix the credentials" : "Fix the endpoint"}
                       </Button>
                     </div>

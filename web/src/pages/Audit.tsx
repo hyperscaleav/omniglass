@@ -293,7 +293,7 @@ export default function Audit() {
                 {shown}
                 <Show when={filtering}> of {total} loaded</Show> shown
               </span>
-              <Button
+              <Button reads
                 class="min-w-28 text-xs"
                 disabled={done() || loadingOlder() || loading()}
                 onClick={() => load(oldest())}

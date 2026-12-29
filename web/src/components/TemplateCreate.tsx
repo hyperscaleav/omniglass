@@ -69,7 +69,7 @@ export default function TemplateCreate(props: { onDone: (href: string) => void; 
       <Show when={templates.error && !templates.data}>
         <div role="alert" class="alert alert-error alert-soft text-sm">
           <span class="flex-1">Could not read the templates: {describeError(templates.error)}</span>
-          <Button size="xs" icon={RotateCcw} loading={templates.isFetching} onClick={() => void templates.refetch()}>Retry</Button>
+          <Button reads size="xs" icon={RotateCcw} loading={templates.isFetching} onClick={() => void templates.refetch()}>Retry</Button>
         </div>
       </Show>
       <FieldRow

@@ -278,7 +278,7 @@ function LabelSet(p: { labels: string[]; placeholder: string; removeLabel: (v: s
           onInput={(e) => setText(e.currentTarget.value)}
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }}
         />
-        <Button square size="xs" icon={Plus} label="Add position label" title="Add" onClick={add} />
+        <Button reads square size="xs" icon={Plus} label="Add position label" title="Add" onClick={add} />
       </div>
     </div>
   );
@@ -432,7 +432,7 @@ export function SlotEditForm(p: {
         actions={
           <>
             <Button square size="xs" intent="action" icon={Check} label={`Save ${p.slot.name}`} title="Save" disabled={busy()} onClick={save} />
-            <Button square size="xs" icon={X} label="Cancel slot edit" title="Cancel" onClick={p.onClose} />
+            <Button reads square size="xs" icon={X} label="Cancel slot edit" title="Cancel" onClick={p.onClose} />
           </>
         }
       />
@@ -498,7 +498,7 @@ export function SlotDeclareRow(p: { owner: SlotOwner; onWritten: () => unknown }
           actions={
             <>
               <Button square size="xs" intent="action" icon={Plus} label="Declare slot" title="Declare" disabled={busy()} onClick={declare} />
-              <Button square size="xs" icon={X} label="Cancel slot declaration" title="Cancel" onClick={reset} />
+              <Button reads square size="xs" icon={X} label="Cancel slot declaration" title="Cancel" onClick={reset} />
             </>
           }
         />

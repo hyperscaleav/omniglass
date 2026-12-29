@@ -2350,6 +2350,37 @@ func TestQueryCostOfTheHealthOfAFewComponents(t *testing.T) {
 	}
 }
 
+// An outage changes the health of many components at once. Each change is
+// written to both records in one statement (#4170), however many there are.
+func TestQueryCostOfRecordingTheHealthOfManyComponents(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name:         "record a health change on each of many components",
+		LocksPerItem: "a health lock for each component, up to maxHealthLocks, and one for them all past that",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw := spareFleet(t, db, items)
+			db.Exec(t, unreachableSQL, `spare-%`)
+			// spareFleet gives half of them an outage already. It goes, so that every
+			// one has a change to write.
+			db.Exec(t, `delete from property where component_id in (select id from component where name like 'spare-%')`)
+			var ids []string
+			if err := db.Conn.QueryRow(context.Background(), `select array_agg(id::text) from component where name like 'spare-%'`).Scan(&ids); err != nil {
+				t.Fatal(err)
+			}
+			return func() error { return gw.ExportRecomputeComponentHealth(context.Background(), ids) }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var kept int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from health_transition where value = 'outage'`).Scan(&kept); err != nil {
+				t.Fatal(err)
+			}
+			if kept != items {
+				t.Errorf("%d health changes were kept, want %d", kept, items)
+			}
+		},
+	})
+}
+
 // A system inside another with no location of its own is where the nearest
 // system above it with one is (#4030). Every placed system here has two such
 // systems, one inside the other, and the reader may open every system and no
