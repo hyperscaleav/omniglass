@@ -8,20 +8,36 @@
 // range. A value the catalog does not declare (or a key that declares none)
 // sorts after the declared ones, alphabetically among the values seen.
 //
-// The hues carry no health meaning (no green, amber or red), so up and down
-// or on and off read as two states, not as good and bad. The first three
-// (blue, copper, berry) are validated as a set on the dark surface with every
-// pair in play (the dataviz validator, --pairs all: worst CVD delta E 15.6,
-// normal-vision 16.0, each above 3:1). A fourth value and on repeats the hues
-// at a quieter step: those are told apart by the hairline between segments
-// and named in every segment's tip and in the cursor's readout, never by
-// colour alone. A value that held the whole range is quiet grey, whatever it
-// is (the architect's ruling closing the design pass).
+// On, true and yes are the platform teal, off, false and no are grey: the two
+// read as a state that holds and one that does not, never as good and bad.
+// Values that only differ (HDMI 1, HDMI 2) take teal, violet and berry, none
+// of them a warning colour. Those three pass the dataviz validator with every
+// pair in play on both themes, but for the teal token's lightness on dark
+// (L 0.756), which is the platform's own. A fourth value and on repeats them at
+// a quieter step, told apart by the hairline between segments and named in
+// every segment's tip and the cursor's readout, never by colour alone. A
+// session state takes the tone its pill has (components/SessionPill). A value
+// that held the whole range is quiet grey, whatever it is.
 
-export const STATE_HEX = ["#3690e3", "#c67544", "#9e4766"] as const;
+export const STATE_COLORS = ["var(--og-up)", "#7a5fe0", "#9e4766"] as const;
 
 // Literal, so Tailwind sees every class.
-const TONES = ["bg-[#3690e3]", "bg-[#c67544]", "bg-[#9e4766]", "bg-[#3690e3]/50", "bg-[#c67544]/50", "bg-[#9e4766]/50"];
+const TONES = ["bg-[var(--og-up)]", "bg-[#7a5fe0]", "bg-[#9e4766]", "bg-[var(--og-up)]/50", "bg-[#7a5fe0]/50", "bg-[#9e4766]/50"];
+
+// A value with a meaning takes a slot below zero. Session states keep their
+// declared order there, so a stack of them reads the way the catalog lists them.
+const GREY = -1;
+const MEANT: Record<number, { tone: string; fill: string }> = {
+  [GREY]: { tone: "bg-[var(--og-unknown)]", fill: "var(--og-unknown)" },
+  [-6]: { tone: "bg-[var(--og-incomplete)]", fill: "var(--og-incomplete)" },
+  [-5]: { tone: "bg-success", fill: "var(--color-success)" },
+  [-4]: { tone: "bg-info", fill: "var(--color-info)" },
+  [-3]: { tone: "bg-error", fill: "var(--color-error)" },
+  [-2]: { tone: "bg-warning", fill: "var(--color-warning)" },
+};
+const SESSION: Record<string, number> = { establishing: -6, up: -5, recovering: -4, down: -3, rejected: -2 };
+const ON = new Set(["on", "true", "yes"]);
+const OFF = new Set(["off", "false", "no"]);
 
 export const STEADY_TONE = "bg-base-content/20";
 export const STEADY_FILL = "color-mix(in oklch, var(--color-base-content) 20%, transparent)";
@@ -31,19 +47,25 @@ export const EMPTY_TONE = "bg-transparent";
 
 // stateTone is a value's background class for the StateStrip primitive.
 export function stateTone(index: number): string {
-  return TONES[Math.max(0, index) % TONES.length];
+  return index < 0 ? MEANT[index].tone : TONES[index % TONES.length];
 }
 
 // stateFill is the same colour as an SVG fill.
 export function stateFill(index: number): string {
-  const i = Math.max(0, index) % TONES.length;
-  const hex = STATE_HEX[i % STATE_HEX.length];
-  return i < STATE_HEX.length ? hex : `color-mix(in oklch, ${hex} 50%, transparent)`;
+  if (index < 0) return MEANT[index].fill;
+  const i = index % TONES.length;
+  const color = STATE_COLORS[i % STATE_COLORS.length];
+  return i < STATE_COLORS.length ? color : `color-mix(in oklch, ${color} 50%, transparent)`;
 }
 
-// valueColorIndex is a value's palette slot: its place in the declared
-// values, else after them, alphabetically among the undeclared values seen.
-export function valueColorIndex(declared: readonly string[] | undefined, value: string, seen: readonly string[] = []): number {
+// valueColorIndex is a value's palette slot: the slot its meaning gives it,
+// else its place in the declared values, else after them, alphabetically among
+// the undeclared values seen. key names the property, for the one whose values
+// the console already colours.
+export function valueColorIndex(declared: readonly string[] | undefined, value: string, seen: readonly string[] = [], key?: string): number {
+  if (key === "session-state" && value in SESSION) return SESSION[value];
+  if (ON.has(value)) return 0;
+  if (OFF.has(value)) return GREY;
   const d = declared ?? [];
   const i = d.indexOf(value);
   if (i >= 0) return i;

@@ -696,6 +696,7 @@ export default function TimelineOverlay(props: {
                         declared().get(r.key),
                         v,
                         propertySeries().filter((s) => s.key === r.key).flatMap((s) => (s.points ?? []).map((p) => String(p.value))),
+                        r.key,
                       ),
                     )
                   }

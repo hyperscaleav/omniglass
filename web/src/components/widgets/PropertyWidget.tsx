@@ -42,7 +42,7 @@ export default function PropertyWidget(props: {
       const index = new Map<string, number>();
       for (const [key, values] of seen) {
         const all = [...values];
-        for (const v of all) index.set(`${key}\u0000${v}`, valueColorIndex(declared.get(key), v, all));
+        for (const v of all) index.set(`${key}\u0000${v}`, valueColorIndex(declared.get(key), v, all, key));
       }
       return index;
     });
