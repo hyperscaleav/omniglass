@@ -1,4 +1,5 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
+import { changedFields, hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
@@ -128,17 +129,25 @@ function TagBladeBody(p: { name: string }): JSX.Element {
   const [seeded, setSeeded] = createSignal<string | null>(null, { ownedWrite: true });
   // Fill the drafts from the row as it stands; bound below, the slot runs this
   // on entering edit and again on reseed (#748).
+  const fieldsOf = (t?: Tag) => ({
+    label: t?.label ?? "",
+    applies_to: (t?.applies_to ?? []) as EntityKind[],
+    propagates: t?.propagates ?? true,
+    allowed_values: t?.allowed_values ?? [],
+  });
+  // The fields as the form opened, which a save compares with (#4182).
+  let opened = fieldsOf();
   const seedDrafts = () => {
-    const t = tag();
+    opened = fieldsOf(tag());
     // The RAW column, never entityLabel: seeding the editor with the fallback
     // would turn "no label" into a label the operator never typed on the next
     // save.
-    setLabel(t?.label ?? "");
-    setAppliesTo((t?.applies_to ?? []) as EntityKind[]);
-    setPropagates(t?.propagates ?? true);
-    setIsEnum((t?.allowed_values ?? []).length > 0);
-    setAllowedValues(t?.allowed_values ?? []);
-    setSeeded(JSON.stringify([((t?.applies_to ?? []) as EntityKind[]).toSorted(), t?.propagates ?? true, (t?.allowed_values ?? []).length > 0, t?.allowed_values ?? []]));
+    setLabel(opened.label);
+    setAppliesTo(opened.applies_to);
+    setPropagates(opened.propagates);
+    setIsEnum(opened.allowed_values.length > 0);
+    setAllowedValues(opened.allowed_values);
+    setSeeded(JSON.stringify([opened.applies_to.toSorted(), opened.propagates, opened.allowed_values.length > 0, opened.allowed_values]));
     setErr(null);
   };
 
@@ -161,7 +170,8 @@ function TagBladeBody(p: { name: string }): JSX.Element {
     if (!t) return;
     setErr(null);
     try {
-      await updateTag(t.name, { label: label(), applies_to: appliesTo(), propagates: propagates(), allowed_values: isEnum() ? allowedValues() : [] });
+      const changed = changedFields(opened, { label: label(), applies_to: appliesTo(), propagates: propagates(), allowed_values: isEnum() ? allowedValues() : [] });
+      if (hasChanges(changed)) await updateTag(t.name, changed);
       await revalidated(tagsQuery.key);
     } catch (e) {
       setErr(describeError(e));

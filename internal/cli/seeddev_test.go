@@ -121,7 +121,7 @@ func TestSeedDevSeedsTheCorporateWorldWithTheTrainingScene(t *testing.T) {
 		t.Errorf("the display's endpoint is placed %+v, want edge-hq from a location binding", p)
 	}
 	regional := "edge-regional-01"
-	if _, err := gw.SetOutpostBinding(ctx, "", "location", "hq-tower", &regional, all, all, false, storage.SecretUse{Read: all, Bind: all, CanAdmin: true}); err != nil {
+	if _, err := gw.SetOutpostBinding(ctx, "", "location", "hq-tower", &regional, storage.AnyOutpost, all, all, false, storage.SecretUse{Read: all, Bind: all, CanAdmin: true}); err != nil {
 		t.Fatal(err)
 	}
 	moved, err := gw.GetEndpoint(ctx, probe.ID, all)

@@ -1,4 +1,5 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
+import { changedFields, hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { revalidated, useRead } from "../lib/read";
 import { useNavigate } from "../lib/base";
@@ -133,10 +134,13 @@ function StandardBladeBody(p: { id: string }): JSX.Element {
 
   // Fill the drafts from the row as it stands; bound below, the slot runs this
   // on entering edit and again on reseed (#748).
+  const fieldsOf = (r?: Standard) => ({ label: r?.label ?? "", parent_standard_id: r?.parent_standard ?? "" });
+  // The fields as the form opened, which a save compares with (#4182).
+  let opened = fieldsOf();
   const seedDrafts = () => {
-    const r = row();
-    setLabel(r?.label ?? "");
-    setParentId(r?.parent_standard ?? "");
+    opened = fieldsOf(row());
+    setLabel(opened.label);
+    setParentId(opened.parent_standard_id);
     setErr(null);
   };
 
@@ -159,7 +163,9 @@ function StandardBladeBody(p: { id: string }): JSX.Element {
     if (!r) return;
     setErr(null);
     try {
-      await updateStandard(r, { label: label(), parent_standard_id: parentId() || undefined });
+      // "None" is "", which clears the variant on the server (#4183).
+      const changed = changedFields(opened, { label: label(), parent_standard_id: parentId() });
+      if (hasChanges(changed)) await updateStandard(r, changed);
       await revalidated(standardsQuery.key);
     } catch (e) {
       setErr(describeError(e));

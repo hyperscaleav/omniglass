@@ -1,4 +1,5 @@
 import { For, Match, Show, Switch, createContext, createMemo, createSignal, useContext } from "solid-js";
+import { hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
@@ -443,7 +444,9 @@ function TestPanel(p: { target: NotificationTarget }): JSX.Element {
 // contract admits is the server's call, said as its refusal.
 export function TargetForm(p: { mode: "create" | "edit"; target?: NotificationTarget; onSaved: (t: NotificationTarget) => void }): JSX.Element {
   const me = useMe();
-  const start: TargetDraft = p.target ? targetDraftFrom(p.target) : emptyTargetDraft();
+  // The target as the drawer opened on it, which a save compares with (#4182).
+  const opened = p.target;
+  const start: TargetDraft = opened ? targetDraftFrom(opened) : emptyTargetDraft();
   const ident = createIdentity({ display: start.label, name: p.target?.name });
   const [kind, setKind] = createSignal<TargetKind>(start.kind);
   const [url, setUrl] = createSignal(start.url);
@@ -497,11 +500,13 @@ export function TargetForm(p: { mode: "create" | "edit"; target?: NotificationTa
     setBusy(true);
     setFormErr(null);
     try {
-      const saved = editing
-        ? await updateNotificationTarget(p.target!.name, updateTargetBody(draft(), p.target!))
-        : await createNotificationTarget(createTargetBody(draft()));
+      let saved = opened;
+      if (editing) {
+        const body = updateTargetBody(draft(), opened!);
+        if (hasChanges(body)) saved = await updateNotificationTarget(opened!.name, body);
+      } else saved = await createNotificationTarget(createTargetBody(draft()));
       await revalidated(notificationTargetsQuery.key);
-      p.onSaved(saved);
+      p.onSaved(saved!);
     } catch (e) {
       setFormErr(describeError(e));
     }

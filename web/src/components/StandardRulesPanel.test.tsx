@@ -1,3 +1,5 @@
+import { catalogRuleQuery } from "../lib/standard_rules";
+import { revalidate as refetch } from "@solidjs/router";
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
@@ -349,3 +351,32 @@ describe("a standard's health rules (#3697)", () => {
     expect(server.callsTo("POST", path)[0].body).toEqual({ standard: uuidFor("std"), enabled: false });
   });
 });
+
+describe("saving a standard's rule (#4182)", () => {
+  it("sends nothing when nothing changed", async () => {
+    const server = await mount({ editing: true });
+    fireEvent.click(within(row("no-picture")).getByRole("button", { name: "Edit no-picture" }));
+    await waitFor(() => expect((screen.getByLabelText("Severity for no-picture") as HTMLSelectElement).value).toBe("warning"));
+    fireEvent.click(screen.getByRole("button", { name: "Save no-picture" }));
+    await server.settle();
+    expect(server.calls.filter((c) => c.method === "PATCH")).toEqual([]);
+  });
+});
+
+describe("saving a standard's rule someone else has since changed (#4182)", () => {
+  it("sends only what this editor changed", async () => {
+    const server = await mount({ editing: true });
+    fireEvent.click(within(row("no-picture")).getByRole("button", { name: "Edit no-picture" }));
+    const label = await screen.findByLabelText("Label for no-picture");
+    server.set("/system-event-rules/{namespace}/{name}", { ...rules.find((r) => r.name === "no-picture")!, namespace: "local", label: "Theirs", severity: "critical", slots: [] });
+    // Only the catalog rule is read again (a window focus does this); the list
+    // of rows is not, so the open form stays as it is.
+    refetch(catalogRuleQuery.key);
+    await server.settle();
+    fireEvent.input(label, { target: { value: "Mine" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save no-picture" }));
+    await server.settle();
+    expect(server.calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([{ label: "Mine" }]);
+  });
+});
+

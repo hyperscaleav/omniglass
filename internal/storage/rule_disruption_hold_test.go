@@ -73,11 +73,11 @@ func newDisruptionRig(t *testing.T) *disruptionRig {
 		t.Fatalf("create driver: %v", err)
 	}
 	name, drv, node := "codec-9", "reboot-proto", "edge-9"
-	tcp, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &name, Outpost: &node, Inputs: map[string]string{"host": "10.20.9.60"}}, all)
+	tcp, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &name, Outpost: &node, Choice: storage.AnyOutpost, Inputs: map[string]string{"host": "10.20.9.60"}}, all)
 	if err != nil {
 		t.Fatalf("attach: %v", err)
 	}
-	icmp, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "icmp", Component: &name, Outpost: &node, Params: []byte(`{"target":"10.20.9.61"}`)}, all)
+	icmp, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "icmp", Component: &name, Outpost: &node, Choice: storage.AnyOutpost, Params: []byte(`{"target":"10.20.9.61"}`)}, all)
 	if err != nil {
 		t.Fatalf("create icmp endpoint: %v", err)
 	}

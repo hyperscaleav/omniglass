@@ -76,7 +76,7 @@ func newTableRig(t *testing.T) *tableRig {
 		t.Fatalf("create a driver reading its fans as a table: %v", err)
 	}
 	name, node, c := "rack-table", "edge-t", "rack-t"
-	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &name, Component: &c, Outpost: &node,
+	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &name, Component: &c, Outpost: &node, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": "10.0.0.1"}}, all); err != nil {
 		t.Fatalf("attach: %v", err)
 	}

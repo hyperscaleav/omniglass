@@ -1,4 +1,5 @@
 import { For, Show, createContext, createEffect, createMemo, createSignal, useContext } from "solid-js";
+import { hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { createStore } from "solid-js";
 import { revalidated, useRead } from "../lib/read";
@@ -289,7 +290,9 @@ const LEVEL_DEPENDENTS: string[] = [
 function LevelForm(p: { mode: "create" | "edit"; level?: SeverityLevel; onSaved: (l: SeverityLevel) => void }): JSX.Element {
   const levels = useRead(severityLevelsQuery);
   const all = () => levels.data ?? [];
-  const [d, setD] = createStore<LevelDraft>(p.level ? draftFromLevel(p.level) : emptyLevelDraft());
+  // The level as the drawer opened on it, which a save compares with (#4182).
+  const opened = p.level;
+  const [d, setD] = createStore<LevelDraft>(opened ? draftFromLevel(opened) : emptyLevelDraft());
   const [touched, setTouched] = createStore<Record<string, boolean>>({});
   const [busy, setBusy] = createSignal(false);
   const [formErr, setFormErr] = createSignal<string | null>(null);
@@ -322,12 +325,17 @@ function LevelForm(p: { mode: "create" | "edit"; level?: SeverityLevel; onSaved:
     setBusy(true);
     setFormErr(null);
     try {
-      const saved = p.mode === "create" ? await createSeverityLevel(levelCreateBody(d)) : await updateSeverityLevel(p.level!, levelUpdateBody(d, p.level!));
+      let saved = opened;
+      if (p.mode === "create") saved = await createSeverityLevel(levelCreateBody(d));
+      else {
+        const body = levelUpdateBody(d, opened!);
+        if (hasChanges(body)) saved = await updateSeverityLevel(opened!, body);
+      }
       // A rename moves the name every alarm chip and rule reads, and a re-rank
       // can move a component across the outage line (the server recomputes
       // its health): every view that caches either is stale now.
       await revalidated(LEVEL_DEPENDENTS);
-      p.onSaved(saved);
+      p.onSaved(saved!);
     } catch (e) {
       setFormErr(describeError(e));
     } finally {

@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -155,4 +156,54 @@ func effectiveTags(t *testing.T, c *apiClient, tok, comp string) []resolvedTagRe
 		t.Fatalf("decode effective-tags: %v", err)
 	}
 	return out.Tags
+}
+
+// A PATCH changes the fields it carries and leaves the rest (#4182): a rename
+// of the label does not reset where a key applies, whether it cascades or what
+// values it takes. An empty list is a value, and clears.
+func TestTagPatchLeavesOmittedFields(t *testing.T) {
+	t.Parallel()
+	dsn := seededDSN(t)
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatalf("open gateway: %v", err)
+	}
+	defer gw.Close()
+	ownerTok := bootstrapOwnerTok(t, ctx, gw)
+	srv := httptest.NewServer(api.NewHandler(gw))
+	defer srv.Close()
+	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
+
+	c.do(ownerTok, http.MethodPost, "/tags", map[string]any{
+		"name": "stage", "applies_to": []string{"system"}, "propagates": false, "allowed_values": []string{"prod"},
+	}, http.StatusCreated)
+
+	patch := func(body map[string]any) string {
+		t.Helper()
+		var got struct {
+			Label         string   `json:"label"`
+			AppliesTo     []string `json:"applies_to"`
+			Propagates    bool     `json:"propagates"`
+			AllowedValues []string `json:"allowed_values"`
+		}
+		if err := json.Unmarshal(c.do(ownerTok, http.MethodPatch, "/tags/stage", body, http.StatusOK), &got); err != nil {
+			t.Fatalf("decode patch: %v", err)
+		}
+		return fmt.Sprintf("%q %v %v %v", got.Label, got.AppliesTo, got.Propagates, got.AllowedValues)
+	}
+	for _, step := range []struct {
+		name string
+		body map[string]any
+		want string
+	}{
+		{"label alone", map[string]any{"label": "Stage"}, `"Stage" [system] false [prod]`},
+		{"nothing", map[string]any{}, `"Stage" [system] false [prod]`},
+		{"propagates alone", map[string]any{"propagates": true}, `"Stage" [system] true [prod]`},
+		{"emptied lists", map[string]any{"applies_to": []string{}, "allowed_values": []string{}}, `"Stage" [] true []`},
+	} {
+		if got := patch(step.body); got != step.want {
+			t.Errorf("%s: got %s, want %s", step.name, got, step.want)
+		}
+	}
 }

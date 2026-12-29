@@ -405,7 +405,7 @@ func TestDeleteOutpost(t *testing.T) {
 	}
 	comp, outpostName := "dsp-1", "edge-del"
 	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-		Transport: "tcp", Component: &comp, Outpost: &outpostName, Params: []byte(`{"target":"10.0.0.1:80"}`),
+		Transport: "tcp", Component: &comp, Outpost: &outpostName, Choice: storage.AnyOutpost, Params: []byte(`{"target":"10.0.0.1:80"}`),
 	}, all); err != nil {
 		t.Fatalf("create interface: %v", err)
 	}

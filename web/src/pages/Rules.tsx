@@ -1,4 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, useContext } from "solid-js";
+import { hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { RULE_FIELD_LABELS } from "../lib/rule_words";
 import SeverityOptions from "../components/SeverityOptions";
@@ -915,8 +916,10 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   });
   const [applyTo, setApplyTo] = createSignal<ApplyTo | null>(null);
   const applied = (): ApplyTo => applyTo() ?? applyChoices()[0]?.value ?? "none";
+  // The rule as the drawer opened on it, which a save compares with (#4182).
+  let opened = p.rule;
   const [d, setD] = createStore<RuleDraft>(
-    p.rule ? draftFromRule(p.rule) : { ...emptyDraft(), previewAt: p.prefill?.component ? { kind: "component", id: p.prefill.component } : null },
+    opened ? draftFromRule(opened) : { ...emptyDraft(), previewAt: p.prefill?.component ? { kind: "component", id: p.prefill.component } : null },
   );
   const focus = createFieldFocus();
   let formEl: HTMLFormElement | undefined;
@@ -1098,12 +1101,14 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         p.onSaved(saved);
         return;
       }
-      const was = p.rule!;
+      const was = opened!;
       const to = d.name.trim();
       const body = updateBody(d, was, dataType());
       let saved = was;
-      // A rename alone sends no PATCH: there is nothing else to write.
-      if (to === was.name || Object.keys(body).length > 0) saved = await updateEventRule(was, body);
+      // A rename alone, or nothing at all, sends no PATCH.
+      if (hasChanges(body)) saved = await updateEventRule(was, body);
+      // What landed is what a retry compares with, should the rename fail.
+      opened = saved;
       if (to !== was.name) saved = await renameEventRule(was, to);
       await revalidated(EVENT_RULES_KEY);
       p.onSaved(saved);

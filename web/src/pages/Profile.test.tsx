@@ -283,3 +283,12 @@ describe("Profile groups", () => {
     expect(await screen.findByText("av-techs")).toBeTruthy();
   });
 });
+
+describe("saving the profile (#4182)", () => {
+  it("sends nothing when the name is as it was", async () => {
+    const { server } = await mount(false);
+    fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
+    await server.settle();
+    expect(server.calls.filter((c) => c.method === "PATCH")).toEqual([]);
+  });
+});
