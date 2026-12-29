@@ -204,7 +204,7 @@ func TestAPortNamesWhatIsPluggedInAndItsSystemOnlyAsFarAsTheReaderReads(t *testi
 	if got := ends(ports[1]); got != "cam-a|Camera|Room A|network-link" {
 		t.Fatalf("ge2 plugged in = %q, want cam-a in Room A", got)
 	}
-	if got := ends(ports[2]); got != "cam-b|Camera|Room B|path" {
+	if got := ends(ports[2]); got != "cam-b|Camera|Room B|network-link" {
 		t.Fatalf("ge3 plugged in = %q, want cam-b in Room B", got)
 	}
 
@@ -213,7 +213,7 @@ func TestAPortNamesWhatIsPluggedInAndItsSystemOnlyAsFarAsTheReaderReads(t *testi
 	ids := map[string]string{"sw-r": r.ids["sw-r"], "cam-a": componentID(t, r.dsn, "cam-a")}
 	narrow := scope.Set{IDs: []string{ids["sw-r"], ids["cam-a"]}}
 	ports = r.portsOf(t, "sw-r", narrow, scope.Set{})
-	if got := ends(ports[1]); got != "cam-a|Camera||path" {
+	if got := ends(ports[1]); got != "cam-a|Camera||network-link" {
 		t.Fatalf("narrow ge2 = %q, want cam-a with no system named", got)
 	}
 	if got := ends(ports[2]); got != "" {
