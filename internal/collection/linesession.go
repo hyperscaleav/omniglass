@@ -309,7 +309,7 @@ func (r *reader) complete() {
 	if a := r.armed; a != nil && !pre {
 		switch {
 		// It may be the earlier line's: keep waiting for another.
-		case hold(a.held, a.reply, line, claimed, owed, until):
+		case r.c.owed.hold(a.held, a.reply, line, claimed, owed, until):
 		case (a.reply != nil && a.reply.Accepts(line)) || (a.reply == nil && !claimed):
 			a.answer <- lineAnswer{line: line} // buffered: never blocks
 			r.armed = nil

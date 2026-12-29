@@ -522,7 +522,7 @@ func (c *wsConn) deliver(f wsFrame, armed *lineAsk, pre bool) *lineAsk {
 	}
 	if a := armed; a != nil && !pre {
 		switch {
-		case hold(a.held, a.reply, f.text, claimed, owed, until):
+		case c.owed.hold(a.held, a.reply, f.text, claimed, owed, until):
 		case (a.reply != nil && a.reply.Accepts(f.text)) || (a.reply == nil && !claimed):
 			a.answer <- lineAnswer{line: f.text} // buffered: never blocks
 			return nil

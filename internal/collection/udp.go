@@ -388,7 +388,7 @@ func (c *DatagramConn) route(line string) {
 	}
 	if a != nil {
 		switch {
-		case hold(&a.held, a.reply, line, claimed, owed, until):
+		case c.owed.hold(&a.held, a.reply, line, claimed, owed, until):
 		case (a.reply != nil && a.reply.Accepts(line)) || (a.reply == nil && !claimed):
 			if c.answer(a, lineAnswer{line: line}) {
 				return
