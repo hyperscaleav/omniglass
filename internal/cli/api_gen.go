@@ -2743,6 +2743,30 @@ func generatedCommands() []*cobra.Command {
 		}())
 		parent.AddCommand(func() *cobra.Command {
 			parent := &cobra.Command{
+				Use:   "effective-service-hour",
+				Short: "Commands for the effective-service-hour resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "list <name>",
+						Short:   "Effective service hours for a component",
+						Long:    "Resolves the service hours that apply to a component. A component has none of its own: it follows its primary system (that system's own, else the systems around it, else the location the system is at and the locations above), and only a component with no primary system uses the location it is placed at. Last comes the platform's. The one that applies, where it was set, and every setting it shadows. A location the caller may not read is left unnamed; its service hours still apply. Gated by component:read; the component must be in the caller's component read scope.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass component effective-service-hour list <name>",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/components/%s/effective-service-hours", pathSegment(args[0]))
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
 				Use:   "effective-tag",
 				Short: "Commands for the effective-tag resource",
 			}
@@ -6235,6 +6259,30 @@ func generatedCommands() []*cobra.Command {
 			return parent
 		}())
 		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "effective-service-hour",
+				Short: "Commands for the effective-service-hour resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "list <name>",
+						Short:   "Effective service hours for a location",
+						Long:    "Resolves the service hours that apply to this location and where the service hours were set: its own service hours, else the nearest above it (a system: the systems it sits inside, then the location it is at and the locations above), else the platform's. Also every service hours setting it shadows, and whether this location has one of its own. A location the caller may not read is left unnamed; its service hours still apply. Gated by location:read; the location must be in the caller's read scope.\n\nArguments:\n  <name>  The name, uuid or dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass location effective-service-hour list <name>",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/locations/%s/effective-service-hours", pathSegment(args[0]))
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
+		}())
+		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "get <name>",
@@ -6624,6 +6672,54 @@ func generatedCommands() []*cobra.Command {
 				return cmd
 			}()
 			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "service-hours",
+				Short: "Commands for the service-hours resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "delete <name>",
+						Short:   "Remove a location's service hours",
+						Long:    "Removes this location's own service hours, so it uses what resolves above. A location with none of its own is a 404. Audited. Gated by location:update; the read and update scopes drive the 404 versus 403 split. Hard delete: the row is removed.\n\nArguments:\n  <name>  The name, uuid or dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass location service-hours delete <name>",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/locations/%s/service-hours", pathSegment(args[0]))
+							return runAPICommand(cmd, "DELETE", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var fSchedule string
+					cmd := &cobra.Command{
+						Use:     "set <name>",
+						Short:   "Set a location's service hours",
+						Long:    "Sets the service hours of this location to a schedule, and everything beneath it follows unless nearer service hours name another. One per location: this creates them or changes them. The schedule is named by name or uuid; one that is not in the catalog is a 422. Audited. Gated by location:update; the read and update scopes drive the 404 versus 403 split.\n\nArguments:\n  <name>  The name, uuid or dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass location service-hours set <name> --schedule schedule",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/locations/%s/service-hours", pathSegment(args[0]))
+							body := map[string]any{}
+							if cmd.Flags().Changed("schedule") {
+								body["schedule"] = fSchedule
+							}
+							return runAPICommand(cmd, "PUT", path, body)
+						},
+					}
+					cmd.Flags().StringVar(&fSchedule, "schedule", "", "The schedule to use, by name or uuid")
+					_ = cmd.MarkFlagRequired("schedule")
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
 		}())
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
@@ -8320,6 +8416,54 @@ func generatedCommands() []*cobra.Command {
 			}())
 			return parent
 		}())
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "service-hours",
+				Short: "Commands for the service-hours resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "get",
+						Short:   "Get the platform's service hours",
+						Long:    "Returns the schedule the platform's service hours use, the floor every location without nearer service hours inherits. A new install starts on the built-in always. Gated by platform:read from a grant over the whole install.",
+						Example: "  omniglass platform service-hours get",
+						Args:    pathArgs(0),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/platform/service-hours")
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var fSchedule string
+					cmd := &cobra.Command{
+						Use:     "set",
+						Short:   "Set the platform's service hours",
+						Long:    "Sets the schedule the service hours of every location use when no location or system above it names one. The platform always has one, so it is replaced and never removed. Audited. Gated by platform:update from a grant over the whole install. platform:update counts only from a grant over the whole install.",
+						Example: "  omniglass platform service-hours set --schedule schedule",
+						Args:    pathArgs(0),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/platform/service-hours")
+							body := map[string]any{}
+							if cmd.Flags().Changed("schedule") {
+								body["schedule"] = fSchedule
+							}
+							return runAPICommand(cmd, "PUT", path, body)
+						},
+					}
+					cmd.Flags().StringVar(&fSchedule, "schedule", "", "The schedule to use, by name or uuid")
+					_ = cmd.MarkFlagRequired("schedule")
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
+		}())
 		return parent
 	}())
 	roots = append(roots, func() *cobra.Command {
@@ -9185,6 +9329,170 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "GET", path, nil)
 					},
 				}
+				return cmd
+			}()
+			return cmd
+		}())
+		return parent
+	}())
+	roots = append(roots, func() *cobra.Command {
+		parent := &cobra.Command{
+			Use:   "schedule",
+			Short: "Commands for the schedule resource",
+		}
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				var fDates string
+				var fLabel string
+				var fName string
+				var fNamespace string
+				var fTimeZone string
+				var fWeekly string
+				cmd := &cobra.Command{
+					Use:     "create",
+					Short:   "Create a schedule",
+					Long:    "Adds an operator schedule: a time zone, the hours for each weekday (a set of hours is a from and a to, 24-hour HH:MM, with 24:00 the end of the day, and none on a day means no hours), and exceptions by date (a date with no hours has none all day). A name already taken is a 409; an unknown time zone or hours that do not make sense is a 422. Audited. Gated by schedule:create. schedule:create counts only from a grant over the whole install.",
+					Example: "  omniglass schedule create --name name --time-zone time_zone --weekly <json>",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/schedules")
+						body := map[string]any{}
+						if cmd.Flags().Changed("dates") {
+							body["dates"] = jsonOrString(fDates)
+						}
+						if cmd.Flags().Changed("label") {
+							body["label"] = fLabel
+						}
+						if cmd.Flags().Changed("name") {
+							body["name"] = fName
+						}
+						if cmd.Flags().Changed("namespace") {
+							body["namespace"] = fNamespace
+						}
+						if cmd.Flags().Changed("time-zone") {
+							body["time_zone"] = fTimeZone
+						}
+						if cmd.Flags().Changed("weekly") {
+							body["weekly"] = jsonOrString(fWeekly)
+						}
+						return runAPICommand(cmd, "POST", path, body)
+					},
+				}
+				cmd.Flags().StringVar(&fDates, "dates", "", "Exceptions to the week, by date: no hours on a holiday, or other hours for an event (a JSON array)")
+				cmd.Flags().StringVar(&fLabel, "label", "", "A human label")
+				cmd.Flags().StringVar(&fName, "name", "", "The schedule's name (lowercase kebab)")
+				_ = cmd.MarkFlagRequired("name")
+				cmd.Flags().StringVar(&fNamespace, "namespace", "", "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows")
+				cmd.Flags().StringVar(&fTimeZone, "time-zone", "", "An IANA time zone name the hours are read in")
+				_ = cmd.MarkFlagRequired("time-zone")
+				cmd.Flags().StringVar(&fWeekly, "weekly", "", "The hours for each weekday; a weekday with none has no hours")
+				_ = cmd.MarkFlagRequired("weekly")
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				cmd := &cobra.Command{
+					Use:     "delete <name>",
+					Short:   "Delete a schedule",
+					Long:    "Removes an operator schedule nothing uses. The built-in, or one the platform's, a location's or a system's service hours use, is a 409. Audited. Gated by schedule:delete. schedule:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
+					Example: "  omniglass schedule delete campus-hours",
+					Args:    pathArgs(1),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						ns0, key0, err := catalogAddress(cmd, "schedules", args[0])
+						if err != nil {
+							return err
+						}
+						path := fmt.Sprintf("/api/v1/schedules/%s/%s", ns0, key0)
+						return runAPICommand(cmd, "DELETE", path, nil)
+					},
+				}
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				cmd := &cobra.Command{
+					Use:     "get <name>",
+					Short:   "Get a schedule",
+					Long:    "Returns one schedule by name. Gated by schedule:read.",
+					Example: "  omniglass schedule get campus-hours",
+					Args:    pathArgs(1),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						ns0, key0, err := catalogAddress(cmd, "schedules", args[0])
+						if err != nil {
+							return err
+						}
+						path := fmt.Sprintf("/api/v1/schedules/%s/%s", ns0, key0)
+						return runAPICommand(cmd, "GET", path, nil)
+					},
+				}
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				cmd := &cobra.Command{
+					Use:     "list",
+					Short:   "List schedules",
+					Long:    "Lists the schedules: a time zone, the hours of each weekday and exceptions by date, named so a use can pick one. The built-in always has hours around the clock in UTC. Gated by schedule:read.",
+					Example: "  omniglass schedule list",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/schedules")
+						return runAPICommand(cmd, "GET", path, nil)
+					},
+				}
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				var fDates string
+				var fLabel string
+				var fName string
+				var fTimeZone string
+				var fWeekly string
+				cmd := &cobra.Command{
+					Use:     "update <name>",
+					Short:   "Update a schedule",
+					Long:    "Patches an operator schedule's name, label, time zone, weekly hours or dates (an absent field is unchanged; weekly and dates replace the whole value). Everything that uses it follows at once. The built-in is read-only (409). Audited. Gated by schedule:update. schedule:update counts only from a grant over the whole install.",
+					Example: "  omniglass schedule update campus-hours",
+					Args:    pathArgs(1),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						ns0, key0, err := catalogAddress(cmd, "schedules", args[0])
+						if err != nil {
+							return err
+						}
+						path := fmt.Sprintf("/api/v1/schedules/%s/%s", ns0, key0)
+						body := map[string]any{}
+						if cmd.Flags().Changed("dates") {
+							body["dates"] = jsonOrString(fDates)
+						}
+						if cmd.Flags().Changed("label") {
+							body["label"] = fLabel
+						}
+						if cmd.Flags().Changed("name") {
+							body["name"] = fName
+						}
+						if cmd.Flags().Changed("time-zone") {
+							body["time_zone"] = fTimeZone
+						}
+						if cmd.Flags().Changed("weekly") {
+							body["weekly"] = jsonOrString(fWeekly)
+						}
+						return runAPICommand(cmd, "PATCH", path, body)
+					},
+				}
+				cmd.Flags().StringVar(&fDates, "dates", "", "Exceptions to the week, by date, replacing the whole list (a JSON array)")
+				cmd.Flags().StringVar(&fLabel, "label", "", "A human label")
+				cmd.Flags().StringVar(&fName, "name", "", "A new name; everything that uses it follows")
+				cmd.Flags().StringVar(&fTimeZone, "time-zone", "", "A new IANA time zone name")
+				cmd.Flags().StringVar(&fWeekly, "weekly", "", "The hours for each weekday, replacing the whole week")
 				return cmd
 			}()
 			return cmd
@@ -10724,6 +11032,30 @@ func generatedCommands() []*cobra.Command {
 		}())
 		parent.AddCommand(func() *cobra.Command {
 			parent := &cobra.Command{
+				Use:   "effective-service-hour",
+				Short: "Commands for the effective-service-hour resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "list <name>",
+						Short:   "Effective service hours for a system",
+						Long:    "Resolves the service hours that apply to this system and where the service hours were set: its own service hours, else the nearest above it (a system: the systems it sits inside, then the location it is at and the locations above), else the platform's. Also every service hours setting it shadows, and whether this system has one of its own. A location the caller may not read is left unnamed; its service hours still apply. Gated by system:read; the system must be in the caller's read scope.\n\nArguments:\n  <name>  The name, uuid or dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass system effective-service-hour list <name>",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/systems/%s/effective-service-hours", pathSegment(args[0]))
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
 				Use:   "event",
 				Short: "Commands for the event resource",
 			}
@@ -11438,6 +11770,54 @@ func generatedCommands() []*cobra.Command {
 				return cmd
 			}()
 			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "service-hours",
+				Short: "Commands for the service-hours resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "delete <name>",
+						Short:   "Remove a system's service hours",
+						Long:    "Removes this system's own service hours, so it uses what resolves above. A system with none of its own is a 404. Audited. Gated by system:update; the read and update scopes drive the 404 versus 403 split. Hard delete: the row is removed.\n\nArguments:\n  <name>  The name, uuid or dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass system service-hours delete <name>",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/systems/%s/service-hours", pathSegment(args[0]))
+							return runAPICommand(cmd, "DELETE", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var fSchedule string
+					cmd := &cobra.Command{
+						Use:     "set <name>",
+						Short:   "Set a system's service hours",
+						Long:    "Sets the service hours of this system to a schedule, and everything beneath it follows unless nearer service hours name another. One per system: this creates them or changes them. The schedule is named by name or uuid; one that is not in the catalog is a 422. Audited. Gated by system:update; the read and update scopes drive the 404 versus 403 split.\n\nArguments:\n  <name>  The name, uuid or dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass system service-hours set <name> --schedule schedule",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/systems/%s/service-hours", pathSegment(args[0]))
+							body := map[string]any{}
+							if cmd.Flags().Changed("schedule") {
+								body["schedule"] = fSchedule
+							}
+							return runAPICommand(cmd, "PUT", path, body)
+						},
+					}
+					cmd.Flags().StringVar(&fSchedule, "schedule", "", "The schedule to use, by name or uuid")
+					_ = cmd.MarkFlagRequired("schedule")
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
 		}())
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {

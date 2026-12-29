@@ -20,7 +20,7 @@ var sharedListResources = []string{
 	"vendor", "product", "driver", "standard",
 	"component_type", "system_type", "location_type",
 	"property_type", "metric_type", "event_type", "command_type", "notification_type",
-	"tag", "rule", "severity_level", "dashboard",
+	"tag", "rule", "severity_level", "dashboard", "schedule",
 }
 
 // operatorListWrites are the list writes the seeded operator role holds. An
@@ -155,6 +155,8 @@ func (f *listFixture) row(collection string) (body map[string]any, ok bool) {
 		body["subject"], body["text"] = "A subject", "A text"
 	case "severity-levels":
 		body["color"], body["rank"] = "orange", 100+f.n
+	case "schedules":
+		body["time_zone"], body["weekly"] = "UTC", map[string]any{"monday": []map[string]any{{"from": "08:00", "to": "17:00"}}}
 	case "dashboards":
 		body["schema_version"] = 1
 		body["widgets"] = []map[string]any{{"id": "a", "type": "text", "grid": map[string]any{"x": 0, "y": 0, "w": 4, "h": 2}}}
@@ -530,6 +532,6 @@ var sharedListTables = []string{
 	"vendor", "product", "driver", "standard",
 	"component_type", "system_type", "location_type",
 	"property_type", "metric_type", "event_type", "command_type", "notification_type",
-	"tag", "severity_level", "dashboard", "system_slot", "slot_choice", "choice_alternate",
+	"tag", "severity_level", "dashboard", "schedule", "system_slot", "slot_choice", "choice_alternate",
 	"component_event_rule_binding", "system_event_rule_binding", "component_calc_rule_binding", "system_calc_rule_binding",
 }

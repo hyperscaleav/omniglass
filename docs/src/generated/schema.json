@@ -5204,6 +5204,165 @@
      }
     ]
    },
+   "schedule": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()",
+      "pk": true
+     },
+     {
+      "name": "namespace",
+      "type": "text",
+      "nullable": false,
+      "default": "'local'::text"
+     },
+     {
+      "name": "name",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "label",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "official",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
+     },
+     {
+      "name": "time_zone",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "weekly",
+      "type": "jsonb",
+      "nullable": false,
+      "default": "'{}'::jsonb"
+     },
+     {
+      "name": "dates",
+      "type": "jsonb",
+      "nullable": false,
+      "default": "'[]'::jsonb"
+     },
+     {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ],
+    "checks": [
+     {
+      "name": "schedule_builtin_official_check",
+      "expr": "CHECK (((namespace \u003c\u003e 'builtin'::text) OR official))"
+     },
+     {
+      "name": "schedule_dates_check",
+      "expr": "CHECK ((jsonb_typeof(dates) = 'array'::text))"
+     },
+     {
+      "name": "schedule_namespace_check",
+      "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
+     },
+     {
+      "name": "schedule_weekly_check",
+      "expr": "CHECK ((jsonb_typeof(weekly) = 'object'::text))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "schedule_name_key",
+      "definition": "CREATE UNIQUE INDEX schedule_name_key ON public.schedule USING btree (name)"
+     }
+    ]
+   },
+   "service_hours": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()",
+      "pk": true
+     },
+     {
+      "name": "owner_kind",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "location_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "location.id"
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "schedule_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "schedule.id"
+     },
+     {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ],
+    "checks": [
+     {
+      "name": "service_hours_owner_arc",
+      "expr": "CHECK ((((owner_kind = 'platform'::text) AND (location_id IS NULL) AND (system_id IS NULL)) OR ((owner_kind = 'location'::text) AND (location_id IS NOT NULL) AND (system_id IS NULL)) OR ((owner_kind = 'system'::text) AND (system_id IS NOT NULL) AND (location_id IS NULL))))"
+     },
+     {
+      "name": "service_hours_owner_kind_check",
+      "expr": "CHECK ((owner_kind = ANY (ARRAY['platform'::text, 'location'::text, 'system'::text])))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "service_hours_location_key",
+      "definition": "CREATE UNIQUE INDEX service_hours_location_key ON public.service_hours USING btree (location_id) WHERE (location_id IS NOT NULL)"
+     },
+     {
+      "name": "service_hours_platform_key",
+      "definition": "CREATE UNIQUE INDEX service_hours_platform_key ON public.service_hours USING btree (owner_kind) WHERE (owner_kind = 'platform'::text)"
+     },
+     {
+      "name": "service_hours_system_key",
+      "definition": "CREATE UNIQUE INDEX service_hours_system_key ON public.service_hours USING btree (system_id) WHERE (system_id IS NOT NULL)"
+     }
+    ]
+   },
    "system": {
     "columns": [
      {
