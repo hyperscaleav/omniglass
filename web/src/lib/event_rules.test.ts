@@ -15,6 +15,8 @@ import {
   readValue,
   sustainWords,
   updateBody,
+  changedBody,
+  CRITERIA_TOGETHER,
   updateEventRule,
   lowerShort,
   previewBody,
@@ -248,6 +250,15 @@ describe("the bodies a draft sends", () => {
 
   it("sends nothing for an edit that changes nothing", () => {
     expect(updateBody(draftFromRule(hot), hot)).toEqual({});
+  });
+
+  it("a grouped save of a rule with no custom clear does not restate the clear", () => {
+    const d = draftFromRule(hot);
+    expect(d.clearMode).not.toBe("custom");
+    const body = changedBody({ ...d, fireValue: "45" }, d, undefined, CRITERIA_TOGETHER);
+    expect(body.clear_negates).toBeUndefined();
+    expect(body.clear_criteria).toBeUndefined();
+    expect(body.fire_criteria).toEqual({ op: "gt", value: 45 });
   });
 
   it("sends only the fields an edit changed", () => {
