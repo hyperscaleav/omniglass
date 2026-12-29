@@ -952,9 +952,10 @@ generated from them.
 - **Instance parents are still in place.** System parents and component parents still exist beside relationships.
   System parents come out in [#3780](https://github.com/hyperscaleav/omniglass/issues/3780), and component
   parents with runtime bays ([#3635](https://github.com/hyperscaleav/omniglass/issues/3635)).
-- **Manages, schedules and membership are the only types.** Runtime and connection relationships
-  (power, network and signal ride on a connection) come in later phases. Until then a dependency is stored and read
-  on its own, and only the console lists it with the rest. Tracked in
+- **Manages, schedules and membership are the only types.** A power, network or signal link is stored as a
+  connection ([how an edge is stored](/concepts/fleet/core-entities/#how-an-edge-is-stored)), but you still read and
+  write it as a dependency. The relationship list and its history leave it out, and only the console shows it with the
+  rest. Runtime comes in a later phase. Tracked in
   [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
 - **Which systems are inside a system still follows system parents.** A system that fills a slot but
   is not a child counts as outside it when an alarm is read for `own` or `impacted`. System parents come

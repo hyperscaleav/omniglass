@@ -14,7 +14,7 @@ var t0 = time.Date(2026, 12, 3, 14, 2, 0, 0, time.UTC)
 func at(s int) time.Time { return t0.Add(time.Duration(s) * time.Second) }
 
 func edge(dep, up, kind string) correlate.Edge {
-	return correlate.Edge{Dependent: dep, Upstream: up, Kind: kind}
+	return correlate.Edge{Dependent: dep, Upstream: up, Protocol: kind}
 }
 
 // outage is a component that stopped answering: the alarm the defined causes
@@ -41,7 +41,7 @@ func noSignalRoot(t *testing.T, comp string, edges []correlate.Edge, alarms []co
 // component itself is no root of its own alarm.
 func TestRootIsTheUpstreamInOutage(t *testing.T) {
 	t.Parallel()
-	edges := []correlate.Edge{edge("decoder", "switch", "path"), edge("speaker", "amp", "power")}
+	edges := []correlate.Edge{edge("decoder", "switch", "network"), edge("speaker", "amp", "ac_power")}
 	alarms := []correlate.Alarm{outage("sw-down", "switch", 0)}
 	if got := rootOf(t, "decoder", edges, alarms); got != "sw-down" {
 		t.Errorf("decoder root = %q, want sw-down", got)
@@ -60,7 +60,7 @@ func TestRootIsTheUpstreamInOutage(t *testing.T) {
 // no part of it: a signal does not carry a component that stops answering.
 func TestRootFollowsEveryKindTransitively(t *testing.T) {
 	t.Parallel()
-	edges := []correlate.Edge{edge("speaker", "amp", "signal"), edge("amp", "pdu", "power"), edge("panel", "codec", "host")}
+	edges := []correlate.Edge{edge("speaker", "amp", "video"), edge("amp", "pdu", "ac_power"), edge("panel", "codec", "host")}
 	alarms := []correlate.Alarm{outage("pdu-down", "pdu", 0), outage("codec-down", "codec", 5)}
 	if got := noSignalRoot(t, "speaker", edges, alarms); got != "pdu-down" {
 		t.Errorf("speaker root = %q, want pdu-down two hops up", got)
@@ -78,7 +78,7 @@ func TestRootFollowsEveryKindTransitively(t *testing.T) {
 func TestRootIsTheNearestThenTheEarliest(t *testing.T) {
 	t.Parallel()
 	edges := []correlate.Edge{
-		edge("decoder", "edge-sw", "path"), edge("edge-sw", "core-sw", "path"),
+		edge("decoder", "edge-sw", "network"), edge("edge-sw", "core-sw", "network"),
 		edge("decoder", "server", "host"),
 	}
 	alarms := []correlate.Alarm{outage("core", "core-sw", 0), outage("server", "server", 30)}
@@ -99,7 +99,7 @@ func TestRootIsTheNearestThenTheEarliest(t *testing.T) {
 // (ADR-1652 point 5's rule for the hold); a promoted alarm is a root.
 func TestRootOfACausedUpstreamIsItsRoot(t *testing.T) {
 	t.Parallel()
-	edges := []correlate.Edge{edge("decoder", "edge-sw", "path"), edge("edge-sw", "core-sw", "path")}
+	edges := []correlate.Edge{edge("decoder", "edge-sw", "network"), edge("edge-sw", "core-sw", "network")}
 	edgeAlarm := outage("edge", "edge-sw", 5)
 	edgeAlarm.Root = "core"
 	alarms := []correlate.Alarm{edgeAlarm}
@@ -115,8 +115,8 @@ func TestRootOfACausedUpstreamIsItsRoot(t *testing.T) {
 func TestOnlyAnOutageOrTheEdgesPortExplains(t *testing.T) {
 	t.Parallel()
 	edges := []correlate.Edge{
-		{Dependent: "cam-1", Upstream: "switch", Kind: "path", Port: "ge2"},
-		{Dependent: "cam-2", Upstream: "switch", Kind: "path", Port: "ge3"},
+		{Dependent: "cam-1", Upstream: "switch", Protocol: "network", Port: "ge2"},
+		{Dependent: "cam-2", Upstream: "switch", Protocol: "network", Port: "ge3"},
 	}
 	alarms := []correlate.Alarm{
 		{ID: "slow", Component: "switch", Key: correlate.ReachableKey, Since: at(0)},
@@ -142,7 +142,7 @@ func TestOnlyAnOutageOrTheEdgesPortExplains(t *testing.T) {
 // A cycle terminates, and never roots a component in its own outage.
 func TestRootIsCycleSafe(t *testing.T) {
 	t.Parallel()
-	edges := []correlate.Edge{edge("a", "b", "host"), edge("b", "c", "path"), edge("c", "a", "power")}
+	edges := []correlate.Edge{edge("a", "b", "host"), edge("b", "c", "network"), edge("c", "a", "ac_power")}
 	alarms := []correlate.Alarm{outage("a-down", "a", 0)}
 	if got := rootOf(t, "a", edges, alarms); got != "" {
 		t.Errorf("a root = %q, want none: the cycle leads back to itself", got)
@@ -197,7 +197,7 @@ func TestChooseNamesTheEarliestOpened(t *testing.T) {
 // down is a root.
 func TestDecideFlattensARoundNearestFirst(t *testing.T) {
 	t.Parallel()
-	edges := []correlate.Edge{edge("display", "switch", "path"), edge("switch", "pdu", "power"), edge("speaker", "amp", "host")}
+	edges := []correlate.Edge{edge("display", "switch", "network"), edge("switch", "pdu", "ac_power"), edge("speaker", "amp", "host")}
 	alarms := []correlate.Alarm{outage("d", "display", 0), outage("s", "switch", 0), outage("p", "pdu", 0), outage("k", "speaker", 0)}
 	for _, raised := range [][]string{{"d", "s", "p", "k"}, {"p", "s", "d", "k"}, {"s", "k", "d", "p"}} {
 		got := correlate.Decide(correlate.Round{Edges: edges, Alarms: alarms, Raised: raised, Adopting: true})
@@ -213,7 +213,7 @@ func TestDecideFlattensARoundNearestFirst(t *testing.T) {
 // outage does not reach keeps its root.
 func TestDecideAdoptsBelowAnOutage(t *testing.T) {
 	t.Parallel()
-	edges := []correlate.Edge{edge("display", "switch", "path"), edge("switch", "pdu", "power"), edge("panel", "other", "path")}
+	edges := []correlate.Edge{edge("display", "switch", "network"), edge("switch", "pdu", "ac_power"), edge("panel", "other", "network")}
 	switchAlarm := outage("s", "switch", 0)
 	display := outage("d", "display", 5)
 	display.Root = "s"
@@ -231,7 +231,7 @@ func TestDecideAdoptsBelowAnOutage(t *testing.T) {
 // no alarm is rooted in its own component.
 func TestDecideTerminatesOnACycle(t *testing.T) {
 	t.Parallel()
-	edges := []correlate.Edge{edge("a", "b", "host"), edge("b", "c", "path"), edge("c", "a", "power")}
+	edges := []correlate.Edge{edge("a", "b", "host"), edge("b", "c", "network"), edge("c", "a", "ac_power")}
 	alarms := []correlate.Alarm{outage("a1", "a", 0), outage("b1", "b", 0), outage("c1", "c", 0)}
 	got := correlate.Decide(correlate.Round{Edges: edges, Alarms: alarms, Raised: []string{"a1", "b1", "c1"}, Adopting: true})
 	comp := map[string]string{"a1": "a", "b1": "b", "c1": "c"}
@@ -365,8 +365,8 @@ func loops(roots map[string]string) string {
 func TestDecideKeepsTheOlderOutageTheRootAcrossAKindCycle(t *testing.T) {
 	t.Parallel()
 	o := &opener{edges: []correlate.Edge{
-		{Dependent: "switch", Upstream: "pdu", Kind: "power", Port: "1"},
-		{Dependent: "pdu", Upstream: "switch", Kind: "path"},
+		{Dependent: "switch", Upstream: "pdu", Protocol: "ac_power", Port: "1"},
+		{Dependent: "pdu", Upstream: "switch", Protocol: "network"},
 	}}
 	// Ids sort by age, as the alarms' time-ordered uuids do.
 	o.open(outage("a1-pdu", "pdu", 0))
@@ -382,8 +382,8 @@ func TestDecideKeepsTheOlderOutageTheRootAcrossAKindCycle(t *testing.T) {
 func TestDecideLeavesNoRootLoopInARing(t *testing.T) {
 	t.Parallel()
 	o := &opener{edges: []correlate.Edge{
-		edge("c0", "c3", "path"), edge("c1", "c0", "path"), edge("c2", "c1", "path"),
-		{Dependent: "c3", Upstream: "c2", Kind: "power", Port: "1"},
+		edge("c0", "c3", "network"), edge("c1", "c0", "network"), edge("c2", "c1", "network"),
+		{Dependent: "c3", Upstream: "c2", Protocol: "ac_power", Port: "1"},
 	}}
 	for k, c := range []string{"c3", "c1", "c0", "c2"} {
 		o.open(outage(fmt.Sprintf("a%d", k), c, k))
@@ -420,7 +420,7 @@ func TestDecideNeverLoopsOverRandomGraphs(t *testing.T) {
 		for i := range n {
 			for j := range n {
 				if i != j && rng.Intn(3) == 0 {
-					o.edges = append(o.edges, edge(fmt.Sprintf("c%d", i), fmt.Sprintf("c%d", j), "path"))
+					o.edges = append(o.edges, edge(fmt.Sprintf("c%d", i), fmt.Sprintf("c%d", j), "network"))
 				}
 			}
 		}
@@ -460,7 +460,7 @@ func TestDecideNeverLoopsOverRandomGraphs(t *testing.T) {
 // does not depend on which alarm the round lists first.
 func TestDecideKeepsTheComponentOfARootOutsideTheRound(t *testing.T) {
 	t.Parallel()
-	edges := []correlate.Edge{edge("W", "T", "path"), edge("W", "Y", "path"), edge("Y", "U", "path")}
+	edges := []correlate.Edge{edge("W", "T", "network"), edge("W", "Y", "network"), edge("Y", "U", "network")}
 	f := outage("F", "U", 0)
 	f.Root, f.Named, f.NamedOn, f.NamedSince = "R", "R", "V", at(0)
 	x1, x2 := outage("X1", "W", 9), outage("X2", "T", 9)
@@ -489,7 +489,7 @@ func TestRecheckTogetherIsOneAtATime(t *testing.T) {
 		for i := range n {
 			for j := range n {
 				if i != j && rng.Intn(3) == 0 {
-					o.edges = append(o.edges, edge(fmt.Sprintf("c%d", i), fmt.Sprintf("c%d", j), "path"))
+					o.edges = append(o.edges, edge(fmt.Sprintf("c%d", i), fmt.Sprintf("c%d", j), "network"))
 				}
 			}
 		}
