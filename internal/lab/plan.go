@@ -382,6 +382,11 @@ type Options struct {
 	// seed locks it down again on every start and revokes every session and
 	// token issued before it. Only a public lab takes it.
 	PublicKeep bool
+	// OwnerPassword is the owner's password the run was given (#4375), empty for
+	// the well-known one. The run alone holds it, to prove sign-in; the seed is
+	// handed OwnerPasswordHash.
+	OwnerPassword     string
+	OwnerPasswordHash string
 	// OmnibotReplay names the recording the lab's omnibot plays when no live
 	// model is configured (#2298); empty is the scenario's own (OmnibotReplayFor).
 	OmnibotReplay string
@@ -581,8 +586,11 @@ type Spec struct {
 	// Ephemeral is a throwaway lab's (Options.Ephemeral).
 	Ephemeral bool
 	// Public is a public demo's lab (Options.Public): it signs in as the guest.
-	Public  bool
-	Network string
+	Public bool
+	// OwnerPassword is the owner's password when the run was given one
+	// (Options.OwnerPassword); no container is handed it.
+	OwnerPassword string
+	Network       string
 	// NetworkLabels label the lab network.
 	NetworkLabels map[string]string
 	Volumes       []Volume
@@ -755,6 +763,7 @@ func Plan(o Options) (Spec, error) {
 		Owner:         o.Owner,
 		Ephemeral:     o.Ephemeral,
 		Public:        o.Public,
+		OwnerPassword: o.OwnerPassword,
 		Network:       o.Project + "_default",
 		NetworkLabels: with(map[string]string{LabelComposeNetwork: "default", LabelComposeVersion: composeVersionClaimed}),
 		Volumes: []Volume{
@@ -790,7 +799,7 @@ func Plan(o Options) (Spec, error) {
 		Role:   "Postgres, the lab's own database. On the lab network only, never published.",
 	}
 	seedCmd := []string{"lab", "seed", "--scenario", o.Scenario, "--outpost", OutpostName,
-		"--user", LoginUser, "--password", LoginPassword}
+		"--user", LoginUser}
 	if o.NoOutpost {
 		seedCmd = append(seedCmd, "--no-outpost")
 	} else if cadence.ReportSeconds > 0 {
@@ -820,7 +829,7 @@ func Plan(o Options) (Spec, error) {
 	seedEnv := append(append([]string{}, appEnv...), "OMNIGLASS_LAB_OUTPOST_TOKEN_HASH="+o.OutpostTokenHash, pusherTokens)
 	if o.Scale() {
 		seedCmd = []string{"lab", "seed", "--scenario", o.Scenario, "--systems", strconv.Itoa(o.Systems),
-			"--user", LoginUser, "--password", LoginPassword}
+			"--user", LoginUser}
 		if o.InduceUnregistered {
 			seedCmd = append(seedCmd, "--induce-unregistered")
 		}
@@ -857,6 +866,9 @@ func Plan(o Options) (Spec, error) {
 			seedCmd = append(seedCmd, "--keep")
 		}
 		seedEnv = append(append([]string{}, appEnv...), SiteOutpostTokenHashesEnv+"="+FormatSiteOutpostTokenHashes(o.SiteOutposts), pusherTokens)
+	}
+	if o.OwnerPasswordHash != "" {
+		seedEnv = append(seedEnv, OwnerPasswordHashEnv+"="+o.OwnerPasswordHash)
 	}
 	spec.Seed = Service{
 		Name: "seed", Container: o.Project + "-seed-run-1", Image: o.Image,
@@ -1021,6 +1033,14 @@ func peerToken(outposts []SiteOutpost) string {
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
+
+// OwnerPasswordEnv is the variable a run takes the lab owner's password from
+// (#4375): an environment variable and never a flag, so it is in no list of
+// running programs. OwnerPasswordHashEnv hands the seed its hash.
+const (
+	OwnerPasswordEnv     = "OMNIGLASS_LAB_OWNER_PASSWORD"
+	OwnerPasswordHashEnv = "OMNIGLASS_LAB_OWNER_PASSWORD_HASH"
+)
 
 // SiteOutpostTokenHashesEnv carries a scale lab's outpost enrollment token hashes
 // to its seed, as FormatSiteOutpostTokenHashes writes them.

@@ -66,6 +66,11 @@ either holds an unknown section or key, a value of the wrong type or outside wha
 accepts, or, in the file, a name with no value. It lists every problem at once, each with the file's
 path or the variable's name, and never prints the value, which may be a secret.
 
+The `agent` overrides also name roles and tools, so the server checks that each one in the file
+exists. A typo there would leave the role or tool it meant as it was, with no sign of it. Tool names
+are part of the server, and role names are read from the database, so this check runs a little later
+in start-up, once the built-in roles are written. It does name the unknown role or tool.
+
 The merge is a deep merge in map space, so a key's **presence** decides: a key set to `false`
 shadows, an absent key inherits. Every resolved key reports where it came from: the admin read
 returns the effective document beside a `sources` map (each `namespace.key` to the winning layer, or
@@ -132,4 +137,3 @@ omniglass setting list
 - **Platform level only.** A `profile` namespace takes no binding per user group or per user, so a person cannot set their own preferences. Tracked in [#270](https://github.com/hyperscaleav/omniglass/issues/270).
 - **No locks.** The resolver honors and reports a stored lock, but nothing writes one, and with one level there is nothing beneath it to lock. Tracked in [#270](https://github.com/hyperscaleav/omniglass/issues/270).
 - **The file is not authority.** The settings file has no read-only mode that makes it win over the console, and is not reloaded by a signal. Tracked in [#270](https://github.com/hyperscaleav/omniglass/issues/270).
-- **Agent override names are checked only on a save.** A role or tool name that does not exist, under `agent` in the file, is accepted and does nothing. Tracked in [#4200](https://github.com/hyperscaleav/omniglass/issues/4200).

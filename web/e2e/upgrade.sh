@@ -17,6 +17,8 @@
 #
 # One at a time per tree. Prereqs: docker, curl, sha256sum; make before swap.
 set -euo pipefail
+# This lab signs in with the well-known login, whatever password this shell sets for another.
+unset OMNIGLASS_LAB_OWNER_PASSWORD
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 OUT=web/e2e/probe/out

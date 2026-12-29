@@ -117,6 +117,15 @@ describe("NotificationTargets", () => {
     expect(result.getAttribute("data-ok")).toBe("false");
   });
 
+  it("does not talk about saving when a test send gets no answer (#4212)", async () => {
+    await mount(admin, { "POST /notification-targets/ops-chat:test": () => Promise.reject(new TypeError("Failed to fetch")) });
+    const blade = await openBlade("Ops chat");
+    fireEvent.click(within(blade).getByText("Send a test"));
+    await waitFor(() =>
+      expect(within(blade).getByRole("alert").textContent).toBe("The server could not be reached. This may or may not have been sent. Check before you try again."),
+    );
+  });
+
   it("names the rules that send here and shows what was recently sent, with a failure's reason", async () => {
     await mount();
     const blade = await openBlade("Ops chat");

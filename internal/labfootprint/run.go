@@ -89,6 +89,7 @@ func Measure(ctx context.Context, cfg Config) (rep Report, err error) {
 
 	h.say("bringing up the throwaway lab %s (scenario %s at %d systems, cadence %s)", cfg.Project, cfg.Scenario, cfg.Systems, cfg.Cadence)
 	cmd := exec.Command(cfg.Binary, labRunArgs(cfg, ready, os.Getpid())...)
+	cmd.Env = labEnviron(os.Environ())
 	cmd.Stdout, cmd.Stderr = cfg.LabLog, cfg.LabLog
 	if err := cmd.Start(); err != nil {
 		return Report{}, fmt.Errorf("start the lab: %w", err)
