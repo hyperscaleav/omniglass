@@ -29,7 +29,11 @@ builds:
       # builds and pushes the image first (#1257); a release binary's lab pulls
       # by it. Unset (a PR snapshot, a tag-pushed build) it stamps empty, and
       # such a release binary's lab refuses to run without --image.
-      - -s -w -X main.version={{ .Version }} -X main.imageDigest={{ index .Env "IMAGE_DIGEST" }}
+      # EVALUATOR_HASH is the hash of the evaluation code (#3620), set by
+      # release.yml, goreleaser.yml and make release-snapshot from
+      # cmd/evaluatorhash. It is required: a build without it fails, so no
+      # release binary ships unstamped.
+      - -s -w -X main.version={{ .Version }} -X main.imageDigest={{ index .Env "IMAGE_DIGEST" }} -X github.com/hyperscaleav/omniglass/internal/capacity.evaluatorHash={{ .Env.EVALUATOR_HASH }}
     goos: [linux, darwin, windows]
     goarch: [amd64, arm64]
     ignore:

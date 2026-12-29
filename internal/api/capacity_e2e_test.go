@@ -31,6 +31,8 @@ type capacityWire struct {
 		ActualUtilization   *float64 `json:"actual_utilization"`
 		ForecastUtilization *float64 `json:"forecast_utilization"`
 		ForecastWithheld    string   `json:"forecast_withheld"`
+		ForecastLow         *float64 `json:"forecast_utilization_low"`
+		ForecastHigh        *float64 `json:"forecast_utilization_high"`
 		Headroom            *float64 `json:"headroom"`
 		FullAtSystems       *int     `json:"full_at_systems"`
 		LateAtSystems       *int     `json:"late_at_systems"`
@@ -349,10 +351,23 @@ func sizeFleetRig(t *testing.T) (*platformViewRig, string) {
 	return r, userWithGrants(t, r.ctx, r.dsn, "capacity-size-admin", []grant{{role: "admin", scopeKind: "all"}})
 }
 
-// assertEvaluationForecastHidden: the evaluation queue carries its reason and
-// none of the figures that come from its forecast (#3613), and no queue's
-// forecast is its bottleneck.
-func assertEvaluationForecastHidden(t *testing.T, w capacityWire) {
+// shippedModelCurrent is whether the cost table in the binary was measured on
+// the evaluation code the binary was built from (#3620). A plain go test is
+// not stamped, so it is false here unless the test run was stamped.
+func shippedModelCurrent(t *testing.T) bool {
+	t.Helper()
+	f, err := capacity.ParseUnitCosts(generated.UnitCostsJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pm := capacity.SizingFromFile(f).PhaseModel
+	return capacity.MeasuredOnBuild(pm, capacity.BuildEvaluatorHash())
+}
+
+// assertEvaluationForecastHidden: the evaluation queue carries its reason
+// (why) and none of the figures that come from its forecast (#3613, #3621),
+// and no queue's forecast is its bottleneck.
+func assertEvaluationForecastHidden(t *testing.T, w capacityWire, why string) {
 	t.Helper()
 	found := false
 	for _, q := range w.Queues {
@@ -366,10 +381,10 @@ func assertEvaluationForecastHidden(t *testing.T, w capacityWire) {
 			continue
 		}
 		found = true
-		if q.ForecastWithheld != capacity.ForecastNotProven {
-			t.Errorf("evaluation reason = %q, want %q", q.ForecastWithheld, capacity.ForecastNotProven)
+		if q.ForecastWithheld != why {
+			t.Errorf("evaluation reason = %q, want %q", q.ForecastWithheld, why)
 		}
-		if q.ForecastUtilization != nil || q.Headroom != nil || q.FullAtSystems != nil || q.LateAtSystems != nil {
+		if q.ForecastUtilization != nil || q.ForecastLow != nil || q.ForecastHigh != nil || q.Headroom != nil || q.FullAtSystems != nil || q.LateAtSystems != nil {
 			t.Errorf("evaluation still carries forecast figures: %+v", q)
 		}
 		if q.ScaleAction != "none" {
@@ -428,8 +443,16 @@ func TestCapacitySizeLeftEmptyUsesTheFleetMix(t *testing.T) {
 	if five.EvaluationsPerSecond <= 0 {
 		t.Errorf("evaluations a second for 500 systems = %v, want the fleet's mix to price it", five.EvaluationsPerSecond)
 	}
-	assertEvaluationForecastHidden(t, five)
-	assertEvaluationForecastHidden(t, thousand)
+	// A sizing prices no catalog, so it has no range to show: the
+	// evaluation forecast is withheld as not priced (#3621), or, while the
+	// shipped model was measured on other evaluation code than this binary
+	// was built from, as not current (#3620), which the gate checks first.
+	why := capacity.ForecastNotPriced
+	if !shippedModelCurrent(t) {
+		why = capacity.ForecastStale
+	}
+	assertEvaluationForecastHidden(t, five, why)
+	assertEvaluationForecastHidden(t, thousand, why)
 	// The fleet's mix still prices the load: the evaluations a second are
 	// the rate per system times the systems, so 1,000 systems is twice 500.
 	if e5, e10 := five.EvaluationsPerSecond, thousand.EvaluationsPerSecond; e10 < 1.99*e5 || e10 > 2.01*e5 {
@@ -532,8 +555,23 @@ func TestCapacityViewPutsAGrowingBacklogFirst(t *testing.T) {
 		}
 	}
 	for _, q := range w.Queues {
-		if q.Queue == "evaluation" && (q.ForecastUtilization != nil || q.ForecastWithheld == "" || q.ActualUtilization != nil && *q.ActualUtilization < 0) {
-			t.Errorf("evaluation = %+v, want the reason in place of a forecast, and its backlog kept", q)
+		if q.Queue != "evaluation" {
+			continue
+		}
+		// The shipped phase model is proven and the rig's catalog prices, so
+		// the range is shown (#3621); while the model was measured on other
+		// evaluation code than this binary was built from it is withheld as
+		// not current (#3620). Either way
+		// the growing backlog still leads.
+		if shippedModelCurrent(t) {
+			if q.ForecastWithheld != "" || q.ForecastHigh == nil || q.ForecastUtilization == nil || *q.ForecastUtilization != *q.ForecastHigh {
+				t.Errorf("evaluation = %+v, want its range shown beside the growing backlog", q)
+			}
+		} else if q.ForecastWithheld != capacity.ForecastStale || q.ForecastUtilization != nil || q.ForecastHigh != nil {
+			t.Errorf("evaluation = %+v, want its forecast withheld as stale beside the growing backlog", q)
+		}
+		if q.ActualUtilization != nil && *q.ActualUtilization < 0 {
+			t.Errorf("evaluation actual utilization %v is below zero", *q.ActualUtilization)
 		}
 	}
 	if w.HostFacts.ServerCores <= 0 || w.HostFacts.SpeedRatio <= 0 {

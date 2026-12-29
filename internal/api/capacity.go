@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"math"
 	"net/http"
@@ -126,16 +127,18 @@ func liveBacklogs(in *storage.CapacityInputs) []capacity.Backlog {
 type capacityQueueBody struct {
 	Queue               string   `json:"queue" doc:"The queue: ingest, evaluation (the rule evaluation pipeline's one worker as a whole, with one evaluation:<rule kind> row per kind after it), calc_tick and sweep (parts of that worker, forecast only), outbox, database_pool or server_cpu (forecast only)" example:"ingest"`
 	ActualUtilization   *float64 `json:"actual_utilization,omitempty" doc:"The latest window's utilization, arrival times service time over workers, 1 meaning every worker busy; absent when the queue reported nothing"`
-	ForecastUtilization *float64 `json:"forecast_utilization,omitempty" doc:"The model's utilization at the deployment's current volumes: 1 (100 percent) is the very limit of what the queue can keep up with (see basis); past it its backlog grows without end. Absent while the queue is not yet calibrated, and on a per-kind evaluation row, which the model prices as one queue"`
-	ForecastWithheld    string   `json:"forecast_withheld,omitempty" doc:"Why this queue's forecast is left out: the forecast, headroom, full_at_systems and late_at_systems are absent and its scale action is none. Today the evaluation queue's, the database pool's and the server CPU's, until its forecast passes its accuracy check (#3612); its actual utilization, backlog and target still stand. Absent when the forecast is shown"`
+	ForecastUtilization *float64 `json:"forecast_utilization,omitempty" doc:"The model's utilization at the deployment's current volumes: 1 (100 percent) is the very limit of what the queue can keep up with (see basis); past it its backlog grows without end. On the evaluation row, the high end of its range (forecast_utilization_high) when one is priced. Absent while the queue is not yet calibrated, and on a per-kind evaluation row, which the model prices as one queue"`
+	ForecastLow         *float64 `json:"forecast_utilization_low,omitempty" doc:"The low end of the evaluation queue's forecast, in forecast_utilization's unit: this install's catalog priced with every rate (samples, changes and faults a second of each kind of key) at the lowest the evaluation bench saw. Until the install measures its own rates the evaluation forecast is this range, and forecast_utilization carries its high end. Only on the evaluation row, and absent with the forecast"`
+	ForecastHigh        *float64 `json:"forecast_utilization_high,omitempty" doc:"The high end of the evaluation queue's forecast: the catalog priced with every rate at the highest the evaluation bench saw. Never below forecast_utilization_low. Only on the evaluation row, and absent with the forecast"`
+	ForecastWithheld    string   `json:"forecast_withheld,omitempty" doc:"Why this queue's forecast is left out: the forecast, headroom, full_at_systems and late_at_systems are absent and its scale action is none. On the evaluation row, not current when the cost model was measured on older evaluation code, not proven while the cost model has not passed its check on kinds of systems it was not fitted on, and not priced when there is no cost model, this install's catalog could not be read or priced with it, or a system is built to no standard (#4227). The database pool's and the server CPU's are left out as not proven until their own forecasts pass a check (#3612). Its actual utilization, backlog and target still stand. Absent when the forecast is shown"`
 	Basis               string   `json:"basis,omitempty" enum:"serial,resource,estimated" doc:"What 100 percent is: serial (one worker that more cores do not help, the rule evaluation pipeline with its calc tick and sweep: 100 percent is the worker busy the whole of every second, from its items' measured wall time scaled by this host's per-core speed), resource (the server's CPU or the database's cores: 100 percent is all of it used, from the measured cost per item over what the host has) or estimated (not yet a clean unit: ingest's slot time includes its waits on the database). Absent with the forecast"`
 	MaxPerSecond        *float64 `json:"max_per_second,omitempty" doc:"The arrival a second at 100 percent, in the queue's own unit (samples, evaluations, passes, database seconds or cores of work): the most it can keep up with. Absent with the forecast"`
 	MaxMeasured         bool     `json:"max_measured" doc:"True when max_per_second is the most the evaluation bench saw the queue complete when it drove it flat out at this fleet's size, read on this host by its per-core speed; false when it comes from a unit cost"`
 	Target              *float64 `json:"target,omitempty" doc:"The utilization the queue is sized to: the busiest the bench ran it while its p99 delay still met its deadline (target_measured), else a hand-picked fallback (50 percent for a pipeline queue, 70 for the others). Past it the queue keeps up but its work lands late. Absent with the forecast"`
 	TargetMeasured      bool     `json:"target_measured" doc:"True when target was measured on the bench; false when it is the hand-picked fallback"`
 	ScaleAt             *float64 `json:"scale_at,omitempty" doc:"The forecast at which the queue gets a scale action and a write that raises it warns: its measured target, or with none the fallback's threshold (60 percent for a pipeline queue, 80 for the others). Absent with the forecast"`
-	FullAtSystems       *int     `json:"full_at_systems,omitempty" doc:"The systems at which the queue reaches 100 percent and cannot keep up; absent when it cannot be said, and -1 when the queue never gets there"`
-	LateAtSystems       *int     `json:"late_at_systems,omitempty" doc:"The systems at which the queue reaches its target and its work starts to land late; absent when it cannot be said, and -1 when the queue never gets there"`
+	FullAtSystems       *int     `json:"full_at_systems,omitempty" doc:"The systems at which the queue reaches 100 percent and cannot keep up; absent when it cannot be said, and -1 when the queue never gets there. On the evaluation row, the systems at which the high end of its range gets there, grown at this install's mix of standards: the earliest it may fill"`
+	LateAtSystems       *int     `json:"late_at_systems,omitempty" doc:"The systems at which the queue reaches its target and its work starts to land late; absent when it cannot be said, and -1 when the queue never gets there. On the evaluation row, read from the high end of its range, as full_at_systems is"`
 	FullAtLeast         bool     `json:"full_at_least" doc:"True when full_at_systems is the largest fleet the bench has measured, not where the queue reaches 100 percent: it keeps up at least that far, and nothing larger is claimed"`
 	LateAtLeast         bool     `json:"late_at_least" doc:"True when late_at_systems is the largest fleet the bench has measured, not where the queue reaches its target: it is not late at least that far, and nothing larger is claimed"`
 	LateCause           string   `json:"late_cause,omitempty" enum:"calc_tick,sweep,ingest" doc:"What made the bench's first late step late for this queue: calc_tick (a calc tick ran past its second), sweep (a sweep ran past its 5 seconds) or ingest (a landing started past its second); absent when no step fell late"`
@@ -228,7 +231,7 @@ type capacityBody struct {
 	Roles                     []capacityRoleBody    `json:"roles" doc:"The cores, memory and disk each role needs at the current volumes"`
 	EvaluationsPerSecond      float64               `json:"evaluations_per_second" doc:"The rule evaluations a second the forecast counts: what the evaluation pipeline runs once it skips the rules whose inputs did not change, not the samples that land"`
 	EvaluationsPerSecondLabel string                `json:"evaluations_per_second_label" doc:"Where the evaluation rate came from: measured on this install (its pipeline's own evaluations, scaled to the tasks' cadence), projected from this install's rate per system (a sizing for a fleet other than this install's), the bench's rate per system (no rate of its own yet), or upper bound, every sample counted (no rate known at all)"`
-	SystemsPerServer          *int                  `json:"systems_per_server,omitempty" doc:"How many systems one server holds before one of its queues reaches its target (each queue's target field) or its estimated CPU reaches 70 percent; absent when it cannot be said (no systems, no evaluation cost, or no measured evaluation rate) and while the evaluation forecast is not proven (forecast_withheld on the evaluation queue)"`
+	SystemsPerServer          *int                  `json:"systems_per_server,omitempty" doc:"How many systems one server holds before one of its queues reaches its target (each queue's target field) or its estimated CPU reaches 70 percent; absent when it cannot be said (no systems, no evaluation cost, or no measured evaluation rate), and left out while the evaluation unit costs it reads have not passed an accuracy check (#3612)"`
 	SystemsPerServerAtLeast   bool                  `json:"systems_per_server_at_least" doc:"True when systems_per_server is the largest fleet the bench has measured: one server holds at least that many, and no larger fleet is claimed"`
 	MeasuredUpTo              *int                  `json:"measured_up_to,omitempty" doc:"The largest fleet, in systems, the evaluation bench has measured (a capacity step or a flat-out run); absent when the cost table records none"`
 	BeyondMeasured            bool                  `json:"beyond_measured" doc:"True when the fleet this answer is for is larger than measured_up_to: its utilizations are extrapolated past anything the bench measured"`
@@ -283,6 +286,10 @@ func toCapacityBody(v capacity.View, hosts []capacity.CostHost, basis capacity.B
 		if q.Calibrated {
 			if q.Withheld == "" {
 				out.ForecastUtilization, out.Headroom = floatPtr(q.Forecast), floatPtr(q.Headroom)
+				if q.HasRange {
+					out.ForecastLow, out.ForecastHigh = floatPtr(q.ForecastLow), floatPtr(q.ForecastHigh)
+					out.ForecastUtilization = floatPtr(q.ForecastHigh)
+				}
 			}
 			out.Basis, out.MaxPerSecond, out.MaxMeasured = string(q.Basis), floatPtr(q.MaxPerSecond), q.MaxMeasured
 			out.Target, out.TargetMeasured, out.ScaleAt = floatPtr(q.Target), q.TargetMeasured, floatPtr(q.ScaleAt)
@@ -527,7 +534,7 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		Method:      http.MethodGet,
 		Path:        "/platform/capacity",
 		Summary:     "Read how much load Omniglass has and how much it can take",
-		Description: "Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool, and the sweep, which is forecast only), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The forecasts of the evaluation queue, the database pool and the server CPU have not passed their accuracy check (#3612), so their rows carry forecast_withheld in place of the forecast, its headroom, where it fills and where it falls late, the systems one server holds and the server cores that lean on it are left out, and it is never the bottleneck by that forecast; its actual utilization and backlog stand. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs (measured on this install, else the bench's rate per system), and the systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.",
+		Description: "Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool, and the sweep, which is forecast only), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The evaluation queue's forecast is a range, this install's rules priced at the lowest and highest rates the evaluation bench saw, shown only when the cost model has passed its check on kinds of systems it was not fitted on; its single figure, headroom, scale action, where it fills, where it falls late and whether it is the bottleneck are read from the high end. Otherwise, and always for the database pool and the server CPU (#3612), the row carries forecast_withheld in place of the forecast, its headroom, where it fills and where it falls late, it is never the bottleneck by that forecast, and the systems one server holds and the server cores that lean on it are left out; its actual utilization and backlog stand. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs (measured on this install, else the bench's rate per system), and the systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.",
 	}, "platform", "read"), func(ctx context.Context, _ *struct{}) (*capacityOutput, error) {
 		if err := fleetWide(ctx); err != nil {
 			return nil, err
@@ -536,13 +543,11 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 			log.ErrorContext(ctx, "read capacity unit costs", "error", costErr)
 			return nil, huma.Error500InternalServerError("read capacity")
 		}
-		in, err := gw.CapacityInputs(ctx)
+		view, err := liveView(ctx, gw, costs, adm.deployment(), log)
 		if err != nil {
-			log.ErrorContext(ctx, "read capacity inputs", "error", err)
+			log.ErrorContext(ctx, "read capacity", "error", err)
 			return nil, huma.Error500InternalServerError("read capacity")
 		}
-		readings, vol := liveVolume(in)
-		view := capacity.BuildViewWith(readings, vol, costs, deploymentFor(adm.deployment(), in), liveBacklogs(in))
 		return &capacityOutput{Body: toCapacityBody(view, hosts, capacity.BasisInstall, time.Now().UTC())}, nil
 	})
 	huma.Register(api, a.gated(huma.Operation{
@@ -590,6 +595,33 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		d := applyDeployment(base, in.Body.Deployment)
 		return &capacityOutput{Body: toCapacityBody(capacity.BuildView(nil, vol, costs, d), hosts, basis, time.Now().UTC())}, nil
 	})
+}
+
+// liveView is the live capacity view: the install's readings and volumes
+// through the model, and the evaluation queue's forecast as a range (#3619)
+// priced from the install's catalog. Whether the range is shown is the
+// gate's (capacity.ShowEvaluationRange, #3621). The catalog is read only when
+// the cost table carries a phase model to price it with. A catalog that cannot
+// be read is logged and left out, which the gate reads as "not priced"; the
+// rest of the view still serves.
+func liveView(ctx context.Context, gw storage.Gateway, costs capacity.SizingCosts, dep capacity.Deployment, log *slog.Logger) (capacity.View, error) {
+	in, err := gw.CapacityInputs(ctx)
+	if err != nil {
+		return capacity.View{}, fmt.Errorf("read capacity inputs: %w", err)
+	}
+	readings, vol := liveVolume(in)
+	dep = deploymentFor(dep, in)
+	var cat *capacity.EvaluationCatalog
+	if costs.PhaseModel != nil {
+		snap, err := gw.CatalogStructure(ctx)
+		if err != nil {
+			log.ErrorContext(ctx, "read capacity catalog", "error", err)
+		} else {
+			cat = &capacity.EvaluationCatalog{Snapshot: snap, SystemsByStandard: in.SystemsByStandard,
+				SystemsWithoutStandard: in.SystemsWithoutStandard}
+		}
+	}
+	return capacity.BuildLiveView(readings, vol, costs, dep, liveBacklogs(in), cat), nil
 }
 
 // thisHost is the machine this server runs on: its cores, and its memory from

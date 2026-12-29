@@ -52,6 +52,14 @@ type ViewQueue struct {
 	// Withheld is why the queue's forecast and the figures that come from it
 	// are left out (see QueueResult.Withheld); empty when they are shown.
 	Withheld string
+	// ForecastLow and ForecastHigh are the evaluation queue's forecast as a
+	// range (#3619), in Forecast's unit: the catalog priced with every rate
+	// at the bench's low bound and at its high bound (PriceEvaluationRange).
+	// HasRange is false on every other queue and when no range was priced.
+	// Whether a reader sees it is Withheld's to say, as for Forecast
+	// (ShowEvaluationRange).
+	ForecastLow, ForecastHigh float64
+	HasRange                  bool
 }
 
 // View is what GET /platform/capacity serves.
@@ -215,13 +223,23 @@ func BuildView(live []QueueReading, volumes Volume, costs SizingCosts, dep Deplo
 	return BuildViewWith(live, volumes, costs, dep, nil)
 }
 
-// BuildViewWith assembles the live view from the queues' latest readings (every
-// reporting instance, "evaluation:<kind>" included), the deployment's volumes
-// and costs. Calibration is computed here on every call and never stored.
+// BuildViewWith is BuildLiveView with no catalog to price: the evaluation
+// queue's forecast is withheld as not priced, or as not proven when the
+// phase model failed its check (EvaluationGate).
+func BuildViewWith(live []QueueReading, volumes Volume, costs SizingCosts, dep Deployment, backlogs []Backlog) View {
+	return BuildLiveView(live, volumes, costs, dep, backlogs, nil)
+}
+
+// BuildLiveView assembles the live view from the queues' latest readings
+// (every reporting instance, "evaluation:<kind>" included), the deployment's
+// volumes and costs. Calibration is computed here on every call and never
+// stored. The evaluation queue's forecast is the range cat is priced at by
+// the cost table's phase model, shown only when the gate lets it through
+// (ShowEvaluationRange); a nil cat prices nothing.
 //
 // A queue whose backlog is growing (backlogs) is marked so, listed in
 // FallingBehind and made the bottleneck: it is past 100 percent now.
-func BuildViewWith(live []QueueReading, volumes Volume, costs SizingCosts, dep Deployment, backlogs []Backlog) View {
+func BuildLiveView(live []QueueReading, volumes Volume, costs SizingCosts, dep Deployment, backlogs []Backlog, cat *EvaluationCatalog) View {
 	byQueue := map[Queue]QueueReading{}
 	var kinds []QueueReading
 	for _, r := range live {
@@ -235,7 +253,7 @@ func BuildViewWith(live []QueueReading, volumes Volume, costs SizingCosts, dep D
 	}
 
 	factors := calibrationsOf(byQueue, costs)
-	f := Proven(Model(volumes, costs, dep, factors))
+	f := ShowEvaluationRange(Proven(Model(volumes, costs, dep, factors)), costs.PhaseModel, costs.BuildEvaluatorHash, cat, dep)
 
 	v := View{
 		NotMeasured:             NotMeasured(),
@@ -255,7 +273,8 @@ func BuildViewWith(live []QueueReading, volumes Volume, costs SizingCosts, dep D
 		vq := ViewQueue{Queue: mq.Queue, Forecast: mq.Forecast, Headroom: mq.Headroom,
 			Bottleneck: mq.Bottleneck, Action: mq.Action, Calibrated: mq.Calibrated,
 			Basis: mq.Basis, MaxPerSecond: mq.MaxPerSecond, MaxMeasured: mq.MaxMeasured, Target: mq.Target, TargetMeasured: mq.TargetMeasured,
-			ScaleAt: mq.ScaleAt, FullAtSystems: mq.FullAtSystems, LateAtSystems: mq.LateAtSystems, FullAtLeast: mq.FullAtLeast, LateAtLeast: mq.LateAtLeast, LateCause: mq.LateCause, CountedIn: mq.CountedIn, Withheld: mq.Withheld}
+			ScaleAt: mq.ScaleAt, FullAtSystems: mq.FullAtSystems, LateAtSystems: mq.LateAtSystems, FullAtLeast: mq.FullAtLeast, LateAtLeast: mq.LateAtLeast, LateCause: mq.LateCause, CountedIn: mq.CountedIn, Withheld: mq.Withheld,
+			ForecastLow: mq.ForecastLow, ForecastHigh: mq.ForecastHigh, HasRange: mq.HasRange}
 		if r, ok := byQueue[mq.Queue]; ok {
 			vq.Actual, vq.HasActual = finite(r.Utilization()), true
 		}

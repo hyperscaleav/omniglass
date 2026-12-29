@@ -116,6 +116,16 @@ type SizingCosts struct {
 	// step or a flat-out run): the model claims no larger fleet than this.
 	// 0 when the table records none.
 	MeasuredUpTo int
+	// PhaseModel is the per-phase cost model the bench fitted, with its rate
+	// bounds (#3619): what an install's evaluation range is priced by. Nil
+	// when the table carries none.
+	PhaseModel *PhaseModel
+	// BuildEvaluatorHash is the evaluator hash of the binary reading the
+	// table (BuildEvaluatorHash, #3620): the evaluation range is shown only
+	// when the phase model was measured on that code. "" is an unstamped
+	// binary, which never shows it. SizingFromFile leaves it empty; the
+	// reader sets it.
+	BuildEvaluatorHash string
 }
 
 // PollsAtCadence returns the polls per second of a task run on `instances`
