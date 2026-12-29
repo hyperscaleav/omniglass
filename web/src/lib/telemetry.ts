@@ -34,6 +34,9 @@ export type TelemetryItem = {
   // A missing instance's lifecycle (since when, when it leaves).
   cell?: ComponentInstance;
   observed: Observation;
+  // A calc rule gives the value (#4268): it is judged by its rule, not by a
+  // poll, and problem says why it may no longer be true.
+  calc?: { problem?: CalcProblem };
   // The poll interval the driver declares for the key, when known.
   intervalMs?: number;
   // The contract's default stands in: the component has not reported it.
@@ -43,6 +46,9 @@ export type TelemetryItem = {
   // A probe's endpoint: its result is recorded per endpoint.
   endpoint?: string;
 };
+
+export type CalcProblem = NonNullable<EffectiveMetric["calculation_problem"]>;
+const calcOf = (v: { source_rule_id?: string; calculation_problem?: CalcProblem }): TelemetryItem["calc"] => (v.source_rule_id ? { problem: v.calculation_problem } : undefined);
 
 export type TelemetryReads = {
   properties: EffectiveProperty[];
@@ -67,7 +73,7 @@ export function telemetryItems(r: TelemetryReads): TelemetryItem[] {
     if (!present(value) || tabled.has(key) || isLifecycleDate(key)) continue;
     out.push({
       id: `${key}@`, key, label: entityLabel({ name: key, label: p.label }), lane: "property", instance: "", value, presence: "live",
-      observed: lastObserved({ kind: "property", property: p }), intervalMs: r.intervals.get(key),
+      observed: lastObserved({ kind: "property", property: p }), intervalMs: r.intervals.get(key), calc: calcOf(p),
       // An only-observed property's origin is the reconciliation's.
       isDefault: p.value_origin?.kind === "default", origin: p.value_origin ?? p.reconciliation?.is_origin,
     });
@@ -82,16 +88,18 @@ export function telemetryItems(r: TelemetryReads): TelemetryItem[] {
     if ((m.instance_count ?? 0) > 1 && spread.length > 1) {
       const group = spreadGroup(key, spread.every((i) => i.endpoint));
       for (const i of spread) {
+        // The calc rule's own value among them is dated by its rule.
+        const calc = i.value_origin?.kind === "calculated" && i.value_origin.rule_id === m.source_rule_id ? calcOf(m) : undefined;
         out.push({
           id: `${key}@${i.instance}`, key, label, lane: "metric", instance: i.instance, group, value: i.value, unit: m.unit, presence: "live",
-          observed: lastObserved({ kind: "metric-instance", instance: i }), intervalMs: r.intervals.get(key), isDefault: false, origin: i.value_origin,
+          observed: lastObserved(calc ? { kind: "metric", metric: m } : { kind: "metric-instance", instance: i }), calc, intervalMs: r.intervals.get(key), isDefault: false, origin: i.value_origin,
         });
       }
       continue;
     }
     out.push({
       id: `${key}@`, key, label, lane: "metric", instance: "", value: m.value, unit: m.unit, presence: "live",
-      observed: lastObserved({ kind: "metric", metric: m }), intervalMs: r.intervals.get(key), isDefault: !m.is_sampled, origin: m.value_origin,
+      observed: lastObserved({ kind: "metric", metric: m }), intervalMs: r.intervals.get(key), calc: calcOf(m), isDefault: !m.is_sampled, origin: m.value_origin,
     });
   }
   for (const p of r.probes) {
@@ -173,16 +181,29 @@ export function spanWords(ms: number): string {
 
 export const STALE_FALLBACK_MS = 10 * 60_000;
 
+const CALC_PROBLEM_WORDS: Record<CalcProblem, string> = {
+  failing: "Its calc rule failed the last time it ran",
+  no_members: "The system has no member for its calc rule to read",
+  stale_input: "Its calc rule left out an input that was not observed for an hour",
+  missing_input: "An input of its calc rule has no value",
+  overdue: "Its calc rule has not worked it out for over an hour",
+  not_running: "Its calc rule is not running here",
+};
+
 // staleness: a live value whose real last observation is older than three of
 // its poll intervals (ten minutes when the interval is unknown). A stored
 // time that is no observation never goes stale; a missing instance says
-// missing instead.
-export function staleness(it: TelemetryItem, now: number): { age: number; why: string } | undefined {
+// missing instead. A calculated value has no poll: it warns when the read says
+// something is wrong with its rule (#4268).
+export function staleness(it: TelemetryItem, now: number): { why: string } | undefined {
+  if (it.calc) {
+    return it.calc.problem ? { why: CALC_PROBLEM_WORDS[it.calc.problem] } : undefined;
+  }
   if (!it.observed.exact || !it.observed.at || it.presence !== "live") return undefined;
   const age = now - Date.parse(it.observed.at);
   const limit = it.intervalMs ? 3 * it.intervalMs : STALE_FALLBACK_MS;
   if (!(age > limit)) return undefined;
-  return { age, why: `Not observed for ${spanWords(age)}; ${it.intervalMs ? `its poll runs every ${spanWords(it.intervalMs)}` : "its poll interval is unknown"}` };
+  return { why: `Not observed for ${spanWords(age)}; ${it.intervalMs ? `its poll runs every ${spanWords(it.intervalMs)}` : "its poll interval is unknown"}` };
 }
 
 // instanceLabel names an instance by its table's noun ("Port ge1"); an own

@@ -29,9 +29,9 @@ import (
 // What it keeps from the evaluators it replaces: a failed evaluation leaves
 // its mark, so it is retried (deferCalcMark's backoff, a due mark's own); a
 // batch that fails is rolled back whole and served again by today's per-mark
-// path; and a remembered fingerprint expires (fingerprintTTL), so a steady
-// owner is evaluated at least about hourly and a metric output the skip would
-// leave stale is rewritten at calcOutputRefresh.
+// path; and a remembered fingerprint expires (fingerprintTTL, and the shorter
+// calcPrintTTL for a calc rule), so a steady owner is evaluated again and a
+// metric output the skip would leave stale is rewritten at calcOutputRefresh.
 
 // PipelineOptions are the pipeline's knobs; zero takes the default.
 type PipelineOptions struct {

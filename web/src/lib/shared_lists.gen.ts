@@ -18,6 +18,7 @@ export const SHARED_LISTS: ReadonlySet<string> = new Set([
   "property_type",
   "role",
   "rule",
+  "schedule",
   "secret_type",
   "severity_level",
   "standard",

@@ -198,7 +198,7 @@ type serviceRow struct {
 // seedPlanServices makes the relationships of each polled service as an
 // installer would, one per system its drivers' polls report (#3633), named by
 // the system's name, the id the simulator's world gives it, of the type
-// its driver provides on that record (a booking service schedules its systems;
+// its driver provides on that record (a booking schedules its systems;
 // anything else manages what it reports on). A record the service's driver
 // matches is linked by seedPlatformLinks instead. The service's own endpoints
 // are the ordinary polled ones. It returns how many services it seeded.

@@ -24,22 +24,24 @@ import (
 const componentPropertyInstance = ""
 
 type effectivePropertyBody struct {
-	PropertyTypeName string              `json:"property_type_name" doc:"The catalog property name"`
-	PropertyTypeID   string              `json:"property_type_id" doc:"The catalog property's uuid, the stable form of property_type_name"`
-	Label            string              `json:"label,omitempty" doc:"The property's human label; omitted when unset"`
-	DataType         string              `json:"data_type" doc:"The declared value type, from the property catalog"`
-	Required         bool                `json:"required" doc:"Whether the product contract requires a value; always false off-contract"`
-	IsSet            bool                `json:"is_set" doc:"True when the component declares its own value over the contract default"`
-	FromContract     bool                `json:"from_contract" doc:"True when the component's product declares the property; false for one set directly on the component"`
-	DefaultValue     json.RawMessage     `json:"default_value,omitempty" doc:"The contract default; omitted when the contract sets none"`
-	SetValue         json.RawMessage     `json:"set_value,omitempty" doc:"The component's declared value; omitted when the property is unset"`
-	Value            json.RawMessage     `json:"value,omitempty" doc:"The effective value: the declared value, else a calc rule's calculated value, else, for a property the contract declares, the observed value (reconciliation.is), else the contract default; omitted when there is none of these. For a property no contract declares that is only observed or told, standing is its reconciliation"`
-	ValueID          string              `json:"value_id,omitempty" doc:"The stored value's id when set; omitted when the property is unset"`
-	SourceRule       string              `json:"source_rule,omitempty" required:"false" doc:"The calc rule whose calculated sample is the value, by the name it was written under; absent when the value is a declared one or a default"`
-	SourceRuleID     string              `json:"source_rule_id,omitempty" required:"false" doc:"That calc rule's uuid, the stable form of source_rule"`
-	ValueOrigin      *valueOriginBody    `json:"value_origin,omitempty" required:"false" doc:"Where the row's standing value came from (#2864): declared by an operator, calculated by a calc rule, observed (the same origin as reconciliation.is_origin, on a property the contract declares), or the contract default; absent when value is absent, so an observed value no contract declares carries its origin on the reconciliation, not here"`
-	Reconciliation   *reconciliationBody `json:"reconciliation,omitempty" required:"false" doc:"Where the property stands: what was declared (want), what a command told the owner (told) and what is observed (is), with drift computed on read. Absent on a property only a calc rule writes, since a calculated value is not what anyone asked for"`
-	ObservedAt       *time.Time          `json:"observed_at,omitempty" required:"false" doc:"When the observed value (reconciliation.is) was last observed: the latest batch that delivered it, from whatever observer delivered it (a poll, the reachability probe, a listener, a push). A property is stored only when it changes, so this advances while the value stands still; a poll that reads only part of what it reads advances it only for what it delivered, and a value a managing component stops reporting for its owner keeps its last time. Absent when nothing observes the property, for a value a calc rule writes, and until a batch delivers the value"`
+	PropertyTypeName   string              `json:"property_type_name" doc:"The catalog property name"`
+	PropertyTypeID     string              `json:"property_type_id" doc:"The catalog property's uuid, the stable form of property_type_name"`
+	Label              string              `json:"label,omitempty" doc:"The property's human label; omitted when unset"`
+	DataType           string              `json:"data_type" doc:"The declared value type, from the property catalog"`
+	Required           bool                `json:"required" doc:"Whether the product contract requires a value; always false off-contract"`
+	IsSet              bool                `json:"is_set" doc:"True when the component declares its own value over the contract default"`
+	FromContract       bool                `json:"from_contract" doc:"True when the component's product declares the property; false for one set directly on the component"`
+	DefaultValue       json.RawMessage     `json:"default_value,omitempty" doc:"The contract default; omitted when the contract sets none"`
+	SetValue           json.RawMessage     `json:"set_value,omitempty" doc:"The component's declared value; omitted when the property is unset"`
+	Value              json.RawMessage     `json:"value,omitempty" doc:"The effective value: the declared value, else a calc rule's calculated value, else, for a property the contract declares, the observed value (reconciliation.is), else the contract default; omitted when there is none of these. For a property no contract declares that is only observed or told, standing is its reconciliation"`
+	ValueID            string              `json:"value_id,omitempty" doc:"The stored value's id when set; omitted when the property is unset"`
+	SourceRule         string              `json:"source_rule,omitempty" required:"false" doc:"The calc rule whose calculated sample is the value, by the name it was written under; absent when the value is a declared one or a default"`
+	SourceRuleID       string              `json:"source_rule_id,omitempty" required:"false" doc:"That calc rule's uuid, the stable form of source_rule"`
+	CalculatedAt       *time.Time          `json:"calculated_at,omitempty" required:"false" doc:"When the calc rule last worked out the value (#4268). A calculated value is stored only when it moves, so this advances while the value stands still, about every 25 minutes or sooner; a rule over a closed window (previous month) runs again only when the window rolls over. Absent when no calc rule gives the value, and when the rule's last run gave no value"`
+	CalculationProblem string              `json:"calculation_problem,omitempty" required:"false" enum:"failing,no_members,stale_input,missing_input,overdue,not_running" doc:"Why the calculated value may no longer be true (#4268): its rule's last run failed (failing), the system has no member to read (no_members), an input was not seen for an hour and was left out (stale_input), an input has no value (missing_input), the rule has not run for an hour though it was due (overdue), or the rule is off, unbound or deleted (not_running). Absent when nothing is wrong. The rule's state says which input"`
+	ValueOrigin        *valueOriginBody    `json:"value_origin,omitempty" required:"false" doc:"Where the row's standing value came from (#2864): declared by an operator, calculated by a calc rule, observed (the same origin as reconciliation.is_origin, on a property the contract declares), or the contract default; absent when value is absent, so an observed value no contract declares carries its origin on the reconciliation, not here"`
+	Reconciliation     *reconciliationBody `json:"reconciliation,omitempty" required:"false" doc:"Where the property stands: what was declared (want), what a command told the owner (told) and what is observed (is), with drift computed on read. Absent on a property only a calc rule writes, since a calculated value is not what anyone asked for"`
+	ObservedAt         *time.Time          `json:"observed_at,omitempty" required:"false" doc:"When the observed value (reconciliation.is) was last observed: the latest batch that delivered it, from whatever observer delivered it (a poll, the reachability probe, a listener, a push). A property is stored only when it changes, so this advances while the value stands still; a poll that reads only part of what it reads advances it only for what it delivered, and a value a managing component stops reporting for its owner keeps its last time. Absent when nothing observes the property, for a value a calc rule writes, and until a batch delivers the value"`
 }
 
 // reconciliationBody is a property row's want/told/is pivot (#1297): the read
@@ -62,22 +64,24 @@ func toEffectivePropertyBody(e *storage.EffectiveProperty) effectivePropertyBody
 		rec = &reconciliationBody{Want: r.Want, Told: r.Told, Is: r.Is, IsInstance: r.IsInstance, IsSource: r.IsSource, Drift: r.Drift, IsOrigin: toValueOriginBody(r.IsOrigin), Observers: toObserverBodies(r.Observers)}
 	}
 	return effectivePropertyBody{
-		Reconciliation:   rec,
-		PropertyTypeName: e.PropertyTypeName,
-		PropertyTypeID:   e.PropertyTypeID,
-		Label:            e.Label,
-		DataType:         e.DataType,
-		Required:         e.Required,
-		IsSet:            e.IsSet,
-		FromContract:     e.FromContract,
-		DefaultValue:     json.RawMessage(e.DefaultValue),
-		SetValue:         json.RawMessage(e.SetValue),
-		Value:            json.RawMessage(e.Value),
-		ValueID:          e.ValueID,
-		SourceRule:       e.SourceRule,
-		SourceRuleID:     e.SourceRuleID,
-		ValueOrigin:      toValueOriginBody(e.ValueOrigin),
-		ObservedAt:       e.ObservedAt,
+		Reconciliation:     rec,
+		PropertyTypeName:   e.PropertyTypeName,
+		PropertyTypeID:     e.PropertyTypeID,
+		Label:              e.Label,
+		DataType:           e.DataType,
+		Required:           e.Required,
+		IsSet:              e.IsSet,
+		FromContract:       e.FromContract,
+		DefaultValue:       json.RawMessage(e.DefaultValue),
+		SetValue:           json.RawMessage(e.SetValue),
+		Value:              json.RawMessage(e.Value),
+		ValueID:            e.ValueID,
+		SourceRule:         e.SourceRule,
+		SourceRuleID:       e.SourceRuleID,
+		ValueOrigin:        toValueOriginBody(e.ValueOrigin),
+		ObservedAt:         e.ObservedAt,
+		CalculatedAt:       e.Calc.At,
+		CalculationProblem: e.Calc.Problem,
 	}
 }
 

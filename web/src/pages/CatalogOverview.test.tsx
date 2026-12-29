@@ -17,6 +17,7 @@ import { notificationTypesQuery } from "../lib/notification_types";
 import { notificationTargetsQuery } from "../lib/notification_targets";
 import { actionRulesQuery } from "../lib/action_rules";
 import { severityLevelsQuery } from "../lib/severity";
+import { schedulesQuery } from "../lib/schedule";
 import { tagsQuery } from "../lib/tags";
 import { reply, serve, type Table } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
@@ -55,6 +56,7 @@ const PRIMED: [{ key: string }, number, (n: number) => Table][] = [
   [actionRulesQuery, 4, (n) => ({ "/action-rules": { action_rules: rows(n) } })],
   [notificationTargetsQuery, 3, (n) => ({ "/notification-targets": { notification_targets: rows(n) } })],
   [allEventRulesQuery, 3, (n) => ({ "/event-rules": { event_rules: rows(n) }, "/system-event-rules": { system_event_rules: [] } })],
+  [schedulesQuery, 3, (n) => ({ "/schedules": { schedules: rows(n) } })],
   [severityLevelsQuery, 5, (n) => ({ "/severity-levels": { severity_levels: rows(n) } })],
   [tagsQuery, 9, (n) => ({ "/tags": { tags: rows(n) } })],
 ];

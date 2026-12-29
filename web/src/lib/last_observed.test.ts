@@ -44,6 +44,13 @@ describe("lastObserved", () => {
     expect(lastObserved({ kind: "property", property: p })).toEqual({ at: "2026-12-03T10:08:00Z", exact: true });
   });
 
+  it("dates a calculated value by when its rule last worked it out, not by when it last moved (#4268)", () => {
+    const calc = { source_rule_id: "r1", observed_at: "2026-12-03T07:00:00Z", calculated_at: "2026-12-03T10:07:00Z" };
+    expect(lastObserved({ kind: "metric", metric: metric(calc) })).toEqual({ at: "2026-12-03T10:07:00Z", exact: true });
+    expect(lastObserved({ kind: "property", property: { property_type_name: "busy", value: true, ...calc } as EffectiveProperty })).toEqual({ at: "2026-12-03T10:07:00Z", exact: true });
+    expect(lastObserved({ kind: "metric", metric: metric({ ...calc, calculated_at: undefined }) })).toEqual({ at: "2026-12-03T07:00:00Z", exact: false });
+  });
+
   it("reads a table row's last complete read as exact", () => {
     expect(lastObserved({ kind: "instance", lane: "property", cell: cell({ last_observed_at: "2026-12-03T10:06:00Z" }) })).toEqual({ at: "2026-12-03T10:06:00Z", exact: true });
   });

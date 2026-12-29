@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/schedule"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -82,6 +83,10 @@ func provedByCreate(ctx context.Context, gw *storage.PG) map[string]func(key str
 			// Each call takes a rank of its own, since ranks are unique.
 			severityRank++
 			_, err := gw.CreateSeverityLevel(ctx, "", storage.SeverityLevel{Name: s, Label: "X", Color: "gray", Rank: 1000 + severityRank}, all)
+			return err
+		},
+		"schedule": func(s string) error {
+			_, err := gw.CreateSchedule(ctx, "", storage.Schedule{Name: s, Label: "X", Definition: schedule.Always()}, all)
 			return err
 		},
 		"component": func(s string) error {
