@@ -20,15 +20,11 @@ const (
 type Cause struct {
 	// Key is the value the cause's rule reads.
 	Key string `json:"key"`
-	// Along is the kinds of dependency it travels along, as the docs name
-	// them, a signal with its role. A test in internal/storage holds it to
-	// Protocols.
-	Along []string `json:"along"`
-	// Protocols is the same, as what one component depends on another for: the
-	// connection protocols it travels along. The walk reads these. A signal
-	// dependency of the control role is a protocol no cause names, so it
-	// explains nothing (#3752).
-	Protocols []string `json:"-"`
+	// Protocols is what one component depends on another for along which it
+	// travels, as the connection protocols: the walk reads them and the docs
+	// show them. A cable that controls a display is a protocol no cause names,
+	// so it explains nothing (#3752).
+	Protocols []string `json:"along"`
 	// OnPort is whether it reaches only what is plugged into the port the
 	// alarm is about. Any other cause needs an alarm at a level that takes
 	// its component out.
@@ -44,13 +40,13 @@ type Cause struct {
 // alone and people are told. Storage reads the same list (causeRowsSQL), and
 // the docs table is made from it (make gen).
 var Causes = []Cause{
-	{Key: ReachableKey, Along: []string{"path", "power", "host"}, Causes: ReachableKey,
+	{Key: ReachableKey, Causes: ReachableKey,
 		Protocols: []string{connection.ProtocolNetwork, connection.ProtocolACPower, connection.ProtocolHost},
 		Says:      "a component stops answering", Then: "a component that depends on it stops answering"},
-	{Key: LinkKey, Along: []string{"path"}, OnPort: true, Causes: ReachableKey,
+	{Key: LinkKey, OnPort: true, Causes: ReachableKey,
 		Protocols: []string{connection.ProtocolNetwork},
 		Says:      "a switch port goes dark", Then: "the component plugged into that port stops answering"},
-	{Key: ReachableKey, Along: []string{"signal (media)", "signal (audio)"}, Causes: SignalKey,
+	{Key: ReachableKey, Causes: SignalKey,
 		Protocols: []string{connection.ProtocolVideo, connection.ProtocolAudio},
 		Says:      "a component stops answering", Then: "a component it feeds has no signal"},
 }

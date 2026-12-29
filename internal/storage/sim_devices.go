@@ -36,7 +36,7 @@ type SimDevice struct {
 	// The caller is told its name and label (ADR-3869); its id is the server's,
 	// to check a change against.
 	AnsweredBy *SimAlias
-	// PoweredBy are the outlets the component's power dependencies name
+	// PoweredBy are the outlets the component's power cords name
 	// (#1648), by the upstream's component id and the outlet, ordered by both:
 	// what the simulator darkens it with while they are off (#2915).
 	PoweredBy []SimPowerFeed
@@ -49,7 +49,7 @@ func (d SimDevice) AnswersFor(id string) bool {
 }
 
 // SimPowerFeed is one outlet that powers a simulated component: the component
-// id of the power source and the outlet as its power dependency names it.
+// id of the power source and the outlet as its power cord names it.
 type SimPowerFeed struct {
 	Source, Outlet string
 }
@@ -205,7 +205,7 @@ func (p *PG) PusherSimImpairments(ctx context.Context, names []string) (map[stri
 	return out, nil
 }
 
-// simPowerFeeds fills each device's PoweredBy from its power dependencies
+// simPowerFeeds fills each device's PoweredBy from its power cords
 // (#2915), in one read.
 func simPowerFeeds(ctx context.Context, q querier, lists ...[]SimDevice) error {
 	// A component placed on two outposts is in two lists.

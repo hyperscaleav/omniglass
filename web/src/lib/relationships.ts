@@ -17,20 +17,22 @@ import type { FreshnessState } from "../components/Freshness";
 export type Relationship = RelationshipBody;
 export type SubjectKind = "component" | "system";
 
-// What the card shows: the types that place a record on a system or a
-// component. A dependency (power, host, path, signal) comes from a read of its
-// own until #3752, and lib/joined lists the two together.
-const PANEL_TYPES = new Set(["manages", "schedules"]);
+// What the tab shows: the types that place a record on a system or a component,
+// and connections. A host link comes from a read of its own until #3635, and
+// lib/joined lists the two together.
+const PANEL_TYPES = new Set(["manages", "schedules", "connection"]);
 
 // The types whose relationship carries data: a managing component reports
 // values, events and log lines through it, under an ID it knows the thing by.
-// A type outside this set (power, connection, host, signal) only joins two
+// A type outside this set (connection) only joins two
 // things, so its row has no "what it reports" to open and no ID to show.
 const DATA_TYPES = new Set(["manages", "schedules"]);
 export const carriesData = (r: Relationship) => DATA_TYPES.has(r.type);
 
 // A relationship whose other end the caller cannot read is not in the list at
-// all: the server leaves it out and says nothing of it, not even a count.
+// all: the server leaves it out and says nothing of it, not even a count. One
+// is: what feeds a component through a connection comes with its name and port,
+// and no id, so there is nothing to link to (#4165).
 export type SubjectRelationships = {
   relationships: Relationship[];
 };
@@ -46,6 +48,15 @@ export async function listSubjectRelationships(kind: SubjectKind, id: string): P
   const { data, error } = await api.GET("/components/{name}/relationships", { params: { path: { name: id } } });
   if (error) throw error;
   return { relationships: (data?.relationships ?? []).filter((r) => PANEL_TYPES.has(r.type)) };
+}
+
+// addConnection joins a component to the one that feeds it, from that one's port.
+export async function addConnection(component: string, upstream: string, kind: string, port: string): Promise<Relationship> {
+  const { data, error } = await api.POST("/relationships", {
+    body: { type: "connection", kind: kind as NonNullable<RelationshipBody["kind"]>, upstream, downstream_kind: "component", downstream: component, ...(port ? { upstream_port: port } : {}) },
+  });
+  if (error) throw error;
+  return data as Relationship;
 }
 
 // carried is what comes through a row's relationships, in a person's words,
@@ -112,7 +123,7 @@ export function panelRow(r: Relationship, kind: SubjectKind, subjectId: string):
         rel: r,
         side: "downstream",
         verb: r.downstream_verb,
-        other: { kind: r.upstream_kind, id: r.upstream_id, name: r.upstream, label: r.upstream_label },
+        other: { kind: r.upstream_kind, id: r.upstream_id ?? "", name: r.upstream, label: r.upstream_label },
         instance: instanceOf(r),
       }
     : {
@@ -201,7 +212,7 @@ export type PanelEnd = {
 
 // endCarriesData: whether any relationship of the row carries data, so there is
 // something a managing component reports on the thing to open. A row of types that do not
-// (power, connection, host, signal) opens nothing.
+// (connection) has a panel of its own.
 export const endCarriesData = (end: PanelEnd) => end.rows.some((r) => carriesData(r.rel));
 
 // dataEnd is the end as the side panel frames it, "what this component reports

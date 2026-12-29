@@ -227,7 +227,7 @@ func componentGraph(s upstreamState) map[string]map[string]bool {
 }
 
 // reaches is whether component from depends on component to, by way of any
-// number of path edges.
+// number of network links.
 func reaches(g map[string]map[string]bool, from, to string) bool {
 	seen := map[string]bool{from: true}
 	stack := []string{from}

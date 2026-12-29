@@ -13,15 +13,15 @@ What a client may assume of each tool, and its agent class, are explained on the
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
-| [`list-dependency-proposals`](#list-dependency-proposals) | List the dependency edges discovery proposes | `component:read` | read-only, idempotent |
-| [`accept-dependency-proposal`](#accept-dependency-proposal) | Accept a proposed dependency, making it the declared edge | `component:update` | adds |
-| [`dismiss-dependency-proposal`](#dismiss-dependency-proposal) | Dismiss a proposed dependency | `component:update` | adds |
+| [`list-dependency-proposals`](#list-dependency-proposals) | List the connections discovery proposes | `component:read` | read-only, idempotent |
+| [`accept-dependency-proposal`](#accept-dependency-proposal) | Accept a proposed connection, and make it | `component:update` | adds |
+| [`dismiss-dependency-proposal`](#dismiss-dependency-proposal) | Dismiss a proposed connection | `component:update` | adds |
 
 ## `list-dependency-proposals`
 
-List the dependency edges discovery proposes
+List the connections discovery proposes
 
-The edges a discovery source found evidence for, pending or already decided: today, a component plugged into a network switch's port, proposed as a path dependency on the switch at that port from the switch's LLDP neighbor table and forwarding table, with the table entries that say so. A proposal is never applied on its own: :accept records its edge, :dismiss turns it down. Gated by component:read; a proposal is listed only when the caller reads both its dependent and its upstream.
+The connections a discovery source found evidence for, pending or already decided: today, a component plugged into a network switch's port, proposed as a network link from the switch at that port from the switch's LLDP neighbor table and forwarding table, with the table entries that say so. A proposal is never applied on its own: :accept makes its connection, :dismiss turns it down. Gated by component:read; a proposal is listed only when the caller reads both its ends.
 
 - Route: `GET /api/v1/dependency-proposals`
 - Gate: `component:read`
@@ -35,9 +35,9 @@ The edges a discovery source found evidence for, pending or already decided: tod
 
 ## `accept-dependency-proposal`
 
-Accept a proposed dependency, making it the declared edge
+Accept a proposed connection, and make it
 
-Records the proposal's edge as a create of the dependency would (the same cycle check), or, when the two components already have an edge of the kind, moves that edge to the proposed port or outlet; the proposal is marked accepted. Both are audited. A decided proposal is a 409. Gated by component:update on the dependent (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.
+Makes the proposal's connection as POST /relationships would (a loop is refused), or, when the two components already have one for the same thing, ends that one and makes this in its place; the proposal is marked accepted. All of it is audited. A decided proposal is a 409. Accepting takes what making the connection takes: component:update and command:issue on both components. A right the caller lacks is a 403 that names each one and what it is missing on. Gated by component:update; a proposal with either end outside the caller's component:read is a non-disclosing 404.
 
 - Route: `POST /api/v1/dependency-proposals/{id}:accept`
 - Gate: `component:update`
@@ -50,9 +50,9 @@ Records the proposal's edge as a create of the dependency would (the same cycle 
 
 ## `dismiss-dependency-proposal`
 
-Dismiss a proposed dependency
+Dismiss a proposed connection
 
-Turns the proposal down: no edge is written, the proposal stays listed as dismissed, and its source does not propose the same edge again (the component found on another port is a new proposal). Audited. A decided proposal is a 409. Gated by component:update on the dependent (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.
+Turns the proposal down: no connection is made, the proposal stays listed as dismissed, and its source does not propose the same connection again (the component found on another port is a new proposal). Audited. A decided proposal is a 409. Gated by component:update on the dependent (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.
 
 - Route: `POST /api/v1/dependency-proposals/{id}:dismiss`
 - Gate: `component:update`

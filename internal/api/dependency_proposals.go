@@ -11,13 +11,13 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// Dependency proposals (#2875, ADR-2875): an edge a discovery source found
+// Dependency proposals (#2875, ADR-2875): a connection a discovery source found
 // evidence for (a switch's LLDP neighbor and forwarding tables, for the port
 // a component is plugged into), held for an operator to accept or dismiss.
-// Nothing here writes an edge but an accept. A proposal is a fact about its
-// dependent, as its edge would be: it is listed within the caller's
-// component:read on both its ends, and decided at component:update on the
-// dependent.
+// Nothing here makes a connection but an accept, which takes the rights making
+// one does. A proposal is listed within the caller's component:read on both its
+// ends, and dismissed at component:update on the dependent. #4167 moves these
+// to Approvals.
 
 type proposalEvidenceBody struct {
 	Table string `json:"table" doc:"The table the entry was read from, in its MIB's name: lldpRemTable (the switch's LLDP neighbors) or dot1qTpFdbTable (the MAC addresses it learned)"`
@@ -28,26 +28,25 @@ type proposalEvidenceBody struct {
 }
 
 type dependencyProposalBody struct {
-	ID          string                 `json:"id" doc:"The proposal's uuid, the address its :accept and :dismiss take"`
-	Component   string                 `json:"component" doc:"Name of the component that would depend on the upstream"`
-	ComponentID string                 `json:"component_id" doc:"The dependent component's uuid"`
-	Upstream    string                 `json:"upstream" doc:"Name of the component it would depend on (the switch)"`
-	UpstreamID  string                 `json:"upstream_id" doc:"The upstream component's uuid"`
-	Kind        string                 `json:"kind" enum:"power,host,path" doc:"The kind of edge proposed: path, for a switch port"`
-	Outlet      string                 `json:"outlet,omitempty" doc:"The outlet the proposed edge names, on a power edge"`
-	Port        string                 `json:"port,omitempty" doc:"The upstream's port the proposed edge names, on a path edge"`
-	Source      string                 `json:"source" doc:"What proposed it: switch-tables, the upstream's LLDP neighbor and forwarding tables"`
-	State       string                 `json:"state" enum:"open,accepted,dismissed" doc:"open (pending: an operator has not decided it; its source withdraws it once it no longer finds it), accepted (made the declared edge) or dismissed (turned down: the same edge is not proposed again)"`
-	Evidence    []proposalEvidenceBody `json:"evidence" doc:"The table entries behind the proposal, each with the port it puts the component on"`
-	ProposedAt  time.Time              `json:"proposed_at" doc:"When the source first proposed it"`
-	ObservedAt  time.Time              `json:"observed_at" doc:"When the source last found it in the tables"`
-	DecidedAt   *time.Time             `json:"decided_at,omitempty" doc:"When an operator accepted or dismissed it; absent while open"`
+	ID           string                 `json:"id" doc:"The proposal's uuid, the address its :accept and :dismiss take"`
+	Component    string                 `json:"component" doc:"Name of the component that would be connected to the upstream"`
+	ComponentID  string                 `json:"component_id" doc:"Its uuid"`
+	Upstream     string                 `json:"upstream" doc:"Name of the component it would be connected to (the switch)"`
+	UpstreamID   string                 `json:"upstream_id" doc:"The upstream component's uuid"`
+	Kind         string                 `json:"kind" enum:"power-cord,network-link,host" doc:"The kind of connection proposed: network-link, for a switch port"`
+	UpstreamPort string                 `json:"upstream_port,omitempty" doc:"The upstream's port it would come from (ge3)"`
+	Source       string                 `json:"source" doc:"What proposed it: switch-tables, the upstream's LLDP neighbor and forwarding tables"`
+	State        string                 `json:"state" enum:"open,accepted,dismissed" doc:"open (pending: an operator has not decided it; its source withdraws it once it no longer finds it), accepted (the connection was made) or dismissed (turned down: the same connection is not proposed again)"`
+	Evidence     []proposalEvidenceBody `json:"evidence" doc:"The table entries behind the proposal, each with the port it puts the component on"`
+	ProposedAt   time.Time              `json:"proposed_at" doc:"When the source first proposed it"`
+	ObservedAt   time.Time              `json:"observed_at" doc:"When the source last found it in the tables"`
+	DecidedAt    *time.Time             `json:"decided_at,omitempty" doc:"When an operator accepted or dismissed it; absent while open"`
 }
 
 func toDependencyProposalBody(d storage.DependencyProposal) dependencyProposalBody {
 	out := dependencyProposalBody{
 		ID: d.ID, Component: d.ComponentName, ComponentID: d.ComponentID, Upstream: d.UpstreamName, UpstreamID: d.UpstreamID,
-		Kind: d.Kind, Outlet: d.Outlet, Port: d.Port, Source: d.Source, State: d.State,
+		Kind: d.Kind, UpstreamPort: d.Port, Source: d.Source, State: d.State,
 		ProposedAt: d.ProposedAt, ObservedAt: d.ObservedAt, DecidedAt: d.DecidedAt,
 		Evidence: []proposalEvidenceBody{},
 	}
@@ -77,8 +76,8 @@ type dependencyProposalInput struct {
 
 type acceptDependencyProposalOutput struct {
 	Body struct {
-		Proposal   dependencyProposalBody  `json:"proposal" doc:"The proposal, now accepted"`
-		Dependency componentDependencyBody `json:"dependency" doc:"The edge as now declared: recorded, or the existing edge of the kind between the two components moved to the proposed port or outlet"`
+		Proposal     dependencyProposalBody `json:"proposal" doc:"The proposal, now accepted"`
+		Relationship *relationshipBody      `json:"relationship,omitempty" doc:"The connection as it now stands: made, or in place of the one the two components had for the same thing. Absent for a host link, which is not a relationship yet"`
 	}
 }
 
@@ -94,8 +93,8 @@ func registerDependencyProposalRoutes(api huma.API, a *authenticator, gw storage
 		Extensions:  mcpExposed(),
 		Method:      http.MethodGet,
 		Path:        "/dependency-proposals",
-		Summary:     "List the dependency edges discovery proposes",
-		Description: "The edges a discovery source found evidence for, pending or already decided: today, a component plugged into a network switch's port, proposed as a path dependency on the switch at that port from the switch's LLDP neighbor table and forwarding table, with the table entries that say so. A proposal is never applied on its own: :accept records its edge, :dismiss turns it down. Gated by component:read; a proposal is listed only when the caller reads both its dependent and its upstream.",
+		Summary:     "List the connections discovery proposes",
+		Description: "The connections a discovery source found evidence for, pending or already decided: today, a component plugged into a network switch's port, proposed as a network link from the switch at that port from the switch's LLDP neighbor table and forwarding table, with the table entries that say so. A proposal is never applied on its own: :accept makes its connection, :dismiss turns it down. Gated by component:read; a proposal is listed only when the caller reads both its ends.",
 	}, "component", "read"), func(ctx context.Context, in *listDependencyProposalsInput) (*listDependencyProposalsOutput, error) {
 		ps, err := gw.ListDependencyProposals(ctx, storage.DependencyProposalFilter{State: in.State, Component: in.Component},
 			a.scopeFor(ctx, "component", "read"))
@@ -115,16 +114,19 @@ func registerDependencyProposalRoutes(api huma.API, a *authenticator, gw storage
 		Extensions:  mcpExposed(),
 		Method:      http.MethodPost,
 		Path:        "/dependency-proposals/{id}:accept",
-		Summary:     "Accept a proposed dependency, making it the declared edge",
-		Description: "Records the proposal's edge as a create of the dependency would (the same cycle check), or, when the two components already have an edge of the kind, moves that edge to the proposed port or outlet; the proposal is marked accepted. Both are audited. A decided proposal is a 409. Gated by component:update on the dependent (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.",
+		Summary:     "Accept a proposed connection, and make it",
+		Description: "Makes the proposal's connection as POST /relationships would (a loop is refused), or, when the two components already have one for the same thing, ends that one and makes this in its place; the proposal is marked accepted. All of it is audited. A decided proposal is a 409. Accepting takes what making the connection takes: component:update and command:issue on both components. A right the caller lacks is a 403 that names each one and what it is missing on. Gated by component:update; a proposal with either end outside the caller's component:read is a non-disclosing 404.",
 	}, "component", "update"), func(ctx context.Context, in *dependencyProposalInput) (*acceptDependencyProposalOutput, error) {
-		p, d, err := gw.AcceptDependencyProposal(ctx, actorID(ctx), in.ID, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "update"))
+		p, made, err := gw.AcceptDependencyProposal(ctx, actorID(ctx), in.ID, relationshipScopes(ctx, a))
 		if err != nil {
 			return nil, mapDependencyProposalErr(err)
 		}
 		out := &acceptDependencyProposalOutput{}
 		out.Body.Proposal = toDependencyProposalBody(*p)
-		out.Body.Dependency = toComponentDependencyBody(*d)
+		if made != nil {
+			b := toRelationshipBody(*made)
+			out.Body.Relationship = &b
+		}
 		return out, nil
 	})
 
@@ -133,8 +135,8 @@ func registerDependencyProposalRoutes(api huma.API, a *authenticator, gw storage
 		Extensions:  mcpExposed(),
 		Method:      http.MethodPost,
 		Path:        "/dependency-proposals/{id}:dismiss",
-		Summary:     "Dismiss a proposed dependency",
-		Description: "Turns the proposal down: no edge is written, the proposal stays listed as dismissed, and its source does not propose the same edge again (the component found on another port is a new proposal). Audited. A decided proposal is a 409. Gated by component:update on the dependent (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.",
+		Summary:     "Dismiss a proposed connection",
+		Description: "Turns the proposal down: no connection is made, the proposal stays listed as dismissed, and its source does not propose the same connection again (the component found on another port is a new proposal). Audited. A decided proposal is a 409. Gated by component:update on the dependent (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.",
 	}, "component", "update"), func(ctx context.Context, in *dependencyProposalInput) (*dependencyProposalOutput, error) {
 		p, err := gw.DismissDependencyProposal(ctx, actorID(ctx), in.ID, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "update"))
 		if err != nil {
@@ -144,14 +146,18 @@ func registerDependencyProposalRoutes(api huma.API, a *authenticator, gw storage
 	})
 }
 
-// mapDependencyProposalErr translates the proposal sentinels, then the
-// dependency ones an accept can meet (a cycle, a refused shape).
+// mapDependencyProposalErr translates the proposal sentinels, then what making
+// a connection or a host link can meet (a missing right, a loop, a refused
+// shape).
 func mapDependencyProposalErr(err error) error {
 	switch {
 	case errors.Is(err, storage.ErrProposalNotFound):
 		return huma.Error404NotFound("dependency proposal not found")
 	case errors.Is(err, storage.ErrProposalDecided):
 		return huma.Error409Conflict("this proposal is already accepted or dismissed")
+	}
+	if mapped := mapRelationshipErr(err); mapped != err {
+		return mapped
 	}
 	return mapComponentDependencyErr(err)
 }

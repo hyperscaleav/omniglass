@@ -83,13 +83,15 @@ type CommandDelivery struct {
 	// closes the gate of every endpoint in HoldEndpoints before it sends,
 	// runs nothing against them for QuietSeconds, then reopens each on its
 	// own first up verdict, with HoldSeconds the backstop. Empty for any
-	// other command. The hold set follows the dependency graph (#1648,
-	// ResolveHoldSet): the target's in-band endpoints and its host
-	// dependents', or for a power command what the named outlet feeds, each
-	// placed on this outpost.
+	// other command. The hold set follows what depends on the target (#1648,
+	// ResolveHoldSet): its in-band endpoints and those of what runs on it, or
+	// for a power command what the named outlet feeds, each placed on this
+	// outpost. HoldReason is what happens to them: connection.Reboot or
+	// connection.Power, the protocol catalog's words.
 	Disruptive    bool
 	QuietSeconds  int
 	HoldSeconds   int
+	HoldReason    string
 	HoldEndpoints []string
 	// Watch is the command's settle watch (#2891): each task that reads its
 	// target on the component's endpoints on this outpost, which the outpost
@@ -376,7 +378,10 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 		// A disruptive type with a hold condition holds only for the issues
 		// whose param meets it (#2891); one with none holds on every issue.
 		if r.disruptive && disruptsWith(r.when, r.params) {
-			d.Disruptive, d.QuietSeconds, d.HoldSeconds = true, r.quiet, r.hold
+			d.Disruptive, d.QuietSeconds, d.HoldSeconds, d.HoldReason = true, r.quiet, r.hold, connection.Reboot
+			if r.outletParam != "" {
+				d.HoldReason = connection.Power
+			}
 			asks = append(asks, holdAsk{at: len(out), HoldInput: HoldInput{Target: r.targetID, Outpost: r.outpostID, Power: r.outletParam != "",
 				Outlet: OutletParam(r.params, r.outletParam)}})
 		}
@@ -1030,9 +1035,8 @@ type holdAsk struct {
 }
 
 // holdSets loads what ResolveHoldSet reads for a pull's disruptive
-// deliveries: the components reachable from each target over host edges (and,
-// for a power command, the power edges from the target), the power and host
-// edges among them, and their endpoints placed on the delivering outpost. It
+// deliveries: the components that go down when each target reboots (and, for a
+// power command, those the target powers), what joins them, and their endpoints placed on the delivering outpost. It
 // is two statements however many commands a pull reboots. The walk is a union
 // recursive CTE, so a cycle that got in anyway terminates.
 func holdSets(ctx context.Context, q querier, asks []holdAsk) error {
@@ -1054,7 +1058,7 @@ func holdSets(ctx context.Context, q querier, asks []holdAsk) error {
 	}
 	// What goes down with a reboot of the component above it, and what goes
 	// down with the port that feeds it.
-	rebooted, switchedOff := textArraySQL(connection.TakenDownBy(connection.Reboot)), textArraySQL(connection.TakenDownBy(connection.PortCommand))
+	rebooted, switchedOff := textArraySQL(connection.TakenDownBy(connection.Reboot)), textArraySQL(connection.TakenDownBy(connection.Power))
 	rows, err := q.Query(ctx, `
 		with recursive ask as (
 			select ord, target::uuid as target, power from unnest($1::text[], $2::bool[]) with ordinality as a(target, power, ord)
@@ -1066,7 +1070,7 @@ func holdSets(ctx context.Context, q querier, asks []holdAsk) error {
 			where d.protocol = any(`+rebooted+`) or (d.protocol = any(`+switchedOff+`) and r.power and d.provider_component_id = r.target)
 		)
 		select distinct r.ord - 1, d.dependent_component_id::text, d.provider_component_id::text,
-			case when d.protocol = any(`+rebooted+`) then '`+DependencyHost+`' else '`+DependencyPower+`' end, coalesce(d.provider_port, '')
+			case when d.protocol = any(`+rebooted+`) then '`+connection.Reboot+`' else '`+connection.Power+`' end, coalesce(d.provider_port, '')
 		from connection_edge d join reach r on d.provider_component_id = r.id
 		where d.protocol = any(`+rebooted+`) or d.protocol = any(`+switchedOff+`)
 		order by 1, 3, 2, 4, 5`, targets, power)
@@ -1076,7 +1080,7 @@ func holdSets(ctx context.Context, q querier, asks []holdAsk) error {
 	for rows.Next() {
 		var i int
 		var e HoldEdge
-		if err := rows.Scan(&i, &e.ComponentID, &e.UpstreamID, &e.Kind, &e.Outlet); err != nil {
+		if err := rows.Scan(&i, &e.ComponentID, &e.UpstreamID, &e.Behavior, &e.Outlet); err != nil {
 			rows.Close()
 			return fmt.Errorf("storage: scan hold-set edge: %w", err)
 		}

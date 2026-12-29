@@ -5,7 +5,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
 // Health is severity plus a structured cause (#3102, ADR-2895): a component,
@@ -20,7 +22,7 @@ func TestHealthRecordsWhetherItIsImpactedByAnUpstreamOutage(t *testing.T) {
 	if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "sw-1"}, f.all, f.all, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.CreateComponentDependency(ctx, "", "bar-1", storage.ComponentDependencySpec{Upstream: "sw-1", Kind: "path"}, f.all, f.all); err != nil {
+	if _, err := storagetest.Connect(ctx, f.gw, "", "bar-1", storagetest.Link{Upstream: "sw-1", Kind: connection.KindNetworkLink}, f.all); err != nil {
 		t.Fatal(err)
 	}
 	root := stopAnswering(t, ctx, f.gw, "sw-1")
@@ -100,7 +102,7 @@ func TestAnOutageRecordsItsDependentsImpactedTheMomentItOpens(t *testing.T) {
 	if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "sw-1"}, f.all, f.all, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.CreateComponentDependency(ctx, "", "bar-1", storage.ComponentDependencySpec{Upstream: "sw-1", Kind: "path"}, f.all, f.all); err != nil {
+	if _, err := storagetest.Connect(ctx, f.gw, "", "bar-1", storagetest.Link{Upstream: "sw-1", Kind: connection.KindNetworkLink}, f.all); err != nil {
 		t.Fatal(err)
 	}
 	stopAnswering(t, ctx, f.gw, "bar-1")
@@ -132,7 +134,7 @@ func TestAnOutagesRaiseDoesNotWaitOnADependentsHealthLock(t *testing.T) {
 	if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "sw-1"}, f.all, f.all, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.CreateComponentDependency(ctx, "", "bar-1", storage.ComponentDependencySpec{Upstream: "sw-1", Kind: "path"}, f.all, f.all); err != nil {
+	if _, err := storagetest.Connect(ctx, f.gw, "", "bar-1", storagetest.Link{Upstream: "sw-1", Kind: connection.KindNetworkLink}, f.all); err != nil {
 		t.Fatal(err)
 	}
 	stopAnswering(t, ctx, f.gw, "bar-1")

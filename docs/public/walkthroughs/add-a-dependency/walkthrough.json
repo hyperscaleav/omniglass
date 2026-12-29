@@ -1,7 +1,7 @@
 {
   "id": "add-a-dependency",
-  "title": "Add and remove a relationship",
-  "description": "Read why a loop is refused, then add a real relationship and remove it again.",
+  "title": "Add and end a relationship",
+  "description": "Read why a loop is refused, then add a real relationship and end it again.",
   "steps": [
     {
       "n": 1,
@@ -24,13 +24,13 @@
     {
       "n": 4,
       "kind": "select",
-      "caption": "Try power from the video bar.",
+      "caption": "Try a power cord from the video bar.",
       "still": "step-04.png"
     },
     {
       "n": 5,
       "kind": "type",
-      "caption": "Power names an outlet.",
+      "caption": "A power cord names an outlet.",
       "still": "step-05.png"
     },
     {
@@ -48,7 +48,7 @@
     {
       "n": 8,
       "kind": "select",
-      "caption": "Choose path through instead.",
+      "caption": "Choose a network link instead.",
       "still": "step-08.png"
     },
     {
@@ -72,7 +72,7 @@
     {
       "n": 12,
       "kind": "click",
-      "caption": "Remove it again.",
+      "caption": "End it again.",
       "still": "step-12.png"
     },
     {
@@ -91,8 +91,8 @@
   "poster": "step-11.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 58.2,
-    "bytes": 884710,
-    "previewBytes": 736190
+    "seconds": 55.6,
+    "bytes": 925798,
+    "previewBytes": 803594
   }
 }

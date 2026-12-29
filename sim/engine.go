@@ -60,7 +60,7 @@ type Engine struct {
 	// forced is each outlet's last spell switched on with its source out of
 	// power, by source and outlet, guarded by supplyMu (#3831).
 	forced map[string]forcedSpell
-	// wiringGen advances whenever the fleet or its power dependencies change,
+	// wiringGen advances whenever the fleet or its power cords change,
 	// and models keeps the declared model built for it (#3831).
 	wiringGen atomic.Int64
 	models    modelCache

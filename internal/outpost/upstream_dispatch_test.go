@@ -9,7 +9,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
 )
 
-// The dispatcher under a path dependency (#1652): while the upstream's gate
+// The dispatcher under a network link (#1652): while the upstream's gate
 // is closed, the dependent's polls and probes are held, counted, and nothing
 // is sent; a command answers with the upstream at once. When the upstream
 // opens, the dependent's probe runs and its own up verdict releases its

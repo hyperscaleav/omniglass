@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
@@ -456,7 +457,7 @@ func TestAComponentBatchTakesNoComponentsHealthLockAfterALocations(t *testing.T)
 		t.Fatal(err)
 	}
 	// The edge sends the batch's fires through the one-at-a-time path.
-	if _, err := f.gw.CreateComponentDependency(ctx, "", f.projectorN, storage.ComponentDependencySpec{Upstream: "proj-2", Kind: "path"}, f.all, f.all); err != nil {
+	if _, err := storagetest.Connect(ctx, f.gw, "", f.projectorN, storagetest.Link{Upstream: "proj-2", Kind: connection.KindNetworkLink}, f.all); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "lamp-hot",
