@@ -85,6 +85,9 @@ func scanTableColumnsIn(line string, tables map[string]map[string]bool, seededNa
 		if seededNames[span] {
 			continue // a seeded catalog key, a name that happens to dot
 		}
+		if driverSpecPaths[span] {
+			continue
+		}
 		cols, ok := tables[tc[1]]
 		if !ok {
 			continue
@@ -95,6 +98,11 @@ func scanTableColumnsIn(line string, tables map[string]map[string]bool, seededNa
 	}
 	return out
 }
+
+// driverSpecPaths are dotted names of a driver spec's fields that share a head
+// with a table: a poll's `schedule.every` is a field of the spec, not a column of
+// the schedule table.
+var driverSpecPaths = map[string]bool{"schedule.every": true}
 
 // tableColumnAllowed lists pages whose dotted spans follow a different
 // convention entirely: the Helm guide's spans are chart values paths

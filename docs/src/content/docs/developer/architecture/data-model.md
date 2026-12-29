@@ -219,6 +219,17 @@ fleet: {
     shape: sql_table
     component_id: uuid {constraint: primary_key}
   }
+  schedule: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+  }
+  service_hours: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    location_id: uuid {constraint: foreign_key}
+    schedule_id: uuid {constraint: foreign_key}
+    system_id: uuid {constraint: foreign_key}
+  }
   system: {
     shape: sql_table
     id: uuid {constraint: primary_key}
@@ -1190,6 +1201,9 @@ fleet.location_type_metric.metric_type_id -> telemetry.metric_type.id
 fleet.location_type_property.location_type_id -> fleet.location_type.id
 fleet.location_type_property.property_type_id -> telemetry.property_type.id
 fleet.pushed_component_watch.component_id -> fleet.component.id
+fleet.service_hours.location_id -> fleet.location.id
+fleet.service_hours.schedule_id -> fleet.schedule.id
+fleet.service_hours.system_id -> fleet.system.id
 fleet.system.location_id -> fleet.location.id
 fleet.system.parent_id -> fleet.system.id
 fleet.system.standard_id -> catalog.standard.id

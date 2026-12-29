@@ -340,18 +340,73 @@ func (p *PG) markCalcPending(ctx context.Context, tx pgx.Tx, marks *calcMarks, e
 }
 
 // CalcStaleAfter is the staleness bound on an input's list: an instance
-// whose newest sample is older is left out (a collector that stopped
-// reporting it should not hold the result), and is named in the rule's state
-// as stale.
+// whose value was last seen longer ago (propertySeenSQL, metricSeenSQL) is left out (a collector
+// that stopped reporting it should not hold the result), and is named in the
+// rule's state as stale.
 const CalcStaleAfter = time.Hour
 
 // calcMarkRecheck is how long a rule may go without computing on an owner
 // before a landing marks it again though the value did not change (#3358):
 // a steady owner is computed again about this often, after its remembered
-// fingerprint has expired (fingerprintTTL), so a metric output the skip would
+// fingerprint has expired (calcPrintTTL), so a metric output the skip would
 // leave stale is rewritten at calcOutputRefresh and a rule's state does not
 // outlive a change nothing marked.
-const calcMarkRecheck = 2 * fingerprintTTL
+//
+// It is also how far a running rule's computed_at may lag, which is what says
+// its steady output is still worked out (calcWorkedOutSQL, #4268), so it is
+// under half of CalcStaleAfter: an input read every C lands the rule's next
+// computation within calcMarkRecheck + C, or within C when C is the longer.
+// A rule that reads another calc rule's output is not left to landings: a
+// steady output lands nothing, so the reader comes due by the clock this long
+// after it last computed (window_due_at), whatever its input's own pace.
+const calcMarkRecheck = 25 * time.Minute
+
+// calcStaleRecheck is calcMarkRecheck for a reader that left something out as
+// stale: the rule it reads may come back at the value it held, which lands
+// nothing either, so the reader looks again sooner.
+const calcStaleRecheck = 5 * time.Minute
+
+// calcWorkedOutSQL is when a tier's rule last worked out the value it holds on
+// an owner (SQL expressions for the two ids): its last computation's time, NULL
+// when that gave no value (an error, a missing input) or the rule has no state
+// there (deleted, turned off, unbound) or writes another key now (typeID is the
+// lane's type the value is of). An output is stored only when it moves, so
+// this, not the row's ts, says whether it still stands (#4268).
+//
+// A rule reading nothing but folds over closed spans (previous month) is due
+// again only when the span rolls over, so its value stands until then, however
+// long ago it was computed; from then it has the same hour as any other to be
+// worked out again.
+func calcWorkedOutSQL(t calcTier, lane rules.Lane, rule, typeID, owner string) string {
+	return `(select case when st.window_due_at is not null and not exists (select 1 from ` + t.input + ` fi where fi.rule_id = st.rule_id and fi.fold is null)
+			then least(now(), st.window_due_at) else st.computed_at end from ` + t.state + ` st join ` + t.rule + ` wr on wr.id = st.rule_id and wr.` + calcOutputCol(lane) + ` = ` + typeID + `
+		where st.rule_id = ` + rule + ` and st.` + t.ownerCol + ` = ` + owner + `
+		and st.value is not null and st.error = '' and st.missing = '[]'::jsonb)`
+}
+
+// calcOutputCol is the rule column that names the type an output is of.
+func calcOutputCol(lane rules.Lane) string {
+	if lane == rules.LaneMetric {
+		return "output_metric_type_id"
+	}
+	return "output_property_type_id"
+}
+
+// propertySeenSQL is when the value of the property row aliased alias, on a
+// tier's owner, was last seen: observed for a collected one (its stamp),
+// worked out for a calc rule's, and never before the row's own ts. A property
+// is stored only when it changes, so ts alone is when it last changed.
+func propertySeenSQL(t calcTier, alias, owner string) string {
+	return `greatest(` + alias + `.ts, case when ` + alias + `.provenance = 'observed' then ` + observedStampSQL(alias, owner) + `
+		else ` + calcWorkedOutSQL(t, rules.LaneProperty, alias+".source_rule_id", alias+".property_type_id", owner) + ` end)`
+}
+
+// metricSeenSQL is propertySeenSQL for a metric series' newest sample, n of the
+// series s: every reading is stored, so only a calc rule's output, stored when
+// it moves, is seen later than its ts.
+func metricSeenSQL(t calcTier) string {
+	return `greatest(n.ts, ` + calcWorkedOutSQL(t, rules.LaneMetric, "n.source_rule_id", "s.metric_type_id", "s.owner_id") + `)`
+}
 
 // calcRetryBackoff is how far a mark whose computation failed (a database
 // fault) is pushed back, so one bad mark cannot hold the head of the queue.
@@ -753,6 +808,10 @@ type calcOutcome struct {
 	// window, or a fold input is next due (foldDue); nil when no windowed
 	// input held a sample and the rule reads no fold.
 	windowDue *time.Time
+	// recheck is how long after this computation the rule runs again whatever
+	// lands, for one that reads another calc rule's output; 0 for any other. It
+	// is added to the database's clock, the one that says when a row is due.
+	recheck time.Duration
 	// span is the first fold input's span (in input order): its window's
 	// resolved span and the part recorded data covers; nil when the rule
 	// reads no fold.
@@ -962,6 +1021,7 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 	for j, m := range members {
 		read[j] = rules.CalcMember{ID: m.id, Name: m.name, Values: make([][]any, len(typed)), Record: make([]any, len(typed))}
 	}
+	chained := false // an input is another calc rule's output
 	for i, in := range typed {
 		if in.Folded() {
 			// A fold reads the owner's own series, a component's or a
@@ -1023,7 +1083,7 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 			continue
 		}
 		for j, m := range members {
-			vs, own, stale, err := readCalcInput(ctx, tx, calcOwner{kind: rules.OwnerComponent, id: m.id}, in, false, plan.days)
+			got, err := readCalcInput(ctx, tx, calcOwner{kind: rules.OwnerComponent, id: m.id}, in, false, plan.days)
 			if err != nil {
 				var bad *calcValueError
 				if errors.As(err, &bad) {
@@ -1031,16 +1091,23 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 				}
 				return calcOutcome{}, err
 			}
-			out.stale = append(out.stale, stale...)
-			out.held = out.held || len(vs)+len(stale) > 0
-			if len(vs) == 0 && owner.kind == rules.OwnerSystem {
+			chained = chained || got.writer != ""
+			out.stale = append(out.stale, got.stale...)
+			out.held = out.held || len(got.values)+len(got.stale) > 0
+			if len(got.values) == 0 && owner.kind == rules.OwnerSystem {
 				out.skipped = append(out.skipped, skippedMember{Key: in.Name(), Component: m.id})
 			}
-			values[i] = append(values[i], vs...)
-			read[j].Values[i], read[j].Record[i] = vs, own
+			values[i] = append(values[i], got.values...)
+			read[j].Values[i], read[j].Record[i] = got.values, got.own
 		}
 		if len(values[i]) == 0 {
 			out.missing = append(out.missing, in.Name())
+		}
+	}
+	if chained {
+		out.recheck = calcMarkRecheck
+		if len(out.stale) > 0 {
+			out.recheck = calcStaleRecheck
 		}
 	}
 	if len(out.missing) > 0 {
@@ -1246,8 +1313,8 @@ func readCalcWindows(ctx context.Context, tx pgx.Tx, col string, owners []string
 // per-instance values only, the aggregate instance ” joining only when the
 // key has no other instance on the owner, and an instance whose newest
 // sample is older than CalcStaleAfter left out and returned as stale. own is
-// the aggregate instance's newest value (nil when there is none), the value
-// a system member's record carries. Instances are walked one index probe at
+// the aggregate instance's newest value (nil when there is none, or it is
+// stale), the value a system member's record carries. Instances are walked one index probe at
 // a time (the series index leads with owner, type and instance). Each newest
 // row is by `ts desc, id desc` and must stay so (#712): observed and
 // calculated rows carry a caller-supplied ts, and a late-arriving older sample
@@ -1257,7 +1324,7 @@ func readCalcWindows(ctx context.Context, tx pgx.Tx, col string, owners []string
 // current value). An input holding an instance (#2905) reads that instance
 // alone, its newest value the list's one value (left out as stale like any
 // other) and own. days is the metric lane's days (metricLane).
-func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.TypedInput, aggregateOnly bool, days string) (values []any, own any, stale []staleInstance, err error) {
+func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.TypedInput, aggregateOnly bool, days string) (out calcRead, err error) {
 	table, typeCol, _ := calcSeries(in.Lane)
 	col := owner.col()
 	one := ""
@@ -1273,16 +1340,18 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 		args = append(args, in.Instance)
 	}
 	var sql string
+	t := calcTierOf(owner.kind)
+	seen, writer := propertySeenSQL(t, "n", "$1::uuid"), calcWriterSQL("n")
 	if one == "" {
 		sql = fmt.Sprintf(`with recursive inst(instance) as (
 				(select instance from %[1]s where %[4]s = $1::uuid and %[2]s = $2::uuid order by instance limit 1)
 				union all
 				select (select x.instance from %[1]s x where x.%[4]s = $1::uuid and x.%[2]s = $2::uuid and x.instance > inst.instance
 					order by x.instance limit 1) from inst where inst.instance is not null)
-			select i.instance, n.value #>> '{}', n.ts from inst i cross join lateral (%[3]s) n
-			where i.instance is not null`, table, typeCol, newestStandingSQL(owner.kind, newestPropertySQL(col, "$1::uuid", "$2::uuid", "i.instance")), col)
+			select i.instance, n.value #>> '{}', n.ts, %[5]s, %[6]s from inst i cross join lateral (%[3]s) n
+			where i.instance is not null`, table, typeCol, newestStandingSQL(owner.kind, newestPropertySQL(col, "$1::uuid", "$2::uuid", "i.instance")), col, seen, writer)
 	} else {
-		sql = `select n.instance, n.value #>> '{}', n.ts from (` + newestStandingSQL(owner.kind, newestPropertySQL(col, "$1::uuid", "$2::uuid", one)) + `) n`
+		sql = `select n.instance, n.value #>> '{}', n.ts, ` + seen + `, ` + writer + ` from (` + newestStandingSQL(owner.kind, newestPropertySQL(col, "$1::uuid", "$2::uuid", one)) + `) n`
 	}
 	if in.Lane == rules.LaneMetric {
 		// Each instance's newest observed or calculated sample, across the
@@ -1291,8 +1360,8 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 		if one != "" {
 			only = `and s.instance = ` + one
 		}
-		sql = `select x.instance, x.v, x.ts from (
-				select distinct on (s.instance) s.instance, n.value::text as v, n.ts
+		sql = `select x.instance, x.v, x.ts, x.seen, x.writer from (
+				select distinct on (s.instance) s.instance, n.value::text as v, n.ts, ` + metricSeenSQL(t) + ` as seen, ` + calcMetricWriterSQL + ` as writer
 				from metric_series s cross join lateral (` + metricNewestSQL("s.id", days) + `) n
 				where s.owner_id = $1::uuid and s.metric_type_id = $2::uuid and s.provenance in ('observed', 'calculated') ` + only + `
 					and ` + seriesStandsSQL("s", "n.ts") + `
@@ -1303,19 +1372,19 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 	if !cached {
 		rows, err := tx.Query(ctx, sql, args...)
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("storage: read calc input %s: %w", in.Key, err)
+			return calcRead{}, fmt.Errorf("storage: read calc input %s: %w", in.Key, err)
 		}
 		for rows.Next() {
 			var x calcInputRow
-			if err := rows.Scan(&x.instance, &x.raw, &x.ts); err != nil {
+			if err := rows.Scan(&x.instance, &x.raw, &x.ts, &x.seen, &x.writer); err != nil {
 				rows.Close()
-				return nil, nil, nil, fmt.Errorf("storage: read calc input %s: %w", in.Key, err)
+				return calcRead{}, fmt.Errorf("storage: read calc input %s: %w", in.Key, err)
 			}
 			got = append(got, x)
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
-			return nil, nil, nil, err
+			return calcRead{}, err
 		}
 	}
 	if !aggregateOnly {
@@ -1330,11 +1399,20 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 		}
 		return v, nil
 	}
+	cutoff := time.Now().Add(-CalcStaleAfter)
 	var named []calcInputRow
 	for _, x := range got {
+		if x.writer != "" {
+			out.writer = x.writer
+		}
 		if x.instance == in.Instance {
-			if own, err = read(x.raw); err != nil {
-				return nil, nil, nil, err
+			// A stale value is no more a member's own than it is one of the
+			// list. An output's current value (aggregateOnly) is what is
+			// stored, however old.
+			if aggregateOnly || !x.seen.Before(cutoff) {
+				if out.own, err = read(x.raw); err != nil {
+					return calcRead{}, err
+				}
 			}
 			if in.Instance == "" {
 				continue
@@ -1343,40 +1421,41 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 		named = append(named, x)
 	}
 	if aggregateOnly {
-		return nil, own, nil, nil
+		return out, nil
 	}
 	if len(named) == 0 {
 		named = got
 	}
-	cutoff := time.Now().Add(-CalcStaleAfter)
 	for _, x := range named {
-		if x.ts.Before(cutoff) {
-			stale = append(stale, staleInstance{Component: owner.id, Key: in.Key, Instance: x.instance})
+		if x.seen.Before(cutoff) {
+			out.stale = append(out.stale, staleInstance{Component: owner.id, Key: in.Key, Instance: x.instance})
 			continue
 		}
 		v, err := read(x.raw)
 		if err != nil {
-			return nil, nil, nil, err
+			return calcRead{}, err
 		}
-		values = append(values, v)
+		out.values = append(out.values, v)
 	}
-	return values, own, stale, nil
+	return out, nil
 }
 
 // currentOutput is a rule's output's current value on an owner (its
-// aggregate instance's), nil when it has none or cannot be read.
-func currentOutput(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner, days string) (any, error) {
-	_, own, _, err := readCalcInput(ctx, tx, owner, rules.TypedInput{Key: r.OutputKey, KeyID: r.outputID, Lane: r.OutputLane, ValueType: r.outputType}, true, days)
+// aggregate instance's), nil when it has none or cannot be read, and whether
+// this rule wrote it. A value another rule left is not this rule's, however
+// equal: the row's rule is what says the value still stands (calcWorkedOutSQL).
+func currentOutput(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner, days string) (v any, mine bool, err error) {
+	got, err := readCalcInput(ctx, tx, owner, rules.TypedInput{Key: r.OutputKey, KeyID: r.outputID, Lane: r.OutputLane, ValueType: r.outputType}, true, days)
 	var bad *calcValueError
 	if errors.As(err, &bad) {
-		return nil, nil
+		return nil, false, nil
 	}
-	return own, err
+	return got.own, got.writer == r.ID, err
 }
 
 // writeCalcOutput writes a rule's output on its owner's aggregate instance
 // through the sample-write path, as calculated, unless it equals the
-// output's current value (so an unchanged result writes no row, on either
+// output's current value and that is the rule's own (so an unchanged result writes no row, on either
 // lane, and storage grows only with change). The lane and type are the ones
 // the rule holds its output by, never re-resolved by name. A system-owned
 // output marks the system due when a rule bound there reads it (#3655).
@@ -1385,11 +1464,11 @@ func (p *PG) writeCalcOutput(ctx context.Context, tx pgx.Tx, r CalcRule, owner c
 	if err != nil {
 		return err
 	}
-	current, err := currentOutput(ctx, tx, r, owner, days)
+	current, mine, err := currentOutput(ctx, tx, r, owner, days)
 	if err != nil {
 		return err
 	}
-	if current != nil && current == v {
+	if current != nil && current == v && mine {
 		if r.OutputLane != rules.LaneMetric {
 			return nil
 		}
@@ -1430,6 +1509,24 @@ func (p *PG) writeCalcOutput(ctx context.Context, tx pgx.Tx, r CalcRule, owner c
 	}
 	return nil
 }
+
+// calcRead is one input read on one owner: its list, the aggregate instance's
+// own value, the instances left out as stale, and the calc rule that wrote a
+// row of it ("" when none did).
+type calcRead struct {
+	values []any
+	own    any
+	stale  []staleInstance
+	writer string
+}
+
+// calcWriterSQL is the id of the calc rule that wrote a property row, "" for
+// any other; calcMetricWriterSQL the same of a series s's newest sample n.
+func calcWriterSQL(alias string) string {
+	return `case when ` + alias + `.provenance = 'calculated' then coalesce(` + alias + `.source_rule_id::text, '') else '' end`
+}
+
+const calcMetricWriterSQL = `case when s.provenance = 'calculated' then coalesce(n.source_rule_id::text, '') else '' end`
 
 // calcOutputRefusal is a property output's value the property cannot hold: a
 // rule's outcome (recorded in its state), not a database fault, so it is not
@@ -1532,7 +1629,7 @@ func recordCalcState(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner
 	t := calcTierOf(r.OwnerKind)
 	tag, err := tx.Exec(ctx, `insert into `+t.state+` (rule_id, `+owner.col()+`, computed_at, rule_version, value, missing, stale, skipped, error,
 			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through, inputs_captured_at, inputs_changed_at, inputs_print)
-		select $1::uuid, $2::uuid, now(), $3, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8, case when $9::bool then now() end, $10::timestamptz,
+		select $1::uuid, $2::uuid, now(), $3, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8, case when $9::bool then now() end, least($10::timestamptz, now() + nullif($17::interval, interval '0')),
 			$11::timestamptz, $12::timestamptz, $13::timestamptz, $14::timestamptz, $15::timestamptz, $15::timestamptz, nullif($16, '')
 		from `+string(t.ownerTable)+` o where o.id = $2::uuid and `+t.boundSQL("$1::uuid", "o")+calcMayLookBackSQL(r)+`
 		on conflict on constraint `+t.state+`_key do update set computed_at = excluded.computed_at, rule_version = excluded.rule_version,
@@ -1545,7 +1642,7 @@ func recordCalcState(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner
 			inputs_print = excluded.inputs_print
 		`,
 		r.ID, owner.id, r.Version, value, jsonList(out.missing, len(out.missing)), jsonList(out.stale, len(out.stale)),
-		jsonList(out.skipped, len(out.skipped)), out.err, out.noMembers, out.windowDue, spanStart, spanEnd, coveredFrom, coveredThrough, zeroNil(out.capturedAt), out.inputsPrint)
+		jsonList(out.skipped, len(out.skipped)), out.err, out.noMembers, out.windowDue, spanStart, spanEnd, coveredFrom, coveredThrough, zeroNil(out.capturedAt), out.inputsPrint, out.recheck)
 	if err != nil {
 		return false, fmt.Errorf("storage: record calc state: %w", err)
 	}

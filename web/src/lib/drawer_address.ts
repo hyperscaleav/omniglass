@@ -42,6 +42,7 @@ export const DRAWER_PAGES = {
   system_calc_rule: "/calc-rules",
   system_event_rule: "/event-rules",
   severity_level: "/severity-levels",
+  schedule: "/schedules",
   vendor: "/vendors",
   product: "/products",
   driver: "/drivers",

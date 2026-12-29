@@ -5,7 +5,7 @@ import { drawerHref } from "./drawer_address";
 // value on the page. Where it was set is the tooltip. This is the one place the
 // words for that are written, so every surface says them the same way.
 
-export type CascadeKind = "pin" | "driver" | "component" | "location" | "platform" | "default";
+export type CascadeKind = "pin" | "driver" | "component" | "system" | "location" | "platform" | "default";
 
 export type ResolvedSource = {
   kind: CascadeKind;
@@ -30,6 +30,9 @@ export function sourceParts(s: ResolvedSource): { before: string; name?: string 
     case "component":
       if (s.here) return { before: "Set on this component" };
       return owner ? { before: "Set on ", name: owner } : { before: "Set on a component you cannot open" };
+    case "system":
+      if (s.here) return { before: "Set on this system" };
+      return owner ? { before: "Set on ", name: owner } : { before: "Set on a system you cannot open" };
     case "location":
       if (s.here) return { before: "Set at this location" };
       return owner ? { before: "Set at ", name: owner } : { before: "Set at a location you cannot open" };
@@ -48,6 +51,7 @@ export function sourceHref(s: ResolvedSource): string | undefined {
   if (s.here || !s.id) return undefined;
   if (s.kind === "location") return withBase(`/locations/${s.id}`);
   if (s.kind === "component") return withBase(`/components/${s.id}`);
+  if (s.kind === "system") return withBase(`/systems/${s.id}`);
   if (s.kind === "driver" && s.name) return withBase(drawerHref("driver", s.name));
   return undefined;
 }

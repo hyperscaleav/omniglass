@@ -241,7 +241,8 @@ relationship to a system only brings values in.
 A booking service knows when a system is booked. It does not control the system, so it does not manage it:
 it **schedules** it, and the system is **scheduled by** it. A **schedules relationship** ties one of the
 service's records to a system. Its key is the service's resource key (such as `booking-room-id`) and its
-value is the system's calendar resource ID.
+value is the system's calendar resource ID. It has nothing to do with the [schedule catalog](/admin-guide/catalog/schedules/),
+which holds hours and has no relationships.
 
 A schedules relationship does one thing: it lands the service's values for that record, such as
 `booking-count`, on the system. Its rows and their history are kept like any other relationship's. It

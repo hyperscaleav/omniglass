@@ -171,6 +171,16 @@ describe("staleness", () => {
     expect(staleness(item({ intervalMs: undefined, observed: { at: new Date(NOW - 11 * 60_000).toISOString(), exact: true } }), NOW)?.why).toBe("Not observed for 11 min; its poll interval is unknown");
   });
 
+  it("judges a calculated value by its rule: steady is not stale, a stopped or troubled rule is (#4268)", () => {
+    const at = (min: number, problem?: "stale_input" | "failing" | "overdue") => item({ calc: { problem }, intervalMs: undefined, observed: { at: new Date(NOW - min * 60_000).toISOString(), exact: true } });
+    expect(staleness(at(25), NOW)).toBeUndefined();
+    // Last month's figure is worked out once, when the month ends.
+    expect(staleness(at(9 * 24 * 60), NOW)).toBeUndefined();
+    expect(staleness(at(90, "overdue"), NOW)?.why).toBe("Its calc rule has not worked it out for over an hour");
+    expect(staleness(at(1, "stale_input"), NOW)?.why).toBe("Its calc rule left out an input that was not observed for an hour");
+    expect(staleness({ ...at(1, "failing"), observed: { exact: false } }, NOW)?.why).toBe("Its calc rule failed the last time it ran");
+  });
+
   it("never marks a stored time, a missing instance or an unobserved value stale", () => {
     const old = new Date(NOW - 3_600_000).toISOString();
     expect(staleness(item({ observed: { at: old, exact: false } }), NOW)).toBeUndefined();

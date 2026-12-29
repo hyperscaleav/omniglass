@@ -376,6 +376,15 @@ var nameOverride = map[string]([]string){
 	"delete-location-outpost-binding":  {"location", "outpost-binding", "delete"},
 	"set-platform-outpost-binding":     {"platform", "outpost-binding", "set"},
 	"delete-platform-outpost-binding":  {"platform", "outpost-binding", "delete"},
+	// An owner has one schedule assignment (#4172): set it and delete it
+	// (the platform's is set and read, never removed), not update and delete a
+	// list.
+	"set-location-service-hours":    {"location", "service-hours", "set"},
+	"delete-location-service-hours": {"location", "service-hours", "delete"},
+	"set-system-service-hours":      {"system", "service-hours", "set"},
+	"delete-system-service-hours":   {"system", "service-hours", "delete"},
+	"set-platform-service-hours":    {"platform", "service-hours", "set"},
+	"get-platform-service-hours":    {"platform", "service-hours", "get"},
 	// The simulated fleet: one group for the fleet, its catalog and adding a
 	// device; a component's own simulation beside its impairment.
 	"get-simulation":                    {"simulation", "get"},

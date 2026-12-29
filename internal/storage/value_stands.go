@@ -42,7 +42,7 @@ func standsSQL(p, kind, owner string) string {
 
 // propertyColumns is what newestStandingSQL reads of a property row p, after
 // its owner.
-const propertyColumns = `p.property_type_id, p.instance, p.value, p.ts, p.id, p.provenance, p.upstream_component_id, p.record_id`
+const propertyColumns = `p.property_type_id, p.instance, p.value, p.ts, p.id, p.provenance, p.source, p.source_rule_id, p.upstream_component_id, p.record_id`
 
 // newestPropertySQL is one property's newest row at one instance of an owner,
 // for newestStandingSQL. Each argument is an SQL expression but col, the
@@ -171,7 +171,7 @@ func (o calcOutcome) lostInput() bool {
 func (p *PG) endCalcValues(ctx context.Context, tx pgx.Tx, r CalcRule, owners []string, days string) error {
 	var held []string
 	for _, id := range owners {
-		current, err := currentOutput(ctx, tx, r, calcOwner{kind: r.OwnerKind, id: id}, days)
+		current, _, err := currentOutput(ctx, tx, r, calcOwner{kind: r.OwnerKind, id: id}, days)
 		if err != nil {
 			return err
 		}

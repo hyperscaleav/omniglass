@@ -59,6 +59,9 @@ type EffectiveProperty struct {
 	// calculated sample where nothing declares a value.
 	SourceRule   string
 	SourceRuleID string
+	// Calc is when the rule last worked the value out and what is wrong with it
+	// (#4268); the zero standing for a value no calc rule gives.
+	Calc CalcStanding
 	// Reconciliation is the row's want/told/is pivot (#1297), nil on a row a
 	// calc rule writes that nothing declares: a calculated value is not what
 	// anyone asked for, so there is nothing to reconcile it against.

@@ -471,3 +471,21 @@ func TestAnAlarmEndsWhenAQuietRecordOfTheServiceIsLinkedAtOnce(t *testing.T) {
 		}
 	}
 }
+
+// The value still linked last changed two hours ago and is seen as often as
+// ever, so it is no more out of date behind an ended link than on its own (#4268).
+func TestASteadyValueStillLinkedCountsOnceTheNewerLinkEnds(t *testing.T) {
+	t.Parallel()
+	r := newEndedRig(t)
+	r.calcAlarm(endedCases[0])
+	r.link(false, troubled("b"), well("a"))
+	r.wantAlarm("a's value is the newest", false)
+	tag, err := r.conn.Exec(r.ctx, `update property set ts = ts - interval '2 hours'
+		where component_id is not null and record_id = (select id from service_record where value = 'b')`)
+	r.must(err)
+	if tag.RowsAffected() != 2 {
+		t.Fatalf("%d rows were made old, want both that b sent", tag.RowsAffected())
+	}
+	r.unlink("a")
+	r.wantAlarm("b still says what it said", true)
+}
