@@ -8,6 +8,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
 	"github.com/hyperscaleav/omniglass/internal/collection/rejection"
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -86,8 +87,8 @@ func portHeld(ctx context.Context, q querier, r EventRule, switchID, port string
 				where pr.component_id = d.component_id and pr.instance = e.name
 				  and pr.property_type_id = (select id from property_type_in_effect() property_type where name = $4)
 				order by pr.id desc limit 1), false)
-		from component_dependency d left join endpoint e on e.component = d.component_id
-		where d.upstream_id = $1::uuid and d.kind = 'path' and d.port = $2
+		from `+linkedPairsSQL("e.provider_component_id = $1::uuid and e.provider_port = $2 and e.protocol = '"+connection.ProtocolNetwork+"'")+` d
+		left join endpoint e on e.component = d.component_id
 		order by d.component_id, e.name`, switchID, port, PortLinkKey, probekeys.EndpointReachable, now.Add(-portLagBudget))
 	if err != nil {
 		return false, fmt.Errorf("storage: rule %s: the dependents on port %s: %w", r.Name, port, err)

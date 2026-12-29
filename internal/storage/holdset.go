@@ -7,8 +7,9 @@ import (
 	"strconv"
 )
 
-// Dependency kinds (#1648): what a component_dependency edge says the
-// dependent needs from its upstream.
+// Dependency kinds (#1648): what the dependency routes say the dependent needs
+// from its upstream. A host edge is stored in component_dependency, and any
+// other as a connection (#3752).
 const (
 	// DependencyPower: the dependent is fed from an outlet of the upstream
 	// (a PDU). A power command on that outlet takes the dependent down whole.
@@ -18,19 +19,19 @@ const (
 	// disrupts the upstream disrupts it.
 	DependencyHost = "host"
 	// DependencyPath: the dependent is reached through the upstream (a
-	// gateway). Stored here, read by the upstream gate (#1652), never by the
-	// hold set.
+	// gateway). Read by the upstream gate (#1652), never by the hold set.
 	DependencyPath = "path"
 	// DependencySignal: the dependent's function depends on the upstream (a
 	// decoder on a video server, a speaker on an amplifier, #3099). It holds
 	// nothing, the dependent stays reachable and its "no signal" is worth
 	// seeing; it exists so the upstream's outage explains the dependent's
-	// alarms (ADR-2895). Its role words that explanation.
+	// alarms (ADR-2895), except a control edge's (ADR-3752).
 	DependencySignal = "signal"
 )
 
-// The roles a signal edge carries (#3099): what flows from the upstream, for
-// the explanation's wording only; every role behaves the same.
+// The roles a signal edge carries (#3099): what flows from the upstream. One
+// that controls the dependent feeds it no picture or sound, so it explains no
+// missing signal (#3752).
 const (
 	SignalMedia   = "media"
 	SignalAudio   = "audio"

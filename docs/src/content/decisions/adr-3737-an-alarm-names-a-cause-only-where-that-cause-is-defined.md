@@ -1,12 +1,12 @@
 ---
 title: "An alarm names a cause only where that cause is defined"
 date: 2026-12-17
-status: "Accepted"
+status: "Accepted, amended (#3752)"
 summary: "One alarm caused another only by a defined cause: what its rule reads, the kind of relationship, and what the caused alarm's rule reads. There are three, in one list in the code. Everything else stands alone and people are told, and so does an alarm that opened more than five minutes before the outage."
-refs: [3737, 2895, 3099, 3101, 3663, 3730, 3736, 3638, 3756]
+refs: [3737, 2895, 3099, 3101, 3663, 3730, 3736, 3638, 3752, 3756]
 ---
 
-- **Date:** 2026-12-17 | **Status:** Accepted | **Pages:** [alarms and actions](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms), [alarms](/user-guide/daily-work/alarms/#one-outage-not-a-storm), [core entities](/concepts/fleet/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits), [health](/concepts/health-and-alarms/health/#health-carries-its-cause)
+- **Date:** 2026-12-17 | **Status:** Accepted, amended | **Pages:** [alarms and actions](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms), [alarms](/user-guide/daily-work/alarms/#one-outage-not-a-storm), [core entities](/concepts/fleet/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits), [health](/concepts/health-and-alarms/health/#health-carries-its-cause)
 - **Context:** points 2 and 3 of [ADR-2895](/developer/architecture/decisions/adr-2895/) let any outage on an
   upstream explain every alarm below it, whatever either was about. So a worn lamp on a display behind a dead
   switch read as caused by the switch, and nobody was told about the lamp. A switch that ran hot hid the
@@ -16,8 +16,9 @@ refs: [3737, 2895, 3099, 3101, 3663, 3730, 3736, 3638, 3756]
   1. **Three defined causes, in one list** (`internal/correlate`). A component that stops answering
      (`endpoint-reachable`) causes what depends on it by `path`, `power` or `host` to stop answering. A dark
      switch port (`link-state`) causes what is plugged into that port to stop answering. A component that
-     stops answering causes what it feeds by `signal` to have no signal (`signal-state`). The server and the
-     docs table read the same list.
+     stops answering causes what it feeds by `signal` to have no signal (`signal-state`).
+     **Amended (#3752):** only along the roles `media` and `audio`, since `control` carries commands
+     ([ADR-3752](/developer/architecture/decisions/adr-3752/)). The server and the docs table read the same list.
   2. **Anything else stands alone.** It has its own line and people are told. This includes an alarm raised by
      hand, since no rule says what it is about. The key must be the shipped one: an operator's own key of the
      same name is not a cause.

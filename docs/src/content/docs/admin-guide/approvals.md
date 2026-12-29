@@ -117,7 +117,7 @@ has been filled or taken away since: approving never fills a slot you were not s
 ## Limits today
 
 - **Only the driver's match puts items here.** Proposed connections come with
-  [#3752](https://github.com/hyperscaleav/omniglass/issues/3752). The proposals a switch makes from what
+  [#4167](https://github.com/hyperscaleav/omniglass/issues/4167). The proposals a switch makes from what
   it discovers are pending rows on the Relationships tab of the component and of the switch, and not here yet.
 - **The list shows the newest 1,000 items.** Decide some and the rest come up. The kind filter and
   the location filter both look through every item before the list keeps the newest 1,000.
