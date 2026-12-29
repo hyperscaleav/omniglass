@@ -112,7 +112,7 @@ export default function Drawer(props: {
       // A named cancel, so it carries no x (#3886).
       onCancel={() => setAsking(false)}
       reads
-              confirmLabel="Discard"
+      confirmLabel="Discard"
       confirmIcon={Trash}
       tone="danger"
       onConfirm={discard}
