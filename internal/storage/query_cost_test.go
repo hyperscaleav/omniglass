@@ -3246,14 +3246,18 @@ func TestQueryCostOfWorkingOutSteadyCalculatedValues(t *testing.T) {
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw := steadyCalcRules(t, db, items)
-			// Twice each: the first rule's answer marks the second.
-			for range 4 {
+			// The first rule's answer marks the second, so until none is marked.
+			for {
 				ev, err := gw.Evaluator("production")
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, err := ev.CalcTick(ctx); err != nil {
+				d, err := ev.CalcTick(ctx)
+				if err != nil {
 					t.Fatal(err)
+				}
+				if d.Served == 0 {
+					break
 				}
 			}
 			db.Exec(t, `update component_calc_rule_state set computed_at = now() - interval '30 minutes', window_due_at = now() - interval '1 minute'`)
@@ -3262,7 +3266,15 @@ func TestQueryCostOfWorkingOutSteadyCalculatedValues(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			return func() error { _, err := ev.CalcTick(ctx); return err }
+			// A pass stops at its time budget, so a slow machine needs more than one.
+			return func() error {
+				for {
+					d, err := ev.CalcTick(ctx)
+					if err != nil || d.Served == 0 {
+						return err
+					}
+				}
+			}
 		},
 		Verify: func(t testing.TB, db *querycost.DB, items int) {
 			var n int
